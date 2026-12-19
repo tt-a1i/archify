@@ -9,7 +9,7 @@ import { validateSchema } from '../../archify/renderers/shared/validator.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { canonicalPath, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
-import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
+import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, cleanDocumentDescriptionMeta, SOCIAL_IMAGE, SEO_BLOCK_START, SEO_BLOCK_END, SEO_NAV_START, SEO_NAV_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
 
@@ -50,13 +50,16 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 102, '62 localized pages, 16 gallery artifacts and 24 standalone cases');
+    assert.equal(urls.length - contributors.length, 104, '64 localized pages, 16 gallery artifacts and 24 standalone cases');
     for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
     const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
-    assert.doesNotMatch(sitemap, /lastmod|priority|changefreq|\.json|\.html|tt-a1i\.github/);
+    assert.doesNotMatch(sitemap, /priority|changefreq|\.json|\.html|tt-a1i\.github/);
     assert.equal((sitemap.match(/<loc>/g) || []).length, urls.length);
+    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length - contributors.length);
+    assert.doesNotMatch(sitemap, /\/c\/[^<]+<\/loc><lastmod>/);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/cases\/mco-runtime<\/loc><lastmod>2026-11-21<\/lastmod>/);
     for (const { entry, presentation } of selectedArtifacts(root)) {
       const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
       const published = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
@@ -72,12 +75,16 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
       const structured = JSON.parse(published.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
       assert.equal(structured.description, presentation.descriptionEn);
       assert.equal(structured.isBasedOn, `https://archify.si/${entry.input}`);
+      assert.deepEqual(structured.isPartOf, { '@id': 'https://archify.si/#website' });
+      assert.ok(published.includes(SEO_NAV_START) && published.includes(SEO_NAV_END), `${entry.id}: back-link nav injected`);
+      assert.ok(published.includes('href="https://archify.si/"') && published.includes('href="https://archify.si/gallery"'), `${entry.id}: gallery back-links`);
       assert.deepEqual(fs.readFileSync(path.join(root, entry.input)), fs.readFileSync(path.join(docs, entry.input)));
     }
     for (const entry of PUBLISHED_CASES) {
-      const original = fs.readFileSync(path.join(docs, entry.artifact));
+      const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
+      const expectedOriginal = entry.documentDescription ? cleanDocumentDescriptionMeta(original) : original;
       const published = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
-      assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), original, `${entry.artifact}: exact original bytes outside the metadata block`);
+      assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), Buffer.from(expectedOriginal), `${entry.artifact}: exact original bytes outside the metadata and nav blocks`);
       if (entry.input !== null) {
         assert.deepEqual(fs.readFileSync(path.join(root, entry.input)), fs.readFileSync(path.join(docs, entry.input)), `${entry.input}: unchanged source bytes`);
       }
@@ -95,7 +102,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     assert.equal(fs.readFileSync(path.join(root, `gallery/artifacts/${CASES[0].output}`), 'utf8'), once, 'repeat build is idempotent');
     for (const [index, entry] of PUBLISHED_CASES.entries()) assert.deepEqual(fs.readFileSync(path.join(root, entry.artifact)), casesOnce[index], `${entry.artifact}: repeat publication is idempotent`);
     const robots = fs.readFileSync(path.join(root, 'robots.txt'), 'utf8');
-    assert.equal(robots, 'User-agent: *\nAllow: /\nDisallow: /panels/\nDisallow: /answer/\nDisallow: /answer$\nDisallow: /meta/\nDisallow: /meta$\nDisallow: /sources/\n\nSitemap: https://archify.si/sitemap.xml\n');
+    assert.equal(robots, 'User-agent: *\nAllow: /\nDisallow: /panels/\nDisallow: /answer/\nDisallow: /answer$\nDisallow: /meta/\nDisallow: /meta$\nDisallow: /sources/\nDisallow: /cdn-cgi/\n\nSitemap: https://archify.si/sitemap.xml\n');
     const disallowRules = [...robots.matchAll(/^Disallow:\s*(\S+)/gm)].map(match => match[1]);
     const isBlocked = urlPath => disallowRules.some(rule => (rule.endsWith('$') ? urlPath === rule.slice(0, -1) : urlPath.startsWith(rule)));
     for (const blocked of ['/panels/1/blocks/0', '/answer', '/answer/reasons/0', '/meta', '/meta/title', '/sources/rfc8446']) {
@@ -139,7 +146,7 @@ function assertCaseMetadata(html, entry, target = 'cloudflare') {
   const metadata = nodes(parseFragment(block)).filter(node => node.tagName);
   const expectedTags = [
     ...(target === 'github' ? ['meta'] : []),
-    'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta',
+    'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta',
     ...(entry.documentDescription ? [] : ['meta']),
     'script',
   ];
@@ -147,22 +154,28 @@ function assertCaseMetadata(html, entry, target = 'cloudflare') {
   assert.deepEqual(metadata.at(-1).attrs, [{ name: 'type', value: 'application/ld+json' }], 'the only inserted script is non-executable structured data');
   const meta = key => metadata.find(node => attr(node, 'name') === key || attr(node, 'property') === key);
   for (const key of ['og:description', 'twitter:description']) assert.equal(attr(meta(key), 'content'), entry.description);
+  for (const key of ['og:image', 'twitter:image']) assert.equal(attr(meta(key), 'content'), SOCIAL_IMAGE);
   if (entry.documentDescription) {
     assert.equal(meta('description'), undefined, 'publication metadata must not duplicate the document description');
     const descriptions = head.filter(node => node.tagName === 'meta' && attr(node, 'name') === 'description');
     assert.equal(descriptions.length, 1, 'the artifact keeps exactly one document description');
+    const descriptionText = attr(descriptions[0], 'content') || '';
+    assert.ok(descriptionText.length >= 20, `${entry.artifact}: description text must not be emptied`);
+    assert.doesNotMatch(descriptionText, /\*\*|`/, `${entry.artifact}: raw Markdown stripped from meta description`);
   } else {
     assert.equal(attr(meta('description'), 'content'), entry.description);
   }
   for (const key of ['og:title', 'twitter:title']) assert.equal(attr(meta(key), 'content'), entry.title);
   assert.equal(attr(meta('og:type'), 'content'), 'article');
   assert.equal(attr(meta('og:url'), 'content'), url);
-  assert.equal(attr(meta('twitter:card'), 'content'), 'summary');
+  assert.equal(attr(meta('twitter:card'), 'content'), 'summary_large_image');
   assert.deepEqual(JSON.parse(text(metadata.at(-1))), {
     '@context': 'https://schema.org', '@type': 'CreativeWork', name: entry.title, description: entry.description,
     url, ...(entry.input === null ? {} : { isBasedOn: `https://archify.si/${entry.input}` }), inLanguage: entry.lang,
+    isPartOf: { '@id': 'https://archify.si/#website' },
   });
-  assert.doesNotMatch(block, /hreflang|og:image|twitter:image|archify-social-preview/, 'no invented translation or stale preview image');
+  assert.doesNotMatch(block, /hreflang/, 'no invented translation');
+  assert.ok(html.includes(SEO_NAV_START) && html.includes('href="https://archify.si/"') && html.includes('href="https://archify.si/cases"'), `${entry.artifact}: back-link nav injected`);
 }
 
 test('case discovery copy keeps the source-backed and illustrative boundaries explicit', () => {

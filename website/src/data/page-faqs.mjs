@@ -209,4 +209,420 @@ export const pageFaqs = {
       ],
     },
   ],
+  'cases/astron-agent-runtime': [
+    {
+      question: [
+        'Can Workflow in Astron Agent only be reached through Console Backend?',
+        'Astron Agent 的 Workflow 只能通过 Console Backend 访问吗？',
+      ],
+      answer: [
+        'No. At pinned commit a77c92a, deployment and client evidence support eleven cross-service edges showing direct paths beyond Console Backend alone. Check the pinned-commit evidence table for which callers invoke Workflow directly.',
+        '不是。在固定提交 a77c92a 中，部署与客户端代码共同支撑了 11 条跨服务证据边，表明 Workflow 并非只能经 Console Backend 访问。具体调用链可直接对照固定提交证据表核验。',
+      ],
+    },
+    {
+      question: [
+        'Is Kafka required in a default Astron Agent deployment?',
+        '默认部署 Astron Agent 时 Kafka 是强制依赖吗？',
+      ],
+      answer: [
+        'No. Static source analysis at commit a77c92a classifies Kafka as an optional capability rather than a default deployment dependency. Runtime traffic or custom Helm/Compose overrides are outside static evidence.',
+        '不是。固定提交 a77c92a 的静态源码分析表明 Kafka 属于可选能力，而非默认部署依赖。具体线上流量与自定义编排覆盖不在静态分析证据范围内。',
+      ],
+    },
+    {
+      question: [
+        'Does this Astron Agent architecture diagram prove live production call volumes?',
+        '这份 Astron Agent 架构图能证明线上真实调用量吗？',
+      ],
+      answer: [
+        'No. Every edge is derived from static source and deployment files at commit a77c92a — it documents wired cross-service boundaries, not runtime traces, latencies, or active feature flags.',
+        '不能。图中每条边都来自固定提交 a77c92a 的静态源码与部署配置，只说明代码层存在的跨服务边界，不证明运行时追踪、耗时或线上开关状态。',
+      ],
+    },
+  ],
+  'cases/cobra-genman': [
+    {
+      question: [
+        'Which functions call Cobra doc.GenMan at pinned commit e392f32?',
+        '在固定提交 e392f32 中，哪些函数会调用 Cobra 的 doc.GenMan？',
+      ],
+      answer: [
+        'Static source evidence at commit e392f32 verifies doc_test.ExampleGenMan (doc/man_examples_test.go:33) and doc.GenManTreeFromOpts calling doc.GenMan directly. That known caller set is finite, not an exhaustive list of every external consumer.',
+        '固定提交 e392f32 的静态源码证据核证了 doc_test.ExampleGenMan（doc/man_examples_test.go:33）与 doc.GenManTreeFromOpts 直接调用 doc.GenMan。该集合属于有限静态证据，并非全网外部调用方穷举。',
+      ],
+    },
+    {
+      question: [
+        'Which Cobra function handles DisableAutoGenTag when writing man headers?',
+        'Cobra 生成 man 页头部时，由哪个函数处理 DisableAutoGenTag？',
+      ],
+      answer: [
+        'fillHeader owns the DisableAutoGenTag check when constructing the man page header. Follow the pinned permalink in the evidence table to verify the exact lines at e392f32.',
+        '由 fillHeader 负责处理 DisableAutoGenTag 并生成 man 页头部内容。可直接点击证据表中的固定提交永久链接核对 e392f32 的精确代码行。',
+      ],
+    },
+    {
+      question: [
+        'Why does static call-graph analysis stop at Cobra’s io.Writer parameter?',
+        '为什么静态调用图分析在 Cobra 的 io.Writer 参数处必须停止？',
+      ],
+      answer: [
+        'io.Writer is a Go interface whose concrete target (file, buffer, stdout, or custom writer) is chosen by the caller at runtime. Keeping that target explicitly marked as a static unknown prevents inventing unverified write destinations.',
+        'io.Writer 是 Go 接口，具体写入目标（文件、缓冲区、标准输出或自定义 writer）要到运行时才由调用方决定。将该处显式标记为静态未知，可避免臆测未经证实的写入目标。',
+      ],
+    },
+  ],
+  'cases/dify-plugin-sandbox': [
+    {
+      question: [
+        'Why do Dify Plugin Daemon and Code Sandbox behave differently with HTTP proxy variables?',
+        '为什么 Dify Plugin Daemon 与 Code Sandbox 对 HTTP 代理环境变量的表现不同？',
+      ],
+      answer: [
+        'At pinned commit 8394eb1, the API and worker client talking to Plugin Daemon constructs httpx with trust_env=False, explicitly ignoring environment proxy variables, while CodeExecutor does not disable env proxy inheritance.',
+        '在固定提交 8394eb1 中，API 与 worker 调用 Plugin Daemon 时使用 trust_env=False 的 httpx 客户端，显式忽略环境变量代理；而 CodeExecutor 并未禁用环境代理继承。',
+      ],
+    },
+    {
+      question: [
+        'Which Dify container network isolates the code sandbox from external traffic?',
+        'Dify 的哪层容器网络负责把代码沙箱与外网隔离？',
+      ],
+      answer: [
+        'The sandbox service attaches only to the internal-only Docker network and routes outbound calls through the Squid SSRF proxy, whereas plugin_daemon attaches to both the internal and default networks.',
+        'sandbox 服务仅挂接在内部隔离网络中，出网流量经由 Squid SSRF 代理控制；而 plugin_daemon 同时挂接内部网与 default 网络，两者网络暴露面不同。',
+      ],
+    },
+    {
+      question: [
+        'Does Dify’s /e/ endpoint route pass through the main api service?',
+        'Dify 的 /e/ 路由会经过主 api 服务吗？',
+      ],
+      answer: [
+        'No. At commit 8394eb1, Nginx routes /e/ directly past the api service toward the plugin endpoint path. Verify the pinned Nginx configuration lines in the evidence table.',
+        '不会。在固定提交 8394eb1 中，Nginx 的 /e/ 路由会绕过主 api 服务直接转发。可通过证据表中的永久链接核对对应 Nginx 配置行。',
+      ],
+    },
+  ],
+  'cases/browser-use-repl-guard': [
+    {
+      question: [
+        'Is Browser-Use 1.0’s domains.Guard a full network sandbox?',
+        'Browser-Use 1.0 的 domains.Guard 是完整的网络沙箱吗？',
+      ],
+      answer: [
+        'No. At commit 30dffbb, CDP Fetch.enable intercepts only resourceType: "Document" on main frames. Subresources (fetch, images, iframes) pass unfiltered, and Python code inside the REPL subprocess can open sockets directly outside Chrome.',
+        '不是。在固定提交 30dffbb 中，CDP Fetch.enable 仅拦截主框架的 Document 请求；fetch、图片、iframe 等子资源全部放行，且 REPL 子进程内的 Python 代码可直接绕过 Chrome 发起网络请求。',
+      ],
+    },
+    {
+      question: [
+        'What happens if both allowed_domains and prohibited_domains are set in Browser-Use 1.0?',
+        '在 Browser-Use 1.0 中同时设置 allowed_domains 和 prohibited_domains 会怎样？',
+      ],
+      answer: [
+        'Setting allowed_domains causes prohibited_domains to be ignored with only a warning log emitted. Check the exact guard source lines pinned at 30dffbb before relying on combined allow/deny lists.',
+        '同时配置时，prohibited_domains 会被忽略，仅打印一条 warning 日志。若依赖黑白名单叠加，请先对照固定提交 30dffbb 的守卫源码行确认行为。',
+      ],
+    },
+    {
+      question: [
+        'Can two Browser-Use agents safely share one browser-harness BU_NAME daemon?',
+        '两个 Browser-Use Agent 可以安全共用同一个 BU_NAME 守护进程吗？',
+      ],
+      answer: [
+        'No. One browser-harness daemon shares a single EVENT_BUFFER = 500 across all connected clients, so one client reading CDP dialogs or network events can drain events another client expects.',
+        '不建议。单个 browser-harness 守护进程在所有客户端间共享同一个 EVENT_BUFFER = 500 缓冲区，一方消费 CDP 弹窗或网络事件会导致另一方漏收。',
+      ],
+    },
+  ],
+  'cases/cline-plugin-hook-sandbox': [
+    {
+      question: [
+        'Does Cline’s PluginRegistry isolate plugins in a security sandbox?',
+        'Cline 的 PluginRegistry 把插件放在安全沙箱里隔离吗？',
+      ],
+      answer: [
+        'No. Although loadSandboxedPlugins() defaults to SubprocessSandbox, PluginRegistry.startWorkerCopy() explicitly passes transport: "worker" at commit fa6a345. WorkerSandbox provides fault isolation (module graph + terminate()), but shares host memory limits, cwd, env snapshot, and native addons.',
+        '不是。尽管 loadSandboxedPlugins() 默认使用 subprocess，但固定提交 fa6a345 中 PluginRegistry.startWorkerCopy() 显式指定了 transport: "worker"。WorkerSandbox 属于故障隔离（独立模块图、可 terminate()），与宿主共享内存上限、cwd、环境变量快照与原生扩展。',
+      ],
+    },
+    {
+      question: [
+        'Can Cline agent_start or agent_resume hooks cancel a run by default?',
+        'Cline 的 agent_start 或 agent_resume Hook 默认能取消运行吗？',
+      ],
+      answer: [
+        'No. In hook-file-hooks.ts, blockingRunStartHooks defaults to off, so run-start hooks spawn detached with ignored stdio and cannot cancel runs or inject context unless the host explicitly opts in.',
+        '不能。hook-file-hooks.ts 默认关闭 blockingRunStartHooks，启动类 Hook 以 detached 且忽略 stdio 的方式运行，除非宿主显式开启，否则无法取消运行或注入上下文。',
+      ],
+    },
+    {
+      question: [
+        'How does Cline prevent blocking tool_call hooks from hanging the host process?',
+        'Cline 如何防止阻塞式 tool_call Hook 挂死宿主进程？',
+      ],
+      answer: [
+        'Blocking tool_call hooks inherit env: process.env and rely on EXIT_OUTPUT_GRACE_MS (1,000 ms) in subprocess-runner.ts to destroy stdio pipes if a hook exits while leaving a grandchild process holding them open.',
+        '阻塞式 tool_call Hook 会继承宿主 env: process.env，并在退出后由 subprocess-runner.ts 的 EXIT_OUTPUT_GRACE_MS（1,000 ms）机制强制销毁管道，避免残留孙进程长期阻塞宿主。',
+      ],
+    },
+  ],
+  'cases/opencode-permission-policy-auth': [
+    {
+      question: [
+        'Do opaque shell commands like eval always fail closed in OpenCode?',
+        'OpenCode 遇到 eval 等不可静态分析的 Shell 命令时一定 fail-closed 吗？',
+      ],
+      answer: [
+        'Only when a shell deny rule exists. At commit 7d1900c, ShellPermissions.requests() throws UnverifiableError when PermissionPolicy.hasDeny(policy, "shell") is true; otherwise it emits external_directory: ["*"] and a raw shell ask with save: undefined (and ManagedPolicy separately forces ask if an org shell deny applies).',
+        '只有在配置了 shell deny 规则时才会。固定提交 7d1900c 中，当 PermissionPolicy.hasDeny(policy, "shell") 为真时才抛出 UnverifiableError；否则会降级为 external_directory: ["*"] 与无保存选项的 shell ask（若命中组织 ManagedPolicy deny 则另外强制 ask）。',
+      ],
+    },
+    {
+      question: [
+        'Is HTTP/WebSocket authentication enabled by default in OpenCode server?',
+        'OpenCode 服务端的 HTTP/WebSocket 鉴权默认开启吗？',
+      ],
+      answer: [
+        'No. When ServerAuth.Config carries no password, authorizationLayer becomes a no-op and passes requests straight through to the core permission pipeline.',
+        '不是默认开启的。当 ServerAuth.Config 未配置密码时，authorizationLayer 会退化为直通放行，仅依赖后续核心权限管线控制。',
+      ],
+    },
+    {
+      question: [
+        'Can a blanket allow rule grant artifact_publish in OpenCode?',
+        'OpenCode 的全局 allow 规则能直接放行 artifact_publish 吗？',
+      ],
+      answer: [
+        'No. Blanket allow rules cannot grant explicitActions like artifact_publish, saved "Allow always" rules only resolve ask via fallback(), and Unattended mode fails closed to deny whenever approval is still required.',
+        '不能。全局 allow 规则无法授予 artifact_publish 等显式受限动作；已保存的“始终允许”仅通过 fallback() 解决 ask，而 Unattended 模式在仍需审批时会 fail-closed 直接拒绝。',
+      ],
+    },
+  ],
+  'cases/mcp-ts-sdk-http-auth-session': [
+    {
+      question: [
+        'Is DNS rebinding protection enabled by default in MCP TypeScript SDK Streamable HTTP?',
+        'MCP TypeScript SDK 的 Streamable HTTP 默认开启 DNS 重绑定保护吗？',
+      ],
+      answer: [
+        'No. At commit afbf9de, WebStandardStreamableHTTPServerTransport sets _enableDnsRebindingProtection = false by default and deprecates the built-in flag in favor of external hostHeaderValidationResponse() middleware.',
+        '没有。在固定提交 afbf9de 中，WebStandardStreamableHTTPServerTransport 默认将 _enableDnsRebindingProtection 设为 false，并已弃用内置选项改推外部 hostHeaderValidationResponse() 中间件。',
+      ],
+    },
+    {
+      question: [
+        'Does passing a pre-parsed parsedBody keep the SDK’s 4 MiB request body limit active?',
+        '传入预解析的 parsedBody 后，MCP SDK 的 4 MiB 请求体上限还会生效吗？',
+      ],
+      answer: [
+        'No. When Node/Express callers pass parsedBody, handlePostRequest skips readRequestBody(..., _maxRequestBodySize), so body-size enforcement falls entirely to the upstream body parser.',
+        '不会。Node/Express 调用方一旦传入 parsedBody，handlePostRequest 会跳过 readRequestBody(..., _maxRequestBodySize)，请求体大小限制完全依赖上游 body-parser 配置。',
+      ],
+    },
+    {
+      question: [
+        'What does verifyBearerToken() enforce automatically versus opt-in?',
+        'verifyBearerToken() 哪些校验是强制执行的，哪些需要显式启用？',
+      ],
+      answer: [
+        'verifyBearerToken() always rejects tokens whose AuthInfo.expiresAt is missing, NaN, or expired with 401 invalid_token. RFC 8707 audience checking (sameResource(authInfo.resource, expectedResource)) runs only when expectedResource is explicitly supplied.',
+        'verifyBearerToken() 会强制拒绝缺失、NaN 或已过期的 AuthInfo.expiresAt 并返回 401 invalid_token；但 RFC 8707 资源受众比对（sameResource）仅在显式传入 expectedResource 时执行。',
+      ],
+    },
+  ],
+  'cases/langgraph-pregel-interrupt-checkpoint': [
+    {
+      question: [
+        'Why does a LangGraph node rerun from line 1 after human approval via Command(resume=...)?',
+        '为什么 LangGraph 人工审批后用 Command(resume=...) 恢复会从节点第一行重跑？',
+      ],
+      answer: [
+        'At commit 07eb85e, interrupt() pauses execution by raising GraphInterrupt and matches resume values by call order using scratchpad.interrupt_counter(). Resuming replays the node from the start, so non-idempotent side effects placed before interrupt() can execute twice.',
+        '在固定提交 07eb85e 中，interrupt() 通过抛出 GraphInterrupt 暂停，并依赖 scratchpad.interrupt_counter() 按调用顺序匹配恢复值。恢复后会从节点开头重放执行，因此写在 interrupt() 之前的非幂等副作用可能重复触发。',
+      ],
+    },
+    {
+      question: [
+        'How do LangGraph Pregel durability modes async, sync, and exit differ on crash recovery?',
+        'LangGraph Pregel 的 async、sync、exit 三种持久化模式在崩溃恢复上有何差异？',
+      ],
+      answer: [
+        'Default "async" queues checkpoint writes on BackgroundExecutor without blocking the next superstep; "sync" blocks on _put_checkpoint_fut.result(); "exit" skips intermediate put_writes() and _put_checkpoint() calls, so a crash before exit loses mid-run checkpoints.',
+        '默认 "async" 把检查点写入提交到 BackgroundExecutor 后立刻进入下一超步；"sync" 会阻塞等待 _put_checkpoint_fut.result()；"exit" 在中间超步不写库，一旦进程退出前崩溃会丢失中间状态。',
+      ],
+    },
+    {
+      question: [
+        'What breaks when conditional branches change the order of multiple interrupt() calls?',
+        '如果在同一个节点里用条件分支改变了多次 interrupt() 的顺序会怎样？',
+      ],
+      answer: [
+        'Because resume matching is order-indexed inside scratchpad.interrupt_counter(), shifting which interrupt() runs first shifts index matching and pairs subsequent calls with the wrong resume values.',
+        '由于恢复值严格依赖 scratchpad.interrupt_counter() 的调用序号匹配，条件分支改变调用顺序会导致索引错位，使后续 interrupt() 拿到错误的恢复值。',
+      ],
+    },
+  ],
+  'cases/codex-approval-guardian-sandbox': [
+    {
+      question: [
+        'Can ExecPolicy Allow bypass denied-read filesystem sandbox rules in OpenAI Codex?',
+        'OpenAI Codex 中 ExecPolicy Allow 能绕过 denied-read 禁读规则吗？',
+      ],
+      answer: [
+        'No. At commit d482f28, when file_system_sandbox_policy has denied-read restrictions, sandbox_override_for_first_attempt() refuses BypassSandboxFirstAttempt even if ExecPolicy returned Skip { bypass_sandbox: true }, and approved escalations stay inside EscalatedSandboxWithRestrictions.',
+        '不能。在固定提交 d482f28 中，只要 file_system_sandbox_policy 含禁读限制，即便 ExecPolicy 返回 Skip { bypass_sandbox: true }，sandbox_override_for_first_attempt() 也拒绝 BypassSandboxFirstAttempt，获批提权仍留在 EscalatedSandboxWithRestrictions 中。',
+      ],
+    },
+    {
+      question: [
+        'Can a Guardian approval pre-authorize an unsandboxed retry after SandboxErr::Denied?',
+        '触发 SandboxErr::Denied 后，Guardian 审批能预授权无沙箱重试吗？',
+      ],
+      answer: [
+        'No. retry_preapproved only accepts ApprovalResolutionSource::User or Hook — never Guardian. Escalating to SandboxType::None requires a fresh review with SandboxPermissions::RequireEscalated.',
+        '不能。retry_preapproved 仅承认 ApprovalResolutionSource::User 或 Hook，绝不承认 Guardian；升级到 SandboxType::None 必须携带 SandboxPermissions::RequireEscalated 重新审查。',
+      ],
+    },
+    {
+      question: [
+        'When does AskForApproval::OnRequest allow a retry prompt after a sandbox denial?',
+        'AskForApproval::OnRequest 在什么情况下才允许发起沙箱拒绝后的重试询问？',
+      ],
+      answer: [
+        'wants_no_sandbox_approval() returns false for both Never and OnRequest. OnRequest allows a retry prompt only for managed-network denials under restricted filesystems, rejecting post-denial filesystem retries.',
+        'wants_no_sandbox_approval() 在 Never 与 OnRequest 下均返回 false；OnRequest 仅在受限文件系统叠加受管网络阻断时允许发起网络重试询问，拒绝文件系统无沙箱重试。',
+      ],
+    },
+  ],
+  'cases/n8n-task-runner-broker-sandbox': [
+    {
+      question: [
+        'What protections are removed when n8n jsRunnerConfig.insecureMode is enabled?',
+        '开启 n8n 的 jsRunnerConfig.insecureMode 会去掉哪些沙箱保护？',
+      ],
+      answer: [
+        'At commit b43661d, default secure mode freezes globals, sets Buffer.poolSize = 0, wraps allowlisted require() modules in a write-blocking Proxy membrane, and runs in node:vm. insecureMode skips prototype freezing, disables secureModules, and runs code directly via new Function("context", "with(context) { ... }").',
+        '在固定提交 b43661d 中，默认 secure 模式会冻结全局原型、锁死 Buffer.poolSize = 0、给白名单 require() 模块套禁写 Proxy 膜并在 node:vm 中执行。开启 insecureMode 会跳过这些防护，直接用 new Function("context", "with(context) { ... }") 在宿主域执行。',
+      ],
+    },
+    {
+      question: [
+        'Can an n8n Task Runner reconnect with the same grant token after a WebSocket drop?',
+        'n8n Task Runner 在 WebSocket 断开后能用原来的 grant token 重连吗？',
+      ],
+      answer: [
+        'No. TaskBrokerAuthService.tryConsumeGrantToken() consumes each grant token atomically via cacheService.take(key), so unexpected WebSocket close causes the runner to exit with code 1.',
+        '不能。TaskBrokerAuthService.tryConsumeGrantToken() 会通过 cacheService.take(key) 原子消费并销毁一次性令牌，非预期断连后 runner 会直接以退出码 1 结束进程。',
+      ],
+    },
+    {
+      question: [
+        'Why do two external n8n runners disconnect each other when N8N_RUNNERS_ID is duplicated?',
+        '为什么两个外部 n8n runner 共用相同 N8N_RUNNERS_ID 会反复互踢？',
+      ],
+      answer: [
+        'TaskBrokerWsServer enforces unique runner IDs by evicting the existing live connection whenever another runner connects with the same ID. Assign a distinct N8N_RUNNERS_ID to each runner instance.',
+        'TaskBrokerWsServer 遇到重复 runner ID 时会直接踢掉现有在线连接，导致双实例互相顶替抖动。请为每个外部 runner 分配唯一的 N8N_RUNNERS_ID。',
+      ],
+    },
+  ],
+  'cases/open-webui-tool-approval-monty-sandbox': [
+    {
+      question: [
+        'Does disabling Decisions auto-review in Open WebUI fall back to full tool access?',
+        '在 Open WebUI 中关闭 Decisions 自动复核会回退到全放行吗？',
+      ],
+      answer: [
+        'No. At commit f8e9e6c, disabling auto review never falls back to full access, and SHA-256 tool approval hashes invalidate prior approvals immediately whenever normalized call arguments drift.',
+        '不会。在固定提交 f8e9e6c 中，关闭自动复核绝不回退全放行，且工具审批绑定的 SHA-256 参数指纹会在调用参数发生漂移时立即令已有批准失效。',
+      ],
+    },
+    {
+      question: [
+        'How does Open WebUI’s AST Monty sandbox restrict dependencies and outbound HTTP?',
+        'Open WebUI 的 AST Monty 沙箱如何限制依赖和出网请求？',
+      ],
+      answer: [
+        'The Monty sandbox rejects pip requirements and synchronous methods, and funnels all outbound network traffic through its SSRF-safe http_request() bridge.',
+        'Monty 沙箱拒绝 pip 依赖安装与同步方法，并将所有网络请求统一收口至具备防 SSRF 校验的 http_request() 桥接函数。',
+      ],
+    },
+    {
+      question: [
+        'How does Open WebUI bound tool argument normalization before hashing?',
+        'Open WebUI 在计算审批指纹前如何约束工具参数归一化？',
+      ],
+      answer: [
+        'Arguments are normalized with depth <= 32, bounded literal recovery, and a 2-failure loop breaker before binding each approval to its SHA-256 hash.',
+        '在绑定 SHA-256 指纹之前，参数归一化会强制执行深度不超过 32 层、受限字面量恢复以及连续失败 2 次熔断保护。',
+      ],
+    },
+  ],
+  'cases/gemini-cli-policy-trust-sandbox': [
+    {
+      question: [
+        'Can a trusted repository’s .env file override proxy or TLS settings in Gemini CLI?',
+        '在 Gemini CLI 中，已被信任的仓库里的 .env 文件能覆盖代理或 TLS 配置吗？',
+      ],
+      answer: [
+        'No. At commit 35ffa2f, settings.ts treats workspace .env files as untrusted input even inside trusted folders and blocks proxy and TLS override variables unconditionally.',
+        '不能。在固定提交 35ffa2f 中，即便文件夹已被标记为受信任，settings.ts 仍将工作区 .env 视为不可信输入，无条件阻断代理与 TLS 覆盖变量注入。',
+      ],
+    },
+    {
+      question: [
+        'How does Gemini CLI keep .git safe inside a writable workspace sandbox?',
+        '当工作区在 Gemini CLI 沙箱中可写时，.git 目录如何受保护？',
+      ],
+      answer: [
+        'Even when the workspace directory is mounted writable under Linux bwrap or macOS Seatbelt, .git stays locked read-only, while .env* secret masking differs across the two OS backends.',
+        '即便工作区在 Linux bwrap 或 macOS Seatbelt 下可写，.git 仍会被锁定为只读；需要注意两个系统后端对 .env* 敏感文件的遮蔽范围存在差异。',
+      ],
+    },
+    {
+      question: [
+        'How are TOML policy files checked in Gemini CLI?',
+        'Gemini CLI 如何校验 TOML 策略文件的安全与完整性？',
+      ],
+      answer: [
+        'Policies are validated with RE2 regex matching and SHA-256 integrity checks alongside shell heuristics and trusted hook gating. Check the pinned permalinks at 35ffa2f for exact code paths.',
+        '策略文件通过 RE2 正则与 SHA-256 完整性校验，并配合 Shell 启发式降级与受信任 Hook 门禁执行。精确调用路径见 35ffa2f 的固定永久链接。',
+      ],
+    },
+  ],
+  'cases/ollama-host-proxy-scheduler-runner': [
+    {
+      question: [
+        'What happens to DNS rebinding protection when OLLAMA_HOST is set to 0.0.0.0?',
+        '把 Ollama 的 OLLAMA_HOST 设为 0.0.0.0 会对 DNS 重绑定防护产生什么影响？',
+      ],
+      answer: [
+        'At commit 41f5fe1, Ollama defaults to 127.0.0.1:11434 and guards loopback listeners with allowedHostsMiddleware. Binding to 0.0.0.0 disables allowedHostsMiddleware while the local API still has no built-in authentication.',
+        '在固定提交 41f5fe1 中，Ollama 默认监听 127.0.0.1:11434 并启用 allowedHostsMiddleware 防护 DNS 重绑定；但设为 0.0.0.0 会跳过该中间件，且本地接口无内置鉴权。',
+      ],
+    },
+    {
+      question: [
+        'How does Ollama protect its :cloud passthrough proxy from decompression bombs?',
+        'Ollama 的 :cloud 透传代理如何防范解压炸弹？',
+      ],
+      answer: [
+        'The cloud proxy caps zstd-decompressed payloads (20 MiB cap), blocks release URL overrides, and signs requests with Ed25519 keys — though it inherits local listener trust.',
+        'Cloud 代理对 zstd 解压后的请求体设置 20 MiB 上限、阻止发布态地址劫持，并采用 Ed25519 同源签名，但仍然继承本地监听端口的隐式信任。',
+      ],
+    },
+    {
+      question: [
+        'Where does Ollama run the llama-server inference subprocess?',
+        'Ollama 在哪里启动 llama-server 推理子进程？',
+      ],
+      answer: [
+        'llama-server is spawned bound to 127.0.0.1 under the VRAM eviction scheduler, which retries once on OOM according to the pinned source at 41f5fe1.',
+        'llama-server 子进程绑定在 127.0.0.1 并受显存淘汰调度器管理，依据固定提交 41f5fe1 的静态源码支持单次 OOM 重试。',
+      ],
+    },
+  ],
 };

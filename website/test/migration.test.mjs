@@ -9,7 +9,7 @@ import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { isPublicDocsPath } from '../scripts/stage-public.mjs';
-import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
+import { artifactMetadata, caseMetadata, cleanDocumentDescriptionMeta, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const repoRoot = path.resolve(root, '..');
@@ -184,6 +184,8 @@ test('index.html proof aperture keeps accessible tab wiring, sandbox constraints
 
   const siteCopyText = byId(dom, 'site-copy').childNodes.map((n) => n.value || '').join('');
   const proofLabelsText = byId(dom, 'site-proof-labels').childNodes.map((n) => n.value || '').join('');
+  const siteRouteText = byId(dom, 'site-route').childNodes.map((n) => n.value || '').join('');
+  const artifactExt = JSON.parse(siteRouteText).cloudflare ? '' : '.html';
 
   // Execute the real index.js in a minimal in-memory DOM harness and assert
   // keyboard events move focus, update aria-selected, and swap proofFrame.src.
@@ -239,6 +241,7 @@ test('index.html proof aperture keeps accessible tab wiring, sandbox constraints
   };
   getOrCreate('site-copy', siteCopyText);
   getOrCreate('site-proof-labels', proofLabelsText);
+  getOrCreate('site-route', siteRouteText);
   const proofFrame = getOrCreate('hero-proof-frame');
   proofFrame.dataset.proof = 'signal';
   proofFrame.src = attr(proofFrameNode, 'src');
@@ -293,10 +296,10 @@ test('index.html proof aperture keeps accessible tab wiring, sandbox constraints
   });
 
   const expectedSrc = {
-    signal: 'gallery/artifacts/agent-tool-call.workflow.html?embed=1&theme=dark#focus=planner&reach=downstream',
-    blueprint: 'gallery/artifacts/production-deployment.architecture.html?embed=1&theme=dark#lens=backend~database',
-    classic: 'gallery/artifacts/cache-miss.sequence.html?embed=1&theme=dark#focus=web&reach=downstream',
-    leave: 'cases/life/leave-plan.workflow.html?embed=1&theme=dark#focus=spring&reach=downstream',
+    signal: `gallery/artifacts/agent-tool-call.workflow${artifactExt}?embed=1&theme=dark#focus=planner&reach=downstream`,
+    blueprint: `gallery/artifacts/production-deployment.architecture${artifactExt}?embed=1&theme=dark#lens=backend~database`,
+    classic: `gallery/artifacts/cache-miss.sequence${artifactExt}?embed=1&theme=dark#focus=web&reach=downstream`,
+    leave: `cases/life/leave-plan.workflow${artifactExt}?embed=1&theme=dark#focus=spring&reach=downstream`,
   };
 
   assert.equal(mapTabs[0].dataset.proof, 'signal');
@@ -369,7 +372,7 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     const block = html.slice(start, end) + '\n';
     assert.equal(block, proof.metadata, `${file}: exact publication metadata`);
     const metadataNodes = (parseFragment(block).childNodes || []).filter(node => node.tagName);
-    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
     assert.equal(attr(metadataNodes[0], 'name'), 'robots', `${file}: github mirror robots directive`);
     assert.equal(attr(metadataNodes[0], 'content'), 'noindex, follow', `${file}: github mirror robots directive value`);
     const structured = metadataNodes.at(-1);
@@ -391,8 +394,12 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
   for (const source of tracked.split('\0').filter(Boolean)) {
     const file = source.slice('docs/'.length);
     if (pages.includes(file)) continue; // Astro renders these URLs from its own sources.
-    if (isPublicDocsPath(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
-    else assert.equal(fs.existsSync(path.join(dist, file)), false, file);
+    if (isPublicDocsPath(file)) {
+      const expectedRaw = fs.readFileSync(path.join(docs, file));
+      const proof = selected.get(file.replaceAll(path.sep, '/'));
+      const expected = proof?.entry.documentDescription ? Buffer.from(cleanDocumentDescriptionMeta(expectedRaw.toString('utf8')), 'utf8') : expectedRaw;
+      assert.deepEqual(publishedBytes(file), expected, file);
+    } else assert.equal(fs.existsSync(path.join(dist, file)), false, file);
   }
   assert.deepEqual(fs.readFileSync(path.join(dist, 'llms.txt')), fs.readFileSync(path.join(repoRoot, 'llms.txt')), 'llms.txt');
 });
