@@ -12,6 +12,7 @@ const second = 'test/second.test.mjs';
 const helper = 'test/helpers/value.mjs';
 const deep = 'src/deep.mjs';
 const pass = "import test from 'node:test'; test('passed', () => {});";
+const ciEnv = { CI: 'true', ARCHIFY_TEST_CACHE: '1', ARCHIFY_TEST_CACHE_CI: '1' };
 
 function fixture(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cas-')));
@@ -37,7 +38,8 @@ function fixture(t) {
   write(deep, 'export const value = 1;');
   write(second, pass);
   const env = { ...process.env, ARCHIFY_TEST_CACHE_DIR: cache };
-  for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'NODE_V8_COVERAGE', 'CI', 'ARCHIFY_CHROME', 'ARCHIFY_TEST_CACHE', 'ARCHIFY_TEST_CACHE_CI']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'NODE_V8_COVERAGE', 'CI', 'ARCHIFY_CHROME',
+    'ARCHIFY_TEST_CACHE', 'ARCHIFY_TEST_CACHE_CI', 'ARCHIFY_TEST_CACHE_WRITE_ONLY']) delete env[name];
   const run = (args, extra = {}, runner = 'scripts/run-tests.mjs') => {
     const result = spawnSync(process.execPath, [runner, ...args], { cwd: root, encoding: 'utf8', env: { ...env, ...extra } });
     assert.ifError(result.error);
@@ -180,11 +182,13 @@ test('failure, skip and todo cannot publish successful entries', needsRunner, t 
   write(second, pass + "test.skip('missing');");
   write('test/third.test.mjs', pass + "test.todo('incomplete');");
   write('test/empty.test.mjs', 'export const nothing = true;');
-  const result = run(['--cache']);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stdout, /# SKIP/);
-  assert.match(result.stdout, /# TODO/);
-  assert.equal(fs.existsSync(cache), false);
+  for (const extra of [{}, { ARCHIFY_TEST_CACHE_WRITE_ONLY: '1' }]) {
+    const result = run(['--cache'], extra);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /# SKIP/);
+    assert.match(result.stdout, /# TODO/);
+    assert.equal(fs.existsSync(cache), false);
+  }
 });
 
 test('cache opt-in, incompatible invocations and clearing respect isolation', needsRunner, t => {
@@ -193,6 +197,8 @@ test('cache opt-in, incompatible invocations and clearing respect isolation', ne
   assert.match(run([second], optIn).stderr, /ran: 1 files/);
   assert.match(run(['--cache', second]).stderr, /hit rate 100%/);
   for (const [args, extra] of [[[second], {}], [['--no-cache', second], optIn],
+    [[second], { CI: 'true', ARCHIFY_TEST_CACHE_WRITE_ONLY: '1', ARCHIFY_TEST_CACHE_CI: '1' }],
+    [['--no-cache', second], { ...ciEnv, ARCHIFY_TEST_CACHE_WRITE_ONLY: '1' }],
     [['--test-name-pattern=passed', second], optIn], [['--shard=1/1'], optIn],
     [[second], { ...optIn, ARCHIFY_CHROME: 'chrome' }], [[second], { ...optIn, CI: 'true' }]]) {
     const result = run(args, extra);
@@ -219,9 +225,37 @@ test('cache opt-in, incompatible invocations and clearing respect isolation', ne
   }
 });
 
+test('write-only CI runs execute warm files and seed verified entries for ordinary PRs', needsRunner, t => {
+  const { write, run } = fixture(t);
+  const seed = { ...ciEnv, ARCHIFY_TEST_CACHE_WRITE_ONLY: '1' };
+  write(second, `import test from 'node:test';
+    import assert from 'node:assert/strict';
+    test('child isolation', () => {
+      assert.equal(process.env.ARCHIFY_TEST_CACHE, undefined);
+      assert.equal(process.env.ARCHIFY_TEST_CACHE_CI, undefined);
+      assert.equal(process.env.ARCHIFY_TEST_CACHE_DIR, undefined);
+      assert.equal(process.env.ARCHIFY_TEST_CACHE_WRITE_ONLY, undefined);
+    });`);
+  for (const args of [[second], ['--shard=1/1']]) {
+    const count = args[0] === second ? 1 : 2;
+    const cold = run(args, seed);
+    assert.equal(cold.status, 0, cold.stderr + cold.stdout);
+    assert.ok(cold.stderr.includes(`cached: 0 files skipped (hit rate 0%), ran: ${count} files`));
+    assert.match(cold.stdout, /child isolation/);
+    const warm = run(args, ciEnv);
+    assert.equal(warm.status, 0, warm.stderr);
+    assert.match(warm.stderr, /hit rate 100%\), ran: 0 files/);
+    assert.equal(warm.stdout, '');
+  }
+  const repeat = run(['--shard=1/1'], seed);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.match(repeat.stderr, /cached: 0 files skipped \(hit rate 0%\), ran: 2 files/);
+  assert.match(repeat.stdout, /from helper/);
+  assert.match(repeat.stdout, /child isolation/);
+});
+
 test('CI opt-in enables CAS caching for unsharded and sharded runs with dependency invalidation', needsRunner, t => {
   const { root, write, run } = fixture(t);
-  const ciEnv = { CI: 'true', ARCHIFY_TEST_CACHE: '1', ARCHIFY_TEST_CACHE_CI: '1' };
 
   // CI=true with ARCHIFY_TEST_CACHE_CI=1 alone (without ARCHIFY_TEST_CACHE=1 or --cache) stays cold.
   const withoutOptIn = run([second], { CI: 'true', ARCHIFY_TEST_CACHE_CI: '1' });

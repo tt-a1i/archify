@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -15,16 +15,17 @@ on:
 permissions:
   contents: read
 
-# Cancel obsolete PR runs, but never interrupt main verification/deployment.
+# Nightly checks out dev but retains the caller's event and ref.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
 
 jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.checkout.outputs.commit }}
+      testCache: ${{ steps.classify.outputs.testCache }}
       nodeMatrix: ${{ steps.classify.outputs.nodeMatrix }}
       nativePackage: ${{ steps.classify.outputs.nativePackage }}
       cloudflare: ${{ steps.classify.outputs.cloudflare }}
@@ -52,21 +53,30 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
       - name: Fetch PR comparison base
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')
         shell: bash
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           [[ "$CI_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           git fetch --no-tags --depth=1 origin "$CI_BASE_SHA"
-      - name: Fetch dev push comparison base when available
+      - name: Fetch the last verified dev push
+        id: dev-base
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         shell: bash
         env:
           CI_BASE_SHA: ${{ github.event.before }}
         run: |
-          if [[ "$CI_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$CI_BASE_SHA" =~ ^0+$ ]]; then
-            git fetch --no-tags --depth=1 origin "$CI_BASE_SHA" || echo 'Comparison base unavailable; classification requires full CI.'
+          # A superseded push may never have finished testing its own diff.
+          # Use the public runs API without granting extra token permissions.
+          runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1"
+          if [[ "$CI_BASE_SHA" =~ ^[0-9a-f]{40}$ && ! "$CI_BASE_SHA" =~ ^0+$ ]] &&
+             base=$(curl -fsS --max-time 10 "$runs" | jq -er '.workflow_runs[0].head_sha') &&
+             [[ "$base" =~ ^[0-9a-f]{40}$ && ! "$base" =~ ^0+$ ]] &&
+             git fetch --no-tags --depth=1 origin "$base"; then
+            echo "sha=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Comparison base unavailable; classification requires full CI.'
           fi
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -77,8 +87,9 @@ jobs:
         run: node scripts/ci-scope.mjs
         env:
           CI_EVENT_NAME: ${{ github.event_name }}
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || steps.dev-base.outputs.sha }}
           CI_REF: ${{ github.ref }}
+          CI_CHECKOUT_REF: ${{ inputs.ref }}
           CI_BASE_REF: ${{ github.base_ref }}
           CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       - uses: ./.github/actions/setup-pnpm
@@ -100,7 +111,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2},{"shard":"analysis-3","module-shard":3},{"shard":"analysis-4","module-shard":4}]') }}
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"affected"},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":5},{"shard":6},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
+    # Isolated module changes also need core CLI and affected root tests.
+    # Start them alongside the module shards. test (22) still requires all three.
+    env:
+      CI_RUN_CORE: ${{ matrix.shard == 'affected' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -115,10 +130,10 @@ jobs:
       # Reuse a shard's installed runtime instead of bootstrapping after all
       # shards finish. These checks still run exactly once in complete CI.
       - name: Generated outputs and representative goldens
-        if: matrix.shard == 2
+        if: matrix.shard == 5
         run: pnpm run test:generated
       - name: Verify community Hermes adapter
-        if: matrix.shard == 2
+        if: matrix.shard == 5
         run: node --test integrations/hermes-agent/test/plugin-contract.test.mjs
       - name: Install Code Analysis duplicate detector
         if: matrix.module-shard
@@ -139,42 +154,114 @@ jobs:
         working-directory: archify/modules/code-analysis
       - name: Code Analysis module suite
         if: matrix.module-shard
-        run: node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/4
+        run: node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/2
         working-directory: archify/modules/code-analysis
         env:
           ARCHIFY_TEST_JSCPD: ${{ runner.temp }}/archify-jscpd/node_modules/.bin/jscpd
           ARCHIFY_CPP_PYTHON: ${{ runner.temp }}/archify-clang/bin/python
           ARCHIFY_CPP_REQUIRED: '1'
       - name: Restore Node test cache
-        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        if: "!matrix.module-shard && matrix.shard != 'affected' && needs.scope.outputs.testCache == 'reuse'"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/archify-test-cache-ci
-          key: archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          key: &root-cache-key archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
           restore-keys: |
             archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
       - name: Ensure Node test cache permissions
-        if: "!matrix.module-shard && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+        if: "!matrix.module-shard && matrix.shard != 'affected' && needs.scope.outputs.testCache == 'reuse'"
         shell: bash
-        run: |
+        run: &harden-test-cache |
           cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
           if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
-            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
+            [ ! -L "$cache_dir" ]
+            [ -d "$cache_dir" ]
             chmod 700 "$cache_dir"
             find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
             find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
           else
             mkdir -m 700 -p "$cache_dir"
           fi
+      - name: Create empty Node test cache
+        if: &seed-root "!matrix.module-shard && matrix.shard != 'affected' && needs.scope.outputs.testCache == 'seed'"
+        run: mkdir -m 700 "$RUNNER_TEMP/archify-test-cache-ci"
       - name: Run a complete regression shard
-        if: '!matrix.module-shard'
-        env:
-          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
-          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
+        if: "!matrix.module-shard && matrix.shard != 'affected'"
+        env: &test-cache-env
+          ARCHIFY_TEST_CACHE: &cache-enabled ${{ (needs.scope.outputs.testCache == 'reuse' || needs.scope.outputs.testCache == 'seed') && '1' || '' }}
+          ARCHIFY_TEST_CACHE_CI: *cache-enabled
+          ARCHIFY_TEST_CACHE_WRITE_ONLY: &cache-write-only ${{ needs.scope.outputs.testCache == 'seed' && '1' || '' }}
           ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
         run: node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6
+      - name: Save cold Node test results
+        if: *seed-root
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: *root-cache-key
+
+      # Use the same core checks and cache here and in canonical-test.
+      - &restore-core-cache
+        name: Restore Node test cache
+        if: "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'reuse'"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: &core-cache-key archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      - &harden-core-cache
+        name: Ensure Node test cache permissions
+        if: "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'reuse'"
+        shell: bash
+        run: *harden-test-cache
+      - &create-core-cache
+        name: Create empty Node test cache
+        if: &seed-core "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'seed'"
+        run: mkdir -m 700 "$RUNNER_TEMP/archify-test-cache-ci"
+      - &cli-smoke
+        name: Core public CLI contracts
+        if: env.CI_RUN_CORE == 'true' && needs.scope.outputs.compatibility == 'true'
+        env: *test-cache-env
+        run: pnpm test
+      - &core-generated
+        name: Generated outputs and representative goldens
+        if: env.CI_RUN_CORE == 'true' && needs.scope.outputs.generated == 'true'
+        run: pnpm run test:generated
+      - &affected-tests
+        name: Changed tests and owned regression suites
+        if: env.CI_RUN_CORE == 'true'
+        run: pnpm run test:affected
+        env:
+          CI_TEST_OWNERS: ${{ needs.scope.outputs.owners }}
+          CI_CHANGED_TESTS: ${{ needs.scope.outputs.changedTests }}
+          ARCHIFY_TEST_CACHE: *cache-enabled
+          ARCHIFY_TEST_CACHE_CI: *cache-enabled
+          ARCHIFY_TEST_CACHE_WRITE_ONLY: *cache-write-only
+          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
+      # Some core changes run no cacheable Node files. An empty archive
+      # would shadow the last useful seed for every new dev PR.
+      - &check-core-seed
+        name: Check for cacheable core results
+        id: core-seed
+        if: *seed-core
+        shell: bash
+        run: |
+          if compgen -G "$RUNNER_TEMP/archify-test-cache-ci/*/*.json" > /dev/null; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - &save-core-cache
+        name: Save cold Node test results
+        if: env.CI_RUN_CORE == 'true' && steps.core-seed.outputs.ready == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: *core-cache-key
 
   test:
+    # Even a tiered PR can select both the native and Node matrices. Reserve
+    # main's required compatibility check names for exhaustive verification.
+    name: ${{ ((github.event_name == 'pull_request' && github.base_ref != 'main') || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'compatibility' || 'test' }} (${{ matrix.node-version }})
     needs: scope
     if: needs.scope.outputs.nodeMatrix == 'true'
     runs-on: ubuntu-latest
@@ -212,6 +299,8 @@ jobs:
     needs: [scope, full-regression]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
+    env:
+      CI_RUN_CORE: ${{ needs.scope.outputs.scope == 'core' && needs.scope.outputs.codeAnalysis == 'false' }}
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
       - name: Require successful scope checks
@@ -235,59 +324,27 @@ jobs:
             *) exit 1 ;;
           esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: needs.scope.outputs.scope == 'core'
+        if: env.CI_RUN_CORE == 'true'
         with:
           ref: ${{ needs.scope.outputs.sha }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: needs.scope.outputs.scope == 'core'
+        if: env.CI_RUN_CORE == 'true'
         with:
           package-manager-cache: false
           node-version: '22.23.5'
       - uses: ./.github/actions/setup-pnpm
-        if: needs.scope.outputs.scope == 'core'
+        if: env.CI_RUN_CORE == 'true'
       - name: Install renderer dependencies
-        if: needs.scope.outputs.scope == 'core'
+        if: env.CI_RUN_CORE == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Restore Node test cache
-        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/archify-test-cache-ci
-          key: archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
-          restore-keys: |
-            archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
-      - name: Ensure Node test cache permissions
-        if: "needs.scope.outputs.scope == 'core' && github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
-        shell: bash
-        run: |
-          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
-          if [ -e "$cache_dir" ] || [ -L "$cache_dir" ]; then
-            [ ! -L "$cache_dir" ] && [ -d "$cache_dir" ]
-            chmod 700 "$cache_dir"
-            find "$cache_dir" -maxdepth 2 -type d -exec chmod 700 {} +
-            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -exec chmod 600 {} +
-          else
-            mkdir -m 700 -p "$cache_dir"
-          fi
-      - name: Core public CLI contracts
-        if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.compatibility == 'true'
-        env:
-          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
-          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
-          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
-        run: pnpm test
-      - name: Generated outputs and representative goldens
-        if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'
-        run: pnpm run test:generated
-      - name: Changed tests and owned regression suites
-        if: needs.scope.outputs.scope == 'core'
-        run: pnpm run test:affected
-        env:
-          CI_TEST_OWNERS: ${{ needs.scope.outputs.owners }}
-          CI_CHANGED_TESTS: ${{ needs.scope.outputs.changedTests }}
-          ARCHIFY_TEST_CACHE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
-          ARCHIFY_TEST_CACHE_CI: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '1' || '' }}
-          ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
+      - *restore-core-cache
+      - *harden-core-cache
+      - *create-core-cache
+      - *cli-smoke
+      - *core-generated
+      - *affected-tests
+      - *check-core-seed
+      - *save-core-cache
 
   browser-regression:
     needs: scope

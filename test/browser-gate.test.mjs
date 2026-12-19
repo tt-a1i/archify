@@ -576,11 +576,19 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
       return files;
     });
     assert.deepEqual(shards.flat().sort(), expected.sort());
+    const separate = names => {
+      const owners = names.map(name => shards.findIndex(files => files.includes(`${name}.test.mjs`)));
+      assert.ok(owners.every(index => index >= 0), names.join(', '));
+      assert.equal(new Set(owners).size, names.length, names.join(', '));
+    };
+    separate(['code-analysis-review-browser', 'code-analysis-task-browser', 'code-analysis-workbench-browser',
+      'code-analysis-browser']);
     if (env.CI_STORY_BROWSER_OWNER === 'webm') {
-      assert.notEqual(
-        shards.findIndex(files => files.includes('desktop-reader-browser.test.mjs')),
-        shards.findIndex(files => files.includes('packaged-examples-browser.test.mjs')),
-      );
+      separate(['desktop-reader-browser', 'packaged-examples-browser', 'visual-check', 'export-browser']);
+      separate(['visual-check', 'motion-governor-browser', 'viewer-camera-browser', 'export-browser']);
+      separate(['explainer-browser', 'explainer-embeds-browser', 'i18n-browser', 'i18n-locales-browser']);
+      separate(['export-browser', 'export-cleanup-browser', 'export-filename-browser', 'export-selection-browser']);
+      separate(['joint-layout-browser', 'export-selection-browser', 'export-browser', 'visual-check']);
     }
   }
   for (const env of [{ CI_BROWSER_PROFILE: 'atals' }, { CI_STORY_BROWSER_OWNER: 'unknown' }]) {

@@ -162,8 +162,8 @@ test('Code Analysis runs each listed shard from the module and propagates failur
   const moduleRoot = path.join(repoRoot, 'archify', 'modules', 'code-analysis');
   const runtime = { runner: path.join(repoRoot, 'scripts', 'run-code-analysis-tests.mjs'),
     env: { NODE_COMPILE_CACHE: undefined, NODE_V8_COVERAGE: undefined, NODE_OPTIONS: undefined } };
-  for (let index = 1; index <= 4; index++) {
-    const shard = `--shard=${index}/4`;
+  for (const count of [2, 4]) for (let index = 1; index <= count; index++) {
+    const shard = `--shard=${index}/${count}`;
     const listed = interceptedRun(t, ['--list', shard], { status: 0 }, process.versions.node, runtime);
     assert.equal(listed.status, 0, listed.stderr);
     const executed = interceptedRun(t, [shard], { status: 7 }, process.versions.node, runtime);

@@ -158,11 +158,12 @@ function runFile(file, root, env) {
 
 export async function runWithTestCache(root, { files, concurrency }, env) {
   const { base, directory } = cacheDirectory(root);
+  const writeOnly = process.env.ARCHIFY_TEST_CACHE_WRITE_ONLY === '1';
   const graph = createTestGraph(root);
   const pending = [];
   for (const file of files) {
     const fingerprint = graph.fingerprint(file);
-    if (!fingerprint || !hit(base, directory, fingerprint, file)) pending.push({ file, fingerprint });
+    if (writeOnly || !fingerprint || !hit(base, directory, fingerprint, file)) pending.push({ file, fingerprint });
   }
   const cached = files.length - pending.length;
   const completed = [];
