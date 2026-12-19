@@ -519,6 +519,10 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/agent-diagrams — Chinese guide for coding agents across 10 diagram types, Architecture Diagnosis, explainers, and PR walkthroughs.
 - https://archify.si/compare — Archify vs Mermaid, Excalidraw, PlantUML, and D2.
 - https://archify.si/zh/compare — Chinese comparison guide covering draw.io, ProcessOn, Mermaid, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io.
+- https://archify.si/mermaid-alternative — honest rubric for keeping Mermaid vs switching to Archify, 12-node retry-loop replay (4→1 short segs, 8→12 px, honest 8.00→7.37 px trade-off), offline Shift+E Direct Edit, and .excalidraw / CLI .pptx handoff.
+- https://archify.si/zh/mermaid-alternative — 中文 Mermaid 替代方案指南：继续用 Mermaid 与切换 Archify 的边界、12 节点重试回路回放实测、离线 Shift+E 微调与 .excalidraw / CLI .pptx 导出。
+- https://archify.si/claude-code-codex-diagrams — verified install matrix for Claude Code, Codex CLI, and Cursor plus 3 end-to-end workflows (flowcharts, source-cited codebase maps, PR/MR diffs with archify-action and GitLab Story SVGs) and troubleshooting.
+- https://archify.si/zh/claude-code-codex-diagrams — 中文 Claude Code、Codex 与 Cursor 画架构图及流程图实战指南（安装矩阵、archify / archify-pr 分工、三大工作流与排障清单）。
 - https://archify.si/benchmark — reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) with honest trade-offs and documented capability matrix.
 - https://archify.si/zh/benchmark — 中文可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图、诊断清零与回归披露）及跨工具文档能力对照。
 - https://archify.si/cases/explainer/first-rental — everyday one-page explainer: first-time apartment rental checklist.
