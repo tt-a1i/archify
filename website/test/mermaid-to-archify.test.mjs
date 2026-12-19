@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseMermaidToArchify, SUPPORTED_MERMAID_TYPES } from '../src/lib/mermaid-to-archify.mjs';
+import { parseMermaidToArchify, PARSER_LIMITS, SUPPORTED_MERMAID_TYPES } from '../src/lib/mermaid-to-archify.mjs';
 import { MERMAID_PRESETS } from '../src/lib/mermaid-presets.mjs';
+import {
+  ARCHIFY_EDITOR_URL,
+  MAX_SHARE_FRAGMENT_CHARS,
+  MAX_SHARE_SOURCE_CHARS,
+  buildReadmeMarkdown,
+  buildShareUrl,
+  decodeShareFragment,
+  encodeShareFragment,
+  encodeShareFragmentSync,
+  slugifyTitle,
+} from '../src/lib/mermaid-share.mjs';
 import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
 import { renderSequence } from '../../archify/renderers/sequence/render-sequence.mjs';
 
@@ -13,8 +24,8 @@ test('supported Mermaid types list covers flowchart, sequence, and state diagram
   ]);
 });
 
-test('all three starter presets parse cleanly into valid Archify IR', () => {
-  assert.equal(MERMAID_PRESETS.length, 3);
+test('all four starter presets parse cleanly into valid Archify IR', () => {
+  assert.equal(MERMAID_PRESETS.length, 4);
   const byId = Object.fromEntries(MERMAID_PRESETS.map((p) => [p.id, p]));
 
   const checkout = parseMermaidToArchify(byId['checkout-retry'].code, { title: 'Checkout Retry' });
@@ -26,6 +37,18 @@ test('all three starter presets parse cleanly into valid Archify IR', () => {
   const workflowRendered = compileWorkflow({ workflow: checkout.diagram, qualityProfile: 'standard' });
   assert.equal(workflowRendered.ok, true, workflowRendered.error);
   assert.match(workflowRendered.svg, /<svg\b/);
+
+  const benchmark = parseMermaidToArchify(byId['benchmark-migration'].code, { title: 'Benchmark Reproduction' });
+  assert.equal(benchmark.ok, true);
+  assert.equal(benchmark.diagramType, 'workflow');
+  assert.equal(byId['benchmark-migration'].isBenchmark, true);
+  assert.equal(benchmark.stats.nodes, 12);
+  assert.equal(benchmark.stats.edges, 15);
+  assert.equal(benchmark.stats.lanes, 3);
+  assert.equal(benchmark.diagram.edges.filter((e) => e.label).length, 10);
+  const benchmarkRendered = compileWorkflow({ workflow: benchmark.diagram, qualityProfile: 'standard' });
+  assert.equal(benchmarkRendered.ok, true, benchmarkRendered.error);
+  assert.match(benchmarkRendered.svg, /<svg\b/);
 
   const oauth = parseMermaidToArchify(byId['oauth2-sequence'].code, { title: 'OAuth 2.0' });
   assert.equal(oauth.ok, true);
@@ -483,4 +506,165 @@ test('flowchart preserves literal apostrophes across chains and isolates synthet
   assert.ok(rlBidi.diagram.nodes.find((n) => n.id === 'A').col > rlBidi.diagram.nodes.find((n) => n.id === 'B').col);
   assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
   assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'B' && e.to === 'A'));
+});
+
+test('flowchart rejects trailing, leading, and consecutive incomplete arrows', () => {
+  const trailing = parseMermaidToArchify('flowchart LR\n  A --> B -->');
+  assert.equal(trailing.ok, false);
+  assert.equal(trailing.code, 'INCOMPLETE_EDGE');
+  assert.equal(trailing.line, 2);
+
+  const leading = parseMermaidToArchify('flowchart LR\n  --> B');
+  assert.equal(leading.ok, false);
+  assert.equal(leading.code, 'INCOMPLETE_EDGE');
+
+  const consecutive = parseMermaidToArchify('flowchart LR\n  A --> --> B');
+  assert.equal(consecutive.ok, false);
+  assert.equal(consecutive.code, 'INCOMPLETE_EDGE');
+});
+
+test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {
+  const parsed = parseMermaidToArchify('flowchart LR\n  A --> B --> C\n  C---D');
+  assert.equal(parsed.ok, true);
+  const nodeIds = parsed.diagram.nodes.map((n) => n.id);
+  assert.deepEqual(nodeIds.sort(), ['A', 'B', 'C', 'D']);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'D'));
+  assert.equal(parsed.report.undirectedEdges, 1);
+  assert.equal(parsed.report.isLossy, true);
+  assert.ok(parsed.warnings.some((w) => w.includes('undirected')));
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+});
+
+test('distinct long labels ending in authorized vs rejected are disambiguated and preserved in detail', () => {
+  const okLabel = 'allow the payment only when the risk check is authorized';
+  const denyLabel = 'allow the payment only when the risk check is rejected';
+  const parsed = parseMermaidToArchify(`flowchart LR
+    Risk -->|${okLabel}| Approved
+    Risk -->|${denyLabel}| Denied`);
+  assert.equal(parsed.ok, true);
+  const approvedEdge = parsed.diagram.edges.find((e) => e.to === 'Approved');
+  const deniedEdge = parsed.diagram.edges.find((e) => e.to === 'Denied');
+  assert.ok(approvedEdge && deniedEdge);
+  assert.notEqual(approvedEdge.label, deniedEdge.label, 'colliding truncated labels must be disambiguated');
+  assert.match(approvedEdge.label, /authorized/);
+  assert.match(deniedEdge.label, /rejected/);
+  assert.equal(approvedEdge.detail, okLabel);
+  assert.equal(deniedEdge.detail, denyLabel);
+  assert.equal(parsed.report.shortenedLabels.length, 2);
+  assert.ok(parsed.report.shortenedLabels.every((entry) => entry.disambiguated === true));
+  assert.equal(parsed.report.isLossy, true);
+  assert.ok(parsed.warnings.some((w) => w.includes('disambiguated')));
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+
+  // Also ensure distinct long node labels are never collapsed silently.
+  const longNodeA = 'process the incoming settlement batch when verification passes';
+  const longNodeB = 'process the incoming settlement batch when verification fails';
+  const nodeParsed = parseMermaidToArchify(`flowchart LR
+    A["${longNodeA}"] --> B["${longNodeB}"]`);
+  assert.equal(nodeParsed.ok, true);
+  const nA = nodeParsed.diagram.nodes.find((n) => n.id === 'A');
+  const nB = nodeParsed.diagram.nodes.find((n) => n.id === 'B');
+  assert.notEqual(nA.label, nB.label);
+  assert.equal(nA.detail, longNodeA);
+  assert.equal(nB.detail, longNodeB);
+});
+
+test('conversion report tracks preserved counts, transformed directions, and omitted annotations', () => {
+  const parsed = parseMermaidToArchify(`flowchart TD
+    A[Start] --> B[End]
+    classDef custom fill:#f00
+    click A callback`);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.report.preserved, { nodes: 2, edges: 1, lanes: 1 });
+  assert.equal(parsed.report.transformedDirections.length, 1);
+  assert.equal(parsed.report.transformedDirections[0].from, 'TD');
+  assert.equal(parsed.report.transformedDirections[0].to, 'LR');
+  assert.equal(parsed.report.omittedAnnotations.length, 2);
+  assert.equal(parsed.report.isLossy, true);
+});
+
+test('parser enforces source size and expanded-topology budgets cleanly', () => {
+  const oversized = `flowchart LR\n  A --> B\n${' '.repeat(PARSER_LIMITS.maxSourceChars)}`;
+  const sizeErr = parseMermaidToArchify(oversized);
+  assert.equal(sizeErr.ok, false);
+  assert.equal(sizeErr.code, 'INPUT_TOO_LARGE');
+
+  const lhs = Array.from({ length: 16 }, (_, i) => `L${i}`).join(' & ');
+  const rhs = Array.from({ length: 16 }, (_, i) => `R${i}`).join(' & ');
+  const fanoutErr = parseMermaidToArchify(`flowchart LR\n  ${lhs} --> ${rhs}`);
+  assert.equal(fanoutErr.ok, false);
+  assert.equal(fanoutErr.code, 'TOPOLOGY_BUDGET_EXCEEDED');
+});
+
+test('mermaid-share roundtrips state via #v1: fragments, handles CJK, and rejects corrupt/oversized input', async () => {
+  assert.equal(slugifyTitle('Checkout Retry v2!'), 'checkout-retry-v2');
+  assert.equal(slugifyTitle('纯中文标题'), 'mermaid-diagram');
+
+  const payload = {
+    v: 1,
+    source: 'flowchart LR\n  用户([浏览器]) -->|请求| 网关[API 网关]',
+    preset: 'sketch',
+    theme: 'light',
+    title: 'Checkout Flow',
+  };
+
+  const encoded = await encodeShareFragment(payload);
+  assert.equal(encoded.ok, true);
+  assert.match(encoded.fragment, /^#v1:[zu]\./);
+  assert.ok(encoded.fragment.length <= MAX_SHARE_FRAGMENT_CHARS);
+
+  const decoded = await decodeShareFragment(encoded.fragment);
+  assert.equal(decoded.ok, true);
+  assert.deepEqual(decoded.state, payload);
+
+  const syncEncoded = encodeShareFragmentSync(payload);
+  assert.equal(syncEncoded.ok, true);
+  assert.match(syncEncoded.fragment, /^#v1:u\./);
+  const syncDecoded = await decodeShareFragment(syncEncoded.fragment);
+  assert.equal(syncDecoded.ok, true);
+  assert.deepEqual(syncDecoded.state, payload);
+
+  const url = buildShareUrl(ARCHIFY_EDITOR_URL, encoded.fragment);
+  assert.ok(url.startsWith(`${ARCHIFY_EDITOR_URL}#v1:`));
+  const md = buildReadmeMarkdown({ title: 'Checkout [Prod]', shareUrl: url });
+  assert.equal(
+    md,
+    `[![Checkout \\[Prod\\]](docs/checkout-prod.svg)](${url})\n\n[Edit this diagram in Archify](${url})`,
+  );
+
+  // Corrupt inputs must never throw.
+  for (const bad of ['', '#other', '#v1:', '#v1:u.!!!', '#v1:x.AAAA', '#v1:z.AAAA', '#v1:u.e30', '#v1:u.eyJ2IjoyLCJzb3VyY2UiOiJmbG93Y2hhcnQgTFIgQTotLT5CIn0']) {
+    const res = await decodeShareFragment(bad);
+    assert.equal(res.ok, false, `expected failure for ${bad}`);
+  }
+
+  // Oversized source rejected cleanly.
+  const tooBig = await encodeShareFragment({ v: 1, source: 'A'.repeat(MAX_SHARE_SOURCE_CHARS + 10) });
+  assert.equal(tooBig.ok, false);
+  assert.equal(tooBig.code, 'TOO_LARGE');
+
+  // Decompression bomb rejected before allocating beyond MAX_SHARE_DECODED_BYTES.
+  const hugeJson = JSON.stringify({ v: 1, source: 'flowchart LR\n  ' + 'A'.repeat(160_000) });
+  const cs = new CompressionStream('deflate-raw');
+  const writer = cs.writable.getWriter();
+  await writer.write(new TextEncoder().encode(hugeJson));
+  await writer.close();
+  const reader = cs.readable.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const merged = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+  const b64 = Buffer.from(merged).toString('base64url');
+  const bombRes = await decodeShareFragment(`#v1:z.${b64}`);
+  assert.equal(bombRes.ok, false);
+  assert.equal(bombRes.code, 'DECOMPRESSED_TOO_LARGE');
 });
