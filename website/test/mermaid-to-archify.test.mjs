@@ -569,6 +569,57 @@ test('distinct long labels ending in authorized vs rejected are disambiguated an
   assert.notEqual(nA.label, nB.label);
   assert.equal(nA.detail, longNodeA);
   assert.equal(nB.detail, longNodeB);
+
+  // Colliding swimlane labels must disambiguate WITHOUT adding schema-forbidden `detail` to lanes.
+  const laneParsed = parseMermaidToArchify(`flowchart LR
+    subgraph L1["Payments processing for verified transactions approved"]
+      A[Start]
+    end
+    subgraph L2["Payments processing for verified transactions declined"]
+      B[Stop]
+    end
+    A --> B`);
+  assert.equal(laneParsed.ok, true);
+  assert.notEqual(laneParsed.diagram.lanes[0].label, laneParsed.diagram.lanes[1].label);
+  assert.equal(laneParsed.diagram.lanes.every((l) => !('detail' in l)), true);
+  const laneRendered = compileWorkflow({ workflow: laneParsed.diagram, qualityProfile: 'standard' });
+  assert.equal(laneRendered.ok, true, laneRendered.error);
+
+  // Cross-group collisions (North/South x approved/rejected) must stay globally unique.
+  const crossLabels = [
+    'Request payment after North America manual verification is approved by the settlement team',
+    'Request payment after North America manual verification is rejected by the settlement team',
+    'Request payment after South America manual verification is approved by the settlement team',
+    'Request payment after South America manual verification is rejected by the settlement team',
+  ];
+  const crossParsed = parseMermaidToArchify(`flowchart LR
+    S -->|${crossLabels[0]}| T1
+    S -->|${crossLabels[1]}| T2
+    S -->|${crossLabels[2]}| T3
+    S -->|${crossLabels[3]}| T4`);
+  assert.equal(crossParsed.ok, true);
+  const crossDisplay = crossParsed.diagram.edges.map((e) => e.label);
+  assert.equal(new Set(crossDisplay).size, 4, `expected 4 distinct labels, got: ${JSON.stringify(crossDisplay)}`);
+  assert.deepEqual(
+    crossParsed.diagram.edges.map((e) => e.detail),
+    crossLabels,
+  );
+  const crossRendered = compileWorkflow({ workflow: crossParsed.diagram, qualityProfile: 'standard' });
+  assert.equal(crossRendered.ok, true, crossRendered.error);
+});
+
+test('stateDiagram alias does not erase shortened description detail', () => {
+  const longDesc = 'A long description for the payment state';
+  const parsed = parseMermaidToArchify(`stateDiagram-v2
+    A : ${longDesc}
+    state "Payment confirmation" as A
+    A --> B`);
+  assert.equal(parsed.ok, true);
+  const stateA = parsed.diagram.states.find((s) => s.id === 'A');
+  assert.ok(stateA);
+  assert.equal(stateA.label, 'Payment confirmation');
+  assert.ok(stateA.sublabel.endsWith('…'));
+  assert.equal(stateA.detail, longDesc);
 });
 
 test('conversion report tracks preserved counts, transformed directions, and omitted annotations', () => {
@@ -631,7 +682,7 @@ test('mermaid-share roundtrips state via #v1: fragments, handles CJK, and reject
   const md = buildReadmeMarkdown({ title: 'Checkout [Prod]', shareUrl: url });
   assert.equal(
     md,
-    `[![Checkout \\[Prod\\]](docs/checkout-prod.svg)](${url})\n\n[Edit this diagram in Archify](${url})`,
+    `[![Checkout \\[Prod\\]](docs/archify-checkout-prod.svg)](${url})\n\n[Edit this diagram in Archify](${url})`,
   );
 
   // Corrupt inputs must never throw.

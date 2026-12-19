@@ -554,12 +554,13 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const handleLoadPreset = (presetId: string) => {
     const p = MERMAID_PRESETS.find((item) => item.id === presetId);
     if (!p) return;
-    if (isDirty && source !== p.code && typeof window !== 'undefined' && !window.confirm(t.unsavedConfirm)) {
+    const nextTitle = lang === 'zh' ? p.labelZh : p.labelEn;
+    if (isDirty && (source !== p.code || docTitle !== nextTitle) && typeof window !== 'undefined' && !window.confirm(t.unsavedConfirm)) {
       return;
     }
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     setActivePresetId(p.id);
-    setDocTitle(lang === 'zh' ? p.labelZh : p.labelEn);
+    setDocTitle(nextTitle);
     setIsDirty(false);
     setSource(p.code);
     setDebouncedSource(p.code);
@@ -674,7 +675,11 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     if (!fragment) return;
     const canonicalBase = lang === 'zh' ? 'https://archify.si/zh/mermaid-editor' : ARCHIFY_EDITOR_URL;
     const shareUrl = buildShareUrl(canonicalBase, fragment);
-    const md = buildReadmeMarkdown({ title: effectiveTitle, shareUrl });
+    const md = buildReadmeMarkdown({
+      title: effectiveTitle,
+      shareUrl,
+      svgPath: `docs/archify-${exportSlug}.svg`,
+    });
     await copyTextWithFallback(md, t.copiedReadme, t.copyReadme);
   };
 
@@ -835,7 +840,10 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
                 maxLength={120}
                 placeholder={t.titlePlaceholder}
                 aria-label={t.titleLabel}
-                onChange={(ev) => setDocTitle(ev.target.value)}
+                onChange={(ev) => {
+                  setDocTitle(ev.target.value);
+                  setIsDirty(true);
+                }}
               />
             </label>
             <span className="me-file-hint">

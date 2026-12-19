@@ -138,23 +138,38 @@ async function deflateRaw(bytes) {
   if (typeof CompressionStream !== 'function') return null;
   const cs = new CompressionStream('deflate-raw');
   const writer = cs.writable.getWriter();
-  await writer.write(bytes);
-  await writer.close();
   const reader = cs.readable.getReader();
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    total += value.byteLength;
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+
+  // Read concurrently with writing so Chromium's zero-HWM CompressionStream never deadlocks.
+  const writePromise = (async () => {
+    try {
+      await writer.write(bytes);
+      await writer.close();
+    } catch (err) {
+      await reader.cancel(err).catch(() => {});
+      throw err;
+    }
+  })();
+
+  const readPromise = (async () => {
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
+  })();
+
+  const [, out] = await Promise.all([writePromise, readPromise]);
   return out;
 }
 
@@ -336,7 +351,7 @@ function escapeMarkdownAlt(text) {
 export function buildReadmeMarkdown({ title = 'Archify Diagram', shareUrl, svgPath } = {}) {
   const safeTitle = escapeMarkdownAlt(title);
   const slug = slugifyTitle(title);
-  const imagePath = String(svgPath || `docs/${slug}.svg`).trim() || `docs/${slug}.svg`;
+  const imagePath = String(svgPath || `docs/archify-${slug}.svg`).trim() || `docs/archify-${slug}.svg`;
   const url = String(shareUrl || ARCHIFY_EDITOR_URL).trim();
   return `[![${safeTitle}](${imagePath})](${url})\n\n[Edit this diagram in Archify](${url})`;
 }

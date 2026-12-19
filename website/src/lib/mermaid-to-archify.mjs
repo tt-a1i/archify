@@ -210,21 +210,37 @@ function pickDisambiguatedLabel(original, commonPrefixLen, max) {
   return `…${endSlice}`;
 }
 
+function syncItemDetail(target, detailField = 'detail') {
+  if (!detailField) return;
+  const parts = [];
+  if (target._origLabels?.label) parts.push(target._origLabels.label);
+  if (target._origLabels?.sublabel && target._origLabels.sublabel !== target._origLabels.label) {
+    parts.push(target._origLabels.sublabel);
+  }
+  if (parts.length) target[detailField] = parts.join(' — ');
+  else delete target[detailField];
+}
+
 function applyTruncateWithDetail(target, field, rawText, max, { kind, id, warnings, report, detailField = 'detail' }) {
   const clean = shortLabel(rawText, '');
+  if (target._origLabels && field in target._origLabels) {
+    delete target._origLabels[field];
+  }
   if (!clean) {
     target[field] = '';
+    syncItemDetail(target, detailField);
     return '';
   }
   if (clean.length <= max) {
     target[field] = clean;
+    syncItemDetail(target, detailField);
     return clean;
   }
   const displayed = truncateText(clean, max, null);
   target[field] = displayed;
-  if (detailField && !target[detailField]) target[detailField] = clean;
   if (!target._origLabels) target._origLabels = {};
   target._origLabels[field] = clean;
+  syncItemDetail(target, detailField);
   if (report) {
     report.shortenedLabels.push({ kind, id, original: clean, displayed, disambiguated: false });
   }
@@ -234,7 +250,7 @@ function applyTruncateWithDetail(target, field, rawText, max, { kind, id, warnin
   return displayed;
 }
 
-function disambiguateCollidingLabels(items, { field = 'label', max, kind, report, warnings, idField = 'id' }) {
+function disambiguateCollidingLabels(items, { field = 'label', max, kind, report, warnings, idField = 'id', detailField = 'detail' }) {
   const groups = new Map();
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
@@ -245,33 +261,42 @@ function disambiguateCollidingLabels(items, { field = 'label', max, kind, report
     groups.set(displayed, list);
   }
 
-  for (const [, group] of groups.entries()) {
-    if (group.length < 2) continue;
+  // Reserve all non-colliding display labels globally so rewriting one group
+  // never creates a new collision with another group or an untouched label.
+  const globalOwners = new Map(); // displayed -> original string that owns it
+  const collidingGroups = [];
+  for (const [displayed, group] of groups.entries()) {
     const anyShortened = group.some((item) => item._origLabels?.[field]);
-    if (!anyShortened) continue;
     const originals = [...new Set(group.map((item) => item._origLabels?.[field] || item[field]))];
-    if (originals.length < 2) continue;
+    if (group.length >= 2 && anyShortened && originals.length >= 2) {
+      collidingGroups.push({ group, originals });
+    } else if (originals.length === 1) {
+      globalOwners.set(displayed, originals[0]);
+    }
+  }
 
+  for (const { group, originals } of collidingGroups) {
     const lcp = longestCommonPrefixLength(originals);
     const assigned = new Map();
-    const usedDisplayed = new Set();
 
     for (const orig of originals) {
       let candidate = orig.length <= max ? orig : pickDisambiguatedLabel(orig, lcp, max);
-      if (usedDisplayed.has(candidate)) {
+      const owner = globalOwners.get(candidate);
+      if (owner && owner !== orig) {
         let idx = 2;
-        while (idx < 99) {
+        while (idx < 999) {
           const suffix = ` (${idx})`;
           const base = candidate.slice(0, Math.max(1, max - suffix.length)).trimEnd();
           const alt = `${base}${suffix}`;
-          if (!usedDisplayed.has(alt)) {
+          const altOwner = globalOwners.get(alt);
+          if (!altOwner || altOwner === orig) {
             candidate = alt;
             break;
           }
           idx += 1;
         }
       }
-      usedDisplayed.add(candidate);
+      globalOwners.set(candidate, orig);
       assigned.set(orig, candidate);
     }
 
@@ -281,7 +306,7 @@ function disambiguateCollidingLabels(items, { field = 'label', max, kind, report
       const next = assigned.get(orig);
       if (!next || next === item[field]) continue;
       item[field] = next;
-      if (!item.detail && orig !== next) item.detail = orig;
+      if (detailField && !item[detailField] && orig !== next) item[detailField] = orig;
       const itemId = item[idField] || `${item.from || ''}-${item.to || ''}`;
       if (report) {
         const entry = report.shortenedLabels.find((r) => r.kind === kind && r.id === itemId && r.original === orig);
@@ -945,7 +970,8 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   // Disambiguate distinct shortened labels so reviewers never see identical conditions/nodes.
   disambiguateCollidingLabels(nodes, { field: 'label', max: 34, kind: 'node', report, warnings });
   disambiguateCollidingLabels(edges, { field: 'label', max: 28, kind: 'edge', report, warnings });
-  disambiguateCollidingLabels(lanes, { field: 'label', max: 28, kind: 'lane', report, warnings });
+  // Workflow lanes forbid `detail` in schema (additionalProperties: false).
+  disambiguateCollidingLabels(lanes, { field: 'label', max: 28, kind: 'lane', report, warnings, detailField: null });
 
   if (report.undirectedEdges > 0) {
     warnings.push(`${report.undirectedEdges} undirected link${report.undirectedEdges === 1 ? '' : 's'} (--- / -.- / ===) rendered with directional workflow flow arrows.`);
@@ -1136,8 +1162,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       const p = participants.find((item) => item.id === id);
       if (p) {
         const rawLabel = unquote(label);
-        delete p.detail;
-        if (p._origLabels) delete p._origLabels.label;
+        report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'participant' && r.id === id));
         applyTruncateWithDetail(p, 'label', rawLabel, 22, { kind: 'participant', id, warnings, report });
         p.type = inferParticipantType(key, rawLabel, isActor);
       }
@@ -1392,8 +1417,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     const existing = stateById.get(rawToId.get(key));
     if (label) {
       const rawLabel = unquote(label);
-      delete existing.detail;
-      if (existing._origLabels) delete existing._origLabels.label;
+      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'state' && r.id === existing.id));
       applyTruncateWithDetail(existing, 'label', rawLabel, 26, { kind: 'state', id: existing.id, warnings, report });
       existing.type = inferStateType(key, rawLabel, flags);
     }
