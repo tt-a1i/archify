@@ -379,3 +379,15 @@ test('sequenceDiagram meets 480px minimum height and staggers nested block heade
   const nestedSvg = renderSequence(nested.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
   assert.match(nestedSvg, /<svg\b/);
 });
+
+test('flowchart ignores dashes inside asymmetric labels and starts cycle DFS from roots', () => {
+  const asymDash = parseMermaidToArchify('flowchart LR\n  A>Sales-- Support] & B --> C');
+  assert.equal(asymDash.ok, true);
+  assert.equal(asymDash.stats.nodes, 3);
+  assert.equal(asymDash.diagram.nodes.find((n) => n.id === 'A')?.label, 'Sales-- Support');
+  assert.ok(asymDash.diagram.edges.some((e) => e.from === 'B' && e.to === 'C'));
+
+  const bidi = parseMermaidToArchify('flowchart LR\n  B\n  Start --> A <--> B --> End');
+  assert.equal(bidi.ok, true);
+  assert.deepEqual(bidi.diagram.mainPath, ['Start', 'A', 'B', 'End']);
+});

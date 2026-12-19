@@ -258,6 +258,7 @@ function tokenizeFlowStatement(statement) {
   let depthBracket = 0;
   let depthParen = 0;
   let depthBrace = 0;
+  let inAsym = false;
   let quote = null;
   let start = 0;
 
@@ -286,13 +287,23 @@ function tokenizeFlowStatement(statement) {
     }
     if (isQuoteOpener(clean, cursor)) { quote = ch; cursor += 1; continue; }
     if (ch === '[') { depthBracket += 1; cursor += 1; continue; }
-    if (ch === ']') { depthBracket = Math.max(0, depthBracket - 1); cursor += 1; continue; }
+    if (ch === ']') {
+      if (inAsym) inAsym = false;
+      else depthBracket = Math.max(0, depthBracket - 1);
+      cursor += 1;
+      continue;
+    }
+    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(clean[cursor - 1] || '')) {
+      inAsym = true;
+      cursor += 1;
+      continue;
+    }
     if (ch === '(') { depthParen += 1; cursor += 1; continue; }
     if (ch === ')') { depthParen = Math.max(0, depthParen - 1); cursor += 1; continue; }
     if (ch === '{') { depthBrace += 1; cursor += 1; continue; }
     if (ch === '}') { depthBrace = Math.max(0, depthBrace - 1); cursor += 1; continue; }
 
-    if (depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
+    if (!inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
       const slice = clean.slice(cursor);
       let matched = null;
       for (let p = 0; p < arrowPatterns.length; p += 1) {
@@ -362,6 +373,13 @@ function assignWorkflowColumns(nodes, edges, direction) {
       else if (c === 0) dfs(e.to);
     }
     color.set(u, 2);
+  }
+  // Start cycle-detection DFS from true in-degree-0 roots first so bidirectional edges
+  // reachable from an entry node never turn the forward link into a back-edge.
+  const rawIndeg = new Map(nodes.map((n) => [n.id, 0]));
+  for (const e of validEdges) rawIndeg.set(e.to, (rawIndeg.get(e.to) || 0) + 1);
+  for (const n of nodes) {
+    if ((rawIndeg.get(n.id) || 0) === 0 && !color.get(n.id)) dfs(n.id);
   }
   for (const n of nodes) {
     if (!color.get(n.id)) dfs(n.id);
