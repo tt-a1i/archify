@@ -167,11 +167,26 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
   }
 });
 
-test('every generated Astro asset referenced by a page exists under the Pages base', () => {
-  for (const page of [...pages, 'community.html', 'zh.html', ...['gallery', 'guide', 'start', 'community'].map(page => `zh/${page}.html`)]) {
+test('every generated Astro asset and public link referenced by any built page exists under the Pages base', () => {
+  const astroPages = [];
+  const walk = (dir, prefix = '') => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (rel === 'gallery/artifacts' || rel === 'cases/community' || rel === 'cases/explainer' || rel === 'cases/life' || rel === '_astro' || rel === 'assets') continue;
+        walk(path.join(dir, entry.name), rel);
+      } else if (entry.name.endsWith('.html')) {
+        if (/^cases\/[^/]+\.(?:architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall|visual-check)\.html$/.test(rel)) continue;
+        astroPages.push(rel);
+      }
+    }
+  };
+  walk(dist);
+  assert.ok(astroPages.length >= 20, `expected built Astro pages, found ${astroPages.length}`);
+  for (const page of astroPages) {
     for (const match of read(dist, page).matchAll(/(?:href|src)="(\/archify\/[^"?#]+)"/g)) {
       const relative = match[1].slice('/archify/'.length) || 'index.html';
-      assert.ok(fs.statSync(path.join(dist, relative)).isFile(), match[1]);
+      assert.ok(fs.statSync(path.join(dist, relative)).isFile(), `${page} -> ${match[1]}`);
     }
   }
 });
