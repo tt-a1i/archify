@@ -77,6 +77,7 @@ test('both deployments require successful shards testing identical website files
   const write = (shard, content) => fs.writeFileSync(path.join(cwd, `${shard}.sha256`), content);
   write(1, 'build A');
   assert.equal(run('cloudflare', 'success', 'false'), 0, 'ordinary dev runs check shard 1 only for Cloudflare');
+  assert.notEqual(run('cloudflare', 'success', ''), 0, 'missing cloudflareFull fails closed to requiring both shards');
   assert.notEqual(run('cloudflare', 'success', 'true'), 0, 'exhaustive runs require both Cloudflare shards');
   write(2, 'build B');
   assert.notEqual(run('cloudflare', 'success', 'true'), 0);

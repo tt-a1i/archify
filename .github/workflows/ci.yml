@@ -906,7 +906,7 @@ jobs:
         if: matrix.target == 'cloudflare'
         shell: bash
         run: |
-          if [[ "$CLOUDFLARE_FULL" == "true" ]]; then
+          if [[ "$CLOUDFLARE_FULL" != "false" ]]; then
             pnpm run test:browser --shard=${{ matrix.shard }}/2
           else
             node --test --test-name-pattern="real Chrome" ../test/site-language-continuity.test.mjs test/agent-diagrams-browser.test.mjs
@@ -975,7 +975,7 @@ jobs:
         run: |
           test "$VERIFY_RESULT" = success
           test -s 1.sha256
-          if [[ "$TARGET" == pages || "$CLOUDFLARE_FULL" == true ]]; then
+          if [[ "$TARGET" == pages || "$CLOUDFLARE_FULL" != false ]]; then
             cmp 1.sha256 2.sha256
           fi
           if [[ "$TARGET" == pages ]]; then

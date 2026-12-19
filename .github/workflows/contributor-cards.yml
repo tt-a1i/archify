@@ -5,11 +5,13 @@ on:
     paths:
       - 'tools/contributor-cards/**'
       - '.github/workflows/contributor-cards.yml'
+      - '.github/actions/setup-chrome/**'
   push:
     branches: [main, dev]
     paths:
       - 'tools/contributor-cards/**'
       - '.github/workflows/contributor-cards.yml'
+      - '.github/actions/setup-chrome/**'
   pull_request_target:
     types: [closed]
     branches: [main, dev]
