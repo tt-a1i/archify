@@ -364,10 +364,9 @@ The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`;
 suites there so both workflows keep the same coverage. Website browser suites
 support `pnpm --dir website run test:browser --list` and `--shard=1/2` /
 `--shard=2/2`, while omitting `--shard` runs all ten files locally. `pnpm run test:full`
-retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts,
-Story media, and checked-in site-language integration. Website CI runs the
-site-language integration. When render inputs change without a website job,
-the generated-output job also exercises the site builders without Chrome.
+retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts
+and Story media checks. Website CI runs the built site navigation and
+language continuity checks via `pnpm --dir website run test:browser`.
 
 On Ubuntu the browser jobs use preinstalled Google Chrome 120 or newer when
 available. The pinned setup action installs stable Chrome and dependencies as

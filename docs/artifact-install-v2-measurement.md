@@ -1,6 +1,6 @@
 # Artifact → Install v2 measurement contract
 
-Artifact → Install v2 is a bounded change to the Astro Start journey. Proof Lab cards link to `start?type=<type>&source=gallery` (`start.html?type=<type>&source=gallery` on GitHub Pages), and the Start page selects the matching typed recipe and can copy the selected agent's installation request plus the bounded first-use prompt in one action.
+Artifact → Install v2 is a bounded change to the Astro Start journey. Proof Lab cards link to `start?type=<type>&source=gallery` (`start.html?type=<type>&source=gallery` on GitHub Pages), and the Start page selects the matching typed recipe and can copy the selected agent's installation request plus the bounded first-use prompt in one action. Generated artifacts no longer emit the former footer link; `source=artifact` remains accepted by `website/src/scripts/start.js` only for compatibility with already-shared artifact URLs.
 
 The page records only 7 coarse interaction steps via `window.ArchifyStartMetrics`:
 
@@ -24,6 +24,7 @@ Events are capped at the latest 24 entries in `sessionStorage` under `archify.st
 
 Within a controlled browser test or an explicitly instrumented host, compute:
 
+- Legacy artifact arrival share: `source=artifact` `start_view` / all `start_view` (accepted only for compatibility with already-shared URLs)
 - Gallery arrival share: `source=gallery` `start_view` / all `start_view`
 - Direct arrival share: `source=direct` `start_view` / all `start_view`
 - README arrival share: `source=readme` `start_view` / all `start_view`

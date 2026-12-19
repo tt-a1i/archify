@@ -347,17 +347,6 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   }
 });
 
-test('release docs disclose that mutable Release assets are verified only at deployment time', () => {
-  const contributing = fs.readFileSync(
-    path.join(repoRoot, 'CONTRIBUTING.md'),
-    'utf8',
-  );
-  assert.match(contributing, /verifies the Release asset at deployment time/);
-  assert.match(contributing, /replacing an asset after deployment will not automatically re-trigger verification/);
-  assert.match(contributing, /immutable release/i);
-  assert.match(contributing, /never replace published assets/);
-});
-
 test('GitHub Pages deploys the verified website artifact only after every repository gate succeeds', () => {
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
   const job = workflowJob(workflow, 'deploy-pages');

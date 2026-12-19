@@ -41,8 +41,39 @@ test('public staging retains required downloads, site assets and published cases
     'assets/sponsors/archify-kimi-work.png', 'assets/community/qq-qr.png',
     'assets/community/wechat-qr.png', 'assets/archify-readme-hero.png',
     'assets/code-analysis-c7/finding-evidence.jpg', 'assets/community/discord.svg',
+    'assets/site-language.js', 'assets/site-navigation.css',
   ];
   for (const file of blocked) assert.equal(fs.existsSync(path.join(output, file)), false, `${file} must not be staged`);
+  const allowedAssets = new Set([
+    'assets/archify-architecture.png', 'assets/archify-class.png', 'assets/archify-dark.png',
+    'assets/archify-dataflow.png', 'assets/archify-erd.png', 'assets/archify-lifecycle.png',
+    'assets/archify-lockup-dark.svg', 'assets/archify-lockup-light.svg', 'assets/archify-mark.svg',
+    'assets/archify-sequence.png', 'assets/archify-social-preview.png', 'assets/archify-timeline.png',
+    'assets/archify-tree.png', 'assets/archify-waterfall.png', 'assets/archify-workflow.png',
+    'assets/code-analysis-views/atlas.png', 'assets/code-analysis-views/atlas-3d.png',
+    'assets/explainer/finalize-delivery.webp', 'assets/explainer/first-rental.webp',
+    'assets/explainer/p99-tail-latency.webp', 'assets/explainer/tls-first-visit.webp',
+    'assets/life/job-search.lifecycle.webp', 'assets/life/leave-plan.workflow.webp',
+    'assets/life/monthly-money.dataflow.webp', 'assets/life/renting.sequence.webp',
+    'assets/sponsors/Devin_Primary_Logo.svg', 'assets/sponsors/Devin_Primary_Logo_Light.svg',
+    'assets/sponsors/Devin_Symbol.svg', 'assets/sponsors/Devin_Symbol_Light.svg',
+    'assets/sponsors/modelflare-logo-dark.png', 'assets/sponsors/yuzuapi-logo-dark.svg',
+    'assets/sponsors/yuzuapi-logo-light.svg',
+  ]);
+  const stagedAssets = [];
+  const walkAssets = (dir, prefix = 'assets') => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (rel === 'assets/contributors') continue;
+        walkAssets(path.join(dir, entry.name), rel);
+      } else {
+        stagedAssets.push(rel);
+      }
+    }
+  };
+  walkAssets(path.join(output, 'assets'));
+  assert.deepEqual(new Set(stagedAssets), allowedAssets, 'staged docs/assets must match the independent allowlist exactly');
 });
 
 test('public staging excludes internal and untracked files and rejects symlinks and URL collisions', () => {

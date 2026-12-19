@@ -15,7 +15,7 @@ const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crosso
 const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
 const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
 const semanticsTests = {
-  'release-docs': ['release-package-gates.test.mjs'],
+  'release-docs': ['release-docs-contract.test.mjs'],
   'compatibility-gate': ['compatibility-gate.test.mjs'],
   'explainer-privacy': ['explainer-privacy-trim.test.mjs'],
   'explainer-examples': ['explainer-layout.test.mjs'],
@@ -189,7 +189,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...plan.codeAnalysisTests]);
   }
   if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
-  if (owners.includes('start-metrics')) run(['--test', 'website/test/migration.test.mjs']);
+  if (owners.includes('start-metrics')) run(['--test', 'website/test/start-metrics.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;

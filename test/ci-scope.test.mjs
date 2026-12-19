@@ -364,8 +364,8 @@ test('five README languages and changelog use documentation checks and preserve 
     for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) assert.equal(plan[gate], false, `${file}: ${gate}`);
   }
   assert.deepEqual(
-    selectAffectedTests(classifyPaths(['CONTRIBUTING.md']).owners, [], [...available, 'test/compatibility-gate.test.mjs', 'test/release-package-gates.test.mjs']),
-    ['test/community-proof-intake.test.mjs', 'test/compatibility-gate.test.mjs', 'test/release-package-gates.test.mjs'],
+    selectAffectedTests(classifyPaths(['CONTRIBUTING.md']).owners, [], [...available, 'test/compatibility-gate.test.mjs', 'test/release-docs-contract.test.mjs', 'test/release-package-gates.test.mjs']),
+    ['test/community-proof-intake.test.mjs', 'test/compatibility-gate.test.mjs', 'test/release-docs-contract.test.mjs'],
   );
   const evidenceOnly = classifyPaths(['docs/evidence/review/shot.png']);
   assert.deepEqual(selectAffectedTests(evidenceOnly.owners, [], available), ['test/community-proof-intake.test.mjs']);
@@ -391,7 +391,10 @@ test('documentation workflow installs parser dependencies and runs the affected 
   assert.match(steps[install].if, /scope == 'docs'/);
   assert.match(steps[install].if, /'readme'/);
   assert.match(steps[install].if, /'changelog'/);
+  assert.match(steps[install].if, /'policy'/);
+  assert.match(steps[install].if, /'compatibility-gate'/);
   assert.match(steps[install].run, /^pnpm --filter archify-repository install --frozen-lockfile\b/);
+  assert.equal(steps[install].if, steps[install - 1].if, 'setup-pnpm and install dependencies must share the same docs owners condition');
   assert.equal(steps[check].if, "steps.classify.outputs.scope == 'docs'");
   assert.equal(steps[check].run, 'node scripts/run-affected-tests.mjs');
   assert.equal(steps[check].env.CI_TEST_OWNERS, '${{ steps.classify.outputs.owners }}');

@@ -103,10 +103,11 @@ test('real Chrome preserves language through entry, navigation, selection, refre
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real site regression.',
   timeout: 120000,
 }, async () => {
-  const builtSite = !!process.env.ARCHIFY_SITE_ROOT;
-  const chineseLang = builtSite ? 'zh-Hans' : 'zh-CN';
-  const docsRoot = process.env.ARCHIFY_SITE_ROOT ? path.resolve(process.env.ARCHIFY_SITE_ROOT) : path.join(repoRoot, 'docs');
-  const basePath = process.env.ARCHIFY_SITE_ROOT ? (process.env.ARCHIFY_SITE_BASE ?? '/archify') : '';
+  const docsRoot = path.resolve(process.env.ARCHIFY_SITE_ROOT || path.join(repoRoot, 'website/dist'));
+  assert.ok(fs.existsSync(path.join(docsRoot, 'index.html')), `Built Astro site missing at ${docsRoot}; run pnpm --dir website run build or set ARCHIFY_SITE_ROOT.`);
+  const builtSite = true;
+  const chineseLang = 'zh-Hans';
+  const basePath = process.env.ARCHIFY_SITE_BASE ?? '/archify';
   const server = startStaticServer(docsRoot, basePath);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -304,20 +305,16 @@ test('real Chrome preserves language through entry, navigation, selection, refre
       visibleCount: document.querySelectorAll('.showcase-card:not([hidden])').length
     })`), { language: chineseLang, selected: 'true', visibleCount: 2 });
 
-    if (builtSite) {
-      await evaluate(browser, sessionId, "history.replaceState(null, '', location.pathname + '?type=architecture&utm_source=switch#proof')");
-      assert.equal(await evaluate(browser, sessionId, 'document.querySelector("[data-language-switch]").tagName'), 'A');
-      await clickAndNavigate(browser, sessionId, '[data-language-switch]');
-      assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'en', '?type=architecture&utm_source=switch#proof'));
-      assert.equal(await evaluate(browser, sessionId, `document.querySelector('[data-filter="architecture"]').getAttribute('aria-pressed')`), 'true');
-      await clickAndNavigate(browser, sessionId, '[data-language-switch]');
-      assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'zh', '?type=architecture&utm_source=switch#proof'));
-      assert.equal(await evaluate(browser, sessionId, 'document.documentElement.lang'), chineseLang);
-      await clickAndNavigate(browser, sessionId, '[data-language-switch]');
-      assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'en', '?type=architecture&utm_source=switch#proof'));
-    } else {
-      await evaluate(browser, sessionId, 'document.getElementById("language").click()');
-    }
+    await evaluate(browser, sessionId, "history.replaceState(null, '', location.pathname + '?type=architecture&utm_source=switch#proof')");
+    assert.equal(await evaluate(browser, sessionId, 'document.querySelector("[data-language-switch]").tagName'), 'A');
+    await clickAndNavigate(browser, sessionId, '[data-language-switch]');
+    assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'en', '?type=architecture&utm_source=switch#proof'));
+    assert.equal(await evaluate(browser, sessionId, `document.querySelector('[data-filter="architecture"]').getAttribute('aria-pressed')`), 'true');
+    await clickAndNavigate(browser, sessionId, '[data-language-switch]');
+    assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'zh', '?type=architecture&utm_source=switch#proof'));
+    assert.equal(await evaluate(browser, sessionId, 'document.documentElement.lang'), chineseLang);
+    await clickAndNavigate(browser, sessionId, '[data-language-switch]');
+    assert.equal(await evaluate(browser, sessionId, 'location.href'), pageUrl('gallery.html', 'en', '?type=architecture&utm_source=switch#proof'));
     assert.equal(await evaluate(browser, sessionId, 'document.documentElement.lang'), 'en');
     assert.equal(await evaluate(browser, sessionId, 'document.querySelector(".nav-logo-path").textContent'), '/ proof lab');
     assert.deepEqual(await evaluate(browser, sessionId, `Array.from(document.querySelectorAll('[data-filter]')).map(function (button) {

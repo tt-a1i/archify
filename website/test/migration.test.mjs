@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
-import { SCENARIO_RECIPES } from '../../archify/recipes/scenarios.mjs';
 import { isPublicDocsPath } from '../scripts/stage-public.mjs';
 import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
@@ -111,12 +110,95 @@ test('homepage version labels and footer translations match the Skill package id
   assert.ok(copy.zh['footer-meta'].includes(`v${version}`), 'Chinese footer translation must show current version');
 });
 
-test('guide search preserves recipe IDs and matches whitespace-separated signals', () => {
+test('gallery.html cards, create links, engineering receipts, and community CTA match the gallery manifest', () => {
+  const manifest = JSON.parse(read(docs, 'gallery/manifest.json'));
+  const dom = parse(read(dist, 'gallery.html'));
+  const cards = elements(dom, 'article').filter((node) => (attr(node, 'class') || '').split(/\s+/).includes('showcase-card'));
+  assert.equal(cards.length, manifest.entries.length);
+  for (const entry of manifest.entries) {
+    const card = cards.find((node) => attr(node, 'data-proof-id') === entry.id);
+    assert.ok(card, `missing gallery card for ${entry.id}`);
+    assert.equal(attr(card, 'data-type'), entry.type, `${entry.id}: card data-type`);
+    const createLinks = elements(card, 'a').filter((node) => (attr(node, 'class') || '').split(/\s+/).includes('create-link'));
+    assert.equal(createLinks.length, 1, `${entry.id}: exactly one create link`);
+    assert.equal(attr(createLinks[0], 'href'), `start.html?type=${entry.type}&source=gallery`, `${entry.id}: create link href`);
+    const receipts = elements(card, 'div').filter((node) => (attr(node, 'class') || '').split(/\s+/).includes('engineering-proof'));
+    if (entry.engineeringProfile) {
+      assert.equal(receipts.length, 1, `${entry.id}: engineering receipt missing`);
+      const text = elements(receipts[0], 'strong').flatMap((n) => (n.childNodes || []).map((c) => c.value || '')).join('');
+      assert.equal(text, `${entry.engineeringProfile.replaceAll('-', ' ').toUpperCase()} · PASS`);
+    } else {
+      assert.equal(receipts.length, 0, `${entry.id}: unexpected engineering receipt`);
+    }
+    const shaSpans = elements(card, 'span').filter((node) => attr(node, 'title') === entry.artifactSha256);
+    assert.equal(shaSpans.length, 1, `${entry.id}: artifact sha256 receipt missing`);
+  }
+  const callout = elements(dom, 'div').find((node) => (attr(node, 'class') || '').split(/\s+/).includes('community-callout'));
+  assert.ok(callout, 'community callout missing');
+  const cta = elements(callout, 'a').find((node) => attr(node, 'href') === 'https://github.com/tt-a1i/archify/issues/new?template=showcase.yml');
+  assert.ok(cta, 'community showcase issue link missing');
+  assert.match(attr(cta, 'rel') || '', /\bnoopener\b/);
+  assert.match(attr(cta, 'rel') || '', /\bnoreferrer\b/);
+});
+
+test('start.html embeds bilingual prompts and chooser controls for every gallery diagram type', () => {
+  const manifest = JSON.parse(read(docs, 'gallery/manifest.json'));
+  const galleryTypes = [...new Set(manifest.entries.map((entry) => entry.type))];
+  const dom = parse(read(dist, 'start.html'));
+  const dataNode = byId(dom, 'start-data');
+  assert.ok(dataNode, '#start-data script missing');
+  const startData = JSON.parse(dataNode.childNodes.map((n) => n.value || '').join(''));
+  const typeButtons = new Set(elements(dom, 'button').map((node) => attr(node, 'data-type')).filter(Boolean));
+  for (const type of galleryTypes) {
+    assert.ok(startData[type], `start-data missing gallery type ${type}`);
+    assert.ok(typeButtons.has(type), `missing [data-type="${type}"] chooser button`);
+    for (const lang of ['en', 'zh']) {
+      assert.ok(startData[type][lang]?.descriptionPrompt?.trim(), `${type}.${lang}.descriptionPrompt missing`);
+      assert.ok(startData[type][lang]?.repositoryPrompt?.trim(), `${type}.${lang}.repositoryPrompt missing`);
+    }
+  }
+  const agentButtons = new Set(elements(dom, 'button').map((node) => attr(node, 'data-agent')).filter(Boolean));
+  for (const agent of ['cursor', 'codex', 'claude-code', 'opencode', 'github-copilot', 'devin']) {
+    assert.ok(agentButtons.has(agent), `missing [data-agent="${agent}"] chooser button`);
+  }
+  const inputButtons = new Set(elements(dom, 'button').map((node) => attr(node, 'data-input')).filter(Boolean));
+  assert.deepEqual(inputButtons, new Set(['description', 'repository']));
+});
+
+test('index.html proof aperture keeps accessible tab wiring, sandbox constraints, and keyboard switching', () => {
+  const dom = parse(read(dist, 'index.html'));
+  const hero = elements(dom, 'section').find((node) => attr(node, 'data-proof-aperture') === 'first-fold');
+  assert.ok(hero, 'first-fold proof aperture section missing');
+  const proofTabs = byId(dom, 'proof-tabs');
+  assert.ok(proofTabs, '#proof-tabs tablist missing');
+  const tabs = elements(proofTabs, 'button').filter((node) => attr(node, 'role') === 'tab');
+  assert.ok(tabs.length >= 4, `expected proof tabs, found ${tabs.length}`);
+  for (const tab of tabs) {
+    assert.equal(attr(tab, 'aria-controls'), 'hero-proof-panel', 'proof tab must control #hero-proof-panel');
+  }
+  const proofFrame = byId(dom, 'hero-proof-frame');
+  assert.equal(attr(proofFrame, 'loading'), 'eager', 'primary proof iframe must load eagerly');
+  assert.equal(attr(proofFrame, 'sandbox'), 'allow-scripts allow-same-origin', 'primary proof iframe sandbox');
+  const pageFrame = byId(dom, 'hero-page-frame');
+  assert.equal(attr(pageFrame, 'sandbox'), 'allow-scripts allow-same-origin', 'explainer page iframe sandbox');
+  const indexScript = read(path.join(root, 'src/scripts'), 'index.js');
+  for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+    assert.ok(indexScript.includes(`'${key}'`), `proof tabs must handle keyboard key ${key}`);
+  }
+  assert.match(indexScript, /focus:\s*true/);
+});
+
+test('guide search preserves recipe IDs and matches whitespace-separated signals against built guide.html data', () => {
+  const dom = parse(read(dist, 'guide.html'));
+  const guideDataNode = byId(dom, 'guide-data');
+  assert.ok(guideDataNode, '#guide-data missing from built guide.html');
+  const embeddedRecipes = JSON.parse(guideDataNode.childNodes.map((n) => n.value || '').join(''));
+  assert.ok(embeddedRecipes.length > 0, 'built guide.html must embed recipes');
   const source = read(path.join(root, 'src/scripts'), 'guide.js');
   const functions = source.slice(source.indexOf('function normalize('), source.indexOf('function recommendation('));
-  const context = vm.createContext({ recipes: SCENARIO_RECIPES });
+  const context = vm.createContext({ recipes: embeddedRecipes });
   vm.runInContext(functions, context);
-  for (const recipe of SCENARIO_RECIPES) {
+  for (const recipe of embeddedRecipes) {
     for (const query of [recipe.id, recipe.id.replaceAll('-', '  \n\t')]) {
       const winner = context.rank(query)[0];
       assert.equal(winner.recipe.id, recipe.id, query);
@@ -124,36 +206,13 @@ test('guide search preserves recipe IDs and matches whitespace-separated signals
     }
   }
   assert.equal(context.normalize('  Ｓystem_STATE\t\n status  '), 'system state status');
-  for (const recipe of SCENARIO_RECIPES) {
+  for (const recipe of embeddedRecipes) {
     for (const [signal] of recipe.signals.filter(([signal]) => signal.includes(' '))) {
       const spaced = signal.replaceAll(' ', '  \n\t');
       const scores = query => JSON.stringify(context.rank(query).map(({ recipe, score }) => [recipe.id, score]));
       assert.equal(scores(spaced), scores(signal), signal);
     }
   }
-});
-
-test('start page privacy metrics match the measurement contract with all 7 events and no network calls', () => {
-  const script = read(path.join(root, 'src/scripts'), 'start.js');
-  const contract = read(repoRoot, 'docs/artifact-install-v2-measurement.md');
-  const events = [
-    'start_view',
-    'starter_copy',
-    'global_install_copy',
-    'project_install_copy',
-    'agent_install_prompt_copy',
-    'prompt_copy',
-    'proof_open',
-  ];
-  for (const step of events) {
-    assert.ok(script.includes(`'${step}'`), `start.js missing event ${step}`);
-    assert.ok(contract.includes(`\`${step}\``), `measurement doc missing event ${step}`);
-  }
-  assert.match(script, /archify\.start\.events\.v1/);
-  assert.match(script, /ArchifyStartMetrics/);
-  assert.doesNotMatch(script, /\bfetch\s*\(|sendBeacon|XMLHttpRequest/);
-  assert.match(contract, /No network request/);
-  assert.match(contract, /First-diagram success is not observable from this static page/);
 });
 
 test('all existing non-page public URLs retain exact bytes outside the declared artifact metadata block', () => {
