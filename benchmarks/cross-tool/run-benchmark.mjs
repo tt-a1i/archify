@@ -269,6 +269,29 @@ function renderMarkdownReport(report) {
     );
   }
 
+  if (report.equivalenceFailures?.length) {
+    lines.push(
+      '',
+      '## Equivalence Failures (All 5 Source Formats)',
+      '',
+      '| Task | Format | Selected | Details |',
+      '| --- | --- | --- | --- |',
+    );
+    for (const fail of report.equivalenceFailures) {
+      const details = [
+        fail.error,
+        fail.missingNodes.length ? `missingNodes=${fail.missingNodes.join(',')}` : '',
+        fail.extraNodes.length ? `extraNodes=${fail.extraNodes.join(',')}` : '',
+        fail.missingEdges.length ? `missingEdges=${fail.missingEdges.join(',')}` : '',
+        fail.extraEdges.length ? `extraEdges=${fail.extraEdges.join(',')}` : '',
+        fail.missingAttributes.length ? `missingAttrs=${fail.missingAttributes.join(',')}` : '',
+        fail.extraAttributes.length ? `extraAttrs=${fail.extraAttributes.join(',')}` : '',
+        fail.sequenceOrderOk === false ? 'sequenceOrderMismatch' : '',
+      ].filter(Boolean).join('; ');
+      lines.push(`| ${fail.taskId} | ${fail.format} | ${fail.selected ? 'yes' : 'no'} | ${details || 'mismatch'} |`);
+    }
+  }
+
   lines.push(
     '',
     '## Honest Trade-Offs',
@@ -303,6 +326,7 @@ function main() {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cross-tool-'));
   const runs = [];
+  const equivalenceFailures = [];
   let hasFailure = false;
 
   try {
@@ -310,7 +334,26 @@ function main() {
       const taskDir = path.join(CORPUS_DIR, id);
       const eq = verifyTaskEquivalence(taskDir);
       const task = eq.manifest;
-      if (!eq.ok) hasFailure = true;
+      if (!eq.ok) {
+        hasFailure = true;
+        for (const [format, detail] of Object.entries(eq.results)) {
+          if (!detail.ok) {
+            equivalenceFailures.push({
+              taskId: task.id,
+              format,
+              selected: args.tools.includes(format),
+              error: detail.error || null,
+              missingNodes: detail.missingNodes || [],
+              extraNodes: detail.extraNodes || [],
+              missingEdges: detail.missingEdges || [],
+              extraEdges: detail.extraEdges || [],
+              missingAttributes: detail.missingAttributes || [],
+              extraAttributes: detail.extraAttributes || [],
+              sequenceOrderOk: detail.sequenceOrderOk ?? true,
+            });
+          }
+        }
+      }
 
       for (const tool of args.tools) {
         const eqOk = eq.results[tool]?.ok === true;
@@ -380,6 +423,7 @@ function main() {
     selectedTools: args.tools,
     taskCount: selectedTaskIds.length,
     toolEnv,
+    equivalenceFailures,
     summary: summarizeByTool(args.tools, toolEnv, runs),
     runs,
   };
@@ -395,6 +439,12 @@ function main() {
   for (const tool of args.tools) {
     const s = report.summary[tool];
     console.log(`- ${tool}: available=${s.available}, passed=${s.passed}/${s.total}, skipped=${s.skipped}, failed=${s.failed}, equiv=${s.equivalencePassed}/${s.total}`);
+  }
+  if (equivalenceFailures.length) {
+    console.error(`Equivalence failures (${equivalenceFailures.length}):`);
+    for (const fail of equivalenceFailures) {
+      console.error(`- ${fail.taskId} [${fail.format}] (selected=${fail.selected}): ${fail.error || 'mismatch against manifest.json'}`);
+    }
   }
 
   if (args.strict && hasFailure) process.exit(1);
