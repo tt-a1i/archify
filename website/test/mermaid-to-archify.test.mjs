@@ -618,11 +618,17 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(pctLabel.stats.edges, 1);
 
   // Single-quoted labels preserve literal '%%' and '"' without triggering comments or multiline mode.
-  const singleQuotePct = parseMermaidToArchify("flowchart LR\n  A['50%% complete'] --> B\n  C['Need \"character'] --> D");
+  const singleQuotePct = parseMermaidToArchify("flowchart LR\n  A['50%% complete'] --> B\n  C['Need \"character'] --> D\n  E['Rollout (50%% complete)'] --> F");
   assert.equal(singleQuotePct.ok, true);
-  assert.equal(singleQuotePct.stats.edges, 2);
+  assert.equal(singleQuotePct.stats.edges, 3);
   assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'A')?.label, '50%% complete');
   assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'C')?.label, 'Need "character');
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'E')?.label, 'Rollout (50%% complete)');
+
+  // Adjacent comment right after closing single quote on subgraph title must preserve '%%' inside title.
+  const sgComment = parseMermaidToArchify("flowchart LR\n  subgraph '50%% complete'%% notes\n    A --> B\n  end");
+  assert.equal(sgComment.ok, true);
+  assert.equal(sgComment.diagram.lanes[0].label, '50%% complete');
 
   // Leading apostrophes in edge labels must not hide trailing comments or later multiline double-quoted labels.
   const apoComment = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[Done] %% see [ticket]");

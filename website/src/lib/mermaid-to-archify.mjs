@@ -820,6 +820,8 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
     // without misclassifying leading apostrophes (e.g. `'24 report`) as quote openers.
     // Only unclosed double quotes continue across physical lines.
     const hasSingleQuoteClose = (s, openIdx) => {
+      const prev = openIdx > 0 ? s[openIdx - 1] : '';
+      const inDelimitedLabel = /[\[\({|>]/.test(prev);
       for (let k = openIdx + 1; k < s.length; k += 1) {
         const c = s[k];
         if (c === '\\' && k + 1 < s.length) {
@@ -828,11 +830,11 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
         }
         if (c === "'") {
           const next = s[k + 1] || '';
-          return !next || /[\s\])}|;]/.test(next);
+          return !next || /[\s\])}|;]/.test(next) || s.startsWith('%%', k + 1);
         }
-        // Leading apostrophe in an edge label (`-- '24 report --> B[Customers' reports]`)
-        // crosses an arrow or shape opener before any apostrophe; never treat it as a quote.
-        if (c === '[' || c === '(' || c === '{' || s.startsWith('-->', k) || s.startsWith('---', k) || s.startsWith('-.->', k) || s.startsWith('==>', k)) {
+        // Only reject crossing arrows/shape openers when the apostrophe is NOT inside
+        // a delimited label (e.g. inline edge label `-- '24 report --> B[Customers' reports]`).
+        if (!inDelimitedLabel && (c === '[' || c === '(' || c === '{' || s.startsWith('-->', k) || s.startsWith('---', k) || s.startsWith('-.->', k) || s.startsWith('==>', k))) {
           return false;
         }
       }
