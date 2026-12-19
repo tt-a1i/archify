@@ -4,8 +4,25 @@ export { documentDigest as analysisDigest };
 
 // Supplemental source is already bound by the evidence and report digests.
 // Duplicate copies of those bytes do not change a task's capture identity.
+// An external category mapping only regroups imported findings, so the
+// identity is computed as if the source had no mapping.
 export function taskAnalysisDigest(doc) {
   const { externalEvidence, ...capture } = doc;
+  const external = capture.analysis?.external;
+  if (Array.isArray(external) && external.some(source => source && Object.hasOwn(source, 'categories'))) {
+    capture.analysis = { ...capture.analysis, external: external.map(source => {
+      if (!source || !Object.hasOwn(source, 'categories')) return source;
+      const { categories, ...rest } = source;
+      return rest;
+    }) };
+  }
+  if (Array.isArray(capture.diagnostics) && capture.diagnostics.some(d => d?.external && Object.hasOwn(d.external, 'category'))) {
+    capture.diagnostics = capture.diagnostics.map(d => {
+      if (!d?.external || !Object.hasOwn(d.external, 'category')) return d;
+      const { category, ...external } = d.external;
+      return { ...d, dimension: 'conventions', external };
+    });
+  }
   return documentDigest(capture);
 }
 
