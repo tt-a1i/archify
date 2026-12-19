@@ -39,11 +39,12 @@ test('Story Stage steps through settled shots, presents, and returns to playback
     assert.equal(response.exceptionDetails, undefined, response.exceptionDetails?.exception?.description);
     return response.result.value;
   };
-  const key = async (key, code = key) => {
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code });
+  const key = async (key, code = key, modifiers = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, modifiers });
   };
   const resize = width => send('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: false });
   await resize(768);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
   await send('Page.navigate', { url: pathToFileURL(path.join(dir, 'stage.html')).href });
   await loaded;
@@ -124,6 +125,27 @@ test('Story Stage steps through settled shots, presents, and returns to playback
   assert.equal(await evaluate('StoryStage.state().time'), 0);
   await key('Escape');
   assert.equal(await evaluate('document.activeElement.id'), 'stage-preset');
+  await t.test('Tab leaves each open menu in one focus move and Shift+Tab follows the reverse order', async () => {
+    for (const id of ['stage-preset', 'stage-export']) {
+      for (const backwards of [false, true]) {
+        await evaluate(`document.getElementById('${id}').click();
+          window.firstFocus = null;
+          document.addEventListener('focusin', e => { firstFocus = e.target; }, { once: true });`);
+        await key('Tab', 'Tab', backwards ? 8 : 0);
+        const state = await evaluate(`(() => {
+          const focused = document.activeElement;
+          const trigger = document.getElementById('${id}');
+          return { expanded: trigger.getAttribute('aria-expanded'), id: focused.id,
+            movedOnce: firstFocus === focused, outside: focused !== document.body && !trigger.nextElementSibling.contains(focused) };
+        })()`);
+        assert.equal(state.expanded, 'false');
+        assert.ok(state.movedOnce && state.outside, JSON.stringify(state));
+        if (backwards) assert.equal(state.id, id);
+        else if (id === 'stage-preset') assert.equal(state.id, 'stage-export');
+        else assert.notEqual(state.id, id);
+      }
+    }
+  });
   await evaluate('document.getElementById("stage-range").focus()');
   await key('ArrowRight');
   assert.equal(await evaluate('StoryStage.state().shotIndex'), 0);

@@ -8,8 +8,8 @@ import test from 'node:test';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { attachPrPack } from '../archify/pr/attach.mjs';
 import { RISK_VERDICTS, fillAssets, findRiskVerdict, renderPackMarkdown, replacePackBlock, themedPicture } from '../archify/pr/markdown.mjs';
-import { resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
-import { attr, prepareStageSvg, visitAst } from '../archify/story/component-stage.mjs';
+import { compilePrStorySvg, resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
+import { attr, parseSvgElement, prepareStageSvg, textContent, visitAst } from '../archify/story/component-stage.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import { git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 import { parseXml } from './helpers/xml.mjs';
@@ -950,6 +950,61 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
   assert.equal(emptyRes.status, 1);
   assert.equal(JSON.parse(emptyRes.stdout).diagnostics[0].code, 'pr-story/empty-diff');
   fs.rmSync(repo.root, { recursive: true, force: true });
+});
+
+function pairedStory(theme) {
+  const views = ['zh-CN', 'en'].map((locale, i) => ({
+    id: i ? 'after' : 'before', type: 'architecture', diagram: { meta: { locale } },
+  }));
+  const svg = '<svg viewBox="0 0 200 120"><g data-node-id="api" data-change="modified">'
+    + '<rect x="20" y="30" width="160" height="60"/>'
+    + '<g data-change-badge="modified"><rect x="155" y="35" width="18" height="13"/></g></g></svg>';
+  return compilePrStorySvg({
+    theme, pack: { views }, bakedViews: new Map(views.map(({ id }) => [id, new Map([[theme, svg]])])),
+    story: {
+      title: 'API transition', duration: 10,
+      stages: [{ view: 'before', end: 5 }, { view: 'after', start: 4 }],
+      pair: { before: 'before', after: 'after', at: 4, shared: [{ id: 'api', label: 'API & jobs' }] },
+      steps: [{ at: 0, title: 'Baseline' }, { at: 4, title: 'New label' }],
+    },
+  }).svg;
+}
+
+test('PR story adds a shared label without targeting a missing old label', () => {
+  const svg = pairedStory('light');
+  parseXml(svg);
+  const shared = visitAst(parseSvgElement(svg)).find(node => attr(node, 'id') === 'story-shared-api');
+  const label = visitAst(shared).find(node => attr(node, 'data-node-label') !== undefined);
+  assert.equal(textContent(label), 'API & jobs');
+  assert.doesNotMatch(svg, /data-story-shared-old-label/);
+});
+
+test('inline light and dark PR stories have disjoint keyframes and scoped animation bindings', () => {
+  const names = new Set();
+  for (const theme of ['light', 'dark']) {
+    const svg = pairedStory(theme);
+    const frames = [...svg.matchAll(/@keyframes ([\w-]+)\{/g)].map(match => match[1]);
+    assert.ok(frames.length > 0);
+    for (const name of frames) {
+      assert.ok(!names.has(name), `Duplicate keyframes ${name}`);
+      names.add(name);
+    }
+    const bindings = svg.split('\n').filter(line => line.includes('{animation:') && !line.startsWith('@media'));
+    assert.ok(bindings.length > 0);
+    for (const rule of bindings) {
+      assert.ok(rule.startsWith(`svg[data-theme="${theme}"][data-archify-bake] `), rule);
+      assert.ok(frames.includes(rule.match(/\{animation:([\w-]+)/)[1]));
+    }
+  }
+});
+
+test('PR story uses each view’s locale for badge text and font size, including the shared target badge', () => {
+  const svg = pairedStory('light');
+  const badges = visitAst(parseSvgElement(svg)).filter(node => attr(node, 'class') === 't-change-badge-modified');
+  assert.deepEqual(badges.map(node => [attr(node, 'font-size'), textContent(node)]), [
+    ['10.5', '~ 修改'], ['9.5', '~ Modified'], ['9.5', '~ Modified'],
+  ]);
+  assert.doesNotMatch(svg, /\[data-story-node-badge\] text\{font-size:/, 'one blanket size would override the different badge sizes');
 });
 
 test('labeled node badges lift clear of node titles they would otherwise cover', () => {
