@@ -47,7 +47,7 @@ jobs:
         uses: tt-a1i/archify/integrations/github-action@main
         with:
           mode: auto              # auto, compare, or code-analysis
-          analysis-path: .        # REQUIRED for source checks in mode: auto (or narrow to src)
+          analysis-path: .        # REQUIRED for source checks in mode: auto (remove this line if using mode: compare)
           language: ts            # bundled: ts, py, java, or kotlin
           preset: classic         # any of the 8 SVG presets
           theme: both             # light, dark, or both
@@ -66,7 +66,7 @@ jobs:
 
 ### Three contract details that prevent silent surprises
 
-1. **Always set `analysis-path: .` (or `src`) in `mode: auto`:** If you omit `analysis-path` in `mode: auto` and a PR only edits source files (no tracked `*.architecture.json`), the action emits **`drift-status=skipped`** and exits **`0`** even when `fail-on-drift: 'true'`. If you want CI to fail on source drift without maintaining a JSON diagram, either set `analysis-path: .` in `mode: auto` or switch to `mode: code-analysis` (where `analysis-path` defaults to `.`).
+1. **Always set `analysis-path: .` (or `src`) in `mode: auto`, and remove it for `mode: compare`:** If you omit `analysis-path` in `mode: auto` and a PR only edits source files (no tracked `*.architecture.json`), the action emits **`drift-status=skipped`** and exits **`0`** even when `fail-on-drift: 'true'`. Conversely, if you switch to `mode: compare`, remove `analysis-path` — combining `mode: compare` with `analysis-path` fails immediately with `Use auto mode to combine compare with analysis-path.` To fail on source drift without maintaining a JSON diagram, keep `analysis-path: .` in `mode: auto` or use `mode: code-analysis` (where `analysis-path` defaults to `.`).
 2. **Sticky PR comments require BOTH `github-token` and `pull-requests: write`:** Leaving `comment-pr: 'true'` without `github-token: ${{ github.token }}` runs in **dry-run mode** and posts no comment. Add `permissions: contents: read` and `pull-requests: write` so `github-actions[bot]` can update its `<!-- archify-action-report:<id> -->` comment safely.
 3. **Inline PR image previews require `preview-base-url`:** GitHub cannot render images stored inside workflow ZIP artifacts. To display inline SVGs inside the sticky comment, host the generated SVGs from `artifact-dir` (default `.archify-action`) over public HTTPS and pass that directory URL to `preview-base-url` (without credentials, query, or fragment). The action never uploads images to any external service on its own.
 

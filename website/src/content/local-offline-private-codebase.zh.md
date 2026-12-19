@@ -21,7 +21,8 @@
 | --- | --- | --- |
 | **静态代码分析（`code-analysis prepare`）** | **是——100% 本地** | 零 LLM Token、零 Archify 云端上传；不执行目标代码、Git hooks 或包脚本。*（注：首次编译 Rust 辅助解析器需预置缓存依赖以配合 `rust.offline`。）* |
 | **渲染与 `finalize` 浏览器校验** | **是——100% 本地** | 仅调用本地 Node.js 与本地 Chrome/Chromium，HTML 与 JSON 输出到本地目录。 |
-| **查看、`Shift+E` 微调、`.excalidraw` / `.pptx` 导出** | **是——100% 本地** | 直接以 `file://` 打开，零外部请求、零账号。 |
+| **查看、`Shift+E` 微调与浏览器导出 `.excalidraw`** | **是——100% 本地** | 直接以 `file://` 打开，零外部请求、零账号。 |
+| **CLI 导出 `.excalidraw` 与 `.pptx`（`archify export-excalidraw`、`archify story pptx`）** | **是——100% 本地** | 通过本地 Node.js CLI 离线运行；`.pptx` Story 演示稿仅限 CLI（不在浏览器 Viewer 菜单内）。 |
 | **可选 AI 语义生成（自然语言/需求 → JSON）** | **取决于你配置的 Agent** | 使用你选择的模型提供方（本地 Ollama / vLLM / 内网端点，或企业版 Claude Code / Codex / Cursor）。Archify 不代理、不接收任何提示词。 |
 | **可选源码外链点击** | **仅用户主动点击时触发** | 若图内绑定了 GitHub Permalink，只有读者在联网浏览器里主动点击该链接才会发起请求。 |
 | **HTML 报告内的源码摘录** | **本地产物共享提醒** | 代码诊断生成的 HTML 包含捕获的源码片段与修复任务，请仅分享给有权查阅该仓库的同事。 |

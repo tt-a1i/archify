@@ -21,7 +21,8 @@ Security reviews fail on vague "100% private" claims. Here is the exact boundary
 | --- | --- | --- |
 | **Static Code Analysis (`code-analysis prepare`)** | **Yes — 100% local** | Zero LLM tokens, zero Archify cloud upload; does not execute target repo code, hooks, or package scripts. *(Note: first-time Rust helper build needs cached/network locked crates for `rust.offline`.)* |
 | **Diagram rendering & `finalize` browser check** | **Yes — 100% local** | Uses local Node.js + local Chrome/Chromium on your machine; outputs HTML + JSON to your folder. |
-| **Viewing, `Shift+E` Direct Edit, `.excalidraw` / `.pptx` export** | **Yes — 100% local** | Opens from `file://` in any browser with zero external requests or accounts. |
+| **Viewing, `Shift+E` Direct Edit, browser `.excalidraw` export** | **Yes — 100% local** | Opens from `file://` in any browser with zero external requests or accounts. |
+| **CLI `.excalidraw` & `.pptx` export (`archify export-excalidraw`, `archify story pptx`)** | **Yes — 100% local** | Runs offline via local Node.js CLI; `.pptx` Story decks are CLI-only (not inside the browser Viewer). |
 | **Optional AI authoring step (natural language → JSON)** | **Depends on your agent** | Uses whichever LLM provider you configure (local Ollama / vLLM / self-hosted endpoint, enterprise VPC, or Claude Code / Codex / Cursor). Archify never proxies or receives prompts. |
 | **Optional remote source-link clicks** | **User-initiated only** | If a diagram binds GitHub Permalinks, no request fires until a reader actively clicks that link in a browser with internet access. |
 | **Embedded source excerpts in HTML reports** | **Local artifact warning** | Generated Code Analysis HTML embeds captured source excerpts and fix tasks; share the file only with teammates authorized to read that repository. |

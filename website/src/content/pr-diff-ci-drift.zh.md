@@ -47,7 +47,7 @@ jobs:
         uses: tt-a1i/archify/integrations/github-action@main
         with:
           mode: auto              # auto、compare 或 code-analysis
-          analysis-path: .        # auto 模式下启用源码检测必需（也可缩小至 src）
+          analysis-path: .        # auto 模式下启用源码检测必需（若改为 mode: compare 必须移除此行）
           language: ts            # 当前内置：ts、py、java 或 kotlin
           preset: classic         # 支持全部 8 套 SVG 预设
           theme: both             # light、dark 或 both
@@ -66,7 +66,7 @@ jobs:
 
 ### 避免踩坑的三个关键契约细节
 
-1. **`mode: auto` 务必配置 `analysis-path: .`（或 `src`）：** 如果在 `mode: auto` 下省略 `analysis-path`，且 PR 只修改源码（没有受跟踪的 `*.architecture.json`），Action 会输出 **`drift-status=skipped`** 并以退出码 **`0`** 通过，即使开启了 `fail-on-drift: 'true'` 也不会阻断。若无需维护 JSON 图表而只想拦截源码漂移，请在 `mode: auto` 下加上 `analysis-path: .`，或直接改用 `mode: code-analysis`（其 `analysis-path` 默认为 `.`）。
+1. **`mode: auto` 务必配置 `analysis-path: .`（或 `src`），`mode: compare` 必须移除：** 如果在 `mode: auto` 下省略 `analysis-path`，且 PR 只修改源码（没有受跟踪的 `*.architecture.json`），Action 会输出 **`drift-status=skipped`** 并以退出码 **`0`** 通过，即使开启了 `fail-on-drift: 'true'` 也不会阻断。相反，若切换为 `mode: compare`，必须删掉 `analysis-path`——否则 Action 会直接报错 `Use auto mode to combine compare with analysis-path.`。若无需维护 JSON 图表而只想拦截源码漂移，请在 `mode: auto` 下加上 `analysis-path: .`，或直接改用 `mode: code-analysis`（其 `analysis-path` 默认为 `.`）。
 2. **黏性 PR 评论必须同时提供 `github-token` 与 `pull-requests: write`：** 只写 `comment-pr: 'true'` 而不传 `github-token: ${{ github.token }}` 会进入 **dry-run 模式**，不会发评论。请同时声明 `permissions: contents: read` 与 `pull-requests: write`，便于 `github-actions[bot]` 安全更新 `<!-- archify-action-report:<id> -->` 评论。
 3. **评论内联 SVG 预览需要配置 `preview-base-url`：** GitHub 无法渲染工作流 ZIP 产物内的图片。如需在黏性评论中直接显示 SVG，请将 `artifact-dir`（默认 `.archify-action`）生成的 SVG 托管至公开 HTTPS 目录，并将该 URL 填入 `preview-base-url`（不含凭证、查询串与 fragment）。Action 本身绝不会向任何外部服务上传图片。
 
