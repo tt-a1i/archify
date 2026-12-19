@@ -217,4 +217,17 @@ test('regressions: no Mermaid subgraph collisions, accurate SVG edge/background/
     assert.match(err.stderr || '', /does-not-exist/);
   }
   assert.equal(failed, true, 'Expected run-benchmark.mjs to fail on unknown task ID');
+
+  // 8. CodeRabbit regressions: malformed XML, direct <clipPath>, and elliptical arc crossing sampling.
+  assert.equal(evaluateSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">').validSvg, false);
+  const clipSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+    <clipPath id="c"><text x="10" y="10" font-size="3">Hidden Clip</text></clipPath>
+    <text x="50" y="50" font-size="14">Visible</text>
+  </svg>`;
+  assert.equal(evaluateSvg(clipSvg).rawFontPx.min, 14, 'Direct <clipPath> text must be ignored');
+  const arcSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">
+    <path d="M 50 150 A 100 100 0 0 1 250 150" fill="none" stroke="#000" marker-end="url(#a)"/>
+    <path d="M 150 20 L 150 120" fill="none" stroke="#000" marker-end="url(#a)"/>
+  </svg>`;
+  assert.equal(evaluateSvg(arcSvg).edgeCrossings.properCrossings, 1, 'Arc curve must be sampled rather than using straight chord');
 });

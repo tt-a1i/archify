@@ -2,7 +2,7 @@ import { analyzeSvgPath } from '../../archify/renderers/shared/svg-path-analysis
 import { prepareCrossingPath, visibleCrossings } from '../../archify/renderers/shared/route-crossings.mjs';
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
-const SKIP_CONTAINERS = new Set(['defs', 'style', 'clipPath', 'mask', 'marker', 'pattern', 'title', 'desc', 'metadata', 'script']);
+const SKIP_CONTAINERS = new Set(['defs', 'style', 'clippath', 'mask', 'marker', 'pattern', 'title', 'desc', 'metadata', 'script']);
 const NUMBER_RE = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
 const PATH_TOKEN_RE = /[MLHVQCSTAZmlhvqcstaz]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
 
@@ -158,6 +158,7 @@ function parseSvgTree(svgSource) {
   let lastIndex = 0;
   let match;
 
+  let xmlError = null;
   while ((match = tagRe.exec(stripped)) !== null) {
     const between = stripped.slice(lastIndex, match.index);
     if (between && stack.length > 1) {
@@ -169,21 +170,23 @@ function parseSvgTree(svgSource) {
     const isClose = rawTag.startsWith('</');
     const isSelfClose = match[3] === '/';
     if (isClose) {
-      for (let i = stack.length - 1; i > 0; i -= 1) {
-        if (stack[i].tag === tag) {
-          stack.length = i;
-          break;
-        }
+      if (stack.length <= 1 || stack[stack.length - 1].tag !== tag) {
+        xmlError = `Mismatched closing tag </${tag}>`;
+        break;
       }
+      stack.pop();
     } else {
       const node = { tag, attrs: parseAttributes(match[2] || ''), children: [], text: '' };
       stack[stack.length - 1].children.push(node);
       if (!isSelfClose) stack.push(node);
     }
   }
+  if (!xmlError && stack.length !== 1) {
+    xmlError = `Unclosed tag <${stack[stack.length - 1].tag}>`;
+  }
 
-  const svgNode = root.children.find(c => c.tag.toLowerCase() === 'svg') || null;
-  return { svgNode, cssRules: parseCssFontRules(cssBlocks.join('\n')) };
+  const svgNode = xmlError ? null : (root.children.find(c => c.tag.toLowerCase() === 'svg') || null);
+  return { svgNode, xmlError, cssRules: parseCssFontRules(cssBlocks.join('\n')) };
 }
 
 function collectText(node) {
@@ -221,6 +224,70 @@ function flattenCubic(p0, p1, p2, p3, steps = 8) {
   let prev = p0;
   for (let i = 1; i <= steps; i += 1) {
     const next = cubicPoint(p0, p1, p2, p3, i / steps);
+    cmds.push({ start: prev, end: next });
+    prev = next;
+  }
+  return cmds;
+}
+
+function flattenArc(p1, rxRaw, ryRaw, xRotDeg, largeArcFlag, sweepFlag, p2, steps = 12) {
+  let rx = Math.abs(rxRaw);
+  let ry = Math.abs(ryRaw);
+  if (rx === 0 || ry === 0 || (p1[0] === p2[0] && p1[1] === p2[1])) {
+    return [{ start: p1, end: p2 }];
+  }
+  const phi = (xRotDeg * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
+  const dx = (p1[0] - p2[0]) / 2;
+  const dy = (p1[1] - p2[1]) / 2;
+  const x1p = cosPhi * dx + sinPhi * dy;
+  const y1p = -sinPhi * dx + cosPhi * dy;
+
+  // Ensure radii are large enough (SVG F.6.6 correction).
+  const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lambda > 1) {
+    const scale = Math.sqrt(lambda);
+    rx *= scale;
+    ry *= scale;
+  }
+
+  const rx2 = rx * rx;
+  const ry2 = ry * ry;
+  const x1p2 = x1p * x1p;
+  const y1p2 = y1p * y1p;
+  const num = Math.max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+  const den = rx2 * y1p2 + ry2 * x1p2;
+  const coef = (largeArcFlag === sweepFlag ? -1 : 1) * (den > 0 ? Math.sqrt(num / den) : 0);
+  const cxp = coef * ((rx * y1p) / ry);
+  const cyp = coef * (-(ry * x1p) / rx);
+  const cx = cosPhi * cxp - sinPhi * cyp + (p1[0] + p2[0]) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (p1[1] + p2[1]) / 2;
+
+  const angle = (ux, uy, vx, vy) => {
+    const dot = ux * vx + uy * vy;
+    const mag = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    const clamped = mag > 0 ? Math.max(-1, Math.min(1, dot / mag)) : 1;
+    return (ux * vy - uy * vx < 0 ? -1 : 1) * Math.acos(clamped);
+  };
+  const theta1 = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dTheta = angle(
+    (x1p - cxp) / rx, (y1p - cyp) / ry,
+    (-x1p - cxp) / rx, (-y1p - cyp) / ry,
+  );
+  if (!sweepFlag && dTheta > 0) dTheta -= 2 * Math.PI;
+  else if (sweepFlag && dTheta < 0) dTheta += 2 * Math.PI;
+
+  const cmds = [];
+  let prev = p1;
+  for (let s = 1; s <= steps; s += 1) {
+    const t = theta1 + (dTheta * s) / steps;
+    const cosT = Math.cos(t);
+    const sinT = Math.sin(t);
+    const next = s === steps ? p2 : [
+      cx + cosPhi * rx * cosT - sinPhi * ry * sinT,
+      cy + sinPhi * rx * cosT + cosPhi * ry * sinT,
+    ];
     cmds.push({ start: prev, end: next });
     prev = next;
   }
@@ -340,13 +407,16 @@ function parseExtendedPathCommands(d) {
       lastCtrl = [c2x, c2y];
       cur = next;
     } else if (upper === 'A') {
-      // Skip radii, rotation, flags and connect directly as a chord approximation for bounds/crossings.
-      i += 5;
+      const rx = readNum();
+      const ry = readNum();
+      const xRot = readNum();
+      const largeArc = readNum() !== 0;
+      const sweep = readNum() !== 0;
       const x = readNum() + (rel ? cur[0] : 0);
       const y = readNum() + (rel ? cur[1] : 0);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+      if (![rx, ry, xRot, x, y].every(Number.isFinite)) break;
       const next = [x, y];
-      commands.push({ start: cur, end: next });
+      commands.push(...flattenArc(cur, rx, ry, xRot, largeArc, sweep, next));
       cur = next;
       lastCtrl = null;
     } else {
@@ -411,7 +481,10 @@ function parsePoints(pointsStr) {
 }
 
 export function evaluateSvg(svgSource) {
-  const { svgNode, cssRules } = parseSvgTree(svgSource);
+  const { svgNode, xmlError, cssRules } = parseSvgTree(svgSource);
+  if (xmlError) {
+    return { validSvg: false, error: `Malformed SVG XML: ${xmlError}` };
+  }
   if (!svgNode) {
     return { validSvg: false, error: 'Missing root <svg> element' };
   }

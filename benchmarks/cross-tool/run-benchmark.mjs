@@ -57,9 +57,18 @@ Options:
 
 function probeBinary(cmd, versionArgs) {
   const res = spawnSync(cmd, versionArgs, { encoding: 'utf8', timeout: 8000 });
-  if (res.error || res.status !== 0) return { available: false, version: null, binary: cmd };
+  if (res.error) {
+    if (res.error.code === 'ENOENT') {
+      return { available: false, probeFailed: false, version: null, binary: cmd, error: null };
+    }
+    return { available: false, probeFailed: true, version: null, binary: cmd, error: res.error.message };
+  }
+  if (res.status !== 0) {
+    const detail = (res.stderr || res.stdout || `exit code ${res.status}`).trim().split(/\r?\n/)[0].slice(0, 160);
+    return { available: false, probeFailed: true, version: null, binary: cmd, error: detail };
+  }
   const raw = `${res.stdout || ''}\n${res.stderr || ''}`.trim().split(/\r?\n/)[0] || 'unknown';
-  return { available: true, version: raw.slice(0, 120), binary: cmd };
+  return { available: true, probeFailed: false, version: raw.slice(0, 120), binary: cmd, error: null };
 }
 
 function detectTools() {
@@ -169,9 +178,11 @@ function summarizeByTool(selectedTools, toolEnv, runs) {
     const entries = runs.filter(r => r.tool === tool);
     const ok = entries.filter(r => r.status === 'ok');
     const skipped = entries.filter(r => r.status === 'skipped');
-    const failed = entries.filter(r => r.status === 'error' || r.status === 'invalid_svg');
+    const failed = entries.filter(r => r.status === 'error' || r.status === 'invalid_svg' || r.status === 'probe_error');
     summary[tool] = {
       available: toolEnv[tool].available,
+      probeFailed: Boolean(toolEnv[tool].probeFailed),
+      probeError: toolEnv[tool].error || null,
       version: toolEnv[tool].version,
       total: entries.length,
       passed: ok.length,
@@ -219,7 +230,9 @@ function renderMarkdownReport(report) {
 
   for (const tool of report.selectedTools) {
     const s = report.summary[tool];
-    const status = !s.available ? 'skipped (not installed)' : s.failed === 0 ? 'ok' : `partial (${s.failed} failed)`;
+    const status = !s.available
+      ? (s.probeFailed ? 'probe error' : 'skipped (not installed)')
+      : s.failed === 0 ? 'ok' : `partial (${s.failed} failed)`;
     lines.push(
       `| ${tool} | ${status} | ${s.version || '—'} | ${s.passed}/${s.total} | ${s.equivalencePassed}/${s.total} | ${fmt(s.avgRenderMs)} | ${fmt(s.avgProperCrossings)} | ${fmt(s.avgTextOverlaps)} | ${fmt(s.avgProjectedFontDesktopPx, 'px')} | ${fmt(s.avgClippingCount)} | ${fmt(s.avgCanvasUtilization)} |`,
     );
@@ -297,6 +310,7 @@ function main() {
       const taskDir = path.join(CORPUS_DIR, id);
       const eq = verifyTaskEquivalence(taskDir);
       const task = eq.manifest;
+      if (!eq.ok) hasFailure = true;
 
       for (const tool of args.tools) {
         const eqOk = eq.results[tool]?.ok === true;
@@ -304,6 +318,22 @@ function main() {
         if (!eqOk) hasFailure = true;
 
         if (!toolEnv[tool].available) {
+          if (toolEnv[tool].probeFailed) {
+            hasFailure = true;
+            runs.push({
+              taskId: task.id,
+              diagramFamily: task.diagramFamily,
+              difficulty: task.difficulty,
+              nodeCount: task.nodes.length,
+              edgeCount: task.edges.length,
+              tool,
+              status: 'probe_error',
+              equivalenceOk: eqOk,
+              workloadParity,
+              error: `Binary "${toolEnv[tool].binary}" probe failed: ${toolEnv[tool].error}`,
+            });
+            continue;
+          }
           runs.push({
             taskId: task.id,
             diagramFamily: task.diagramFamily,

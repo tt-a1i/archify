@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-19T17:31:41.870Z",
+  "generatedAt": "2026-12-19T17:54:47.146Z",
   "environment": {
-    "gitSha": "629d4471d",
+    "gitSha": "cd9b411b2",
     "nodeVersion": "v22.23.3",
     "platform": "darwin",
     "arch": "arm64"
@@ -23,36 +23,46 @@
     },
     "mermaid": {
       "available": false,
+      "probeFailed": false,
       "version": null,
-      "binary": "mmdc"
+      "binary": "mmdc",
+      "error": null
     },
     "d2": {
       "available": false,
+      "probeFailed": false,
       "version": null,
-      "binary": "d2"
+      "binary": "d2",
+      "error": null
     },
     "graphviz": {
       "available": false,
+      "probeFailed": false,
       "version": null,
-      "binary": "dot"
+      "binary": "dot",
+      "error": null
     },
     "plantuml": {
       "available": false,
+      "probeFailed": false,
       "version": null,
-      "binary": "plantuml"
+      "binary": "plantuml",
+      "error": null
     }
   },
   "summary": {
     "archify": {
       "available": true,
+      "probeFailed": false,
+      "probeError": null,
       "version": "archify 3.4.1-dev.1",
       "total": 12,
       "passed": 12,
       "skipped": 0,
       "failed": 0,
       "equivalencePassed": 12,
-      "avgRenderMs": 446.84,
-      "avgSvgBytes": 208858.58,
+      "avgRenderMs": 309.57,
+      "avgSvgBytes": 208740.83,
       "avgProperCrossings": 0.17,
       "avgTextOverlaps": 0,
       "avgClippingCount": 0,
@@ -62,6 +72,8 @@
     },
     "mermaid": {
       "available": false,
+      "probeFailed": false,
+      "probeError": null,
       "version": null,
       "total": 12,
       "passed": 0,
@@ -79,6 +91,8 @@
     },
     "d2": {
       "available": false,
+      "probeFailed": false,
+      "probeError": null,
       "version": null,
       "total": 12,
       "passed": 0,
@@ -96,6 +110,8 @@
     },
     "graphviz": {
       "available": false,
+      "probeFailed": false,
+      "probeError": null,
       "version": null,
       "total": 12,
       "passed": 0,
@@ -113,6 +129,8 @@
     },
     "plantuml": {
       "available": false,
+      "probeFailed": false,
+      "probeError": null,
       "version": null,
       "total": 12,
       "passed": 0,
@@ -140,7 +158,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 488.29,
+      "renderMs": 373.2,
       "validationOk": true,
       "svgBytes": 220962,
       "metrics": {
@@ -254,7 +272,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 362.42,
+      "renderMs": 281.91,
       "validationOk": true,
       "svgBytes": 207298,
       "metrics": {
@@ -368,7 +386,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 512.09,
+      "renderMs": 388.11,
       "validationOk": true,
       "svgBytes": 206854,
       "metrics": {
@@ -482,7 +500,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 347.2,
+      "renderMs": 242.08,
       "validationOk": true,
       "svgBytes": 205465,
       "metrics": {
@@ -596,7 +614,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 1118.61,
+      "renderMs": 680.84,
       "validationOk": true,
       "svgBytes": 212948,
       "metrics": {
@@ -710,7 +728,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 452.38,
+      "renderMs": 298.76,
       "validationOk": true,
       "svgBytes": 211634,
       "metrics": {
@@ -824,7 +842,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 386.65,
+      "renderMs": 223.91,
       "validationOk": true,
       "svgBytes": 200571,
       "metrics": {
@@ -938,7 +956,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 350.39,
+      "renderMs": 240.28,
       "validationOk": true,
       "svgBytes": 210056,
       "metrics": {
@@ -1052,7 +1070,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 337.95,
+      "renderMs": 283.71,
       "validationOk": true,
       "svgBytes": 203869,
       "metrics": {
@@ -1166,9 +1184,9 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 370.87,
+      "renderMs": 233.6,
       "validationOk": true,
-      "svgBytes": 202647,
+      "svgBytes": 201234,
       "metrics": {
         "validSvg": true,
         "viewBox": {
@@ -1182,7 +1200,7 @@
         "elementCounts": {
           "rects": 29,
           "shapes": 33,
-          "texts": 25,
+          "texts": 19,
           "paths": 24,
           "polylines": 0,
           "lines": 0
@@ -1195,7 +1213,7 @@
           "min": 10,
           "median": 10,
           "max": 12,
-          "count": 25
+          "count": 19
         },
         "projectedFontPx": {
           "desktop1440x900": {
@@ -1280,7 +1298,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 314.1,
+      "renderMs": 228.17,
       "validationOk": true,
       "svgBytes": 198864,
       "metrics": {
@@ -1394,7 +1412,7 @@
       "equivalenceOk": true,
       "workloadParity": "full",
       "status": "ok",
-      "renderMs": 321.09,
+      "renderMs": 240.23,
       "validationOk": true,
       "svgBytes": 225135,
       "metrics": {

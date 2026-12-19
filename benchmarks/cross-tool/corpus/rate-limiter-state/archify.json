@@ -16,38 +16,32 @@
     {
       "id": "idle",
       "type": "start",
-      "label": "Idle",
-      "sublabel": "full bucket"
+      "label": "Idle"
     },
     {
       "id": "allowing",
       "type": "active",
-      "label": "Allowing",
-      "sublabel": "tokens available"
+      "label": "Allowing"
     },
     {
       "id": "throttled",
       "type": "waiting",
-      "label": "Throttled",
-      "sublabel": "burst warning"
+      "label": "Throttled"
     },
     {
       "id": "limited",
       "type": "failure",
-      "label": "Rate Limited",
-      "sublabel": "HTTP 429"
+      "label": "Rate Limited"
     },
     {
       "id": "cooldown",
       "type": "waiting",
-      "label": "Cooldown",
-      "sublabel": "refill window"
+      "label": "Cooldown"
     },
     {
       "id": "blocked",
       "type": "failure",
-      "label": "Hard Blocked",
-      "sublabel": "abuse ban"
+      "label": "Hard Blocked"
     }
   ],
   "transitions": [
