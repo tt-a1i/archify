@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { draftGuide } from '../archify/bin/cli/draft-guide.mjs';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { draftGuide, formatDraftGuide } from '../archify/bin/cli/draft-guide.mjs';
 import { skillRoot } from '../archify/bin/cli/runtime.mjs';
 import { book } from '../archify/bin/investigation/evidence-book.mjs';
 import {
@@ -32,9 +35,50 @@ test('draft instructions, checklists and evidence books surface type-specific ch
   }
 });
 
+const nativeTypes = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall'];
+
+test('draft schemas resolve every local and transitive common $ref from the guide alone', () => {
+  const readSchema = name => JSON.parse(readFileSync(path.join(skillRoot, `schemas/${name}.schema.json`), 'utf8'));
+  const common = readSchema('common');
+  for (const type of nativeTypes) {
+    const { schema, definitions, example } = draftGuide(skillRoot, type);
+    assert.deepEqual(schema, readSchema(type), type);
+    for (const [name, definition] of Object.entries(definitions)) {
+      assert.deepEqual(definition, common.$defs[name], `${type}: ${name}`);
+    }
+    // Compile each mode in isolation so another guide can't supply missing definitions.
+    const ajv = new Ajv2020({ strict: true });
+    ajv.addSchema({ $id: common.$id, $defs: definitions });
+    const validate = ajv.compile(schema);
+    assert.ok(validate(example), `${type}: ${JSON.stringify(validate.errors)}`);
+  }
+});
+
+test('text and JSON drafts include each shared authoring section exactly once', () => {
+  const defaults = readFileSync(path.join(skillRoot, 'references/authoring-defaults.md'), 'utf8').replaceAll('\r\n', '\n');
+  const sections = defaults.split(/(?=^## )/m);
+  const shared = ['Composition and meaning', 'Evidence and schema', 'Presentation and modes'].map(title => {
+    const heading = `## ${title}`;
+    const section = sections.find(part => part.startsWith(heading + '\n'));
+    assert.ok(section, `Missing ${heading} in the authoring defaults`);
+    return { heading, body: section.slice(heading.length).trim() };
+  });
+  for (const type of nativeTypes) {
+    const guide = draftGuide(skillRoot, type);
+    const text = formatDraftGuide(guide);
+    const json = [guide.instructions, guide.checklist].join('\n\n');
+    for (const [format, output] of Object.entries({ text, json })) {
+      for (const { heading, body } of shared) {
+        assert.equal(output.split(heading).length - 1, 1, `${type} ${format}: ${heading}`);
+        assert.equal(output.split(body).length - 1, 1, `${type} ${format}: ${heading} body`);
+      }
+    }
+  }
+});
+
 test('guide: exposes unique recipes across the supported guide diagram types', () => {
   assert.equal(new Set(SCENARIO_RECIPES.map((recipe) => recipe.id)).size, SCENARIO_RECIPES.length);
-  for (const type of ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']) {
+  for (const type of nativeTypes) {
     assert.ok(SCENARIO_RECIPES.some((recipe) => recipe.type === type), type);
   }
 });
