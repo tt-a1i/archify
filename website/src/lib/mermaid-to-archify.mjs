@@ -274,16 +274,15 @@ function scanInlineArrow(slice) {
       continue;
     }
     if (ch === "'" && i === opPrefix) {
-      // Only treat a leading single quote as a label delimiter when a matching
-      // unescaped closing quote sits immediately before a close arrow token
-      // (and before another whitespace-preceded single quote opener).
-      // This keeps literal apostrophes like `-- '24 report -->` intact.
+      // Only treat a leading single quote as a quoted-phrase delimiter when it has a matching
+      // unescaped closing quote followed by whitespace (either an arrow close token or more
+      // label text), stopping before another whitespace-preceded single quote opener.
+      // Pipes stay allowed inside the quoted phrase; unpaired apostrophes like `'24 report` stay literal.
       let end = i + 1;
       let matchedClose = -1;
       while (end < slice.length) {
         const c = slice[end];
         if (c === '\\' && end + 1 < slice.length) { end += 2; continue; }
-        if (c === '|') break;
         if (c === "'") {
           let k = end + 1;
           while (k < slice.length && /\s/.test(slice[k])) k += 1;
@@ -292,6 +291,10 @@ function scanInlineArrow(slice) {
             break;
           }
           if (/\s/.test(slice[end - 1])) break;
+          if (end + 1 < slice.length && /\s/.test(slice[end + 1])) {
+            matchedClose = end;
+            break;
+          }
         }
         end += 1;
       }
@@ -778,7 +781,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   }
 
   const hasReversedInversion = (direction === 'RL' || direction === 'BT')
-    && edges.some((e) => !backEdges.has(e) && e.from !== e.to && (nodeById.get(e.from)?.col || 0) <= (nodeById.get(e.to)?.col || 0));
+    && edges.some((e) => !e._isReverseEdge && !backEdges.has(e) && e.from !== e.to && (nodeById.get(e.from)?.col || 0) <= (nodeById.get(e.to)?.col || 0));
   const maxCol = Math.max(0, ...cleanNodes.map((n) => n.col || 0));
   const wantsReversed = direction === 'RL' || direction === 'BT';
   const useReversedColumns = wantsReversed && maxCol <= 5 && !hasReversedInversion;

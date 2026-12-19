@@ -442,6 +442,19 @@ test('flowchart preserves leading apostrophes in inline labels and ignores synth
   assert.equal(quotedArrow.stats.nodes, 2);
   assert.equal(quotedArrow.diagram.edges[0].label, 'ready --> sent');
 
+  const quotedPipe = parseMermaidToArchify("flowchart LR\n  A -- 'a|b' --> B");
+  assert.equal(quotedPipe.ok, true);
+  assert.equal(quotedPipe.stats.nodes, 2);
+  assert.equal(quotedPipe.diagram.edges[0].label, 'a|b');
+
+  const quotedTail = parseMermaidToArchify("flowchart LR\n  A -- 'ready --> sent' via API --> B");
+  assert.equal(quotedTail.ok, true);
+  assert.equal(quotedTail.stats.nodes, 2);
+  assert.equal(quotedTail.stats.edges, 1);
+  assert.equal(quotedTail.diagram.edges[0].from, 'A');
+  assert.equal(quotedTail.diagram.edges[0].to, 'B');
+  assert.equal(quotedTail.diagram.edges[0].label, "'ready --> sent' via API");
+
   const bidi = parseMermaidToArchify('flowchart LR\n  C\n  A --> B --> C\n  A <--> C');
   assert.equal(bidi.ok, true);
   assert.deepEqual(bidi.diagram.mainPath, ['A', 'B', 'C']);
@@ -452,4 +465,11 @@ test('flowchart preserves leading apostrophes in inline labels and ignores synth
   assert.ok(bidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'C'));
   assert.ok(bidi.diagram.edges.some((e) => e.from === 'C' && e.to === 'A'));
   assert.equal(bidi.diagram.edges.every((e) => !('_isReverseEdge' in e)), true);
+
+  const rlBidi = parseMermaidToArchify('flowchart RL\n  A <--> B');
+  assert.equal(rlBidi.ok, true);
+  assert.equal(rlBidi.diagram.layout, undefined);
+  assert.ok(rlBidi.diagram.nodes.find((n) => n.id === 'A').col > rlBidi.diagram.nodes.find((n) => n.id === 'B').col);
+  assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'B' && e.to === 'A'));
 });
