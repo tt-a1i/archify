@@ -28,19 +28,26 @@ TypeScript stays on the supported 6.x line because the Astro checker currently r
 
 ## Source ownership
 
-- `src/pages/*.astro`: five English pages and reusable Chinese route wrappers. Existing English file URLs remain available; the Chinese homepage builds as `zh.html`, with four pages under `zh/`.
+- `src/pages/` renders the 25 routes in `sitePages` (`src/data/site-urls.mjs`) in both English and Chinese. Each language has seven main pages and 18 case articles. The homepages build as `index.html` and `zh.html`, with other Chinese routes under `zh/`. Contributor lists and cards have their own [route inventory](#contributor-cards).
 - `src/layouts/SiteLayout.astro` and `src/components/Navigation.astro`: shared document and navigation.
 - `src/components/Brand.tsx`: shared server-rendered React identity; no unnecessary hydration is shipped. Future interactive React components can opt into Astro client directives.
 - `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation. The existing artifact builder imports the same card renderer and curated case metadata.
 - `src/data/site.ts`: version and content derived from the Skill package, canonical recipes and validated gallery manifest. Do not paste generated recipe JSON into pages.
 - `src/styles/` and `src/scripts/`: the original page styles and behavior, preserved for migration parity. Tailwind utilities use `tw:` prefixes and omit Preflight so existing CSS classes and variables retain their behavior.
-- `public/`: new website-only static files. Existing `docs/` assets remain canonical because README links, standalone cases, update manifests and artifact tooling already use them. `scripts/stage-public.mjs` stages only Git-tracked files, rejects symlinks and URL collisions, and never modifies source files (stage new static assets with `git add` before previewing them); Astro owns the four top-level pages.
+- `public/` holds website-only static files. [`scripts/stage-public.mjs`](scripts/stage-public.mjs) copies Git-tracked files into `.public/`, rejects symlinks and URL collisions, and stages Skill distribution separately. Add new static assets to Git before previewing them.
+
+The `isPublicDocsPath` allowlist in `stage-public.mjs` controls which tracked files ship from `docs/`. All paths below are relative to that directory.
+
+- `.nojekyll`, `llms.txt`, `skill-updates/archify/stable.json` and `gallery/manifest.json`.
+- `gallery/artifacts/*.html` and `gallery/sources/*.json`.
+- PNG, JPG/JPEG, WebP, SVG, CSS and JS files directly in `assets/` or one of its `code-analysis-c7`, `code-analysis-views`, `community`, `explainer`, `life`, `sponsors` and `support` subdirectories.
+- Artifacts and available inputs listed in [`PUBLISHED_CASES`](src/data/published-cases.mjs), HTML files directly under `cases/`, and the Astron runtime visual-check JSON and light/dark PNGs at 1440×900 and 2048×1320.
 
 `docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html` and the legacy page templates remain compatibility/visual baselines in this migration. They are **not** the deployed page source. Do not implement website features in those snapshots. The legacy builders still support artifact generation and existing integrations; the production website reads the underlying shared data directly. When deliberately changing the design or content in a later PR, review and update the baseline assertions explicitly rather than silently refreshing them.
 
 ## Validation and publishing
 
-`pnpm test` compares the built DOM, original CSS, text, scripts and accessibility attributes with the migration baseline and verifies byte-identical preservation of every existing non-page public file. Generated recipe JSON is compared semantically.
+`pnpm test` checks the homepage proof, release labels and legacy page anchors against the migration baseline. It verifies that allowlisted files retain their source bytes outside the exact SEO metadata block added to published HTML artifacts, and that excluded non-page files stay out of `dist/`.
 
 The existing real Chrome integration suite can run against the built site, including its `/archify` deployment prefix:
 
@@ -75,7 +82,7 @@ When using a Git-connected Pages project, disable automatic production and previ
 Cut over in this order:
 
 1. Review the migration on `dev`, then promote only the reviewed migration to stable `main`; do not deploy the unrelated development feature batch as part of a hosting change. Record the stable source SHA and tested artifact.
-2. Deploy and check the Pages preview: all five pages, mobile navigation, language/theme state, proof iframes and links, images, installation/download destinations and real missing-route 404s. Static hosting uses the free plan; no Functions, server, or paid China Network is required.
+2. Deploy and check the Pages preview for every route in both languages, contributor pages, mobile navigation, language/theme state, proof iframes and links, images, installation/download destinations and real missing-route 404s. Static hosting uses the free plan without Functions, a server or a paid China Network.
 3. Add `archify.si` as a free Cloudflare zone. Inventory existing DNS records (including MX/TXT), registrar DNSSEC and DS records before changing nameservers; preserve records used by other services. Bind the root domain inside the Pages project, not only by adding DNS records.
 4. Change only `archify.si`'s nameservers at Dynadot to the two assigned by Cloudflare. Keep registration and renewal at Dynadot. Verify authoritative DNS, active zone/domain status and HTTPS certificate issuance before changing public links.
 5. Configure `www.archify.si` to redirect permanently to the root domain, preserving paths and query strings. Check both HTTP and HTTPS and avoid redirect loops. Keep the Pages preview available until formal-domain acceptance is complete.
@@ -96,11 +103,11 @@ The migration visual receipt is in `test/evidence/visual-parity.json`. Full-page
 
 ## Search and AI discovery
 
-The ten main language pages contain their translated body text, metadata and recipe references before JavaScript runs. Language links navigate to real URLs; URL language takes precedence over stored preferences. Existing `?lang=` entry links migrate to the matching route and preserve other parameters and fragments. Guide drafts survive a language switch once in session storage, expire after 30 seconds, and are never placed in the URL or sent over the network.
+The 25 localized routes serve translated body text and metadata in both languages before JavaScript runs. Language links navigate to real URLs, and the URL language takes precedence over stored preferences. Existing `?lang=` entry links migrate to the matching route and preserve other parameters and fragments. Guide drafts survive a language switch once in session storage, expire after 30 seconds, and are never placed in the URL or sent over the network.
 
 `src/data/site-urls.mjs` defines the preferred `https://archify.si` URLs for both hosts. Each language has its own canonical and reciprocal `en`/`zh-Hans`/`x-default` links. GitHub Pages retains its `/archify` resource paths while pointing search engines to the official domain. Release identity and recipes come from this checkout: stable and development builds must not advertise each other's capabilities.
 
-The build produces `robots.txt` and `sitemap.xml` from the ten pages and the curated gallery inventory. It checks each advertised artifact's original manifest hashes before adding an explicitly marked metadata block in the deployed HTML head; exported source files, SVG, scripts and updater bytes retain their existing contracts. Source JSON remains accessible and receives `X-Robots-Tag: noindex` on Cloudflare. GitHub Pages cannot set that response header. Robots rules allow crawling these evidence URLs so their indexing headers can be read. `robots.txt` disallows only the synthetic RFC 6901 JSON Pointer prefixes (`/panels/`, `/answer/`, `/answer$`, `/meta/`, `/meta$`, `/sources/`) extracted from embedded Explainer source maps while leaving `/gallery/sources/` and `/cases/` crawlable so their `X-Robots-Tag: noindex` headers can be read.
+The build produces `robots.txt` and a `sitemap.xml` covering both languages, contributor pages, curated gallery artifacts and published standalone cases. It verifies gallery manifest hashes and checks the case inventory before adding a marked metadata block to the deployed HTML heads. Source JSON remains accessible and receives `X-Robots-Tag: noindex` on Cloudflare. GitHub Pages cannot set that response header. Robots rules allow crawling these evidence URLs so their indexing headers can be read. `robots.txt` disallows only the synthetic RFC 6901 JSON Pointer prefixes (`/panels/`, `/answer/`, `/answer$`, `/meta/`, `/meta$`, `/sources/`) extracted from embedded Explainer source maps while leaving `/gallery/sources/` and `/cases/` crawlable so their `X-Robots-Tag: noindex` headers can be read.
 
 After publication, verify the actual Cloudflare response, including any managed robots rules, redirects, sitemap URLs and headers. Submit the deployed sitemap to verified Google Search Console and Bing Webmaster Tools properties, then inspect real crawl and index results. Google AI controls, search impressions and Bing AI citation reports are separate account observations; successful builds and submissions do not establish rankings or AI citations. Avoid fabricated ratings, install statistics or daily sitemap modification dates. Search access and AI training permissions are independent decisions.
 ## Lightweight Skill distribution

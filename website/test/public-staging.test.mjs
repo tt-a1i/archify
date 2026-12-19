@@ -4,9 +4,35 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { stagePublic } from '../scripts/stage-public.mjs';
 
-test('public staging excludes untracked files and rejects external symlinks and URL collisions', () => {
+test('public staging retains required downloads, site assets and published cases', t => {
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-public-assets-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  stagePublic(fileURLToPath(new URL('../../', import.meta.url)), output);
+  // Keep these public URLs independent of the staging predicate and case catalog.
+  const required = [
+    '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
+    'gallery/artifacts/agent-tool-call.workflow.html', 'gallery/sources/agent-tool-call.workflow.json',
+    'assets/archify-mark.svg', 'assets/archify-social-preview.png', 'assets/site-language.js', 'assets/site-navigation.css',
+    'assets/code-analysis-c7/finding-evidence.jpg', 'assets/code-analysis-views/atlas.png',
+    'assets/community/discord.svg', 'assets/explainer/finalize-delivery.webp', 'assets/life/job-search.lifecycle.webp',
+    'assets/sponsors/Devin_Primary_Logo.svg', 'assets/support/alipay.png',
+    'cases/community/shanghai-citywalk.html', 'cases/mco-runtime.architecture.json',
+    'cases/explainer/finalize-delivery.html', 'cases/explainer/finalize-delivery.archify.md',
+    'cases/life/job-search.lifecycle.html', 'cases/life/job-search.lifecycle.json',
+    'cases/astron-agent-runtime.architecture.visual-check.html',
+    'cases/astron-agent-runtime.architecture.visual-check.json',
+    'cases/astron-agent-runtime.architecture.visual-check.1440x900.light.png',
+    'cases/astron-agent-runtime.architecture.visual-check.1440x900.dark.png',
+    'cases/astron-agent-runtime.architecture.visual-check.2048x1320.light.png',
+    'cases/astron-agent-runtime.architecture.visual-check.2048x1320.dark.png',
+  ];
+  for (const file of required) assert.ok(fs.statSync(path.join(output, file)).isFile(), file);
+});
+
+test('public staging excludes internal and untracked files and rejects symlinks and URL collisions', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-public-'));
   const output = path.join(root, 'output');
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
@@ -15,16 +41,26 @@ test('public staging excludes untracked files and rejects external symlinks and 
     git('init', '-q');
     write('docs/index.html', 'legacy page');
     write('docs/cases/demo.html', 'interactive artifact');
-    write('docs/evidence/review/shot.png', 'internal review screenshot');
+    const internal = [
+      'specs/explainer/examples/comparison.md', 'skill-embedded-optional-update-notifier-design.md',
+      'article-cover.jpg', 'evidence/review/shot.png', 'assets/code-analysis-c7/review-20261112/native-base-finding.jpg',
+      'assets/workflow-routing-clarity/maka-after.png', 'assets/drilldown-overview.visual-check.json',
+      'cases/explainer/narrative-refactor-demo.archify.md', 'cases/draft.json', 'cases/life/draft.html',
+      'cases/astron-agent-runtime.architecture.visual-check.800x600.dark.png',
+      'gallery/artifacts/drafts/demo.html', 'gallery/sources/draft.html', 'skill-updates/archify/preview.json',
+    ];
+    for (const file of internal) write(`docs/${file}`, 'internal');
     write('website/public/new.svg', '<svg/>');
     git('add', '.');
-    write('docs/private-note.txt', 'not for publication');
+    const untracked = ['private-note.txt', 'cases/local.html', 'gallery/sources/local.json', 'assets/explainer/local.webp'];
+    for (const file of untracked) write(`docs/${file}`, 'local only');
+    write('website/public/local.svg', 'local only');
     stagePublic(root, output);
     assert.equal(fs.readFileSync(path.join(output, 'cases/demo.html'), 'utf8'), 'interactive artifact');
     assert.equal(fs.existsSync(path.join(output, 'new.svg')), true);
-    assert.equal(fs.existsSync(path.join(output, 'index.html')), false);
-    assert.equal(fs.existsSync(path.join(output, 'evidence/review/shot.png')), false);
-    assert.equal(fs.existsSync(path.join(output, 'private-note.txt')), false);
+    for (const file of ['index.html', 'local.svg', ...internal, ...untracked]) {
+      assert.equal(fs.existsSync(path.join(output, file)), false, file);
+    }
     fs.symlinkSync(path.join(root, 'docs/private-note.txt'), path.join(root, 'docs/link.txt'));
     git('add', 'docs/link.txt');
     assert.throws(() => stagePublic(root, output), /symlink/);
@@ -32,5 +68,14 @@ test('public staging excludes untracked files and rejects external symlinks and 
     write('website/public/cases/demo.html', 'collision');
     git('add', 'website/public/cases/demo.html');
     assert.throws(() => stagePublic(root, output), /Duplicate public URL/);
+    git('rm', '--cached', 'website/public/cases/demo.html');
+    write('website/public/index.html', 'shadow');
+    git('add', 'website/public/index.html');
+    assert.throws(() => stagePublic(root, output), /shadows an Astro page/);
+    git('rm', '--cached', 'website/public/index.html');
+    const specs = path.join(root, 'docs/specs');
+    fs.renameSync(specs, path.join(root, 'outside'));
+    fs.symlinkSync(path.join(root, 'outside'), specs, 'junction');
+    assert.throws(() => stagePublic(root, output), /symlink/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

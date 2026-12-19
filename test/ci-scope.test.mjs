@@ -467,9 +467,30 @@ test('review export and PR pack changes retain their offline, export and sandbox
   assert.ok(marks.generated && marks.browser && marks.package);
   assert.ok(selectAffectedTests(marks.owners, [], available).includes('test/change-marks.test.mjs'));
   const guide = classifyPaths(['archify/references/pr-review.md']);
-  assert.deepEqual(guide.owners, ['authoring']);
+  assert.equal(guide.scope, 'core');
+  assert.deepEqual(guide.owners, ['pr', 'authoring']);
   assert.ok(guide.generated && guide.package);
   assert.equal(guide.website, false);
+  const consumers = ['test/pr-pack.test.mjs', 'test/skill-metadata.test.mjs'];
+  assert.deepEqual(selectAffectedTests(guide.owners, guide.changedTests, [...consumers, 'test/cli.test.mjs']), consumers);
+});
+
+test('individual documentation inputs select the Node suites that read them alongside website checks', () => {
+  const release = 'test/release-package-gates.test.mjs';
+  const layout = 'test/explainer-layout.test.mjs';
+  const available = [release, layout, 'test/explainer-cli.test.mjs', 'test/skill-installation.test.mjs'];
+  for (const [source, expected] of [
+    ['docs/skill-embedded-optional-update-notifier-design.md', [release]],
+    ['docs/specs/explainer/examples/comparison.md', [layout]],
+    ['docs/specs/explainer/examples/mechanism.md', [layout]],
+    ['docs/specs/explainer/examples/diagram.md', [layout]],
+    ['docs/specs/explainer.md', []],
+  ]) {
+    const plan = classifyPaths([source]);
+    assert.equal(plan.scope, 'core', source);
+    assert.ok(plan.website, source);
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), expected, source);
+  }
 });
 
 test('the shared SVG baker runs both PR export and Story regression gates', () => {

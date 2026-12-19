@@ -15,7 +15,7 @@ v0.1 的唯一职责是：
 
 该方案用于补足 Codex、Claude Code、Cursor、OpenCode 等宿主中“独立 Skill 已安装，但用户长期不主动检查更新”的场景。它不是自动更新器，也不替代宿主 Plugin/Extension、`gh skill` 或其他安装管理器。
 
-相关市场调研见：[AI Agent Skills 频繁更新提醒：市场机制与统一方案](research/skill-plugin-update-reminder-market-design.md)。
+相关市场调研见：[AI Agent Skills 频繁更新提醒：市场机制与统一方案](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/docs/research/skill-plugin-update-reminder-market-design.md)。
 
 ## 2. 背景与问题
 
