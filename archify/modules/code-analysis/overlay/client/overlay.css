@@ -186,7 +186,7 @@ html:not([data-analysis-mode="standalone"]) #bauify-reader.collapsed > .reader-n
 #bauify-reader .next-step { margin: 12px 0; padding: 12px; background: color-mix(in srgb, var(--backend-stroke, #34D399) 7%, transparent); border-radius: 8px; }
 #bauify-reader .next-step p { margin: 4px 0; }
 #bauify-reader .verdict-note { margin: 8px 0 16px; }
-html[data-bauify="on"] .cards { display: none; }
+html[data-bauify="on"] .cards, html[data-bauify="on"] .guided-views { display: none; }
 @media (min-width: 1001px) {
   html[data-bauify="on"] .container { width: 100%; max-width: none; }
   html[data-bauify="on"] .diagram-container { margin-top: 24px; }

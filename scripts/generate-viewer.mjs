@@ -80,10 +80,36 @@ function extractExcalidrawScene(source) {
   return block.replace(/^export /, '');
 }
 
+const classicScriptTypes = new Set([
+  '',
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+]);
+
+function extractScriptType(attrs) {
+  const match = attrs.match(/(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+  if (!match) return '';
+  return (match[1] ?? match[2] ?? match[3] ?? '').split(';')[0].trim().toLowerCase();
+}
+
 function validateClassicScripts(html, filename) {
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    const attrs = match[1] || '';
-    if (/\btype\s*=\s*["']?(?:application\/json|module)["']?/i.test(attrs)) continue;
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const type = extractScriptType(match[1] || '');
+    if (!classicScriptTypes.has(type)) continue;
     new vm.Script(match[2], { filename });
   }
 }

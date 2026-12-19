@@ -266,6 +266,31 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
     () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nfunction other() {}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), /begin with export function excalidrawScene/);
   await rejectsWithoutOverwrite('excalidraw: invalid generated script syntax', f.excalidraw,
     () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() {\n  return 1;\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), SyntaxError);
+  await rejectsWithoutOverwrite('script validation: closing tag with trailing whitespace', f.shell,
+    () => fs.writeFileSync(f.shell, `${fs.readFileSync(f.shell, 'utf8')}\n<script>const broken = ;</script >\n`), SyntaxError);
+  await rejectsWithoutOverwrite('script validation: data-type="module" does not skip classic script validation', f.shell,
+    () => fs.writeFileSync(f.shell, `${fs.readFileSync(f.shell, 'utf8')}\n<script data-type="module">const broken = ;</script>\n`), SyntaxError);
+});
+
+test('classic script validation skips JSON data blocks and ES modules while validating classic scripts', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.shell, [
+    `<style>${fontsMarker}</style><style>${viewerCssMarker}</style><style>${analysisEntryMarker}</style>`,
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication"}</script>',
+    '<script type="module">export const ok = 1;</script>',
+    `<script data-type="module">\n${scriptSlots.join('\n')}\n</script >`,
+  ].join('\n'));
+  for (const fragment of Object.keys(fragments)) {
+    for (const file of fragmentFiles(f, fragment)) {
+      if (fragment === 'excalidraw') {
+        fs.writeFileSync(file, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() { return {}; }\n// ARCHIFY:EXCALIDRAW_SCENE_END\n');
+      } else {
+        fs.writeFileSync(file, `/* ${fragment} */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
+      }
+    }
+  }
+  generateViewer({ root: f.root });
+  assert.ok(fs.readFileSync(f.output, 'utf8').includes('application/ld+json'));
 });
 
 test('excalidrawScene extraction ignores commented fake declarations and preserves unindented nested braces', (t) => {
