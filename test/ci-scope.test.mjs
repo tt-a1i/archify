@@ -57,6 +57,22 @@ test('the local corpus replay tool selects only its own regression suite', () =>
   }
 });
 
+test('the cross-tool benchmark harness selects only its own regression suite', () => {
+  const source = 'benchmarks/cross-tool/evaluate-svg.mjs';
+  const suite = 'test/cross-tool-benchmark.test.mjs';
+  const available = [suite, 'test/cli.test.mjs', 'test/ci-scope.test.mjs'];
+  for (const paths of [[source], [suite], [source, suite]]) {
+    const plan = classifyPaths(paths);
+    assert.equal(plan.scope, 'core');
+    assert.deepEqual(plan.owners, paths.includes(source) ? ['cross-tool-benchmark'] : []);
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), [suite]);
+    assert.equal(plan.compatibility, false);
+    for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) {
+      assert.equal(plan[gate], false, `${paths}: ${gate}`);
+    }
+  }
+});
+
 test('MCP, Story and Action inputs select only the gates they affect on dev PRs', () => {
   const gates = ['compatibility', 'generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
   for (const [source, expected] of [

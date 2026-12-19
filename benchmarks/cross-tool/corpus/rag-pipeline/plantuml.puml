@@ -1,0 +1,20 @@
+@startuml
+title RAG Retrieval Pipeline
+left to right direction
+rectangle "Source Docs" as docs
+rectangle "Text Chunker" as chunker
+rectangle "Embedding Model" as embedder
+rectangle "Vector Store" as vectordb
+rectangle "Query API" as query_api
+rectangle "Top-K Retriever" as retriever
+rectangle "LLM Generator" as llm
+rectangle "Cited Answer" as answer
+docs --> chunker : raw text
+chunker --> embedder : chunks
+embedder --> vectordb : vectors
+query_api --> embedder : query text
+query_api --> retriever : query vector
+vectordb --> retriever : top-k matches
+retriever --> llm : context pack
+llm --> answer : cited answer
+@enduml

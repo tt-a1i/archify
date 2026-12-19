@@ -1,0 +1,1430 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-19T17:23:38.273Z",
+  "environment": {
+    "gitSha": "cb1f913b8",
+    "nodeVersion": "v22.23.3",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "selectedTools": [
+    "archify",
+    "mermaid",
+    "d2",
+    "graphviz",
+    "plantuml"
+  ],
+  "taskCount": 12,
+  "toolEnv": {
+    "archify": {
+      "available": true,
+      "version": "archify 3.4.1-dev.1",
+      "binary": "/opt/homebrew/Cellar/node@22/22.23.3_3/bin/node"
+    },
+    "mermaid": {
+      "available": false,
+      "version": null,
+      "binary": "mmdc"
+    },
+    "d2": {
+      "available": false,
+      "version": null,
+      "binary": "d2"
+    },
+    "graphviz": {
+      "available": false,
+      "version": null,
+      "binary": "dot"
+    },
+    "plantuml": {
+      "available": false,
+      "version": null,
+      "binary": "plantuml"
+    }
+  },
+  "summary": {
+    "archify": {
+      "available": true,
+      "version": "archify 3.4.1-dev.1",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 896.15,
+      "avgSvgBytes": 208858.58,
+      "avgProperCrossings": 0.17,
+      "avgTextOverlaps": 0,
+      "avgClippingCount": 0,
+      "minProjectedFontDesktopPx": 7.32,
+      "avgProjectedFontDesktopPx": 10,
+      "avgCanvasUtilization": 0.77
+    },
+    "mermaid": {
+      "available": false,
+      "version": null,
+      "total": 12,
+      "passed": 0,
+      "skipped": 12,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": null,
+      "avgSvgBytes": null,
+      "avgProperCrossings": null,
+      "avgTextOverlaps": null,
+      "avgClippingCount": null,
+      "minProjectedFontDesktopPx": null,
+      "avgProjectedFontDesktopPx": null,
+      "avgCanvasUtilization": null
+    },
+    "d2": {
+      "available": false,
+      "version": null,
+      "total": 12,
+      "passed": 0,
+      "skipped": 12,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": null,
+      "avgSvgBytes": null,
+      "avgProperCrossings": null,
+      "avgTextOverlaps": null,
+      "avgClippingCount": null,
+      "minProjectedFontDesktopPx": null,
+      "avgProjectedFontDesktopPx": null,
+      "avgCanvasUtilization": null
+    },
+    "graphviz": {
+      "available": false,
+      "version": null,
+      "total": 12,
+      "passed": 0,
+      "skipped": 12,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": null,
+      "avgSvgBytes": null,
+      "avgProperCrossings": null,
+      "avgTextOverlaps": null,
+      "avgClippingCount": null,
+      "minProjectedFontDesktopPx": null,
+      "avgProjectedFontDesktopPx": null,
+      "avgCanvasUtilization": null
+    },
+    "plantuml": {
+      "available": false,
+      "version": null,
+      "total": 12,
+      "passed": 0,
+      "skipped": 12,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": null,
+      "avgSvgBytes": null,
+      "avgProperCrossings": null,
+      "avgTextOverlaps": null,
+      "avgClippingCount": null,
+      "minProjectedFontDesktopPx": null,
+      "avgProjectedFontDesktopPx": null,
+      "avgCanvasUtilization": null
+    }
+  },
+  "runs": [
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 1097.89,
+      "validationOk": true,
+      "svgBytes": 220962,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1181,
+          "height": 528,
+          "aspectRatio": 2.237,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 66,
+          "shapes": 75,
+          "texts": 50,
+          "paths": 30,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 12,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 50
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.084,
+            "min": 8.13,
+            "median": 8.67
+          },
+          "laptop1280x720": {
+            "fitScale": 0.975,
+            "min": 7.32,
+            "median": 7.8
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.731,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 911.6,
+      "validationOk": true,
+      "svgBytes": 207298,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1247,
+          "height": 528,
+          "aspectRatio": 2.362,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 43,
+          "shapes": 43,
+          "texts": 33,
+          "paths": 19,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 33
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.026,
+            "min": 7.7,
+            "median": 8.21
+          },
+          "laptop1280x720": {
+            "fitScale": 0.924,
+            "min": 6.93,
+            "median": 7.39
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.732,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 1502.88,
+      "validationOk": true,
+      "svgBytes": 206854,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 789,
+          "height": 408,
+          "aspectRatio": 1.934,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 36,
+          "shapes": 37,
+          "texts": 27,
+          "paths": 22,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10.5,
+          "max": 14,
+          "count": 27
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.622,
+            "min": 16.22,
+            "median": 17.03
+          },
+          "laptop1280x720": {
+            "fitScale": 1.451,
+            "min": 14.51,
+            "median": 15.24
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.764,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 635.46,
+      "validationOk": true,
+      "svgBytes": 205465,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1180,
+          "height": 620,
+          "aspectRatio": 1.903,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 42,
+          "shapes": 52,
+          "texts": 35,
+          "paths": 21,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 8,
+          "median": 9,
+          "max": 12,
+          "count": 35
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.085,
+            "min": 8.68,
+            "median": 9.76
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 7.64,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 12,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.792,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 2302.92,
+      "validationOk": true,
+      "svgBytes": 212948,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 474,
+          "height": 984,
+          "aspectRatio": 0.482,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 46,
+          "shapes": 52,
+          "texts": 34,
+          "paths": 29,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10.4,
+          "max": 14,
+          "count": 34
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.732,
+            "min": 7.32,
+            "median": 7.61
+          },
+          "laptop1280x720": {
+            "fitScale": 0.602,
+            "min": 6.02,
+            "median": 6.26
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.813,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 854.25,
+      "validationOk": true,
+      "svgBytes": 211634,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1050,
+          "height": 528,
+          "aspectRatio": 1.989,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 51,
+          "shapes": 54,
+          "texts": 38,
+          "paths": 22,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 38
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.219,
+            "min": 9.14,
+            "median": 9.75
+          },
+          "laptop1280x720": {
+            "fitScale": 1.097,
+            "min": 8.23,
+            "median": 8.78
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.728,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 573.66,
+      "validationOk": true,
+      "svgBytes": 200571,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 620,
+          "aspectRatio": 1.742,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 29,
+          "shapes": 31,
+          "texts": 25,
+          "paths": 26,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 14,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 7,
+          "median": 9,
+          "max": 12,
+          "count": 25
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.161,
+            "min": 8.13,
+            "median": 10.45
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 6.68,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 14,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.742,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 618.77,
+      "validationOk": true,
+      "svgBytes": 210056,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 936,
+          "height": 500,
+          "aspectRatio": 1.872,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 42,
+          "shapes": 48,
+          "texts": 34,
+          "paths": 31,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 12,
+          "count": 34
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.368,
+            "min": 13.68,
+            "median": 13.68
+          },
+          "laptop1280x720": {
+            "fitScale": 1.184,
+            "min": 11.84,
+            "median": 11.84
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.809,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 515.78,
+      "validationOk": true,
+      "svgBytes": 203869,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1180,
+          "height": 620,
+          "aspectRatio": 1.903,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 43,
+          "shapes": 48,
+          "texts": 33,
+          "paths": 18,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 8,
+          "median": 9,
+          "max": 12,
+          "count": 33
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.085,
+            "min": 8.68,
+            "median": 9.76
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 7.64,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.795,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 469.07,
+      "validationOk": true,
+      "svgBytes": 202647,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1031,
+          "height": 368,
+          "aspectRatio": 2.802,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 29,
+          "shapes": 33,
+          "texts": 25,
+          "paths": 24,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 12,
+          "count": 25
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.242,
+            "min": 12.42,
+            "median": 12.42
+          },
+          "laptop1280x720": {
+            "fitScale": 1.117,
+            "min": 11.17,
+            "median": 11.17
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.768,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 650.92,
+      "validationOk": true,
+      "svgBytes": 198864,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 620,
+          "aspectRatio": 1.742,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 24,
+          "shapes": 28,
+          "texts": 22,
+          "paths": 21,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 4,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 13,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 7,
+          "median": 9,
+          "max": 12,
+          "count": 22
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.161,
+            "min": 8.13,
+            "median": 10.45
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 6.68,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 13,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.742,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "status": "ok",
+      "renderMs": 620.54,
+      "validationOk": true,
+      "svgBytes": 225135,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 976,
+          "height": 354,
+          "aspectRatio": 2.757,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 48,
+          "shapes": 54,
+          "texts": 70,
+          "paths": 26,
+          "polylines": 0,
+          "lines": 29
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 9,
+          "median": 10.5,
+          "max": 13,
+          "count": 70
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.311,
+            "min": 11.8,
+            "median": 13.77
+          },
+          "laptop1280x720": {
+            "fitScale": 1.18,
+            "min": 10.62,
+            "median": 12.39
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.825,
+        "clippingCount": 0
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "mermaid",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "d2",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "graphviz",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "plantuml",
+      "status": "skipped",
+      "equivalenceOk": true,
+      "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
+    }
+  ]
+}

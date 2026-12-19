@@ -1,0 +1,17 @@
+digraph saas_tenancy_erd {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  tenant [label="tenant", shape=record];
+  workspace [label="workspace", shape=record];
+  subscription [label="subscription", shape=record];
+  user_account [label="user_account", shape=record];
+  membership [label="membership", shape=record];
+  audit_event [label="audit_event", shape=record];
+  tenant -> workspace [label="owns"];
+  tenant -> subscription [label="billed by"];
+  workspace -> membership [label="grants"];
+  user_account -> membership [label="joins"];
+  workspace -> audit_event [label="records"];
+  user_account -> audit_event [label="triggers"];
+}

@@ -30,7 +30,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'docs/gallery/manifest.json', 'examples/checkout-platform-delta.html', 'llms.txt', 'docs/assets/community/qq.svg',
     'docs/cases/explainer/p99-tail-latency.archify.md', 'docs/specs/explainer/examples/diagram.md',
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
-    'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', '.claude-plugin/plugin.json',
+    'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', 'benchmarks/cross-tool/evaluate-svg.mjs', '.claude-plugin/plugin.json',
   ];
   const owned = new Set(sources.flatMap(affected));
 

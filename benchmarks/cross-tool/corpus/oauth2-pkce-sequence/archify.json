@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "OAuth 2.0 PKCE Flow",
+    "quality_profile": "standard",
+    "viewBox": [
+      1080,
+      620
+    ],
+    "output": "oauth2-pkce-sequence.html"
+  },
+  "participants": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "User Browser",
+      "sublabel": "resource owner"
+    },
+    {
+      "id": "spa",
+      "type": "frontend",
+      "label": "Web SPA",
+      "sublabel": "public client"
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Auth Server",
+      "sublabel": "authorize UI"
+    },
+    {
+      "id": "token",
+      "type": "security",
+      "label": "Token Endpoint",
+      "sublabel": "PKCE verifier"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Resource API",
+      "sublabel": "protected data"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "from": "user",
+      "to": "spa",
+      "y": 165,
+      "label": "click sign in",
+      "variant": "default"
+    },
+    {
+      "id": "m2",
+      "from": "spa",
+      "to": "auth",
+      "y": 197,
+      "label": "authorize + challenge",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m3",
+      "from": "auth",
+      "to": "user",
+      "y": 229,
+      "label": "login consent",
+      "variant": "default"
+    },
+    {
+      "id": "m4",
+      "from": "user",
+      "to": "auth",
+      "y": 261,
+      "label": "approve scopes",
+      "variant": "security"
+    },
+    {
+      "id": "m5",
+      "from": "auth",
+      "to": "spa",
+      "y": 293,
+      "label": "auth code",
+      "variant": "return"
+    },
+    {
+      "id": "m6",
+      "from": "spa",
+      "to": "token",
+      "y": 325,
+      "label": "code + verifier",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m7",
+      "from": "token",
+      "to": "spa",
+      "y": 357,
+      "label": "access + id JWT",
+      "variant": "return"
+    },
+    {
+      "id": "m8",
+      "from": "spa",
+      "to": "api",
+      "y": 389,
+      "label": "Bearer JWT",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m9",
+      "from": "api",
+      "to": "spa",
+      "y": 421,
+      "label": "200 profile JSON",
+      "variant": "return"
+    },
+    {
+      "id": "m10",
+      "from": "spa",
+      "to": "user",
+      "y": 453,
+      "label": "render session",
+      "variant": "return"
+    }
+  ]
+}

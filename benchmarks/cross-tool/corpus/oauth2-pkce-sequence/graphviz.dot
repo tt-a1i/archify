@@ -1,0 +1,20 @@
+digraph oauth2_pkce_sequence {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  user [label="User Browser"];
+  spa [label="Web SPA"];
+  auth [label="Auth Server"];
+  token [label="Token Endpoint"];
+  api [label="Resource API"];
+  user -> spa [label="click sign in"];
+  spa -> auth [label="authorize + challenge"];
+  auth -> user [label="login consent"];
+  user -> auth [label="approve scopes"];
+  auth -> spa [label="auth code", style=dashed];
+  spa -> token [label="code + verifier"];
+  token -> spa [label="access + id JWT", style=dashed];
+  spa -> api [label="Bearer JWT"];
+  api -> spa [label="200 profile JSON", style=dashed];
+  spa -> user [label="render session", style=dashed];
+}
