@@ -616,6 +616,13 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(pctLabel.ok, true);
   assert.equal(pctLabel.diagram.nodes.find((n) => n.id === 'A')?.label, 'Progress 50%% complete Remaining');
   assert.equal(pctLabel.stats.edges, 1);
+
+  // Single-quoted labels preserve literal '%%' and '"' without triggering comments or multiline mode.
+  const singleQuotePct = parseMermaidToArchify("flowchart LR\n  A['50%% complete'] --> B\n  C['Need \"character'] --> D");
+  assert.equal(singleQuotePct.ok, true);
+  assert.equal(singleQuotePct.stats.edges, 2);
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'A')?.label, '50%% complete');
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'C')?.label, 'Need "character');
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {

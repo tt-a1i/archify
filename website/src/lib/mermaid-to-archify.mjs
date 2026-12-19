@@ -816,32 +816,34 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
     }
 
     // Quote-aware comment stripping & multiline double-quoted label assembly.
+    // Track both single and double quotes on a line so single-quoted labels preserve
+    // literal '%%' and '"', while only unclosed double quotes continue across lines.
     let assembled = '';
-    let inDoubleQuote = false;
+    let quote = null;
     let chunk = raw;
     while (true) {
       let out = '';
       for (let j = 0; j < chunk.length; j += 1) {
         const ch = chunk[j];
-        if (inDoubleQuote) {
+        if (quote) {
           out += ch;
           if (ch === '\\' && j + 1 < chunk.length) {
             j += 1;
             out += chunk[j];
-          } else if (ch === '"') {
-            inDoubleQuote = false;
+          } else if (ch === quote) {
+            quote = null;
           }
         } else {
           if (ch === '%' && chunk[j + 1] === '%') break;
-          if (ch === '"' && isQuoteOpener(chunk, j)) {
-            inDoubleQuote = true;
+          if (isQuoteOpener(chunk, j)) {
+            quote = ch;
           }
           out += ch;
         }
       }
       const cleaned = out.trim();
       if (cleaned) assembled = assembled ? `${assembled} ${cleaned}` : cleaned;
-      if (!inDoubleQuote) break;
+      if (quote !== '"') break;
       if (i + 1 >= bodyLines.length) {
         return fail('UNSUPPORTED_SYNTAX', `Line ${startLine}: unterminated quoted label.`, {
           line: startLine,
