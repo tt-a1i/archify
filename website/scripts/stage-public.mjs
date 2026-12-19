@@ -7,25 +7,57 @@ import { stageSkillDistribution } from './stage-skill-distribution.mjs';
 
 const pages = new Set(['index.html', 'gallery.html', 'guide.html', 'start.html']);
 const publicDocs = new Set([
-  '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
+  '.nojekyll', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
   ...PUBLISHED_CASES.flatMap(({ artifact, input }) => [artifact, input]).filter(Boolean),
+  'assets/archify-architecture.png',
+  'assets/archify-class.png',
+  'assets/archify-dark.png',
+  'assets/archify-dataflow.png',
+  'assets/archify-erd.png',
+  'assets/archify-lifecycle.png',
+  'assets/archify-lockup-dark.svg',
+  'assets/archify-lockup-light.svg',
+  'assets/archify-mark.svg',
+  'assets/archify-sequence.png',
+  'assets/archify-social-preview.png',
+  'assets/archify-timeline.png',
+  'assets/archify-tree.png',
+  'assets/archify-waterfall.png',
+  'assets/archify-workflow.png',
+  'assets/code-analysis-views/atlas.png',
+  'assets/code-analysis-views/atlas-3d.png',
+  'assets/explainer/finalize-delivery.webp',
+  'assets/explainer/first-rental.webp',
+  'assets/explainer/p99-tail-latency.webp',
+  'assets/explainer/tls-first-visit.webp',
+  'assets/life/job-search.lifecycle.webp',
+  'assets/life/leave-plan.workflow.webp',
+  'assets/life/monthly-money.dataflow.webp',
+  'assets/life/renting.sequence.webp',
+  'assets/sponsors/Devin_Primary_Logo.svg',
+  'assets/sponsors/Devin_Primary_Logo_Light.svg',
+  'assets/sponsors/Devin_Symbol.svg',
+  'assets/sponsors/Devin_Symbol_Light.svg',
+  'assets/sponsors/modelflare-logo-dark.png',
+  'assets/sponsors/yuzuapi-logo-dark.svg',
+  'assets/sponsors/yuzuapi-logo-light.svg',
 ]);
 
 export function isPublicDocsPath(relative) {
   return publicDocs.has(relative)
     || /^gallery\/(?:artifacts\/[^/]+\.html|sources\/[^/]+\.json)$/.test(relative)
-    || /^assets\/(?:(?:code-analysis-c7|code-analysis-views|community|explainer|life|sponsors|support)\/)?[^/]+\.(?:png|jpe?g|webp|svg|css|js)$/.test(relative)
     || /^cases\/[^/]+\.html$/.test(relative)
     || /^cases\/astron-agent-runtime\.architecture\.visual-check\.(?:json|(?:1440x900|2048x1320)\.(?:light|dark)\.png)$/.test(relative);
 }
 
 export function stagePublic(repo, target) {
-  const files = execFileSync('git', ['ls-files', '-z', '--', 'docs/', 'website/public/'], { cwd: repo, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const files = execFileSync('git', ['ls-files', '-z', '--', 'llms.txt', 'docs/', 'website/public/'], { cwd: repo, encoding: 'utf8' }).split('\0').filter(Boolean);
   fs.rmSync(target, { recursive: true, force: true });
   fs.mkdirSync(target, { recursive: true });
   for (const file of files) {
     const isDocs = file.startsWith('docs/');
-    const relative = file.slice(isDocs ? 'docs/'.length : 'website/public/'.length);
+    const isRootBrief = file === 'llms.txt';
+    const relative = isRootBrief ? 'llms.txt' : file.slice(isDocs ? 'docs/'.length : 'website/public/'.length);
     if (pages.has(relative)) {
       if (!isDocs) throw new Error(`Public asset shadows an Astro page: ${file}`);
       continue;

@@ -101,9 +101,16 @@ test('deployment preserves standalone proof outside its exact metadata block and
   assert.equal(structured.attrs.length, 1);
   assert.equal(JSON.parse(structured.childNodes.map(node => node.value || '').join(''))['@type'], 'CreativeWork');
   assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)));
-  for (const asset of ['skill-updates/archify/stable.json', 'assets/site-language.js']) {
-    assert.deepEqual(fs.readFileSync(new URL(asset, output)), fs.readFileSync(new URL(`../../docs/${asset}`, import.meta.url)), asset);
-  }
+  assert.deepEqual(
+    fs.readFileSync(new URL('skill-updates/archify/stable.json', output)),
+    fs.readFileSync(new URL('../../docs/skill-updates/archify/stable.json', import.meta.url)),
+    'skill-updates/archify/stable.json',
+  );
+  assert.deepEqual(
+    fs.readFileSync(new URL('llms.txt', output)),
+    fs.readFileSync(new URL('../../llms.txt', import.meta.url)),
+    'llms.txt',
+  );
   assert.equal(fs.existsSync(new URL('404.html', output)), cloudflare);
   if (cloudflare) {
     const dom = parse(fs.readFileSync(new URL('404.html', output), 'utf8'));

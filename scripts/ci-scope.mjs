@@ -131,21 +131,23 @@ export function classifyPaths(paths, onFullPath) {
     if (/^README(?:_EN|_ZH|_JA|_KO)?\.md$/.test(name)) { own('readme'); continue; }
     if (name === 'CHANGELOG.md') { own('changelog'); continue; }
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
-    if (/^(CONTRIBUTING|REVIEWING|AGENTS|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
+    if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
+    if (/^(REVIEWING|AGENTS|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
     if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
-    if (name === 'llms.txt' || name === 'docs/llms.txt') {
+    if (name === 'llms.txt') {
       own('llms');
-      if (name.startsWith('docs/')) plan.website = true;
+      plan.website = true;
       continue;
     }
     if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) { own('readme-assets'); continue; }
     if (/^docs\/evidence\//.test(name)) { own('policy'); continue; }
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
-      if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
+      if (/^docs\/gallery\//.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
-      if (name === 'docs/skill-embedded-optional-update-notifier-design.md') own('release-docs');
+      if (name === 'docs/cases/explainer/p99-tail-latency.archify.md') own('explainer-privacy');
       if (/^docs\/specs\/explainer\/examples\/(?:comparison|mechanism|diagram)\.md$/.test(name)) own('explainer-examples');
+      if (name === 'docs/artifact-install-v2-measurement.md') own('start-metrics');
       continue;
     }
     if (javaBindingBenchmark.test(name)) {
@@ -294,7 +296,7 @@ export function classifyPaths(paths, onFullPath) {
       paths.every(atlasOnlyCompanion)) {
     plan.browserProfile = 'atlas';
   }
-  if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
+  if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs', 'compatibility-gate', 'release-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
   // These inputs cannot change the public CLI or its compatibility smoke.
   // A change to the smoke itself must still exercise every supported runtime.
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>

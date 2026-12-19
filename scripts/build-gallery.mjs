@@ -5,10 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copySiteAssets } from './copy-site-assets.mjs';
-import { diagramTypeCopyReplacements } from './site-copy.mjs';
-
-import { CASES, renderCard } from '../website/src/data/gallery-presentation.mjs';
+import { CASES } from '../website/src/data/gallery-presentation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -16,7 +13,6 @@ const skillRoot = path.join(repoRoot, 'archify');
 const outputRoot = path.resolve(process.argv[2] || path.join(repoRoot, 'docs'));
 const artifactsRoot = path.join(outputRoot, 'gallery', 'artifacts');
 const sourcesRoot = path.join(outputRoot, 'gallery', 'sources');
-const templatePath = path.join(__dirname, 'gallery-template.html');
 const packageJson = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
 
 
@@ -122,27 +118,8 @@ const manifest = {
 };
 
 const manifestJson = JSON.stringify(manifest, null, 2);
-fs.writeFileSync(path.join(outputRoot, 'gallery', 'manifest.json'), `${manifestJson}\n`);
-
-const replacements = {
-  ...diagramTypeCopyReplacements(),
-  '[[ARCHIFY_VERSION]]': packageJson.version,
-  '[[ENTRY_COUNT]]': String(manifest.entryCount),
-  '[[CHECK_COUNT]]': String(manifest.checkCount),
-  '[[GALLERY_CARDS]]': entries.map(renderCard).join('\n'),
-  '[[MANIFEST_JSON]]': manifestJson.replace(/<\/script/gi, '<\\/script'),
-};
-
-let html = fs.readFileSync(templatePath, 'utf8');
-for (const [placeholder, value] of Object.entries(replacements)) {
-  html = html.split(placeholder).join(value);
-}
-if (/\[\[[A-Z0-9_]+\]\]/.test(html)) {
-  throw new Error('Gallery template contains unresolved placeholders');
-}
-const galleryPath = path.join(outputRoot, 'gallery.html');
-copySiteAssets(galleryPath);
-fs.writeFileSync(galleryPath, html);
+const manifestPath = path.join(outputRoot, 'gallery', 'manifest.json');
+fs.writeFileSync(manifestPath, `${manifestJson}\n`);
 
 console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
-console.log(path.join(outputRoot, 'gallery.html'));
+console.log(manifestPath);

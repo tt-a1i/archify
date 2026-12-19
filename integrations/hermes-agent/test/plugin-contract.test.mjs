@@ -82,7 +82,8 @@ test('README install tables mention Hermes without adding a switcher agent', () 
   const english = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const chinese = fs.readFileSync(path.join(repoRoot, 'README_ZH.md'), 'utf8');
   const japanese = fs.readFileSync(path.join(repoRoot, 'README_JA.md'), 'utf8');
-  const start = fs.readFileSync(path.join(repoRoot, 'docs', 'start.html'), 'utf8');
+  const startPage = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'pages', 'start.astro'), 'utf8');
+  const startScript = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'scripts', 'start.js'), 'utf8');
   assert.match(english, /\| \*\*Hermes Agent\*\* \|/);
   assert.match(chinese, /\| \*\*Hermes Agent\*\* \|/);
   assert.match(japanese, /\| \*\*Hermes Agent\*\* \|/);
@@ -90,7 +91,8 @@ test('README install tables mention Hermes without adding a switcher agent', () 
   assert.match(english, /hermes skills install skills-sh\/tt-a1i\/archify\/archify -y/);
   const skill = fs.readFileSync(path.join(repoRoot, 'archify', 'SKILL.md'), 'utf8');
   assert.match(skill, /^name: archify$/m);
-  assert.doesNotMatch(start, /data-agent="hermes"/);
+  assert.doesNotMatch(startPage, /data-agent="hermes"/);
+  assert.doesNotMatch(startScript, /['"]hermes['"]/);
 });
 
 test('Archify core does not import or branch on Hermes Agent', () => {

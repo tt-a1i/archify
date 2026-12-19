@@ -420,10 +420,10 @@ for (const outcome of [{ status: 7, signal: null }, { status: null, signal: 'SIG
   });
 }
 
-test('CI and release share the browser, WebM and site integration gates', () => {
+test('CI and release share the browser, WebM and website gates', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(manifest.scripts['test:browser'], 'node scripts/run-browser-tests.mjs');
-  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs');
   const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
   const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs;
   assert.equal(release[release.release.needs].uses, './.github/workflows/ci.yml');
@@ -436,8 +436,6 @@ test('CI and release share the browser, WebM and site integration gates', () => 
   assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
   assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
   const website = jobs['website-verify'];
-  const language = website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
-  assert.equal(language?.if, "matrix.shard == 'checks'", 'the site contract must survive a Pages-only PR');
   for (const job of [jobs['browser-regression'], jobs['webm-decode'], website]) {
     const setup = job.steps.find(step => step.uses === './.github/actions/setup-chrome');
     const checks = job.steps.filter(step => step.env?.ARCHIFY_CHROME);
@@ -447,8 +445,6 @@ test('CI and release share the browser, WebM and site integration gates', () => 
       assert.equal(step.env.ARCHIFY_CHROME, '${{ steps.' + setup.id + '.outputs.chrome-path }}');
     }
   }
-  const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
-  assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
 });
 
 test('Chrome uses a working system version from 120 onward and otherwise provisions stable Chrome', t => {
