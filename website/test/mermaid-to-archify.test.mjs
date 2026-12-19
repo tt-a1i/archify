@@ -391,3 +391,23 @@ test('flowchart ignores dashes inside asymmetric labels and starts cycle DFS fro
   assert.equal(bidi.ok, true);
   assert.deepEqual(bidi.diagram.mainPath, ['Start', 'A', 'B', 'End']);
 });
+
+test('flowchart preserves quoted arrow text, unclamped propagated ranks, and truncation warnings', () => {
+  const quoted = parseMermaidToArchify('flowchart LR\n  A -- "ready --> sent" --> B');
+  assert.equal(quoted.ok, true);
+  assert.equal(quoted.stats.nodes, 2);
+  assert.ok(quoted.diagram.edges.some((e) => e.from === 'A' && e.to === 'B' && e.label === 'ready --> sent'));
+
+  const chain = ['flowchart LR', '  subgraph One'];
+  for (let i = 0; i < 10; i += 1) chain.push(`    N${i}`);
+  chain.push('  end', '  subgraph Two', '    N9 --> N10', '  end');
+  const unclamped = parseMermaidToArchify(chain.join('\n'));
+  assert.equal(unclamped.ok, true);
+  const n9 = unclamped.diagram.nodes.find((n) => n.id === 'N9');
+  const n10 = unclamped.diagram.nodes.find((n) => n.id === 'N10');
+  assert.ok(n10.col > n9.col, `expected N10.col (${n10.col}) > N9.col (${n9.col})`);
+
+  const longSeq = parseMermaidToArchify(`sequenceDiagram\n  A->>B: ${'x'.repeat(50)}`);
+  assert.equal(longSeq.ok, true);
+  assert.ok(longSeq.warnings.some((w) => w.includes('shortened')));
+});

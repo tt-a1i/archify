@@ -30,6 +30,17 @@ export default defineConfig({
   integrations: [publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
   vite: {
     plugins: [archifyBrowserRendererPlugin()],
-    server: { fs: { allow: ['..'] } },
+    server: {
+      fs: {
+        allow: [
+          '.',
+          '../archify/renderers',
+          '../archify/story',
+          '../archify/scripts',
+          '../archify/assets',
+          '../archify/locales',
+        ],
+      },
+    },
   },
 });

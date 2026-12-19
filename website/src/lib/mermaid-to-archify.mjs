@@ -263,12 +263,12 @@ function tokenizeFlowStatement(statement) {
   let start = 0;
 
   const arrowPatterns = [
-    // Labeled inline arrows: -- label -->, -. label .->, == label ==>
-    /^--\s+([^|]+?)\s+-->/,
-    /^--\s+([^|]+?)\s+---/,
-    /^-\.\s+([^|]+?)\s+\.->/,
-    /^-\.\s+([^|]+?)\s+\.-/,
-    /^==\s+([^|]+?)\s+==>/,
+    // Labeled inline arrows: -- label -->, -- "quoted --> label" -->, -. label .->, == label ==>
+    /^--\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+-->/,
+    /^--\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+---/,
+    /^-\.\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+\.->/,
+    /^-\.\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+\.-/,
+    /^==\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+==>/,
     // Pipe-labeled arrows: -->|label|, -.->|label|, ==>|label|
     /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
     // Plain arrows
@@ -365,14 +365,26 @@ function assignWorkflowColumns(nodes, edges, direction) {
   const backEdges = new Set();
   for (const e of validEdges) adj.get(e.from).push(e);
 
-  function dfs(u) {
-    color.set(u, 1);
-    for (const e of adj.get(u)) {
+  function dfs(startNode) {
+    const stack = [{ u: startNode, idx: 0 }];
+    color.set(startNode, 1);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const list = adj.get(frame.u) || [];
+      if (frame.idx >= list.length) {
+        color.set(frame.u, 2);
+        stack.pop();
+        continue;
+      }
+      const e = list[frame.idx];
+      frame.idx += 1;
       const c = color.get(e.to) || 0;
       if (c === 1) backEdges.add(e);
-      else if (c === 0) dfs(e.to);
+      else if (c === 0) {
+        color.set(e.to, 1);
+        stack.push({ u: e.to, idx: 0 });
+      }
     }
-    color.set(u, 2);
   }
   // Start cycle-detection DFS from true in-degree-0 roots first so bidirectional edges
   // reachable from an entry node never turn the forward link into a back-edge.
@@ -415,7 +427,6 @@ function assignWorkflowColumns(nodes, edges, direction) {
   const slotReady = nodes.filter((n) => (remainingIndeg.get(n.id) || 0) === 0).map((n) => n.id);
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const usedSlots = new Set();
-  const maxCols = 8;
   const placed = new Set();
   while (slotReady.length) {
     slotReady.sort((a, b) => (col.get(a) || 0) - (col.get(b) || 0));
@@ -423,7 +434,7 @@ function assignWorkflowColumns(nodes, edges, direction) {
     if (placed.has(id)) continue;
     placed.add(id);
     const n = nodeMap.get(id);
-    let c = Math.min(maxCols, col.get(id) || 0);
+    let c = col.get(id) || 0;
     while (usedSlots.has(`${n.lane}:${c}`)) c += 1;
     usedSlots.add(`${n.lane}:${c}`);
     col.set(id, c);
@@ -436,7 +447,7 @@ function assignWorkflowColumns(nodes, edges, direction) {
   }
   for (const n of nodes) {
     if (placed.has(n.id)) continue;
-    let c = Math.min(maxCols, col.get(n.id) || 0);
+    let c = col.get(n.id) || 0;
     while (usedSlots.has(`${n.lane}:${c}`)) c += 1;
     usedSlots.add(`${n.lane}:${c}`);
     col.set(n.id, c);
@@ -484,7 +495,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     if (!rawToNodeId.has(parsed.rawId)) {
       const id = sanitizeId(parsed.rawId, usedNodeIds, 'step');
       const laneId = preferredLane || ensureDefaultLane();
-      const label = truncateText(parsed.label || parsed.rawId, 34);
+      const label = truncateText(parsed.label || parsed.rawId, 34, warnings);
       const node = {
         id,
         lane: laneId,
@@ -501,7 +512,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     }
     const existing = nodeById.get(rawToNodeId.get(parsed.rawId));
     if (parsed.label && !existing._hasExplicitLabel) {
-      const label = truncateText(parsed.label, 34);
+      const label = truncateText(parsed.label, 34, warnings);
       existing.label = label;
       existing.type = inferNodeType(parsed.rawId, label, parsed.shapeType);
       existing._hasExplicitLabel = true;
@@ -536,7 +547,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       rawLaneIds.add(sg.rawId);
       const laneId = sanitizeId(sg.rawId, usedLaneIds, 'lane');
       const isException = /(retry|fail|error|exception|fallback|recovery|dead|dlq|alert|reject|异常|重试|失败|兜底)/i.test(sg.label);
-      lanes.push({ id: laneId, label: truncateText(sg.label, 28), ...(isException ? { variant: 'exception' } : {}) });
+      lanes.push({ id: laneId, label: truncateText(sg.label, 28, warnings), ...(isException ? { variant: 'exception' } : {}) });
       laneStack.push(laneId);
       continue;
     }
@@ -805,7 +816,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     if (!key) return null;
     if (!rawToId.has(key)) {
       const id = sanitizeId(key, usedIds, 'p');
-      const finalLabel = truncateText(unquote(label || key), 22);
+      const finalLabel = truncateText(unquote(label || key), 22, warnings);
       const p = { id, type: inferParticipantType(key, finalLabel, isActor), label: finalLabel };
       rawToId.set(key, id);
       participants.push(p);
@@ -815,7 +826,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     if (label) {
       const p = participants.find((item) => item.id === id);
       if (p) {
-        p.label = truncateText(unquote(label), 22);
+        p.label = truncateText(unquote(label), 22, warnings);
         p.type = inferParticipantType(key, p.label, isActor);
       }
     }
@@ -835,7 +846,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       const op = msgMatch[2];
       const actMod = msgMatch[3];
       const toId = ensureParticipant(msgMatch[4]);
-      const label = truncateText(msgMatch[5], 38);
+      const label = truncateText(msgMatch[5], 38, warnings);
       if (!fromId || !toId) continue;
 
       const isReturn = op === '-->>' || op === '-->' || op === '--)' || op === '--x';
@@ -862,7 +873,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
 
     const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
     if (titleMatch) {
-      diagramTitle = truncateText(titleMatch[1], 48);
+      diagramTitle = truncateText(titleMatch[1], 48, warnings);
       continue;
     }
     if (/^autonumber$/i.test(text)) continue;
@@ -892,7 +903,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
         current.startY = y - 10;
       }
       if (current) {
-        const sub = truncateText(blockMid[2] || blockMid[1].toUpperCase(), 32);
+        const sub = truncateText(blockMid[2] || blockMid[1].toUpperCase(), 32, warnings);
         current.label = sub;
         current.count = 0;
       }
@@ -1010,7 +1021,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     if (!key) return null;
     if (!rawToId.has(key)) {
       const id = sanitizeId(key, usedIds, 'state');
-      const finalLabel = truncateText(unquote(label || key), 26);
+      const finalLabel = truncateText(unquote(label || key), 26, warnings);
       const state = {
         id,
         type: inferStateType(key, finalLabel, flags),
@@ -1023,7 +1034,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     }
     const existing = stateById.get(rawToId.get(key));
     if (label) {
-      existing.label = truncateText(unquote(label), 26);
+      existing.label = truncateText(unquote(label), 26, warnings);
       existing.type = inferStateType(key, existing.label, flags);
     }
     return existing;
@@ -1050,7 +1061,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     const descMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*:\s*(.+)$/);
     if (descMatch) {
       const s = ensureState(descMatch[1]);
-      if (s && !s.sublabel) s.sublabel = truncateText(descMatch[2], 24);
+      if (s && !s.sublabel) s.sublabel = truncateText(descMatch[2], 24, warnings);
       continue;
     }
 
@@ -1058,7 +1069,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     if (transMatch) {
       let fromRaw = transMatch[1];
       let toRaw = transMatch[2];
-      const label = truncateText(transMatch[3] || '', 26);
+      const label = truncateText(transMatch[3] || '', 26, warnings);
 
       let fromState;
       if (fromRaw === '[*]') {

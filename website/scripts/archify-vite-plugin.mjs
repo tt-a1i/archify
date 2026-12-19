@@ -11,6 +11,8 @@ const SHIMS_DIR = path.join(WEBSITE_DIR, 'src', 'lib', 'archify-shims');
 const VIRTUAL_THEME_ID = 'virtual:archify-svg-theme';
 const RESOLVED_VIRTUAL_THEME_ID = `\0${VIRTUAL_THEME_ID}`;
 
+const toPosix = (p) => String(p ?? '').replace(/\\/g, '/');
+
 const NODE_SHIMS = new Map([
   ['node:async_hooks', path.join(SHIMS_DIR, 'async-hooks.mjs')],
   ['node:fs', path.join(SHIMS_DIR, 'node-fs.mjs')],
@@ -24,26 +26,30 @@ const NODE_SHIMS = new Map([
 ]);
 
 const SHARED_SHIMS = new Map([
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'renderer-context.mjs'), path.join(SHIMS_DIR, 'renderer-context-browser.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'brand-marks.mjs'), path.join(SHIMS_DIR, 'brand-marks-browser.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'cli.mjs'), path.join(SHIMS_DIR, 'cli-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'path-semantics.mjs'), path.join(SHIMS_DIR, 'path-semantics-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'svg-bake.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'svg-export.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'output-path.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'owned-temp-directory.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_STORY, 'output.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_STORY, 'vendor', 'html-parser.mjs'), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [path.join(ARCHIFY_SCRIPTS, 'check-render-output.mjs'), path.join(SHIMS_DIR, 'check-render-output-stub.mjs')],
-  [path.join(ARCHIFY_RENDERERS, 'shared', 'validator.mjs'), path.join(SHIMS_DIR, 'validator-browser-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'renderer-context.mjs')), path.join(SHIMS_DIR, 'renderer-context-browser.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'brand-marks.mjs')), path.join(SHIMS_DIR, 'brand-marks-browser.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'cli.mjs')), path.join(SHIMS_DIR, 'cli-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'path-semantics.mjs')), path.join(SHIMS_DIR, 'path-semantics-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'svg-bake.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'svg-export.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'output-path.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'owned-temp-directory.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_STORY, 'output.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_STORY, 'vendor', 'html-parser.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_SCRIPTS, 'check-render-output.mjs')), path.join(SHIMS_DIR, 'check-render-output-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'validator.mjs')), path.join(SHIMS_DIR, 'validator-browser-stub.mjs')],
 ]);
 
-const LIFECYCLE_PATH = path.join(ARCHIFY_RENDERERS, 'lifecycle', 'render-lifecycle.mjs');
-const SEQUENCE_PATH = path.join(ARCHIFY_RENDERERS, 'sequence', 'render-sequence.mjs');
-const DIAGNOSTICS_PATH = path.join(ARCHIFY_RENDERERS, 'shared', 'diagnostics.mjs');
+const LIFECYCLE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'lifecycle', 'render-lifecycle.mjs'));
+const SEQUENCE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'sequence', 'render-sequence.mjs'));
+const DIAGNOSTICS_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'diagnostics.mjs'));
+const ARCHIFY_RENDERERS_POSIX = `${toPosix(ARCHIFY_RENDERERS)}/`;
+const ARCHIFY_STORY_POSIX = `${toPosix(ARCHIFY_STORY)}/`;
 
 function isInsideArchify(filePath) {
-  return typeof filePath === 'string' && (filePath.startsWith(ARCHIFY_RENDERERS + path.sep) || filePath.startsWith(ARCHIFY_STORY + path.sep));
+  if (typeof filePath !== 'string') return false;
+  const norm = toPosix(filePath);
+  return norm.startsWith(ARCHIFY_RENDERERS_POSIX) || norm.startsWith(ARCHIFY_STORY_POSIX);
 }
 
 function scopeSvgSelector(selector) {
@@ -133,7 +139,7 @@ export function archifyBrowserRendererPlugin() {
         if (nodeShim) return nodeShim;
         if (source.startsWith('.') || path.isAbsolute(source)) {
           const cleanImporter = importer.split('?')[0];
-          const resolved = path.resolve(path.dirname(cleanImporter), source);
+          const resolved = toPosix(path.resolve(path.dirname(cleanImporter), source));
           const sharedShim = SHARED_SHIMS.get(resolved);
           if (sharedShim) return sharedShim;
         }
@@ -159,7 +165,7 @@ export function archifyBrowserRendererPlugin() {
       return null;
     },
     transform(code, id) {
-      const cleanId = id.split('?')[0];
+      const cleanId = toPosix(id.split('?')[0]);
       if (cleanId === DIAGNOSTICS_PATH) {
         return {
           code: code

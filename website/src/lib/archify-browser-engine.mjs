@@ -76,7 +76,8 @@ export function buildStandaloneSvg(svgElementOrMarkup, { theme = 'dark', preset 
   const bg = vars['--bg'] || (theme === 'dark' ? '#07080a' : '#f5f6f3');
 
   let out = raw;
-  if (!/\bxmlns=/.test(out)) {
+  const openTagMatch = out.match(/<svg\b[^>]*>/);
+  if (openTagMatch && !/\bxmlns=/.test(openTagMatch[0])) {
     out = out.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
   }
   if (/\bdata-theme=/.test(out)) {

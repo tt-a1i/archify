@@ -352,7 +352,12 @@ function mountEditor(root) {
     presetButtons.forEach(({ id, btn }) => btn.setAttribute('aria-pressed', String(activePresetId === id)));
     const presetMeta = MERMAID_PRESETS.find((p) => p.id === activePresetId);
     const title = presetMeta ? (lang === 'zh' ? presetMeta.labelZh : presetMeta.labelEn) : 'Mermaid Diagram';
-    const parsed = parseMermaidToArchify(source, { title });
+    let parsed;
+    try {
+      parsed = parseMermaidToArchify(source, { title });
+    } catch (err) {
+      parsed = { ok: false, code: 'PARSE_EXCEPTION', error: err?.message || String(err), line: null, detectedType: 'mermaid', hint: t.supportedNote };
+    }
     if (!parsed.ok) {
       result = { ok: false, phase: 'parse', parsed, svg: '', error: parsed.error, diagram: null };
     } else {
@@ -443,16 +448,17 @@ function mountEditor(root) {
 
   btnCopy.addEventListener('click', async () => {
     if (!result?.diagram) return;
+    const jsonText = JSON.stringify(result.diagram, null, 2);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result.diagram, null, 2));
+      await navigator.clipboard.writeText(jsonText);
       flashToast(t.copiedJson);
     } catch {
-      const ta = el('textarea');
-      ta.value = JSON.stringify(result.diagram, null, 2);
-      document.body.appendChild(ta);
+      const ta = el('textarea', { className: 'me-textarea', readonly: 'readonly', 'aria-label': t.copyJson });
+      ta.value = jsonText;
+      statusBar.appendChild(ta);
       ta.select();
       const copied = document.execCommand('copy');
-      ta.remove();
+      if (copied) ta.remove();
       flashToast(copied ? t.copiedJson : t.copyFailed);
     }
   });
