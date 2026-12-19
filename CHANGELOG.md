@@ -6,6 +6,16 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.4.1-dev.1`. Not a stable release.
 
+### Changed
+
+- **Self-contained `guide --draft` schema closure and guide-first Skill workflow (#1974).** Replaced the hardcoded common `$defs` whitelist with recursive `$ref` resolution across all ten native diagram types, included shared authoring defaults once cleanly, and made `guide --draft <type>` the primary first-draft reference in `archify/SKILL.md` (with explicit cross-diagram navigation and `draft --expand` scopes).
+- **Documentation capability sync and Code Analysis language matrix (#1975).** Aligned five READMEs, `DESIGN.md`, `ROADMAP.md`, `llms-full.txt`, CLI `--help`, Skill references, and Code Analysis docs with `v3.4` capabilities (Direct Edit, `.excalidraw`, Story `.pptx`, eight visual presets, 49 visible semantic icons, Kotlin adapter matrix, and current call models), and removed obsolete cookbooks. Thanks to [@PohpeDJH](https://github.com/PohpeDJH) for catching the missing `--language kotlin` option early (#1826).
+- **Archival cleanup, explicit public site allowlist, and CI-scope coverage (#1976).** Removed obsolete historical files from the tracked tree, tightened `website/scripts/stage-public.mjs` to an explicit public `docs/` allowlist with full Astro page link verification, and closed three documentation CI-scope test gaps.
+
+### Fixed
+
+- **Delivery repair quality preservation, PR attachment boundaries, Explainer XML serialization, and public case schemas (#1973, #1934, #1935).** Preserved the candidate's effective quality profile during `finalize` repairs instead of forcing `--quality showcase`, separated local PR pack generation from remote `--dry-run` and authorized `pr attach`, emitted well-formed XML `hidden=""` on Explainer source-kind SVGs, corrected the `finalize-delivery` case promises, and migrated the published `job-search` Lifecycle example to schema v3 with automated public JSON validation. Thanks to [@aryatafvizi](https://github.com/aryatafvizi) (#1934, #1935) and [@ooiuuii](https://github.com/ooiuuii) (#1970).
+
 ## [3.4.0] — 2026-12-19
 
 ### Added
