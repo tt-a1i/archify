@@ -36,14 +36,62 @@ test('public staging retains required downloads, site assets and published cases
     fs.readFileSync(fileURLToPath(new URL('../../llms.txt', import.meta.url))),
     'llms.txt must be staged directly from the repository root',
   );
-  const blocked = [
-    'assets/support/alipay.png', 'assets/support/wechat-pay.png',
-    'assets/sponsors/archify-kimi-work.png', 'assets/community/qq-qr.png',
-    'assets/community/wechat-qr.png', 'assets/archify-readme-hero.png',
-    'assets/code-analysis-c7/finding-evidence.jpg', 'assets/community/discord.svg',
-    'assets/site-language.js', 'assets/site-navigation.css',
+  // Explicit retirement contract for non-page docs/assets URLs blocked from public staging.
+  const retiredNonPageAssets = [
+    // support/ payment QR codes (kept in repo for README sponsorship, never staged)
+    'assets/support/alipay.png',
+    'assets/support/wechat-pay.png',
+    // sponsors/ inactive banners & paused placements (kept in repo, never staged)
+    'assets/sponsors/archify-kimi-work.png',
+    'assets/sponsors/modelflare-banner-en.png',
+    'assets/sponsors/modelflare-banner-ja.png',
+    'assets/sponsors/modelflare-banner-ko.png',
+    'assets/sponsors/modelflare-banner-zh.png',
+    'assets/sponsors/openlux-logo.png',
+    // community/ icons & QR codes used only in READMEs
+    'assets/community/discord.svg',
+    'assets/community/qq-qr.png',
+    'assets/community/qq.svg',
+    'assets/community/shanghai-citywalk.png',
+    'assets/community/wechat-qr.png',
+    'assets/community/wechat.svg',
+    // README hero, product screenshots, and share cards
+    'assets/archify-demo-lens.png',
+    'assets/archify-demo-reach.png',
+    'assets/archify-demo-route.png',
+    'assets/archify-dsh-lockup.svg',
+    'assets/archify-light.png',
+    'assets/archify-menu.png',
+    'assets/archify-readme-hero.png',
+    'assets/archify-route-share-card.png',
+    'assets/architecture-delta-proof.jpg',
+    'assets/explainer-p99-zh.png',
+    'assets/explainer-tls-en.png',
+    'assets/mco-runtime-reach-share-card.png',
+    'assets/mco-runtime-share-card.png',
+    // review evidence kept in repo outside the public website
+    'assets/code-analysis-c7/finding-evidence.jpg',
+    'assets/code-analysis-c7/findings-list.jpg',
+    'assets/code-analysis-c7/overview-map.jpg',
+    'assets/workflow-routing-clarity/maka-after.png',
+    'assets/workflow-routing-clarity/maka-before.png',
+    'assets/workflow-routing-clarity/openpi-after.png',
+    'assets/workflow-routing-clarity/openpi-before.png',
+    // deleted legacy static site & zero-reference assets
+    'assets/site-language.js',
+    'assets/site-navigation.css',
+    'assets/sponsors/evermind-archify-raven.png',
+    'assets/claude-skills-settings.png',
+    'assets/code-analysis-views/classic-source.png',
+    'assets/code-analysis-views/roadmap-phases.png',
+    'assets/drilldown-api-dataflow.back-bar.1440x900.dark.png',
+    'assets/drilldown-overview.1440x900.dark.png',
+    'assets/drilldown-overview.1440x900.light.png',
+    'assets/drilldown-overview.visual-check.json',
   ];
-  for (const file of blocked) assert.equal(fs.existsSync(path.join(output, file)), false, `${file} must not be staged`);
+  for (const file of retiredNonPageAssets) {
+    assert.equal(fs.existsSync(path.join(output, file)), false, `${file} must not be staged`);
+  }
   const allowedAssets = new Set([
     'assets/archify-architecture.png', 'assets/archify-class.png', 'assets/archify-dark.png',
     'assets/archify-dataflow.png', 'assets/archify-erd.png', 'assets/archify-lifecycle.png',

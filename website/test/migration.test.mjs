@@ -165,27 +165,161 @@ test('start.html embeds bilingual prompts and chooser controls for every gallery
   assert.deepEqual(inputButtons, new Set(['description', 'repository']));
 });
 
-test('index.html proof aperture keeps accessible tab wiring, sandbox constraints, and keyboard switching', () => {
+test('index.html proof aperture keeps accessible tab wiring, sandbox constraints, and real keyboard switching', () => {
   const dom = parse(read(dist, 'index.html'));
   const hero = elements(dom, 'section').find((node) => attr(node, 'data-proof-aperture') === 'first-fold');
   assert.ok(hero, 'first-fold proof aperture section missing');
   const proofTabs = byId(dom, 'proof-tabs');
   assert.ok(proofTabs, '#proof-tabs tablist missing');
-  const tabs = elements(proofTabs, 'button').filter((node) => attr(node, 'role') === 'tab');
-  assert.ok(tabs.length >= 4, `expected proof tabs, found ${tabs.length}`);
-  for (const tab of tabs) {
+  const tabNodes = elements(proofTabs, 'button').filter((node) => attr(node, 'role') === 'tab');
+  assert.ok(tabNodes.length >= 4, `expected proof tabs, found ${tabNodes.length}`);
+  for (const tab of tabNodes) {
     assert.equal(attr(tab, 'aria-controls'), 'hero-proof-panel', 'proof tab must control #hero-proof-panel');
   }
-  const proofFrame = byId(dom, 'hero-proof-frame');
-  assert.equal(attr(proofFrame, 'loading'), 'eager', 'primary proof iframe must load eagerly');
-  assert.equal(attr(proofFrame, 'sandbox'), 'allow-scripts allow-same-origin', 'primary proof iframe sandbox');
-  const pageFrame = byId(dom, 'hero-page-frame');
-  assert.equal(attr(pageFrame, 'sandbox'), 'allow-scripts allow-same-origin', 'explainer page iframe sandbox');
-  const indexScript = read(path.join(root, 'src/scripts'), 'index.js');
-  for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
-    assert.ok(indexScript.includes(`'${key}'`), `proof tabs must handle keyboard key ${key}`);
+  const proofFrameNode = byId(dom, 'hero-proof-frame');
+  assert.equal(attr(proofFrameNode, 'loading'), 'eager', 'primary proof iframe must load eagerly');
+  assert.equal(attr(proofFrameNode, 'sandbox'), 'allow-scripts allow-same-origin', 'primary proof iframe sandbox');
+  const pageFrameNode = byId(dom, 'hero-page-frame');
+  assert.equal(attr(pageFrameNode, 'sandbox'), 'allow-scripts allow-same-origin', 'explainer page iframe sandbox');
+
+  const siteCopyText = byId(dom, 'site-copy').childNodes.map((n) => n.value || '').join('');
+  const proofLabelsText = byId(dom, 'site-proof-labels').childNodes.map((n) => n.value || '').join('');
+
+  // Execute the real index.js in a minimal in-memory DOM harness and assert
+  // keyboard events move focus, update aria-selected, and swap proofFrame.src.
+  class El {
+    constructor(id = '', dataset = {}, textContent = '') {
+      this.id = id;
+      this.dataset = { ...dataset };
+      this.textContent = textContent;
+      this.innerHTML = '';
+      this.hidden = false;
+      this.tabIndex = 0;
+      this.src = '';
+      this.href = '';
+      this.title = '';
+      this.offsetWidth = 0;
+      this.parentElement = { clientWidth: 1180 };
+      this.attrs = {};
+      this.listeners = {};
+      this.classes = new Set();
+      this.classList = {
+        add: (c) => this.classes.add(c),
+        remove: (c) => this.classes.delete(c),
+        toggle: (c, force) => (force === undefined ? (this.classes.has(c) ? (this.classes.delete(c), false) : (this.classes.add(c), true)) : (force ? this.classes.add(c) : this.classes.delete(c), !!force)),
+        contains: (c) => this.classes.has(c),
+        replace: (a, b) => { this.classes.delete(a); this.classes.add(b); },
+      };
+      this.style = { setProperty() {} };
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k]; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
+    dispatchKey(key) {
+      let prevented = false;
+      for (const fn of this.listeners.keydown || []) fn({ key, preventDefault() { prevented = true; } });
+      return prevented;
+    }
+    focus() { focusedEl = this; }
+    querySelector() { return new El(); }
+    getBoundingClientRect() { return { top: 0, left: 0, height: 1000, width: 1200 }; }
+    showModal() {}
+    close() {}
+    play() { return Promise.resolve(); }
+    pause() {}
+    load() {}
   }
-  assert.match(indexScript, /focus:\s*true/);
+
+  let focusedEl = null;
+  const byIdMap = new Map();
+  const getOrCreate = (id, text = '') => {
+    if (!byIdMap.has(id)) byIdMap.set(id, new El(id, {}, text));
+    return byIdMap.get(id);
+  };
+  getOrCreate('site-copy', siteCopyText);
+  getOrCreate('site-proof-labels', proofLabelsText);
+  const proofFrame = getOrCreate('hero-proof-frame');
+  proofFrame.dataset.proof = 'signal';
+  proofFrame.src = attr(proofFrameNode, 'src');
+
+  const tabs = tabNodes.map((node) => {
+    const el = new El(attr(node, 'id'), { proof: attr(node, 'data-proof'), mode: attr(node, 'data-mode') });
+    el.hidden = attr(node, 'hidden') !== undefined;
+    el.setAttribute('aria-selected', attr(node, 'aria-selected') || 'false');
+    el.tabIndex = Number(attr(node, 'tabindex') || '-1');
+    return el;
+  });
+  const mapTabs = tabs.filter((t) => t.dataset.mode === 'map');
+  const mapRail = new El('map-rail');
+  mapRail.querySelectorAll = () => [];
+  const pageRail = new El('page-rail');
+  pageRail.querySelectorAll = () => [];
+
+  const document = {
+    documentElement: new El('html'),
+    getElementById: (id) => getOrCreate(id),
+    querySelector(selector) {
+      if (selector === '.beat-rail[data-mode="map"]') return mapRail;
+      if (selector === '.beat-rail[data-mode="page"]') return pageRail;
+      return new El(selector);
+    },
+    querySelectorAll(selector) {
+      if (selector === '.spec-card') return tabs;
+      if (selector === '.spec-card:not([hidden])') return tabs.filter((t) => !t.hidden);
+      return [];
+    },
+  };
+  document.documentElement.setAttribute('data-theme', 'dark');
+
+  const window = {
+    innerHeight: 900,
+    scrollY: 0,
+    addEventListener() {},
+    matchMedia: () => ({ matches: true }),
+    scrollTo() {},
+  };
+
+  vm.runInNewContext(read(path.join(root, 'src/scripts'), 'index.js'), {
+    window,
+    document,
+    innerHeight: 900,
+    ArchifySiteLanguage: { read: () => 'en', write: (l) => l },
+    ArchifyClipboard: { copy: async () => true },
+    requestAnimationFrame() {},
+    setTimeout() {},
+    performance: { now: () => 0 },
+    console,
+  });
+
+  const expectedSrc = {
+    signal: 'gallery/artifacts/agent-tool-call.workflow.html?embed=1&theme=dark#focus=planner&reach=downstream',
+    blueprint: 'gallery/artifacts/production-deployment.architecture.html?embed=1&theme=dark#lens=backend~database',
+    classic: 'gallery/artifacts/cache-miss.sequence.html?embed=1&theme=dark#focus=web&reach=downstream',
+    leave: 'cases/life/leave-plan.workflow.html?embed=1&theme=dark#focus=spring&reach=downstream',
+  };
+
+  assert.equal(mapTabs[0].dataset.proof, 'signal');
+  assert.equal(mapTabs[0].dispatchKey('ArrowRight'), true);
+  assert.equal(focusedEl, mapTabs[1], 'ArrowRight must focus next proof tab');
+  assert.equal(mapTabs[1].getAttribute('aria-selected'), 'true');
+  assert.equal(mapTabs[0].getAttribute('aria-selected'), 'false');
+  assert.equal(proofFrame.src, expectedSrc[mapTabs[1].dataset.proof], 'ArrowRight must update #hero-proof-frame src');
+
+  assert.equal(mapTabs[1].dispatchKey('End'), true);
+  assert.equal(focusedEl, mapTabs.at(-1), 'End must focus last proof tab');
+  assert.equal(mapTabs.at(-1).getAttribute('aria-selected'), 'true');
+  assert.equal(proofFrame.src, expectedSrc[mapTabs.at(-1).dataset.proof], 'End must update #hero-proof-frame src');
+
+  assert.equal(mapTabs.at(-1).dispatchKey('ArrowLeft'), true);
+  assert.equal(focusedEl, mapTabs.at(-2), 'ArrowLeft must focus previous proof tab');
+  assert.equal(mapTabs.at(-2).getAttribute('aria-selected'), 'true');
+  assert.equal(proofFrame.src, expectedSrc[mapTabs.at(-2).dataset.proof], 'ArrowLeft must update #hero-proof-frame src');
+
+  assert.equal(mapTabs.at(-2).dispatchKey('Home'), true);
+  assert.equal(focusedEl, mapTabs[0], 'Home must focus first proof tab');
+  assert.equal(mapTabs[0].getAttribute('aria-selected'), 'true');
+  assert.equal(proofFrame.src, expectedSrc[mapTabs[0].dataset.proof], 'Home must update #hero-proof-frame src');
 });
 
 test('guide search preserves recipe IDs and matches whitespace-separated signals against built guide.html data', () => {
