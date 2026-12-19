@@ -596,5 +596,7 @@
   "viewer.passport.back": "กลับไปยังไดอะแกรมหลัก",
   "viewer.passport.back.aria": "กลับไปยังไดอะแกรมหลัก",
   "viewer.nav.back": "กลับ",
-  "viewer.nav.back.title": "กลับไปยังไดอะแกรมหลัก"
+  "viewer.nav.back.title": "กลับไปยังไดอะแกรมหลัก",
+  "viewer.tooltips.show": "แสดงคำแนะนำเมื่อวางเมาส์",
+  "viewer.tooltips.hide": "ซ่อนคำแนะนำเมื่อวางเมาส์"
 }

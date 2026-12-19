@@ -50,6 +50,7 @@ export const browserTestFiles = [
   'repository-evidence-browser.test.mjs',
   'sequence-note-export-browser.test.mjs',
   'toolbar-keyboard-browser.test.mjs',
+  'viewer-hover-tooltips-browser.test.mjs',
   'dataflow-label-visibility-browser.test.mjs',
   'class-motion-browser.test.mjs',
   'tree-branches-browser.test.mjs',

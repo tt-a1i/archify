@@ -596,5 +596,7 @@
   "viewer.passport.back": "Назад к родителю",
   "viewer.passport.back.aria": "Вернуться к родительской диаграмме",
   "viewer.nav.back": "Назад",
-  "viewer.nav.back.title": "Вернуться к родительской диаграмме"
+  "viewer.nav.back.title": "Вернуться к родительской диаграмме",
+  "viewer.tooltips.show": "Показать всплывающие подсказки",
+  "viewer.tooltips.hide": "Скрыть всплывающие подсказки"
 }

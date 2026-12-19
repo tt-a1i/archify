@@ -57,7 +57,7 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
           return { sequence, count: controls.length, first, second, returned, end, last, home, right, forwardWrap, wrappedFirst, backwardWrap, wrappedLast, modified };
         };
         return {
-          page: run(document.querySelector('.toolbar'), '#btn-theme, #btn-preset, #btn-motion, #btn-present, #btn-export'),
+          page: run(document.querySelector('.toolbar'), '#btn-theme, #btn-preset, #btn-motion, #btn-present, #btn-tooltips, #btn-export'),
           dock: run(document.querySelector('.diagram-nav'), ':scope > button'),
           rail: (() => {
             const toolbar = document.querySelector('.rail-controls');
@@ -69,7 +69,7 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
       })()`, returnByValue: true,
     });
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
-    assert.deepEqual(result.result.value.page.sequence, ['btn-theme', 'btn-preset', 'btn-motion', 'btn-present', 'btn-export'], `${width}: every visible page-toolbar trigger is reachable in order`);
+    assert.deepEqual(result.result.value.page.sequence, ['btn-theme', 'btn-preset', 'btn-motion', 'btn-present', 'btn-tooltips', 'btn-export'], `${width}: every visible page-toolbar trigger is reachable in order`);
     for (const [name, value] of Object.entries(result.result.value)) {
       assert.ok(value.count > 1, `${width}/${name}: expected multiple enabled controls`);
       assert.notEqual(value.first, value.second, `${width}/${name}: ArrowRight moves focus`);
