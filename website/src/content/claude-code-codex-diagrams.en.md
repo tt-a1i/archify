@@ -136,6 +136,21 @@ Two important contract details from [`integrations/github-action/README.md`](htt
 - **Set `analysis-path` for source drift checks:** In `mode: auto` without `analysis-path`, a PR that only edits source files (and no tracked `*.architecture.json`) produces `drift-status=skipped` and exits `0` even when `fail-on-drift: 'true'`. Treat `skipped` separately from `clean` if this job is a required branch check.
 - **Sticky comments need a token and permission:** `comment-pr: 'true'` alone performs a dry run (`commentTarget` returns `null`). Supply `github-token: ${{ github.token }}` together with `permissions: pull-requests: write`. Inline PR image previews inside the sticky comment also require hosting the generated SVGs and setting `preview-base-url`. When `language` is `ts`, `py`, `java`, or `kotlin`, `archify-action` runs directly inside GitHub Actions; for Go, Rust, or C/C++, run local `code-analysis prepare` instead.
 
+<span id="tool-choice" class="section-anchor" aria-hidden="true"></span>
+
+## draw.io vs Excalidraw vs Mermaid vs Archify for Claude Code
+
+Developers frequently compare **draw.io MCP**, **Excalidraw MCP**, and **Mermaid** inside Claude Code. Each solves a different job — pick by the artifact reviewers actually need:
+
+| Tool inside Claude Code | Best when you need | Strengths | Trade-offs |
+| --- | --- | --- | --- |
+| **draw.io MCP** | Pixel-exact manual diagram editing and `.drawio` XML maintenance | Full freehand GUI canvas, enterprise shape libraries, persistent manual layout | Verbose XML diffs; no built-in 8-language static code analysis or `archify-action` CI drift guard |
+| **Excalidraw MCP** | Freehand collaborative whiteboard sketching | Live shared canvas feel, fast visual brainstorming with teammates and agents | Not designed for dense source-cited architecture maps or automated PR drift gates |
+| **Mermaid** | Tiny inline Markdown snippets inside READMEs or PR bodies | Native inline rendering in GitHub/docs with zero artifact step | Overlapping edges on crowded retry loops; host-dependent Dagre/ELK rendering; static |
+| **Archify `v3.4.0`** (`Apache-2.0`) | Source-cited interactive architecture maps, retry workflows & PR walkthroughs | 10 native types, arrow source provenance, 8-language local Code Analysis (incl. Kotlin), offline `Shift+E` Direct Edit, 8 SVG presets (4 hand-drawn), `.excalidraw` export, CLI `.pptx` decks, `archify-action` CI drift guard | Standalone HTML artifact (not inline Markdown); `.pptx` is CLI-only; not a live multiplayer whiteboard |
+
+*Tip:* You can pair them cleanly — keep **Mermaid** for small 5-node README blocks, use **draw.io** or **Excalidraw** when humans own a manual whiteboard, and use **Archify** when Claude Code generates complex flows, codebase maps, or PR diffs that reviewers explore offline and verify against code.
+
 <span id="troubleshooting" class="section-anchor" aria-hidden="true"></span>
 
 ## Troubleshooting & verification checklist
@@ -149,4 +164,4 @@ Two important contract details from [`integrations/github-action/README.md`](htt
 | Inline PR SVG previews don't render in CI comments | Set `preview-base-url` to the public HTTPS directory hosting the generated SVGs produced in `artifact-dir` (default `.archify-action`). |
 | `archify-action` rejects Go / Rust / C++ | Expected boundary: CI Action currently bundles `ts`, `py`, `java`, and `kotlin`. Run `code-analysis prepare` locally with the language's toolchain installed. |
 
-Next steps: read the [Mermaid alternative guide](mermaid-alternative.html) if you are migrating dense flowcharts, check reproducible geometry numbers in [Benchmark](benchmark.html), inspect all 10 types in the [Scenario Guide](guide.html), or jump to [Start](start.html) to pick your agent's exact command.
+Next steps: read the [Mermaid alternative guide](mermaid-alternative.html) if you are migrating dense flowcharts, see [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html) for post-generation tuning and slides, configure CI checks in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html), review air-gapped security guarantees in [Local & Offline Private Codebases](local-offline-private-codebase.html), check reproducible geometry numbers in [Benchmark](benchmark.html), inspect all 10 types in the [Scenario Guide](guide.html), or jump to [Start](start.html) to pick your agent's exact command.
