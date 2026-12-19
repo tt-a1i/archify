@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
+import { isPublicDocsPath } from '../scripts/stage-public.mjs';
 import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -123,9 +125,9 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
   const selected = new Map(CASES.map(presentation => {
     const entry = manifest.entries.find(item => item.id === presentation.id);
     assert.ok(entry, presentation.id);
-    return [entry.artifact, { entry, metadata: artifactMetadata(entry, presentation), isCase: false }];
+    return [entry.artifact, { entry, metadata: artifactMetadata(entry, presentation, { target: 'github' }), isCase: false }];
   }));
-  for (const entry of PUBLISHED_CASES) selected.set(entry.artifact, { entry, metadata: caseMetadata(entry), isCase: true });
+  for (const entry of PUBLISHED_CASES) selected.set(entry.artifact, { entry, metadata: caseMetadata(entry, { target: 'github' }), isCase: true });
   function publishedBytes(file) {
     const bytes = fs.readFileSync(path.join(dist, file));
     const proof = selected.get(file.replaceAll(path.sep, '/'));
@@ -138,7 +140,9 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     const block = html.slice(start, end) + '\n';
     assert.equal(block, proof.metadata, `${file}: exact publication metadata`);
     const metadataNodes = (parseFragment(block).childNodes || []).filter(node => node.tagName);
-    assert.deepEqual(metadataNodes.map(node => node.tagName), ['link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.equal(attr(metadataNodes[0], 'name'), 'robots', `${file}: github mirror robots directive`);
+    assert.equal(attr(metadataNodes[0], 'content'), 'noindex, follow', `${file}: github mirror robots directive value`);
     const structured = metadataNodes.at(-1);
     assert.equal(attr(structured, 'type'), 'application/ld+json', `${file}: no executable script permitted`);
     assert.equal(structured.attrs.length, 1);
@@ -152,21 +156,37 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     }
     return Buffer.from(stripPublishedArtifactMetadata(html), 'utf8');
   }
-  function visit(dir, rel = '') {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(rel, entry.name);
-      if (entry.isDirectory()) visit(path.join(dir, entry.name), file);
-      else if (!pages.includes(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
-    }
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'docs/'], {
+    cwd: path.resolve(root, '..'), encoding: 'utf8',
+  });
+  for (const source of tracked.split('\0').filter(Boolean)) {
+    const file = source.slice('docs/'.length);
+    if (pages.includes(file)) continue; // Astro renders these URLs from its own sources.
+    if (isPublicDocsPath(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
+    else assert.equal(fs.existsSync(path.join(dist, file)), false, file);
   }
-  visit(docs);
 });
 
-test('every generated Astro asset referenced by a page exists under the Pages base', () => {
-  for (const page of [...pages, 'community.html', 'zh.html', ...['gallery', 'guide', 'start', 'community'].map(page => `zh/${page}.html`)]) {
+test('every generated Astro asset and public link referenced by any built page exists under the Pages base', () => {
+  const astroPages = [];
+  const walk = (dir, prefix = '') => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (rel === 'gallery/artifacts' || rel === 'cases/community' || rel === 'cases/explainer' || rel === 'cases/life' || rel === '_astro' || rel === 'assets') continue;
+        walk(path.join(dir, entry.name), rel);
+      } else if (entry.name.endsWith('.html')) {
+        if (/^cases\/[^/]+\.(?:architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall|visual-check)\.html$/.test(rel)) continue;
+        astroPages.push(rel);
+      }
+    }
+  };
+  walk(dist);
+  assert.ok(astroPages.length >= 20, `expected built Astro pages, found ${astroPages.length}`);
+  for (const page of astroPages) {
     for (const match of read(dist, page).matchAll(/(?:href|src)="(\/archify\/[^"?#]+)"/g)) {
       const relative = match[1].slice('/archify/'.length) || 'index.html';
-      assert.ok(fs.statSync(path.join(dist, relative)).isFile(), match[1]);
+      assert.ok(fs.statSync(path.join(dist, relative)).isFile(), `${page} -> ${match[1]}`);
     }
   }
 });

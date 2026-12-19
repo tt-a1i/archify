@@ -207,7 +207,7 @@ diagnostic. No caller path is allowed to treat a rejection as success.
 | `publishRegularFileBinding` | The publication protocol itself: hard-link the candidate in, quarantine the candidate out, fail closed |
 | `removeEmptyDirectoryWithRetry` | Bounded retry on SMB "ENOTEMPTY" races |
 
-The tests under `test/atomic-output*.test.mjs`, `test/portable-delivery*.test.mjs`,
-and `test/delivery-lock*.test.mjs` cover the failure-mode matrix: hardlink
-detection, mode mismatches, content hash mismatches, racing claimants, and
-post-commit recovery.
+In the source checkout, `test/renderer-atomic-write.test.mjs`,
+`test/atomic-output-recovery.test.mjs`, and `test/cli-delivery-lock.test.mjs`
+cover hardlink detection, mode and content hash mismatches, racing claimants,
+and post-commit recovery.

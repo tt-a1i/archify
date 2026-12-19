@@ -57,6 +57,15 @@
             }
           }
         },
+        "tsCompiledOutputs": {
+          "type": "array",
+          "description": "Compiled outputs that package import resolution selected or probed, with their presence (raw facts languageScope.compiledOutputs). A shared output whose presence or unique source differs makes two runs not directly comparable.",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["path", "present"],
+            "properties": { "path": { "type": "string", "minLength": 1 }, "present": { "type": "boolean" }, "source": { "type": "string", "minLength": 1 } }
+          }
+        },
         "tsSdks": {
           "type": "array",
           "items": {
@@ -217,6 +226,7 @@
         "binding": { "enum": ["verified", "unverified", "changed"] },
         "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "comparisonLineSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "relatedLocations": { "const": "reference" },
         "locations": { "type": "array", "items": { "$ref": "#/$defs/externalLocation" } },
         "origin": { "type": "object" }, "suggestions": { "type": "array", "items": { "type": "string" } }
       }

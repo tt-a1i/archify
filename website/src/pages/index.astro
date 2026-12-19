@@ -46,8 +46,8 @@ const { lang = 'en' } = Astro.props;
         <span data-i18n="hero-badge">{productChannel === 'development' ? "Development Agent Skill · see what's new" : "Stable Agent Skill · see what's new"}</span>
         <span class="eyebrow-arrow" aria-hidden="true">→</span>
       </a>
-      <h1 data-i18n="hero-h1"><span class="l">Ask in plain words.</span><span class="l">Get answers <em>you can trust.</em></span></h1>
-      <p class="hero-sub fade-up d2" data-i18n="hero-sub">A leave plan, a P99 spike, a first HTTPS visit, or a whole codebase — your AI agent answers with an explorable map, or a one-page answer that puts the conclusion first and cites its sources. Either way it is one HTML file, validated before it ships.</p>
+      <h1 data-i18n="hero-h1"><span class="l">Interactive diagrams</span><span class="l">for AI agents, <em>verified.</em></span></h1>
+      <p class="hero-sub fade-up d2" data-i18n="hero-sub">Turn ideas, docs, or codebases into validated, interactive HTML architecture, workflow, and sequence diagrams with Claude Code, Codex, Cursor, and Devin. Includes offline Direct Edit, 4 hand-drawn styles, .excalidraw and .pptx export, Architecture Diagnosis, and PR walkthroughs — plus one-page explainers for everyday plans and deep dives.</p>
       <div class="hero-actions fade-up d3">
         <div class="cmd-chip">
           <span data-en="Paste into your agent to install" data-zh="复制给 Agent 安装">Paste into your agent to install</span>
@@ -190,9 +190,9 @@ const { lang = 'en' } = Astro.props;
           <span class="life-q" data-i18n="answers-tls-q">What crosses the wire before the first request?</span>
         </a>
         <a class="page-card fade-up d2" href="cases/explainer/finalize-delivery.html" target="_blank" rel="noopener">
-          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt="Archify finalize 经过哪些模块？失败时旧产物怎么保住？" loading="lazy" decoding="async" width="640" height="1152"></span>
+          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt={lang === 'zh' ? 'Archify finalize 的交付顺序与失败处理' : 'Archify finalize stages and failure handling'} loading="lazy" decoding="async" width="640" height="931"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-product">Product · light</span><span class="life-open" aria-hidden="true">↗</span></span>
-          <span class="life-q" data-i18n="answers-repo-q">How does finalize keep the last good file? Read from the repo.</span>
+          <span class="life-q" data-i18n="answers-repo-q">If finalize fails, which HTML file is on disk?</span>
         </a>
         <a class="page-card fade-up d3" href="cases/explainer/first-rental.html" target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/first-rental.webp" alt="第一次在大城市租房，签合同前要确认哪些事？" loading="lazy" decoding="async" width="640" height="912"></span>
@@ -276,18 +276,18 @@ const { lang = 'en' } = Astro.props;
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-1-k">Architecture Diagnosis</p>
             <h3 data-i18n="insight-1-h">Cycles, coupling and hotspots, linked to the source.</h3>
-            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Go, Rust, C and C++.</p>
+            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Kotlin, Go, Rust, C and C++.</p>
             <p class="insight-prompt"><span aria-hidden="true">›</span><code data-i18n="insight-1-prompt">Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.</code></p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-2-k">Story video</p>
             <h3 data-i18n="insight-2-h">Turn any diagram into a guided 1080p video.</h3>
-            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, and Export records WebM or MP4 at 60 fps.</p>
+            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, Stage presenter step mode, and Export records 60 fps WebM or MP4 video. CLI archify story pptx exports editable .pptx slide decks.</p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-3-k">PR walkthrough</p>
             <h3 data-i18n="insight-3-h">Show reviewers what a change touches.</h3>
-            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. The archify-pr Skill, included in the default install, only offers this for material diffs.</p>
+            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. Includes the archify-action GitHub Action (with fail-on-drift) and the archify-pr Skill for material diffs.</p>
           </li>
         </ol>
       </div>
@@ -307,13 +307,13 @@ const { lang = 'en' } = Astro.props;
           <p class="section-label"><span>04</span><span data-i18n="label-trust">Verified delivery</span></p>
           <h2 class="section-heading" data-i18n="trust-h2">Checked before <em>it reaches you.</em></h2>
         </div>
-        <p class="section-body" data-i18n="trust-body">Finalize validates and delivers the artifact, then checks the file it delivered. A failed render never replaces the last good one.</p>
+        <p class="section-body" data-i18n="trust-body">A failed render leaves your existing HTML in place. If a check fails after delivery, the new HTML is already on disk. The finalize receipt tells you which stage failed.</p>
       </header>
       <div class="trust-layout" id="trust-run">
         <ol class="gates">
           <li class="gate" style="--d:1.5s"><span class="gate-no">01</span><div><h3><code>validate</code><span data-i18n="gate-1-h">The source means what it says</span></h3><p data-i18n="gate-1-p">Schema and references, then the layout itself: crossings, label clearance and legend room.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Nothing half-written</span></h3><p data-i18n="gate-2-p">Rendered beside the target and swapped in atomically, so a failed render leaves your file as it was.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">The file is the one that was checked</span></h3><p data-i18n="gate-3-p">The delivered HTML is read back and checked again; the receipt records its hash.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Check before replacing</span></h3><p data-i18n="gate-2-p">Archify checks the HTML in a temporary folder before writing it and its delivery record to the destination.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">Verify the delivered file</span></h3><p data-i18n="gate-3-p">Archify reads the delivered HTML and compares its size and hash with the delivery record.</p></div><span class="gate-pass">PASS</span></li>
           <li class="gate" style="--d:3.6s"><span class="gate-no">04</span><div><h3><code>browser-check</code><span data-i18n="gate-4-h">Readable in a real browser</span></h3><p data-i18n="gate-4-p">Chrome checks overflow and text size at several desktop sizes. Opt-in for one-page answers.</p></div><span class="gate-pass">PASS</span></li>
         </ol>
         <figure class="run">

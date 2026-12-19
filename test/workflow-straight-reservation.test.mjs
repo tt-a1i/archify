@@ -51,6 +51,65 @@ test('the automatic cross-lane branch shares one vertical port position in both 
   }
 });
 
+test('a diagonal handoff can use one horizontal run beside a long caption', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Templates', output: 'flow.html' },
+    lanes: [{ id: 'web', label: 'Web' }, { id: 'library', label: 'Library' }],
+    nodes: [
+      { id: 'visible', lane: 'library', col: 1, type: 'backend', label: 'Visible' },
+      { id: 'detail', lane: 'web', col: 1, type: 'backend', label: 'Detail' },
+      { id: 'link', lane: 'web', col: 2, type: 'backend', label: 'Link' },
+      { id: 'copy', lane: 'library', col: 2, type: 'backend', label: 'Copy' },
+    ],
+    edges: [
+      { id: 'open', from: 'visible', to: 'detail', label: 'Read or copy a template' },
+      { id: 'share', from: 'detail', to: 'link', label: 'Share' },
+      { id: 'quick', from: 'visible', to: 'copy', label: 'Quick' },
+      { id: 'fill', from: 'detail', to: 'copy', label: 'Fill' },
+    ],
+  };
+  const compile = () => compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  const result = compile();
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const points = edgeById(result, 'fill').points;
+  assert.ok(points.length <= 4, JSON.stringify(points));
+  for (const id of ['open', 'share', 'quick']) assert.equal(edgeById(result, id).points.length, 2);
+
+  // Relative offsets still apply to the automatic caption, including on a
+  // replacement path. They must not change the selected route.
+  const caption = plan => plan.receipt.labels.find(label => label.edge === 'fill');
+  workflow.edges.at(-1).labelDy = 2;
+  const shifted = compile();
+  assert.equal(shifted.ok, true, JSON.stringify(shifted.diagnostics));
+  assert.deepEqual(shifted.receipt.edges, result.receipt.edges);
+  assert.equal(caption(shifted).y, caption(result).y + 2);
+});
+
+test('simplifying one lane change leaves room for the other diagonal return', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Handoffs', output: 'flow.html' },
+    lanes: [{ id: 'r0', label: 'Review' }, { id: 'r1', label: 'Run' }],
+    nodes: ['a10', 'a12', 'a11', 'a00', 'a02', 'a01'].map(id => ({
+      id, label: id, type: 'backend', lane: 'r' + id[1], col: Number(id[2]) + 1,
+    })),
+    edges: [
+      { id: 'p0', from: 'a00', to: 'a01', label: 'Finish' },
+      { id: 'p1', from: 'a01', to: 'a02' },
+      { id: 'p2', from: 'a00', to: 'a10', label: '任务开始', variant: 'emphasis' },
+      { id: 'p3', from: 'a10', to: 'a11', label: 'Finish' },
+      { id: 'p4', from: 'a00', to: 'a11' },
+      { id: 'p5', from: 'a12', to: 'a01', label: '报告' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  // Taking the open track too early sends the return around the top row.
+  for (const id of ['p4', 'p5']) {
+    const points = edgeById(result, id).points;
+    assert.ok(length(points) < 250, JSON.stringify(points));
+  }
+});
+
 test('public validation and rendered SVG preserve the mixed fan-out without a large detour', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-straight-reservation-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -119,8 +178,16 @@ test('a central blocker keeps the cross-lane branch on a clear detour', () => {
   }
 });
 
-test('authored endpoint sides keep their ports without the straight shortcut', () => {
+// Keep the source lane narrow. With roomy cards even the ordinary planner
+// can use a straight route, so it would not detect a lost routing control.
+function narrowFanOut() {
   const workflow = load();
+  for (const node of workflow.nodes) if (node.lane === 'runtime') node.width = 92;
+  return workflow;
+}
+
+test('authored endpoint sides keep their ports without the straight shortcut', () => {
+  const workflow = narrowFanOut();
   Object.assign(workflow.edges[0], { fromSide: 'bottom', toSide: 'top' });
   for (const qualityProfile of ['standard', 'showcase']) {
     const result = compileWorkflow({ workflow, qualityProfile });
@@ -171,7 +238,7 @@ test('labelDx and labelDy leave the same-column cross-lane branch straight', () 
 
 test('bias alone does not straighten the same-column cross-lane branch', () => {
   for (const qualityProfile of ['standard', 'showcase']) {
-    const workflow = load();
+    const workflow = narrowFanOut();
     workflow.edges[0].bias = 0.5;
     const result = compileWorkflow({ workflow, qualityProfile });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));

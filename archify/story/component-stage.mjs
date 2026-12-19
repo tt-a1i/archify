@@ -1,5 +1,6 @@
 import { parseStylesheet } from './svg-bake.mjs';
 import { parse } from './vendor/html-parser.mjs';
+import { cardLineLayout, fitCardText } from '../renderers/shared/text-fit.mjs';
 
 function tagAttributes(tag) {
   const values = {};
@@ -152,6 +153,35 @@ export function textContent(node) {
   if (!node) return '';
   if (node.nodeName === '#text') return node.value || '';
   return (node.childNodes || []).map((child) => textContent(child)).join('');
+}
+
+// Native diagrams and draft source maps share the same editable row content.
+export function memberRows(group) {
+  const rows = [];
+  for (const container of visitAst(group)) {
+    if (attr(container, 'data-er-row') === undefined && attr(container, 'data-class-compartment') === undefined) continue;
+    const lines = new Map();
+    for (const el of visitAst(container)) {
+      if (el.tagName !== 'text') continue;
+      const y = attr(el, 'y');
+      if (!lines.has(y)) lines.set(y, []);
+      lines.get(y).push(textContent(el).trim());
+    }
+    rows.push(...lines.values());
+  }
+  return rows;
+}
+
+// data-er-ends lists distinct legend roles, so only the markers tell us
+// which endpoint is optional (or whether both have the same cardinality).
+export function erCardinality(path) {
+  const ends = ['marker-start', 'marker-end'].map(key => {
+    const match = attr(path, key)?.match(/er-(one|many)(-optional)?-(?:start|end)/);
+    if (!match) return;
+    if (match[1] === 'many') return match[2] ? '0..*' : '1..*';
+    return match[2] ? '0..1' : '1';
+  });
+  if (ends.every(Boolean)) return ends;
 }
 
 export function cloneAst(node, parent = null) {
@@ -591,52 +621,93 @@ export function markEdgePathLength(part, edgeId) {
   }
 }
 
+// Replacements fade over the original line in both stage operations and
+// shared-node transitions. Keep the column, but fit the new string afresh.
+function replacementText(el, value, fallbackSize, limit = Number(attr(el, 'data-card-width'))) {
+  const size = Number(attr(el, 'font-size') || fallbackSize);
+  const attrs = { 'text-anchor': attr(el, 'text-anchor') || 'middle', 'font-size': size };
+  if (!limit) return attrs;
+  const { font, length } = fitCardText(value, limit, size, Math.min(8, size));
+  return { ...attrs, 'text-anchor': 'start', 'font-size': font, 'data-card-width': limit,
+    textLength: length, lengthAdjust: length ? 'spacingAndGlyphs' : undefined };
+}
+
+function replacementRows(descendants, box, op) {
+  const rows = descendants.filter(el => el.tagName === 'text' && attr(el, 'data-node-step') === undefined);
+  const labels = rows.filter(el => attr(el, 'data-node-label') !== undefined);
+  const subtitles = rows.filter(el => attr(el, 'data-detail') === 'context');
+  const title = labels.at(-1), sub = subtitles.at(-1);
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const x = Number(attr(title, 'x') ?? cx);
+  let y = Number(attr(title, 'y') ?? cy - 2);
+  let sy = Number(attr(sub, 'y') ?? y + 16);
+  let size = 10.5, limit = Number(attr(sub, 'data-card-width'));
+  if (op.subtitle && !sub && attr(title, 'data-card-width')) {
+    const tag = rows.find(el => attr(el, 'data-detail') === 'fine');
+    const { baselines, compact, scale } = cardLineLayout(box.height, true, tag);
+    y = box.y + baselines[0];
+    sy = box.y + baselines[1];
+    size = Math.max(6, size * scale);
+    limit = Number(attr(title, 'data-card-width'));
+    // Old and new titles crossfade on the same line. Reserve the new row
+    // for the entire scene, including a subtitle-only operation.
+    for (const label of labels) setAttr(label, 'y', y);
+    if (tag) {
+      setAttr(tag, 'y', box.y + baselines.at(-1));
+      if (compact) {
+        limit = Math.max(1, (limit - 4) / 2);
+        setAttr(tag, 'x', x + limit + 4);
+        setAttr(tag, 'data-card-width', limit);
+        const fit = replacementText(tag, textContent(tag), 7, limit);
+        for (const [name, value] of Object.entries(fit)) {
+          if (value == null) removeAttr(tag, name);
+          else setAttr(tag, name, value);
+        }
+      }
+    }
+  }
+  return {
+    labels, subtitles,
+    labelAttrs: op.label && { x, y, ...replacementText(title, op.label, 13) },
+    subtitleAttrs: op.subtitle && {
+      x: Number(attr(sub, 'x') ?? x), y: sy, ...replacementText(sub, op.subtitle, size, limit),
+    },
+  };
+}
+
 export function applyNodeRelabel(part, nodeId, nodeBox, op, { oldLabelId, newLabelId, oldSubId, newSubId }, palette) {
   const group = findNodeGroupAst(part.svgNode, nodeId);
   if (!group) return { hasLabel: false, hasSubtitle: false };
-  const descendants = visitAst(group);
+  const { labels, subtitles, labelAttrs, subtitleAttrs } = replacementRows(visitAst(group), nodeBox, op);
   let hasLabel = false;
   let hasSubtitle = false;
 
   if (op.label) {
-    const labelEl = descendants.filter((el) => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined).at(-1);
-    const lx = Number(attr(labelEl, 'x') || nodeBox.x + nodeBox.width / 2);
-    const ly = Number(attr(labelEl, 'y') || nodeBox.y + nodeBox.height / 2 - 2);
-    const fontSize = attr(labelEl, 'font-size') || '13';
+    const labelEl = labels.at(-1);
     if (labelEl) {
       oldLabelId = attr(labelEl, 'id') || oldLabelId;
       setAttr(labelEl, 'id', oldLabelId);
     }
     appendAstChild(group, createSvgElement('text', {
-      x: lx,
-      y: ly,
-      'font-size': fontSize,
+      ...labelAttrs,
       fill: palette.text,
       'font-weight': 600,
       'data-node-label': '',
       id: newLabelId,
-      'text-anchor': attr(labelEl, 'text-anchor') || 'middle',
       style: 'opacity:0',
     }, [op.label]));
     hasLabel = Boolean(labelEl);
   }
 
   if (op.subtitle) {
-    const subEl = descendants.filter((el) => el.tagName === 'text' && attr(el, 'data-detail') === 'context').at(-1);
-    const labelEl = descendants.filter((el) => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined).at(-1);
-    const sx = Number(attr(subEl, 'x') || attr(labelEl, 'x') || nodeBox.x + nodeBox.width / 2);
-    const sy = Number(attr(subEl, 'y') || (labelEl ? Number(attr(labelEl, 'y')) + 16 : nodeBox.y + nodeBox.height / 2 + 14));
-    const fontSize = attr(subEl, 'font-size') || '11';
+    const subEl = subtitles.at(-1);
     if (subEl) {
       oldSubId = attr(subEl, 'id') || oldSubId;
       setAttr(subEl, 'id', oldSubId);
     }
     appendAstChild(group, createSvgElement('text', {
-      x: sx,
-      y: sy,
-      'font-size': fontSize,
+      ...subtitleAttrs,
       fill: palette.muted,
-      'text-anchor': attr(subEl, 'text-anchor') || 'middle',
       id: newSubId,
       'data-detail': 'context',
       style: 'opacity:0',
@@ -644,7 +715,7 @@ export function applyNodeRelabel(part, nodeId, nodeBox, op, { oldLabelId, newLab
     hasSubtitle = true;
   }
 
-  return { hasLabel, hasSubtitle, oldLabelId, oldSubId, hadOldSub: Boolean(descendants.find((el) => el.tagName === 'text' && attr(el, 'data-detail') === 'context')) };
+  return { hasLabel, hasSubtitle, oldLabelId, oldSubId, hadOldSub: subtitles.length > 0 };
 }
 
 export function buildSharedTransitionNode(fromPart, toPart, shared, transitionId, palette) {
@@ -666,12 +737,8 @@ export function buildSharedTransitionNode(fromPart, toPart, shared, transitionId
   let newSubId = null;
   let badgeId = null;
 
+  const { labels, subtitles, labelAttrs, subtitleAttrs } = replacementRows(descendants, fromNode, shared);
   if (shared.label) {
-    const labels = descendants.filter((el) => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined);
-    const labelEl = labels.at(-1);
-    const x = Number(attr(labelEl, 'x') || fromNode.x + fromNode.width / 2);
-    const y = Number(attr(labelEl, 'y') || fromNode.y + fromNode.height / 2 - 2);
-    const fontSize = attr(labelEl, 'font-size') || '13';
     for (const [i, label] of labels.entries()) {
       const id = attr(label, 'id') || `${copyPrefix}-old-label-${i}`;
       setAttr(label, 'id', id);
@@ -679,38 +746,27 @@ export function buildSharedTransitionNode(fromPart, toPart, shared, transitionId
     }
     newLabelId = `${transitionId}-label-${shared.id}`;
     appendAstChild(clone, createSvgElement('text', {
-      x,
-      y,
-      'font-size': fontSize,
+      ...labelAttrs,
       fill: palette.text,
       'font-weight': 600,
       'data-node-label': '',
       id: newLabelId,
-      'text-anchor': 'middle',
       style: 'opacity:0',
     }, [shared.label]));
   }
 
   if (shared.subtitle) {
-    const subtitles = descendants.filter((el) => el.tagName === 'text' && attr(el, 'data-detail') === 'context');
-    const subEl = subtitles.at(-1);
     for (const [i, subtitle] of subtitles.entries()) {
       const id = attr(subtitle, 'id') || `${copyPrefix}-old-subtitle-${i}`;
       setAttr(subtitle, 'id', id);
       oldSubIds.push(id);
     }
-    const sx = Number(attr(subEl, 'x') || fromNode.x + fromNode.width / 2);
-    const sy = Number(attr(subEl, 'y') || fromNode.y + fromNode.height / 2 + 14);
-    const fontSize = attr(subEl, 'font-size') || '10.5';
     newSubId = `${transitionId}-sub-${shared.id}`;
     appendAstChild(clone, createSvgElement('text', {
-      x: sx,
-      y: sy,
-      'font-size': fontSize,
+      ...subtitleAttrs,
       fill: palette.muted,
       'font-weight': 400,
       id: newSubId,
-      'text-anchor': 'middle',
       style: 'opacity:0',
     }, [shared.subtitle]));
   }

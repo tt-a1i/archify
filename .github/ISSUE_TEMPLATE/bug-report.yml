@@ -1,5 +1,5 @@
 name: Report a reproducible bug
-description: Report a renderer, validator, package, or generated-artifact problem.
+description: Report a problem with installation, diagram generation, analysis, review, or export.
 title: "[Bug]: "
 labels:
   - bug
@@ -13,7 +13,7 @@ body:
     id: archify_version
     attributes:
       label: Archify version or commit
-      placeholder: "2.12.0 or 0123456789abcdef..."
+      placeholder: "3.4.0 or 0123456789abcdef..."
     validations:
       required: true
 
@@ -22,6 +22,7 @@ body:
     attributes:
       label: Installation method
       options:
+        - Skills CLI
         - npm package
         - Git clone
         - Downloaded archify.zip
@@ -33,7 +34,7 @@ body:
   - type: dropdown
     id: diagram_type
     attributes:
-      label: Diagram type
+      label: Diagram type or feature
       options:
         - Architecture
         - Workflow
@@ -45,6 +46,10 @@ body:
         - Tree
         - Timeline
         - Waterfall
+        - Explainer
+        - Code Analysis
+        - PR / MR walkthrough
+        - Story
         - Installation or packaging
         - Generated viewer
     validations:

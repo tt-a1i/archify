@@ -1,8 +1,8 @@
 # Code Analysis
 
-Start Archify with `npm start -- "/path/to/project" [--locale zh-CN]` from the Archify package directory. Open the printed URL for the standalone workbench and Atlas. Add `--ir architecture.json` to keep the authored diagram plus the existing click-to-analyze dual view. Use `--out` to choose an output directory; otherwise artifacts go to the system temporary directory. The legacy command below remains supported.
+Start Archify with `npm start -- "/path/to/project" [--locale zh-CN]` from the Archify package directory. Open the printed URL for the standalone workbench and Atlas. Add `--ir architecture.json` to keep the authored diagram plus the existing click-to-analyze dual view. Use `--out` to choose an output directory; otherwise artifacts go to the system temporary directory. The equivalent `code-analysis serve` command remains supported.
 
-[Quick start guide](docs/USAGE.md) — installation, startup, and viewing analysis results.
+[Quick start](docs/USAGE.md) · [Language capability matrix](docs/LANGUAGE-REFERENCE.md#capability-matrix) · [Source questions](docs/FUNCTION-ANALYSIS.md)
 
 To investigate a requested GitHub PR, add `--pr <URL-or-number>` to the same `prepare`, `start` or `serve` flow. Numeric PRs use the local origin or explicit `--repository OWNER/REPO`; `--scope` selects a repository-relative directory. Both pinned sides use the existing analyzer, workbench, locale, evidence and task pipeline. See the quick start for comparison and source-capture limits.
 
@@ -18,7 +18,7 @@ are incomparable and cannot be used for `--new-only` gating.
 
 Code Analysis is Archify's integrated static code analysis module, imported from
 Bauify (commit 4bb811c) and maintained here. It reads source dependencies
-(JavaScript, TypeScript, Python, Java, Go, Rust, C and C++), folds files into
+(JavaScript, TypeScript, Python, Java, Kotlin, Go, Rust, C and C++), folds files into
 modules, checks import cycles, coupling, function complexity and configured
 architecture boundaries, and presents a standalone workbench with Atlas. An
 optional authored architecture diagram remains unchanged and can be aligned
@@ -26,9 +26,9 @@ with the same analysis.
 
 Its review workflows share the same extraction and graph pipeline:
 
-- **A prepared investigation** (`prepare`): `code-analysis prepare <repo-root> --out out/analysis [--locale zh-CN] [--ir architecture.json]` creates `analysis/repo.analysis.html` with captured AI tasks, opens on the overview and exits. The reader follows `--locale`, then optional `meta.locale` (`zh-CN` or English fallback); no server stays running. See [Agent entry and investigation](docs/USAGE.md#agent-entry-and-investigation) for natural Skill delivery and restarting for comparison after edits.
+- **A prepared investigation** (`prepare`): `code-analysis prepare <repo-root> --out out/project [--locale zh-CN] [--ir architecture.json]` writes `out/project/analysis/repo.analysis.html` with captured AI tasks and exits. Open the file to start on the overview. The reader follows `--locale`, then optional `meta.locale` (`zh-CN` or English fallback); no server stays running. See [Agent entry and investigation](docs/USAGE.md#agent-entry-and-investigation) for natural Skill delivery and restarting for comparison after edits.
 
-- **On the diagram** (`serve`, also reached through `npm start`):
+- **On the diagram** (`serve --ir` or `npm start` with `--ir`):
   1. **Archify delivers the authored diagram** (`archify deliver architecture …`),
      exactly as it would without this module.
   2. The delivered page is served locally with one extra toolbar button,
@@ -42,31 +42,24 @@ Its review workflows share the same extraction and graph pipeline:
   optional `--ir` / `--map` to verify diagram-to-code component mapping and
   undeclared component imports headlessly), with a baseline, a comparison with the
   previous run, and an exit code.
-- **Review architecture drift** (`drift`): compare two local Git commits against one authored diagram. Review newly observed component imports, open pinned evidence, and download an edge-specific Markdown handoff. See [architecture drift review](docs/USAGE.md#review-architecture-drift-between-two-commits).
+- **Review architecture drift** (`drift`): compare two local Git commits against one authored diagram for a JS/TS project. Review newly observed component imports, open pinned evidence, and download an edge-specific Markdown handoff. See [architecture drift review](docs/USAGE.md#review-architecture-drift-between-two-commits).
 
-`archify code-analysis task` turns findings of a finished run into an AI
-optimization task (JSON or Markdown) and checks its evidence against the current
-working tree; the page uses the same logic through the server.
+Use `task` to export findings as Markdown or JSON and check their evidence
+against current files. After edits, `verify-change` checks a finding task
+against a new analysis and `verify-drift` checks a drift task against a
+follow-up comparison. `import-review` saves GitHub PR review comments for
+[external diagnostics](docs/EXTERNAL-DIAGNOSTICS.md).
 
-`check --json` also returns an `investigation` object for a first look: its
-`leads` repeat the ranked priorities with the message, `path:line`, symbol and a
-runnable `task` command, `architecture` summarizes module hotspots, strongest
-cross-module edges and structural signals outside `leads`, and `ruleCounts` shows
-how findings divide by rule. Run `check` with `--out` so each lead or structural
-signal is drillable. See
-[First look at an unfamiliar repository](docs/USAGE.md#first-look-at-an-unfamiliar-repository).
+`check --json` includes an `investigation` with ranked leads, source locations,
+task commands, module hotspots, cross-module edges and rule counts. Use
+`--out` to save the evidence for a [first look](docs/USAGE.md#first-look-at-an-unfamiliar-repository).
 
-`task --question` prepares source orientation without requiring a finding: source
-identity, captured function ranges and direct imports. JS/TS implementation entries
-and fresh Python/Java captures can also include bounded lexical call evidence.
-Python/Java entries require a saved analysis directory containing the .py/.java
-entry from its matching adapter. Historical Python/Java captures without a
-recognized call model retain unavailable coverage and unknown totals.
-The host Agent then follows [the function analysis workflow](docs/FUNCTION-ANALYSIS.md)
-to answer the question from source. The CLI output is an intermediate reading aid.
-Adding `--base-root` with a required `--entry` prepares a fresh before/after source
-comparison, including separate call and module-reading references and explicit
-coverage limits. See [change questions](docs/FUNCTION-ANALYSIS.md#change-questions).
+For a [source question](docs/FUNCTION-ANALYSIS.md), `task --question` prepares
+entry ranges, imports and bounded call references. Pass the matching analysis
+directory for saved facts. Adding `--base-root` instead captures a fresh
+[before/after pair](docs/FUNCTION-ANALYSIS.md#change-questions).
+The Agent reads the source and answers the question. Check the
+[capability matrix](docs/LANGUAGE-REFERENCE.md#capability-matrix) before choosing an entry.
 
 JS/TS analysis defaults to `typescript.sdk: "bundled"`. The bundled compiler
 follows project configs and references without executing code from the analyzed
@@ -86,8 +79,8 @@ belong to another default project; each source is still recorded once. See the
 [ts-pattern acceptance](docs/TS-REAL-PROJECT-ACCEPTANCE.md) for the verified improvement.
 
 Optional [C6 duplicate detection](docs/USAGE.md#duplicate-code-c6-optional) uses a
-separately installed jscpd 5.4.3 executable with the `ts` (JavaScript and
-TypeScript), `py`, `java`, `go` and `rust` adapters. C6 preserves
+separately installed jscpd 5.4.3 executable with the adapters in the
+[capability matrix](docs/LANGUAGE-REFERENCE.md#capability-matrix) marked for C6. C6 preserves
 both source locations, scan coverage, baselines and AI task evidence. It is
 disabled by default and does not replace dependency or function analysis.
 
@@ -103,7 +96,7 @@ and Ajv with SARIF draft/format support) ship pre-bundled in
 regenerate them by running `pnpm run build:vendor` from `archify/modules/code-analysis/`
 after changing those pinned versions. Open the URL the command
 prints and keep the process running. Options:
-`--language ts|py|java|go|rust|c|cpp` (choose explicitly for a mixed-language root), `--map overlay-map.json`
+`--language ts|py|java|kotlin|go|rust|c|cpp` (choose explicitly for a mixed-language root), `--map overlay-map.json`
 (`{"componentId": ["moduleId", …]}` when the IR's `sources` do not say which
 modules a component stands for), `--config file.json` (thresholds, include /
 exclude, roles), `--quality standard|showcase` (passed to `archify deliver`).
@@ -112,7 +105,7 @@ path; otherwise the local viewer writes `<out>/baseline.json`.
 See [C and C++ source analysis](docs/C_CPP.md) for the compilation database
 and parser prerequisites for `c` and `cpp`.
 
-Output under `--out`: `architecture.html` (Archify's artifact, untouched) and,
+With `serve --ir`, output under `--out` includes `architecture.html` (Archify's artifact, untouched) and,
 after the click, `analysis/raw-facts.json`, `analysis/module-graph.json`,
 `analysis/findings.json`, `analysis/review.json`, `analysis/overview.json` and
 `analysis/repo.analysis.html` — the delivered page plus the appended analysis
@@ -125,22 +118,19 @@ restart. The previous run is kept in `analysis.previous/` and compared with.
 The local process exists because a standalone HTML cannot run the source
 extractors. It listens only on loopback and accepts analysis requests
 only from its own page; browser requests cannot select repository or output
-paths. Python analysis runs in Node using a transplanted Pyright parser and
-Archify's source declaration analysis. No Python executable is needed. The
-analyzed code is never executed. See [Python support](docs/PYTHON.md).
+paths.
 
-Java analysis runs in Node.js without a JDK. It extracts source dependencies and
-method/constructor complexity; it does not build the project or resolve Maven,
-Gradle, Spring, generated symbols or runtime class loading. See
-[Java support and limitations](docs/JAVA.md) for resolution and syntax coverage.
+[Python analysis](docs/PYTHON.md) runs in Node using a transplanted Pyright
+parser. It reads the source without executing it or needing a Python interpreter.
 
-Findings describe working-tree facts with evidence (file, line, import, captured source) and grade
-potential import-time risks without claiming that execution is safe or that a runtime failure is proven. See
-[ARCHITECTURE.md](ARCHITECTURE.md) and the [technical guide](docs/TECH-GUIDE.md).
+Java analysis runs in Node without a JDK by default. It captures type
+dependencies and measures method and constructor complexity. Static calls can follow
+direct Maven routes with POM evidence. The analyzer does not build the project
+or resolve a full classpath. See [Java support and limitations](docs/JAVA.md)
+for optional JDK 17+ binding.
 
-```sh
-npm run test:code-analysis
-```
+[Kotlin](docs/KOTLIN.md) captures `.kt` dependencies, function complexity
+and lexical call candidates in Node. Neither question mode nor C6 accepts Kotlin.
 
 Go source investigation supports root-module packages, function definitions and conservative direct function bindings. It requires Go 1.18+; build conditions, exclusions and incomplete typing are explicit. See [Go source scope and limitations](docs/GO.md).
 
@@ -148,5 +138,9 @@ Rust source investigation uses Cargo/rustc 1.71+ and a bundled source helper wit
 locked parser dependencies; its first run compiles that helper and may fetch
 those dependencies. Captured Cargo metadata, cfg/features, omitted sources and
 unknown dispatch remain explicit. See [Rust source scope and tooling](docs/RUST.md).
-Enabling C6 retains these language tools and parsers; jscpd supplies token
-duplicate detection and does not replace dependency, call or language-scope facts.
+
+Findings describe the captured files and revision. Verify runtime behavior
+separately. See [architecture](ARCHITECTURE.md) and the
+[technical guide](docs/TECH-GUIDE.md).
+
+Run the module tests from `archify/` with `npm run test:code-analysis`.

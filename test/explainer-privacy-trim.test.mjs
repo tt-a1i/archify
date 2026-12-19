@@ -1,9 +1,10 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { scanHtml } from '../archify/explainer/check.mjs';
 import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
@@ -11,8 +12,7 @@ import { portableBundle } from '../archify/explainer/render.mjs';
 import { computeExplainerRevision } from '../archify/explainer/revision.mjs';
 import { validateRetainedExplainerCharts } from '../archify/explainer/sources.mjs';
 
-const cli = path.resolve('archify/bin/archify.mjs');
-const run = (args, env = process.env) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+const run = (args, env = process.env) => runCliInProcess(args, { maxBuffer: 64 * 1024 * 1024, env: { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
 const read = file => unpackPageBundle(JSON.parse(scanHtml(fs.readFileSync(file, 'utf8')).scripts.find(s => s.attrs.id === 'archify-explainer-prepared').text));
 const manifest = file => JSON.parse(scanHtml(fs.readFileSync(file, 'utf8')).scripts.find(s => s.attrs.id === 'explainer-manifest').text);
 function temp(t, prefix) { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; }
@@ -64,18 +64,18 @@ function document(repository) {
   };
 }
 
-function deliver(root, doc) {
+async function deliver(root, doc) {
   const input = path.join(root, 'privacy-trim.archify.json');
   const artifact = path.join(root, 'privacy-trim.html');
   fs.writeFileSync(input, JSON.stringify(doc, null, 2) + '\n');
-  const result = run(['deliver', 'explainer', input, artifact, '--repo-root', root, '--json']);
+  const result = await run(['deliver', 'explainer', input, artifact, '--repo-root', root, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return { input, artifact };
 }
 
-test('shared explainer payload carries only cited excerpts and plotted series', t => {
+test('shared explainer payload carries only cited excerpts and plotted series', async t => {
   const repo = gitRepo(t);
-  const { artifact } = deliver(repo.root, document(repo.repository));
+  const { artifact } = await deliver(repo.root, document(repo.repository));
   const payload = read(artifact);
   const man = manifest(artifact);
   assert.equal(payload.draftOmitted, true);
@@ -92,25 +92,25 @@ test('shared explainer payload carries only cited excerpts and plotted series', 
   assert.equal(payload.preparedSources.charts.chart1, SERIES);
 });
 
-test('check explainer passes on a trimmed artifact', t => {
+test('check explainer passes on a trimmed artifact', async t => {
   const repo = gitRepo(t);
-  const { artifact } = deliver(repo.root, document(repo.repository));
-  const result = run(['check', artifact, '--json']);
+  const { artifact } = await deliver(repo.root, document(repo.repository));
+  const result = await run(['check', artifact, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.doesNotThrow(() => JSON.parse(result.stdout));
 });
 
-test('patch explainer works offline on a trimmed artifact and keeps it trimmed', t => {
+test('patch explainer works offline on a trimmed artifact and keeps it trimmed', async t => {
   const repo = gitRepo(t);
   const doc = document(repo.repository);
-  const { artifact } = deliver(repo.root, doc);
+  const { artifact } = await deliver(repo.root, doc);
   // A JSON replacement carries just the target panel object.
   const next = structuredClone(doc.panels.find(panel => panel.id === 'notes'));
   next.blocks[0].text = 'Patched notes.';
   const replacement = path.join(repo.root, 'replacement.json');
   const output = path.join(repo.root, 'patched.html');
   fs.writeFileSync(replacement, JSON.stringify(next, null, 2));
-  const result = run(['patch', 'explainer', artifact, 'notes', replacement, output, '--repo-root', repo.root, '--json']);
+  const result = await run(['patch', 'explainer', artifact, 'notes', replacement, output, '--repo-root', repo.root, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const patched = read(output);
   assert.equal(patched.draftOmitted, true);
@@ -119,35 +119,35 @@ test('patch explainer works offline on a trimmed artifact and keeps it trimmed',
   assert.equal(patched.document.panels.find(panel => panel.id === 'excerpt').blocks[0].source, 'svc');
   const repoDep = patched.dependencies.find(dep => dep.kind === 'repository' && dep.id === 'svc');
   assert.equal(Buffer.from(repoDep.contentBase64, 'base64').toString('utf8'), CITED);
-  const check = run(['check', output, '--json']);
+  const check = await run(['check', output, '--json']);
   assert.equal(check.status, 0, check.stdout + check.stderr);
 });
 
-test('patch explainer rejects a replacement with a mismatched panel id', t => {
+test('patch explainer rejects a replacement with a mismatched panel id', async t => {
   const repo = gitRepo(t);
   const doc = document(repo.repository);
-  const { artifact } = deliver(repo.root, doc);
+  const { artifact } = await deliver(repo.root, doc);
   const next = structuredClone(doc.panels.find(panel => panel.id === 'notes'));
   next.id = 'renamed';
   next.blocks[0].text = 'Patched notes.';
   const replacement = path.join(repo.root, 'replacement.json');
   const output = path.join(repo.root, 'patched.html');
   fs.writeFileSync(replacement, JSON.stringify(next, null, 2));
-  const result = run(['patch', 'explainer', artifact, 'notes', replacement, output, '--repo-root', repo.root, '--json']);
+  const result = await run(['patch', 'explainer', artifact, 'notes', replacement, output, '--repo-root', repo.root, '--json']);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const failure = JSON.parse(result.stdout);
   assert.ok(failure.diagnostics[0].code.startsWith('explainer/patch-'));
 });
 
-test('check explainer still passes on previously generated HTML', () => {
+test('check explainer still passes on previously generated HTML', async () => {
   for (const name of ['p99-tail-latency.html', 'first-rental.html', 'tls-first-visit.html']) {
     const file = path.resolve('docs/cases/explainer', name);
-    const result = run(['check', file, '--json']);
+    const result = await run(['check', file, '--json']);
     assert.equal(result.status, 0, `${name}: ${result.stdout}${result.stderr}`);
   }
 });
 
-test('patch explainer still works on previously generated HTML', t => {
+test('patch explainer still works on previously generated HTML', async t => {
   const dir = temp(t, 'archify-explainer-privacy-old-');
   const artifact = path.join(dir, 'p99-tail-latency.html');
   const draftPath = path.resolve('docs/cases/explainer/p99-tail-latency.archify.md');
@@ -170,12 +170,12 @@ test('patch explainer still works on previously generated HTML', t => {
   const replacement = path.join(dir, 'replacement.md');
   fs.writeFileSync(replacement, panelText.replace(originalValue, '[88, 80, 601]'));
   const output = path.join(dir, 'patched.html');
-  const result = run(['patch', 'explainer', artifact, panelId, replacement, output, '--json']);
+  const result = await run(['patch', 'explainer', artifact, panelId, replacement, output, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const patched = read(output);
   const panel = patched.document.panels.find(panel => panel.id === panelId);
   assert.ok(JSON.stringify(panel).includes('[88, 80, 601]'));
-  const check = run(['check', output, '--json']);
+  const check = await run(['check', output, '--json']);
   assert.equal(check.status, 0, check.stdout + check.stderr);
 });
 
@@ -224,10 +224,10 @@ test('validateRetainedExplainerCharts accepts series-bound chart evidence', () =
   assert.throws(() => validateRetainedExplainerCharts(doc, { dependencies: [], rebuiltIds: new Set(), quality: 'showcase', sourceMap: {}, sourcePath: 'draft.json' }), /no frozen data evidence/);
 });
 
-test('patch explainer recovers a sibling draft with an uppercase extension', t => {
+test('patch explainer recovers a sibling draft with an uppercase extension', async t => {
   const repo = gitRepo(t);
   const doc = document(repo.repository);
-  const { input, artifact } = deliver(repo.root, doc);
+  const { input, artifact } = await deliver(repo.root, doc);
   // Only an uppercase-extension copy of the draft sits beside the page, so
   // recovery must find it through the content-addressed scan, not by name.
   const draft = path.join(repo.root, 'Draft.MD');
@@ -237,24 +237,24 @@ test('patch explainer recovers a sibling draft with an uppercase extension', t =
   const replacement = path.join(repo.root, 'replacement.json');
   fs.writeFileSync(replacement, JSON.stringify(next, null, 2));
   const output = path.join(repo.root, 'patched.html');
-  const result = run(['patch', 'explainer', artifact, 'notes', replacement, output, '--json']);
+  const result = await run(['patch', 'explainer', artifact, 'notes', replacement, output, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const patched = read(output);
   assert.equal(patched.draftOmitted, true);
   assert.equal(patched.document.panels.find(panel => panel.id === 'notes').blocks[0].text, 'Patched notes.');
 });
 
-test('patch explainer receipt revision matches the patched page after rebuilding a data chart', t => {
+test('patch explainer receipt revision matches the patched page after rebuilding a data chart', async t => {
   const repo = gitRepo(t);
   const doc = document(repo.repository);
-  const { artifact } = deliver(repo.root, doc);
+  const { artifact } = await deliver(repo.root, doc);
   const before = manifest(artifact);
   const series = doc.panels.find(panel => panel.id === 'series');
   const replacementPanel = { ...series, blocks: [{ id: 'chart1', type: 'chart', data: { kind: 'bar', path: 'data/latency.csv', x: 'day', y: ['p99'] } }] };
   const replacement = path.join(repo.root, 'replacement.json');
   fs.writeFileSync(replacement, JSON.stringify(replacementPanel, null, 2));
   const output = path.join(repo.root, 'patched.html');
-  const result = run(['patch', 'explainer', artifact, 'series', replacement, output, '--json']);
+  const result = await run(['patch', 'explainer', artifact, 'series', replacement, output, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   const after = manifest(output);

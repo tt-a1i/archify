@@ -3,20 +3,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { startAnalysisView } from '../archify/modules/code-analysis/bin/serve.mjs';
 import { factsSnapshotId } from '../archify/modules/code-analysis/lib/snapshot.mjs';
 import { assertOfflineArtifact } from './helpers/offline-fonts.mjs';
+import { runFast } from './helpers/cli.mjs';
 
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
-test('Code Analysis highlights exact duplicate characters and retains both locations through source navigation', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+describe('Code Analysis source evidence', { concurrency: 2 }, () => {
+  const options = { skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.' };
+  test('Code Analysis highlights exact duplicate characters and retains both locations through source navigation', options, duplicateLocations);
+  test('Code Analysis marks an empty or incomplete duplicate scan instead of showing a checked all-clear', options, duplicateCoverage);
+  test('Code Analysis presents Java cycles as structural dependencies in the browser', options, javaCycles);
+  test('Code Analysis refuses changed IR and preserves captured source in the current Viewer', options, capturedSource);
+});
+
+async function duplicateLocations(t) {
   const { buildGraph } = await import('../archify/modules/code-analysis/lib/analysis.mjs');
   const { buildOverlay } = await import('../archify/modules/code-analysis/overlay/inject.mjs');
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-c6-browser-'));
@@ -72,8 +77,8 @@ test('Code Analysis highlights exact duplicate characters and retains both locat
     components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [180, 64] }], connections: [] };
   const irPath = path.join(scratch, 'input.json'), basePath = path.join(scratch, 'base.html');
   fs.writeFileSync(irPath, JSON.stringify(ir));
-  execFileSync(process.execPath, [fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url)),
-    'render', 'architecture', irPath, basePath], { encoding: 'utf8' });
+  const rendered = await runFast(['render', 'architecture', irPath, basePath]);
+  assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
   const overlaid = buildOverlay({ ir, graph, html: fs.readFileSync(basePath, 'utf8'), map: { app: graph.modules.map(mod => mod.id) },
     facts, findings: diagnostics, findingsDocument, sourceRoot: scratch, run: { rules: findingsDocument.rules } });
   const htmlPath = path.join(scratch, 'duplicates.html');
@@ -200,11 +205,9 @@ test('Code Analysis highlights exact duplicate characters and retains both locat
   assert.match(await run("document.getElementById('bauify-code').textContent"), /Highlighted function: lines 1–14/);
   assert.ok(await run("document.querySelector('#bauify-code .range-hit') !== null"), 'legacy function range navigation remains available');
   assert.equal(await run('globalThis.__c6Injected ?? null'), null);
-});
+}
 
-test('Code Analysis marks an empty or incomplete duplicate scan instead of showing a checked all-clear', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+async function duplicateCoverage(t) {
   const { buildGraph } = await import('../archify/modules/code-analysis/lib/analysis.mjs');
   const { buildOverlay } = await import('../archify/modules/code-analysis/overlay/inject.mjs');
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-c6-coverage-browser-'));
@@ -220,8 +223,8 @@ test('Code Analysis marks an empty or incomplete duplicate scan instead of showi
     components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [180, 64] }], connections: [] };
   const irPath = path.join(scratch, 'input.json'), basePath = path.join(scratch, 'base.html');
   fs.writeFileSync(irPath, JSON.stringify(ir));
-  execFileSync(process.execPath, [fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url)),
-    'render', 'architecture', irPath, basePath], { encoding: 'utf8' });
+  const rendered = await runFast(['render', 'architecture', irPath, basePath]);
+  assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
   const rules = ['complexity/function', 'redundancy/duplicate-block'];
   const page = (name, coverage) => {
     const file = path.join(scratch, `${name}.html`);
@@ -261,11 +264,9 @@ test('Code Analysis marks an empty or incomplete duplicate scan instead of showi
   assert.equal(full.notices.some(text => /Duplicate code/.test(text)), false, JSON.stringify(full.notices));
   assert.doesNotMatch(full.summary, /incomplete/);
   assert.match(full.coverage, /Duplicate code: 2\/2 files analyzed(?! · incomplete)/);
-});
+}
 
-test('Code Analysis presents Java cycles as structural dependencies in the browser', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+async function javaCycles(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-java-browser-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -321,11 +322,9 @@ test('Code Analysis presents Java cycles as structural dependencies in the brows
       assert.match(risk, /initialization.*not assessed/i);
     }
   }
-});
+}
 
-test('Code Analysis refuses changed IR and preserves captured source in the current Viewer', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+async function capturedSource(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-analysis-browser-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -359,7 +358,8 @@ test('Code Analysis refuses changed IR and preserves captured source in the curr
   const sockets = new Set();
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
-  const browser = new ChromeVisualBrowser(chrome);
+  // MediaRecorder WebM capture needs an uncontested foreground compositor.
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
@@ -375,13 +375,55 @@ test('Code Analysis refuses changed IR and preserves captured source in the curr
     await loaded;
     await run('document.fonts.ready');
   };
-  const render = (doc, name) => {
+  const render = async (doc, name) => {
     const input = path.join(scratch, `${name}.json`);
     const output = path.join(scratch, `${name}.html`);
     fs.writeFileSync(input, JSON.stringify(doc));
-    execFileSync(process.execPath, [cli, 'render', doc.diagram_type, input, output, '--repo-root', root]);
+    const result = await runFast(['render', doc.diagram_type, input, output, '--repo-root', root]);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
     return output;
   };
+  await t.test('desktop titles clear localized diagnosis and Return controls as the window resizes', async () => {
+    const title = 'Review providers and their individual invocation results';
+    const titled = await render({ ...source, meta: { ...source.meta, title } }, 'titled');
+    const withReturn = await render({
+      ...source,
+      meta: {
+        ...source.meta, title, locale: 'pt-BR', visual_preset: 'signal-flow',
+        return: { href: '../index.html', label: 'Voltar para a documentação da equipe' },
+      },
+    }, 'with-return');
+    for (const file of [titled, withReturn]) {
+      for (const query of ['', '?present=1']) {
+        await load(pathToFileURL(file).href + query);
+        await run("window.layoutErrors = []; addEventListener('error', e => layoutErrors.push(e.message))");
+        for (const width of [940, 768, 1440]) {
+          await send('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });
+          await run('Archify.layoutStability.whenStable()');
+          const result = await run(`(() => {
+            const row = document.querySelector('.header-row').getBoundingClientRect();
+            const toolbar = document.querySelector('.toolbar');
+            const tools = toolbar.getBoundingClientRect();
+            return {
+              diagnosis: toolbar.querySelector('#code-analysis-info').offsetWidth > 0,
+              hasReturn: Boolean(toolbar.querySelector('#btn-return')?.offsetWidth),
+              clear: row.width > 0 && (row.right <= tools.left || row.top >= tools.bottom),
+              reachable: tools.left >= 0 && tools.right <= innerWidth && toolbar.scrollWidth <= toolbar.clientWidth + 1,
+              stacked: row.top >= tools.bottom,
+              errors: layoutErrors
+            };
+          })()`);
+          const label = `${path.basename(file)}${query} at ${width}px`;
+          const { stacked, ...layout } = result;
+          assert.deepEqual(layout, {
+            diagnosis: true, hasReturn: file === withReturn, clear: true, reachable: true, errors: [],
+          }, label);
+          if (width === 1440) assert.equal(stacked, false, label);
+          if (width === 768 && file === withReturn) assert.equal(stacked, true, label);
+        }
+      }
+    }
+  });
   await t.test('the offline diagnosis entry is gated, keyboard accessible, localized and absent from exports', async () => {
     const workflow = JSON.parse(fs.readFileSync(new URL('../archify/examples/agent-tool-call.workflow.json', import.meta.url), 'utf8'));
     workflow.meta.repository = repository;
@@ -391,8 +433,8 @@ test('Code Analysis refuses changed IR and preserves captured source in the curr
       meta: { title: source.meta.title, output: 'unpinned.html' },
       components: source.components.map(({ sources, ...component }) => component),
     };
-    for (const file of [render(unpinned, 'unpinned'), render(workflow, 'workflow')]) {
-      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<(?:button|dialog) id="code-analysis-/);
+    for (const file of [await render(unpinned, 'unpinned'), await render(workflow, 'workflow')]) {
+      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<(?:button|dialog|script|style) id="code-analysis-/);
     }
 
     const key = async (key, windowsVirtualKeyCode) => {
@@ -401,7 +443,7 @@ test('Code Analysis refuses changed IR and preserves captured source in the curr
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 700, deviceScaleFactor: 1, mobile: true });
     const publicRepository = { url, revision: repository.revision };
-    const localized = render({
+    const localized = await render({
       ...source, meta: { ...source.meta, locale: 'zh-CN', repository: publicRepository },
     }, 'localized');
     // The prompt targets the reader's own project, so a pinned public repository stays out of it.
@@ -615,7 +657,7 @@ test('Code Analysis refuses changed IR and preserves captured source in the curr
   await run("document.getElementById('btn-bauify').click()");
   assert.equal(await run("document.documentElement.getAttribute('data-bauify')"), 'off');
   assert.equal(await run("document.getElementById('bauify-overview').hidden"), true);
-});
+}
 
 test('Code Analysis Atlas draws the analyzed tree, focuses a module and hands a finding back to the Classic view', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
@@ -633,14 +675,7 @@ test('Code Analysis Atlas draws the analyzed tree, focuses a module and hands a 
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await browser.cdp.send('Browser.close').catch(() => {});
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => {

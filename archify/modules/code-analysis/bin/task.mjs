@@ -188,23 +188,25 @@ async function runChangeQuestion(options) {
   }) };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+export async function runTaskCli(args, output = console, stdout = process.stdout) {
   const json = args.includes('--json');
-  if (!args.length || args[0] === '--help' || args[0] === '-h') console.log(USAGE);
-  else {
-    runTask(args).then(({ exitCode, body, receipt: r }) => {
-      if (json) console.log(JSON.stringify(r, null, 2));
-      else if (body !== null) process.stdout.write(body);
-      else if (r.action === 'change-question') console.error(`Change orientation written to ${r.out} (${r.evidence}${r.reasons.length ? `: ${r.reasons.map(reason => reason.code).join(', ')}` : ''}); partial means capture/configuration limits, not a finding gate failure. Complete ${r.workflow}.`);
-      else if (r.action === 'question') console.error(`Question orientation written to ${r.out} (entry facts: ${r.evidence}); complete ${r.workflow}.`);
-      else console.error(`Task ${r.taskId} written to ${r.out} (evidence: ${r.evidence}).`);
-      process.exitCode = exitCode;
-    }).catch((error) => {
-      const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
-      if (json) console.log(JSON.stringify(receipt('error', { command: 'task', diagnostics }), null, 2));
-      else console.error(diagnostics.map((d) => `[${d.code}] ${d.message}`).join('\n'));
-      process.exitCode = 2;
-    });
+  if (!args.length || args[0] === '--help' || args[0] === '-h') { output.log(USAGE); return 0; }
+  try {
+    const { exitCode, body, receipt: r } = await runTask(args);
+    if (json) output.log(JSON.stringify(r, null, 2));
+    else if (body !== null) stdout.write(body);
+    else if (r.action === 'change-question') output.error(`Change orientation written to ${r.out} (${r.evidence}${r.reasons.length ? `: ${r.reasons.map(reason => reason.code).join(', ')}` : ''}); partial means capture/configuration limits, not a finding gate failure. Complete ${r.workflow}.`);
+    else if (r.action === 'question') output.error(`Question orientation written to ${r.out} (entry facts: ${r.evidence}); complete ${r.workflow}.`);
+    else output.error(`Task ${r.taskId} written to ${r.out} (evidence: ${r.evidence}).`);
+    return exitCode;
+  } catch (error) {
+    const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
+    if (json) output.log(JSON.stringify(receipt('error', { command: 'task', diagnostics }), null, 2));
+    else output.error(diagnostics.map((d) => `[${d.code}] ${d.message}`).join('\n'));
+    return 2;
   }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await runTaskCli(process.argv.slice(2));
 }

@@ -2,9 +2,22 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { stageSkillDistribution } from './stage-skill-distribution.mjs';
 
 const pages = new Set(['index.html', 'gallery.html', 'guide.html', 'start.html']);
+const publicDocs = new Set([
+  '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
+  ...PUBLISHED_CASES.flatMap(({ artifact, input }) => [artifact, input]).filter(Boolean),
+]);
+
+export function isPublicDocsPath(relative) {
+  return publicDocs.has(relative)
+    || /^gallery\/(?:artifacts\/[^/]+\.html|sources\/[^/]+\.json)$/.test(relative)
+    || /^assets\/(?:(?:code-analysis-c7|code-analysis-views|community|explainer|life|sponsors|support)\/)?[^/]+\.(?:png|jpe?g|webp|svg|css|js)$/.test(relative)
+    || /^cases\/[^/]+\.html$/.test(relative)
+    || /^cases\/astron-agent-runtime\.architecture\.visual-check\.(?:json|(?:1440x900|2048x1320)\.(?:light|dark)\.png)$/.test(relative);
+}
 
 export function stagePublic(repo, target) {
   const files = execFileSync('git', ['ls-files', '-z', '--', 'docs/', 'website/public/'], { cwd: repo, encoding: 'utf8' }).split('\0').filter(Boolean);
@@ -23,6 +36,7 @@ export function stagePublic(repo, target) {
       source = path.join(source, segment);
       if (fs.lstatSync(source).isSymbolicLink()) throw new Error(`Refusing public asset symlink: ${file}`);
     }
+    if (isDocs && !isPublicDocsPath(relative)) continue;
     const output = path.join(target, relative);
     if (fs.existsSync(output)) throw new Error(`Duplicate public URL: ${relative}`);
     fs.mkdirSync(path.dirname(output), { recursive: true });

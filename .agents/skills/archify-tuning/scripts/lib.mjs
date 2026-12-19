@@ -115,13 +115,15 @@ export function authoredControls(type, document) {
 }
 
 // A benchmark entry must render without the source checkout: drop repository
-// evidence and give it a stable output name.
+// evidence (node sources, relationship citations, and repository metadata)
+// and give it a stable output name.
 export function benchmarkDocument(document, name) {
   const copy = JSON.parse(JSON.stringify(document));
   const strip = (value) => {
     if (Array.isArray(value)) value.forEach(strip);
     else if (value && typeof value === 'object') {
       delete value.sources;
+      delete value.citations;
       Object.values(value).forEach(strip);
     }
   };

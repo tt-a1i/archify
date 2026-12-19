@@ -1,14 +1,12 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const tree = {
   schema_version: 1, diagram_type: 'tree', meta: { title: 'Team hierarchy' },
   nodes: [
@@ -29,10 +27,8 @@ function workspace() {
       fs.writeFileSync(dest, typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n');
       return dest;
     },
-    run(status, ...args) {
-      const result = spawnSync(process.execPath, [cli, ...args, '--json'], {
-        cwd: dir, encoding: 'utf8', env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
-      });
+    async run(status, ...args) {
+      const result = await runFast([...args, '--json'], { cwd: dir, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
       assert.ifError(result.error);
       assert.equal(result.status, status, result.stdout + result.stderr);
       return result.stdout ? JSON.parse(result.stdout) : undefined;
@@ -82,38 +78,38 @@ function storyDraft() {
   };
 }
 
-test('Story inline compilation repairs target the authored choreography and view', () => {
+test('Story inline compilation repairs target the authored choreography and view', async () => {
   const { write, run } = workspace();
   const story = storyDraft();
   const input = write('story.json', story);
   const root = '/views/1/diagram';
-  const receipt = run(1, 'story', 'validate', input);
+  const receipt = await run(1, 'story', 'validate', input);
   const changes = verifiedChanges(receipt, input, root, { view: 'detail', proseRoot: '' });
   assert.ok(receipt.diagnostics.filter(({ severity }) => severity === 'error').every(({ supportedFixes }) =>
     supportedFixes[0].startsWith(`Apply this advice within ${root}. `)));
   applyRepairChanges(story, changes);
-  assert.equal(run(0, 'story', 'validate', write('story.json', story)).ok, true);
+  assert.equal((await run(0, 'story', 'validate', write('story.json', story))).ok, true);
 });
 
-test('Story inline schema failures identify the authored view and field', () => {
+test('Story inline schema failures identify the authored view and field', async () => {
   const { write, run } = workspace();
   const story = storyDraft();
   story.views[1].diagram.nodes[0].label = 22;
   const input = write('story.json', story);
-  const [entry] = run(1, 'story', 'validate', input).diagnostics;
+  const [entry] = (await run(1, 'story', 'validate', input)).diagnostics;
   assert.equal(entry.subject.input, input);
   assert.equal(entry.subject.view, 'detail');
   assert.equal(entry.subject.path, '/views/1/diagram/nodes/0/label');
 });
 
-test('Story rebases duplicate ID evidence to the inline view in the manifest', () => {
+test('Story rebases duplicate ID evidence to the inline view in the manifest', async () => {
   const { write, run } = workspace();
   const story = storyDraft();
   const diagram = JSON.parse(fs.readFileSync(new URL('../archify/examples/agent-tool-call.workflow.json', import.meta.url)));
   diagram.nodes[3].id = diagram.nodes[0].id;
   story.views[1] = { id: 'detail', type: 'workflow', diagram };
   const input = write('story.json', story);
-  const [entry] = run(1, 'story', 'validate', input).diagnostics;
+  const [entry] = (await run(1, 'story', 'validate', input)).diagnostics;
   assert.equal(entry.code, 'workflow/duplicate-node-id');
   assert.equal(entry.subject.input, input);
   assert.equal(entry.subject.view, 'detail');
@@ -122,7 +118,7 @@ test('Story rebases duplicate ID evidence to the inline view in the manifest', (
   assert.equal(entry.evidence.duplicatePath, entry.subject.path);
 });
 
-test('Story withholds native card-backed repairs and sibling advice for inline and external views', () => {
+test('Story withholds native card-backed repairs and sibling advice for inline and external views', async () => {
   const { write, run } = workspace();
   const detail = '保留完整的請求內容與稽核條件，供日後重新對帳並核對服務紀錄。';
   const diagram = {
@@ -135,7 +131,7 @@ test('Story withholds native card-backed repairs and sibling advice for inline a
     messages: [{ id: 'request', label: 'Query', y: 190, from: 'api', to: 'db' }],
   };
   const external = write('native.json', diagram);
-  const native = run(1, 'validate', 'sequence', external);
+  const native = await run(1, 'validate', 'sequence', external);
   const nativeOverflows = native.diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow');
   assert.equal(nativeOverflows.length, 2, JSON.stringify(native.diagnostics));
   const [primary, sibling] = nativeOverflows;
@@ -146,7 +142,7 @@ test('Story withholds native card-backed repairs and sibling advice for inline a
     const story = storyDraft();
     story.views[1] = { id: 'detail', type: 'sequence', ...(inline ? { diagram } : { input: 'native.json' }) };
     const input = write('story.json', story);
-    const { diagnostics } = run(1, 'story', 'validate', input);
+    const { diagnostics } = await run(1, 'story', 'validate', input);
     const overflows = diagnostics.filter(({ code }) => code === 'sequence/participant-sublabel-overflow');
     assert.equal(overflows.length, 2);
     for (const [index, { subject, evidence, supportedFixes }] of overflows.entries()) {
@@ -162,16 +158,16 @@ test('Story withholds native card-backed repairs and sibling advice for inline a
   }
 });
 
-test('Story external compilation repairs target the native file', () => {
+test('Story external compilation repairs target the native file', async () => {
   const { write, run } = workspace();
   const story = storyDraft();
   const diagram = story.views[1].diagram;
   const external = write('native.json', diagram);
   story.views[1] = { id: 'detail', type: 'tree', input: 'native.json' };
   const input = write('story.json', story);
-  applyRepairChanges(diagram, verifiedChanges(run(1, 'story', 'validate', input), external, '', { view: 'detail' }));
+  applyRepairChanges(diagram, verifiedChanges(await run(1, 'story', 'validate', input), external, '', { view: 'detail' }));
   write('native.json', diagram);
-  assert.equal(run(0, 'story', 'validate', input).ok, true);
+  assert.equal((await run(0, 'story', 'validate', input)).ok, true);
 });
 
 function explainerDraft() {
@@ -189,11 +185,11 @@ function explainerDraft() {
 
 const diagramBlock = { type: 'diagram', id: 'tree', diagramType: 'tree' };
 
-test('Explainer inline and panel patch repairs rebase edits and advice to their authored inputs', () => {
+test('Explainer inline and panel patch repairs rebase edits and advice to their authored inputs', async () => {
   const { file, write, run } = workspace();
   const page = explainerDraft();
   const artifact = file('page.html');
-  run(0, 'deliver', 'explainer', write('page.json', page), artifact);
+  await run(0, 'deliver', 'explainer', write('page.json', page), artifact);
   // The trimmed page omits the draft text, so patching recovers the delivered
   // draft from this hash-verified sibling file (privacy, #1594).
   write('page.archify.json', page);
@@ -203,35 +199,35 @@ test('Explainer inline and panel patch repairs rebase edits and advice to their 
   const replacement = write('panel.json', panel);
   const patched = file('patched.html');
   const patchArgs = ['patch', 'explainer', artifact, 'second', replacement, patched];
-  const patchChanges = verifiedChanges(run(1, ...patchArgs), replacement, '/blocks/1/spec');
-  const changes = verifiedChanges(run(1, 'validate', 'explainer', input), input, '/panels/1/blocks/1/spec');
+  const patchChanges = verifiedChanges(await run(1, ...patchArgs), replacement, '/blocks/1/spec');
+  const changes = verifiedChanges(await run(1, 'validate', 'explainer', input), input, '/panels/1/blocks/1/spec');
   const repairedPanel = structuredClone(panel);
   applyRepairChanges(repairedPanel, patchChanges);
   applyRepairChanges(page, changes);
   assert.deepEqual(page.panels[1], repairedPanel);
-  run(0, 'validate', 'explainer', write('page.json', page));
+  await run(0, 'validate', 'explainer', write('page.json', page));
   write('panel.json', repairedPanel);
-  run(0, ...patchArgs);
+  await run(0, ...patchArgs);
 });
 
-test('Explainer external repairs keep native pointers and identify the source block', () => {
+test('Explainer external repairs keep native pointers and identify the source block', async () => {
   const { write, run } = workspace();
   const page = explainerDraft();
   const diagram = structuredClone(tree);
   const source = write('native.json', diagram);
   page.panels[1].blocks.push({ ...diagramBlock, source: 'native.json' });
   const input = write('page.json', page);
-  const receipt = run(1, 'validate', 'explainer', input);
+  const receipt = await run(1, 'validate', 'explainer', input);
   const changes = verifiedChanges(receipt, source, '');
   for (const entry of receipt.diagnostics.filter(({ severity }) => severity === 'error')) {
     assert.equal(entry.evidence.origin.path, '/panels/1/blocks/1/source');
   }
   applyRepairChanges(diagram, changes);
   write('native.json', diagram);
-  run(0, 'validate', 'explainer', input);
+  await run(0, 'validate', 'explainer', input);
 });
 
-test('Explainer shorthand reports authored lines and omits JSON edits', () => {
+test('Explainer shorthand reports authored lines and omits JSON edits', async () => {
   const { write, run } = workspace();
   const markdown = `# How are teams organized? {#team}
 
@@ -247,7 +243,7 @@ Orders and payments have separate teams.
 | refunds | Refunds | payemnts |
 `;
   const input = write('page.md', markdown);
-  const errors = run(1, 'validate', 'explainer', input).diagnostics.filter(({ severity }) => severity === 'error');
+  const errors = (await run(1, 'validate', 'explainer', input)).diagnostics.filter(({ severity }) => severity === 'error');
   assert.deepEqual(errors.map(({ subject }) => subject.line), [11, 12]);
   for (const { subject, evidence, supportedFixes } of errors) {
     assert.equal(subject.input, input);
@@ -255,14 +251,14 @@ Orders and payments have separate teams.
     assert.equal(evidence.verifiedRepairAt, undefined);
     assert.ok(supportedFixes[0].includes(`on line ${subject.line}`));
   }
-  run(0, 'validate', 'explainer', write('page.md', markdown.replace('ordres', 'orders').replace('payemnts', 'payments')));
+  await run(0, 'validate', 'explainer', write('page.md', markdown.replace('ordres', 'orders').replace('payemnts', 'payments')));
 });
 
-test('Story preserves malformed cards schema fixes and rebases nested adjacentEdges pointers', () => {
+test('Story preserves malformed cards schema fixes and rebases nested adjacentEdges pointers', async () => {
   const { write, run } = workspace();
   const invalidCards = storyDraft();
   invalidCards.views[1].diagram = { ...invalidCards.views[1].diagram, nodes: invalidCards.views[1].diagram.nodes.slice(0, 3), cards: 'oops' };
-  const schemaErrors = run(1, 'story', 'validate', write('bad-cards.json', invalidCards)).diagnostics;
+  const schemaErrors = (await run(1, 'story', 'validate', write('bad-cards.json', invalidCards))).diagnostics;
   assert.equal(schemaErrors[0].subject.path, '/views/1/diagram/cards');
   assert.doesNotMatch(schemaErrors[0].supportedFixes.join(' '), /Shorten the label/u);
   assert.match(schemaErrors[0].supportedFixes.join(' '), /array/u);
@@ -271,7 +267,7 @@ test('Story preserves malformed cards schema fixes and rebases nested adjacentEd
   wf.mainPath = ['user', 'external'];
   const missingEdgeStory = storyDraft();
   missingEdgeStory.views[1] = { id: 'detail', type: 'workflow', diagram: wf };
-  const wfErrors = run(1, 'story', 'validate', write('missing-edge.json', missingEdgeStory)).diagnostics;
+  const wfErrors = (await run(1, 'story', 'validate', write('missing-edge.json', missingEdgeStory))).diagnostics;
   const missingEdge = wfErrors.find(({ code }) => code === 'workflow/main-path-missing-edge');
   assert.ok(missingEdge);
   assert.equal(missingEdge.evidence.fromPath, '/views/1/diagram/mainPath/0');
@@ -281,14 +277,14 @@ test('Story preserves malformed cards schema fixes and rebases nested adjacentEd
   }
 });
 
-test('Explainer inline Workflow rebases repeated-reference sibling pointers', () => {
+test('Explainer inline Workflow rebases repeated-reference sibling pointers', async () => {
   const { write, run } = workspace();
   const wf = JSON.parse(fs.readFileSync(new URL('../archify/examples/agent-tool-call.workflow.json', import.meta.url), 'utf8'));
   wf.edges[7].to = 'extenral';
   wf.edges[8].from = 'extenral';
   const page = explainerDraft();
   page.panels[1].blocks.push({ type: 'diagram', id: 'wf', diagramType: 'workflow', spec: wf });
-  const errors = run(1, 'validate', 'explainer', write('wf-page.json', page)).diagnostics;
+  const errors = (await run(1, 'validate', 'explainer', write('wf-page.json', page))).diagnostics;
   const [, sibling] = errors.filter(({ severity }) => severity === 'error');
   assert.deepEqual(sibling.supportedFixes, ['See the complete replacement list on /panels/1/blocks/1/spec/edges/7/to.']);
 });

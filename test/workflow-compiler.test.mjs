@@ -1,6 +1,6 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,14 +8,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
+import { withElementDetails } from '../archify/renderers/shared/element-details.mjs';
+import { parseHtmlSvgAttrs } from '../archify/renderers/shared/svg-tags.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { compileWorkflow, placeGroupCaptions } from '../archify/renderers/workflow/workflow-compiler.mjs';
-import { failedDiagnostic, renderedArrowheadMasks, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-workflow-compiler-'));
 
 test('Workflow compiler warns on group caption occlusion using authored group and node pointers', () => {
@@ -24,6 +25,12 @@ test('Workflow compiler warns on group caption occlusion using authored group an
     ['incident-response', [['Incident command', 'page'], ['If impact persists', 'escalate']]],
   ]) {
     const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', `${scene}.workflow.json`), 'utf8'));
+    const original = compileWorkflow({ workflow });
+    assert.ok(original.ok);
+    assert.ok(!original.receipt.diagnostics.some(issue => issue.code === 'workflow/group-caption-obscured'));
+    // A one-column group has no room beside the lane title. Keep testing
+    // the advisory and the authored pointers when the fallback cannot fit.
+    for (const group of workflow.groups) if (expected.some(([label]) => label === group.label)) group.toCol = group.fromCol;
     // Canonical placement sorts independently of authored order.
     workflow.nodes.reverse();
     workflow.groups.reverse();
@@ -50,7 +57,7 @@ test('Workflow compiler warns on group caption occlusion using authored group an
 });
 
 test('Workflow brand width repairs do not put an arrowhead under a label', async t => {
-  const validate = showcase(t, 'workflow');
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'team', label: 'Team' }],
     nodes: [
@@ -59,7 +66,7 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
     ],
     edges: [{ from: 'read', to: 'publish', label: 'data', labelAt: [209, 124] }],
   };
-  const rail = failedDiagnostic(validate(diagram, 'standard'), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram, 'standard'), 'layout/brand-top-rail');
   assert.equal(rail.evidence.minimumWidthPx, 146);
   assert.deepEqual(rail.supportedFixes, []);
   assert.equal(rail.evidence.verifiedRepair, undefined);
@@ -71,7 +78,7 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
   assert.deepEqual(compiledRail.supportedFixes, []);
 
   diagram.nodes[1].width = 146;
-  const masked = validate(diagram, 'standard');
+  const masked = await validate(diagram, 'standard');
   assert.ok(masked.ok, JSON.stringify(masked.diagnostics));
   assert.deepEqual(renderedArrowheadMasks(compileSuccessfully(workflow, 'standard').svg), [['0', '0']]);
 
@@ -82,12 +89,12 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
     changes: [{ op: 'replace', path: '/nodes/1/width', value: 146 }],
   };
   for (const profile of ['standard', 'showcase']) {
-    const clear = failedDiagnostic(validate(diagram, profile), 'layout/brand-top-rail');
+    const clear = failedDiagnostic(await validate(diagram, profile), 'layout/brand-top-rail');
     assert.deepEqual(clear.evidence.verifiedRepair, expected);
     assert.ok(clear.supportedFixes.includes('set /nodes/1/width to 146'));
     const repaired = structuredClone(diagram);
     applyRepairChanges(repaired, clear.evidence.verifiedRepair.changes);
-    assert.equal(validate(repaired, profile).ok, true);
+    assert.equal((await validate(repaired, profile)).ok, true);
   }
   const bare = failedDiagnostic(compileWorkflow({ workflow }), 'layout/brand-top-rail');
   assert.deepEqual(bare.supportedFixes, ['set /nodes/1/width to 146']);
@@ -107,8 +114,8 @@ test('Workflow brand width repairs do not put an arrowhead under a label', async
   assert.equal(vetoed.evidence.verifiedRepair, undefined);
 });
 
-test('Workflow bundles branded node widths in authored order, including an omitted width', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow bundles branded node widths in authored order, including an omitted width', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'team', label: 'Team' }, { id: 'release', label: 'Release' }],
     nodes: [
@@ -118,7 +125,7 @@ test('Workflow bundles branded node widths in authored order, including an omitt
     ],
     edges: [],
   };
-  const receipt = validate(diagram);
+  const receipt = await validate(diagram);
   assert.equal(receipt.ok, false);
   const [primary, sibling] = receipt.diagnostics.filter(({ code }) => code === 'layout/brand-top-rail');
   assert.equal(primary.subject.path, '/nodes/0/width');
@@ -128,11 +135,11 @@ test('Workflow bundles branded node widths in authored order, including an omitt
     { op: 'replace', path: '/nodes/2/width', value: 146 },
   ]);
   applyRepairChanges(diagram, primary.evidence.verifiedRepair.changes);
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 });
 
 test('Workflow brand width repairs preserve an existing arrowhead mask in another lane', async t => {
-  const validate = showcase(t, 'workflow');
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'team', label: 'Team' }, { id: 'release', label: 'Release' }],
     nodes: [
@@ -142,7 +149,7 @@ test('Workflow brand width repairs preserve an existing arrowhead mask in anothe
     ],
     edges: [{ id: 'data', from: 'read', to: 'store', label: 'data', labelAt: [238, 124] }],
   };
-  const rail = failedDiagnostic(validate(diagram, 'standard'), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram, 'standard'), 'layout/brand-top-rail');
   assert.ok(rail.supportedFixes.includes('set /nodes/2/width to 146'));
   const workflow = {
     schema_version: 1, diagram_type: 'workflow', meta: { title: 'Width repair', output: 'diagram.html' }, ...diagram,
@@ -152,13 +159,13 @@ test('Workflow brand width repairs preserve an existing arrowhead mask in anothe
   assert.deepEqual(compiledRail.supportedFixes, ['set /nodes/2/width to 146']);
 
   diagram.nodes[2].width = 146;
-  const repaired = validate(diagram, 'standard');
+  const repaired = await validate(diagram, 'standard');
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   assert.deepEqual(renderedArrowheadMasks(compileSuccessfully(workflow, 'standard').svg), [['0', '0']]);
 });
 
-test('Workflow brand width repairs keep pinned labels beside their return routes', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow brand width repairs keep pinned labels beside their return routes', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'one', label: 'One' }, { id: 'middle', label: 'Middle' }, { id: 'two', label: 'Two' }],
     nodes: [
@@ -168,20 +175,20 @@ test('Workflow brand width repairs keep pinned labels beside their return routes
     ],
     edges: [{ from: 'read', to: 'publish', label: 'note', route: 'return-left', labelAt: [253, 235] }],
   };
-  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.equal(rail.evidence.minimumWidthPx, 307);
   assert.deepEqual(rail.supportedFixes, []);
 
   delete diagram.edges[0].labelAt;
-  const unpinned = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const unpinned = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.ok(unpinned.supportedFixes.includes('set /nodes/0/width to 307'));
   diagram.nodes[0].width = unpinned.evidence.minimumWidthPx;
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
-test('Workflow brand width repairs do not move a return route under a distant pinned label mask', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow brand width repairs do not move a return route under a distant pinned label mask', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'one', label: 'One' }, { id: 'middle', label: 'Middle' }, { id: 'two', label: 'Two' }],
     nodes: [
@@ -191,17 +198,17 @@ test('Workflow brand width repairs do not move a return route under a distant pi
     ],
     edges: [{ from: 'read', to: 'publish', label: 'note', route: 'return-left', labelAt: [118.5, 235] }],
   };
-  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.equal(rail.evidence.minimumWidthPx, 307);
   assert.deepEqual(rail.supportedFixes, []);
 
   delete diagram.edges[0].labelAt;
-  const automatic = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const automatic = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.ok(automatic.supportedFixes.includes('set /nodes/0/width to 307'));
 });
 
-test('Workflow repairs preserve existing arrowhead masks when validation stops before routing', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow repairs preserve existing arrowhead masks when validation stops before routing', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     schema_version: 2,
     lanes: [{ id: 'team', label: 'Team' }, { id: 'release', label: 'Release' }],
@@ -212,10 +219,10 @@ test('Workflow repairs preserve existing arrowhead masks when validation stops b
     ],
     edges: [{ id: 'data', from: 'read', to: 'store', label: 'data', labelAt: [272, 124] }],
   };
-  const issue = failedDiagnostic(validate(diagram, 'standard'), 'workflow/unknown-node-lane');
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'workflow/unknown-node-lane');
   assert.ok(issue.supportedFixes.includes('set /nodes/2/lane to verified lane id "release"'));
   diagram.nodes[2].lane = 'release';
-  const repaired = validate(diagram, 'standard');
+  const repaired = await validate(diagram, 'standard');
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   const workflow = { diagram_type: 'workflow', meta: { title: 'Lane repair', output: 'diagram.html' }, ...diagram };
   assert.deepEqual(renderedArrowheadMasks(compileSuccessfully(workflow, 'standard').svg), [['0', '0']]);
@@ -401,6 +408,60 @@ function compileSuccessfully(workflow, qualityProfile) {
   return result;
 }
 
+test('a collapsed handoff offers one verified horizontal placement with every branch intact', async t => {
+  const mainPath = ['pick', 'open', 'inspect', 'route'];
+  const outcomes = ['text', 'table', 'image'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Preview', output: 'preview.html', quality_profile: 'showcase' },
+    lanes: ['user', 'app', 'errors'].map(id => ({ id, label: id })),
+    mainPath,
+    nodes: [...mainPath, ...outcomes, 'error'].map((id, index) => ({
+      id, label: id, type: 'backend', lane: index < 2 ? 'user' : id === 'error' ? 'errors' : 'app',
+      col: outcomes.indexOf(id) + 1,
+    })),
+    edges: [
+      ...mainPath.slice(1).map((to, index) => ({ from: mainPath[index], to, role: 'main' })),
+      ...outcomes.map(to => ({ from: 'route', to, label: to, role: 'branch' })),
+      { from: 'inspect', to: 'error', label: 'invalid', role: 'error' },
+    ],
+  };
+  const validate = fastShowcase(t, 'workflow');
+  const result = await validate(workflow);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['workflow/node-overlap', 'workflow/node-overlap']);
+  const { verifiedRepair } = result.diagnostics[0].evidence;
+  assert.equal(verifiedRepair.scope, 'complete-workflow-compile');
+  assert.equal(verifiedRepair.kind, 'optional-node-placement');
+  for (const change of verifiedRepair.changes) assert.match(change.path, /^\/nodes\/\d+\/(col|yOffset)$/);
+  applyRepairChanges(workflow, verifiedRepair.changes);
+  const byId = new Map(workflow.nodes.map(node => [node.id, node]));
+  assert.deepEqual(mainPath.map(id => byId.get(id).col), [0, 1, 1, 2]);
+  assert.equal(new Set(outcomes.map(id => byId.get(id).col)).size, outcomes.length);
+  assert.ok(outcomes.every(id => byId.get(id).yOffset < byId.get('route').yOffset));
+  const { receipt } = compileSuccessfully(workflow);
+  assert.equal(receipt.nodes.length, workflow.nodes.length);
+  assert.equal(receipt.edges.length, workflow.edges.length);
+});
+
+test('a diagonal handoff can run between two rows without leaving the lane', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Two rows', output: 'rows.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'one', label: 'Work' }],
+    nodes: Array.from({ length: 6 }, (_, i) => ({
+      id: 's' + i, label: 'Step ' + i, type: 'backend', lane: 'one', col: i % 3, yOffset: i < 3 ? -60 : 60,
+    })),
+    edges: [{ from: 's0', to: 's5', label: 'path' }],
+  };
+  const { nodes, edges } = compileSuccessfully(workflow).receipt;
+  const upper = nodes.find(node => node.id === 's0');
+  const lower = nodes.find(node => node.id === 's5');
+  const middle = (upper.y + upper.height + lower.y) / 2;
+  const { points } = edges[0];
+  assert.ok(points.some(([x, y], i) => y === middle && points[i + 1]?.[1] === y && points[i + 1][0] > x));
+});
+
 function adjacentWorkflow({
   fromCol = 1,
   toCol = fromCol + 1,
@@ -550,6 +611,18 @@ test('fixed-v1 compiler preserves the exact 700x400 compatibility geometry', () 
   );
 });
 
+test('fixed-v1 keeps a pinned long caption on its authored single line', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'v1-workflow-700x400.workflow.json'));
+  const label = 'Validate configuration and publish the deployment receipt';
+  workflow.edges = [{ id: 'deploy', from: 'node_0', to: 'node_1', label, labelAt: [300, 87] }];
+  const { receipt, svg } = compileSuccessfully(workflow, 'standard');
+  const width = label.length * 4.8 + 10;
+  assert.deepEqual(receipt.labels, [{ edge: 'deploy', label, x: 300, y: 87, width, height: 14 }]);
+  assert.deepEqual(edgeLabelRect(svg, 'deploy'), { x: 300 - width / 2, y: 77, width, height: 14 });
+  assert.ok(svg.includes('>' + label + '</text>'));
+  assert.doesNotMatch(svg, /data-pill-multiline/);
+});
+
 test('readable-v2 separates approval branches in the checked-in workflow example', () => {
   const workflow = readJson(path.join(__dirname, '..', 'archify', 'examples', 'agent-tool-call.workflow.json'));
   const result = compileSuccessfully(workflow);
@@ -563,6 +636,11 @@ test('readable-v2 separates approval branches in the checked-in workflow example
   assert.notDeepEqual(denied[0], approved[0], 'approval outcomes need distinct exits');
   assert.equal(result.receipt.edges.length, workflow.edges.length);
   assert.equal(result.receipt.labels.find(({ edge }) => edge === 'approval-denied').label, 'denied');
+  // The authored bottom-channel and its label segment must stay put.
+  assert.deepEqual(edgePoints(result.svg, 'record-result'), [
+    [1002, 547], [1002, 579], [495.2, 579], [495.2, 547],
+  ]);
+  assert.equal(edgeLabelRect(result.svg, 'record-result').y, 559);
 });
 
 test('fixed-v1 keeps valid phase and group spans independent of label measurement', () => {
@@ -704,6 +782,25 @@ test('a readable-v2 node without an authored width grows to fit its label', () =
   assert.equal(width, 104);
 });
 
+test('automatic showcase cards reserve real icon and context space before routing', () => {
+  const workflow = adjacentWorkflow({
+    widths: [undefined, undefined], nodeLabels: ['检查写入权限', '更新文档'],
+  });
+  workflow.nodes[0].sublabel = 'viewer 只读 · editor 可写';
+  workflow.nodes[1].tag = '按分组筛选条目';
+  const before = JSON.stringify(workflow);
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  for (const value of workflow.nodes.flatMap(n => [n.label, n.sublabel, n.tag]).filter(Boolean)) {
+    const row = [...svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].find(([, , text]) => text === value);
+    assert.ok(row, value);
+    assert.doesNotMatch(row[1], /textLength=/, value);
+  }
+  assert.equal(receipt.edges[0].points.length, 2);
+  assert.equal(JSON.stringify(workflow), before);
+  workflow.nodes[0].width = 112;
+  assert.equal(compileSuccessfully(workflow, 'showcase').receipt.nodes[0].width, 112);
+});
+
 test('automatic widths are recomputed after editing the same workflow object', () => {
   const document = adjacentWorkflow({ widths: [undefined, undefined], nodeLabels: ['Start', 'a'.repeat(29)] });
   document.nodes[1].col = 5;
@@ -744,10 +841,10 @@ test('authored canvases and standard workflows preserve bounded sublabel fonts',
   compileSuccessfully(document, 'standard');
 });
 
-test('Workflow widens nodes to preserve label and tag text when the full artifact passes', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow widens nodes to preserve label and tag text when the full artifact passes', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const workflow = adjacentWorkflow({ widths: [64, 92], nodeLabels: ['Request interface', 'B'] });
-  const label = failedDiagnostic(validate(workflow), 'workflow/node-label-overflow');
+  const label = failedDiagnostic(await validate(workflow), 'workflow/node-label-overflow');
   assert.equal(label.subject.path, '/nodes/0/label');
   assert.equal(label.evidence.widthPx, 64);
   assert.ok(label.evidence.requiredWidthPx > 64);
@@ -758,7 +855,7 @@ test('Workflow widens nodes to preserve label and tag text when the full artifac
   assert.match(compileSuccessfully(workflow, 'showcase').svg, />Request interface<\/text>/u);
 
   Object.assign(workflow.nodes[0], { width: 64, tag: 'structured result and context' });
-  const combined = validate(workflow);
+  const combined = await validate(workflow);
   const primary = failedDiagnostic(combined, 'workflow/node-label-overflow');
   const tag = failedDiagnostic(combined, 'workflow/node-tag-overflow');
   assert.equal(tag.subject.path, '/nodes/0/tag');
@@ -767,7 +864,7 @@ test('Workflow widens nodes to preserve label and tag text when the full artifac
     { op: 'replace', path: '/nodes/0/width', value: tag.evidence.requiredWidthPx },
   ]);
   applyRepairChanges(workflow, primary.evidence.verifiedRepair.changes);
-  assert.equal(validate(workflow).ok, true);
+  assert.equal((await validate(workflow)).ok, true);
 
   const large = {
     schema_version: 2,
@@ -778,12 +875,12 @@ test('Workflow widens nodes to preserve label and tag text when the full artifac
     })),
     edges: [],
   };
-  const largeRail = failedDiagnostic(validate(large), 'layout/brand-top-rail');
+  const largeRail = failedDiagnostic(await validate(large), 'layout/brand-top-rail');
   assert.equal(largeRail.evidence.verifiedRepair?.kind, 'optional-node-width');
 });
 
-test('Workflow card fallbacks preserve text and use authored paths after v2 node reordering', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow card fallbacks preserve text and use authored paths after v2 node reordering', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const example = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
   const detail = 'Node ids must be unique: quarterly "cross-regional" compliance reconciliation and settlement orchestration service. '.repeat(2).trimEnd();
   for (const field of ['label', 'sublabel']) {
@@ -795,7 +892,7 @@ test('Workflow card fallbacks preserve text and use authored paths after v2 node
       delete workflow.cards;
       const title = field === 'label' ? chat.id : chat.label;
       chat[field] = detail;
-      const diagnostic = failedDiagnostic(validate(workflow), `workflow/node-${field}-overflow`);
+      const diagnostic = failedDiagnostic(await validate(workflow), `workflow/node-${field}-overflow`);
       const pointer = `/nodes/${index}/${field}`;
       const card = { dot: 'slate', title, items: [detail] };
       assert.equal(diagnostic.subject.path, pointer);
@@ -823,11 +920,11 @@ test('Workflow card fallbacks preserve text and use authored paths after v2 node
       }
       const repaired = structuredClone(workflow);
       applyRepairChanges(repaired, diagnostic.evidence.verifiedRepair.changes);
-      assert.equal(validate(repaired).ok, true);
+      assert.equal((await validate(repaired)).ok, true);
 
       if (!explicitWidth) {
         workflow.cards = [{ dot: 'slate', title: ` ${title} `, items: ['Existing detail'] }];
-        const collision = failedDiagnostic(validate(workflow), diagnostic.code);
+        const collision = failedDiagnostic(await validate(workflow), diagnostic.code);
         assert.equal(collision.subject.path, pointer);
         assert.equal(collision.evidence.verifiedRepair, undefined);
       }
@@ -835,22 +932,33 @@ test('Workflow card fallbacks preserve text and use authored paths after v2 node
   }
 });
 
-test('readable-v2 sublabels must fit at the size that stays readable on the final canvas', t => {
-  const validate = showcase(t, 'workflow');
+test('readable-v2 sublabels must fit at the size that stays readable on the final canvas', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const workflow = adjacentWorkflow({ widths: [132, 200] });
   workflow.nodes[1].col = 5;
   workflow.nodes[0].sublabel = 'chain / debate / synthesis 调度';
   for (const col of [0, 2, 3, 4]) {
     workflow.nodes.push({ id: `wide-${col}`, lane: 'main', col, type: 'backend', label: `Step ${col}`, width: 200 });
   }
-  const tooWide = failedDiagnostic(validate(workflow), 'workflow/sublabel-readability');
+  const tooWide = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.ok(tooWide.evidence.requiredFontPx > tooWide.evidence.maximumSlotFontPx);
   assert.equal(tooWide.evidence.verifiedRepair, undefined);
-  // Two narrower ranks bring the same sublabel into the font budget. The
-  // measured width repair would exceed that budget again.
+  // Two narrower ranks bring the text row into budget. Spending unused
+  // margin now lets the author widen A and keep the detail on its node.
   workflow.nodes[2].width = 132;
   workflow.nodes[3].width = 132;
-  const diagnostic = failedDiagnostic(validate(workflow), 'workflow/sublabel-readability');
+  const adjustable = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
+  const wider = structuredClone(workflow);
+  assert.equal(adjustable.evidence.verifiedRepair.kind, 'optional-node-width');
+  applyRepairChanges(wider, adjustable.evidence.verifiedRepair.changes);
+  assert.equal(wider.nodes[0].sublabel, workflow.nodes[0].sublabel);
+  assert.equal((await validate(wider)).ok, true);
+
+  // At the text budget's limit even the balanced margins cannot cover the
+  // required width increase. The card-backed fallback must still work.
+  workflow.nodes[2].width = 138;
+  workflow.nodes[3].width = 138;
+  const diagnostic = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.match(diagnostic.message, /minimum that stays readable on this \d+px canvas/u);
   assert.ok(diagnostic.evidence.requiredFontPx <= diagnostic.evidence.maximumSlotFontPx);
   const { verifiedRepair } = diagnostic.evidence;
@@ -860,15 +968,15 @@ test('readable-v2 sublabels must fit at the size that stays readable on the fina
     { op: 'add', path: '/cards', value: [{ dot: 'slate', title: 'A', items: [workflow.nodes[0].sublabel] }] },
   ]);
   applyRepairChanges(workflow, verifiedRepair.changes);
-  assert.equal(validate(workflow).ok, true);
+  assert.equal((await validate(workflow)).ok, true);
 });
 
-test('automatic showcase rejects a sublabel floor above the fixed row font budget', t => {
+test('automatic showcase rejects a sublabel floor above the fixed row font budget', async t => {
   const workflow = adjacentWorkflow({ fromCol: 0, widths: [400, 400] });
   workflow.nodes[0].sublabel = 'x';
   workflow.nodes[1].col = 5;
   for (const col of [2, 3, 4]) workflow.nodes.push({ id: `wide-${col}`, lane: 'main', col, type: 'backend', label: `Step ${col}`, width: 400 });
-  const result = showcase(t, 'workflow')(workflow);
+  const result = await fastShowcase(t, 'workflow')(workflow);
   const diagnostic = failedDiagnostic(result, 'workflow/sublabel-readability');
   assert.match(diagnostic.message, /above the supported 8px text row/u);
   assert.equal(diagnostic.subject.path, '/nodes/0/sublabel');
@@ -889,6 +997,21 @@ test('an automatic readable-v2 canvas too tall for the desktop page reads at pag
   const [, , width, height] = attribute(svgRoot, 'viewBox').split(' ').map(Number);
   assert.ok(width / height < 1.55, `${width}x${height} must be below the wide ratio`);
   assert.equal(attribute(svgRoot, 'data-reader-fit'), 'width-first');
+});
+
+test('wide automatic cards fit the last lane before enlarging past the desktop page', () => {
+  const workflow = adjacentWorkflow();
+  workflow.meta.quality_profile = 'showcase';
+  workflow.lanes = Array.from({ length: 5 }, (_, i) => ({ id: `lane-${i}`, label: `Lane ${i}` }));
+  workflow.nodes = Array.from({ length: 10 }, (_, i) => ({
+    id: `n${i}`, lane: workflow.lanes[Math.max(0, i - 5)].id, col: Math.min(i, 5),
+    type: 'backend', label: `Step ${i}`, width: 144,
+  }));
+  workflow.edges = workflow.nodes.slice(1).map((node, i) => ({ id: `e${i}`, from: workflow.nodes[i].id, to: node.id }));
+  const svgRoot = compileSuccessfully(workflow, 'showcase').svg.match(/<svg\b[^>]*>/)?.[0];
+  assert.equal(attribute(svgRoot, 'data-reader-fit'), 'intrinsic-height');
+  assert.equal(attribute(svgRoot, 'data-reader-min-text'), '7.5');
+  assert.equal(attribute(svgRoot, 'data-reader-primary-text'), '10');
 });
 
 test('stack reader fitting stays off for authored canvases, fixed-v1, and workflows without a vertical stack', () => {
@@ -1345,8 +1468,8 @@ test('explicit viewBox capacity names the rank and label constraints that requir
   assert.ok(diagnostic.evidence.contributors.includes('edge ab label mask'));
 });
 
-test('Workflow verifies canvas growth without shrinking an authored dimension', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow verifies canvas growth without shrinking an authored dimension', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const example = readJson(path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json'));
   for (const [viewBox, quality, size] of [
     [[800, 500], 'showcase', [1096, 684]],
@@ -1354,7 +1477,7 @@ test('Workflow verifies canvas growth without shrinking an authored dimension', 
     [[1600, 300], 'showcase', undefined],
   ]) {
     const workflow = { ...example, meta: { ...example.meta, viewBox } };
-    const issue = failedDiagnostic(validate(workflow, quality), 'workflow/viewbox-capacity');
+    const issue = failedDiagnostic(await validate(workflow, quality), 'workflow/viewbox-capacity');
     const repair = issue.evidence.verifiedRepair;
     if (size) {
       assert.equal(repair?.kind, 'optional-viewbox-size');
@@ -1363,10 +1486,10 @@ test('Workflow verifies canvas growth without shrinking an authored dimension', 
       assert.equal(repair?.kind, 'optional-viewbox-removal');
       assert.deepEqual(repair.changes, [{ op: 'remove', path: '/meta/viewBox' }]);
       const resized = { ...workflow, meta: { ...workflow.meta, viewBox: [1600, 684] } };
-      failedDiagnostic(validate(resized, quality), 'composition/desktop-readability');
+      failedDiagnostic(await validate(resized, quality), 'composition/desktop-readability');
     }
     applyRepairChanges(workflow, repair.changes);
-    const retried = validate(workflow, quality);
+    const retried = await validate(workflow, quality);
     assert.equal(retried.ok, true, JSON.stringify(retried.diagnostics));
   }
 });
@@ -1884,6 +2007,34 @@ test('sanitized downstream fixtures cover labels, explicit routes, custom widths
   assert.deepEqual(explicitViewBox.receipt.viewBox, [1600, 520]);
 });
 
+test('reordered parallel Workflow arrows without IDs retain authored claims on paths and labels', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Parallel arrows', output: 'parallel.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'main', label: 'Main' }],
+    nodes: [
+      { id: 'a', lane: 'main', col: 0, type: 'frontend', label: 'A' },
+      { id: 'b', lane: 'main', col: 2, type: 'backend', label: 'B' },
+    ],
+    edges: [
+      { from: 'a', to: 'b', label: 'Zulu', detail: 'First authored' },
+      { from: 'a', to: 'b', label: 'Alpha' },
+    ],
+  };
+  const svg = withElementDetails(compileSuccessfully(workflow).svg, 'workflow', workflow);
+  for (const tag of ['path', 'g']) {
+    const arrows = [...svg.matchAll(new RegExp('<' + tag + ' [^>]*data-edge-key="[^"]+"[^>]*>', 'g'))];
+    assert.deepEqual(arrows.map(([fragment]) => {
+      const attrs = parseHtmlSvgAttrs(fragment);
+      return [attrs['data-edge-label'], attrs['data-edge-key'], attrs['data-edge-authored-index'], attrs['data-edge-detail']];
+    }), [
+      ['Alpha', '0', '1', undefined],
+      ['Zulu', '1', '0', 'First authored'],
+    ]);
+  }
+});
+
 test('readable-v2 SVG and receipt bytes are deterministic across repeated and reordered input', () => {
   const workflow = {
     schema_version: 2,
@@ -1918,8 +2069,8 @@ test('readable-v2 SVG and receipt bytes are deterministic across repeated and re
   assert.equal(JSON.stringify(reorderedResult.receipt), JSON.stringify(first.receipt));
 });
 
-test('unknown-lane repair probes a free position before occupied lanes', (t) => {
-  const validate = showcase(t, 'workflow');
+test('unknown-lane repair probes a free position before occupied lanes', async (t) => {
+  const validate = fastShowcase(t, 'workflow');
   const lanes = [...'abcdefg'].map(id => ({ id, label: id.toUpperCase() }));
   const workflow = {
     schema_version: 2,
@@ -1930,10 +2081,10 @@ test('unknown-lane repair probes a free position before occupied lanes', (t) => 
     ],
     edges: [],
   };
-  const issue = failedDiagnostic(validate(workflow), 'workflow/unknown-node-lane');
+  const issue = failedDiagnostic(await validate(workflow), 'workflow/unknown-node-lane');
   assert.ok(issue.supportedFixes.some(fix => /\/nodes\/6\/lane.*"g"/.test(fix)), JSON.stringify(issue));
   workflow.nodes[6].lane = 'g';
-  const repaired = validate(workflow);
+  const repaired = await validate(workflow);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
@@ -1966,8 +2117,8 @@ test('unknown-lane repair discovery bounds artifact verification on a 30-lane wo
   assert.ok(verificationCount <= 6, `unexpected artifact verification count: ${verificationCount}`);
 });
 
-test('unknown endpoint repair can restore a schema-v1 return-left self-loop', (t) => {
-  const validate = showcase(t, 'workflow');
+test('unknown endpoint repair can restore a schema-v1 return-left self-loop', async (t) => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     lanes: [{ id: 'lane', label: 'Lane' }, { id: 'other', label: 'Other lane' }],
     nodes: [
@@ -1985,13 +2136,13 @@ test('unknown endpoint repair can restore a schema-v1 return-left self-loop', (t
       edges: [{ from, to: 'aa', route: 'return-left' }, { from: 'aa', to: 'b' }],
       mainPath: ['aa', 'b'],
     };
-    const issue = failedDiagnostic(validate(workflow, 'standard'), 'workflow/unknown-endpoint');
+    const issue = failedDiagnostic(await validate(workflow, 'standard'), 'workflow/unknown-endpoint');
     assert.match(issue.evidence.fixVerification, /^Returned suggestions were verified\b/);
     const paths = ['/edges/0/to', '/edges/1/from', '/mainPath/0'];
     if (from === 'aa') paths.unshift('/edges/0/from');
     assert.deepEqual(issue.supportedFixes, paths.map(path => `set ${path} to verified node id "a"`));
     workflow.edges[0].from = workflow.edges[0].to = workflow.edges[1].from = workflow.mainPath[0] = 'a';
-    const repaired = validate(workflow, 'standard');
+    const repaired = await validate(workflow, 'standard');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
@@ -2036,7 +2187,7 @@ test('unknown-edge endpoint repairs stop after three verified suggestions or six
   }
 });
 
-test('CLI validate workflow --layout-json prints the stable compiler receipt', () => {
+test('CLI validate workflow --layout-json prints the stable compiler receipt', async () => {
   const input = path.join(tmp, 'layout-json.workflow.json');
   fs.writeFileSync(input, JSON.stringify(adjacentWorkflow({
     fromCol: 3,
@@ -2045,15 +2196,7 @@ test('CLI validate workflow --layout-json prints the stable compiler receipt', (
     output: 'layout-json.html',
   })));
 
-  const result = spawnSync(process.execPath, [
-    cli,
-    'validate',
-    'workflow',
-    input,
-    '--layout-json',
-    '--quality',
-    'standard',
-  ], { encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'workflow', input, '--layout-json', '--quality', 'standard']);
 
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
@@ -2064,7 +2207,7 @@ test('CLI validate workflow --layout-json prints the stable compiler receipt', (
   assert.deepEqual(receipt.diagnostics, []);
 });
 
-test('CLI validate workflow --layout-json returns only the causal compiler failure receipt', () => {
+test('CLI validate workflow --layout-json returns only the causal compiler failure receipt', async () => {
   const input = path.join(tmp, 'layout-json-failure.workflow.json');
   fs.writeFileSync(input, JSON.stringify({
     schema_version: 1,
@@ -2082,14 +2225,7 @@ test('CLI validate workflow --layout-json returns only the causal compiler failu
     edges: [{ id: 'ab', from: 'a', to: 'b' }],
   }));
 
-  const result = spawnSync(process.execPath, [
-    cli,
-    'validate',
-    'workflow',
-    input,
-    '--layout-json',
-    '--json',
-  ], { encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'workflow', input, '--layout-json', '--json']);
 
   assert.equal(result.status, 1);
   assert.equal(result.stderr, '');
@@ -2100,10 +2236,108 @@ test('CLI validate workflow --layout-json returns only the causal compiler failu
 });
 
 test('a dense automatic first draft routes between columns without crossings', () => {
-  // A generated first draft: five lanes, 150px nodes and no authored routes.
+  // Five lanes with no authored widths or routes.
   const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
   const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+  assertBottomLabelClearance(result.svg, workflow, 'result-loop');
+  const [width, height] = result.receipt.viewBox;
+  assert.ok(width <= 1240, 'the 8px context row must fit the desktop reading budget');
+  assert.equal(height, 786);
+});
+
+function assertBottomLabelClearance(svg, workflow, edge) {
+  const lane = laneFrameRect(svg, workflow.lanes.length - 1);
+  const mask = edgeLabelRect(svg, edge);
+  assert.equal(mask.y - (lane.y + lane.height), 4, edge);
+}
+
+function deliveryWorkflow() {
+  return {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Delivery', output: 'delivery.html' },
+    lanes: ['input', 'process', 'output'].map(id => ({ id, label: id })),
+    mainPath: ['authorize', 'dispatch'],
+    nodes: [
+      { id: 'authorize', lane: 'input', col: 5, width: 92 },
+      { id: 'dispatch', lane: 'process', col: 5, width: 92 },
+      { id: 'email', lane: 'output', col: 3, width: 190 },
+      { id: 'print', lane: 'output', col: 4, width: 190 },
+      { id: 'store', lane: 'output', col: 5, width: 190 },
+    ].map(node => ({ ...node, type: 'backend', label: node.id, sublabel: 'Delivery' })),
+    edges: [
+      { from: 'authorize', to: 'dispatch', role: 'main', label: 'Approved' },
+      { id: 'send', from: 'dispatch', to: 'email', role: 'branch', label: 'Email to each recipient' },
+      { id: 'copy', from: 'dispatch', to: 'print', role: 'branch', label: 'Batch report' },
+      { id: 'save', from: 'dispatch', to: 'store', role: 'branch', label: 'Internal document archive' },
+    ],
+  };
+}
+
+test('an outside-right branch clears the output lane before widening the canvas', () => {
+  // The middle output blocks the label of the far branch. Expanding right
+  // until it clears all three outputs made every sublabel too small to read.
+  const workflow = deliveryWorkflow();
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assertBottomLabelClearance(svg, workflow, 'send');
+});
+
+test('outside-right recovery can expand when lowering send crosses the print return', () => {
+  const workflow = deliveryWorkflow();
+  workflow.meta.legend = { mode: 'hidden' };
+  const placement = {
+    authorize: { col: 4 },
+    email: { width: 174, yOffset: 8 },
+    print: { width: 160, yOffset: 7 },
+    store: { width: 150, yOffset: 2 },
+  };
+  workflow.nodes = workflow.nodes.map(({ sublabel, ...node }) => ({ ...node, ...placement[node.id] }));
+  workflow.edges.push(
+    { id: 'store-print', from: 'store', to: 'print', role: 'return', label: 'Retry' },
+    { id: 'print-authorize', from: 'print', to: 'authorize', role: 'return', label: 'Record status' },
+  );
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'print-authorize').label, 'Record status');
+});
+
+test('a bottom bypass can keep its track when lowering it forces a later shared corridor', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
+  workflow.edges.push({ id: 'extra', from: 'stream', to: 'native', role: 'branch', label: 'Record status' });
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'extra').label, 'Record status');
+});
+
+test('a selected bottom bypass moves only its label track and respects authored controls', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-viewport', 'order-reflow.workflow.json'));
+  const id = 'ship_to_manual';
+  const { svg, receipt } = compileSuccessfully(workflow);
+  assertBottomLabelClearance(svg, workflow, id);
+  const shifted = edgePoints(svg, id);
+  for (const control of [{ labelSegment: 1 }, { labelDx: 0 }, { labelDy: 0 }, { bias: 0.5 }]) {
+    const pinned = structuredClone(workflow);
+    Object.assign(pinned.edges.find(edge => edge.id === id), control);
+    const original = compileSuccessfully(pinned);
+    assert.deepEqual(receipt.viewBox, original.receipt.viewBox);
+    const points = edgePoints(original.svg, id);
+    // The unshifted mask overlaps the lane by 4px, so both bends need 8px.
+    points[1][1] += 8;
+    points[2][1] += 8;
+    assert.deepEqual(shifted, points, JSON.stringify(control));
+  }
+});
+
+test('a bottom bypass keeps its original track when lowering it would hit the legend title', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-first-draft', 'agent-tool-call.workflow.json'));
+  const { svg } = compileSuccessfully(workflow);
+  assert.match(svg, /data-legend=""/);
+  assert.equal(edgePoints(svg, 'e_auto').at(-2)[1], 533);
+  assert.equal(edgeLabelRect(svg, 'e_auto').y, 513);
+
+  workflow.meta.legend = { mode: 'hidden' };
+  assertBottomLabelClearance(compileSuccessfully(workflow).svg, workflow, 'e_auto');
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

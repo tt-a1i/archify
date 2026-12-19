@@ -127,6 +127,7 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },

@@ -34,6 +34,7 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (source.tool !== undefined && (typeof source.tool !== 'string' || !source.tool.trim())) configError('External tool must be a non-empty string.', source.id);
     if (source.author !== undefined && (typeof source.author !== 'string' || !source.author.trim())) configError('GitHub review author must be a non-empty login string.', source.id);
     if (source.pathMappings !== undefined && (!Array.isArray(source.pathMappings) || source.pathMappings.some(m => !object(m) || typeof m.from !== 'string' || !m.from || typeof m.to !== 'string'))) configError('External pathMappings must be an array of { from, to } path strings.', source.id);
+    if (source.relatedLocations !== undefined && !['owner', 'reference'].includes(source.relatedLocations)) configError('External relatedLocations must be "owner" or "reference".', source.id);
   }
   let absRoot;
   try { absRoot = fs.realpathSync(root); } catch { configError('External imports require a readable analysis root.'); }
@@ -163,7 +164,7 @@ export function importExternal({ root, config = {}, facts = null }) {
         ...(Object.keys(sourceTextHashes).length ? { sourceTextHashes } : {}),
         ...(manifest?.command ? { command: manifest.command } : {}), reportFile: source.file,
       };
-      const seenRecords = new Set(), identityCounts = new Map();
+      const seenRecords = new Set(), seenDuplicates = new Set(), identityCounts = new Map();
       // Sort physical occurrences so a report's output ordering does not reassign ids.
       const records = [...run.records].sort((a, b) => textOrder(recordPosition(a), recordPosition(b)));
       for (const record of records) {
@@ -179,18 +180,27 @@ export function importExternal({ root, config = {}, facts = null }) {
           if (loc.reason) { usable = false; incomplete = true; notice('external/location-unverifiable', `${file}: ${loc.reason}`); }
           locations.push({ ...loc.location, ...(native.role ? { role: native.role } : {}) });
         }
-        const recordKey = JSON.stringify([record.ruleId, record.message, record.originalSeverity, locations.length ? locations : record.locations, record.fingerprint, record.suggestions, record.helpUri, reviewOrigin(record.origin)]);
-        if (seenRecords.has(recordKey)) continue;
-        seenRecords.add(recordKey);
+        const duplicateKey = JSON.stringify([record.ruleId, record.message, record.originalSeverity, locations.length ? locations : record.locations, record.fingerprint, record.suggestions, record.helpUri, reviewOrigin(record.origin)]);
+        // Under reference ownership a related-only result and one whose primary failed to resolve
+        // own different components, so they are not duplicates even when their resolved locations agree.
+        const ownershipKey = source.relatedLocations === 'reference' && !locations.some(loc => loc.role !== 'related')
+          ? JSON.stringify([duplicateKey, record.locations.some(loc => loc.role !== 'related')]) : duplicateKey;
+        if (seenRecords.has(ownershipKey)) continue;
+        seenRecords.add(ownershipKey);
+        // A result kept only because of that split takes its id from a separate counter, so
+        // switching ownership mode leaves the ids, and review state, of every other finding unchanged.
+        const ownershipSplit = seenDuplicates.has(duplicateKey);
+        seenDuplicates.add(duplicateKey);
         let recordBinding = usable ? bindingFor(locations.map(l => l.file)) : 'unverified';
         if (binding === 'changed') recordBinding = 'changed';
         const fingerprint = record.fingerprint || fallbackFingerprint(locations, record, sourceText, fingerprintCache);
         const anchor = record.fingerprintPartial ? [fingerprint, fallbackFingerprint(locations, record, sourceText, fingerprintCache)] : fingerprint;
         const component = record.origin?.toolComponent;
         const identity = JSON.stringify([sourceId, ...(component ? [component.identityAmbiguous ? [component.name, component.index] : component.guid || component.name] : []), record.ruleId, locations.map(l => l.file), anchor]);
-        const ordinal = (identityCounts.get(identity) || 0) + 1;
-        identityCounts.set(identity, ordinal);
-        const id = `${ai ? 'EXT' : 'CONV'}-${sha256(`${identity}:${ordinal}`).slice(0, 12)}`;
+        const counter = ownershipSplit ? JSON.stringify(['ownership-split', identity]) : identity;
+        const ordinal = (identityCounts.get(counter) || 0) + 1;
+        identityCounts.set(counter, ordinal);
+        const id = `${ai ? 'EXT' : 'CONV'}-${sha256(`${counter}:${ordinal}`).slice(0, 12)}`;
         const severity = severityPolicy === 'warning' ? (record.severity === 'info' && !ai ? 'info' : 'warning') : record.severity;
         const primary = { ...(locations.find(loc => loc.role !== 'related') || {}) };
         delete primary.role;
@@ -214,6 +224,8 @@ export function importExternal({ root, config = {}, facts = null }) {
           reportPointer: record.pointer, identityRevision: context.identityRevision, fingerprint,
           binding: recordBinding,
           ...(comparisonLineSha256 ? { comparisonLineSha256 } : {}),
+          // Ownership only: identity and review digests ignore it, so accepted findings stay accepted.
+          ...(source.relatedLocations === 'reference' ? { relatedLocations: 'reference' } : {}),
           reviewDigest: sha256(JSON.stringify([tool, context.toolVersion, context.configDigest, context.adapterRevision, context.identityRevision, importSettingsDigest, record.ruleId, record.message, record.originalSeverity, severity, record.helpUri, record.suggestions, reviewOrigin(record.origin), ...(source.format === 'sarif' ? [locations] : []), ...(component?.identityAmbiguous ? [context.reportSha256] : [])])),
           locations,
           origin: { ...(record.origin || {}), nativeLocations: record.locations },

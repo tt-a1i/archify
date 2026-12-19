@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
@@ -105,8 +106,6 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
     const baseStart = direction > 0
       ? Math.min(...blocking.map(box => box.top)) - clearance
       : Math.max(...blocking.map(box => box.top + box.height)) + clearance;
-    const baseEnd = stemEndY(card) - direction * clearance;
-    if ((baseEnd - baseStart) * direction < 0) continue;
     const sameSide = cards.filter(other => other !== card && other.side === card.side);
     // A dense group needs more turns and may have room for rails on only one side.
     const denseGroup = sameSide.filter(other => other.t === card.t).length >= 4;
@@ -120,37 +119,44 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
       .flatMap(other => segments(other.stem ?? direct(other)).map((line, index) => ({
         line, index, simultaneous: other.t === card.t,
       })));
-    let best;
-    for (const startStep of startSteps) {
-      const start = baseStart - direction * startStep;
-      if ((start - card.lineY) * direction < 0) continue;
-      for (const endStep of [0, 3, 6]) {
-        const end = baseEnd - direction * endStep;
-        if ((end - start) * direction < 0) continue;
-        for (const x of rails) {
-          if (x === card.x || x < axisX0 + clearance || x > axisX1 - clearance) continue;
-          const points = [[card.x, card.lineY], [card.x, start], [x, start], [x, end], [card.x, end], [card.x, stemEndY(card)]]
-            .filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]);
-          if (points.slice(1).some((pt, i) =>
-            boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
-          const path = segments(points);
-          // Simultaneous events can share only the initial run from their
-          // exact time anchor. Their separate branches must still stay clear.
-          if (path.some((seg, index) => others.some(other =>
-            !(other.simultaneous && index === 0 && other.index === 0) && collinear(other.line, seg)))) continue;
-          // intersects includes endpoint touches. A first branch starts on
-          // the shared trunk, so that T-junction is not a crossing.
-          const crossings = path.reduce((sum, segment, index) =>
-            sum + others.filter(other => !(other.simultaneous && index + other.index <= 1)
-              && intersects(other.line, segment)).length, 0);
-          const distance = Math.abs(x - card.x) + startStep + endStep;
-          if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
-            best = { points, crossings, distance };
+    function findStem(endGap) {
+      const baseEnd = stemEndY(card) - direction * endGap;
+      if ((baseEnd - baseStart) * direction < 0) return;
+      let best;
+      for (const startStep of startSteps) {
+        const start = baseStart - direction * startStep;
+        if ((start - card.lineY) * direction < 0) continue;
+        for (const endStep of [0, 3, 6]) {
+          const end = baseEnd - direction * endStep;
+          if ((end - start) * direction < 0) continue;
+          for (const x of rails) {
+            if (x === card.x || x < axisX0 + clearance || x > axisX1 - clearance) continue;
+            const points = [[card.x, card.lineY], [card.x, start], [x, start], [x, end], [card.x, end], [card.x, stemEndY(card)]]
+              .filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]);
+            if (points.slice(1).some((pt, i) =>
+              boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
+            const path = segments(points);
+            // Simultaneous events can share only the initial run from their
+            // exact time anchor. Their separate branches must still stay clear.
+            if (path.some((seg, index) => others.some(other =>
+              !(other.simultaneous && index === 0 && other.index === 0) && collinear(other.line, seg)))) continue;
+            // intersects includes endpoint touches. A first branch starts on
+            // the shared trunk, so that T-junction is not a crossing.
+            const crossings = path.reduce((sum, segment, index) =>
+              sum + others.filter(other => !(other.simultaneous && index + other.index <= 1)
+                && intersects(other.line, segment)).length, 0);
+            const distance = Math.abs(x - card.x) + startStep + endStep;
+            if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
+              best = { points, crossings, distance };
+            }
           }
         }
       }
+      return best?.points;
     }
-    if (best) card.stem = best.points;
+    // A taller neighbour may leave only the minimum clearance for the last turn.
+    if (card.stemEndGap) card.stem = findStem(card.stemEndGap);
+    card.stem ??= findStem(clearance);
   }
 }
 
@@ -192,7 +198,7 @@ export function compileTimeline(tl, {
     cardPadX: 10,
     cardAccent: 12,
     titleFont: 12.5,
-    titleLine: 15,
+    titleLine: 18,
     timeFont: 10.5,
     legendFont: 11,
     minTickPx: 84,
@@ -616,6 +622,17 @@ export function compileTimeline(tl, {
       }
       if (automaticShowcase && !changeReview.active && members.length <= MAX_STEM_LANE_SIZE) {
         clearTimelineStems(members, { axisX0, axisX1: axis.axisX1, cardGap: layout.cardGap });
+        // If a stem still needs to turn around a wrapped card, reserve a full
+        // stem gap beyond that card and put the bend halfway across the gap.
+        for (const outer of members) {
+          if (!outer.row) continue;
+          const inner = members.find(card => card.side === outer.side && card.row === outer.row - 1
+            && card.lines.length > 1 && card.left <= outer.x && outer.x <= card.left + card.width);
+          if (!inner) continue;
+          const { heights } = sides[inner.side];
+          heights[inner.row] = Math.max(heights[inner.row], inner.height + laneStemGap - laneRowGap);
+          outer.stemEndGap = laneStemGap / 2;
+        }
       }
       const extent = (side) => side.heights.reduce((sum, height) => sum + height + laneRowGap, 0) - (side.heights.length ? laneRowGap : 0);
       const aboveExtent = extent(sides.above);
@@ -696,6 +713,20 @@ export function compileTimeline(tl, {
   function chooseTimelinePlacement() {
     const defaultWidth = 960;
     const initial = placeTimeline(tl.layout?.width ?? defaultWidth);
+    // With one break and one proportional interval, repeated instants can
+    // leave most of the canvas empty. Try one card width per distinct time
+    // only for sparse lanes, where no stem needs to bypass another row.
+    if (automaticShowcase && !changeReview.active && times.length === 3 && initial.breaks.length === 1
+        && events.length >= 2 * times.length && events.length <= MAX_STEM_LANE_SIZE
+        && initial.cards.every(card => card.row === 0)
+        && initial.segments.some(segment => segment.x1 - segment.x0 > initial.viewBox[0] / 2)) {
+      const compact = placeTimeline(times.length * layout.cardMaxW);
+      const [width, height] = compact.viewBox;
+      if (compact.breaks.length === initial.breaks.length && compact.legendFits && height === initial.viewBox[1]
+          && measureHeader(false, compact.breaks.length).headerRight + layout.margin <= width
+          && compact.cards.every((card, i) => card.side === initial.cards[i].side && card.row === initial.cards[i].row)
+          && meetsDesktopReadabilityFloor(compact.viewBox, layout.titleFont, READER_MIN_TEXT)) return compact;
+    }
     if (tl.layout?.width != null || meetsDesktopReadabilityFloor(initial.viewBox, layout.titleFont, READER_MIN_TEXT)) return initial;
 
     const canvasOverhead = layout.margin * 2 + layout.laneLabelW;
@@ -905,12 +936,12 @@ export function compileTimeline(tl, {
     return `${grid}\n${segmentLines}\n${breakMarks}`;
   }
 
-  function measureHeader(mixedOffsets = showOffsets) {
+  function measureHeader(mixedOffsets = showOffsets, breakCount = breaks.length) {
     const evidence = i18nText(locale, `timeline.evidence.${tl.meta.evidence}`);
     const evidenceW = Math.ceil(textUnits(evidence) * 10.5 * ADVANCE + 24);
     const date = multiDay ? '' : ` · ${firstWall.y}-${firstWall.mo}-${firstWall.d}`;
     const zone = `${timezone}${timezone !== 'UTC' && !mixedOffsets ? ` (${offsetLabel(first)})` : ''}${date}`;
-    const disclosure = breaks.length ? ` · ${i18nText(locale, 'timeline.compressed', { count: breaks.length })}` : '';
+    const disclosure = breakCount ? ` · ${i18nText(locale, 'timeline.compressed', { count: breakCount })}` : '';
     const caption = `${i18nText(locale, 'timeline.axis')}: ${zone}${disclosure}`;
     const tone = tl.meta.evidence === 'observed' ? 'backend' : 'messagebus';
     const captionX = layout.margin + evidenceW + 14;
@@ -993,7 +1024,7 @@ export function compileTimeline(tl, {
         : `        <line ${attrs} x1="${card.x}" y1="${card.lineY}" x2="${card.x}" y2="${stemEndY(card)}" ${style}/>`;
     };
     const legend = legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, layout: legendLayout(), renderSwatch: legendSwatch }) : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tl.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(tl.meta, 'timeline')}
 ${renderDefinitions(breaks.length ? `
           <pattern id="tl-break-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="tl-hatch" stroke-width="1"/></pattern>` : '')}
@@ -1072,24 +1103,26 @@ ${legend}
   return { renderSvg, buildLayoutReport, hasVisibleLegend: legendEntries.length > 0 && tl.meta?.legend?.mode !== 'hidden' };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: tl, template, outPath, sourceEvidence } = loadDiagram({
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
+  const { diagram: tl, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'timeline',
     defaultExample: 'payment-incident.timeline.json',
     argv: cliArgs,
   });
   const { renderSvg, buildLayoutReport } = compileTimeline(tl, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || tl.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || tl.meta?.quality_profile,
   });
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'timeline',
@@ -1097,7 +1130,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       svg: renderSvg(),
       cards: tl.cards,
       sourceEvidence,
+      diagram: tl,
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

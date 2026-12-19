@@ -76,6 +76,16 @@
   outline-offset: -4px;
 }
 .toolbar { gap: 0.5rem; }
+@media screen and (min-width: 721px) {
+  /* Keep long, authored Return labels inside a split desktop window. */
+  .toolbar {
+    max-width: min(calc(100% - 4rem), var(--archify-reader-width, 1440px));
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0;
+  }
+  html[data-present="true"] .toolbar { max-width: calc(100% - 2rem); }
+}
 .toolbar #btn-export { margin-left: 0; }
 .toolbar #btn-export::before { inset: 0.25rem 0; border-radius: 0.6875rem; }
 /* The opt-in meta.return control closes the page, so it sits last in the

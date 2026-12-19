@@ -37,7 +37,7 @@ test('every page graph binds the software entity, public source, and license wit
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) assert.equal(article.about['@id'], app['@id']);
     assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index', `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
@@ -69,8 +69,10 @@ function readGraphs(html) {
 test('built graphs describe software features and the localized Home-to-page navigation', () => {
   const labels = {
     'cases/mco-runtime': ['MCO Case', 'MCO 案例'],
+    'cases/git-architecture-review': ['Git Review Case', 'Git 评审对比'],
     'agent-diagrams': ['Agent Diagrams', 'Agent 画图'],
     compare: ['Compare', '工具对比'],
+    benchmark: ['Benchmark', '基准测试'],
     gallery: ['Proof Lab', '验证作品集'],
     guide: ['Guide', '场景指南'],
     start: ['Get started', '开始使用'],

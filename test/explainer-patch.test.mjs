@@ -1,3 +1,4 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,13 +14,15 @@ import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { prepareExplainer, rebindPreparedBundle } from '../archify/explainer/prepare.mjs';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
-const cli=path.resolve('archify/bin/archify.mjs');
-const run=(args,env=process.env)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8',maxBuffer:64*1024*1024,env:{...env,ARCHIFY_UPDATE_CHECK_DISABLED:'1'}});
+const run = (args, env = process.env) => runCliInProcess(args, {
+  maxBuffer: 64 * 1024 * 1024,
+  env: { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+});
 const read=file=>unpackPageBundle(JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.find(s=>s.attrs.id==='archify-explainer-prepared').text));
 const manifest=file=>JSON.parse(scanHtml(fs.readFileSync(file,'utf8')).scripts.find(s=>s.attrs.id==='explainer-manifest').text);
 function temp(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-patch-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;}
 function fixture(){return {schema_version:1,diagram_type:'explainer',meta:{id:'patch-document',title:'What can change?',locale:'en'},answer:{summary:'One stable panel can be replaced.'},panels:[{id:'first',title:'What changes?',blocks:[{id:'first-text',type:'prose',text:'This text may change.'}]},{id:'second',title:'What stays?',blocks:[{id:'second-text',type:'prose',text:'This text remains exactly the same.'}]}],sources:[]};}
-function deliver(dir,doc=fixture(),options=[],env=process.env){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=run(['deliver','explainer',input,artifact,...options,'--json'],env);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
+async function deliver(dir,doc=fixture(),options=[],env=process.env){const input=path.join(dir,'author.json'),artifact=path.join(dir,'original.html');fs.writeFileSync(input,JSON.stringify(doc,null,2)+'\n');const result=await run(['deliver','explainer',input,artifact,...options,'--json'],env);assert.equal(result.status,0,result.stdout+result.stderr);return {input,artifact};}
 function patchedDraftText(input, replacementPath, panelIndex) { const draftText = fs.readFileSync(input, 'utf8'); const range = parseExplainer(draftText).sourceMap[`/panels/${panelIndex}`]; return draftText.slice(0, range.start) + fs.readFileSync(replacementPath, 'utf8') + draftText.slice(range.end); }
 
 function stepEdgeDiagram() {
@@ -34,23 +37,23 @@ function stepEdgeDiagram() {
   };
 }
 
-test('panel patch verifies duplicate step edge repairs against retained diagrams with replacement paths', t => {
+test('panel patch verifies duplicate step edge repairs against retained diagrams with replacement paths', async t => {
   const dir = fs.realpathSync(temp(t));
   const doc = fixture();
   doc.panels[0].blocks.push({ id: 'flow', type: 'diagram', diagramType: 'dataflow', spec: stepEdgeDiagram() });
-  const { input, artifact } = deliver(dir, doc);
+  const { input, artifact } = await deliver(dir, doc);
   const replacement = path.join(dir, 'replacement.json'), output = path.join(dir, 'patched.html');
   const original = fs.readFileSync(input, 'utf8');
   const panel = doc.panels[1];
   const step = (id, edges) => ({ id, text: 'Follow the selected flows.', target: { diagram: 'flow', edges } });
   panel.blocks.push({ id: 'steps', type: 'steps', items: [step('read', ['save', 'load', 'save']), step('store', ['load', 'save', 'load'])] });
-  const patch = (value, expectedStatus) => {
+  const patch = async (value, expectedStatus) => {
     fs.writeFileSync(replacement, JSON.stringify(value, null, 2));
-    const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
+    const result = await run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
     assert.equal(result.status, expectedStatus, result.stdout + result.stderr);
     return JSON.parse(result.stdout);
   };
-  const { diagnostics } = patch(panel, 1);
+  const { diagnostics } = await patch(panel, 1);
   const paths = ['/blocks/1/items/0/target/edges', '/blocks/1/items/1/target/edges'];
   const duplicates = diagnostics.filter(({ code }) => code === 'explainer/duplicate-reference');
   assert.equal(duplicates.length, 2);
@@ -74,20 +77,20 @@ test('panel patch verifies duplicate step edge repairs against retained diagrams
   const overLimit = structuredClone(panel);
   overLimit.blocks[1].items = Array.from({ length: 9 }, (_, i) => step(`step-${i}`, ['load', 'load']));
   for (const invalid of [unknownEdge, overLimit]) {
-    const failed = patch(invalid, 1);
+    const failed = await patch(invalid, 1);
     assert.ok(failed.diagnostics.some(({ code }) => code === 'explainer/duplicate-reference'));
     assert.equal(failed.diagnostics.some(({ evidence }) => evidence.verifiedRepair || evidence.verifiedRepairAt), false);
     assert.equal(fs.existsSync(output), false);
   }
   applyRepairChanges(panel, primary.evidence.verifiedRepair.changes);
-  const repaired = patch(panel, 0);
+  const repaired = await patch(panel, 0);
   assert.equal(repaired.ok, true);
   assert.ok(!repaired.diagnostics?.some(({ code }) => code === 'explainer/duplicate-reference'));
   assert.deepEqual(read(output).document.panels[1], panel);
   assert.equal(fs.readFileSync(input, 'utf8'), original);
 });
 
-test('panel patch gives a replacement-local Markdown cell edit for duplicate step edges', t => {
+test('panel patch gives a replacement-local Markdown cell edit for duplicate step edges', async t => {
   const dir = fs.realpathSync(temp(t));
   const input = path.join(dir, 'page.md');
   const diagram = path.join(dir, 'flow.json');
@@ -102,19 +105,19 @@ test('panel patch gives a replacement-local Markdown cell edit for duplicate ste
   ].join('\n');
   fs.writeFileSync(input, original);
   fs.writeFileSync(diagram, JSON.stringify(stepEdgeDiagram()));
-  const delivered = run(['deliver', 'explainer', input, artifact, '--json']);
+  const delivered = await run(['deliver', 'explainer', input, artifact, '--json']);
   assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
   fs.unlinkSync(diagram);
 
   const row = '| read | Follow `a|b` through the flow. | | flow | | | save, load, save |';
   const replacementText = [heading, '', '@steps id=steps', row, ''].join('\n');
-  const patch = (text, status) => {
+  const patch = async (text, status) => {
     fs.writeFileSync(replacement, text);
-    const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
+    const result = await run(['patch', 'explainer', artifact, 'second', replacement, output, '--json']);
     assert.equal(result.status, status, result.stdout + result.stderr);
     return JSON.parse(result.stdout);
   };
-  const failure = patch(replacementText, 1);
+  const failure = await patch(replacementText, 1);
   const duplicate = failure.diagnostics.find(({ code }) => code === 'explainer/duplicate-reference');
   assert.equal(duplicate.subject.input, replacement);
   assert.equal(duplicate.subject.line, 4);
@@ -125,14 +128,14 @@ test('panel patch gives a replacement-local Markdown cell edit for duplicate ste
 
   const extraPanel = ['','## Extra panel {#extra}', '', '@steps id=extra-steps',
     '| extra-read | Follow the flow again. | | flow | | | load, load |', ''].join('\n');
-  const outOfScope = patch(replacementText + extraPanel, 1);
+  const outOfScope = await patch(replacementText + extraPanel, 1);
   const duplicates = outOfScope.diagnostics.filter(({ code }) => code === 'explainer/duplicate-reference');
   assert.equal(duplicates.length, 2);
   assert.ok(duplicates.some(({ subject }) => subject.path.startsWith('/panels/2/')));
   assert.ok(outOfScope.diagnostics.every(({ evidence }) => !evidence.verifiedRepair && !evidence.verifiedRepairAt));
   assert.equal(fs.existsSync(output), false);
 
-  const repaired = patch(replacementText.replace('save, load, save', 'save, load'), 0);
+  const repaired = await patch(replacementText.replace('save, load, save', 'save, load'), 0);
   assert.equal(repaired.ok, true);
   assert.ok(!repaired.diagnostics?.some(({ code }) => code === 'explainer/duplicate-reference'));
   assert.deepEqual(read(output).document.panels[1].blocks[0].items[0].target.edges, ['save', 'load']);
@@ -166,7 +169,7 @@ test('patch payload errors preserve their specific repair advice',async t=>{
   // A valid native page passes the CLI's artifact check, then needs the specific
   // missing-Explainer-payload diagnostic. Malformed HTML is rejected earlier.
   fs.writeFileSync(artifact,cases[0][0]);fs.writeFileSync(output,'previous verified artifact');
-  const result=run(['patch','explainer',artifact,'question',replacement,output,'--json']);
+  const result=await run(['patch','explainer',artifact,'question',replacement,output,'--json']);
   assert.equal(result.status,1,result.stdout+result.stderr);
   const diagnostic=JSON.parse(result.stdout).diagnostics[0];
   assert.equal(diagnostic.code,'explainer/patch-payload');
@@ -177,28 +180,28 @@ test('patch payload errors preserve their specific repair advice',async t=>{
   assert.equal(fs.readFileSync(output,'utf8'),'previous verified artifact');
 });
 
-test('panel patch preserves original source outside target token range',t=>{
-  const dir=temp(t),{input,artifact}=deliver(dir),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
+test('panel patch preserves original source outside target token range',async t=>{
+  const dir=temp(t),{input,artifact}=await deliver(dir),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
   const next={...previous.document.panels[0],title:'What changed?',blocks:[{id:'first-text',type:'prose',text:'The selected panel has new content.'}]};
   const replacementText=JSON.stringify(next,null,2);fs.writeFileSync(replacement,replacementText);
-  const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output),draftText=fs.readFileSync(input,'utf8'),range=parseExplainer(draftText).sourceMap['/panels/0'];assert.equal(patched.draftOmitted,true);assert.equal(patched.source.sha256,createHash('sha256').update(draftText.slice(0,range.start)+replacementText+draftText.slice(range.end)).digest('hex'));
   assert.deepEqual(patched.document.panels[1],previous.document.panels[1]);assert.deepEqual(patched.document.meta,previous.document.meta);assert.notEqual(patched.source.sha256,previous.source.sha256);
   const receipt=JSON.parse(result.stdout);
   assert.equal(receipt.original.revision,manifest(artifact).revision);assert.equal(receipt.revision,manifest(output).revision);
   assert.equal(receipt.original.sourceSha256,previous.source.sha256);assert.equal(receipt.sourceSha256,patched.source.sha256);
   assert.notEqual(receipt.revision,receipt.sourceSha256);
-  const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
+  const check=await run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
-test('patching referenced prose keeps the diagram and its frozen native artifact unchanged',t=>{
+test('patching referenced prose keeps the diagram and its frozen native artifact unchanged',async t=>{
   const dir=temp(t),doc=fixture();
   const spec=compileExplainerDiagram('sequence',['actor api | API','actor db | DB','api | db | Read'],{id:'request'});
   doc.panels[1].blocks.push({id:'request',type:'diagram',diagramType:'sequence',spec,nodeBlocks:{api:'first-text'}});
-  const {input,artifact}=deliver(dir,doc),previous=read(artifact),inputBytes=fs.readFileSync(input);
+  const {input,artifact}=await deliver(dir,doc),previous=read(artifact),inputBytes=fs.readFileSync(input);
   const next=structuredClone(doc.panels[0]);next.blocks[0].text='The updated explanation is shared with the node.';
   const replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(replacement,JSON.stringify(next));
-  const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output);
   assert.equal(patched.document.panels[0].blocks[0].text,next.blocks[0].text);
   assert.deepEqual(patched.document.panels[1],previous.document.panels[1]);
@@ -206,28 +209,28 @@ test('patching referenced prose keeps the diagram and its frozen native artifact
   assert.deepEqual(fs.readFileSync(input),inputBytes,'rendering and patching never rewrite the original draft');
 });
 
-test('panel patch rejects missing target and changed identity without overwriting existing output',t=>{
-  const dir=temp(t),{artifact}=deliver(dir),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(output,'last good output');
+test('panel patch rejects missing target and changed identity without overwriting existing output',async t=>{
+  const dir=temp(t),{artifact}=await deliver(dir),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(output,'last good output');
   fs.writeFileSync(replacement,JSON.stringify({...fixture().panels[0],id:'foreign-panel'}));
-  for(const id of ['missing','first']){const result=run(['patch','explainer',artifact,id,replacement,output,'--json']);assert.equal(result.status,1);const failure=JSON.parse(result.stdout);assert.ok(failure.diagnostics[0].code.startsWith('explainer/patch-'));assert.equal(fs.readFileSync(output,'utf8'),'last good output');}
-  fs.writeFileSync(replacement,Buffer.from([0xff]));const invalidBytes=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(invalidBytes.status,1);assert.equal(JSON.parse(invalidBytes.stdout).diagnostics[0].code,'explainer/patch-source-encoding');assert.equal(fs.readFileSync(output,'utf8'),'last good output');
+  for(const id of ['missing','first']){const result=await run(['patch','explainer',artifact,id,replacement,output,'--json']);assert.equal(result.status,1);const failure=JSON.parse(result.stdout);assert.ok(failure.diagnostics[0].code.startsWith('explainer/patch-'));assert.equal(fs.readFileSync(output,'utf8'),'last good output');}
+  fs.writeFileSync(replacement,Buffer.from([0xff]));const invalidBytes=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(invalidBytes.status,1);assert.equal(JSON.parse(invalidBytes.stdout).diagnostics[0].code,'explainer/patch-source-encoding');assert.equal(fs.readFileSync(output,'utf8'),'last good output');
 });
 
-test('panel patch retains contained resources when unchanged original files are unavailable',t=>{
+test('panel patch retains contained resources when unchanged original files are unavailable',async t=>{
   const dir=temp(t),doc=fixture(),assetPath=path.join(dir,'asset.png');const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=','base64');fs.writeFileSync(assetPath,png);
   doc.panels[0].blocks.push({id:'first-image',type:'image',path:'asset.png',alt:'Contained original image'});
-  const {artifact,input}=deliver(dir,doc),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
+  const {artifact,input}=await deliver(dir,doc),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
   const next=structuredClone(doc.panels[0]);next.blocks[0].text='Only the prose changes.';fs.writeFileSync(replacement,JSON.stringify(next));fs.unlinkSync(assetPath);
-  const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output);assert.deepEqual(patched.preparedSources.assets['first-image'],previous.preparedSources.assets['first-image']);assert.equal(patched.dependencies[0].retained,true);
-  const checked=run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
+  const checked=await run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
 
 test('restricted author draft panel patch preserves other authored text and stable panel IDs', async t=>{
   const dir=temp(t),input=path.join(dir,'author.md'),artifact=path.join(dir,'original.html'),replacement=path.join(dir,'replacement.md'),output=path.join(dir,'patched.html');
   const draft='# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nPreserve this paragraph exactly.\n';fs.writeFileSync(input,draft);
-  const delivery=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
-  fs.writeFileSync(replacement,'## Why? {#first}\n\nNew paragraph.\n\n');const patched=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(patched.status,0,patched.stdout+patched.stderr);
+  const delivery=await run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivery.status,0,delivery.stdout+delivery.stderr);
+  fs.writeFileSync(replacement,'## Why? {#first}\n\nNew paragraph.\n\n');const patched=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(patched.status,0,patched.stdout+patched.stderr);
   assert.equal(read(output).draftOmitted,true);assert.equal(read(output).source.sha256,createHash('sha256').update(draft.replace('Old paragraph.','New paragraph.')).digest('hex'));assert.equal(read(output).document.panels[1].id,'second');
 
   const withTemplateScript = path.join(dir, 'with-template-script.html');
@@ -235,8 +238,8 @@ test('restricted author draft panel patch preserves other authored text and stab
     '</body>',
     '<template><script id="archify-explainer-prepared" type="application/json">{}</script></template></body>',
   ));
-  assert.equal(run(['check', withTemplateScript, '--json']).status, 0);
-  const patchedWithTemplate = run(['patch', 'explainer', withTemplateScript, 'first', replacement, output, '--json']);
+  assert.equal((await run(['check', withTemplateScript, '--json'])).status, 0);
+  const patchedWithTemplate = await run(['patch', 'explainer', withTemplateScript, 'first', replacement, output, '--json']);
   assert.equal(patchedWithTemplate.status, 0, patchedWithTemplate.stdout + patchedWithTemplate.stderr);
 
   const overCloneBudget = path.join(dir, 'over-clone-budget.html');
@@ -244,7 +247,7 @@ test('restricted author draft panel patch preserves other authored text and stab
     '</main>',
     `<select>${'<selectedcontent></selectedcontent>'.repeat(40)}<option>${'A'.repeat(512 * 1024)}</option></select></main>`,
   ));
-  const patchedOverBudget = run(['patch', 'explainer', overCloneBudget, 'first', replacement, output, '--json']);
+  const patchedOverBudget = await run(['patch', 'explainer', overCloneBudget, 'first', replacement, output, '--json']);
   assert.equal(patchedOverBudget.status, 1);
   assert.equal(JSON.parse(patchedOverBudget.stdout).diagnostics[0].code, 'explainer/dom-budget');
   assert.match(JSON.parse(patchedOverBudget.stdout).diagnostics[0].message, /16 MiB/);
@@ -262,19 +265,19 @@ test('restricted author draft panel patch preserves other authored text and stab
   assert.equal(cdataPreparedResult.bundle.document.panels[1].id, 'second');
 });
 
-test('panel patch applies explicit strict writing checks before publishing',t=>{
-  const dir=temp(t),{artifact}=deliver(dir),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(output,'last good output');
+test('panel patch applies explicit strict writing checks before publishing',async t=>{
+  const dir=temp(t),{artifact}=await deliver(dir),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');fs.writeFileSync(output,'last good output');
   const next=fixture().panels[0];next.blocks[0].text='We will perform an analysis of each and every request.';fs.writeFileSync(replacement,JSON.stringify(next));
-  const strict=run(['patch','explainer',artifact,'first',replacement,output,'--writing','strict','--json']);
+  const strict=await run(['patch','explainer',artifact,'first',replacement,output,'--writing','strict','--json']);
   assert.equal(strict.status,1);
   const issue=JSON.parse(strict.stdout).diagnostics.find(d=>d.code.startsWith('explainer/writing-')&&d.severity==='error');
   assert.equal(issue?.subject.input,replacement);
   assert.equal(issue.subject.line,1);
   assert.equal(fs.readFileSync(output,'utf8'),'last good output');
-  const off=run(['patch','explainer',artifact,'first',replacement,output,'--writing','off','--json']);assert.equal(off.status,0,off.stdout+off.stderr);assert.equal(read(output).writingMode,'off');
+  const off=await run(['patch','explainer',artifact,'first',replacement,output,'--writing','off','--json']);assert.equal(off.status,0,off.stdout+off.stderr);assert.equal(read(output).writingMode,'off');
 });
 
-test('panel patch retains source evidence when a changed diagram shares its source id',t=>{
+test('panel patch retains source evidence when a changed diagram shares its source id',async t=>{
   const dir=temp(t),doc=fixture();
   const git=(...args)=>{const result=spawnSync('git',['-C',dir,...args],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout.trim();};
   git('init');git('config','user.name','Explainer Test');git('config','user.email','explainer@example.test');git('remote','add','origin','https://github.com/example/explainer');
@@ -282,28 +285,28 @@ test('panel patch retains source evidence when a changed diagram shares its sour
   doc.meta.repository={url:'https://github.com/example/explainer',revision:git('rev-parse','HEAD')};
   doc.panels[0].blocks.push({id:'shared',type:'diagram',diagramType:'architecture',spec:compileExplainerDiagram('architecture',['api | API | backend','redis | Redis | database','api > redis | Read'],{id:'native',quality:'standard'})});
   doc.panels[1].blocks.push({id:'snippet',type:'code',source:'shared'});doc.sources=[{id:'shared',title:'Shared code',path:'code.js',lines:[1,1]}];
-  const {artifact}=deliver(dir,doc,['--repo-root',dir]),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
+  const {artifact}=await deliver(dir,doc,['--repo-root',dir]),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
   const next=structuredClone(doc.panels[0]);next.blocks[1].spec.meta.title='Changed diagram title';fs.writeFileSync(replacement,JSON.stringify(next));
-  const result=run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=await run(['patch','explainer',artifact,'first',replacement,output,'--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output),source=patched.dependencies.find(dep=>dep.kind==='repository' && dep.id==='shared');
   assert.deepEqual(source,{...previous.dependencies.find(dep=>dep.kind==='repository' && dep.id==='shared'),retained:true});
   assert.equal(patched.dependencies.filter(dep=>dep.id==='shared').length,2);assert.equal(patched.dependencies.find(dep=>dep.kind==='diagram-spec' && dep.id==='shared').retained,false);
   assert.deepEqual(patched.preparedSources.sources.shared,previous.preparedSources.sources.shared);
-  const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
+  const check=await run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
-test('panel patch quality override validates every native child from frozen inputs',t=>{
+test('panel patch quality override validates every native child from frozen inputs',async t=>{
   const dir=temp(t),doc=fixture(),native=compileExplainerDiagram('architecture',['api | API | backend','redis | Redis | database','api > redis | Read'],{id:'native',quality:'standard'});
   doc.panels[0].blocks.push({id:'first-diagram',type:'diagram',diagramType:'architecture',spec:native});
   fs.writeFileSync(path.join(dir,'second.architecture.json'),JSON.stringify(native,null,2)+'\n');
   doc.panels[1].blocks.push({id:'second-diagram',type:'diagram',diagramType:'architecture',source:'second.architecture.json'});
-  const {artifact}=deliver(dir,doc),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
+  const {artifact}=await deliver(dir,doc),previous=read(artifact),replacement=path.join(dir,'replacement.json'),output=path.join(dir,'patched.html');
   const next=structuredClone(doc.panels[0]);next.blocks[0].text='The selected panel has new prose.';fs.writeFileSync(replacement,JSON.stringify(next));fs.unlinkSync(path.join(dir,'second.architecture.json'));
-  const result=run(['patch','explainer',artifact,'first',replacement,output,'--quality','showcase','--json']);assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=await run(['patch','explainer',artifact,'first',replacement,output,'--quality','showcase','--json']);assert.equal(result.status,0,result.stdout+result.stderr);
   const patched=read(output);assert.equal(patched.quality,'showcase');assert.deepEqual(patched.document.panels[1],previous.document.panels[1]);
   for(const child of Object.values(patched.preparedDiagrams.diagrams)){assert.equal(child.checks.check.composition.profile,'showcase');assert.equal(child.checks.check.ok,true);assert.match(child.html,/data-quality-profile="showcase"/);}
   assert.deepEqual(patched.dependencies.find(dep=>dep.id==='second-diagram'),{...previous.dependencies.find(dep=>dep.id==='second-diagram'),retained:true});
-  const check=run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
+  const check=await run(['check',output,'--json','--require-provenance']);assert.equal(check.status,0,check.stdout+check.stderr);
 });
 
 function writeLegacyShowcasePage(dir, frozen, diagramId) {
@@ -321,7 +324,7 @@ function writeLegacyShowcasePage(dir, frozen, diagramId) {
   return legacy;
 }
 
-test('Showcase patch validates a frozen external schema when another panel changes', t => {
+test('Showcase patch validates a frozen external schema when another panel changes', async t => {
   const dir = temp(t), doc = fixture();
   const source = 'team.tree.json', child = path.join(dir, source);
   fs.writeFileSync(child, JSON.stringify({
@@ -329,7 +332,7 @@ test('Showcase patch validates a frozen external schema when another panel chang
     nodes: [{ id: 'lead', label: 'Lead' }],
   }));
   doc.panels[1].blocks.push({ id: 'team', type: 'diagram', diagramType: 'tree', source });
-  const { artifact, input } = deliver(dir, doc, ['--quality', 'standard']);
+  const { artifact, input } = await deliver(dir, doc, ['--quality', 'standard']);
   const frozen = read(artifact);
   assert.equal(frozen.preparedDiagrams.diagrams.team.spec.meta.output, 123);
   const legacy = writeLegacyShowcasePage(dir, frozen, 'team');
@@ -339,7 +342,7 @@ test('Showcase patch validates a frozen external schema when another panel chang
   doc.panels[0].blocks[0].text = 'Only this prose changed.';
   fs.writeFileSync(replacement, JSON.stringify(doc.panels[0]));
   fs.writeFileSync(output, 'last good output');
-  const result = run(['patch', 'explainer', legacy, 'first', replacement, output, '--json']);
+  const result = await run(['patch', 'explainer', legacy, 'first', replacement, output, '--json']);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.error, 'Native diagram validation failed.');
@@ -351,7 +354,7 @@ test('Showcase patch validates a frozen external schema when another panel chang
   assert.equal(fs.readFileSync(output, 'utf8'), 'last good output');
 });
 
-test('panel patch upgrade to Showcase drops stale optional excerpts while keeping plain citations', t => {
+test('panel patch upgrade to Showcase drops stale optional excerpts while keeping plain citations', async t => {
   const dir = temp(t), doc = fixture();
   const gitEnv = {
     ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
@@ -380,7 +383,7 @@ test('panel patch upgrade to Showcase drops stale optional excerpts while keepin
 
   doc.panels[0].blocks[0].text = 'Inspect the [cached lookup](source:cache).';
   doc.sources.push({ id: 'cache', title: 'Cache lookup', path: 'cache.js', lines: [1, 1], revision: olderRevision });
-  const { artifact } = deliver(dir, doc, ['--repo-root', dir, '--quality', 'standard'], gitEnv);
+  const { artifact } = await deliver(dir, doc, ['--repo-root', dir, '--quality', 'standard'], gitEnv);
   const frozen = read(artifact);
   assert.equal(frozen.preparedSources.sources.cache.revision, headRevision);
   assert.equal(frozen.preparedSources.sources.cache.text, 'export const cached = "fresh";');
@@ -390,21 +393,21 @@ test('panel patch upgrade to Showcase drops stale optional excerpts while keepin
   const next = structuredClone(doc.panels[1]);
   next.blocks[0].text = 'Updated second panel prose.';
   fs.writeFileSync(replacement, JSON.stringify(next));
-  const result = run(['patch', 'explainer', artifact, 'second', replacement, output, '--quality', 'showcase', '--json'], gitEnv);
+  const result = await run(['patch', 'explainer', artifact, 'second', replacement, output, '--quality', 'showcase', '--json'], gitEnv);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const upgraded = read(output);
   assert.deepEqual(upgraded.preparedSources.sources.cache, { id: 'cache', title: 'Cache lookup', path: 'cache.js', lines: [1, 1], revision: olderRevision });
   assert.equal(upgraded.dependencies.some(dep => dep.kind === 'repository' && dep.id === 'cache'), false);
-  assert.equal(run(['check', output, '--json', '--require-provenance'], gitEnv).status, 0);
+  assert.equal((await run(['check', output, '--json', '--require-provenance'], gitEnv)).status, 0);
 
   // A legacy Showcase page whose only pre-check issue is explainer/source-revision also recovers on patch.
   const legacyShowcaseBundle = rebindPreparedBundle(frozen, { sourceText: fs.readFileSync(path.join(dir, 'author.json'), 'utf8'), quality: 'showcase' });
   const legacyShowcase = path.join(dir, 'legacy-showcase.html'), repairedShowcase = path.join(dir, 'repaired-showcase.html');
   fs.writeFileSync(legacyShowcase, renderExplainer(legacyShowcaseBundle.document, { ...legacyShowcaseBundle, preparedBundle: legacyShowcaseBundle }));
-  assert.equal(run(['check', legacyShowcase, '--json'], gitEnv).status, 1);
-  const legacyPatch = run(['patch', 'explainer', legacyShowcase, 'second', replacement, repairedShowcase, '--json'], gitEnv);
+  assert.equal((await run(['check', legacyShowcase, '--json'], gitEnv)).status, 1);
+  const legacyPatch = await run(['patch', 'explainer', legacyShowcase, 'second', replacement, repairedShowcase, '--json'], gitEnv);
   assert.equal(legacyPatch.status, 0, legacyPatch.stdout + legacyPatch.stderr);
-  assert.equal(run(['check', repairedShowcase, '--json'], gitEnv).status, 0);
+  assert.equal((await run(['check', repairedShowcase, '--json'], gitEnv)).status, 0);
 
   // Adding a code block refreshes the stale optional excerpt when the repo is at the cited revision.
   git('checkout', '-f', olderRevision);
@@ -412,21 +415,21 @@ test('panel patch upgrade to Showcase drops stale optional excerpts while keepin
   codePanel.blocks.push({ id: 'cache-code', type: 'code', source: 'cache' });
   const codeReplacement = path.join(dir, 'code-replacement.json'), withCode = path.join(dir, 'with-code.html');
   fs.writeFileSync(codeReplacement, JSON.stringify(codePanel));
-  const codeResult = run(['patch', 'explainer', artifact, 'second', codeReplacement, withCode, '--repo-root', dir, '--quality', 'showcase', '--json'], gitEnv);
+  const codeResult = await run(['patch', 'explainer', artifact, 'second', codeReplacement, withCode, '--repo-root', dir, '--quality', 'showcase', '--json'], gitEnv);
   assert.equal(codeResult.status, 0, codeResult.stdout + codeResult.stderr);
   assert.equal(read(withCode).preparedSources.sources.cache.revision, olderRevision);
   assert.equal(read(withCode).preparedSources.sources.cache.text, 'export const cached = "old";');
-  assert.equal(run(['check', withCode, '--json', '--require-provenance'], gitEnv).status, 0);
+  assert.equal((await run(['check', withCode, '--json', '--require-provenance'], gitEnv)).status, 0);
 });
 
-test('Showcase patch rejects malformed text in a retained external diagram', t => {
+test('Showcase patch rejects malformed text in a retained external diagram', async t => {
   const dir = temp(t), doc = fixture();
   const source = 'request.sequence.json', child = path.join(dir, source);
   const spec = compileExplainerDiagram('sequence', ['actor api | API', 'actor db | DB', 'api | db | Read']);
   spec.participants[0].label += '\uD800';
   fs.writeFileSync(child, JSON.stringify(spec));
   doc.panels[1].blocks.push({ id: 'request', type: 'diagram', diagramType: 'sequence', source });
-  const { artifact } = deliver(dir, doc, ['--quality', 'standard']);
+  const { artifact } = await deliver(dir, doc, ['--quality', 'standard']);
   const frozen = read(artifact);
   assert.equal(frozen.preparedDiagrams.diagrams.request.spec.participants[0].label, 'API\uD800');
   fs.unlinkSync(child);
@@ -441,7 +444,7 @@ test('Showcase patch rejects malformed text in a retained external diagram', t =
     panel.blocks[0].text = 'Only this prose changed.';
     const replacementText = JSON.stringify(panel, null, 2);
     fs.writeFileSync(replacement, replacementText);
-    const result = run(['patch', 'explainer', legacy, panel.id, replacement, output, '--quality', 'showcase', '--json']);
+    const result = await run(['patch', 'explainer', legacy, panel.id, replacement, output, '--quality', 'showcase', '--json']);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     const issue = JSON.parse(result.stdout).diagnostics.find(entry => entry.evidence.native?.code === 'source/malformed-text');
     assert.equal(issue?.subject.path, expectedPath, result.stdout);
@@ -462,7 +465,7 @@ test('change marks on a retained external diagram report the replacement block',
   fs.writeFileSync(path.join(dir, source), JSON.stringify(spec));
   const block = { id: 'native', type: 'diagram', diagramType: 'tree', source };
   doc.panels[1].blocks.push(block);
-  const { artifact } = deliver(dir, doc);
+  const { artifact } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json');
   block.changes = [{ target: 'missing', change: 'modified' }];
   const replacement = JSON.stringify(doc.panels[1], null, 2);
@@ -499,7 +502,7 @@ test('showcase patch keeps retained diagrams bound to the frozen source even whe
   fs.copyFileSync(sequenceFixture, child);
   const panel = doc.panels[1];
   panel.blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence', source });
-  const { artifact, input } = deliver(dir, doc);
+  const { artifact, input } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json');
   const replacement = structuredClone(panel);
   replacement.blocks.unshift({ id: 'added-prose', type: 'prose', text: 'New prose comes before the frozen diagram.' });
@@ -547,10 +550,10 @@ test('showcase patch keeps retained diagrams bound to the frozen source even whe
   assert.equal((await patch()).bundle.preparedDiagrams.diagrams.native.checks.check.ok, true);
 });
 
-test('JSON replacement locates inline and external sequence repairs and accepts edits to the reported inputs', t => {
+test('JSON replacement locates inline and external sequence repairs and accepts edits to the reported inputs', async t => {
   const dir = temp(t), doc = fixture();
   doc.panels[1].blocks.push({ id: 'keep-text', type: 'prose', text: 'A second block precedes the diagram.' });
-  const { artifact, input } = deliver(dir, doc);
+  const { artifact, input } = await deliver(dir, doc);
   const original = fs.readFileSync(input, 'utf8');
   const replacement = structuredClone(doc.panels[1]);
   const replacementPath = path.join(dir, 'replacement.json');
@@ -561,7 +564,7 @@ test('JSON replacement locates inline and external sequence repairs and accepts 
     spec: { schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 7 }, nodes: [{ id: 'root', label: 'Root' }] } };
   const invalid = JSON.stringify(replacement, null, 2);
   fs.writeFileSync(replacementPath, invalid);
-  const schemaRejection = patch();
+  const schemaRejection = await patch();
   assert.equal(schemaRejection.status, 1, schemaRejection.stdout + schemaRejection.stderr);
   const schemaIssue = JSON.parse(schemaRejection.stdout).diagnostics.find(entry => entry.code === 'explainer/native-schema/type');
   assert.equal(schemaIssue?.subject.input, replacementPath);
@@ -577,7 +580,7 @@ test('JSON replacement locates inline and external sequence repairs and accepts 
     const text = JSON.stringify(replacement, null, 2);
     const line = text.split('\n').findIndex(row => row.includes(external ? '"source":' : '"note":')) + 1;
     fs.writeFileSync(replacementPath, text);
-    const rejection = patch();
+    const rejection = await patch();
     assert.equal(rejection.status, 1, rejection.stdout + rejection.stderr);
     const d = JSON.parse(rejection.stdout).diagnostics.find(entry => entry.evidence.verifiedRepair?.kind === 'optional-vertical-schedule');
     assert.ok(d, rejection.stdout);
@@ -593,17 +596,17 @@ test('JSON replacement locates inline and external sequence repairs and accepts 
     const edited = JSON.parse(fs.readFileSync(d.subject.input, 'utf8'));
     applyReplacements(edited, d.evidence.verifiedRepair.changes);
     fs.writeFileSync(d.subject.input, JSON.stringify(edited, null, 2));
-    const result = patch();
+    const result = await patch();
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(read(output).preparedDiagrams.diagrams.native.checks.check.ok, true);
   }
   assert.equal(fs.readFileSync(input, 'utf8'), original);
 });
 
-test('Architecture anchor release follows the inline or external source that owns the connection', t => {
+test('Architecture anchor release follows the inline or external source that owns the connection', async t => {
   const dir = temp(t);
   const doc = fixture();
-  const { artifact } = deliver(dir, doc);
+  const { artifact } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json');
   const childPath = path.join(dir, 'child.architecture.json');
   const output = path.join(dir, 'patched.html');
@@ -626,7 +629,7 @@ test('Architecture anchor release follows the inline or external source that own
     const text = JSON.stringify(replacement, null, 2);
     fs.writeFileSync(replacementPath, text);
     if (external) fs.writeFileSync(childPath, JSON.stringify(spec, null, 2));
-    const rejected = patch();
+    const rejected = await patch();
     assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
     const repairs = JSON.parse(rejected.stdout).diagnostics.filter(entry => entry.evidence.verifiedRepair);
     assert.equal(repairs.length, 1, rejected.stdout);
@@ -651,16 +654,16 @@ test('Architecture anchor release follows the inline or external source that own
     assert.equal(repairedSpec.connections[0].labelAt, undefined);
     assert.deepEqual(repairedSpec.connections[1].labelAt, spec.connections[1].labelAt);
     fs.writeFileSync(issue.subject.input, JSON.stringify(authored, null, 2));
-    const repaired = patch();
+    const repaired = await patch();
     assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
     assert.equal(read(output).preparedDiagrams.diagrams.native.checks.check.ok, true);
   }
 });
 
-test('patch rebases Sequence width advice and the verified edit to the replacement', t => {
+test('patch rebases Sequence width advice and the verified edit to the replacement', async t => {
   const dir = temp(t);
   const doc = fixture();
-  const { artifact, input } = deliver(dir, doc);
+  const { artifact, input } = await deliver(dir, doc);
   const original = fs.readFileSync(input, 'utf8');
   const replacement = structuredClone(doc.panels[1]);
   replacement.blocks.push({
@@ -678,7 +681,7 @@ test('patch rebases Sequence width advice and the verified edit to the replaceme
     fs.writeFileSync(replacementPath, JSON.stringify(replacement, null, 2));
     return run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--quality', 'showcase', '--json']);
   };
-  const failed = patch();
+  const failed = await patch();
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
   const issue = JSON.parse(failed.stdout).diagnostics.find(d => d.evidence.native?.code === 'sequence/participant-canvas-width');
   const pointer = '/blocks/1/spec/meta/viewBox';
@@ -690,17 +693,17 @@ test('patch rebases Sequence width advice and the verified edit to the replaceme
   assert.equal(kind, 'optional-viewbox-width');
   assert.deepEqual(changes.map(change => change.path), [pointer]);
   applyReplacements(replacement, changes);
-  const repaired = patch();
+  const repaired = await patch();
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   assert.equal(read(output).preparedDiagrams.diagrams.sequence.checks.check.ok, true);
   assert.equal(fs.readFileSync(input, 'utf8'), original);
 });
 
-test('Markdown replacement locates inline JSON and shorthand on replacement lines and accepts both repairs', t => {
+test('Markdown replacement locates inline JSON and shorthand on replacement lines and accepts both repairs', async t => {
   const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html');
   const draft = '# What changes? {#patch-document}\n\nOne panel changes.\n\n## Why? {#first}\n\nOld paragraph.\n\n## What stays? {#second}\n\nKeep this paragraph.\n';
   fs.writeFileSync(input, draft);
-  const delivery = run(['deliver', 'explainer', input, artifact, '--json']);
+  const delivery = await run(['deliver', 'explainer', input, artifact, '--json']);
   assert.equal(delivery.status, 0, delivery.stdout + delivery.stderr);
   const replacementPath = path.join(dir, 'replacement.md'), output = path.join(dir, 'patched.html');
   const patch = () => run(['patch', 'explainer', artifact, 'second', replacementPath, output, '--json']);
@@ -714,7 +717,7 @@ test('Markdown replacement locates inline JSON and shorthand on replacement line
   ]) {
     const replacement = start + directive;
     fs.writeFileSync(replacementPath, replacement);
-    const rejected = patch();
+    const rejected = await patch();
     assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
     const d = JSON.parse(rejected.stdout).diagnostics.find(entry => entry.evidence.native?.code === 'tree/missing-parent' || entry.code === 'explainer/diagram-id');
     assert.ok(d, rejected.stdout);
@@ -725,7 +728,7 @@ test('Markdown replacement locates inline JSON and shorthand on replacement line
     const lines = replacement.split('\n');
     lines[d.subject.line - 1] = lines[d.subject.line - 1].replace(invalidParent, 'root');
     fs.writeFileSync(replacementPath, lines.join('\n'));
-    const retried = patch();
+    const retried = await patch();
     assert.equal(retried.status, 0, retried.stdout + retried.stderr);
     assert.equal(read(output).preparedDiagrams.diagrams.native.spec.nodes[1].parent, 'root');
   }
@@ -736,7 +739,7 @@ test('malformed Markdown directives report the replacement file and line', async
   const dir = temp(t), input = path.join(dir, 'author.md'), artifact = path.join(dir, 'original.html');
   fs.writeFileSync(input, ['# How? {#page}', '', 'A short answer.', '', '## First? {#first}', '', 'First paragraph.', '',
     '## Second? {#second}', '', 'Second paragraph.', ''].join('\r\n'));
-  const delivery = run(['deliver', 'explainer', input, artifact, '--json']);
+  const delivery = await run(['deliver', 'explainer', input, artifact, '--json']);
   assert.equal(delivery.status, 0, delivery.stdout + delivery.stderr);
   const replacementPath = path.join(dir, 'replacement.md');
   for (const [body, code, line, pointer] of [
@@ -756,7 +759,7 @@ test('malformed Markdown directives report the replacement file and line', async
 });
 
 test('panel patch enforces the assembled UTF-8 budget before parsing the replacement', async t => {
-  const dir = temp(t), doc = fixture(), { artifact } = deliver(dir, doc);
+  const dir = temp(t), doc = fixture(), { artifact } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json');
   const panel = doc.panels[1];
   const budget = 16 * 1024 * 1024;
@@ -774,7 +777,7 @@ test('showcase failure in an untouched inline panel points to its original draft
   const dir = temp(t), doc = fixture();
   const spec = JSON.parse(fs.readFileSync(sequenceFixture, 'utf8'));
   doc.panels[1].blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence', spec });
-  const { artifact, input } = deliver(dir, doc);
+  const { artifact, input } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json');
   fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[0]));
   await assert.rejects(preparePanelPatch({ artifactPath: artifact, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
@@ -789,12 +792,12 @@ test('showcase failure in an untouched inline panel points to its original draft
 });
 
 test('successive patches report an untouched diagram against the embedded panel snapshot', async t => {
-  const dir = temp(t), doc = fixture(), { artifact, input } = deliver(dir, doc);
+  const dir = temp(t), doc = fixture(), { artifact, input } = await deliver(dir, doc);
   const replacementPath = path.join(dir, 'replacement.json'), artifactPath = path.join(dir, 'patched.html');
   doc.panels[1].blocks.push({ id: 'native', type: 'diagram', diagramType: 'sequence',
     spec: JSON.parse(fs.readFileSync(sequenceFixture, 'utf8')) });
   fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[1], null, 2));
-  const patched = run(['patch', 'explainer', artifact, 'second', replacementPath, artifactPath, '--json']);
+  const patched = await run(['patch', 'explainer', artifact, 'second', replacementPath, artifactPath, '--json']);
   assert.equal(patched.status, 0, patched.stdout + patched.stderr);
   fs.writeFileSync(path.join(dir, 'patched-draft.json'), patchedDraftText(input, replacementPath, 1));
   fs.writeFileSync(replacementPath, JSON.stringify(doc.panels[0]));
@@ -820,7 +823,7 @@ const externalChild = path.join(dir, 'child.sequence.json');
   const externalPanel = { ...fixture().panels[1], blocks: [{ id: 'ext', type: 'diagram', diagramType: 'sequence', source: 'child.sequence.json' }] };
   fs.writeFileSync(replacementPath, JSON.stringify(externalPanel));
   const extPatched = path.join(dir, 'ext-patched.html');
-  assert.equal(run(['patch', 'explainer', artifact, 'second', replacementPath, extPatched, '--json']).status, 0);
+  assert.equal((await run(['patch', 'explainer', artifact, 'second', replacementPath, extPatched, '--json'])).status, 0);
 fs.writeFileSync(path.join(dir, 'ext-draft.json'), patchedDraftText(input, replacementPath, 1));
   fs.writeFileSync(replacementPath, JSON.stringify(fixture().panels[0]));
   await assert.rejects(preparePanelPatch({ artifactPath: extPatched, panelId: 'first', replacementPath, quality: 'showcase' }), error => {
@@ -834,7 +837,7 @@ fs.writeFileSync(path.join(dir, 'ext-draft.json'), patchedDraftText(input, repla
   minified.panels[0].blocks[0].text = 'We will perform an analysis of each and every request.';
   const minInput = path.join(dir, 'minified.json'), minArtifact = path.join(dir, 'minified.html');
   fs.writeFileSync(minInput, JSON.stringify(minified));
-  assert.equal(run(['deliver', 'explainer', minInput, minArtifact, '--writing', 'off', '--json']).status, 0);
+  assert.equal((await run(['deliver', 'explainer', minInput, minArtifact, '--writing', 'off', '--json'])).status, 0);
   fs.writeFileSync(replacementPath, JSON.stringify(minified.panels[1]));
   await assert.rejects(preparePanelPatch({ artifactPath: minArtifact, panelId: 'second', replacementPath, writingMode: 'strict' }), error => {
     const writing = error.archifyDiagnostics.find(entry => entry.code.startsWith('explainer/writing-'));
@@ -851,7 +854,7 @@ fs.writeFileSync(path.join(dir, 'ext-draft.json'), patchedDraftText(input, repla
   });
 });
 
-test('panel patch across directories retains resource origins for subsequent edits',t=>{
+test('panel patch across directories retains resource origins for subsequent edits',async t=>{
   const dir=fs.realpathSync(temp(t)),source=path.join(dir,'source'),out=path.join(dir,'out'),moved=path.join(dir,'moved','deep');
   for(const folder of [source,out,moved])fs.mkdirSync(folder,{recursive:true});
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XcAAAAASUVORK5CYII=','base64');
@@ -859,25 +862,25 @@ test('panel patch across directories retains resource origins for subsequent edi
   const doc=fixture();doc.panels[1].blocks.push({id:'retained-image',type:'image',path:'asset.png',alt:'Retained image'});
   const input=path.join(source,'draft.json'),artifact=path.join(out,'page.html'),replacement=path.join(dir,'replacement.json');
   fs.writeFileSync(input,JSON.stringify(doc));
-  const delivered=run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);
+  const delivered=await run(['deliver','explainer',input,artifact,'--json']);assert.equal(delivered.status,0,delivered.stdout+delivered.stderr);
   const next={...doc.panels[0],title:'Changed title'};fs.writeFileSync(replacement,JSON.stringify(next));
   const relocated=path.join(moved,'page.html');
-  const first=run(['patch','explainer',artifact,'first',replacement,relocated,'--json']);assert.equal(first.status,0,first.stdout+first.stderr);fs.writeFileSync(path.join(moved,'draft.json'),patchedDraftText(input,replacement,0));
+  const first=await run(['patch','explainer',artifact,'first',replacement,relocated,'--json']);assert.equal(first.status,0,first.stdout+first.stderr);fs.writeFileSync(path.join(moved,'draft.json'),patchedDraftText(input,replacement,0));
   next.blocks=[...next.blocks,{id:'new-image',type:'image',path:'asset.png',alt:'New image'}];fs.writeFileSync(replacement,JSON.stringify(next));
   const output=path.join(out,'final.html');
-  const second=run(['patch','explainer',relocated,'first',replacement,output,'--json']);assert.equal(second.status,0,second.stdout+second.stderr);
+  const second=await run(['patch','explainer',relocated,'first',replacement,output,'--json']);assert.equal(second.status,0,second.stdout+second.stderr);
   const result=read(output);
   assert.equal(result.sourcePath,undefined);assert.equal(path.resolve(out,result.baseDir),source);
   for(const id of ['retained-image','new-image']){
     assert.equal(path.resolve(out,result.dependencies.find(entry=>entry.id===id).path),path.join(source,'asset.png'));
     assert.deepEqual(Buffer.from(result.preparedSources.assets[id].contentBase64,'base64'),png);
   }
-  const checked=run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
+  const checked=await run(['check',output,'--json','--require-provenance']);assert.equal(checked.status,0,checked.stdout+checked.stderr);
 });
 
 
 test('a page without its source directory can patch prose but cannot read unrelated output-local assets',async t=>{
-  const dir=temp(t),{artifact}=deliver(dir),bundle=read(artifact),replacementPath=path.join(dir,'replacement.json');
+  const dir=temp(t),{artifact}=await deliver(dir),bundle=read(artifact),replacementPath=path.join(dir,'replacement.json');
   bundle.sourcePath=null;bundle.baseDir=null;
   bundle.digest=createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex');
   fs.writeFileSync(artifact,fs.readFileSync(artifact,'utf8').replace(/(<script type="application\/json" id="archify-explainer-prepared">)[\s\S]*?(<\/script>)/,(_,open,close)=>open+JSON.stringify(packPageBundle(bundle))+close));
@@ -889,15 +892,15 @@ test('a page without its source directory can patch prose but cannot read unrela
 });
 
 
-test('patch output excludes temporary execution paths and is reproducible (#1085)', t => {
-  const dir = temp(t), {artifact, input} = deliver(dir);
+test('patch output excludes temporary execution paths and is reproducible (#1085)', async t => {
+  const dir = temp(t), {artifact, input} = await deliver(dir);
   const replacement = path.join(dir, 'replacement.json'), outputs = ['first', 'second'].map(name => path.join(dir, name, 'patched.html'));
   for (const output of outputs) fs.mkdirSync(path.dirname(output));
   fs.writeFileSync(replacement, JSON.stringify({...fixture().panels[0], title:'A stable replacement'}));
   const original = fs.readFileSync(artifact), source = fs.readFileSync(input);
   let previous;
   for (const output of outputs) {
-    const patched = run(['patch','explainer',artifact,'first',replacement,output,'--json']);
+    const patched = await run(['patch','explainer',artifact,'first',replacement,output,'--json']);
     assert.equal(patched.status, 0, patched.stdout + patched.stderr);
     const bundle = read(output), bytes = fs.readFileSync(output);
     assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
@@ -906,7 +909,7 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
     assert.equal(bundle.digest, createHash('sha256').update(JSON.stringify({...bundle,digest:undefined})).digest('hex'));
     if (previous) assert.deepEqual(bytes, previous, 'equivalent output directories give identical HTML despite separate patch temporaries');
     previous = bytes;
-    const checked = run(['check',output,'--json','--require-provenance']);
+    const checked = await run(['check',output,'--json','--require-provenance']);
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   }
   assert.deepEqual(fs.readFileSync(artifact), original);
@@ -917,13 +920,13 @@ test('patch output excludes temporary execution paths and is reproducible (#1085
   fs.writeFileSync(path.join(dir, 'later.png'), png);
   fs.writeFileSync(replacement, JSON.stringify({...fixture().panels[0], blocks:[{id:'new-image',type:'image',path:'later.png',alt:'A later resource'}]}));
   const output = path.join(dir, 'repatched.html');
-  const again = run(['patch','explainer',outputs[0],'first',replacement,output,'--json']);
+  const again = await run(['patch','explainer',outputs[0],'first',replacement,output,'--json']);
   assert.equal(again.status, 0, again.stdout + again.stderr);
   const bundle = read(output);
   assert.equal(Object.hasOwn(bundle, 'inputPath'), false);
   assert.equal(bundle.sourcePath, undefined);
   assert.equal(bundle.preparedSources.assets['new-image'].sha256, createHash('sha256').update(png).digest('hex'));
-  const checked = run(['check',output,'--json','--require-provenance']);
+  const checked = await run(['check',output,'--json','--require-provenance']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
 
@@ -977,7 +980,7 @@ test('portableBundle under a Windows home retains baseDir so patching finds the 
 });
 
 test('guessed draft recovery skips files over the 16 MiB cap (#1669)', async t => {
-  const dir = fs.realpathSync(temp(t)), {artifact} = deliver(dir), bundle = read(artifact);
+  const dir = fs.realpathSync(temp(t)), {artifact} = await deliver(dir), bundle = read(artifact);
   const big = Buffer.alloc(16 * 1024 * 1024 + 1, 0x78);
   bundle.source.sha256 = createHash('sha256').update(big).digest('hex');
   bundle.source.bytes = big.length;
@@ -996,7 +999,7 @@ for (const [name, file, data, message] of [
   ['ambiguous separators', 'data.csv', 'name,value\nNorth,"1,25"\nSouth,3\n', /Column "value" in data row 1 needs a single numeric value/],
   ['numeric precision loss', 'data.csv', 'name,value\nNorth,9007199254740993\nSouth,3\n', /Column "value" in data row 1 loses numeric precision.*9007199254740993/],
   ['unquoted JSON underflow', 'data.json', '[{"name":"North","value":1e-500},{"name":"South","value":3}]', /Column "value" in data row 1 loses numeric precision.*1e-500/],
-]) test(`patching to Showcase accepts the retained plotted series for ${name}`, t => {
+]) test(`patching to Showcase accepts the retained plotted series for ${name}`, async t => {
   const dir = temp(t);
   const doc = fixture();
   doc.panels.push({ id: 'third', title: 'How do numbers look?', blocks: [
@@ -1010,21 +1013,21 @@ for (const [name, file, data, message] of [
   fs.writeFileSync(input, JSON.stringify(doc, null, 2));
   fs.writeFileSync(replacement, JSON.stringify({ ...doc.panels[0], title: 'Updated first panel' }, null, 2));
 
-  const standard = run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']);
+  const standard = await run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']);
   assert.equal(standard.status, 0, standard.stdout + standard.stderr);
   fs.unlinkSync(path.join(dir, file));
 
-  const keepStandard = run(['patch', 'explainer', artifact, 'first', replacement, path.join(dir, 'still-standard.html'), '--quality', 'standard', '--json']);
+  const keepStandard = await run(['patch', 'explainer', artifact, 'first', replacement, path.join(dir, 'still-standard.html'), '--quality', 'standard', '--json']);
   assert.equal(keepStandard.status, 0, keepStandard.stdout + keepStandard.stderr);
 
-  const upgraded = run(['patch', 'explainer', artifact, 'first', replacement, patchedOut, '--quality', 'showcase', '--json']);
+  const upgraded = await run(['patch', 'explainer', artifact, 'first', replacement, patchedOut, '--quality', 'showcase', '--json']);
   assert.equal(upgraded.status, 0, upgraded.stdout + upgraded.stderr);
   assert.equal(fs.existsSync(patchedOut), true);
-  const upgradedCheck = run(['check', patchedOut, '--json']);
+  const upgradedCheck = await run(['check', patchedOut, '--json']);
   assert.equal(upgradedCheck.status, 0, upgradedCheck.stdout + upgradedCheck.stderr);
 });
 
-test('patch reads the active DOM payload when selectedcontent replaces an initial script tag', t => {
+test('patch reads the active DOM payload when selectedcontent replaces an initial script tag', async t => {
   const dir = temp(t);
   const doc = fixture();
   const input = path.join(dir, 'draft.json');
@@ -1034,14 +1037,14 @@ test('patch reads the active DOM payload when selectedcontent replaces an initia
   const replacement = path.join(dir, 'first-panel.json');
   fs.writeFileSync(input, JSON.stringify(doc, null, 2));
   fs.writeFileSync(replacement, JSON.stringify({ ...doc.panels[0], title: 'Updated first panel' }, null, 2));
-  assert.equal(run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json']).status, 0);
+  assert.equal((await run(['deliver', 'explainer', input, artifact, '--quality', 'standard', '--json'])).status, 0);
   const withReplacedInitScript = fs.readFileSync(artifact, 'utf8').replace(
     '</main>',
     '<select><selectedcontent><script id="archify-explainer-prepared" type="application/json">{}</script></selectedcontent><option><span>Active</span></option></select></main>',
   );
   fs.writeFileSync(standalone, withReplacedInitScript);
-  const checked = run(['check', standalone, '--json']);
+  const checked = await run(['check', standalone, '--json']);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const patched = run(['patch', 'explainer', standalone, 'first', replacement, patchedOut, '--quality', 'standard', '--json']);
+  const patched = await run(['patch', 'explainer', standalone, 'first', replacement, patchedOut, '--quality', 'standard', '--json']);
   assert.equal(patched.status, 0, patched.stdout + patched.stderr);
 });

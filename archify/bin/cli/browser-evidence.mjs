@@ -1,10 +1,13 @@
 import path from 'node:path';
 import {
   artifactIdentity,
+  cliConsole,
+  cliCwd,
   diagnostic,
   extractOutDirArgs,
   fail,
   formatDiagnostics,
+  setCliExitCode,
   usage,
 } from './runtime.mjs';
 import {
@@ -95,7 +98,7 @@ async function commandBrowserEvidence(rawArgs, { command, capture }) {
     const value = summary
       ? (await import('../visual-check.mjs')).summarizeBrowserEvidence(receipt)
       : receipt;
-    console.log(JSON.stringify(value, null, summary ? undefined : 2));
+    cliConsole().log(JSON.stringify(value, null, summary ? undefined : 2));
   };
   const requireProvenance = args.includes('--require-provenance');
   const knownOptions = new Set(['--json', '--summary', '--require-provenance']);
@@ -104,7 +107,7 @@ async function commandBrowserEvidence(rawArgs, { command, capture }) {
   const positional = args.filter((arg) => !knownOptions.has(arg));
   if (positional.length !== 1) fail(usage(), 1);
 
-  const artifactPath = path.resolve(positional[0]);
+  const artifactPath = path.resolve(cliCwd(), positional[0]);
   let outDir;
   if (rawOutDir !== undefined) {
     const { resolveNativeOutputDirectory } = await import('../../renderers/shared/output-path.mjs');
@@ -131,10 +134,10 @@ async function commandBrowserEvidence(rawArgs, { command, capture }) {
       };
       if (json) await printJson(failure);
       else {
-        console.error(formatDiagnostics(`automated browser evidence failed: ${failure.error}`, failure.diagnostics));
-        console.error('perceptual visual review pending');
+        cliConsole().error(formatDiagnostics(`automated browser evidence failed: ${failure.error}`, failure.diagnostics));
+        cliConsole().error('perceptual visual review pending');
       }
-      process.exitCode = 1;
+      setCliExitCode(1);
       return;
     }
   }
@@ -143,10 +146,10 @@ async function commandBrowserEvidence(rawArgs, { command, capture }) {
   if (result.inputFailure) {
     if (json) await printJson(result.receipt);
     else {
-      console.error(formatDiagnostics(`automated browser evidence failed: ${result.receipt.error}`, result.receipt.diagnostics));
-      console.error(capture ? 'perceptual visual review pending' : 'perceptual visual review not requested');
+      cliConsole().error(formatDiagnostics(`automated browser evidence failed: ${result.receipt.error}`, result.receipt.diagnostics));
+      cliConsole().error(capture ? 'perceptual visual review pending' : 'perceptual visual review not requested');
     }
-    process.exitCode = result.exitCode;
+    setCliExitCode(result.exitCode);
     return;
   }
 
@@ -154,15 +157,15 @@ async function commandBrowserEvidence(rawArgs, { command, capture }) {
     await printJson(result.receipt);
   } else {
     const sidecarDirectory = outDir || path.dirname(result.receipt.artifact.path);
-    console.log(`automated browser evidence ${result.receipt.status}: ${result.receipt.artifact.path}`);
-    console.log(`${command} containment ${result.receipt.containment.status}; captures ${result.receipt.captures.status}; perceptual visual review ${result.receipt.visualReview}`);
-    console.log(`receipt ${path.join(sidecarDirectory, result.receipt.sidecars.receipt)}`);
+    cliConsole().log(`automated browser evidence ${result.receipt.status}: ${result.receipt.artifact.path}`);
+    cliConsole().log(`${command} containment ${result.receipt.containment.status}; captures ${result.receipt.captures.status}; perceptual visual review ${result.receipt.visualReview}`);
+    cliConsole().log(`receipt ${path.join(sidecarDirectory, result.receipt.sidecars.receipt)}`);
     if (result.receipt.captures.contactSheet) {
-      console.log(`contact sheet ${path.join(sidecarDirectory, result.receipt.captures.contactSheet)}`);
+      cliConsole().log(`contact sheet ${path.join(sidecarDirectory, result.receipt.captures.contactSheet)}`);
     }
-    if (result.receipt.error) console.error(result.receipt.error);
+    if (result.receipt.error) cliConsole().error(result.receipt.error);
   }
-  process.exitCode = result.exitCode;
+  setCliExitCode(result.exitCode);
 }
 
 async function commandVisualCheck(rawArgs) {

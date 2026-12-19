@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 // Geometry helpers shared by all typed renderers. Every function here is
 // pure; renderers own their layout tables and pass measured rects
 // ({x, y, width, height, cx, cy}) in.
@@ -49,6 +50,15 @@ export function segmentIntersectsRect(segment, rect, gap = 0) {
   const x2 = rect.x + rect.width + gap;
   const y2 = rect.y + rect.height + gap;
   const { start: a, end: b } = segment;
+  // For orthogonal segments at least one pixel long, a separating
+  // gap above the orientation tolerance stays above it after multiplying
+  // by either edge length. Keep the original tests near contact and for
+  // tiny or diagonal geometry.
+  if (x2 - x1 >= 1 && y2 - y1 >= 1
+      && ((a[0] === b[0] && Math.abs(a[1] - b[1]) >= 1)
+        || (a[1] === b[1] && Math.abs(a[0] - b[0]) >= 1))
+      && (x1 - Math.max(a[0], b[0]) > NUMERIC_CLEARANCE_PX || Math.min(a[0], b[0]) - x2 > NUMERIC_CLEARANCE_PX
+        || y1 - Math.max(a[1], b[1]) > NUMERIC_CLEARANCE_PX || Math.min(a[1], b[1]) - y2 > NUMERIC_CLEARANCE_PX)) return false;
   if (pointInBox(a, x1, y1, x2, y2) || pointInBox(b, x1, y1, x2, y2)) return true;
   return (
     segmentsIntersect(a, b, [x1, y1], [x2, y1]) ||
@@ -102,6 +112,12 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   const gapX = Math.max(rect.x - maxX, minX - (rect.x + rect.width));
   const gapY = Math.max(rect.y - maxY, minY - (rect.y + rect.height));
   if (Math.max(gapX, gapY) > limit) return Number.POSITIVE_INFINITY;
+  // An endpoint projecting onto a parallel edge attains the axis lower
+  // bound exactly. Leave corner projections and degenerate cases alone.
+  if (start[0] === end[0] && gapX > 0 && ((start[1] >= rect.y && start[1] <= rect.y + rect.height)
+      || (end[1] >= rect.y && end[1] <= rect.y + rect.height))) return gapX;
+  if (start[1] === end[1] && gapY > 0 && ((start[0] >= rect.x && start[0] <= rect.x + rect.width)
+      || (end[0] >= rect.x && end[0] <= rect.x + rect.width))) return gapY;
   return disjointSegmentRectClearance(start, end, rect);
 }
 
@@ -1330,7 +1346,7 @@ export function cleanLabelCanvasContainmentProblems({
 function qualityProfileForGate(profile, profileIsAuthoritative) {
   return profileIsAuthoritative
     ? profile
-    : process.env.ARCHIFY_QUALITY_PROFILE || profile;
+    : rendererEnv().ARCHIFY_QUALITY_PROFILE || profile;
 }
 
 function collectEligibleRoutedRelations({ relations, endpointIds, pathFor }) {
@@ -1633,7 +1649,7 @@ export function portHasCornerClearance(rect, side, point) {
 
 // Reuse the same bounded alignment for facing automatic ports; callers own
 // obstacle and occupied-port checks for their renderer. Spread slots stay fixed.
-export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, toSide, ports, { accept } = {}) {
+export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, toSide, ports, { accept, maxDelta = 16 } = {}) {
   const hasExplicitGeometry = (
     conn.via
     || (conn.route && conn.route !== 'auto')
@@ -1663,7 +1679,7 @@ export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, 
   const alignmentDelta = horizontallyFacing
     ? Math.abs(start[1] - end[1])
     : Math.abs(start[0] - end[0]);
-  if (alignmentDelta >= 16) return { start, end };
+  if (alignmentDelta >= maxDelta) return { start, end };
 
   // Keep the shared endpoint's distinct spread slot and move only the
   // relationship's unshared endpoint onto that axis. With no spread endpoint,
@@ -1793,7 +1809,7 @@ export function automaticPortRhythmBridge(
 // Keep conservative auto-routed fan-out/fan-in relationships visually
 // distinct without changing authored route controls. The returned map only
 // contains endpoints that belong to a shared automatic midpoint anchor.
-export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor } = {}) {
+export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor, compareTies } = {}) {
   const groups = new Map();
   const spread = new Map();
 
@@ -1831,6 +1847,8 @@ export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing 
       const aCoordinate = order(a);
       const bCoordinate = order(b);
       if (aCoordinate !== bCoordinate) return aCoordinate - bCoordinate;
+      const rank = compareTies?.(a.relation, b.relation);
+      if (rank) return rank;
       const aKey = `${a.relation.id || ''}\u0000${a.relation.from}\u0000${a.relation.to}\u0000${a.relation.label || ''}`;
       const bKey = `${b.relation.id || ''}\u0000${b.relation.from}\u0000${b.relation.to}\u0000${b.relation.label || ''}`;
       return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
@@ -1935,36 +1953,43 @@ export function authoredStraightRouteAttrs(relation, points) {
     : '';
 }
 
-export function roundedPath(points, radius) {
+// `clamp` bounds each corner by that fraction of its shorter neighbouring
+// segment. The default 0.5 lets two corners meet at a segment midpoint. An
+// object `{ segment, approach }` also keeps up to `approach` px of straight
+// final run before the arrowhead (never less than a quarter of that run).
+export function roundedPath(points, radius, clamp = 0.5) {
   if (points.length < 3 || radius <= 0) {
     return polylinePath(points);
   }
 
   const commands = [`M ${points[0][0]} ${points[0][1]}`];
-  walkRoundedPath(points, radius, (end, control) => {
+  walkRoundedPath(points, radius, clamp, (end, control) => {
     commands.push(control ? `Q ${control[0]} ${control[1]} ${end[0]} ${end[1]}` : `L ${end[0]} ${end[1]}`);
   });
   return commands.join(' ');
 }
 
-export function roundedPathSegments(points, radius) {
+export function roundedPathSegments(points, radius, clamp = 0.5) {
   const segments = [];
   let start = points[0];
-  walkRoundedPath(points, radius, (end, control, sourceSegment, nextSourceSegment) => {
+  walkRoundedPath(points, radius, clamp, (end, control, sourceSegment, nextSourceSegment) => {
     segments.push({ start, end, control, sourceSegment, nextSourceSegment });
     start = end;
   });
   return segments;
 }
 
-function walkRoundedPath(points, radius, append) {
+function walkRoundedPath(points, radius, clamp, append) {
+  const segmentClamp = typeof clamp === 'number' ? clamp : clamp.segment;
+  const approach = typeof clamp === 'number' ? 0 : clamp.approach;
   for (let i = 1; i < points.length - 1; i += 1) {
     const [px, py] = points[i - 1];
     const [cx, cy] = points[i];
     const [nx, ny] = points[i + 1];
     const prevLen = Math.hypot(cx - px, cy - py);
     const nextLen = Math.hypot(nx - cx, ny - cy);
-    const r = Math.min(radius, prevLen / 2, nextLen / 2);
+    let r = Math.min(radius, prevLen * segmentClamp, nextLen * segmentClamp);
+    if (approach && i === points.length - 2) r = Math.min(r, Math.max(nextLen - approach, nextLen * 0.25));
     if (r < 1) {
       append(points[i], undefined, i - 1);
       continue;
@@ -2109,34 +2134,54 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   // single-line rect and lands a 27px two-line rect (dataflow classification,
   // lifecycle note) back on the obstacle it must clear.
   const blockers = obstacles ? [...obstacles] : [obstacle];
+  const clearance = strictObstacles ? 0 : -2;
+  const rectAt = (x, y) => ({ x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height });
   const clearsObstacles = (x, y) => {
-    const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
-    return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
+    const rect = rectAt(x, y);
+    return blockers.every(blocker => !rectsOverlap(rect, blocker, clearance));
   };
-  const geometric = [
-    { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
-    { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
-  ].filter(({ y }) => anchorX !== null
+  const fitsAt = y => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && clearsObstacles(anchorX, y));
+    && clearsObstacles(anchorX, y);
+  const below = (blocker, gap) => blocker.y + blocker.height + gap - yOffset;
+  const above = (blocker, gap) => blocker.y - gap - labelRect.height - yOffset;
+  const padding = 4;
+  const placements = [
+    { name: 'below', y: Math.round(below(obstacle, padding)) },
+    { name: 'above', y: Math.round(above(obstacle, padding)) },
+  ].filter(({ y }) => fitsAt(y));
+  // Padding is a preference for edits. Start flush and move just past any
+  // blockers there, keeping fractional edges for this geometry-only check.
+  const tighterSlotFits = (anchor, farther) => {
+    const flush = anchor(obstacle, clearance);
+    const rect = rectAt(anchorX, flush);
+    let y = flush;
+    for (const blocker of blockers) {
+      if (!rectsOverlap(rect, blocker, clearance)) continue;
+      y = farther(y, anchor(blocker, clearance));
+      if (Math.abs(y - flush) > padding - clearance) return false;
+    }
+    return fitsAt(y);
+  };
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
   ];
-  const unavailable = () => {
+  const unavailable = (unverified) => {
     // Only the vertical slots beside the named obstacle were tried, so an
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : exactOnly
+      : exactOnly || unverified || tighterSlotFits(below, Math.max) || tighterSlotFits(above, Math.min)
         ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
         : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
     return { message: lines.join('\n'), placements: [] };
   };
-  const placements = repairFits
-    ? geometric
-    : geometric.filter(({ y }) => !placementFits || placementFits(anchorX, y));
-  if (!placements.length) return unavailable();
+  if (!placements.length) return unavailable(false);
+  // A scene check can reject every edit even when a vertical slot is clear.
+  const candidates = repairFits || !placementFits
+    ? placements
+    : placements.filter(({ y }) => placementFits(anchorX, y));
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
@@ -2165,7 +2210,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     return { edit, text };
   };
   const keptPlacements = [];
-  const hint = placements
+  const hint = candidates
     .flatMap(({ name, y }) => {
       const relative = relativeCandidate(y);
       const showAbsolute = !repairFits || repairFits({ labelAt: [anchorX, y] });
@@ -2178,7 +2223,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
       return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
-  if (!hint) return unavailable();
+  if (!hint) return unavailable(true);
   lines.push(`  Suggested fix: ${hint}`);
   return { message: lines.join('\n'), placements: keptPlacements };
 }

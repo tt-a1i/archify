@@ -1,6 +1,12 @@
 # Code Analysis Quick Start
 
-An explicitly requested GitHub PR uses the same workbench:
+[Start locally](#start-locally) · [Prepare a report](#agent-entry-and-investigation) · [Review a PR](#review-a-github-pr) · [Compare commits](#offline-review-of-two-local-commits) · [Check in CI](#terminal-and-ci-code-analysis-check) · [Ask about source](#investigate-a-source-question) · [Language matrix](LANGUAGE-REFERENCE.md#capability-matrix)
+
+Run commands from the `archify/` package directory.
+
+## Review a GitHub PR
+
+For an explicitly requested PR, use the same workbench:
 
 ```sh
 node bin/archify.mjs code-analysis prepare /path/to/repo --pr https://github.com/OWNER/REPO/pull/42 --out out/pr-42 --locale zh-CN
@@ -66,7 +72,7 @@ text. The HTML includes captured source excerpts and tasks. Share it with
 people who may read that source. You can also use the same pinned options with
 `archify start` or `code-analysis serve`.
 
-From the `archify/` package directory inside the Archify repository:
+## Start locally
 
 ```sh
 npm start -- "/path/to/project" --locale zh-CN
@@ -88,24 +94,14 @@ The source panel marks captured changes against the base commit: green gutters f
 
 If the architecture JSON changes or becomes unavailable after startup, the analysis request is rejected and the page asks you to regenerate the diagram. Restart with the updated JSON and open the new URL. The server never rewrites your input JSON or silently combines a new architecture with the previous diagram.
 
-JavaScript, TypeScript, Python, Java, Go, Rust, C and C++ are selectable. Select one
-with `--language ts|py|java|go|rust|c|cpp`; `ts` covers both JavaScript and TypeScript.
-Each run uses one adapter; the [language reference](LANGUAGE-REFERENCE.md) has example commands and limits. A JS/TS or Python tree that also holds `.java` files
-keeps its language unless its root has a Maven/Gradle build file (see the
-[upgrade note](JAVA.md)). Choose explicitly for a mixed-language root. Add
-`--map overlay-map.json` when you need an explicit mapping between diagram
-components and code modules.
-
-Language extraction has its own prerequisites:
-
-| Adapter | Required tools and source scope |
-| --- | --- |
-| `ts` | Node.js; the module's bundled TypeScript parser. |
-| `py` | Node only; transplanted Pyright parser, Python 3.14 syntax by default. Set `python.targetVersion` to 3.8–3.15. |
-| `java` | Node.js; the module's bundled `java-parser` dependency; no JDK or project build. |
-| `go` | Go 1.18+ and a root `go.mod`; see [Go scope and tooling](GO.md). |
-| `rust` | Cargo/rustc 1.71+, a root `Cargo.toml` and the locked helper dependencies; see [Rust scope and tooling](RUST.md). |
-| `c`, `cpp` | An existing `compile_commands.json`, Python clang bindings and libclang; see [C/C++ scope and tooling](C_CPP.md). |
+Each run selects one adapter. For mixed roots, choose explicitly with
+`--language ts|py|java|kotlin|go|rust|c|cpp`. The [language matrix](LANGUAGE-REFERENCE.md#capability-matrix)
+covers extraction tools, complexity, call models, source questions and C6.
+JS/TS, Python, Java and Kotlin run in Node by default. Python extraction
+needs no interpreter. Java can opt into [JDK binding](JAVA.md#optional-jdk-method-binding).
+When a non-JVM adapter matches, Java and Kotlin remain eligible for automatic
+selection only with a root Maven/Gradle build or Gradle settings file.
+Use `--map overlay-map.json` with `--ir` for explicit component mapping.
 
 The Go and Rust adapters compile Archify's source helper, not the target
 project. Rust's first use may fetch the helper's locked dependencies; cached
@@ -126,7 +122,7 @@ Code Analysis is independent of native diagrams, explainers and stories. Ordinar
 node bin/archify.mjs code-analysis prepare /path/to/repo --out out/project-analysis --language ts --locale zh-CN
 ```
 
-Use `--ir architecture.json` only for an existing relevant diagram or an explicit request to align authored architecture boundaries. Do not author JSON merely to unlock analysis. Each run handles one adapter and discloses other languages; select the adapter from source counts. Tool prerequisites and first-run installs affect preparation time, so report measured latency rather than a fixed speed promise.
+Use `--ir architecture.json` only for an existing relevant diagram or an explicit request to align authored architecture boundaries. Do not author JSON merely to unlock analysis. Each run handles one adapter and discloses other languages; select the adapter from source counts. Tool prerequisites and first-run helper builds affect preparation time, so report measured latency rather than a fixed speed promise.
 
 `prepare` shares extraction, rules, tasks and result publication with `serve`, then exits. The JSON receipt gives scoped counts, coverage, priority leads and `html` (`out/project-analysis/analysis/repo.analysis.html`); `diagram` is null without IR, otherwise names the untouched delivered diagram. Open the HTML directly: the workbench and Atlas are ready offline, with captured tasks, source excerpts, an architecture brief and manual-copy fallbacks.
 
@@ -315,7 +311,7 @@ In the Atlas, focusing any module marks the files other modules import, whether 
 
 ## Function complexity
 
-Every Python and JS/TS function is measured the same way. **Cyclomatic complexity** is 1 plus one for each decision point:
+All adapters report complexity for measured functions. For Python and JS/TS, **cyclomatic complexity** starts at 1 and increases by one for each decision point below.
 
 Java methods and constructors use the same thresholds, with the Java-specific decision points and naming described in [Java complexity](JAVA.md#complexity).
 
@@ -326,7 +322,7 @@ Java methods and constructors use the same thresholds, with the Java-specific de
 | Error handling | `except` | `catch` |
 | Conditional expressions | `x if c else y` | `c ? x : y` |
 | Cases | non-default `case` | non-default `case` |
-| Boolean operators | each extra `and`/`or` operand | each `&&`, `||`, `??` (and `&&=`, `||=`, `??=`) |
+| Boolean operators | each extra `and`/`or` operand | each `&&`, `\|\|`, `??` (and `&&=`, `\|\|=`, `??=`) |
 | Comprehensions | each `for`/`if` clause | — |
 
 Optional chaining (`?.`) is not counted. **Nesting depth** is the deepest stack of blocks; `elif`/`else if` stays at its `if`'s depth.
@@ -444,7 +440,7 @@ caller's working directory. On Windows select the native `.exe`, not an npm
 `.cmd` launcher. No detector is downloaded or installed by an analysis run.
 When the block is absent, `enabled` is false, or `ignore` includes
 `redundancy/duplicate-block`, the optional executable is not probed or run.
-The selected language's extraction prerequisites above still apply. C6 adds
+The [extraction prerequisites](LANGUAGE-REFERENCE.md#capability-matrix) still apply. C6 adds
 the jscpd executable to that setup; it does not replace the language adapter.
 
 The mode is `weak`: whitespace and comments are ignored, while identifiers and
@@ -643,20 +639,25 @@ The contract is `schemas/ai-task.schema.json`; examples for each finding kind an
 
 ### Investigate a source question
 
-To investigate a JS/TS function or feature without a finding:
+Start with the [language matrix](LANGUAGE-REFERENCE.md#capability-matrix).
+Outside JS/TS, pass a saved analysis directory for supported entries. C/C++
+headers also require `--context <translation-unit>`. Kotlin supports extraction
+and complexity but neither question mode.
+
+For example, investigate a JS/TS function without a finding:
 
 ```sh
 node bin/archify.mjs code-analysis task .analysis --question "How does this function validate its input?" --entry src/validate.mjs --function validate --root "/path/to/project" --format json --out question.json --json
 ```
 
-Entries may be `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`; `.d.ts`, `.d.mts` and `.d.cts` declaration files are rejected because their call bodies are not captured. Use an existing analysis directory when available; omitting it keeps missing facts explicit. `--function` is optional and accepts a captured name or qualified name. The output records entry/source identity, direct import freshness, captured and indexed scope, and up to 40 calls in the selected source range. Inspect `calls.coverage`, `total` and `omitted`: unavailable coverage has a null total; a captured zero only means no collected CallExpressions in that range. The JSON receipt repeats call coverage so it remains visible with `--json`.
+JS/TS entries may be `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`; `.d.ts`, `.d.mts` and `.d.cts` declaration files are rejected because their call bodies are not captured. Use an existing analysis directory when available; omitting it keeps missing facts explicit. `--function` is optional and accepts a captured name or qualified name. The output records entry/source identity, direct import freshness, captured and indexed scope, and up to 40 calls in the selected source range. Inspect `calls.coverage`, `total` and `omitted`: unavailable coverage has a null total; a captured zero only means no collected CallExpressions in that range. The JSON receipt repeats call coverage so it remains visible with `--json`.
 
 Changed or unavailable entry facts and entry parse errors return exit 1. A usable entry returns exit 0 even when call coverage is unavailable; the output remains `orientation-only`. Neither code means the semantic question has been answered. Call targets describe supported lexical bindings, with separate source-freshness checks, not runtime execution or complete impact. The host Agent completes the [function analysis workflow](FUNCTION-ANALYSIS.md), reading current source and verifying consequential claims before delivering an answer. Finding export and verification options remain separate from question mode.
 
 ### Investigate a changed source file
 
-Capture two JS/TS roots using the
-current extractor and one analysis configuration:
+Use an entry suffix from the [paired column](LANGUAGE-REFERENCE.md#capability-matrix)
+to select one extractor for both roots. For example, compare a JS/TS file:
 
 ```sh
 node bin/archify.mjs code-analysis task --question "Which source paths changed?" --base-root "/path/to/base" --root "/path/to/head" --entry src/validate.mjs --format json --out "/path/to/review/change.json" --json
@@ -666,7 +667,7 @@ node bin/archify.mjs code-analysis task --question "Which source paths changed?"
 uncommitted sources; it reads files without executing the target application. It
 compares text/function locations, records lexical call references and keeps module
 import references separate. It does not use an existing analysis directory or
-accept `--function`. Optional `--config` applies one analysis configuration to both
+accept `--function` or `--context`. Optional `--config` applies one analysis configuration to both
 sides; observed compiler/package differences limit binding attribution.
 
 The receipt reports per-side `definitionCoverage` and any incomplete-coverage

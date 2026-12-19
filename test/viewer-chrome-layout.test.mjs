@@ -6,13 +6,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 import { MIN_PROJECTED_NODE_TEXT_PX } from '../archify/renderers/shared/desktop-readability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-viewer-chrome-layout-'));
 const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
+const pool = createSharedVisualBrowser(chromePath);
+test.after(() => pool.close());
 const renderedArtifacts = new Map();
 
 const CASES = {
@@ -96,6 +99,8 @@ async function waitForLayout(browser, sessionId) {
           sampledFrames += 1;
           var container = document.querySelector('.diagram-container');
           var current = [
+            rect(document.querySelector('.header-row')),
+            rect(document.querySelector('.toolbar')),
             rect(container),
             rect(container && container.querySelector(':scope > svg')),
             rect(document.querySelector('.diagram-nav')),
@@ -185,6 +190,8 @@ async function finalGeometry(browser, sessionId) {
       minimumProjectedNodeTextPx: minimumProjectedNodeTextPx,
       stageGap: navRect && stageRect ? navRect.top - stageRect.bottom : null,
       dockStageIntersectionArea: stageDockIntersectionArea,
+      legendItemOverlaps: Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'))
+        .filter(item => area(item.getBoundingClientRect(), navRect) > 0).map(item => item.textContent),
       legendDockIntersectionArea: stageDockIntersectionArea > 0 ? area(legendRect, navRect) : 0,
       semanticDockIntersectionArea: semanticDockIntersectionArea,
       legendLensIntersectionArea: area(legendRect, lensRect),
@@ -280,7 +287,7 @@ test('Viewer chrome remains outside the canonical SVG export boundary', () => {
 test('Dock Safe Rail keeps typed renderers clear across themes, Presentation, and low-height desktops', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   const matrix = Object.keys(CASES).flatMap((mode) => [
     { mode, theme: 'light', width: 1440, height: 820, present: false },
     { mode, theme: 'dark', width: 1440, height: 900, present: true },
@@ -316,7 +323,7 @@ test('Dock Safe Rail keeps typed renderers clear across themes, Presentation, an
 test('an artifact with no Legend still receives the desktop stage rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, renderWithoutLegend());
     const receipt = await finalGeometry(browser, sessionId);
@@ -333,7 +340,7 @@ test('an artifact with no Legend still receives the desktop stage rail', {
 test('Dock Safe Rail resolves a forced Legend collision across the shared diagram viewer', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     for (const [mode, example] of Object.entries(CASES)) {
       const sessionId = await load(browser, render(mode, example));
@@ -362,6 +369,7 @@ test('Dock Safe Rail resolves a forced Legend collision across the shared diagra
       await waitForLayout(browser, sessionId);
       const receipt = await finalGeometry(browser, sessionId);
       assert.ok(receipt.reserve > 0, `${mode}: ${JSON.stringify(receipt)}`);
+      assert.deepEqual(receipt.legendItemOverlaps, [], mode);
       assert.equal(receipt.legendDockIntersectionArea, 0, `${mode}: ${JSON.stringify(receipt)}`);
       assert.ok(receipt.stageGap >= 9, `${mode}: ${JSON.stringify(receipt)}`);
     }
@@ -381,7 +389,7 @@ test('Maka remains collision-free at the reported Retina-equivalent viewport', {
     path.resolve(skillRoot, '..', 'examples', 'maka-architecture.architecture.json'),
     output,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, output, { width: 1484, height: 724 });
     const receipt = await evaluate(browser, sessionId, `(function () {
@@ -406,7 +414,7 @@ test('Maka remains collision-free at the reported Retina-equivalent viewport', {
 test('a real 5px Legend gap keeps the stage rail and Legend clear', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -434,7 +442,7 @@ test('a real 5px Legend gap keeps the stage rail and Legend clear', {
 test('Presentation keeps its visible Dock clear of a colliding Legend', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture), { query: '?present=1' });
     await evaluate(browser, sessionId, `(function () {
@@ -462,7 +470,7 @@ test('Presentation keeps its visible Dock clear of a colliding Legend', {
 test('manual zoom and pan reschedules Legend and Dock collision measurement', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -492,7 +500,7 @@ test('manual zoom and pan reschedules Legend and Dock collision measurement', {
 test('camera pan clips authored relationship paint at the protected stage boundary', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     await evaluate(browser, sessionId, `(function () {
@@ -524,7 +532,7 @@ test('camera pan clips authored relationship paint at the protected stage bounda
 test('the initial architecture Dock leaves the formatted-result return readable', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const spec = JSON.parse(fs.readFileSync(
     path.join(__dirname, 'fixtures/reader-readability/synthetic-wide.architecture.json'), 'utf8'));
@@ -541,10 +549,14 @@ test('the initial architecture Dock leaves the formatted-result return readable'
   fs.writeFileSync(input, JSON.stringify(spec));
   execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
   await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
+  await assertDockClearsEdge(browser, 'formatted result');
+});
+
+async function assertDockClearsEdge(browser, label) {
   const geometry = await evaluate(browser, await browser.sessionPromise, `(() => {
     const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
-    const plate = document.querySelector('g[data-edge-label="formatted result"] > rect').getBoundingClientRect();
-    const edge = document.querySelector('path[data-edge-label="formatted result"]');
+    const plate = document.querySelector('g[data-edge-label="${label}"] > rect').getBoundingClientRect();
+    const edge = document.querySelector('path[data-edge-label="${label}"]');
     const length = edge.getTotalLength();
     const matrix = edge.getScreenCTM();
     const contains = rect => rect.right > dock.left && rect.left < dock.right
@@ -552,22 +564,154 @@ test('the initial architecture Dock leaves the formatted-result return readable'
     const hitsRoute = Array.from({ length: 33 }, (_, index) => edge.getPointAtLength(length * index / 32)
       .matrixTransform(matrix)).some(point => contains({ left: point.x - 1, right: point.x + 1,
         top: point.y - 1, bottom: point.y + 1 }));
-    const liftedTop = innerHeight - 16 - dock.height;
-    return { hitsRoute, hitsPlate: contains(plate), dockWidth: dock.width, scroll: scrollY,
-      floatingWouldHit: dock.left < plate.right && dock.right > plate.left
-        && liftedTop < plate.bottom && innerHeight - 16 > plate.top };
+    return { hitsRoute, hitsPlate: contains(plate), dockWidth: dock.width, scroll: scrollY };
   })()`);
   assert.equal(geometry.scroll, 0);
   assert.ok(geometry.dockWidth > 0);
-  assert.equal(geometry.floatingWouldHit, true, JSON.stringify(geometry));
   assert.equal(geometry.hitsRoute, false);
   assert.equal(geometry.hitsPlate, false);
+}
+
+function automaticWorkflow() {
+  const output = path.join(tmp, 'automatic-flow.html');
+  const input = path.join(tmp, 'automatic-flow.json');
+  const steps = ['Detect', 'Triage', 'Contain', 'Recover', 'Verify'];
+  const workflow = {
+    diagram_type: 'workflow', schema_version: 2, layout: { mode: 'auto' },
+    meta: { title: 'Incident response', output: 'flow.html', quality_profile: 'showcase', legend: { mode: 'hidden' } },
+    lanes: steps.map(id => ({ id, label: id })),
+    nodes: steps.map(id => ({ id, label: id, type: 'backend', lane: id })),
+    edges: steps.slice(1).map((to, i) => ({ from: steps[i], to, label: to + ' request' })),
+  };
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'workflow', input, output]);
+  return output;
+}
+
+test('the initial Dock leaves an automatically routed workflow handoff and caption readable', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  await load(browser, automaticWorkflow(), { width: 1024, height: 560 });
+  await assertDockClearsEdge(browser, 'Recover request');
+});
+
+test('a workflow caption pinned inside the floating Dock footprint prevents the lift', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const session = await load(browser, render('workflow', CASES.workflow), { width: 1024, height: 560 });
+  // Isolate one real caption from the other obstacles. First observe the
+  // actual lifted Dock with that caption hidden, then pin it at its centre.
+  await evaluate(browser, session, `(() => {
+    const svg = document.querySelector('.diagram-container > svg');
+    svg.querySelectorAll('[data-node-id], [data-edge-from], text').forEach(el => el.style.visibility = 'hidden');
+    window.dispatchEvent(new Event('resize'));
+  })()`);
+  await waitForLayout(browser, session);
+  const floating = await evaluate(browser, session, `(() => {
+    const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+    const label = document.querySelector('g[data-edge-label]');
+    const plate = label.querySelector('rect').getBoundingClientRect();
+    const point = (x, y) => new DOMPoint(x, y).matrixTransform(label.getScreenCTM().inverse());
+    const from = point(plate.left + plate.width / 2, plate.top + plate.height / 2);
+    const to = point(dock.left + dock.width / 2, dock.top + dock.height / 2);
+    label.setAttribute('transform', 'translate(' + (to.x - from.x) + ' ' + (to.y - from.y) + ')');
+    label.style.visibility = 'visible';
+    label.querySelector('text').style.visibility = 'visible';
+    window.dispatchEvent(new Event('resize'));
+    return dock.toJSON();
+  })()`);
+  assert.ok(floating.bottom <= 560 && floating.width > 0, JSON.stringify(floating));
+  await waitForLayout(browser, session);
+  const { plate, dock } = await evaluate(browser, session, `({
+    plate: document.querySelector('g[data-edge-label] > rect').getBoundingClientRect().toJSON(),
+    dock: document.querySelector('.diagram-nav').getBoundingClientRect().toJSON(),
+  })`);
+  const overlaps = box => box.right > plate.left && box.left < plate.right && box.bottom > plate.top && box.top < plate.bottom;
+  assert.ok(overlaps(floating), JSON.stringify({ floating, plate }));
+  assert.equal(overlaps(dock), false);
+  assert.ok(dock.top > plate.bottom);
+
+  // A large prefix of unrelated labels must not force a full scan on
+  // every scroll frame or let the dock obscure the late caption.
+  const dense = await evaluate(browser, session, `(async () => {
+    const svg = document.querySelector('.diagram-container > svg');
+    const prefix = document.createDocumentFragment();
+    const reads = new Map();
+    const count = 1024;
+    for (let i = 0; i < count; i++) {
+      const label = document.createElementNS(svg.namespaceURI, 'text');
+      label.textContent = 'Offscreen';
+      label.getBoundingClientRect = function () {
+        const frame = document.timeline.currentTime;
+        reads.set(frame, (reads.get(frame) || 0) + 1);
+        return Element.prototype.getBoundingClientRect.call(this);
+      };
+      prefix.append(label);
+    }
+    svg.prepend(prefix);
+    scrollTo(0, 2);
+    await Archify.layoutStability.whenStable();
+    const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+    const plate = svg.querySelector('g[data-edge-label] rect').getBoundingClientRect();
+    return { peak: Math.max(0, ...reads.values()), count, clear: dock.top > plate.bottom };
+  })()`, true);
+  assert.ok(dense.peak < dense.count, JSON.stringify(dense));
+  assert.ok(dense.clear);
+});
+
+test('the desktop dock clears visible content before and after scrolling and remains reachable', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  for (const [example, width, height, selector] of [
+    ['incident-response.workflow.json', 1366, 768, '[data-node-id="recover"]'],
+    [CASES.workflow, 1024, 560, '[data-node-id="external"]'],
+    ['payment-processors.class.json', 1024, 560, '[data-node-id="paypal_wallet"]'],
+    ['subscription-billing.erd.json', 1024, 560, '[data-node-id="refund"]'],
+    ['payment-platform.tree.json', 1280, 480, '[data-node-id="reconciliation"]'],
+    ['drilldown-api.sequence.json', 1024, 560, 'g[data-edge-from="db"] text'],
+  ]) {
+    const session = await load(browser, render(example.split('.').at(-2), example), { width, height });
+    const overlapsContent = `(() => {
+      const content = document.querySelector('${selector}').getBoundingClientRect();
+      const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+      return content.left < dock.right && content.right > dock.left
+        && content.top < dock.bottom && content.bottom > dock.top;
+    })()`;
+    assert.equal(await evaluate(browser, session, overlapsContent), false, example);
+    await evaluate(browser, session, 'scrollTo(0, 2)');
+    await waitForLayout(browser, session);
+    assert.equal(await evaluate(browser, session, 'scrollY'), 2, example);
+    assert.equal(await evaluate(browser, session, overlapsContent), false, example + ' after scrolling');
+    await evaluate(browser, session, "document.querySelector('.diagram-nav').scrollIntoView({ block: 'end' })");
+    await waitForLayout(browser, session);
+    assert.ok(await evaluate(browser, session, `(() => {
+      const button = document.querySelector('.diagram-nav [data-view="in"]');
+      const box = button.getBoundingClientRect();
+      return scrollY > 0 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })()`), example);
+
+    // Keep the same bounds but hide the paint to measure where the dock would float.
+    await evaluate(browser, session, `(() => {
+      const style = document.createElement('style');
+      style.textContent = '.diagram-container svg :is([data-node-id], [data-edge-from], text) { visibility: hidden !important; }';
+      document.head.appendChild(style);
+      scrollTo(0, 0);
+    })()`);
+    await waitForLayout(browser, session);
+    assert.equal(await evaluate(browser, session, overlapsContent), true, example);
+  }
 });
 
 test('a diagonal route outside the lifted Dock leaves the controls in view', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const input = path.join(__dirname, 'fixtures/architecture-route-regressions/dock-false-overlap-diagonal.json');
   const output = path.join(tmp, 'dock-diagonal.html');
@@ -584,7 +728,7 @@ test('a diagonal route outside the lifted Dock leaves the controls in view', {
 test('live camera transitions keep authored relationship paint outside the Dock on every frame', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   const artifact = render('architecture', CASES.architecture);
   const scenarios = [
     { name: 'zoom-in', setupZoomClicks: 7, action: 'in', duration: 260, clearsClip: false },
@@ -662,7 +806,7 @@ test('live camera transitions keep authored relationship paint outside the Dock 
 test('zoom keeps the desktop rail stable and reports protected stage geometry', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -693,7 +837,7 @@ test('zoom keeps the desktop rail stable and reports protected stage geometry', 
 test('Reset followed immediately by zoom and pan retains a collision-free desktop rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -725,7 +869,7 @@ test('Reset followed immediately by zoom and pan retains a collision-free deskto
 test('zoomed camera restores its bounded desktop rail after crossing the mobile breakpoint', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture));
     const baseline = await finalGeometry(browser, sessionId);
@@ -772,7 +916,7 @@ test('zoomed camera restores its bounded desktop rail after crossing the mobile 
 test('localized multiline Legends remain clear across required viewports, themes, and presets', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   // Cover every supported viewport and every theme/preset pair without the
   // 32-state Cartesian product of shared collision code.
   const cases = [
@@ -846,7 +990,7 @@ test('localized multiline Legends remain clear across required viewports, themes
 test('Semantic Lens and Radar protect the final Legend and Dock rectangles', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture), { width: 1440, height: 900 });
     await evaluate(browser, sessionId, `document.getElementById('btn-semantic-lens').click()`);
@@ -871,7 +1015,7 @@ test('Semantic Lens and Radar protect the final Legend and Dock rectangles', {
 test('Radar, Passport, Legend, and Dock remain mutually clear on desktop and narrow viewports', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const artifact = render('architecture', CASES.architecture);
     for (const viewport of [
@@ -905,7 +1049,7 @@ test('Radar, Passport, Legend, and Dock remain mutually clear on desktop and nar
 test('mobile, embed, and print keep zero reserve while hidden Legends retain the stage rail', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     let sessionId = await load(browser, render('architecture', CASES.architecture), { width: 720, height: 900 });
     let receipt = await finalGeometry(browser, sessionId);
@@ -939,7 +1083,7 @@ test('mobile, embed, and print keep zero reserve while hidden Legends retain the
 test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async (t) => {
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   const evidence = process.env.ARCHIFY_CHROME_LAYOUT_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
@@ -1006,6 +1150,14 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
       const initial = await state('threshold-initial');
       for (const width of [719, 720, 721, 1023, 1024, 1025, 720, 1440]) {
         await resize(width);
+        const placement = await run(`(() => {
+          const row = document.querySelector('.header-row').getBoundingClientRect();
+          const tools = document.querySelector('.toolbar').getBoundingClientRect();
+          if (!row.width || !tools.width) return 'missing';
+          if (row.top >= tools.bottom) return 'below';
+          return row.right <= tools.left ? 'beside' : 'overlap';
+        })()`);
+        assert.equal(placement, width <= 721 ? 'below' : 'beside', `title at ${width}px`);
         const current = await state(`threshold-${width}-${observations.length}`);
         assert.equal(current.geometry.receiptEligible, width > 720);
         assert.equal(current.reader, width >= 1024 ? 'adaptive' : null);
@@ -1014,6 +1166,40 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
         else clearStage(current);
         if (width === 1440) assert.equal(current.reserve, initial.reserve);
       }
+    });
+
+    await t.test('a CJK title uses the space up to the toolbar and stacks on narrow desktops', async () => {
+      const titled = variant('cjk-title', `
+        document.querySelector('.header h1').textContent = 'Agent Insight 会话日志到复盘报告的数据流';
+        // Offset the toolbar from the header edge so its width alone cannot predict the overlap.
+        document.querySelector('.toolbar').style.right = '1rem';`);
+      const placement = () => run(`(() => {
+        const header = document.querySelector('.header');
+        const row = header.querySelector('.header-row');
+        const bounds = row.getBoundingClientRect();
+        const title = row.querySelector('h1');
+        const tools = document.querySelector('.toolbar').getBoundingClientRect();
+        const padding = parseFloat(getComputedStyle(header).paddingRight);
+        return {
+          lines: title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight),
+          below: bounds.top >= tools.bottom,
+          clear: bounds.right <= tools.left,
+          clearance: tools.left - (header.getBoundingClientRect().right - padding),
+          gap: parseFloat(getComputedStyle(row).columnGap),
+          padding
+        };
+      })()`);
+      await load(browser, titled, { width: 960 });
+      const wide = await placement();
+      assert.equal(wide.lines, 1, 'the full title fits beside the toolbar');
+      assert.ok(!wide.below && wide.clear);
+      assert.ok(wide.clearance >= wide.gap && wide.clearance < wide.gap + 1, JSON.stringify(wide));
+
+      // At 800px the measured space would allow twelve em, but the fallback budget would not.
+      await resize(800);
+      const narrow = await placement();
+      assert.ok(narrow.below);
+      assert.equal(narrow.padding, 0);
     });
 
     await t.test('automatic observer callbacks handle navigation size, visibility and content changes', async () => {
@@ -1171,7 +1357,7 @@ test('theme switches repaint the page and diagram without dropping the desktop r
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
   const file = render('architecture', CASES.architecture);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     for (const initialTheme of ['dark', 'light']) {
       const theme = initialTheme === 'dark' ? 'light' : 'dark';
@@ -1220,3 +1406,25 @@ test('theme switches repaint the page and diagram without dropping the desktop r
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('the lifted desktop toolbar leaves every lifecycle legend item exposed', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const session = await load(browser, render('lifecycle', CASES.lifecycle), { width: 1440, height: 900 });
+  // Put the last item at the viewport floor where the toolbar would float.
+  await evaluate(browser, session, `(() => {
+    const panel = document.querySelector('.diagram-container');
+    const nav = panel.querySelector('.diagram-nav');
+    const last = [...panel.querySelectorAll('[data-legend-semantic-kind]')].at(-1).getBoundingClientRect();
+    panel.style.transform = 'translateY(' + (innerHeight - 40 - last.top) + 'px)';
+    nav.style.right = 'auto';
+    nav.style.left = (last.left - panel.getBoundingClientRect().left) + 'px';
+    window.dispatchEvent(new Event('resize'));
+  })()`);
+  await waitForLayout(browser, session);
+  const receipt = await finalGeometry(browser, session);
+  assert.deepEqual(receipt.legendItemOverlaps, []);
+  assert.ok(receipt.navBottom > 900, 'toolbar stays below the legend until scrolled into view');
+});

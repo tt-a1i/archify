@@ -15,7 +15,7 @@ export function collectExplanations(diagramType, diagram) {
   return Object.keys(explanations).length ? explanations : null;
 }
 
-const RELATIONSHIP_COLLECTIONS = {
+export const RELATIONSHIP_COLLECTIONS = {
   architecture: 'connections',
   workflow: 'edges',
   sequence: 'messages',

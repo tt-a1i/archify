@@ -2,9 +2,11 @@
 
 ## Failed finalize and candidate repair
 
-`finalize` stops at the first non-passing gate. Use compact stdout or `evidence.summaryReceipt`; read its full sidecar only when the summary lacks evidence needed for a coherent repair. A receipt with four artifact checks is basic validation, not showcase acceptance: require all nine checks, zero composition errors, and zero warnings. Fix `meta.quality_profile` and schema errors before geometry. A dense full-schema ERD may keep `standard` for its first complete-field pass: require zero structural errors, no edge-through-node failures, complete field rows, and a readable grouped grid, and record composition warnings instead of spending unbounded time on them.
+Each `finalize` attempt stops at the first non-passing gate. Use compact stdout or `evidence.summaryReceipt`; read its full sidecar only when the summary lacks evidence needed for a coherent repair. A receipt with four artifact checks is basic validation, not showcase acceptance: require all nine checks, zero composition errors, and zero warnings. Fix `meta.quality_profile` and schema errors before geometry. A dense full-schema ERD may keep `standard` for its first complete-field pass: require zero structural errors, no edge-through-node failures, complete field rows, and a readable grouped grid, and record composition warnings instead of spending unbounded time on them.
 
-When every diagnostic from the first embedded validation is
+With `--candidate-sha256`, `finalize` checks the supplied digest and leaves the candidate unchanged. A validation failure returns the diagnostic without an automatic edit or an instruction to edit in place. Keep a user-frozen input intact. Apply any authorized correction to a new copy and omit the previous digest.
+
+For an editable candidate without that flag, when every diagnostic from the first embedded validation is
 `repository-evidence/line-out-of-range`, `finalize` may narrow an existing
 citation's `end_line` to the last line of its pinned file and retry the complete
 gates once. The start line must already exist in that nonempty file; the source
@@ -25,13 +27,33 @@ checked retry; `autoRepair.outcome` states whether the original was restored.
 Thrown exceptions remain command failures and may leave the last persisted
 receipt at an earlier stage; only a completed passing command is a handoff.
 
-For a validation failure, edit the existing JSON in the connected neighborhood named by diagnostics before rerunning a command. Preserve requested semantics, meaningful labels, source evidence, and fixed or agreed topology. Several routes sharing nodes call for one placement repair; read [Architecture layout repair](architecture-layout-repair.md) for that case. Reflow a blocked main path rather than nudging unrelated labels. Keep unrelated geometry when its composition already reads clearly. Use `--layout-json` before editing only when compact evidence lacks needed measurements. Workflow v2 uses its stable compiler receipt, not solver internals, as authoring evidence.
+For `input/read`, check the reported path against the working directory and locate the readable input before retrying. Keep its contents unchanged. The `--repo-root` flag locates source evidence only.
+
+For a validation failure in an editable draft, edit the existing JSON in the connected neighborhood named by diagnostics before rerunning a command. Preserve requested semantics, meaningful labels, source evidence, and fixed or agreed topology. Several routes sharing nodes call for one placement repair. Read [Architecture layout repair](architecture-layout-repair.md) for that case. Reflow a blocked main path rather than nudging unrelated labels. Keep unrelated geometry when its composition already reads clearly. Use `--layout-json` before editing only when compact evidence lacks needed measurements. Workflow v2 uses its stable compiler receipt, not solver internals, as authoring evidence.
 
 Keep the best candidate that cleared route checks before a viewport repair. If that repair introduces new route collisions, restore the measured layout and address its remaining canvas or text constraint.
 
-After the edit, rerun the complete `finalize` command with `--quality showcase` and, for repository-backed work, `--repo-root <repo-root>`. If the output path already has browser evidence from another candidate, use a fresh `--out-dir <output-stem>.review-<revision>` for both the new `finalize` and any `visual-check`. Omit an earlier `--candidate-sha256` after editing because it binds the previous candidate. Compare diagnostics by code, subject, stage, and evidence, never by declining error count alone. Track the repair limit per persistent issue, using that code, subject, stage, and evidence: a newly exposed issue starts its own repair sequence. If an issue survives two focused repairs, inspect measured geometry or the relevant contract; after one evidence-based retry, report the concrete gap.
+After the edit, rerun the complete `finalize` command at the same effective quality. Pass `--quality standard` for standard work, including a dense ERD using that profile for its first complete-field pass, or `--quality showcase` for showcase work. Keep `meta.quality_profile` aligned with that choice. Include `--repo-root <repo-root>` for repository-backed work. If the output path already has browser evidence from another candidate, use a fresh `--out-dir <output-stem>.review-<revision>` for both the new `finalize` and any `visual-check`. Omit an earlier `--candidate-sha256` after editing because it binds the previous candidate.
+
+Compare diagnostics by code, subject, stage, and evidence, never by declining error count alone. Track the repair limit per persistent issue, using that code, subject, stage, and evidence. A newly exposed issue starts its own repair sequence. If an issue survives two focused repairs, inspect measured geometry or the relevant contract. After one evidence-based retry, report the concrete gap.
 
 Use standalone `validate` only for focused diagnosis, passing `--repo-root` for repository-backed work. Its passing receipt marks `candidateFrozen: true`; run `nextAction.arguments`, replacing only `<output.html>`, without editing, revalidating, or rereading the candidate. Retry later environmental or evidence failures against those frozen bytes. A measured reason to edit creates a new candidate and calls for the complete `finalize` without the old hash.
+
+## Batch delivery
+
+Investigate the repository and write separate candidate JSON files in parallel.
+Group jobs by the **physical directory of the output HTML**. Within each group,
+serialize complete `finalize` and `deliver` calls. Wait for one command to exit
+before starting the next, even for different filenames or symlinked paths.
+For concurrent delivery, give each worker a distinct physical HTML directory
+and separate review evidence directories (omit `--out-dir` or pass a distinct
+path per worker). `finalize --out-dir` relocates review evidence and leaves the
+HTML lock in place.
+
+The directory lock rejects a competing writer with `delivery/concurrent-attempt`.
+Let the owner finish, then retry the blocked command in order. Leave the lock,
+journal and provenance intact. See [Validate and deliver](#validate-and-deliver)
+for ownership checks and stale-lock recovery.
 
 ## Validate and deliver
 
@@ -280,16 +302,21 @@ node bin/archify.mjs deliver <type> <candidate.json> <output.html> --quality sho
 
 Deliver reads the specification once, writes those exact bytes to a private same-directory candidate snapshot, renders that snapshot, runs the complete artifact checker, and only replaces the target after all artifact checks pass. The JSON receipt includes SHA-256 and byte counts for both `specification` and `artifact`. Deliver adds a required [update notice](update-awareness.md) before running the checker. The hash binds the delivered bytes, and the receipt records `updateNotice`. The dismissible notice uses the top bar on wide Viewer diagrams when the title and toolbar leave space, and the footer otherwise. It includes a one-click copy button for a localized Agent update prompt and the official release notes link. Opening the page and copying the prompt work offline and make zero network requests.
 
-For the ordinary agent handoff path, prefer the finalizer:
+For the ordinary agent handoff path, prefer the finalizer. This example uses showcase quality.
 
 ```bash
 node bin/archify.mjs finalize <type> <candidate.json> <output.html> --quality showcase --json
 ```
 
-`finalize` invokes verified `deliver` once, reuses its embedded showcase
-validation result, then runs strict `check --require-provenance` and
-`browser-check --require-provenance`. It stops at the first failed or skipped stage
-and preserves that stage's full receipt. Its stdout is one compact JSON
+`finalize` invokes verified `deliver` once per attempt and reuses its embedded
+validation at the selected quality. Only the [bounded citation repair](#failed-finalize-and-candidate-repair)
+can trigger one `autoRepair` retry of the full sequence after the first validation
+fails. Frozen candidates (`--candidate-sha256`) never enter that retry.
+After `deliver` commits the HTML and provenance, `finalize` runs strict
+`check --require-provenance`, then `browser-check --require-provenance` for
+native diagrams or for an Explainer with `--browser-check`. Each attempt
+stops at the first failed or skipped stage. A later check failure does not
+undo delivery. The full receipt records the failing stage. Stdout is one compact JSON
 object with gate statuses, bounded actionable diagnostics, artifact identity,
 and evidence paths. The same compact object is written atomically to
 `<output-stem>.finalize-summary.json`; use that file for normal failure repair. When diagnostics are truncated, `diagnosticSummary.omittedByCode` counts the unshown entries by diagnostic code without replacing their full subject and repair evidence in the full receipt.
@@ -309,7 +336,8 @@ the connected scene while preserving meaning and user-fixed geometry, then
 finalize again. This suggestion changes no gate or exit status and requires
 no screenshot. A fixed canvas or uncertain measurement receives no suggestion.
 
-A passing finalizer receipt is sufficient evidence for all four gates. Merely
+A passing finalizer receipt is sufficient evidence for all four native diagram gates.
+An Explainer without `--browser-check` records that stage as `not-run`. Merely
 naming the gates or requiring each one to pass does not require replaying their
 standalone commands. Replay an individual command only when the request
 explicitly requires separate executions or focused failure diagnosis needs it.

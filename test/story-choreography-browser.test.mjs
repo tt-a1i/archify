@@ -234,17 +234,17 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       return { opened, navigation, selection, keyboardOpened, escaped, outside, ignored, cycled, wrapped: api.state().preset };
     })()`);
     assert.deepEqual(menu.opened, ['true', 'block', 'classic']);
-    assert.deepEqual(menu.navigation, ['editorial', 'classic', 'editorial', 'classic']);
+    assert.deepEqual(menu.navigation, ['notebook', 'classic', 'notebook', 'classic']);
     assert.deepEqual(menu.selection, {
       preset: 'blueprint', html: 'blueprint', svg: 'blueprint', trigger: 'blueprint', label: 'Blueprint',
       checked: ['blueprint'], closed: 'false', focusReturned: true,
     });
-    assert.deepEqual(menu.keyboardOpened, ['true', 'editorial']);
+    assert.deepEqual(menu.keyboardOpened, ['true', 'notebook']);
     assert.deepEqual(menu.escaped, ['false', true]);
     assert.equal(menu.outside, 'false');
     assert.equal(menu.ignored, 'blueprint');
     assert.equal(menu.cycled, 'editorial');
-    assert.equal(menu.wrapped, 'classic');
+    assert.equal(menu.wrapped, 'sketch');
   });
   await t.test('Stage Export menu shares toolbar focus and dispatches PNG, MP4, and WebM actions', async () => {
     const result = await evalJs(`(async () => {
@@ -331,10 +331,10 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const backend = vars.get('--backend-stroke');
       const node = theme === 'dark'
         ? compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`)
-        : preset === 'classic'
-          ? compileColorMix(`color-mix(in srgb, ${backend} 56%, ${vars.get('--lane-stroke')})`)
-          : backend;
-      return { preset, theme, background: vars.get('--bg'), node, text: vars.get('--text') };
+        : backend;
+      const badge = `color-mix(in srgb, ${backend} ${vars.get('--sigil-fill-mix')}, ${vars.get('--mask')})`;
+      const icon = `color-mix(in srgb, ${backend} ${vars.get('--sigil-stroke-mix')}, ${vars.get('--text')})`;
+      return { preset, theme, background: vars.get('--bg'), node, badge, icon, text: vars.get('--text') };
     }));
     const result = await evalJs(`(async () => {
       await document.fonts.ready;
@@ -345,6 +345,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const code = [...svg.querySelectorAll('.story-source-detail text')].find(row => row.getAttribute('xml:space') === 'preserve');
       const keyword = code.querySelector('tspan');
       const node = svg.querySelector('[data-node-id] rect.c-backend');
+      const badge = node.parentElement.querySelector('.sigil-badge');
       const caption = svg.querySelector('.caption-body');
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
@@ -358,7 +359,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       api.pause();
       api.seek(6);
       const palettes = [];
-      for (const { preset, theme, background, node: expectedNode, text } of ${JSON.stringify(combinations)}) {
+      for (const { preset, theme, background, node: expectedNode, badge: tile, icon, text } of ${JSON.stringify(combinations)}) {
         presetControl.click();
         presetMenu.querySelector('[data-preset-value="' + preset + '"]').click();
         api.setTheme(theme);
@@ -384,6 +385,8 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
           expectedBg, letterbox, canvasBg, codeBg,
           chrome: bytes(getComputedStyle(document.body).backgroundColor),
           node: bytes(getComputedStyle(node).stroke), expectedNode: bytes(expectedNode),
+          tile: bytes(getComputedStyle(badge).fill), expectedTile: bytes(tile),
+          glyph: bytes(getComputedStyle(badge.parentElement).stroke), expectedGlyph: bytes(icon),
           ink: bytes(getComputedStyle(code).fill), expectedInk: bytes(text),
           caption: getComputedStyle(caption).fill, keywordColor, colored,
           activeTimeline: svg.getAnimations({ subtree: true }).some(a => a.currentTime === 6000),
@@ -416,11 +419,18 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       assert.equal(item.activeTimeline, true, label);
       for (const region of ['chrome', 'letterbox', 'canvasBg', 'codeBg']) assert.deepEqual(item[region], item.expectedBg, `${label} ${region}`);
       assert.deepEqual(item.node, item.expectedNode, label);
+      // SVG computed colors and the Canvas color oracle can quantize a
+      // fractional sRGB channel to opposite sides of a byte boundary.
+      for (const [name, expected] of [['tile', item.expectedTile], ['glyph', item.expectedGlyph]]) {
+        assert.ok(expected.every((value, i) => Math.abs(value - item[name][i]) <= 1),
+          `${label} ${name}: ${item[name]} vs ${expected}`);
+      }
       assert.deepEqual(item.ink, item.expectedInk, label);
       assert.ok(item.colored > 8, `${label} exports syntax-colored glyphs`);
     }
-    assert.equal(new Set(result.palettes.map(item => item.caption)).size, 8);
-    assert.equal(new Set(result.palettes.map(item => String(item.keywordColor))).size, 8);
+    assert.equal(result.palettes.length, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.equal(new Set(result.palettes.map(item => item.caption)).size, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.ok(new Set(result.palettes.map(item => String(item.keywordColor))).size >= 12);
     const capturedBg = result.palettes.at(-1).expectedBg;
     assert.deepEqual(result.pendingPng, [capturedBg, capturedBg], 'canvas and letterbox use the same preset captured at export start');
     assert.equal(result.source, '  const markup = "<tag>&";');

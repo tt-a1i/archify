@@ -5,7 +5,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { EXTRACT_RUNNER } from './helpers.mjs';
+import { runExtract } from './helpers.mjs';
+import { extract } from './run-extract.mjs';
 import { describeRepository, stripCredentials } from '../extract/shared/git.mjs';
 function fixture(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-extract-'));
@@ -15,9 +16,6 @@ function fixture(t, files) {
     fs.writeFileSync(path.join(root, name), text);
   }
   return root;
-}
-function extract(root, extra = [], env = process.env) {
-  return spawnSync(process.execPath, [EXTRACT_RUNNER, root, ...extra], { encoding: 'utf8', timeout: 20000, env });
 }
 test('CommonJS directory requires find the captured JS entry behind separate declarations', (t) => {
   const root = fixture(t, {
@@ -43,8 +41,8 @@ test('CommonJS directory requires find the captured JS entry behind separate dec
     'data/data.json': '{}', 'data/index.js': '',
   });
   const file = path.join(root, 'facts.json');
-  const result = extract(root, ['--language', 'ts', '--out', file, '--json']);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const result = extract([root, '--language', 'ts', '--out', file, '--json']);
+  assert.equal(result.status, 0, result.stdout);
   const { imports } = JSON.parse(fs.readFileSync(file, 'utf8'));
   const runtime = createRequire(path.join(root, 'test/use.cjs'));
   const requires = imports.filter(edge => edge.from === 'test/use.cjs' && edge.kind === 'require');
@@ -67,8 +65,8 @@ test('capturing declarations distinguishes a directory require from a type-only 
     'types/only.d.ts': 'export declare const value: number;',
     'config.json': JSON.stringify({ exclude: [] }),
   });
-  const result = extract(root, ['--language', 'ts', '--config', path.join(root, 'config.json')]);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const result = extract([root, '--language', 'ts', '--config', path.join(root, 'config.json')]);
+  assert.equal(result.status, 0, result.stdout);
   const { imports } = JSON.parse(result.stdout);
   assert.equal(imports.find(edge => edge.from === 'test/use.cjs' && edge.specifier === '../').to, 'index.js');
   assert.equal(imports.find(edge => edge.specifier === '../types/only').resolved, false);
@@ -81,8 +79,8 @@ test('extensionless and explicit CommonJS file loads use the JS implementation b
     'lib/typed.d.ts': 'export declare const value: number;',
     'entry.cjs': "require('./lib/main'); require('./lib/main.js'); require('./lib/typed');",
   });
-  const result = extract(root, ['--language', 'ts']);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const result = extract([root, '--language', 'ts']);
+  assert.equal(result.status, 0, result.stdout);
   const { imports } = JSON.parse(result.stdout);
   const runtime = createRequire(path.join(root, 'entry.cjs'));
   for (const specifier of ['./lib/main', './lib/main.js']) {
@@ -111,8 +109,8 @@ const require = createRequire('/another/project/entry.mjs');
 require('./dep');`,
     'arrow.ts': `export const f = (require: (s: string) => string) => require('./dep');`,
   });
-  const result = extract(root);
-  assert.equal(result.status, 0, result.stderr);
+  const result = extract([root]);
+  assert.equal(result.status, 0, result.stdout);
   assert.deepEqual(JSON.parse(result.stdout).imports.map(({ from, line, to, kind }) => ({ from, line, to, kind })), [
     { from: 'entry.ts', line: 1, to: 'dep.ts', kind: 'require' },
     { from: 'entry.ts', line: 2, to: 'dep.ts', kind: 'require' },
@@ -124,7 +122,7 @@ require('./dep');`,
 test('extract rejects an unmatched configured brace without hanging or writing output', (t) => {
   const root = fixture(t, { 'index.ts': 'export {};', 'config.json': JSON.stringify({ include: ['**/*.{ts,js'] }) });
   const out = path.join(root, 'facts.json');
-  const result = extract(root, ['--config', path.join(root, 'config.json'), '--out', out, '--json']);
+  const result = runExtract([root, '--config', path.join(root, 'config.json'), '--out', out, '--json']);
   assert.equal(result.error, undefined);
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'cli/config-invalid');
@@ -132,8 +130,8 @@ test('extract rejects an unmatched configured brace without hanging or writing o
 });
 test('extract bytes do not depend on locale for Unicode paths', (t) => {
   const root = fixture(t, { 'ä/entry.mjs': "import 'node:fs';", 'z/entry.mjs': "import 'node:fs';" });
-  const a = extract(root, [], { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' });
-  const b = extract(root, [], { ...process.env, LANG: 'sv_SE.UTF-8', LC_ALL: 'sv_SE.UTF-8' });
+  const a = runExtract([root], { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' });
+  const b = runExtract([root], { ...process.env, LANG: 'sv_SE.UTF-8', LC_ALL: 'sv_SE.UTF-8' });
   assert.equal(a.status, 0, a.stderr);
   assert.equal(b.status, 0, b.stderr);
   assert.equal(a.stdout, b.stdout);
@@ -156,7 +154,7 @@ test('an in-root directory whose name starts with ".." is not classified as outs
     'entry.mjs': "import { table } from './..generated/table.mjs';\nexport { table };\n",
   });
   const out = path.join(root, 'facts.json');
-  const result = extract(root, ['--out', out, '--json']);
+  const result = extract([root, '--out', out, '--json']);
   assert.equal(result.status, 0, result.stdout);
   const facts = JSON.parse(fs.readFileSync(out, 'utf8'));
   const edge = facts.imports.find((i) => i.from === 'entry.mjs');
@@ -168,8 +166,8 @@ test('an in-root directory whose name starts with ".." is not classified as outs
 test('Python records a NUL byte as a per-file parse error', (t) => {
   const root = fixture(t, { 'broken.py': 'value = 1\0\n', 'valid.py': 'value = 2\n' });
   const out = path.join(root, 'facts.json');
-  const result = extract(root, ['--language', 'py', '--out', out, '--json']);
-  assert.equal(result.status, 0, result.stdout || result.stderr);
+  const result = extract([root, '--language', 'py', '--out', out, '--json']);
+  assert.equal(result.status, 0, result.stdout);
   const facts = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.deepEqual(facts.parse_errors.map((error) => error.path), ['broken.py']);
   assert.deepEqual(facts.files.map((file) => file.path), ['broken.py', 'valid.py']);

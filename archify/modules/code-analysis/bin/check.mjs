@@ -376,19 +376,21 @@ function formatTerminalJson(document) {
   return JSON.stringify(document, null, 2).replace(/[\u007f-\u009f]/g, escapeTerminalControl);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+export async function runCheckCli(args, output = console) {
   const json = args.includes('--json');
-  if (!args.length || args[0] === '--help' || args[0] === '-h') console.log(USAGE);
-  else {
-    runCheck(args).then(({ exitCode, receipt: r }) => {
-      console.log(json ? formatTerminalJson(r) : formatText(r));
-      process.exitCode = exitCode;
-    }).catch((error) => {
-      const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
-      if (json) console.log(formatTerminalJson(receipt('error', { command: 'check', diagnostics })));
-      else console.error(diagnostics.map(formatTerminalDiagnostic).join('\n'));
-      process.exitCode = 2;
-    });
+  if (!args.length || args[0] === '--help' || args[0] === '-h') { output.log(USAGE); return 0; }
+  try {
+    const { exitCode, receipt: r } = await runCheck(args);
+    output.log(json ? formatTerminalJson(r) : formatText(r));
+    return exitCode;
+  } catch (error) {
+    const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
+    if (json) output.log(formatTerminalJson(receipt('error', { command: 'check', diagnostics })));
+    else output.error(diagnostics.map(formatTerminalDiagnostic).join('\n'));
+    return 2;
   }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await runCheckCli(process.argv.slice(2));
 }

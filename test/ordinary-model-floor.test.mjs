@@ -1011,10 +1011,10 @@ test('packaged skill keeps first-draft rules inline and repair contracts behind 
   assert.ok(authoringEnd > authoringStart, 'authoring section ends at update awareness');
   const fastPath = skill.slice(authoringStart, authoringEnd);
   assert.match(skill, /## Existing candidate handoff[\s\S]*run `finalize` first as one CLI invocation/);
-  assert.match(fastPath, /exact schema and example paths in the Type router without listing their directories/);
-  assert.match(fastPath, /references\/authoring-defaults\.md/);
-  assert.match(fastPath, /bounded batch separate from project documents and complete schemas/);
-  assert.match(fastPath, /recover any missing section before writing/);
+  assert.match(fastPath, /`node bin\/archify\.mjs guide --draft <type>`.*complete first-draft/i);
+  assert.match(fastPath, /example.*schema.*all referenced definitions/i);
+  assert.match(fastPath, /raw files only if .*unavailable.*truncated.*`\$ref`.*diagnostic/i);
+  assert.match(fastPath, /references\/authoring-defaults\.md.*Type router.*schemas\/common\.schema\.json/);
   assert.match(fastPath, /write the complete candidate directly without planning coordinates in prose/);
   assert.match(fastPath, /Set `meta\.quality_profile` to `"showcase"`/);
   assert.match(fastPath, /successful first drafts need no separate pre-validation/);
@@ -1036,7 +1036,8 @@ test('packaged skill keeps first-draft rules inline and repair contracts behind 
   assert.match(defaults, /Before writing positions[\s\S]*6\.5px × ASCII units \+ 21px/);
   assert.match(defaults, /9px[\s\S]*5\.4px × text units \+ 8px/);
   assert.match(defaults, /card alone cannot qualify an otherwise unconditional arrow/);
-  assert.match(repository, /local-only[\s\S]*SSH origin, unsupported forge/);
+  assert.match(repository, /Standard SSH[\s\S]*github\.com, gitee\.com and gitlab\.com[\s\S]*pinned HTTPS links/);
+  assert.match(repository, /local-only[\s\S]*self-managed SSH, HTTP, non-standard ports,\s+unsupported forges/);
   assert.match(repository, /actual write or execution\s+site and the conditions/);
   for (const instructions of [skill, defaults]) {
     assert.doesNotMatch(instructions, /(?:at most|no more than|maximum of|cap(?:ped)? at|limit(?:ed)? to)\s+\d+\s+(?:nodes?|components?|relationships?)/i);
