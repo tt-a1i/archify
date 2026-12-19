@@ -66,6 +66,25 @@ jobs:
 适用于仓库已提交受跟踪架构图（如 `docs/architecture.architecture.json`）的场景。`mode: compare` 下**不要**设置 `analysis-path`：
 
 ```yaml
+name: Architecture comparison (visual delta + SVGs)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
       - id: archify
         uses: tt-a1i/archify/integrations/github-action@main
         with:
@@ -78,6 +97,12 @@ jobs:
           comment-id: architecture-diagram
           github-token: ${{ github.token }}
           # preview-base-url: https://your-hosted-previews.example/archify/
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-compare
+          path: .archify-action/
+          include-hidden-files: true
 ```
 
 产出 `delta.html`（`Before / Delta / After`）、浅/深色 head SVG、`comment.md` 与 `receipt.json`。

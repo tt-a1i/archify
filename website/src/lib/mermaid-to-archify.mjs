@@ -855,12 +855,20 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
           }
           if (node) currentNodes.push(node);
         }
-        if (pendingArrow && !currentNodes.length) {
-          return fail('INCOMPLETE_EDGE', `Line ${line}: arrow "${pendingArrow.op}" is missing a valid target node.`, {
-            line,
-            detectedType: 'flowchart',
-            hint: 'Remove the trailing arrow or specify a target node like "A --> B".',
-          });
+        if (seg.raw.trim() && !currentNodes.length) {
+          return fail(
+            'INCOMPLETE_EDGE',
+            pendingArrow
+              ? `Line ${line}: arrow "${pendingArrow.op}" is missing a valid target node.`
+              : `Line ${line}: could not parse source node "${seg.raw.trim().slice(0, 32)}" before arrow.`,
+            {
+              line,
+              detectedType: 'flowchart',
+              hint: pendingArrow
+                ? 'Remove the trailing arrow or specify a target node like "A --> B".'
+                : 'Use valid node identifiers before the arrow, e.g. "A --> B".',
+            },
+          );
         }
         if (prevNodes && pendingArrow) {
           if (prevNodes.length * currentNodes.length > PARSER_LIMITS.maxFanoutProduct) {
@@ -1196,15 +1204,17 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(msgMatch[5] || '');
       const variant = isError ? 'security' : isReturn ? 'return' : op === '->>' ? 'emphasis' : 'default';
 
+      const reportId = `${fromId}-${toId}-${messages.length + 1}`;
       const msgObj = {
         from: fromId,
         to: toId,
         y,
         variant,
+        _reportId: reportId,
       };
       const label = applyTruncateWithDetail(msgObj, 'label', msgMatch[5], 38, {
         kind: 'message',
-        id: `${fromId}-${toId}-${messages.length + 1}`,
+        id: reportId,
         warnings,
         report,
       });
@@ -1330,7 +1340,8 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
   }
 
   disambiguateCollidingLabels(participants, { field: 'label', max: 22, kind: 'participant', report, warnings });
-  disambiguateCollidingLabels(messages, { field: 'label', max: 38, kind: 'message', report, warnings, idField: 'y' });
+  disambiguateCollidingLabels(messages, { field: 'label', max: 38, kind: 'message', report, warnings, idField: '_reportId' });
+  const cleanMessages = messages.map(({ _reportId, ...rest }) => rest);
 
   // Guard against segment labels overlapping participant headers (y >= 164).
   const safeSegments = segments
@@ -1354,7 +1365,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     },
     participants,
     ...(safeSegments.length ? { segments: safeSegments } : {}),
-    messages,
+    messages: cleanMessages,
     ...(activations.length ? { activations } : {}),
   };
 

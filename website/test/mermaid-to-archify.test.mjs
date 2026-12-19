@@ -521,6 +521,11 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   const consecutive = parseMermaidToArchify('flowchart LR\n  A --> --> B');
   assert.equal(consecutive.ok, false);
   assert.equal(consecutive.code, 'INCOMPLETE_EDGE');
+
+  const unparsableSource = parseMermaidToArchify('flowchart LR\n  ? --> B');
+  assert.equal(unparsableSource.ok, false);
+  assert.equal(unparsableSource.code, 'INCOMPLETE_EDGE');
+  assert.equal(unparsableSource.line, 2);
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {
@@ -618,8 +623,26 @@ test('stateDiagram alias does not erase shortened description detail', () => {
   const stateA = parsed.diagram.states.find((s) => s.id === 'A');
   assert.ok(stateA);
   assert.equal(stateA.label, 'Payment confirmation');
-  assert.ok(stateA.sublabel.endsWith('…'));
+  assert.equal(stateA.sublabel.endsWith('…'), true);
   assert.equal(stateA.detail, longDesc);
+});
+
+test('sequenceDiagram disambiguation updates existing report entries without duplicating by y', () => {
+  const m1 = 'allow the payment transfer only when the compliance review is authorized';
+  const m2 = 'allow the payment transfer only when the compliance review is rejected';
+  const parsed = parseMermaidToArchify(`sequenceDiagram
+    A->>B: ${m1}
+    B-->>A: ${m2}`);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.diagram.messages.length, 2);
+  assert.notEqual(parsed.diagram.messages[0].label, parsed.diagram.messages[1].label);
+  assert.equal(parsed.diagram.messages.every((m) => !('_reportId' in m)), true);
+  assert.equal(parsed.report.shortenedLabels.length, 2);
+  assert.ok(parsed.report.shortenedLabels.every((r) => r.disambiguated === true));
+  assert.deepEqual(
+    parsed.report.shortenedLabels.map((r) => r.displayed),
+    parsed.diagram.messages.map((m) => m.label),
+  );
 });
 
 test('conversion report tracks preserved counts, transformed directions, and omitted annotations', () => {

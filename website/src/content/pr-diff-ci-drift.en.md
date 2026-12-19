@@ -66,6 +66,25 @@ jobs:
 Use this when your repository already commits a tracked architecture diagram (e.g. `docs/architecture.architecture.json`). Do **not** set `analysis-path` in `mode: compare`:
 
 ```yaml
+name: Architecture comparison (visual delta + SVGs)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
       - id: archify
         uses: tt-a1i/archify/integrations/github-action@main
         with:
@@ -78,6 +97,12 @@ Use this when your repository already commits a tracked architecture diagram (e.
           comment-id: architecture-diagram
           github-token: ${{ github.token }}
           # preview-base-url: https://your-hosted-previews.example/archify/
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-compare
+          path: .archify-action/
+          include-hidden-files: true
 ```
 
 Outputs `delta.html` (`Before / Delta / After`), Camo-checked light/dark head SVGs, `comment.md`, and `receipt.json`.

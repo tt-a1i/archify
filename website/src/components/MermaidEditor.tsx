@@ -314,6 +314,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const copyFallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const diagramGenRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
+  const userEditedRef = useRef(false);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false, startX: 0, startY: 0, origX: 0, origY: 0,
   });
@@ -341,7 +342,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     if (!hash || !hash.startsWith('#v1:')) return;
     let cancelled = false;
     decodeShareFragment(hash).then((decoded) => {
-      if (cancelled) return;
+      if (cancelled || userEditedRef.current) return;
       if (!decoded.ok) {
         setShareNotice(`${t.shareErrorPrefix}${decoded.error}`);
         return;
@@ -446,7 +447,8 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     const r = result.parsed.report;
     const hasMaterialLoss = r.shortenedLabels.length > 0
       || r.omittedAnnotations.length > 0
-      || r.unsupportedSyntax.length > 0;
+      || r.unsupportedSyntax.length > 0
+      || r.undirectedEdges > 0;
     if (hasMaterialLoss) setReportOpen(true);
   }, [result]);
 
@@ -534,12 +536,17 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     return { id: selectedId, label: adjacency.labels.get(selectedId) || selectedId, incoming, outgoing };
   }, [selectedId, adjacency]);
 
+  const isRenderStale = source !== debouncedSource;
+
   const confirmLossyExport = useCallback(() => {
-    if (!result.ok) return false;
+    if (!result.ok || isRenderStale) return false;
     const r = result.parsed.report;
     const parts: string[] = [];
     if (r.shortenedLabels.length) {
       parts.push(lang === 'zh' ? `${r.shortenedLabels.length} 个标签已精简` : `${r.shortenedLabels.length} shortened label(s)`);
+    }
+    if (r.undirectedEdges > 0) {
+      parts.push(lang === 'zh' ? `${r.undirectedEdges} 条无向连线转为有向箭头` : `${r.undirectedEdges} undirected link(s) converted to directional arrows`);
     }
     if (r.omittedAnnotations.length) {
       parts.push(lang === 'zh' ? `${r.omittedAnnotations.length} 条注解已忽略` : `${r.omittedAnnotations.length} omitted annotation(s)`);
@@ -549,7 +556,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     }
     if (!parts.length) return true;
     return typeof window === 'undefined' ? true : window.confirm(t.lossyExportConfirm(parts.join(', ')));
-  }, [result, lang, t]);
+  }, [result, isRenderStale, lang, t]);
 
   const handleLoadPreset = (presetId: string) => {
     const p = MERMAID_PRESETS.find((item) => item.id === presetId);
@@ -558,6 +565,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     if (isDirty && (source !== p.code || docTitle !== nextTitle) && typeof window !== 'undefined' && !window.confirm(t.unsavedConfirm)) {
       return;
     }
+    userEditedRef.current = true;
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     setActivePresetId(p.id);
     setDocTitle(nextTitle);
@@ -640,7 +648,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   }, [flashToast, t.copyFailed]);
 
   const handleCopyJson = async () => {
-    if (!result.diagram) return;
+    if (!result.diagram || isRenderStale) return;
     await copyTextWithFallback(JSON.stringify(result.diagram, null, 2), t.copiedJson, t.copyJson, { staleOnDiagramChange: true });
   };
 
@@ -784,7 +792,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn"
-            disabled={!result.ok}
+            disabled={!result.ok || isRenderStale}
             onClick={handleCopyJson}
           >
             {t.copyJson}
@@ -792,7 +800,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn"
-            disabled={!result.ok}
+            disabled={!result.ok || isRenderStale}
             onClick={handleExportExcalidraw}
           >
             {t.exportExcalidraw}
@@ -800,7 +808,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn me-pill-btn--primary"
-            disabled={!result.ok}
+            disabled={!result.ok || isRenderStale}
             onClick={handleDownloadSvg}
           >
             {t.downloadSvg}
@@ -841,6 +849,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
                 placeholder={t.titlePlaceholder}
                 aria-label={t.titleLabel}
                 onChange={(ev) => {
+                  userEditedRef.current = true;
                   setDocTitle(ev.target.value);
                   setIsDirty(true);
                 }}
@@ -881,6 +890,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
             value={source}
             onChange={(ev) => {
               const next = ev.target.value;
+              userEditedRef.current = true;
               setSource(next);
               setActivePresetId(null);
               setIsDirty(true);
