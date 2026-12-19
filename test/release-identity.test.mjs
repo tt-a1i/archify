@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const checker = path.join(repoRoot, 'scripts', 'check-release-identity.mjs');
+const koreanDevelopmentBadge = '![개발 버전](https://img.shields.io/badge/version-2.13.0--dev.0-blue)';
+const koreanDevelopmentMarker = '**현재 개발 버전:** `v2.13.0-dev.0`';
 
 function writeFile(root, relativePath, content) {
   const target = path.join(root, relativePath);
@@ -93,7 +95,7 @@ function writeValidDevelopmentFixture(root, overrides = {}) {
     'README_EN.md': english,
     'README_ZH.md': chinese,
     'README_JA.md': japanese,
-    'README_KO.md': `**현재 개발 버전:** \`v${version}\` (안정 릴리스가 아닙니다).\n`,
+    'README_KO.md': `${koreanDevelopmentBadge}\n\n${koreanDevelopmentMarker}\n`,
     'ROADMAP.md': `The current development line is \`v${version}\`; it contains the work under Changelog Unreleased and is not a stable release.`,
   };
   for (const [relativePath, content] of Object.entries({ ...files, ...overrides })) {
@@ -149,7 +151,7 @@ function writeValidStableFixture(root, overrides = {}) {
     'README_EN.md': english,
     'README_ZH.md': chinese,
     'README_JA.md': japanese,
-    'README_KO.md': `**현재 안정 버전:** \`v${version}\`\n`,
+    'README_KO.md': `![안정 버전](https://img.shields.io/badge/version-2.13.0-blue)\n\n**현재 안정 버전:** \`v${version}\`\n`,
     'ROADMAP.md': `The current stable version is \`v${version}\`.`,
   };
   for (const [relativePath, content] of Object.entries({ ...files, ...overrides })) {
@@ -424,10 +426,12 @@ test('Raven is not a README agent-switcher target', () => {
       '',
     ].join('\n');
     writeValidDevelopmentFixture(fixture, { 'README.md': withRaven, 'README_EN.md': withRaven });
+    fs.appendFileSync(path.join(fixture, 'README_KO.md'), '[Raven](https://archify.si/start?agent=raven)\n');
 
     const result = runCheck(fixture);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /README\.md: Raven is not an agent-switcher target/);
+    assert.match(result.stderr, /README_KO\.md: Raven is not an agent-switcher target/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -453,22 +457,24 @@ test('the Japanese README must carry its own development marker, not the English
   }
 });
 
-test('the Korean README checks its own exact development identity without requiring a badge', () => {
+test('the Korean README requires both an exact escaped badge and its own development marker', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {
     writeValidDevelopmentFixture(fixture);
     const valid = runCheck(fixture);
     assert.equal(valid.status, 0, valid.stderr);
-    for (const marker of [
-      '**현재 개발 버전:** `v2.12.0-dev.0`',
-      '**현재 안정 버전:** `v2.13.0-dev.0`',
-      'Current development version: `v2.13.0-dev.0`',
+    for (const [badge, marker] of [
+      ['', koreanDevelopmentMarker],
+      [koreanDevelopmentBadge.replace('--dev', '-dev'), koreanDevelopmentMarker],
+      [koreanDevelopmentBadge.replace('2.13', '2.12'), koreanDevelopmentMarker],
+      [koreanDevelopmentBadge, '**현재 개발 버전:** `v2.12.0-dev.0`'],
+      [koreanDevelopmentBadge, '**현재 안정 버전:** `v2.13.0-dev.0`'],
+      [koreanDevelopmentBadge, 'Current development version: `v2.13.0-dev.0`'],
     ]) {
-      writeFile(fixture, 'README_KO.md', marker);
+      writeFile(fixture, 'README_KO.md', `${badge}\n\n${marker}\n`);
       const stale = runCheck(fixture);
-      assert.notEqual(stale.status, 0, marker);
+      assert.notEqual(stale.status, 0, `${badge} ${marker}`);
       assert.match(stale.stderr, /README_KO\.md must advertise development identity v2\.13\.0-dev\.0/);
-      assert.doesNotMatch(stale.stderr, /escaped badge/);
     }
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });

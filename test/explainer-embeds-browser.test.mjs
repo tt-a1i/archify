@@ -10,6 +10,24 @@ import {
   documentTest, formalDocument, pageValue, keyboardActivate, keyboardPress, generateFollowUpPage, followUpNavigation,
 } from './helpers/explainer-browser.mjs';
 
+async function waitForPageState(browser, condition, message, stableMs = 0) {
+ const matched = await pageValue(browser,`(async () => {
+  const deadline = performance.now() + 5000;
+  let since;
+  do {
+   if (${condition}) {
+    since ??= performance.now();
+    if (performance.now() - since >= ${stableMs}) return true;
+   } else {
+    since = undefined;
+   }
+   await new Promise(requestAnimationFrame);
+  } while (performance.now() < deadline);
+  return false;
+ })()`);
+ assert.equal(matched, true, message);
+}
+
 test('native Viewer inspection finds srcdoc iframes with either CDP parent field',async()=>{
  for (const field of ['parentFrameId','parentId']) {
   const frameId='outer';
@@ -71,12 +89,18 @@ test('retry layout and referenced node explanations remain readable and keyboard
    const accessible=tree.nodes.find(node=>node.role?.value==='button'&&node.name?.value==='Check?');
    assert.equal(accessible?.description?.value,text.replaceAll('`',''),'assistive readers get the same current paragraph');
   }
-  await pageValue(browser,'document.querySelector(\'#retry [data-node-id="check"]\').focus();document.querySelector(".source-card").hidden=true');
+  // Exercise delayed dismissal on a real blur before measuring normal Tab order.
+  await pageValue(browser,`document.querySelector('#retry [data-node-id="check"]').blur()`);
+  await waitForPageState(browser,`document.querySelector('.source-card').hidden`, 'blur dismisses the source card');
+  await keyboardActivate(browser,'#retry [data-node-id="check"]','Escape');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
   const nextFocus = await pageValue(browser,'document.activeElement.dataset.qaKey');
   assert.ok(nextFocus, 'the invoking node has a normal next keyboard destination');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
-  assert.equal(await pageValue(browser,'new Promise(resolve=>setTimeout(()=>{const card=document.querySelector(".source-card");resolve(!card.hidden&&document.activeElement===card.querySelector("a"));},220))'),true,'Tab reaches a paragraph link that remains visible after the hide delay');
+  // An immediate match could miss a pending dismissal from the opener's blur.
+  await waitForPageState(browser,`!document.querySelector('.source-card').hidden &&
+    document.activeElement === document.querySelector('.source-card a')`,
+    'Tab reaches a paragraph link that remains visible through the hide delay', 160);
   await keyboardActivate(browser,'.source-card a','Tab',true);
   assert.equal(await pageValue(browser,'document.activeElement===document.querySelector(\'#retry [data-node-id="check"]\')'),true,'Shift+Tab returns to the invoking node');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
@@ -135,14 +159,17 @@ async function hostedPreset(artifact,dir){
  const browser=await pool.acquire();try {
   await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   await keyboardActivate(browser,'[data-block-type=steps] [data-diagram-hash="focus=api"]');
-  // The host applies the page's preset once the Viewer reports ready.
-  let viewer;for(let attempt=0;attempt<40;attempt++){viewer=await inspectNativeViewer(browser);if(viewer.available&&viewer.preset==='editorial')break;await new Promise(resolve=>setTimeout(resolve,50));}
+  // The preset is applied before the child restores focus and reports it after paint.
+  await waitForPageState(browser,`document.querySelector('#diagram-dialog').dataset.nativeFocus`,
+    'the hosted Viewer finishes its initial focus request');
+  const viewer=await inspectNativeViewer(browser);
   assert.equal(viewer.preset,'editorial',JSON.stringify(viewer));
   assert.deepEqual(viewer.badges,['none','none'],'The header badge and the plate stay off in a hosted Viewer');
   // Enter the hosted frame as a reader would. Chrome 158 keeps child focus
   // on body when DevTools calls .focus() before the host enters that frame.
   await keyboardActivate(browser,'[data-close-diagram]','Tab');
-  assert.equal(await pageValue(browser,`document.activeElement.matches('#diagram-dialog iframe')`),true,'Tab enters the native Viewer from the dialog close button');
+  await waitForPageState(browser,`document.activeElement.matches('#diagram-dialog iframe')`,
+    'Tab enters the native Viewer from the dialog close button');
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:viewer.targetId,flatten:true});
   try {
    const lens=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{document.querySelector('#btn-semantic-lens').click();return {title:document.querySelector('#semantic-lens-title').textContent,instruction:document.querySelector('.semantic-lens-instruction').textContent,backendKind:document.querySelector('.semantic-lens-kind[data-kind="backend"]')?.textContent||''};})()`,returnByValue:true},attached.sessionId);

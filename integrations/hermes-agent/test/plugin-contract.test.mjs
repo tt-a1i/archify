@@ -79,16 +79,16 @@ test('docs stay community opt-in, cover Windows, and refuse a Python rewrite', (
 });
 
 test('README install tables mention Hermes without adding a switcher agent', () => {
-  const english = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-  const chinese = fs.readFileSync(path.join(repoRoot, 'README_ZH.md'), 'utf8');
-  const japanese = fs.readFileSync(path.join(repoRoot, 'README_JA.md'), 'utf8');
+  for (const file of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md', 'README_KO.md']) {
+    const readme = fs.readFileSync(path.join(repoRoot, file), 'utf8');
+    const row = readme.split('\n').find(line => line.startsWith('| **Hermes Agent** |'));
+    assert.ok(row, `${file} needs a Hermes Agent installation row`);
+    assert.match(row, /integrations\/hermes-agent\/README\.md/, file);
+    assert.match(row, /hermes skills install skills-sh\/tt-a1i\/archify\/archify -y/, file);
+    assert.doesNotMatch(readme, /--agent\s+hermes\b|[?&]agent=hermes\b/i, file);
+  }
   const startPage = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'pages', 'start.astro'), 'utf8');
   const startScript = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'scripts', 'start.js'), 'utf8');
-  assert.match(english, /\| \*\*Hermes Agent\*\* \|/);
-  assert.match(chinese, /\| \*\*Hermes Agent\*\* \|/);
-  assert.match(japanese, /\| \*\*Hermes Agent\*\* \|/);
-  assert.match(english, /integrations\/hermes-agent\/README\.md/);
-  assert.match(english, /hermes skills install skills-sh\/tt-a1i\/archify\/archify -y/);
   const skill = fs.readFileSync(path.join(repoRoot, 'archify', 'SKILL.md'), 'utf8');
   assert.match(skill, /^name: archify$/m);
   assert.doesNotMatch(startPage, /data-agent="hermes"/);

@@ -774,6 +774,18 @@ test('website CI runs both browser shards and preserves one evidence artifact pe
   const verify = jobs['website-verify'];
   assert.equal(verify.strategy['fail-fast'], false);
   assert.deepEqual(verify.strategy.matrix.shard, [1, 2]);
+  const checks = verify.steps.find(step => step.run?.includes('pnpm run check'));
+  assert.equal(checks.if, "matrix.shard == 'checks'");
+  assert.doesNotMatch(checks.run, /test:browser|ARCHIFY_SITE_INTEGRATION=1/);
+  assert.notEqual(checks.env?.ARCHIFY_SITE_INTEGRATION, '1');
+  for (const step of [
+    verify.steps.find(step => step.uses === './.github/actions/setup-chrome'),
+    verify.steps.find(step => step.id === 'zh-font-cache'),
+    verify.steps.find(step => step.run?.includes('fonts-noto-cjk')),
+  ]) {
+    assert.ok(step, 'website browser shards require Chrome and Chinese fonts');
+    assert.equal(step.if, "matrix.shard != 'checks'", step.name ?? step.id);
+  }
   const gate = verify.steps.find(step => step.env?.ARCHIFY_SITE_ROOT?.endsWith('/website/dist'));
   assert.equal(gate.if, "matrix.target == 'pages' && matrix.shard != 'checks'");
   assert.equal(gate.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/2');
