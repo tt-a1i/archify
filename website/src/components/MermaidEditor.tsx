@@ -198,6 +198,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const copyFallbackRef = useRef<HTMLTextAreaElement | null>(null);
+  const diagramGenRef = useRef(0);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false, startX: 0, startY: 0, origX: 0, origY: 0,
   });
@@ -387,6 +388,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   };
 
   useEffect(() => {
+    diagramGenRef.current += 1;
     setCopyFallbackJson(null);
   }, [result.diagram]);
 
@@ -399,12 +401,15 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
 
   const handleCopyJson = async () => {
     if (!result.diagram) return;
+    const gen = diagramGenRef.current;
     const jsonText = JSON.stringify(result.diagram, null, 2);
     try {
       await navigator.clipboard.writeText(jsonText);
+      if (diagramGenRef.current !== gen) return;
       setCopyFallbackJson(null);
       flashToast(t.copiedJson);
     } catch {
+      if (diagramGenRef.current !== gen) return;
       let copied = false;
       const ta = document.createElement('textarea');
       ta.value = jsonText;
