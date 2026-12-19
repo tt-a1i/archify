@@ -15,6 +15,7 @@ const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crosso
 const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
 const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
 const semanticsTests = {
+  'review-skill': ['skill-metadata.test.mjs', 'skill-installation.test.mjs'],
   'release-docs': ['release-docs-contract.test.mjs'],
   'compatibility-gate': ['compatibility-gate.test.mjs'],
   'explainer-privacy': ['explainer-privacy-trim.test.mjs'],

@@ -1,9 +1,9 @@
 // Golden-file harness for the archify renderers. No test framework needed:
 // renderers are deterministic, so fresh renders must match the checked-in
-// example HTML aside from platform checkout line endings. Also covers schema enforcement (negative cases),
-// template freshness of the architecture-mode example, and version sync.
+// example HTML aside from platform checkout line endings. Also covers schema
+// enforcement (negative cases) and template freshness of the architecture example.
 //
-// Run from the repository root: npm test
+// Run from the repository root with pnpm run test:generated
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,37 +38,6 @@ function render(mode, inputPath, outPath) {
 
 function normalizeNewlines(text) {
   return text.replace(/\r\n?/g, '\n');
-}
-
-function shieldsBadgeMessages(source, label) {
-  const marker = `/badge/${label}-`;
-  const messages = [];
-  let searchFrom = 0;
-  while (searchFrom < source.length) {
-    const start = source.indexOf(marker, searchFrom);
-    if (start === -1) break;
-    let cursor = start + marker.length;
-    let message = '';
-    while (cursor < source.length) {
-      const character = source[cursor];
-      const next = source[cursor + 1];
-      if (character === '-' && next === '-') {
-        message += '-';
-        cursor += 2;
-      } else if (character === '_' && next === '_') {
-        message += '_';
-        cursor += 2;
-      } else if (character === '-') {
-        break;
-      } else {
-        message += character;
-        cursor += 1;
-      }
-    }
-    try { messages.push(decodeURIComponent(message)); } catch { messages.push(message); }
-    searchFrom = cursor + 1;
-  }
-  return messages;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,34 +175,6 @@ for (const tag of ['style', 'script']) {
   check(`web-app.html ${tag} blocks match template`,
     JSON.stringify(t) === JSON.stringify(w),
     'examples/web-app.html was generated from a stale template — re-derive it');
-}
-
-// ---------------------------------------------------------------------------
-console.log('version sync');
-
-const pkg = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
-check('template generator meta matches package.json version',
-  template.includes(`<meta name="generator" content="archify ${pkg.version}">`),
-  `package.json says ${pkg.version}`);
-
-const lock = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package-lock.json'), 'utf8'));
-check('package-lock.json version matches package.json',
-  lock.version === pkg.version && lock.packages?.['']?.version === pkg.version,
-  `lockfile says ${lock.version} — run npm install and rebuild the zip`);
-
-const skillMd = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
-const skillVersion = (skillMd.match(/^\s*version:\s*"([^"]+)"/m) || [])[1];
-const packageMajorMinor = pkg.version.match(/^(\d+\.\d+)\./)?.[1];
-check('SKILL.md metadata version matches package.json major.minor',
-  !!packageMajorMinor && skillVersion === packageMajorMinor,
-  `SKILL.md says ${skillVersion}, package.json says ${pkg.version}`);
-
-for (const readmeName of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md']) {
-  const readme = fs.readFileSync(path.join(repoRoot, readmeName), 'utf8');
-  const badgeVersions = shieldsBadgeMessages(readme, 'version');
-  check(`${readmeName} badge matches package.json version`,
-    badgeVersions.length > 0 && badgeVersions.every((version) => version === pkg.version),
-    `${readmeName} badge says ${[...new Set(badgeVersions)].join(', ') || '(missing)'} instead of ${pkg.version}`);
 }
 
 // ---------------------------------------------------------------------------

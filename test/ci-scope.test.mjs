@@ -383,6 +383,49 @@ test('five README languages and changelog use documentation checks and preserve 
   for (const file of ['README_FR.md', 'CHANGELOG_ZH.md', 'archify/README.md']) assert.equal(classifyPaths([file]).scope, 'full', file);
 });
 
+test('review files run their documentation contracts without opting adjacent paths out of full CI', () => {
+  const available = fs.readdirSync(path.join(repoRoot, 'test'))
+    .filter(name => name.endsWith('.test.mjs')).map(name => `test/${name}`);
+  const selected = plan => selectAffectedTests(plan.owners, plan.changedTests, available);
+  const policy = ['test/community-proof-intake.test.mjs'];
+  const skill = ['test/skill-installation.test.mjs', 'test/skill-metadata.test.mjs'];
+  const review = '.agents/skills/archify-review/SKILL.md';
+  const template = '.github/PULL_REQUEST_TEMPLATE.md';
+  const full = {
+    scope: 'full', codeAnalysis: false, browserProfile: 'full', browserTests: [], webmProfile: 'full',
+    owners: [], changedTests: [], generated: true, browser: true, webm: true, package: true,
+    windows: false, manifest: true, website: true, compatibility: true, browserShards: [1, 2, 3, 4, 5, 6],
+    nodeMatrix: false, nativePackage: false, cloudflare: false,
+  };
+  // Unknown paths retain the previous fallback for these files on dev PRs.
+  for (const file of ['.coderabbit.yml', '.github/other.md', '.agents/skills/other/SKILL.md']) {
+    assert.deepEqual(devPr(file), full, file);
+    assert.deepEqual(selected(devPr(file)), []);
+  }
+  for (const [paths, owners, tests] of [
+    [['CLAUDE.md'], ['policy'], policy],
+    [['.coderabbit.yaml'], ['policy'], policy],
+    [[template], ['policy'], policy],
+    [[review], ['review-skill'], skill],
+    [[template, review], ['policy', 'review-skill'], [...policy, ...skill]],
+  ]) {
+    const plan = devPr(...paths);
+    assert.deepEqual(plan, {
+      ...full, scope: 'docs', owners, generated: false, browser: false, webm: false,
+      package: false, manifest: false, website: false, compatibility: false,
+    }, paths.join(', '));
+    assert.deepEqual(selected(plan), tests);
+    const push = comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) },
+      () => paths.map(name => `M\0${name}\0`).join(''));
+    assert.deepEqual(push, { ...plan, nativePackage: true });
+    const mixed = devPr(...paths, 'archify/renderers/workflow/render-workflow.mjs');
+    assert.equal(mixed.scope, 'core');
+    assert.ok(mixed.generated && mixed.browser && mixed.package && mixed.compatibility);
+    for (const file of tests) assert.ok(selected(mixed).includes(file), file);
+    assert.equal(devPr(...paths, '.github/workflows/ci.yml').scope, 'full');
+  }
+});
+
 test('documentation workflow installs parser dependencies and runs the affected contracts', () => {
   const steps = workflow.jobs.scope.steps;
   const install = steps.findIndex(step => step.name === 'Install documentation check dependencies');
@@ -392,6 +435,7 @@ test('documentation workflow installs parser dependencies and runs the affected 
   assert.match(steps[install].if, /'readme'/);
   assert.match(steps[install].if, /'changelog'/);
   assert.match(steps[install].if, /'policy'/);
+  assert.match(steps[install].if, /'review-skill'/);
   assert.match(steps[install].if, /'compatibility-gate'/);
   assert.match(steps[install].run, /^pnpm --filter archify-repository install --frozen-lockfile\b/);
   assert.equal(steps[install].if, steps[install - 1].if, 'setup-pnpm and install dependencies must share the same docs owners condition');

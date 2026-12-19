@@ -485,6 +485,9 @@ test('WebM checks the sandbox and installs FFmpeg only when absent', () => {
   assert.match(sandbox.run, /apparmor_parser -r/);
   assert.match(sandbox.run, /--dump-dom about:blank/);
   assert.doesNotMatch(sandbox.run, /--no-sandbox/);
+  const decode = steps.find(step => step.run?.includes('webm-artifact.smoke.mjs'));
+  assert.equal(decode.env.ARCHIFY_CHROME, sandbox.env.CHROME_PATH);
+  assert.equal(decode.env.ARCHIFY_CHROME_NO_SANDBOX, undefined);
   const install = steps.find(step => step.name === 'Install the WebM decoder');
   for (const installed of [true, false]) {
     const run = spawnSync('bash', ['-e', '-c', `

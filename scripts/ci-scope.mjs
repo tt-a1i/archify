@@ -132,7 +132,9 @@ export function classifyPaths(paths, onFullPath) {
     if (name === 'CHANGELOG.md') { own('changelog'); continue; }
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
-    if (/^(REVIEWING|AGENTS|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
+    if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
+    if (name === '.coderabbit.yaml' || name === '.github/PULL_REQUEST_TEMPLATE.md' ||
+        /^(REVIEWING|AGENTS|CLAUDE|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
     if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
     if (name === 'llms.txt') {
       own('llms');
@@ -296,7 +298,7 @@ export function classifyPaths(paths, onFullPath) {
       paths.every(atlasOnlyCompanion)) {
     plan.browserProfile = 'atlas';
   }
-  if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs', 'compatibility-gate', 'release-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
+  if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'review-skill', 'readme-assets', 'dsh-docs', 'compatibility-gate', 'release-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
   // These inputs cannot change the public CLI or its compatibility smoke.
   // A change to the smoke itself must still exercise every supported runtime.
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>

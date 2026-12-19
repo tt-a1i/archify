@@ -199,10 +199,11 @@ if (hasSupportedVersion) {
   }
 
   const skill = read('archify/SKILL.md');
-  const skillVersion = skill.match(/^\s*version:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1];
+  const versionField = skill.match(/^\s*version:[ \t]*(.*)$/m)?.[1].trim();
+  const skillVersion = versionField?.match(/^"([^"]+)"$/)?.[1];
   const expectedSkillVersion = `${parsedVersion.core[0]}.${parsedVersion.core[1]}`;
   if (skillVersion !== expectedSkillVersion) {
-    fail(`archify/SKILL.md metadata version ${skillVersion || '(missing)'} must map to package ${version} as ${expectedSkillVersion}.`);
+    fail(`archify/SKILL.md metadata version ${skillVersion || versionField || '(missing)'} must map to package ${version} as "${expectedSkillVersion}".`);
   }
 
   // The companion PR Skill is optional in reduced checkouts, but when it ships
@@ -217,10 +218,9 @@ if (hasSupportedVersion) {
   }
 
   const rendererTemplate = read('archify/assets/template.html');
-  const generatorVersions = [...rendererTemplate.matchAll(/<meta\s+name="generator"\s+content="archify\s+([^"]+)"\s*\/?>/g)]
-    .map((match) => match[1]);
-  if (generatorVersions.length !== 1 || generatorVersions[0] !== version) {
-    fail(`archify/assets/template.html generator must be archify ${version}; found ${generatorVersions.join(', ') || '(missing)'}.`);
+  const generators = rendererTemplate.match(/<meta\s+name="generator"\s+content="archify\s+[^"]+"\s*\/?>/g) || [];
+  if (generators.length !== 1 || generators[0] !== `<meta name="generator" content="archify ${version}">`) {
+    fail(`archify/assets/template.html generator must be archify ${version}; found ${generators.join(', ') || '(missing)'}.`);
   }
 
   const english = read('README.md');
