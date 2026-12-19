@@ -1153,6 +1153,7 @@
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var capturing = true;
                 var awaitingChunk = false;
                 var flushDelayMs = 120;
                 var emptyChunkGraceMs = 1200;
@@ -1169,7 +1170,7 @@
                   });
                 }
                 function draw(now) {
-                  if (settled) return;
+                  if (settled || !capturing) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
                     drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
@@ -1203,6 +1204,11 @@
                 raf = requestAnimationFrame(draw);
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === 'inactive') return;
+                  // Stop drawing once duration elapses so encoder drain never
+                  // paints extra frames past the requested timeline.
+                  capturing = false;
+                  cancelAnimationFrame(raf);
+                  raf = 0;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
                   requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}

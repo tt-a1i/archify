@@ -439,19 +439,36 @@ console.log(JSON.stringify({
   }
 });
 
-test('preview: commit rechecks the live digest when watcher and poll have not seen a newer save', { timeout: 10000 }, async () => {
+test('preview: commit rechecks the live digest when watcher and poll have not seen a newer save', { timeout: 10000 }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-preview-commit-race-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'diagram.json');
   const output = path.join(tmp, 'diagram.html');
   const deliveryCli = path.join(tmp, 'commit-race-delivery.mjs');
+  const intermediateDone = path.join(tmp, 'intermediate-done');
+  const currentSaved = path.join(tmp, 'current-saved');
+  const releaseCurrent = path.join(tmp, 'release-current');
   fs.writeFileSync(deliveryCli, `
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 const [, , input, output] = process.argv.slice(2);
 const source = JSON.parse(fs.readFileSync(input, 'utf8'));
-await new Promise((resolve) => setTimeout(resolve, source.title === 'Prior Good' ? 30 : 260));
+async function waitForFile(file, limitMs = 5000) {
+  const deadline = Date.now() + limitMs;
+  while (!fs.existsSync(file) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+if (source.title === 'Intermediate A') {
+  await waitForFile(${JSON.stringify(currentSaved)});
+} else if (source.title === 'Current B') {
+  await waitForFile(${JSON.stringify(releaseCurrent)});
+}
 const artifact = Buffer.from('<!doctype html><title>' + source.title + '</title><svg></svg>');
 fs.writeFileSync(output, artifact);
+if (source.title === 'Intermediate A') {
+  fs.writeFileSync(${JSON.stringify(intermediateDone)}, 'done');
+}
 console.log(JSON.stringify({
   ok: true,
   artifact: { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength },
@@ -476,17 +493,24 @@ console.log(JSON.stringify({
     fs.writeFileSync(input, JSON.stringify({ title: 'Intermediate A' }));
     await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 2, 'intermediate generation did not start');
     fs.writeFileSync(input, JSON.stringify({ title: 'Current B' }));
+    fs.writeFileSync(currentSaved, 'saved');
 
-    await new Promise((resolve) => setTimeout(resolve, 340));
+    // Wait deterministically for Intermediate A to finish and generation 3 to
+    // begin (blocked on releaseCurrent) instead of racing a fixed wall-clock sleep.
+    await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 3, 'current generation did not supersede intermediate generation');
+    assert.ok(fs.existsSync(intermediateDone), 'intermediate generation did not complete before generation 3 started');
     assert.equal(fs.readFileSync(output, 'utf8'), priorArtifact, 'superseded intermediate bytes replaced the prior last-good output');
     const pending = await stateAt(preview.url);
     assert.equal(pending.revision, 1, 'superseded intermediate bytes advanced the browser revision');
 
+    fs.writeFileSync(releaseCurrent, 'go');
     const current = await waitForState(preview.url, (state) => state.status === 'verified' && state.generation === 3, 'current generation did not verify');
     assert.equal(current.revision, 2);
     assert.match(fs.readFileSync(output, 'utf8'), /Current B/);
     assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /Intermediate A/);
   } finally {
+    if (!fs.existsSync(currentSaved)) fs.writeFileSync(currentSaved, 'cleanup');
+    if (!fs.existsSync(releaseCurrent)) fs.writeFileSync(releaseCurrent, 'cleanup');
     await preview.stop();
   }
 });
