@@ -185,4 +185,4 @@ node scripts/replay-corpus.mjs \
 - 自动布局与路由校验只检查几何结构与可读性规则，不能证明业务规则或架构描述与线上运行时一致。
 - 墙钟耗时 `durationMs` 受硬件、Node.js 版本与并发负载影响；比较耗时比例时请在空闲环境多次复测。
 
-下一步：阅读专项 [Mermaid 替代方案指南](mermaid-alternative.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)，查看完整 [Mermaid 替代与工具对比](compare.html)，阅读基于真实 PR 的 [Git 架构评审四方实测](cases/git-architecture-review.html)，到 [验证作品集](gallery.html) 检查已校验成品，或前往 [快速上手](start.html) 安装 Skill。
+下一步：阅读专项 [Mermaid 替代方案指南](mermaid-alternative.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)、[离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)、[PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)、[内网离线与私有代码仓指南](local-offline-private-codebase.html)，查看完整 [Mermaid 替代与工具对比](compare.html)，阅读基于真实 PR 的 [Git 架构评审四方实测](cases/git-architecture-review.html)，到 [验证作品集](gallery.html) 检查已校验成品，或前往 [快速上手](start.html) 安装 Skill。

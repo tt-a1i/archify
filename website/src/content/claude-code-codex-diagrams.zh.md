@@ -136,6 +136,21 @@ permissions:
 - **源码防漂移必须设置 `analysis-path`：** 在 `mode: auto` 且未配置 `analysis-path` 时，仅修改源码（未改动受跟踪 `*.architecture.json`）的 PR 会输出 `drift-status=skipped` 并以退出码 `0` 通过，即使开启了 `fail-on-drift: 'true'` 也不会阻断。若将其作为必需门禁，请区分 `skipped` 与 `clean`。
 - **黏性评论需要 Token 与权限：** 仅写 `comment-pr: 'true'` 只会执行 dry run（不发评论）。必须同时传入 `github-token: ${{ github.token }}` 并授予 `permissions: pull-requests: write`。黏性评论中的**内联 SVG 预览图**还需要把生成的 SVG 托管到公开 HTTPS 目录并配置 `preview-base-url`。当前 `archify-action` 内置 `ts`、`py`、`java` 与 `kotlin`；Go、Rust 与 C/C++ 请在本地运行 `code-analysis prepare`。
 
+<span id="tool-choice" class="section-anchor" aria-hidden="true"></span>
+
+## Claude Code 里怎么选：draw.io、Excalidraw、Mermaid 与 Archify
+
+在 Claude Code 中画架构图时，开发者经常在 **draw.io MCP**、**Excalidraw MCP** 与 **Mermaid** 之间犹豫。四者定位清晰，按评审者最终需要的产物来选即可：
+
+| Claude Code 中的工具 | 最适合的场景 | 核心优势 | 局限与边界 |
+| --- | --- | --- | --- |
+| **draw.io MCP** | 像素级精确手动画图与长期维护 `.drawio` XML | 完整自由手绘 GUI 画布、丰富图标库、人工版式可持久保留 | XML diff 冗长；无内置 8 语言静态代码分析或 `archify-action` CI 漂移门禁 |
+| **Excalidraw MCP** | 自由手绘风团队白板协作头脑风暴 | 实时共享画布体验，适合人与 Agent 边聊边画草图 | 不适合密集带源码溯源的架构图或自动化 PR 漂移门禁 |
+| **Mermaid** | README 或 PR 正文里的极简内嵌 Markdown 小图 | GitHub/文档平台原生内嵌渲染，零产物构建步骤 | 复杂重试回路连线易重叠；布局引擎随宿主变化；通常静态不可追踪 |
+| **Archify `v3.4.0`**（`Apache-2.0`） | 带源码溯源的交互式架构图、复杂工作流与 PR 演练 | 10 种原生图型、箭头源码溯源、8 语言本地静态诊断（含 Kotlin）、离线 `Shift+E` Direct Edit、8 套 SVG 预设（4 套手绘）、`.excalidraw` 导出、CLI `.pptx` 演示稿、`archify-action` CI 防漂移 | 输出为独立 HTML（非内嵌 Markdown）；`.pptx` 仅 CLI；非多人实时白板 |
+
+*实用建议：* 它们完全可以互补——5 节点以内的 README 示意继续留给 **Mermaid**；需要人工长期精雕细琢的图纸交给 **draw.io / Excalidraw**；当 Claude Code 需要生成复杂流程图、代码仓架构图或 PR 变更图供评审者离线追踪与核对源码时，选 **Archify**。
+
 <span id="troubleshooting" class="section-anchor" aria-hidden="true"></span>
 
 ## 排障与核验清单
@@ -149,4 +164,4 @@ permissions:
 | CI 黏性评论里没有内联 SVG 预览图 | 需将 `artifact-dir`（默认 `.archify-action`）生成的 SVG 托管到 HTTPS 地址，并配置 `preview-base-url`。 |
 | `archify-action` 不支持 Go / Rust / C++ | 当前已知边界：CI Action 内置 `ts`、`py`、`java` 与 `kotlin`。Go、Rust 与 C/C++ 请在装好对应工具链的本地环境运行 `code-analysis prepare`。 |
 
-下一步：迁移复杂重叠流程图请看 [Mermaid 替代方案](mermaid-alternative.html)，核对可复现几何指标请看 [基准测试](benchmark.html)，浏览全部 10 种图型请看 [场景指南](guide.html)，或直接前往 [Start 快速上手](start.html) 复制对应安装命令。
+下一步：迁移复杂重叠流程图请看 [Mermaid 替代方案](mermaid-alternative.html)，了解离线微调与导出见 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)，配置 CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)，查看私有仓隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)，核对可复现几何指标请看 [基准测试](benchmark.html)，浏览全部 10 种图型请看 [场景指南](guide.html)，或直接前往 [Start 快速上手](start.html) 复制对应安装命令。
