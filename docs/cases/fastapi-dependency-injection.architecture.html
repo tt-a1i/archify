@@ -7680,28 +7680,32 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 315 168 L 520 168" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="middleware_stack" data-edge-to="body_ingress" data-edge-label="ASGI request + file_stack" data-edge-key="0" data-edge-id="mw-to-body" data-composition-points="315,168;520,168" data-composition-crossover="halo" data-composition-independent="true" d="M 315 168 L 520 168" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 315 159.95 L 520 159.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="middleware_stack" data-edge-to="body_ingress" data-edge-label="file_stack (form close)" data-edge-key="0" data-edge-id="mw-to-body" data-composition-points="315,159.95;520,159.95" data-composition-crossover="halo" data-composition-independent="true" d="M 315 159.95 L 520 159.95" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 177.5 216 L 177.5 390" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="middleware_stack" data-edge-to="route_exit_stacks" data-edge-label="enter route exit stacks" data-edge-key="1" data-edge-id="mw-to-stacks" data-composition-points="177.5,216;177.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 177.5 216 L 177.5 390" class="a-security" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 315 431 L 405.5 431 Q 417.5 431 417.5 419 L 417.5 187 Q 417.5 175 429.5 175 L 520 175" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="route_exit_stacks" data-edge-to="body_ingress" data-edge-label="run handler inside stacks" data-edge-key="1" data-edge-id="stacks-to-body" data-composition-points="315,431;417.5,431;417.5,175;520,175" data-composition-crossover="halo" data-composition-independent="true" d="M 315 431 L 405.5 431 Q 417.5 431 417.5 419 L 417.5 187 Q 417.5 175 429.5 175 L 520 175" class="a-security" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 315 438 L 520 438" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="route_exit_stacks" data-edge-to="dependant_graph" data-edge-label="bind request &amp; function stacks" data-edge-key="2" data-edge-id="stacks-to-graph" data-composition-points="315,438;520,438" data-composition-crossover="halo" data-composition-independent="true" d="M 315 438 L 520 438" class="a-security" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 177.5 216 L 177.5 390" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="middleware_stack" data-edge-to="route_exit_stacks" data-edge-label="enter route exit stacks" data-edge-key="2" data-edge-id="mw-to-stacks" data-composition-points="177.5,216;177.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 177.5 216 L 177.5 390" class="a-security" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 795 159.95 L 1000 159.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="body_ingress" data-edge-to="dep_solver" data-edge-label="parsed body + request" data-edge-key="3" data-edge-id="body-to-solver" data-composition-points="795,159.95;1000,159.95" data-composition-crossover="halo" data-composition-independent="true" d="M 795 159.95 L 1000 159.95" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 315 445 L 520 445" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="route_exit_stacks" data-edge-to="dependant_graph" data-edge-label="bind request &amp; function stacks" data-edge-key="3" data-edge-id="stacks-to-graph" data-composition-points="315,445;520,445" data-composition-crossover="halo" data-composition-independent="true" d="M 315 445 L 520 445" class="a-security" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="dependant_graph" data-edge-to="dep_solver" data-edge-label="Dependant tree &amp; cache key" data-edge-key="4" data-edge-id="graph-to-solver" data-composition-points="795,438;897.5,438;897.5,175;1000,175" data-composition-crossover="halo" data-composition-independent="true" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 795 159.95 L 1000 159.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="body_ingress" data-edge-to="dep_solver" data-edge-label="parsed body + request" data-edge-key="4" data-edge-id="body-to-solver" data-composition-points="795,159.95;1000,159.95" data-composition-crossover="halo" data-composition-independent="true" d="M 795 159.95 L 1000 159.95" class="a-emphasis" data-animate="edge" style="--step:4" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
+          <path data-graph-role="automatic-crossover-underlay" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="dependant_graph" data-edge-to="dep_solver" data-edge-label="Dependant tree &amp; cache key" data-edge-key="5" data-edge-id="graph-to-solver" data-composition-points="795,438;897.5,438;897.5,175;1000,175" data-composition-crossover="halo" data-composition-independent="true" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:6">
           <path data-graph-role="automatic-crossover-underlay" d="M 1137.5 216 L 1137.5 390" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="dep_solver" data-edge-to="yield_cleanup" data-edge-label="enter yield ctx / serialize" data-edge-key="5" data-edge-id="solver-to-cleanup" data-composition-points="1137.5,216;1137.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 1137.5 216 L 1137.5 390" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="dep_solver" data-edge-to="yield_cleanup" data-edge-label="enter yield ctx / serialize" data-edge-key="6" data-edge-id="solver-to-cleanup" data-composition-points="1137.5,216;1137.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 1137.5 216 L 1137.5 390" class="a-emphasis" data-animate="edge" style="--step:6" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <!-- Components -->
@@ -7723,7 +7727,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-route_exit_stacks" data-node-id="route_exit_stacks" data-node-label="Nested Request &amp; Function Stacks" tabindex="0" role="button" aria-label="Focus Nested Request &amp; Function Stacks, inner_astack · function_astack · response_awaited, ASGI middleware &amp; nested AsyncExitStack scopes" aria-pressed="false" data-node-kind="security" data-node-sublabel="inner_astack · function_astack · response_awaited" data-node-tag="exit scopes" data-node-context="ASGI middleware &amp; nested AsyncExitStack scopes" data-node-card="">
           <title>Nested Request &amp; Function Stacks · inner_astack · function_astack · response_awaited · ASGI middleware &amp; nested AsyncExitStack scopes · exit scopes</title>
           <rect x="40" y="390" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="40" y="390" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <rect x="40" y="390" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(49 409.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
@@ -7748,7 +7752,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-dependant_graph" data-node-id="dependant_graph" data-node-label="Dependant Tree &amp; Cache Key" tabindex="0" role="button" aria-label="Focus Dependant Tree &amp; Cache Key, get_dependant() · scopes &amp; OAuth · request/function/lifespan, Strict body ingress &amp; compiled Dependant graph" aria-pressed="false" data-node-kind="backend" data-node-sublabel="get_dependant() · scopes &amp; OAuth · request/function/lifespan" data-node-tag="route compile" data-node-context="Strict body ingress &amp; compiled Dependant graph" data-node-card="">
           <title>Dependant Tree &amp; Cache Key · get_dependant() · scopes &amp; OAuth · request/function/lifespan · Strict body ingress &amp; compiled Dependant graph · route compile</title>
           <rect x="520" y="390" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="520" y="390" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <rect x="520" y="390" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(529 409.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g></g>
@@ -7760,7 +7764,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-dep_solver" data-node-id="dep_solver" data-node-label="Recursive Dependency Solver" tabindex="0" role="button" aria-label="Focus Recursive Dependency Solver, overrides · lifespan cache · semaphore · param validation, Dependency resolution, yield teardown &amp; validation" aria-pressed="false" data-node-kind="backend" data-node-sublabel="overrides · lifespan cache · semaphore · param validation" data-node-tag="solve tree" data-node-context="Dependency resolution, yield teardown &amp; validation" data-node-card="">
           <title>Recursive Dependency Solver · overrides · lifespan cache · semaphore · param validation · Dependency resolution, yield teardown &amp; validation · solve tree</title>
           <rect x="1000" y="120" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="1000" y="120" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <rect x="1000" y="120" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1009 139.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g></g>
@@ -7772,7 +7776,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-yield_cleanup" data-node-id="yield_cleanup" data-node-label="Yield Exit &amp; Fast Response Path" tabindex="0" role="button" aria-label="Focus Yield Exit &amp; Fast Response Path, Shielded CancelScope · threadpool ctx · Pydantic dump_json, Dependency resolution, yield teardown &amp; validation" aria-pressed="false" data-node-kind="security" data-node-sublabel="Shielded CancelScope · threadpool ctx · Pydantic dump_json" data-node-tag="cleanup &amp; send" data-node-context="Dependency resolution, yield teardown &amp; validation" data-node-card="">
           <title>Yield Exit &amp; Fast Response Path · Shielded CancelScope · threadpool ctx · Pydantic dump_json · Dependency resolution, yield teardown &amp; validation · cleanup &amp; send</title>
           <rect x="1000" y="390" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="1000" y="390" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <rect x="1000" y="390" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1009 409.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
@@ -7783,27 +7787,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         </g>
 
         <!-- Connection labels -->
-        <g data-detail="context" data-edge-from="middleware_stack" data-edge-to="body_ingress" data-edge-label="ASGI request + file_stack" data-edge-key="0" data-edge-id="mw-to-body">
-          <rect x="352.5" y="148" width="130" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
-          <text x="417.5" y="158" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="126" lengthAdjust="spacingAndGlyphs" text-anchor="middle">ASGI request + file_stack</text>
+        <g data-detail="context" data-edge-from="middleware_stack" data-edge-to="body_ingress" data-edge-label="file_stack (form close)" data-edge-key="0" data-edge-id="mw-to-body">
+          <rect x="357.3" y="139.95" width="120.39999999999999" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
+          <text x="417.5" y="149.95" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="116.39999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">file_stack (form close)</text>
         </g>
-        <g data-detail="context" data-edge-from="middleware_stack" data-edge-to="route_exit_stacks" data-edge-label="enter route exit stacks" data-edge-key="1" data-edge-id="mw-to-stacks">
+        <g data-detail="context" data-edge-from="route_exit_stacks" data-edge-to="body_ingress" data-edge-label="run handler inside stacks" data-edge-key="1" data-edge-id="stacks-to-body">
+          <rect x="352.5" y="283" width="130" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="417.5" y="293" class="t-edge-security" font-size="10" font-weight="500" textLength="126" lengthAdjust="spacingAndGlyphs" text-anchor="middle">run handler inside stacks</text>
+        </g>
+        <g data-detail="context" data-edge-from="middleware_stack" data-edge-to="route_exit_stacks" data-edge-label="enter route exit stacks" data-edge-key="2" data-edge-id="mw-to-stacks">
           <rect x="51.100000000000016" y="296" width="120.39999999999999" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="111.30000000000001" y="306" class="t-edge-security" font-size="10" font-weight="500" textLength="116.39999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">enter route exit stacks</text>
         </g>
-        <g data-detail="context" data-edge-from="route_exit_stacks" data-edge-to="dependant_graph" data-edge-label="bind request &amp; function stacks" data-edge-key="2" data-edge-id="stacks-to-graph">
-          <rect x="340.5" y="418" width="154" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
-          <text x="417.5" y="428" class="t-edge-security" font-size="10" font-weight="500" textLength="150" lengthAdjust="spacingAndGlyphs" text-anchor="middle">bind request &amp; function stacks</text>
+        <g data-detail="context" data-edge-from="route_exit_stacks" data-edge-to="dependant_graph" data-edge-label="bind request &amp; function stacks" data-edge-key="3" data-edge-id="stacks-to-graph">
+          <rect x="340.5" y="455" width="154" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="417.5" y="465" class="t-edge-security" font-size="10" font-weight="500" textLength="150" lengthAdjust="spacingAndGlyphs" text-anchor="middle">bind request &amp; function stacks</text>
         </g>
-        <g data-detail="context" data-edge-from="body_ingress" data-edge-to="dep_solver" data-edge-label="parsed body + request" data-edge-key="3" data-edge-id="body-to-solver">
+        <g data-detail="context" data-edge-from="body_ingress" data-edge-to="dep_solver" data-edge-label="parsed body + request" data-edge-key="4" data-edge-id="body-to-solver">
           <rect x="842.1" y="139.95" width="110.8" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="897.5" y="149.95" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="106.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">parsed body + request</text>
         </g>
-        <g data-detail="context" data-edge-from="dependant_graph" data-edge-to="dep_solver" data-edge-label="Dependant tree &amp; cache key" data-edge-key="4" data-edge-id="graph-to-solver">
+        <g data-detail="context" data-edge-from="dependant_graph" data-edge-to="dep_solver" data-edge-label="Dependant tree &amp; cache key" data-edge-key="5" data-edge-id="graph-to-solver">
           <rect x="830.1" y="286.5" width="134.8" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="897.5" y="296.5" class="t-edge-security" font-size="10" font-weight="500" textLength="130.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">Dependant tree &amp; cache key</text>
         </g>
-        <g data-detail="context" data-edge-from="dep_solver" data-edge-to="yield_cleanup" data-edge-label="enter yield ctx / serialize" data-edge-key="5" data-edge-id="solver-to-cleanup">
+        <g data-detail="context" data-edge-from="dep_solver" data-edge-to="yield_cleanup" data-edge-label="enter yield ctx / serialize" data-edge-key="6" data-edge-id="solver-to-cleanup">
           <rect x="991.9000000000001" y="296" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="1061.7" y="306" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">enter yield ctx / serialize</text>
         </g>
