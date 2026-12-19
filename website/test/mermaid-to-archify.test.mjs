@@ -429,7 +429,7 @@ test('flowchart handles contractions across chained links and stays linear on qu
   assert.ok(elapsed < 200, `quoted undirected chain took ${elapsed}ms`);
 });
 
-test('flowchart preserves leading apostrophes in inline labels and ignores synthetic <--> reverse edges in mainPath', () => {
+test('flowchart preserves literal apostrophes across chains and isolates synthetic <--> reverse edges', () => {
   const apostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B -- '25' --> C");
   assert.equal(apostrophe.ok, true);
   assert.equal(apostrophe.stats.nodes, 3);
@@ -437,23 +437,34 @@ test('flowchart preserves leading apostrophes in inline labels and ignores synth
   assert.equal(apostrophe.diagram.edges[0].label, "'24 report");
   assert.equal(apostrophe.diagram.edges[1].label, '25');
 
-  const quotedArrow = parseMermaidToArchify("flowchart LR\n  A -- 'ready --> sent' --> B");
-  assert.equal(quotedArrow.ok, true);
-  assert.equal(quotedArrow.stats.nodes, 2);
-  assert.equal(quotedArrow.diagram.edges[0].label, 'ready --> sent');
+  const downstreamNodeApostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[Customers' reports] --> C");
+  assert.equal(downstreamNodeApostrophe.ok, true);
+  assert.equal(downstreamNodeApostrophe.stats.nodes, 3);
+  assert.equal(downstreamNodeApostrophe.stats.edges, 2);
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].from, 'A');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].to, 'B');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].label, "'24 report");
+  assert.equal(downstreamNodeApostrophe.diagram.edges[1].from, 'B');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[1].to, 'C');
 
-  const quotedPipe = parseMermaidToArchify("flowchart LR\n  A -- 'a|b' --> B");
-  assert.equal(quotedPipe.ok, true);
-  assert.equal(quotedPipe.stats.nodes, 2);
-  assert.equal(quotedPipe.diagram.edges[0].label, 'a|b');
+  const downstreamPipeApostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B -->|customers' reports| C --> D");
+  assert.equal(downstreamPipeApostrophe.ok, true);
+  assert.equal(downstreamPipeApostrophe.stats.nodes, 4);
+  assert.equal(downstreamPipeApostrophe.stats.edges, 3);
+  assert.equal(downstreamPipeApostrophe.diagram.edges[0].to, 'B');
+  assert.equal(downstreamPipeApostrophe.diagram.edges[1].label, "customers' reports");
+  assert.equal(downstreamPipeApostrophe.diagram.edges[2].to, 'D');
 
-  const quotedTail = parseMermaidToArchify("flowchart LR\n  A -- 'ready --> sent' via API --> B");
-  assert.equal(quotedTail.ok, true);
-  assert.equal(quotedTail.stats.nodes, 2);
-  assert.equal(quotedTail.stats.edges, 1);
-  assert.equal(quotedTail.diagram.edges[0].from, 'A');
-  assert.equal(quotedTail.diagram.edges[0].to, 'B');
-  assert.equal(quotedTail.diagram.edges[0].label, "'ready --> sent' via API");
+  const doubleQuotedArrow = parseMermaidToArchify('flowchart LR\n  A -- "ready --> sent" via API --> B');
+  assert.equal(doubleQuotedArrow.ok, true);
+  assert.equal(doubleQuotedArrow.stats.nodes, 2);
+  assert.equal(doubleQuotedArrow.stats.edges, 1);
+  assert.equal(doubleQuotedArrow.diagram.edges[0].label, '"ready --> sent" via API');
+
+  const doubleQuotedPipe = parseMermaidToArchify('flowchart LR\n  A -- "a|b" --> B');
+  assert.equal(doubleQuotedPipe.ok, true);
+  assert.equal(doubleQuotedPipe.stats.nodes, 2);
+  assert.equal(doubleQuotedPipe.diagram.edges[0].label, 'a|b');
 
   const bidi = parseMermaidToArchify('flowchart LR\n  C\n  A --> B --> C\n  A <--> C');
   assert.equal(bidi.ok, true);

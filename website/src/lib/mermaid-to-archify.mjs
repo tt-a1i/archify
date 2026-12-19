@@ -273,37 +273,6 @@ function scanInlineArrow(slice) {
       quote = '"';
       continue;
     }
-    if (ch === "'" && i === opPrefix) {
-      // Only treat a leading single quote as a quoted-phrase delimiter when it has a matching
-      // unescaped closing quote followed by whitespace (either an arrow close token or more
-      // label text), stopping before another whitespace-preceded single quote opener.
-      // Pipes stay allowed inside the quoted phrase; unpaired apostrophes like `'24 report` stay literal.
-      let end = i + 1;
-      let matchedClose = -1;
-      while (end < slice.length) {
-        const c = slice[end];
-        if (c === '\\' && end + 1 < slice.length) { end += 2; continue; }
-        if (c === "'") {
-          let k = end + 1;
-          while (k < slice.length && /\s/.test(slice[k])) k += 1;
-          if (closeTokens.some((tok) => slice.startsWith(tok, k))) {
-            matchedClose = end;
-            break;
-          }
-          if (/\s/.test(slice[end - 1])) break;
-          if (end + 1 < slice.length && /\s/.test(slice[end + 1])) {
-            matchedClose = end;
-            break;
-          }
-        }
-        end += 1;
-      }
-      if (matchedClose !== -1) {
-        i = matchedClose;
-        continue;
-      }
-      continue;
-    }
     if (ch === '|') return null;
     if (/\s/.test(ch)) {
       let j = i;
