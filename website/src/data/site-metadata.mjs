@@ -91,9 +91,6 @@ const softwareSameAs = [
   'https://github.com/tt-a1i/archify',
   'https://skills.sh/tt-a1i/archify/archify',
 ];
-const organizationSameAs = [
-  'https://github.com/tt-a1i/archify',
-];
 const socialImage = `${canonicalOrigin}/assets/archify-social-preview.png`;
 const sourceCasePublishedDates = {
   'cases/astron-agent-runtime': '2026-12-06',
@@ -242,7 +239,7 @@ export function pageMetadata(page, lang, version) {
         { '@type': 'NewsArticle', name: 'GitHub三榜第一背后，一个“专升本”工程师的十年', url: 'https://www.qbitai.com/2026/09/488519.html', datePublished: '2026-09-13', inLanguage: 'zh-Hans', publisher: { '@type': 'Organization', name: 'QbitAI (量子位)' } },
         { '@type': 'VideoObject', name: 'Archify Product Walkthrough', url: 'https://www.youtube.com/watch?v=rzNSsEfVAq0' },
       ] },
-      { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, sameAs: organizationSameAs, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i'] } },
+      { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i'] } },
       ...(isArticle ? [{ '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, mainEntityOfPage: canonical, headline: title, description, image: socialImage, inLanguage: language(lang), ...(dates || {}), author: { '@id': organizationId }, publisher: { '@id': organizationId }, isPartOf: { '@id': websiteId }, about: { '@id': softwareId } }] : []),
       ...(page === 'mermaid-editor' ? [{ '@type': 'WebApplication', '@id': `${canonical}#app`, name: lang === 'zh' ? 'Mermaid 转 Archify 在线编辑器' : 'Mermaid to Archify Editor', url: canonical, applicationCategory: 'DeveloperApplication', operatingSystem: 'Any (Web Browser)', isAccessibleForFree: true, browserRequirements: 'Requires JavaScript', inLanguage: language(lang), datePublished: '2026-12-19', dateModified: '2026-12-19', author: { '@id': organizationId }, publisher: { '@id': organizationId }, description, isPartOf: { '@id': websiteId }, about: { '@id': softwareId }, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] : []),
       ...collection,
