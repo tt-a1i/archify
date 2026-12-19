@@ -642,8 +642,8 @@ export const pageFaqs = {
         '如果 FastAPI 的 yield 依赖吞掉异常且未重新抛出，会发生什么？',
       ],
       answer: [
-        'In fastapi/routing.py (L160-176), response_awaited remains False because await response(scope, receive, send) never completes; FastAPI explicitly raises FastAPIError so silent exception swallowing cannot skip sending an HTTP response.',
-        '在 fastapi/routing.py（L160-176）中，response_awaited 会保持为 False（响应从未被 await）；FastAPI 会显式抛出 FastAPIError，避免吞异常导致请求悄无声息跳过响应发送。',
+        'In fastapi/routing.py (L160-176), if a request-scoped yield dependency suppresses an exception and leaves response completion unfinished, response_awaited stays False and FastAPI raises FastAPIError. Suppression inside function_stack before response assignment raises UnboundLocalError instead, and suppression after response completion runs after response_awaited is already True.',
+        '在 fastapi/routing.py（L160-176）中，若 request_stack 内的 yield 依赖吞掉异常并导致响应未完成，response_awaited 会保持为 False 并抛出 FastAPIError；但若 function_stack 依赖在 response 赋值前吞掉异常，会先在 L166 触发 UnboundLocalError，而响应完成后再吞掉内层清理异常时 response_awaited 已为 True。',
       ],
     },
     {

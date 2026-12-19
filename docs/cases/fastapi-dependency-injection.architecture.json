@@ -185,7 +185,7 @@
       "title": "Yield cleanup is shielded against cancellation & swallowed exceptions",
       "items": [
         "fastapi/dependencies/utils.py:710-727 & concurrency.py:65: async yield teardown runs inside a CancelScope on request_stack so client disconnects cannot abort cleanup",
-        "fastapi/routing.py:169-176: if a yield dependency catches an exception without re-raising, response_awaited stays False and FastAPI raises FastAPIError"
+        "fastapi/routing.py:169-176: if a request-scoped yield dependency swallows an exception before response completion finishes, response_awaited stays False and FastAPI raises FastAPIError (function-stack suppression before response assignment raises UnboundLocalError instead)"
       ]
     },
     {

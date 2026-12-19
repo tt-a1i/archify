@@ -8073,10 +8073,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       <div class="card">
         <div class="card-header">
           <div class="card-dot amber"></div>
-          <h3>Non-Infinity backends ignore caller weights on first recall</h3>
+          <h3>Non-Infinity backends use fixed fusion weights for first recall</h3>
         </div>
         <ul>
-          <li>retrieval.go:964-986: only EngineInfinity forwards caller vector_similarity_weight into buildInfinityFusionExpr; ES/OpenSearch/SQL backends use fixed esFusionWeights = &quot;0.001,1&quot;</li>
+          <li>retrieval.go:964-997,1125: only EngineInfinity forwards caller vector_similarity_weight into buildInfinityFusionExpr; others use fixed esFusionWeights = &quot;0.001,1&quot;, while minMatch() still flips the text query threshold from 0.3 to 0 at &gt;= 0.8</li>
           <li>reranker.go:215-270: the caller&#39;s tkWeight = 1-vw and vtWeight = vw are applied afterwards by RerankStandard/HybridSimilarity plus pagerank and tag scores</li>
         </ul>
       </div>

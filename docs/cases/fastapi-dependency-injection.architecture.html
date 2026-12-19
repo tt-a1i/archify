@@ -8072,7 +8072,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         </div>
         <ul>
           <li>fastapi/dependencies/utils.py:710-727 &amp; concurrency.py:65: async yield teardown runs inside a CancelScope on request_stack so client disconnects cannot abort cleanup</li>
-          <li>fastapi/routing.py:169-176: if a yield dependency catches an exception without re-raising, response_awaited stays False and FastAPI raises FastAPIError</li>
+          <li>fastapi/routing.py:169-176: if a request-scoped yield dependency swallows an exception before response completion finishes, response_awaited stays False and FastAPI raises FastAPIError (function-stack suppression before response assignment raises UnboundLocalError instead)</li>
         </ul>
       </div>
 
