@@ -149,4 +149,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 3. **可读性与权衡：** 缩放检查桌面与窄屏文字大小并查看 `diagnosticCodes`；自动检查只保证几何排版，不验证业务逻辑真伪。
 4. **交付方式：** 若 README 内嵌预览仍是刚需，可保留简化版 Mermaid 并附交互 HTML 链接供深度评审。
 
-想看面向 Claude Code、Codex 与 Cursor 的完整安装差异、源码溯源与 PR diff 实战流程，请继续阅读 [三大 Agent 绘图实战指南](claude-code-codex-diagrams.html)；想核对 41 份内置示例的全部回放数据与回归项，请查看 [v3.4.0 可复现基准测试](benchmark.html)。
+想看面向 Claude Code、Codex 与 Cursor 的完整安装差异、源码溯源与 PR diff 实战流程，请继续阅读 [三大 Agent 绘图实战指南](claude-code-codex-diagrams.html)；单工具离线微调与导出见 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)，CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)，私有内网隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)；核对 41 份内置示例的全部回放数据与回归项，请查看 [v3.4.0 可复现基准测试](benchmark.html)。

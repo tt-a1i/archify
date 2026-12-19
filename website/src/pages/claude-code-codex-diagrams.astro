@@ -11,7 +11,7 @@ import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
-const sectionIds = ['install', 'workflow-flowchart', 'workflow-codebase', 'workflow-pr', 'troubleshooting'];
+const sectionIds = ['install', 'workflow-flowchart', 'workflow-codebase', 'workflow-pr', 'tool-choice', 'troubleshooting'];
 const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
 const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
@@ -61,5 +61,5 @@ const kpis = lang === 'zh'
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative guide →'}</a><a href="agent-diagrams.html">{lang === 'zh' ? 'Agent 画图参考 →' : 'Agent diagramming reference →'}</a><a href="cases/git-architecture-review.html">{lang === 'zh' ? 'Git PR 评审四方实测 →' : 'Git PR review case →'}</a><a href="start.html">{lang === 'zh' ? '交互式安装向导 →' : 'Interactive installer →'}</a></footer>
+  <footer class="article-footer"><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative guide →'}</a><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="cases/git-architecture-review.html">{lang === 'zh' ? 'Git PR 评审四方实测 →' : 'Git PR review case →'}</a><a href="start.html">{lang === 'zh' ? '交互式安装向导 →' : 'Interactive installer →'}</a></footer>
 </SiteLayout>

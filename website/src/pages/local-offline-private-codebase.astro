@@ -1,0 +1,65 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import { Content as English, getHeadings as englishHeadings } from '../content/local-offline-private-codebase.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../content/local-offline-private-codebase.zh.md';
+import head from '../data/agent-diagrams-head.html?raw';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['verdict', 'privacy-boundary', 'local-analysis', 'offline-html', 'comparison', 'airgapped-setup'];
+const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
+const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
+const kpis = lang === 'zh'
+  ? [
+      { value: '0 云端', label: '无 Archify 托管后端', sub: '渲染与诊断 100% 本地' },
+      { value: '8 语言', label: '零 Token 静态代码分析', sub: '含 Kotlin（无需 JDK）' },
+      { value: 'Apache-2.0', label: '单一开源协议可审计', sub: 'github.com/tt-a1i/archify' },
+      { value: '10 语言包', label: '单文件离线 HTML 查看器', sub: '内置 Shift+E 微调' },
+    ]
+  : [
+      { value: '0 cloud', label: 'No Archify backend', sub: '100% local render & analysis' },
+      { value: '8 langs', label: 'Zero-token static analysis', sub: 'Incl. Kotlin (no JDK)' },
+      { value: 'Apache-2.0', label: 'Single auditable license', sub: 'github.com/tt-a1i/archify' },
+      { value: '10 locales', label: 'Single offline HTML file', sub: 'Built-in Shift+E edit' },
+    ];
+---
+<SiteLayout page="local-offline-private-codebase" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="local-offline-private-codebase" />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? '隐私与内网离线 · 私有代码仓架构图' : 'Privacy & air-gapped · Private codebase diagrams'}</p>
+      <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 诚实区分 100% 本地确定性渲染/静态分析与你自行配置的 Agent 模型边界。` : `Archify v${productVersion} · ${channel} · Transparently separates 100% local rendering & static analysis from your configured LLM agent provider.`}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '零 Archify 云端上传' : 'Zero Archify cloud upload'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? '不执行目标仓库代码或脚本' : 'Never executes target repo code'}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? '离线隐私核心保障' : 'Offline privacy guarantees'}>
+        {kpis.map(item => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{item.value}</span>
+            <span class="benchmark-kpi-label">{item.label}</span>
+            <span class="benchmark-kpi-sub">{item.sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <Content />
+        <PageFaq page="local-offline-private-codebase" lang={lang} />
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="compare.html">{lang === 'zh' ? '全部工具对比 →' : 'Compare all tools →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+</SiteLayout>

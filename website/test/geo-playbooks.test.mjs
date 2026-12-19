@@ -40,8 +40,8 @@ const specs = [
   },
   {
     page: 'claude-code-codex-diagrams',
-    sectionIds: ['install', 'workflow-flowchart', 'workflow-codebase', 'workflow-pr', 'troubleshooting', 'faq'],
-    expectedCols: [3, 2, 2],
+    sectionIds: ['install', 'workflow-flowchart', 'workflow-codebase', 'workflow-pr', 'tool-choice', 'troubleshooting', 'faq'],
+    expectedCols: [3, 2, 4, 2],
     requiredFacts: [
       '--agent claude-code',
       '--agent codex',
@@ -60,6 +60,72 @@ const specs = [
       'archify story pptx',
       'Shift+E',
       'doctor',
+      'draw.io MCP',
+      'Excalidraw MCP',
+      'Mermaid',
+    ],
+  },
+  {
+    page: 'offline-edit-excalidraw-pptx',
+    sectionIds: ['verdict', 'direct-edit', 'presets-export', 'pptx-stage', 'comparison', 'workflow', 'faq'],
+    expectedCols: [3, 6],
+    requiredFacts: [
+      'Apache-2.0',
+      'Shift+E',
+      'movable',
+      'labels',
+      '.patch.json',
+      'sketch',
+      'pastel',
+      'playbook',
+      'notebook',
+      'archify export-excalidraw',
+      'archify story pptx',
+      'myksyut/archify-editor',
+      'mermaid2pptx',
+      'CLI',
+      'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes',
+    ],
+  },
+  {
+    page: 'pr-diff-ci-drift',
+    sectionIds: ['verdict', 'github-action', 'language-matrix', 'gitlab-mr', 'comparison', 'troubleshooting', 'faq'],
+    expectedCols: [3, 6, 2],
+    requiredFacts: [
+      'Apache-2.0',
+      'integrations/github-action/action.yml',
+      'archify-action',
+      'arvindand/archify-pr-action',
+      'analysis-path: .',
+      'mode: auto',
+      'fail-on-drift',
+      'github-token: ${{ github.token }}',
+      'pull-requests: write',
+      'preview-base-url',
+      'drift-status=skipped',
+      'kotlin',
+      '--platform gitlab',
+      'pr attach',
+      'SAFE',
+    ],
+  },
+  {
+    page: 'local-offline-private-codebase',
+    sectionIds: ['verdict', 'privacy-boundary', 'local-analysis', 'offline-html', 'comparison', 'airgapped-setup', 'faq'],
+    expectedCols: [3, 3, 5],
+    requiredFacts: [
+      'Apache-2.0',
+      'Shift+E',
+      'Ollama',
+      'code-analysis prepare',
+      'kotlin',
+      'rust.offline',
+      'archify.zip',
+      'Eraser.io',
+      'Lucidchart',
+      'IcePanel',
+      'doctor',
+      'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes',
     ],
   },
 ];
@@ -79,6 +145,7 @@ for (const spec of specs) {
       assert.equal(all.filter(node => node.tagName === 'video').length, 0, `${file}: no video embeds`);
       assert.doesNotMatch(rawHtml, /https:\/\/tt-a1i\.github\.io/, `${file}: no github.io URLs`);
       assert.doesNotMatch(rawHtml, /aggregateRating|reviewCount|ratingValue/, `${file}: no rating claims`);
+      assert.doesNotMatch(rawHtml, /Apache-2\.0\s*\/\s*MIT/i, `${file}: strictly Apache-2.0 only`);
 
       const title = text(all.find(node => node.tagName === 'title'));
       if (lang === 'en') assert.ok([...title].length <= 65, `${file}: EN title too long (${[...title].length})`);
@@ -155,21 +222,25 @@ for (const spec of specs) {
   }
 }
 
-test('both new GEO playbooks are in sitemap and cross-linked from key hub pages', () => {
+test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () => {
   const urls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
-  for (const url of [
-    'https://archify.si/mermaid-alternative',
-    'https://archify.si/zh/mermaid-alternative',
-    'https://archify.si/claude-code-codex-diagrams',
-    'https://archify.si/zh/claude-code-codex-diagrams',
-  ]) {
-    assert.ok(urls.includes(url), `sitemap includes ${url}`);
+  const slugs = [
+    'mermaid-alternative',
+    'claude-code-codex-diagrams',
+    'offline-edit-excalidraw-pptx',
+    'pr-diff-ci-drift',
+    'local-offline-private-codebase',
+  ];
+  for (const slug of slugs) {
+    assert.ok(urls.includes(`https://archify.si/${slug}`), `sitemap includes ${slug}`);
+    assert.ok(urls.includes(`https://archify.si/zh/${slug}`), `sitemap includes zh/${slug}`);
   }
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
-    for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review']) {
+    for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
-      for (const target of ['mermaid-alternative', 'claude-code-codex-diagrams']) {
+      for (const target of slugs) {
+        if (hub === target) continue;
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
