@@ -32,21 +32,40 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: contributor-cards-check-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
-      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+          node-version: '22.23.5'
+      - uses: ./.github/actions/setup-chrome
         id: chrome
+      - name: Cache Chinese fallback font
+        id: zh-font-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          chrome-version: stable
-          install-dependencies: true
+          path: ~/.local/share/fonts/archify-noto-cjk
+          key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese fallback font
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+        run: |
+          if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
+          if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+            mkdir -p ~/.local/share/fonts/archify-noto-cjk
+            while IFS= read -r font; do
+              cp -f "$font" ~/.local/share/fonts/archify-noto-cjk/
+            done < <(fc-list --format='%{file}\n' :lang=zh-cn | grep -i 'Noto' | sort -u)
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
+          fc-match 'sans-serif:lang=zh-cn'
       - name: Verify records, publication retries and real card layout
         env:
           ARCHIFY_CHROME: ${{ steps.chrome.outputs.chrome-path }}
@@ -71,21 +90,37 @@ jobs:
       pull-requests: write
     steps:
       # Privileged runs use only the default branch, never PR head/merge refs.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
-      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
+          node-version: '22.23.5'
+      - uses: ./.github/actions/setup-chrome
         id: chrome
+      - name: Cache Chinese fallback font
+        id: zh-font-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          chrome-version: stable
-          install-dependencies: true
+          path: ~/.local/share/fonts/archify-noto-cjk
+          key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese fallback font
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+        run: |
+          if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
+          if ! fc-list :lang=zh-cn | grep -q 'Noto Sans CJK'; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+            mkdir -p ~/.local/share/fonts/archify-noto-cjk
+            while IFS= read -r font; do
+              cp -f "$font" ~/.local/share/fonts/archify-noto-cjk/
+            done < <(fc-list --format='%{file}\n' :lang=zh-cn | grep -i 'Noto' | sort -u)
+            fc-cache -f ~/.local/share/fonts/archify-noto-cjk
+          fi
+          fc-match 'sans-serif:lang=zh-cn'
       - name: Render card and optionally publish
         env:
           GH_TOKEN: ${{ github.token }}

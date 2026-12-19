@@ -24,12 +24,17 @@ concurrency:
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       sha: ${{ steps.checkout.outputs.commit }}
       testCache: ${{ steps.classify.outputs.testCache }}
       nodeMatrix: ${{ steps.classify.outputs.nodeMatrix }}
       nativePackage: ${{ steps.classify.outputs.nativePackage }}
       cloudflare: ${{ steps.classify.outputs.cloudflare }}
+      cloudflareFull: ${{ steps.classify.outputs.cloudflareFull }}
       scope: ${{ steps.classify.outputs.scope }}
       codeAnalysis: ${{ steps.classify.outputs.codeAnalysis }}
       compatibility: ${{ steps.classify.outputs.compatibility }}
@@ -67,12 +72,13 @@ jobs:
         shell: bash
         env:
           CI_BASE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # A superseded push may never have finished testing its own diff.
-          # Use the public runs API without granting extra token permissions.
-          runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1"
+          # Use the authenticated runs API to avoid shared-IP rate limits.
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1"
           if [[ "$CI_BASE_SHA" =~ ^[0-9a-f]{40}$ && ! "$CI_BASE_SHA" =~ ^0+$ ]] &&
-             base=$(curl -fsS --max-time 10 "$runs" | jq -er '.workflow_runs[0].head_sha') &&
+             base=$(timeout 15 gh api "$runs" --jq '.workflow_runs[0].head_sha') &&
              [[ "$base" =~ ^[0-9a-f]{40}$ && ! "$base" =~ ^0+$ ]] &&
              git fetch --no-tags --depth=1 origin "$base"; then
             echo "sha=$base" >> "$GITHUB_OUTPUT"
@@ -109,6 +115,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -136,14 +143,44 @@ jobs:
       - name: Verify community Hermes adapter
         if: matrix.shard == 5
         run: node --test integrations/hermes-agent/test/plugin-contract.test.mjs
+      - name: Cache Code Analysis duplicate detector
+        id: jscpd-cache
+        if: matrix.module-shard
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-jscpd
+          key: archify-jscpd-v1-${{ runner.os }}-${{ runner.arch }}-5.4.3
       - name: Install Code Analysis duplicate detector
         if: matrix.module-shard
-        run: npm install --prefix "$RUNNER_TEMP/archify-jscpd" --ignore-scripts --no-audit --no-fund jscpd@5.4.3
+        env:
+          CACHE_HIT: ${{ steps.jscpd-cache.outputs.cache-hit }}
+        shell: bash
+        run: |
+          if [[ "$CACHE_HIT" != "true" || ! -x "$RUNNER_TEMP/archify-jscpd/node_modules/.bin/jscpd" ]]; then
+            npm install --prefix "$RUNNER_TEMP/archify-jscpd" --ignore-scripts --no-audit --no-fund jscpd@5.4.3
+          fi
+      - name: Detect Python minor version for libclang cache
+        id: clang-python
+        if: matrix.module-shard
+        shell: bash
+        run: echo "version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" >> "$GITHUB_OUTPUT"
+      - name: Cache Code Analysis C/C++ parser
+        id: clang-cache
+        if: matrix.module-shard
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-clang
+          key: archify-libclang-v1-${{ runner.os }}-${{ runner.arch }}-py${{ steps.clang-python.outputs.version }}-18.1.1
       - name: Install Code Analysis C/C++ parser
         if: matrix.module-shard
+        env:
+          CACHE_HIT: ${{ steps.clang-cache.outputs.cache-hit }}
+        shell: bash
         run: |
-          python3 -m venv "$RUNNER_TEMP/archify-clang"
-          "$RUNNER_TEMP/archify-clang/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps libclang==18.1.1
+          if [[ "$CACHE_HIT" != "true" || ! -x "$RUNNER_TEMP/archify-clang/bin/python" ]]; then
+            python3 -m venv "$RUNNER_TEMP/archify-clang"
+            "$RUNNER_TEMP/archify-clang/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps libclang==18.1.1
+          fi
       # The root runner enumerates only test/; the module suite lives with the module.
       - name: Verify generated Code Analysis Python parser
         if: matrix.module-shard == 1
@@ -283,6 +320,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.nodeMatrix == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -317,6 +355,7 @@ jobs:
     needs: [scope, full-regression]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       CI_RUN_CORE: ${{ needs.scope.outputs.scope == 'core' && needs.scope.outputs.codeAnalysis == 'false' }}
     steps:
@@ -369,6 +408,7 @@ jobs:
     needs: scope
     if: needs.scope.result == 'success' && needs.scope.outputs.browser == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -399,6 +439,7 @@ jobs:
     needs: scope
     if: needs.scope.result == 'success' && needs.scope.outputs.webm == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -436,9 +477,12 @@ jobs:
             sudo apparmor_parser -r /etc/apparmor.d/archify-ci-chrome
           fi
           # Fail here with a clear cause if sandboxed Chrome still cannot start.
-          profile_dir="$(mktemp -d)"
-          timeout 60 "$CHROME_PATH" --headless=new --disable-gpu --user-data-dir="$profile_dir" --dump-dom about:blank >/dev/null
-          rm -rf "$profile_dir"
+          # Preinstalled system Chrome was already launch-probed by setup-chrome.
+          if [[ -z "$SYSTEM_CHROME" ]]; then
+            profile_dir="$(mktemp -d)"
+            timeout 60 "$CHROME_PATH" --headless=new --disable-gpu --user-data-dir="$profile_dir" --dump-dom about:blank >/dev/null
+            rm -rf "$profile_dir"
+          fi
       - name: Install the WebM decoder
         run: |
           if ! command -v ffmpeg; then
@@ -455,6 +499,7 @@ jobs:
     needs: [scope, browser-regression, webm-decode]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Verify media jobs against the CI plan
         env:
@@ -495,6 +540,7 @@ jobs:
     needs: scope
     if: always() && !cancelled()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       archive_sha: ${{ steps.rebuild.outputs.archive_sha }}
       archive_sha256: ${{ steps.rebuild.outputs.archive_sha256 }}
@@ -552,6 +598,7 @@ jobs:
       always() && !cancelled() && !(needs.scope.result == 'success' && needs.scope.outputs.manifest == 'false'
       && (needs.scope.outputs.scope == 'docs' || needs.scope.outputs.scope == 'core'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
       - name: Require successful scope checks
@@ -611,6 +658,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.scope.outputs.nativePackage == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       # Keep every required matrix check present; fail closed if classification/checks fail.
       - name: Require successful scope checks
@@ -717,12 +765,25 @@ jobs:
           archify/modules/code-analysis/test/ts-official-definitions.test.mjs
           archify/modules/code-analysis/test/ts-compiled-outputs.test.mjs
           archify/modules/code-analysis/test/calls.test.mjs
+      - name: Cache boundary TypeScript SDKs
+        id: ts-sdk-cache
+        if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/archify-ts-5.6.3
+            ${{ runner.temp }}/archify-ts-6.0.3
+          key: archify-ts-boundaries-v1-${{ runner.os }}-${{ runner.arch }}-5.6.3-6.0.3
       - name: Install boundary TypeScript SDKs in temporary directories
         if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
+        env:
+          CACHE_HIT: ${{ steps.ts-sdk-cache.outputs.cache-hit }}
         shell: bash
         run: |
           for version in 5.6.3 6.0.3; do
-            npm install --prefix "$RUNNER_TEMP/archify-ts-$version" --ignore-scripts --no-audit --no-fund --no-save "typescript@$version"
+            if [[ "$CACHE_HIT" != "true" || ! -d "$RUNNER_TEMP/archify-ts-$version/node_modules/typescript" ]]; then
+              npm install --prefix "$RUNNER_TEMP/archify-ts-$version" --ignore-scripts --no-audit --no-fund --no-save "typescript@$version"
+            fi
           done
       - name: Compare official engines at supported version boundaries
         if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
@@ -743,6 +804,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.website == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -751,6 +813,9 @@ jobs:
         include:
           - target: pages
             shard: checks
+        exclude:
+          - target: cloudflare
+            shard: ${{ needs.scope.outputs.cloudflareFull == 'false' && 2 || 0 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -839,7 +904,13 @@ jobs:
           ARCHIFY_SITE_TARGET: cloudflare
       - name: Verify Cloudflare navigation and language continuity
         if: matrix.target == 'cloudflare'
-        run: pnpm run test:browser --shard=${{ matrix.shard }}/2
+        shell: bash
+        run: |
+          if [[ "$CLOUDFLARE_FULL" == "true" ]]; then
+            pnpm run test:browser --shard=${{ matrix.shard }}/2
+          else
+            node --test --test-name-pattern="real Chrome" ../test/site-language-continuity.test.mjs test/agent-diagrams-browser.test.mjs
+          fi
         working-directory: website
         env:
           ARCHIFY_SITE_ROOT: ${{ github.workspace }}/website/dist-cloudflare
@@ -847,6 +918,7 @@ jobs:
           ARCHIFY_SITE_INTEGRATION: '1'
           ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
           ARCHIFY_CHROME_NO_SANDBOX: '1'
+          CLOUDFLARE_FULL: ${{ needs.scope.outputs.cloudflareFull }}
       - name: Record the tested website files
         shell: bash
         working-directory: website
@@ -882,6 +954,7 @@ jobs:
     needs: [scope, website-verify]
     if: always() && !cancelled() && needs.scope.outputs.website == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -898,10 +971,13 @@ jobs:
         env:
           VERIFY_RESULT: ${{ needs.website-verify.result }}
           TARGET: ${{ matrix.target }}
+          CLOUDFLARE_FULL: ${{ needs.scope.outputs.cloudflareFull }}
         run: |
           test "$VERIFY_RESULT" = success
           test -s 1.sha256
-          cmp 1.sha256 2.sha256
+          if [[ "$TARGET" == pages || "$CLOUDFLARE_FULL" == true ]]; then
+            cmp 1.sha256 2.sha256
+          fi
           if [[ "$TARGET" == pages ]]; then
             cmp 1.sha256 checks.sha256
           fi
@@ -927,17 +1003,15 @@ jobs:
           - node-version: 22
             profile: --controlled
           - node-version: 22
-            profile: --contracts-1
-            suffix: ' / contracts 1'
+            profile: --shard-1
+            suffix: ' / shard 1'
           - node-version: 22
-            profile: --contracts-2
-            suffix: ' / contracts 2'
-          - node-version: 22
-            profile: --portability
-            suffix: ' / portability'
+            profile: --shard-2
+            suffix: ' / shard 2'
           - node-version: 24
             profile: --smoke
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Require successful scope checks
         env:
@@ -1011,6 +1085,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, canonical-test, webm-artifact, zip-freshness, published-update-manifest, package-smoke, windows-test-portability, website]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: github-pages
       cancel-in-progress: false
@@ -1064,6 +1139,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
     needs: [test, canonical-test, webm-artifact, zip-freshness, published-update-manifest, package-smoke, windows-test-portability, website]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: cloudflare-pages
       cancel-in-progress: false

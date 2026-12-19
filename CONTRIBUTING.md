@@ -155,7 +155,7 @@ Ordinary `dev` PRs and pushes to `dev` use the same input rules. Node 18, 20 and
 24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
 `test/core-smoke.test.mjs`. Native path, delivery-lock and TypeScript extractor changes also select
 macOS and Windows package jobs. Windows portability runs for path, lock, Java,
-shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. Cloudflare deployment inputs also run the Cloudflare build and browser shards. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
+shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. On ordinary `dev` PRs and pushes, Cloudflare deployment inputs run the Cloudflare build, `check-cloudflare-output.mjs`, `deployment-target.test.mjs`, and targeted extensionless routing/language browser checks on shard 1 while keeping both Pages browser shards; exhaustive runs keep both Cloudflare browser shards and compare their build manifests. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
 
 CI runs when a PR opens, reopens, receives new commits or gains or loses a
 label. Each run supersedes earlier runs for that PR. Editing the title, body,
@@ -166,7 +166,7 @@ to request complete verification.
 Every PR targeting a branch other than `dev`, every push to `main`, manual
 CI runs, tag releases and Nightly require the full matrix regardless of changed
 paths. It covers all four Node versions, six root and two Code Analysis shards,
-six browser shards, WebM, all three package platforms, five Windows profiles
+six browser shards, WebM, all three package platforms, four Windows profiles
 and both website targets. Release also runs the unsharded `test:full` before
 publication. Only pushes to `main` can deploy the website.
 
@@ -340,12 +340,14 @@ startup, signals or custom environments, prefer `runFast()` from
 `test/helpers/cli.mjs` over spawning a fresh Node process per assertion.
 
 The Windows Node 22 lane owns the complete filesystem and fault-injection
-matrices. Node 24 runs the core CLI smoke instead of repeating those matrices.
-CI starts the Windows portability runners for affected changes and complete verification.
-Both lanes, including tagged releases, still run the controlled case-sensitive
-NTFS, UNC, extended-path, and 8.3-path scenarios. Use
-`node scripts/run-windows-path-tests.mjs --list` (or `--smoke --list`) to inspect
-the selected groups without running tests or creating Windows fixtures.
+matrices across `--controlled` and two duration-balanced contract/portability
+shards (`--shard-1`, `--shard-2`). Node 24 runs the core CLI smoke instead of
+repeating those matrices. CI starts the Windows portability runners for affected
+changes and complete verification. Both lanes, including tagged releases, still
+run the controlled case-sensitive NTFS, UNC, extended-path, and 8.3-path
+scenarios. Use `node scripts/run-windows-path-tests.mjs --list` (or `--smoke
+--list`) to inspect the selected groups without running tests or creating Windows
+fixtures.
 
 The test runners accept `--concurrency=N` to tune the number of simultaneous
 test files on Node 18.19+, for example `pnpm run test:focus test/geometry.test.mjs --concurrency=4`. Headless

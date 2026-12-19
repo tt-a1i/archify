@@ -13,13 +13,15 @@ const testFiles = fs.readdirSync(path.join(root, 'test'))
 
 // Each row fills shards 1, 2, 2, 1. Keep the Go and Rust consumers on
 // shard 2 so only one runner builds their helpers. Shard 1 checks generated
-// parsers and vendor bundles. Unlisted suites join the alphabetical tail.
+// parsers and vendor bundles and runs extract-self, while self-check and
+// java-semantic move to shard 2 for balanced CPU time. Unlisted suites join
+// the alphabetical tail.
 const shardFirst = [
   'extract-self', 'external-workflow', 'go-calls', 'pull-request',
-  'review', 'rust-calls', 'output-recovery', 'self-check',
-  'interactive', 'duplicates', 'comparability', 'java-semantic',
-  'explain', 'duplicate-languages', 'change-question', 'check-coverage',
-  'task-command-shell', 'task', 'go-module', 'verification',
+  'review', 'rust-calls', 'output-recovery', 'change-question',
+  'interactive', 'duplicates', 'comparability', 'task',
+  'explain', 'duplicate-languages', 'self-check', 'check-coverage',
+  'task-command-shell', 'java-semantic', 'go-module', 'verification',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const parallelism = os.availableParallelism?.() ?? os.cpus().length;

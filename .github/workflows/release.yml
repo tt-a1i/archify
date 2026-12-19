@@ -9,10 +9,11 @@ permissions:
 
 jobs:
   verify:
-    # Allow the called workflow's main-only Pages job at validation time.
-    # All verification jobs in ci.yml run with contents: read.
+    # Allow the called workflow's scope (actions: read) and main-only Pages job at validation time.
+    # All verification jobs in ci.yml run with read-only permissions.
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     uses: ./.github/workflows/ci.yml
@@ -20,6 +21,7 @@ jobs:
   release:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Fetch exact tag object

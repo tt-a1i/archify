@@ -421,7 +421,7 @@ test('review files run their documentation contracts without opting adjacent pat
     scope: 'full', codeAnalysis: false, browserProfile: 'full', browserTests: [], webmProfile: 'full',
     owners: [], changedTests: [], generated: true, browser: true, webm: true, package: true,
     windows: false, manifest: true, website: true, compatibility: true, browserShards: [1, 2, 3, 4, 5, 6],
-    nodeMatrix: false, nativePackage: false, cloudflare: false,
+    nodeMatrix: false, nativePackage: false, cloudflare: false, cloudflareFull: false,
   };
   // Unknown paths retain the previous fallback for these files on dev PRs.
   for (const file of ['.coderabbit.yml', '.github/other.md', '.agents/skills/other/SKILL.md']) {
@@ -762,6 +762,8 @@ test('a superseding dev push compares against the last successful run or falls b
   const probe = workflow.jobs.scope.steps.find(step => step.id === 'dev-base');
   assert.equal(probe.if, "github.event_name == 'push' && github.ref == 'refs/heads/dev'");
   assert.equal(probe.env.CI_BASE_SHA, '${{ github.event.before }}');
+  assert.equal(probe.env.GH_TOKEN, '${{ github.token }}');
+  assert.deepEqual(workflow.jobs.scope.permissions, { contents: 'read', actions: 'read' });
   const classify = workflow.jobs.scope.steps.find(step => step.id === 'classify');
   assert.equal(classify.env.CI_BASE_SHA, '${{ github.event.pull_request.base.sha || steps.dev-base.outputs.sha }}');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dev-base-'));
@@ -770,12 +772,16 @@ test('a superseding dev push compares against the last successful run or falls b
   const before = 'a'.repeat(40);
   const verified = 'b'.repeat(40);
   const stubs = `
-    curl() {
-      [[ "$*" == *"https://example.invalid/repos/example/repo/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1" ]] || return 1
-      echo "$RESULT"
-      [[ "$FAIL" != api ]]
+    timeout() {
+      [[ "$1" == 15 ]] || return 1
+      shift
+      "$@"
     }
-    jq() { [[ "$*" == '-er .workflow_runs[0].head_sha' ]] && cat; }
+    gh() {
+      [[ "$1" == api && "$2" == "repos/example/repo/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1" && "$3" == --jq && "$4" == '.workflow_runs[0].head_sha' ]] || return 1
+      [[ "$FAIL" != api ]] || return 1
+      echo "$RESULT"
+    }
     git() { [[ "$*" == "fetch --no-tags --depth=1 origin $RESULT" && "$FAIL" != fetch ]]; }
   `;
   for (const [base, result, fail, expected] of [
@@ -1112,6 +1118,10 @@ test('two analysis shards cover the module exactly once and share native builds'
   const native = ['go-calls', 'go-module', 'comparability', 'duplicate-languages', 'rust-calls'];
   assert.ok(native.every(name => shards[1].includes(path.join('test', name + '.test.mjs'))),
     'shard 2 shares Go and Rust builds while shard 1 verifies generated parsers');
+  for (const balanced of ['self-check', 'java-semantic']) {
+    assert.ok(shards[1].includes(path.join('test', balanced + '.test.mjs')),
+      `${balanced} moves to shard 2 to balance extract-self on shard 1`);
+  }
 });
 
 test('shardFirst preserves Array and Set ordering with opt-in snake filling and a modulo default', () => {
@@ -1214,12 +1224,18 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
   assert.equal(verify.if, "needs.scope.outputs.website == 'true'");
   assert.equal(verify.strategy.matrix.target, workflow.jobs.website.strategy.matrix.target);
   assert.deepEqual(verify.strategy.matrix.include, [{ target: 'pages', shard: 'checks' }]);
+  assert.deepEqual(verify.strategy.matrix.exclude, [{
+    target: 'cloudflare',
+    shard: "${{ needs.scope.outputs.cloudflareFull == 'false' && 2 || 0 }}",
+  }]);
   assert.equal(workflow.jobs.website.if, "always() && !cancelled() && needs.scope.outputs.website == 'true'");
   for (const path of ['website/scripts/check-cloudflare-output.mjs', 'website/scripts/site-target.mjs',
     'website/astro.config.mjs', 'website/test/deployment-target.test.mjs', '.github/workflows/ci.yml']) {
     const plan = devPr(path);
     assert.ok(plan.website && plan.cloudflare, path);
+    assert.equal(plan.cloudflareFull, false, path);
   }
+  assert.equal(comparisonPlan({ event: 'push', ref: 'refs/heads/main' }).cloudflareFull, true);
   for (const paths of [[], ['unknown.txt'], ['test/fixtures/input.json', 'README.md']]) {
     const plan = devPr(...paths);
     assert.equal(plan.scope, 'full');
@@ -1388,6 +1404,80 @@ test('only root shards and core tests can restore or publish the same scoped Nod
       assert.equal(step.env.ARCHIFY_TEST_CACHE_DIR, directory);
     }
   }
+});
+
+test('non-runtime governance, tooling and packaged docs avoid full CI while keeping owning checks', () => {
+  for (const file of [
+    'tools/contributor-cards/card.mjs',
+    'journal/research-2026-12.md',
+    'integrations/github-action/README.md',
+  ]) {
+    const plan = devPr(file);
+    assert.equal(plan.scope, 'docs', file);
+    assert.equal(plan.compatibility, false, file);
+    for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) {
+      assert.equal(plan[gate], false, `${file}: ${gate}`);
+    }
+  }
+  const tuning = devPr('.agents/skills/archify-tuning/scripts/lib.mjs');
+  assert.equal(tuning.scope, 'core');
+  assert.deepEqual(tuning.owners, ['review-skill']);
+  assert.equal(tuning.browser, true);
+  assert.equal(tuning.browserProfile, 'changed');
+  assert.deepEqual(tuning.browserTests, ['test/archify-tuning.test.mjs']);
+  assert.deepEqual(tuning.browserShards, [1]);
+  assert.deepEqual(tuning.changedTests, []);
+  assert.equal(tuning.compatibility, false);
+  for (const gate of ['generated', 'webm', 'package', 'windows', 'manifest', 'website']) {
+    assert.equal(tuning[gate], false, `archify-tuning: ${gate}`);
+  }
+  const tuningWithTest = devPr('.agents/skills/archify-tuning/SKILL.md', 'test/archify-tuning.test.mjs');
+  assert.equal(tuningWithTest.browserProfile, 'changed');
+  assert.deepEqual(tuningWithTest.browserTests, ['test/archify-tuning.test.mjs']);
+  assert.deepEqual(tuningWithTest.changedTests, ['test/browser-gate.test.mjs']);
+  const tuningMixed = devPr('.agents/skills/archify-tuning/SKILL.md', 'README.md');
+  assert.equal(tuningMixed.browser, true);
+  assert.equal(tuningMixed.browserProfile, 'full');
+  const issue = devPr('.github/ISSUE_TEMPLATE/showcase.yml');
+  assert.equal(issue.scope, 'core');
+  assert.deepEqual(issue.owners, ['policy']);
+  assert.ok(issue.changedTests.includes('test/intake-diagram-types.test.mjs'));
+  assert.equal(issue.compatibility, false);
+  const roadmap = devPr('ROADMAP.md');
+  assert.equal(roadmap.scope, 'core');
+  assert.deepEqual(roadmap.owners, ['release-identity']);
+  assert.equal(roadmap.compatibility, false);
+  const design = devPr('DESIGN.md');
+  assert.equal(design.scope, 'core');
+  assert.ok(design.changedTests.includes('test/reach-share-card.test.mjs'));
+  assert.equal(design.compatibility, false);
+  const community = devPr('community/packages/demo.json');
+  assert.equal(community.scope, 'core');
+  assert.equal(community.website, true);
+  assert.equal(community.browser, false);
+  assert.ok(community.changedTests.includes('test/community-packages.test.mjs'));
+  assert.equal(community.compatibility, false);
+  for (const packagedDoc of [
+    'archify/schemas/README.md',
+    'archify/locales/README.md',
+    'archify/renderers/shared/atomic-output.md',
+  ]) {
+    const plan = devPr(packagedDoc);
+    assert.equal(plan.scope, 'core', packagedDoc);
+    assert.equal(plan.package, true, packagedDoc);
+    assert.equal(plan.compatibility, false, packagedDoc);
+    for (const gate of ['generated', 'browser', 'webm', 'windows', 'manifest', 'website']) {
+      assert.equal(plan[gate], false, `${packagedDoc}: ${gate}`);
+    }
+  }
+  for (const bench of ['benchmarks/diagram-quality/comparison.mjs', 'benchmarks/ordinary-model-floor/benchmark.mjs']) {
+    assert.equal(devPr(bench).scope, 'full', bench);
+  }
+  assert.equal(devPr('journal/research-2026-12.mjs').scope, 'full');
+});
+
+test('non-runtime docs routes do not mask mixed full inputs', () => {
+  assert.equal(devPr('tools/contributor-cards/card.mjs', 'unknown.txt').scope, 'full');
 });
 
 test('cold cache setup rejects old directories and symlinks, restore repairs private modes', {
