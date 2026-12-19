@@ -428,6 +428,7 @@ test('review files run their documentation contracts without opting adjacent pat
   }
   for (const [paths, owners, tests] of [
     [['CLAUDE.md'], ['policy'], policy],
+    [['REVIEW.md'], ['policy'], policy],
     [['.coderabbit.yaml'], ['policy'], policy],
     [[template], ['policy'], policy],
     [[review], ['review-skill'], skill],
