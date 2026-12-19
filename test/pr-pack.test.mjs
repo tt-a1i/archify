@@ -724,6 +724,40 @@ test('pr story validates local excerpts only inside the manifest directory witho
   assert.equal(JSON.parse(escaped.stdout).diagnostics[0].code, 'pr-story/source-not-found');
 });
 
+test('pr story with --repo-root reads Git excerpts even when a conflicting local symlink sits beside the manifest', async (t) => {
+  const repo = changeRepository();
+  t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
+  const root = scratch();
+  const dir = path.join(root, 'pack');
+  fs.mkdirSync(dir);
+  const file = writePack(dir, { manifest: manifest({
+    baseRef: 'main',
+    headRef: 'feat/ledger',
+    story: {
+      duration: 16,
+      stages: [{ view: 'topology' }],
+      steps: [{ at: 0, title: 'Checkout', body: 'Inspect pinned Git API source.' }],
+      detail: { view: 'topology', nodes: ['api'], start: 8, end: 15, title: 'src/api.mjs', path: 'src/api.mjs', lines: [1, 2] },
+    },
+  }) });
+  const outside = path.join(root, 'outside.mjs');
+  fs.writeFileSync(outside, 'export const leaked = true;\n');
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(dir, 'src', 'api.mjs'), 'file');
+  } catch (error) {
+    if (error.code === 'EPERM') return t.skip('creating file symlinks requires privileges');
+    throw error;
+  }
+  const validated = await runFast(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
+  assert.equal(validated.status, 0, validated.stdout + validated.stderr);
+  const built = await runFast(['pr', 'build', file, '--out-dir', path.join(root, 'out'), '--repo-root', repo.root, '--json']);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  const svg = fs.readFileSync(JSON.parse(built.stdout).story.svgs.light, 'utf8');
+  assert.doesNotMatch(svg, /leaked/);
+  assert.match(svg, /return append\(\);/);
+});
+
 test('pr story validation fails closed on unknown views, bad timings, out-of-range code lines, risk verdicts, and hidden packs', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));

@@ -101,17 +101,16 @@ function requireTrackedFile(repoRoot, relative) {
 function excluded(relative) {
   if (EXCLUDED_FILES.has(relative)) return true;
   const insideSkill = relative.slice('archify/'.length);
-  if (insideSkill === 'test' || insideSkill.startsWith('test/')) return true;
-  if (insideSkill.startsWith('modules/code-analysis/test/')) return true;
-  const python = 'modules/code-analysis/extract/py/';
-  if (insideSkill.startsWith(python)) {
-    const file = insideSkill.slice(python.length);
-    if (file === 'tsconfig.json' || (!file.includes('/') && file.endsWith('.ts'))) return true;
-    if (file.startsWith('upstream/')) {
-      return file !== 'upstream/LICENSE.txt' && file !== 'upstream/UPSTREAM.json';
+  const segments = insideSkill.split('/');
+  if (segments[0] === 'test') return true;
+  if (segments[0] === 'modules' && segments[1] === 'code-analysis' && segments[2] === 'test') return true;
+  if (segments[0] === 'modules' && segments[1] === 'code-analysis' && segments[2] === 'extract' && segments[3] === 'py') {
+    if (segments.length === 5 && (segments[4] === 'tsconfig.json' || segments[4].endsWith('.ts'))) return true;
+    if (segments[4] === 'upstream') {
+      return !(segments.length === 6 && (segments[5] === 'LICENSE.txt' || segments[5] === 'UPSTREAM.json'));
     }
   }
-  return insideSkill.split('/').some((segment) => (
+  return segments.some((segment) => (
     EXCLUDED_SEGMENTS.has(segment) || segment.startsWith('.validator-check-')
   ));
 }
