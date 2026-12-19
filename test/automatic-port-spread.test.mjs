@@ -1,4 +1,4 @@
-import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
+import { runRendererInProcess, successfulStdout } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -27,8 +27,8 @@ const shardFirst = [
   'explainer-diagrams', 'story-choreography', 'github-action',
   'architecture-junction-placement', 'dataflow-automatic-layout', 'dataflow-first-draft-crossing',
   'release-package-gates', 'ordinary-model-floor', 'preview',
-  'explainer-chart-data', 'generate-viewer', 'skill-installation',
-  'cli-validation', 'visual-check', 'architecture-frame-order',
+  'cli-validation', 'generate-viewer', 'skill-installation',
+  'explainer-chart-data', 'visual-check', 'architecture-frame-order',
   'repair-rounds', 'delivery-update', 'offline-self-containment',
   'story', 'workflow-automatic-width', 'degraded',
 ].map(name => path.join('test', `${name}.test.mjs`));

@@ -10,7 +10,7 @@ import { rectsOverlap } from '../../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../../archify/renderers/shared/layout-report.mjs';
 import { rectContains } from '../../archify/renderers/architecture/architecture-boundaries.mjs';
-import { runRendererInProcess } from './cli.mjs';
+import { runRendererInProcess } from './renderer.mjs';
 
 const renderer = fileURLToPath(new URL('../../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 

@@ -646,10 +646,10 @@ test('cli: demo rejects a mistyped option without creating an output directory',
   assert.deepEqual(fs.readdirSync(workingDirectory), []);
 });
 
-test('cli: render writes a diagram html file', () => {
+test('cli: render writes a diagram html file', async () => {
   const out = path.join(tmp, 'workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['render', 'workflow', input, out]);
+  const result = await runFast(['render', 'workflow', input, out]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
   assert.match(fs.readFileSync(out, 'utf8'), /Agent Tool Call Workflow/);
@@ -851,10 +851,10 @@ test('cli: visual-check keeps automated and perceptual claims separate on input 
   assert.doesNotMatch(result.stderr, /^visual-check failed:/m);
 });
 
-test('cli: deliver atomically writes a checked artifact and structured receipt', () => {
+test('cli: deliver atomically writes a checked artifact and structured receipt', async () => {
   const out = path.join(tmp, 'delivered-workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
+  const result = await runFast(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
@@ -971,7 +971,7 @@ test('cli: a missing optional opener module preserves verified delivery with a f
   assert.equal(receipt.artifact.sha256, sha256(out));
 });
 
-test('cli: deliver preserves the renderer default output contract', () => {
+test('cli: deliver preserves the renderer default output contract', async () => {
   const workingDirectory = path.join(tmp, 'delivery-default-output');
   fs.mkdirSync(workingDirectory, { recursive: true });
   const input = path.join(workingDirectory, 'source.architecture.json');
@@ -979,7 +979,7 @@ test('cli: deliver preserves the renderer default output contract', () => {
   source.meta.output = 'verified-default.html';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
+  const result = await runFast(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.output, path.join(fs.realpathSync(workingDirectory), 'verified-default.html'));
@@ -1355,12 +1355,12 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   });
 }
 
-test('cli: check reads a relative artifact named -h', () => {
+test('cli: check reads a relative artifact named -h', async () => {
   const artifact = path.join(tmp, '-h');
   const html = '<!doctype html><html><body><svg viewBox="0 0 240 154"></svg></body></html>';
   fs.writeFileSync(artifact, html);
 
-  const result = run(['check', '-h', '--json'], { cwd: tmp });
+  const result = await runFast(['check', '-h', '--json'], { cwd: tmp });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   const receipt = JSON.parse(result.stdout);
@@ -1369,10 +1369,10 @@ test('cli: check reads a relative artifact named -h', () => {
   assert.deepEqual(receipt.artifact, { sha256: sha256(artifact), bytes: Buffer.byteLength(html) });
 });
 
-test('cli: check reports an output-limit failure with a classified receipt', () => {
+test('cli: check reports an output-limit failure with a classified receipt', async () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'check-output-limit.html');
-  const rendered = run(['render', 'architecture', input, artifact]);
+  const rendered = await runFast(['render', 'architecture', input, artifact]);
   assert.equal(rendered.status, 0, rendered.stderr);
 
   const result = run(['check', artifact], {
@@ -1392,7 +1392,7 @@ test('cli: check reports an output-limit failure with a classified receipt', () 
 test('cli: checker output-limit errors remain failures when the child exits zero', async (t) => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'zero-exit-output-limit.html');
-  assert.equal(run(['render', 'architecture', input, artifact]).status, 0);
+  assert.equal((await runFast(['render', 'architecture', input, artifact])).status, 0);
   const checker = path.join(skillRoot, 'scripts/check-render-output.mjs');
   const preload = path.join(tmp, 'zero-exit-output-limit.cjs');
   const log = path.join(tmp, 'zero-exit-output-limit.log');
@@ -1480,15 +1480,15 @@ test('cli: visual-check input errors identify the artifact and preserve unowned 
   }
 });
 
-test('cli: failed visual provenance preflight preserves unowned stale evidence', () => {
+test('cli: failed visual provenance preflight preserves unowned stale evidence', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'visual-preflight-failure.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'visual-preflight-failure.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
-  assert.equal(run(['deliver', 'workflow', invalidInput, out, '--json']).status, 1);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', invalidInput, out, '--json'])).status, 1);
 
   const evidence = visualEvidencePaths(out);
   const staleReceipt = '{"sentinel":"stale receipt"}\n';
