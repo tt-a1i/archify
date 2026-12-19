@@ -124,9 +124,12 @@ function shortLabel(text, fallback = 'Node') {
   return clean || fallback;
 }
 
-function truncateText(text, max = 38) {
+function truncateText(text, max = 38, warnings = null) {
   const clean = shortLabel(text, '');
   if (clean.length <= max) return clean;
+  if (warnings) {
+    warnings.push(`Label "${clean.slice(0, 24)}…" (${clean.length} chars) was shortened to ${max} chars to fit native diagram geometry.`);
+  }
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
@@ -209,6 +212,7 @@ function splitTopLevelAmp(str) {
   let depthBracket = 0;
   let depthParen = 0;
   let depthBrace = 0;
+  let inAsym = false;
   let quote = null;
   for (let i = 0; i < str.length; i += 1) {
     const ch = str[i];
@@ -224,12 +228,18 @@ function splitTopLevelAmp(str) {
       quote = ch;
       current += ch;
     } else if (ch === '[') { depthBracket += 1; current += ch; }
-    else if (ch === ']') { depthBracket = Math.max(0, depthBracket - 1); current += ch; }
-    else if (ch === '(') { depthParen += 1; current += ch; }
+    else if (ch === ']') {
+      if (inAsym) inAsym = false;
+      else depthBracket = Math.max(0, depthBracket - 1);
+      current += ch;
+    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(str[i - 1] || '')) {
+      inAsym = true;
+      current += ch;
+    } else if (ch === '(') { depthParen += 1; current += ch; }
     else if (ch === ')') { depthParen = Math.max(0, depthParen - 1); current += ch; }
     else if (ch === '{') { depthBrace += 1; current += ch; }
     else if (ch === '}') { depthBrace = Math.max(0, depthBrace - 1); current += ch; }
-    else if (ch === '&' && depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
+    else if (ch === '&' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
       if (current.trim()) parts.push(current.trim());
       current = '';
     } else {
@@ -288,9 +298,8 @@ function tokenizeFlowStatement(statement) {
       for (let p = 0; p < arrowPatterns.length; p += 1) {
         const m = slice.match(arrowPatterns[p]);
         if (!m) continue;
-        // Require leading whitespace or non-identifier char before short dashes inside words
+        // Require leading delimiter before plain '---' so hyphenated IDs aren't split.
         const prev = cursor > 0 ? clean[cursor - 1] : ' ';
-        if (p <= 4 && !/[\s\])}]/.test(prev)) continue;
         if (p >= 5 && m[1] === '---' && !/[\s\])}]/.test(prev)) continue;
         if (p >= 5 && m[1] === '-->' && !/[\s\])}]/.test(prev)) {
           // Allow A-->B without spaces too!
@@ -439,6 +448,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const nodeById = new Map();
   const lanes = [];
   const laneStack = [];
+  const rawLaneIds = new Set();
   const edges = [];
   const warnings = [];
   let defaultLaneId = null;
@@ -505,6 +515,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   for (const { text, line } of expandedStatements) {
     if (/^subgraph\b/i.test(text)) {
       const sg = parseSubgraphHeader(text);
+      rawLaneIds.add(sg.rawId);
       const laneId = sanitizeId(sg.rawId, usedLaneIds, 'lane');
       const isException = /(retry|fail|error|exception|fallback|recovery|dead|dlq|alert|reject|异常|重试|失败|兜底)/i.test(sg.label);
       lanes.push({ id: laneId, label: truncateText(sg.label, 28), ...(isException ? { variant: 'exception' } : {}) });
@@ -548,6 +559,9 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
         const currentNodes = splitTopLevelAmp(seg.raw)
           .map((part) => {
             const parsed = parseNodeToken(part);
+            if (parsed && rawLaneIds.has(parsed.rawId) && !parsed.label) {
+              warnings.push(`Line ${line}: edge references subgraph "${parsed.rawId}"; Archify workflows connect nodes directly rather than lane containers.`);
+            }
             return ensureNode(parsed, activeLane, { explicit: Boolean(parsed?.label) });
           })
           .filter(Boolean);
@@ -555,7 +569,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
           for (const fromNode of prevNodes) {
             for (const toNode of currentNodes) {
               const edgeId = sanitizeId(`${fromNode.id}_${toNode.id}`, usedEdgeIds, 'edge');
-              const label = truncateText(pendingArrow.label, 28);
+              const label = truncateText(pendingArrow.label, 28, warnings);
               const isDashed = pendingArrow.op === '-.->' || pendingArrow.op === '-.-';
               const isStrong = pendingArrow.op === '==>' || pendingArrow.op === '===';
               const isError = /(fail|error|deny|denied|reject|timeout|abort|invalid|失败|拒绝|超时|异常)/i.test(label);
@@ -568,6 +582,17 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
                 variant,
                 ...(isError ? { role: 'error' } : {}),
               });
+              if (pendingArrow.op === '<-->' && fromNode.id !== toNode.id) {
+                const revId = sanitizeId(`${toNode.id}_${fromNode.id}`, usedEdgeIds, 'edge');
+                edges.push({
+                  id: revId,
+                  from: toNode.id,
+                  to: fromNode.id,
+                  ...(label ? { label } : {}),
+                  variant,
+                  ...(isError ? { role: 'error' } : {}),
+                });
+              }
             }
           }
         }
@@ -833,7 +858,11 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     const blockStart = text.match(/^(alt|opt|loop|par|critical|break|rect)(?:\s+(.*))?$/i);
     if (blockStart) {
       const kind = blockStart[1].toLowerCase();
-      const label = truncateText(blockStart[2] || kind.toUpperCase(), 32);
+      const label = truncateText(blockStart[2] || kind.toUpperCase(), 32, warnings);
+      // Stagger nested block headers so inner and outer segment labels never collide.
+      if (segmentStack.length && segmentStack[segmentStack.length - 1].count === 0) {
+        y += 28;
+      }
       segmentStack.push({ kind, label, startY: y - 22, count: 0 });
       continue;
     }
@@ -903,7 +932,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     .filter((s) => s.to > s.from + 12);
 
   const width = Math.max(760, Math.min(1320, participants.length * 145 + 120));
-  const height = Math.max(420, y + 68);
+  const height = Math.max(480, y + 68);
 
   const sequence = {
     schema_version: 1,
