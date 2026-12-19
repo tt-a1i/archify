@@ -379,12 +379,36 @@ function assignWorkflowColumns(nodes, edges, direction) {
     }
   }
 
-  // Assign slots in ascending topological rank order so earlier nodes never
-  // get bumped past their downstream targets in the same lane.
-  const rankedNodes = [...nodes].sort((a, b) => (col.get(a.id) || 0) - (col.get(b.id) || 0));
+  // Assign slots in ascending topological rank order and propagate bumped ranks
+  // to downstream targets so no forward edge ever shares or reverses a column.
+  const remainingIndeg = new Map(nodes.map((n) => [n.id, 0]));
+  for (const e of validEdges) {
+    if (!backEdges.has(e)) remainingIndeg.set(e.to, (remainingIndeg.get(e.to) || 0) + 1);
+  }
+  const slotReady = nodes.filter((n) => (remainingIndeg.get(n.id) || 0) === 0).map((n) => n.id);
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const usedSlots = new Set();
   const maxCols = 8;
-  for (const n of rankedNodes) {
+  const placed = new Set();
+  while (slotReady.length) {
+    slotReady.sort((a, b) => (col.get(a) || 0) - (col.get(b) || 0));
+    const id = slotReady.shift();
+    if (placed.has(id)) continue;
+    placed.add(id);
+    const n = nodeMap.get(id);
+    let c = Math.min(maxCols, col.get(id) || 0);
+    while (usedSlots.has(`${n.lane}:${c}`)) c += 1;
+    usedSlots.add(`${n.lane}:${c}`);
+    col.set(id, c);
+    for (const v of dagAdj.get(id) || []) {
+      if (c + 1 > (col.get(v) || 0)) col.set(v, c + 1);
+      const nextDeg = (remainingIndeg.get(v) || 0) - 1;
+      remainingIndeg.set(v, nextDeg);
+      if (nextDeg === 0) slotReady.push(v);
+    }
+  }
+  for (const n of nodes) {
+    if (placed.has(n.id)) continue;
     let c = Math.min(maxCols, col.get(n.id) || 0);
     while (usedSlots.has(`${n.lane}:${c}`)) c += 1;
     usedSlots.add(`${n.lane}:${c}`);
@@ -604,35 +628,43 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       if (nextDeg === 0) topoQueue.push(v);
     }
   }
+  // Length-bounded (<= 10) O(10 * (V + E)) DAG DP so exception detours past the cutoff
+  // never displace normal steps on the direct main path.
+  const MAX_MAIN_PATH = 10;
   const nodeWeight = (id) => (laneVariantById.get(nodeById.get(id)?.lane) !== 'exception' ? 11 : 1);
-  const dpScore = new Map();
-  const dpNext = new Map();
+  const dp = new Map(); // id -> Array<{ score: number, next: string | null }> indexed by max length 1..MAX_MAIN_PATH
   for (let i = topoOrder.length - 1; i >= 0; i -= 1) {
     const u = topoOrder[i];
-    let bestTail = 0;
-    let bestV = null;
-    for (const v of forwardAdjSet.get(u) || []) {
-      const candidate = dpScore.get(v) || 0;
-      if (candidate > bestTail) {
-        bestTail = candidate;
-        bestV = v;
+    const w = nodeWeight(u);
+    const table = Array.from({ length: MAX_MAIN_PATH + 1 }, () => ({ score: w, next: null }));
+    for (let k = 2; k <= MAX_MAIN_PATH; k += 1) {
+      let best = w;
+      let bestV = null;
+      for (const v of forwardAdjSet.get(u) || []) {
+        const tail = dp.get(v)?.[k - 1]?.score ?? 0;
+        if (w + tail > best) {
+          best = w + tail;
+          bestV = v;
+        }
       }
+      table[k] = { score: best, next: bestV };
     }
-    dpScore.set(u, nodeWeight(u) + bestTail);
-    dpNext.set(u, bestV);
+    dp.set(u, table);
   }
   let bestStart = null;
   let bestScore = -1;
   for (const n of cleanNodes) {
-    const s = dpScore.get(n.id) ?? -1;
+    const s = dp.get(n.id)?.[MAX_MAIN_PATH]?.score ?? -1;
     if (s > bestScore) {
       bestScore = s;
       bestStart = n.id;
     }
   }
   const mainPath = [];
-  for (let curr = bestStart; curr && mainPath.length < 10; curr = dpNext.get(curr)) {
+  let rem = MAX_MAIN_PATH;
+  for (let curr = bestStart; curr && rem > 0; rem -= 1) {
     mainPath.push(curr);
+    curr = dp.get(curr)?.[rem]?.next ?? null;
   }
 
   const hasReversedInversion = (direction === 'RL' || direction === 'BT')

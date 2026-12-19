@@ -321,3 +321,22 @@ test('stateDiagram keeps arrow text in descriptions and isolates authored start_
   assert.notEqual(doneAuthored.id, endPseudo.id);
   assert.equal(startAuthored.sublabel, 'waiting for A --> B');
 });
+
+test('flowchart RL propagates bumped slots across parallel starts and bounds DP within 10 steps', () => {
+  const rl = parseMermaidToArchify('flowchart RL\n  A --> B\n  C');
+  assert.equal(rl.ok, true);
+  assert.equal(rl.diagram.layout, undefined);
+  const rlNodes = Object.fromEntries(rl.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(rlNodes.A.col > rlNodes.B.col);
+
+  // Main path has 4 normal steps (score 44); long exception detour has 11 exception steps (only 9 fit in <=10 cutoff -> score 11+9*1=20).
+  const detour = parseMermaidToArchify(`flowchart LR
+    subgraph Main[Main Flow]
+      S1 --> S2 --> S3 --> S4
+    end
+    subgraph Retry[Retry Exception]
+      S1 --> E1 --> E2 --> E3 --> E4 --> E5 --> E6 --> E7 --> E8 --> E9 --> E10 --> E11 --> S4
+    end`);
+  assert.equal(detour.ok, true);
+  assert.deepEqual(detour.diagram.mainPath, ['S1', 'S2', 'S3', 'S4']);
+});
