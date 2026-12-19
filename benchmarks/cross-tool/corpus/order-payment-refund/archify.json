@@ -1,0 +1,138 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Order Payment and Refund Lifecycle",
+    "quality_profile": "standard",
+    "output": "order-payment-refund.html"
+  },
+  "mainPath": [
+    "created",
+    "authorized",
+    "captured",
+    "settled"
+  ],
+  "states": [
+    {
+      "id": "created",
+      "type": "start",
+      "label": "Created",
+      "sublabel": "order placed"
+    },
+    {
+      "id": "authorized",
+      "type": "active",
+      "label": "Authorized",
+      "sublabel": "funds held"
+    },
+    {
+      "id": "captured",
+      "type": "active",
+      "label": "Captured",
+      "sublabel": "charge confirmed"
+    },
+    {
+      "id": "settled",
+      "type": "success",
+      "label": "Settled",
+      "sublabel": "payout complete"
+    },
+    {
+      "id": "failed",
+      "type": "failure",
+      "label": "Failed",
+      "sublabel": "decline or timeout"
+    },
+    {
+      "id": "refund_pending",
+      "type": "waiting",
+      "label": "Refund Pending",
+      "sublabel": "reversal queued"
+    },
+    {
+      "id": "refunded",
+      "type": "success",
+      "label": "Refunded",
+      "sublabel": "funds returned"
+    },
+    {
+      "id": "voided",
+      "type": "failure",
+      "label": "Voided",
+      "sublabel": "hold released"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t1",
+      "from": "created",
+      "to": "authorized",
+      "label": "auth ok"
+    },
+    {
+      "id": "t2",
+      "from": "created",
+      "to": "failed",
+      "label": "auth declined",
+      "variant": "security"
+    },
+    {
+      "id": "t3",
+      "from": "failed",
+      "to": "authorized",
+      "label": "retry ok",
+      "variant": "dashed"
+    },
+    {
+      "id": "t4",
+      "from": "failed",
+      "to": "voided",
+      "label": "cancel order",
+      "variant": "security"
+    },
+    {
+      "id": "t5",
+      "from": "authorized",
+      "to": "captured",
+      "label": "capture"
+    },
+    {
+      "id": "t6",
+      "from": "authorized",
+      "to": "voided",
+      "label": "void hold",
+      "variant": "security"
+    },
+    {
+      "id": "t7",
+      "from": "captured",
+      "to": "settled",
+      "label": "bank settle"
+    },
+    {
+      "id": "t8",
+      "from": "captured",
+      "to": "refund_pending",
+      "label": "request refund"
+    },
+    {
+      "id": "t9",
+      "from": "settled",
+      "to": "refund_pending",
+      "label": "dispute refund"
+    },
+    {
+      "id": "t10",
+      "from": "refund_pending",
+      "to": "refunded",
+      "label": "refund ok"
+    },
+    {
+      "id": "t11",
+      "from": "refund_pending",
+      "to": "settled",
+      "label": "refund rejected",
+      "variant": "dashed"
+    }
+  ]
+}

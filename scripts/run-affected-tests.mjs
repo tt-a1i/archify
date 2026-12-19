@@ -79,6 +79,7 @@ const testsByOwner = {
   policy: ['community-proof-intake'],
   'readme-assets': ['readme-showcase'],
   'corpus-replay': ['replay-corpus'],
+  'cross-tool-benchmark': ['cross-tool-benchmark'],
   'review-skill': ['skill-metadata', 'skill-installation'],
   'release-docs': ['release-docs-contract'],
   'compatibility-gate': ['compatibility-gate', 'ci-scope', 'run-affected-tests', 'browser-gate', 'ffmpeg-diagnostics'],

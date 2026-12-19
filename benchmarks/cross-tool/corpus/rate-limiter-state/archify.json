@@ -1,0 +1,108 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "API Rate Limiter State Machine",
+    "quality_profile": "standard",
+    "output": "rate-limiter-state.html"
+  },
+  "mainPath": [
+    "idle",
+    "allowing",
+    "throttled",
+    "limited"
+  ],
+  "states": [
+    {
+      "id": "idle",
+      "type": "start",
+      "label": "Idle",
+      "sublabel": "full bucket"
+    },
+    {
+      "id": "allowing",
+      "type": "active",
+      "label": "Allowing",
+      "sublabel": "tokens available"
+    },
+    {
+      "id": "throttled",
+      "type": "waiting",
+      "label": "Throttled",
+      "sublabel": "burst warning"
+    },
+    {
+      "id": "limited",
+      "type": "failure",
+      "label": "Rate Limited",
+      "sublabel": "HTTP 429"
+    },
+    {
+      "id": "cooldown",
+      "type": "waiting",
+      "label": "Cooldown",
+      "sublabel": "refill window"
+    },
+    {
+      "id": "blocked",
+      "type": "failure",
+      "label": "Hard Blocked",
+      "sublabel": "abuse ban"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t1",
+      "from": "idle",
+      "to": "allowing",
+      "label": "first request"
+    },
+    {
+      "id": "t2",
+      "from": "allowing",
+      "to": "idle",
+      "label": "quiet window",
+      "variant": "dashed"
+    },
+    {
+      "id": "t3",
+      "from": "allowing",
+      "to": "throttled",
+      "label": "low tokens"
+    },
+    {
+      "id": "t4",
+      "from": "throttled",
+      "to": "limited",
+      "label": "bucket empty",
+      "variant": "security"
+    },
+    {
+      "id": "t5",
+      "from": "limited",
+      "to": "cooldown",
+      "label": "backoff timer"
+    },
+    {
+      "id": "t6",
+      "from": "cooldown",
+      "to": "allowing",
+      "label": "refilled",
+      "variant": "dashed"
+    },
+    {
+      "id": "t7",
+      "from": "limited",
+      "to": "blocked",
+      "label": "repeat abuse",
+      "variant": "security"
+    },
+    {
+      "id": "t8",
+      "from": "blocked",
+      "to": "cooldown",
+      "label": "manual unban",
+      "variant": "dashed"
+    }
+  ]
+}

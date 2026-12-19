@@ -1,0 +1,16 @@
+sequenceDiagram
+  participant user as User Browser
+  participant spa as Web SPA
+  participant auth as Auth Server
+  participant token as Token Endpoint
+  participant api as Resource API
+  user->>spa: click sign in
+  spa->>auth: authorize + challenge
+  auth->>user: login consent
+  user->>auth: approve scopes
+  auth-->>spa: auth code
+  spa->>token: code + verifier
+  token-->>spa: access + id JWT
+  spa->>api: Bearer JWT
+  api-->>spa: 200 profile JSON
+  spa-->>user: render session
