@@ -26,7 +26,7 @@ function rejects(records, pattern, root = docs) {
 }
 
 test('source-case publication accepts all real bilingual fixed-commit bindings', () => {
-  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner']);
+  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner', 'fastapi-dependency-injection', 'vllm-paged-attention-scheduler', 'ragflow-document-chunking-pipeline']);
   assert.deepEqual(sourceCases.map(item => item.repository.revision), [
     'a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1',
     'e392f3204db0445f1f4ad47448b04d8c8ad04c2a',
@@ -41,8 +41,11 @@ test('source-case publication accepts all real bilingual fixed-commit bindings',
     'f8e9e6cef585b4bb83029d717ac4bef47ddb2a28',
     '35ffa2f5c33482848418bda71b8e3585b93d2d6b',
     '41f5fe100f885aee7cf57b4b88292525d1e1739a',
+    '48f3584d8bf2326e26b5ccd4fc26156a49e6937b',
+    'cde8b75cbcdb2f8b434468b9b739845c24c6863a',
+    '99b71423cfb31fbd251592837c3c4bc8c7ff2cbb',
   ]);
-  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
   validateSourceCases(clone(sourceCases));
 });
 
@@ -116,7 +119,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 312);
+  assert.equal(sitemapUrls.length, 321);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;
