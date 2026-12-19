@@ -1,0 +1,24 @@
+flowchart LR
+  subgraph source["Source & CI"]
+    pr["Pull Request"]
+    ci["Unit & Lint CI"]
+  end
+  subgraph staging["Build & Verify"]
+    build["Container Build"]
+    scan["Security Scan"]
+    stage["Staging Deploy"]
+  end
+  subgraph prod["Production Rollout"]
+    smoke["Smoke Tests"]
+    canary["Canary Rollout"]
+    prod["Production Live"]
+  end
+  pr -->|trigger checks| ci
+  ci -->|tests pass| build
+  build -->|image tag| scan
+  scan -->|clean scan| stage
+  stage -->|run probes| smoke
+  smoke -->|probes green| canary
+  canary -->|SLO healthy| prod
+  canary -->|rollback| stage
+  scan -->|block CVE| pr

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "saas-tenancy-erd",
+  "title": "SaaS Multi-Tenancy Schema",
+  "description": "Core relational schema for tenants, workspaces, user accounts, memberships, subscriptions, and audit events.",
+  "diagramFamily": "erd",
+  "difficulty": "medium",
+  "nodes": [
+    {
+      "id": "tenant",
+      "label": "tenant"
+    },
+    {
+      "id": "workspace",
+      "label": "workspace"
+    },
+    {
+      "id": "subscription",
+      "label": "subscription"
+    },
+    {
+      "id": "user_account",
+      "label": "user_account"
+    },
+    {
+      "id": "membership",
+      "label": "membership"
+    },
+    {
+      "id": "audit_event",
+      "label": "audit_event"
+    }
+  ],
+  "edges": [
+    {
+      "from": "tenant",
+      "to": "workspace",
+      "label": "owns"
+    },
+    {
+      "from": "tenant",
+      "to": "subscription",
+      "label": "billed by"
+    },
+    {
+      "from": "workspace",
+      "to": "membership",
+      "label": "grants"
+    },
+    {
+      "from": "user_account",
+      "to": "membership",
+      "label": "joins"
+    },
+    {
+      "from": "workspace",
+      "to": "audit_event",
+      "label": "records"
+    },
+    {
+      "from": "user_account",
+      "to": "audit_event",
+      "label": "triggers"
+    }
+  ]
+}

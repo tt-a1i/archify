@@ -293,6 +293,7 @@ export function classifyPaths(paths, onFullPath) {
       continue;
     }
     if (name === 'scripts/replay-corpus.mjs') { own('corpus-replay'); continue; }
+    if (/^benchmarks\/cross-tool\//.test(name)) { own('cross-tool-benchmark'); continue; }
     if (/^examples\//.test(name)) { plan.generated = true; continue; }
     // Build inputs, dependencies, workflow/runner changes, filesystem/CLI helpers,
     // test fixtures and every unknown path require the complete gates.
@@ -370,7 +371,7 @@ export function classifyPaths(paths, onFullPath) {
   // A change to the smoke itself must still exercise every supported runtime.
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
-    !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) ||
+    !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || /^benchmarks\/cross-tool\//.test(name) || rootTest.test(name) ||
       /^(website\/|docs\/|journal\/(?:geo-|research-[^/]+\.md$)|tools\/contributor-cards\/|\.agents\/skills\/archify-tuning\/|\.github\/ISSUE_TEMPLATE\/|community\/)/.test(name) ||
       name === 'llms.txt' || name === 'server.json' || isActionMirrorInput(name) ||
       name === 'integrations/github-action/README.md' || packagedDocs.has(name) || /^[^/]+\.md$/.test(name))));

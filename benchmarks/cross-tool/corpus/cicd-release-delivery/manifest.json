@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "id": "cicd-release-delivery",
+  "title": "CI/CD Release Delivery",
+  "description": "Pull request validation, container build, security scan, staging verification, canary rollout, and production promotion.",
+  "diagramFamily": "workflow",
+  "difficulty": "medium",
+  "lanes": [
+    {
+      "id": "source",
+      "label": "Source & CI"
+    },
+    {
+      "id": "staging",
+      "label": "Build & Verify"
+    },
+    {
+      "id": "prod",
+      "label": "Production Rollout"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pr",
+      "label": "Pull Request"
+    },
+    {
+      "id": "ci",
+      "label": "Unit & Lint CI"
+    },
+    {
+      "id": "build",
+      "label": "Container Build"
+    },
+    {
+      "id": "scan",
+      "label": "Security Scan"
+    },
+    {
+      "id": "stage",
+      "label": "Staging Deploy"
+    },
+    {
+      "id": "smoke",
+      "label": "Smoke Tests"
+    },
+    {
+      "id": "canary",
+      "label": "Canary Rollout"
+    },
+    {
+      "id": "prod",
+      "label": "Production Live"
+    }
+  ],
+  "edges": [
+    {
+      "from": "pr",
+      "to": "ci",
+      "label": "trigger checks"
+    },
+    {
+      "from": "ci",
+      "to": "build",
+      "label": "tests pass"
+    },
+    {
+      "from": "build",
+      "to": "scan",
+      "label": "image tag"
+    },
+    {
+      "from": "scan",
+      "to": "stage",
+      "label": "clean scan"
+    },
+    {
+      "from": "stage",
+      "to": "smoke",
+      "label": "run probes"
+    },
+    {
+      "from": "smoke",
+      "to": "canary",
+      "label": "probes green"
+    },
+    {
+      "from": "canary",
+      "to": "prod",
+      "label": "SLO healthy"
+    },
+    {
+      "from": "canary",
+      "to": "stage",
+      "label": "rollback"
+    },
+    {
+      "from": "scan",
+      "to": "pr",
+      "label": "block CVE"
+    }
+  ]
+}

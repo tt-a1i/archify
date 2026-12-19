@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kubernetes Ingress Request Path",
+    "locale": "en",
+    "quality_profile": "standard",
+    "output": "k8s-ingress-path.html"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "Browser Client",
+      "sublabel": "end user"
+    },
+    {
+      "id": "dns",
+      "type": "cloud",
+      "label": "Cloud DNS",
+      "sublabel": "A record lookup"
+    },
+    {
+      "id": "lb",
+      "type": "cloud",
+      "label": "Load Balancer",
+      "sublabel": "L4 TLS edge"
+    },
+    {
+      "id": "ingress",
+      "type": "security",
+      "label": "NGINX Ingress",
+      "sublabel": "host & path rules"
+    },
+    {
+      "id": "svc",
+      "type": "backend",
+      "label": "ClusterIP Service",
+      "sublabel": "pod selector"
+    },
+    {
+      "id": "pod",
+      "type": "backend",
+      "label": "App Pod",
+      "sublabel": "HTTP container"
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "managed RDS"
+    }
+  ],
+  "connections": [
+    {
+      "id": "e1",
+      "from": "browser",
+      "to": "dns",
+      "label": "resolve host"
+    },
+    {
+      "id": "e2",
+      "from": "browser",
+      "to": "lb",
+      "label": "HTTPS 443",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e3",
+      "from": "lb",
+      "to": "ingress",
+      "label": "forward TLS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e4",
+      "from": "ingress",
+      "to": "svc",
+      "label": "route /api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e5",
+      "from": "svc",
+      "to": "pod",
+      "label": "kube-proxy"
+    },
+    {
+      "id": "e6",
+      "from": "pod",
+      "to": "pg",
+      "label": "SQL query",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "pg",
+      "to": "pod",
+      "label": "result rows",
+      "variant": "dashed"
+    }
+  ]
+}
