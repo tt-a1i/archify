@@ -1,6 +1,6 @@
 # Code Analysis
 
-Start Archify with `npm start -- "/path/to/project" [--locale zh-CN]` from the Archify package directory. Open the printed URL for the standalone workbench and Atlas. Add `--ir architecture.json` to keep the authored diagram plus the existing click-to-analyze dual view. Use `--out` to choose an output directory; otherwise artifacts go to the system temporary directory. The equivalent `code-analysis serve` command remains supported.
+Start Archify with `node bin/archify.mjs start "/path/to/project" [--locale zh-CN]` from the installed `archify/` package directory. Open the printed URL for the standalone workbench and Atlas. Add `--ir architecture.json` to keep the authored diagram plus the existing click-to-analyze dual view. Use `--out` to choose an output directory; otherwise artifacts go to the system temporary directory. The equivalent `code-analysis serve` command remains supported. (In a source repository checkout, `npm start -- "/path/to/project" [--locale zh-CN]` runs the same command.)
 
 [Quick start](docs/USAGE.md) · [Language capability matrix](docs/LANGUAGE-REFERENCE.md#capability-matrix) · [Source questions](docs/FUNCTION-ANALYSIS.md)
 
@@ -28,7 +28,7 @@ Its review workflows share the same extraction and graph pipeline:
 
 - **A prepared investigation** (`prepare`): `code-analysis prepare <repo-root> --out out/project [--locale zh-CN] [--ir architecture.json]` writes `out/project/analysis/repo.analysis.html` with captured AI tasks and exits. Open the file to start on the overview. The reader follows `--locale`, then optional `meta.locale` (`zh-CN` or English fallback); no server stays running. See [Agent entry and investigation](docs/USAGE.md#agent-entry-and-investigation) for natural Skill delivery and restarting for comparison after edits.
 
-- **On the diagram** (`serve --ir` or `npm start` with `--ir`):
+- **On the diagram** (`start --ir` or `serve --ir`; `npm start` in a source checkout):
   1. **Archify delivers the authored diagram** (`archify deliver architecture …`),
      exactly as it would without this module.
   2. The delivered page is served locally with one extra toolbar button,
@@ -92,7 +92,7 @@ node bin/archify.mjs code-analysis serve /path/to/repo --ir architecture.json --
 
 The module's Node parser and schema packages (typescript, java-parser, xmldom
 and Ajv with SARIF draft/format support) ship pre-bundled in
-`modules/code-analysis/vendor/`, so no install step is needed; maintainers
+`modules/code-analysis/vendor/`, so no install step is needed; in a source repository checkout, maintainers
 regenerate them by running `pnpm run build:vendor` from `archify/modules/code-analysis/`
 after changing those pinned versions. Open the URL the command
 prints and keep the process running. Options:
@@ -143,4 +143,4 @@ Findings describe the captured files and revision. Verify runtime behavior
 separately. See [architecture](ARCHITECTURE.md) and the
 [technical guide](docs/TECH-GUIDE.md).
 
-Run the module tests from `archify/` with `npm run test:code-analysis`.
+In a source repository checkout, run the module tests from `archify/` with `npm run test:code-analysis`.

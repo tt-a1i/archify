@@ -35,7 +35,7 @@
 
 ## 41 份内置示例回放明细（`v3.3.5 → v3.4.0`）
 
-`scripts/replay-corpus.mjs` 默认扫描 `examples/` 与 `archify/examples/`。共发现 **48** 份 JSON，其中 **41** 份为图表源文件，**7** 份为非图配置/数据文件并被跳过（`checkout-ledger.pr-pack.json`、`checkout-platform-delta.receipt.json` 以及 5 份语言文件：`de.json`、`fr.json`、`fr.partial.json`、`it.json`、`pt.json`）。
+`scripts/replay-corpus.mjs` 默认扫描 `examples/` 与 `archify/examples/`。基于固定 `v3.4.0` 语料 checkout（或使用 `--corpus` 指向 `v3.4.0` 语料目录）复现时，共发现 **48** 份 JSON，其中 **41** 份为图表源文件，**7** 份为非图配置/数据文件并被跳过（`checkout-ledger.pr-pack.json`、`checkout-platform-delta.receipt.json` 以及 5 份语言文件：`de.json`、`fr.json`、`fr.partial.json`、`it.json`、`pt.json`）。注：`v3.4.0` 之后纯测试夹具 `fr.partial.json` 已迁至 `test/fixtures/fr.partial.json`，精确复现历史 `48 / 41 / 7` 计数请使用固定 `v3.4.0` 语料。
 
 ### 按图型覆盖分布
 
@@ -154,16 +154,20 @@
 
 ## 本地一键复现命令
 
-在任意 [`tt-a1i/archify`](https://github.com/tt-a1i/archify) 克隆仓库中运行即可（需 Node.js ≥ 18，默认无需浏览器）。两个 Git ref 会在隔离的临时 worktree 中执行：
+在任意 [`tt-a1i/archify`](https://github.com/tt-a1i/archify) 克隆仓库中运行即可（需 Node.js ≥ 18，默认无需浏览器）。两个 Git ref 会在隔离的临时 worktree 中执行。请用两个 `--corpus` 参数分别传入固定 `v3.4.0` 下的 `examples/` 与 `archify/examples/`（勿将整个仓库根目录传给单个 `--corpus`），以精确复现历史 `48 / 41 / 7` 计数：
 
 ```bash
-# 1. 回放全部 41 份内置示例（发现 48 份，跳过 7 份非图文件）
+# 1. 基于固定 v3.4.0 语料回放全部 41 份内置示例（发现 48 份，跳过 7 份非图文件）
+git worktree add --detach /tmp/archify-v3.4.0 v3.4.0
 node scripts/replay-corpus.mjs \
   --base v3.3.5 \
   --candidate v3.4.0 \
+  --corpus /tmp/archify-v3.4.0/examples \
+  --corpus /tmp/archify-v3.4.0/archify/examples \
   --allow-diffs \
   --json replay-41.json \
   --markdown replay-41.md
+git worktree remove /tmp/archify-v3.4.0
 
 # 2. 单独回放 12 节点重试流程图
 node scripts/replay-corpus.mjs \

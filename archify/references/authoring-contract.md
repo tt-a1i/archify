@@ -654,7 +654,9 @@ or naming alone.
 
 Declare `meta.repository.url` and one full 40-character `revision`, then attach
 `sources` to the mode's node collection (Architecture `components[]`, Workflow
-and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`) with
+and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`, ERD
+`entities[]`, Class `types[]`, Tree `nodes[]`, Timeline `events[]`, and
+Waterfall `spans[]`) with
 repository-relative `path`, optional `line`, `end_line`, and `label`.
 Explicit relationships accept the same references under `citations`. See
 [Evidence by diagram type](repository-authoring.md#evidence-by-diagram-type).
