@@ -18158,6 +18158,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var awaitingChunk = false;
+                var flushDelayMs = 120;
+                var emptyChunkGraceMs = 1200;
+                function stopRecorder() {
+                  if (settled || !recorder || recorder.state === &#39;inactive&#39;) return;
+                  awaitingChunk = false;
+                  try { recorder.stop(); }
+                  catch (error) { finish(error); }
+                }
+                function requestCanvasFrame() {
+                  if (!stream || typeof stream.getVideoTracks !== &#39;function&#39;) return;
+                  stream.getVideoTracks().forEach(function (track) {
+                    try { if (track &amp;&amp; typeof track.requestFrame === &#39;function&#39;) track.requestFrame(); } catch (_) {}
+                  });
+                }
                 function draw(now) {
                   if (settled) return;
                   try {
@@ -18167,7 +18182,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   } catch (error) { finish(error); }
                 }
                 recorder.ondataavailable = function (event) {
-                  if (!settled &amp;&amp; event.data &amp;&amp; event.data.size) chunks.push(event.data);
+                  if (settled || !event.data || !event.data.size) return;
+                  chunks.push(event.data);
+                  if (awaitingChunk) {
+                    awaitingChunk = false;
+                    clearTimeout(flushTimer);
+                    flushTimer = setTimeout(stopRecorder, 0);
+                  }
                 };
                 recorder.onerror = function (event) {
                   finish(event.error || exportError(&#39;viewer.export.error.mediaRecorder&#39;));
@@ -18188,13 +18209,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === &#39;inactive&#39;) return;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
+                  requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}
                   if (settled) return;
-                  flushTimer = setTimeout(function () {
-                    if (settled) return;
-                    try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
-                    catch (error) { finish(error); }
-                  }, 120);
+                  // If software encoding has not emitted any chunk yet at the end
+                  // of duration, wait up to a bounded grace window and stop as soon
+                  // as the first non-empty chunk arrives.
+                  awaitingChunk = chunks.length === 0;
+                  flushTimer = setTimeout(stopRecorder, awaitingChunk ? emptyChunkGraceMs : flushDelayMs);
                 }, duration);
               } catch (error) { finish(error); }
             };
@@ -39740,6 +39762,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var awaitingChunk = false;
+                var flushDelayMs = 120;
+                var emptyChunkGraceMs = 1200;
+                function stopRecorder() {
+                  if (settled || !recorder || recorder.state === &#39;inactive&#39;) return;
+                  awaitingChunk = false;
+                  try { recorder.stop(); }
+                  catch (error) { finish(error); }
+                }
+                function requestCanvasFrame() {
+                  if (!stream || typeof stream.getVideoTracks !== &#39;function&#39;) return;
+                  stream.getVideoTracks().forEach(function (track) {
+                    try { if (track &amp;&amp; typeof track.requestFrame === &#39;function&#39;) track.requestFrame(); } catch (_) {}
+                  });
+                }
                 function draw(now) {
                   if (settled) return;
                   try {
@@ -39749,7 +39786,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   } catch (error) { finish(error); }
                 }
                 recorder.ondataavailable = function (event) {
-                  if (!settled &amp;&amp; event.data &amp;&amp; event.data.size) chunks.push(event.data);
+                  if (settled || !event.data || !event.data.size) return;
+                  chunks.push(event.data);
+                  if (awaitingChunk) {
+                    awaitingChunk = false;
+                    clearTimeout(flushTimer);
+                    flushTimer = setTimeout(stopRecorder, 0);
+                  }
                 };
                 recorder.onerror = function (event) {
                   finish(event.error || exportError(&#39;viewer.export.error.mediaRecorder&#39;));
@@ -39770,13 +39813,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === &#39;inactive&#39;) return;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
+                  requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}
                   if (settled) return;
-                  flushTimer = setTimeout(function () {
-                    if (settled) return;
-                    try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
-                    catch (error) { finish(error); }
-                  }, 120);
+                  // If software encoding has not emitted any chunk yet at the end
+                  // of duration, wait up to a bounded grace window and stop as soon
+                  // as the first non-empty chunk arrives.
+                  awaitingChunk = chunks.length === 0;
+                  flushTimer = setTimeout(stopRecorder, awaitingChunk ? emptyChunkGraceMs : flushDelayMs);
                 }, duration);
               } catch (error) { finish(error); }
             };

@@ -492,7 +492,7 @@ test('Chrome uses a working system version from 120 onward and otherwise provisi
       exit ${version === '130.0' ? 1 : 0}
     `, { mode: 0o755 });
     fs.writeFileSync(output, '');
-    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { shift; "$@"; }
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { [[ "$1" = -k && "$2" = 5 && "$3" = 15 ]] || { echo "unexpected timeout args: $*" >&2; return 2; }; shift 3; "$@"; }
 ${probe.run}`], {
       encoding: 'utf8', env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH, GITHUB_OUTPUT: output },
     });

@@ -10989,6 +10989,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var awaitingChunk = false;
+                var flushDelayMs = 120;
+                var emptyChunkGraceMs = 1200;
+                function stopRecorder() {
+                  if (settled || !recorder || recorder.state === 'inactive') return;
+                  awaitingChunk = false;
+                  try { recorder.stop(); }
+                  catch (error) { finish(error); }
+                }
+                function requestCanvasFrame() {
+                  if (!stream || typeof stream.getVideoTracks !== 'function') return;
+                  stream.getVideoTracks().forEach(function (track) {
+                    try { if (track && typeof track.requestFrame === 'function') track.requestFrame(); } catch (_) {}
+                  });
+                }
                 function draw(now) {
                   if (settled) return;
                   try {
@@ -10998,7 +11013,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   } catch (error) { finish(error); }
                 }
                 recorder.ondataavailable = function (event) {
-                  if (!settled && event.data && event.data.size) chunks.push(event.data);
+                  if (settled || !event.data || !event.data.size) return;
+                  chunks.push(event.data);
+                  if (awaitingChunk) {
+                    awaitingChunk = false;
+                    clearTimeout(flushTimer);
+                    flushTimer = setTimeout(stopRecorder, 0);
+                  }
                 };
                 recorder.onerror = function (event) {
                   finish(event.error || exportError('viewer.export.error.mediaRecorder'));
@@ -11019,13 +11040,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === 'inactive') return;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
+                  requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}
                   if (settled) return;
-                  flushTimer = setTimeout(function () {
-                    if (settled) return;
-                    try { if (recorder.state !== 'inactive') recorder.stop(); }
-                    catch (error) { finish(error); }
-                  }, 120);
+                  // If software encoding has not emitted any chunk yet at the end
+                  // of duration, wait up to a bounded grace window and stop as soon
+                  // as the first non-empty chunk arrives.
+                  awaitingChunk = chunks.length === 0;
+                  flushTimer = setTimeout(stopRecorder, awaitingChunk ? emptyChunkGraceMs : flushDelayMs);
                 }, duration);
               } catch (error) { finish(error); }
             };

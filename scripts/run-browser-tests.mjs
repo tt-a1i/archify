@@ -37,20 +37,21 @@ try {
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
     defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
-    // Filter before snake filling. Keep the locale and Explainer pairs
-    // on four separate full shards. Spread export/download checks and
-    // separate the four busiest Atlas suites in both profiles.
+    // Filter before snake filling. Keep changed-4 heavy suites in slots 0-3,
+    // launch motion-governor and export-browser first on shards 5 and 6, keep
+    // the locale and Explainer pairs on four separate full shards, spread
+    // export/download checks, and separate the four busiest Atlas suites.
     shardFirst: [
-      'explainer-browser', 'i18n-browser', 'visual-check',
-      'code-analysis-review-browser', 'packaged-examples-browser', 'desktop-reader-browser',
-      'code-analysis-workbench-browser', 'route-probe-browser', 'finalize-browser',
-      'compact-header-clearance', 'code-analysis-task-browser', 'reader-layout-browser',
-      'code-analysis-browser', 'export-filename-browser', 'tree-timeline-showcase-layout',
-      'i18n-locales-browser', 'explainer-embeds-browser', 'sequence-width-default-browser',
-      'export-selection-browser', 'repository-evidence-types-browser', 'export-browser',
-      'diagram-quality-e2e-browser', 'joint-layout-browser', 'viewer-camera-browser',
+      'visual-check', 'packaged-examples-browser', 'desktop-reader-browser',
+      'reader-layout-browser', 'motion-governor-browser', 'export-browser',
+      'i18n-browser', 'explainer-browser', 'code-analysis-review-browser',
+      'compact-header-clearance', 'code-analysis-workbench-browser', 'finalize-browser',
+      'code-analysis-browser', 'export-filename-browser', 'explainer-embeds-browser',
+      'i18n-locales-browser', 'tree-timeline-showcase-layout', 'sequence-width-default-browser',
+      'code-analysis-task-browser', 'repository-evidence-types-browser', 'export-selection-browser',
+      'viewer-camera-browser', 'joint-layout-browser', 'diagram-quality-e2e-browser',
       'export-cleanup-browser', 'viewer-chrome-layout', 'reader-layout-settle-browser',
-      'intent-trace-browser', 'motion-governor-browser', 'repository-investigation',
+      'intent-trace-browser', 'route-probe-browser', 'repository-investigation',
       'semantic-radar', 'story-choreography-browser', 'focus-browser',
       'repair-rounds', 'direct-edit-browser', 'offline-font-browser',
       'semantic-lens-browser', 'code-analysis-standalone-browser',

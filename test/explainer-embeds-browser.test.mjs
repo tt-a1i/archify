@@ -10,7 +10,7 @@ import {
   documentTest, formalDocument, pageValue, keyboardActivate, keyboardPress, generateFollowUpPage, followUpNavigation,
 } from './helpers/explainer-browser.mjs';
 
-async function waitForPageState(browser, condition, message, stableMs = 0) {
+async function waitForPageState(browser, condition, message, stableMs = 0, describe = null) {
  const matched = await pageValue(browser,`(async () => {
   const deadline = performance.now() + 5000;
   let since;
@@ -25,6 +25,10 @@ async function waitForPageState(browser, condition, message, stableMs = 0) {
   } while (performance.now() < deadline);
   return false;
  })()`);
+ if (!matched && describe) {
+  const details = await pageValue(browser, describe);
+  assert.equal(matched, true, `${message} (${JSON.stringify(details)})`);
+ }
  assert.equal(matched, true, message);
 }
 
@@ -167,9 +171,18 @@ async function hostedPreset(artifact,dir){
   assert.deepEqual(viewer.badges,['none','none'],'The header badge and the plate stay off in a hosted Viewer');
   // Enter the hosted frame as a reader would. Chrome 158 keeps child focus
   // on body when DevTools calls .focus() before the host enters that frame.
-  await keyboardActivate(browser,'[data-close-diagram]','Tab');
+  // Wait for the dialog and iframe layout to settle after Target.detachFromTarget
+  // and focus emulation before dispatching Tab across the frame boundary.
+  await waitForPageState(browser,`(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),r=f?.getBoundingClientRect();return Boolean(d?.open&&d.dataset.nativeReady==='true'&&d.querySelector('.dialog-loading')?.hidden&&r&&r.width>0&&r.height>0);})()`,
+    'the hosted Viewer dialog and iframe are ready for keyboard focus');
+  await browser.cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true},await browser.sessionPromise);
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  assert.equal(await pageValue(browser,`(function(){const e=document.querySelector('[data-close-diagram]');if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e;})()`),true,'[data-close-diagram]');
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  await keyboardPress(browser,'Tab');
   await waitForPageState(browser,`document.activeElement.matches('#diagram-dialog iframe')`,
-    'Tab enters the native Viewer from the dialog close button');
+    'Tab enters the native Viewer from the dialog close button', 0,
+    `(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),a=document.activeElement,r=f?.getBoundingClientRect();return {activeTag:a?.tagName||null,activeId:a?.id||null,activeClass:a?.className||null,activeHtml:a?.outerHTML?.slice(0,240)||null,hasFocus:document.hasFocus(),dialogOpen:Boolean(d?.open),nativeReady:d?.dataset.nativeReady||null,loadingHidden:Boolean(d?.querySelector('.dialog-loading')?.hidden),iframeRect:r?{width:r.width,height:r.height}:null};})()`);
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:viewer.targetId,flatten:true});
   try {
    const lens=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{document.querySelector('#btn-semantic-lens').click();return {title:document.querySelector('#semantic-lens-title').textContent,instruction:document.querySelector('.semantic-lens-instruction').textContent,backendKind:document.querySelector('.semantic-lens-kind[data-kind="backend"]')?.textContent||''};})()`,returnByValue:true},attached.sessionId);
