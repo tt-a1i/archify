@@ -34,14 +34,25 @@ git push -u origin main
 ### 4. Optional: automate future releases
 Once `tt-a1i/archify-action` exists and an `ACTION_MIRROR_TOKEN` secret (with `contents: write` on `tt-a1i/archify-action` only) is configured in `tt-a1i/archify`, add this reusable workflow to `.github/workflows/sync-action-mirror.yml`.
 
-Because `.github/workflows/release.yml` publishes releases with the default `GITHUB_TOKEN`, GitHub suppresses downstream `release: published` triggers from that step. Invoke this workflow explicitly via `uses: ./.github/workflows/sync-action-mirror.yml` from a job with `needs: release` after verified publication (or trigger it via `workflow_dispatch`).
+Because `.github/workflows/release.yml` publishes releases with the default `GITHUB_TOKEN`, GitHub suppresses downstream `release: published` triggers from that step. Call this workflow explicitly from a follow-up job in `.github/workflows/release.yml` with the verified release commit SHA and tag:
+
+```yaml
+  sync-action-mirror:
+    needs: release
+    uses: ./.github/workflows/sync-action-mirror.yml
+    with:
+      commit_sha: ${{ github.sha }}
+      tag: ${{ github.ref_name }}
+    secrets:
+      ACTION_MIRROR_TOKEN: ${{ secrets.ACTION_MIRROR_TOKEN }}
+```
 
 ```yaml
 name: Sync archify-action mirror
 on:
   workflow_call:
     inputs:
-      ref:
+      commit_sha:
         required: true
         type: string
       tag:
@@ -53,12 +64,8 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Source Git ref or commit SHA to mirror
+        description: Source Git ref or commit SHA to sync to mirror main (untagged)
         required: true
-        type: string
-      tag:
-        description: Exact release tag to create on tt-a1i/archify-action (optional)
-        required: false
         type: string
 permissions:
   contents: read
@@ -69,9 +76,32 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.commit_sha || inputs.ref }}
+          fetch-depth: 0
           path: source
           persist-credentials: false
+      - name: Verify release commit matches tag
+        if: ${{ inputs.tag != '' }}
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/tags/$TAG"
+          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "commit_sha must be a full 40-character hex commit SHA." >&2
+            exit 1
+          fi
+          CHECKED_OUT="$(git -C source rev-parse HEAD)"
+          if ! git -C source show-ref --verify --quiet "refs/tags/$TAG"; then
+            echo "Tag $TAG does not exist in source checkout." >&2
+            exit 1
+          fi
+          TAGGED_SHA="$(git -C source rev-list -n 1 "refs/tags/$TAG")"
+          if [ "$CHECKED_OUT" != "$COMMIT_SHA" ] || [ "$TAGGED_SHA" != "$COMMIT_SHA" ]; then
+            echo "Verified commit mismatch: checkout=$CHECKED_OUT tag=$TAGGED_SHA expected=$COMMIT_SHA" >&2
+            exit 1
+          fi
       - uses: actions/checkout@v5
         with:
           repository: tt-a1i/archify-action
@@ -83,11 +113,14 @@ jobs:
           package-manager-cache: false
       - name: Build standalone mirror
         run: node source/scripts/build-action-mirror.mjs --root source --out "$RUNNER_TEMP/mirror"
-      - name: Push mirror and tag
+      - name: Push mirror and tag atomically
         env:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          if [ -n "$TAG" ]; then
+            git check-ref-format "refs/tags/$TAG"
+          fi
           find mirror-repo -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
           cp -R "$RUNNER_TEMP/mirror/." mirror-repo/
           cd mirror-repo
@@ -103,13 +136,16 @@ jobs:
             echo "Tag $TAG already exists on origin with different contents; refusing to overwrite." >&2
             exit 1
           fi
+          has_commit=0
           if ! git diff --cached --quiet; then
             git commit -m "chore: sync archify-action ${TAG:-manual}"
-            git push origin main
+            has_commit=1
           fi
           if [ -n "$TAG" ]; then
             git tag "$TAG"
-            git push origin "$TAG"
+            git push --atomic origin main "refs/tags/$TAG"
+          elif [ "$has_commit" -eq 1 ]; then
+            git push origin main
           fi
 ```
 
