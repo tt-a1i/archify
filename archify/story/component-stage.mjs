@@ -105,7 +105,7 @@ export const escapeXml = (value) => String(value ?? '')
 
 export const escapeCssAttr = (value) => String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
-function textUnits(value) {
+export function textUnits(value) {
   return [...String(value ?? '')].reduce((sum, ch) => sum + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.58), 0);
 }
 
@@ -282,7 +282,7 @@ function renderPillChildren(badge, { x, y, width, text, tone, palette }) {
   badge.childNodes = children;
 }
 
-function badgeTextWidth(text, fontSize) {
+export function badgeTextWidth(text, fontSize) {
   let units = 0;
   for (const ch of String(text ?? '')) units += /[\u2E80-\uFFFF]/u.test(ch) ? 2 : 1;
   return units * fontSize * 0.62;
@@ -307,7 +307,7 @@ function nodeTextBoxesAst(group) {
   return boxes;
 }
 
-function pillOverlapsText(pill, boxes, pad = 2) {
+export function pillOverlapsText(pill, boxes, pad = 2) {
   return boxes.some((box) => pill.x < box.x + box.width + pad
     && box.x < pill.x + pill.width + pad
     && pill.y < box.y + box.height + pad
@@ -330,7 +330,7 @@ function arrowheadPointsAst(svgNode) {
   return points;
 }
 
-function pillCoversArrowhead(pill, points) {
+export function pillCoversArrowhead(pill, points) {
   const pad = 10;
   return points.some((point) => point.x + pad > pill.x && point.x - pad < pill.x + pill.width
     && point.y + pad > pill.y && point.y - pad < pill.y + pill.height);

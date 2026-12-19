@@ -199,6 +199,25 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
+  await t.test('Excalidraw export keeps label edits when an edge plate has an empty transform', async () => {
+    await load();
+    const result = await run(`(async () => {
+      const edit = Archify.directEdit;
+      edit.enter();
+      const applied = edit.applyPatch({ ...edit.patch(), edges: { 'api-sql': { hidden: true } } });
+      const plate = document.querySelector('g[data-edge-id="api-sql"]');
+      plate.setAttribute('transform', '');
+      await Archify.exportMenu.run('excalidraw');
+      edit.reset();
+      if (!exportDownloads.length) return { alerts: exportAlerts, errors: exportErrors };
+      const scene = JSON.parse(await exportDownloads[0].blob.text());
+      return { applied, alerts: exportAlerts, type: scene.type, transform: plate.getAttribute('transform'),
+        hidden: scene.elements.some(el => el.containerId === 'edge-api-sql'),
+        visible: scene.elements.find(el => el.containerId === 'edge-cache-read-through')?.originalText };
+    })()`);
+    assert.deepEqual(result, { applied: true, alerts: [], type: 'excalidraw', transform: '', hidden: false, visible: 'read-through' });
+  });
+
   await t.test('semantic card downloads retain snapshots, receipts and URL lifetime', async () => {
     for (const variant of ['route', 'reach']) {
       await load();await run(variant === 'route' ? route : reach);

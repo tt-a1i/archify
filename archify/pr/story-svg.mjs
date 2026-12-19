@@ -5,46 +5,26 @@ import { runGit } from '../renderers/shared/repository-evidence.mjs';
 import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
 import { assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
+import {
+  badgeTextWidth, boundsOf, escapeCssAttr, escapeXml, pillCoversArrowhead, pillOverlapsText, textUnits,
+} from '../story/component-stage.mjs';
+import {
+  CANVAS_HEIGHT, CANVAS_WIDTH, CAPTION_BAND_BOTTOM, PLOT, VIEWPORT,
+  CODE_DIVIDER_X, CODE_FONT_FAMILY, CODE_TEXT_X, CODE_WIDTH, CODE_X, CODE_Y, STORY_FONT_FALLBACK,
+  StoryTimeline, fitCamera, fitFontSize, formatTransform,
+} from '../story/story-primitives.mjs';
 import { failPrPack } from './errors.mjs';
 import { assertNoRiskVerdict } from './markdown.mjs';
 
-const CANVAS_WIDTH = 960;
-const CANVAS_HEIGHT = 560;
-const CAPTION_BAND_BOTTOM = 104;
-const VIEWPORT = { x: 18, y: 112, width: 924, height: 432 };
-const PLOT = { x: 38, y: 124, w: 884, h: 400 };
 const LEFT_PLOT = { x: 40, y: 152, w: 422, h: 332 };
 const CENTER_FOCUS = { x: 200, y: 150, w: 560, h: 360 };
-const CODE_X = 530;
-const CODE_Y = 144;
-const CODE_DIVIDER_X = 506;
-const CODE_WIDTH = 396;
-const CODE_FONT_FAMILY = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
-const STORY_FONT_FALLBACK = `'JetBrains Mono', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`;
+const BADGE_FONT_SIZE = { en: 9.5, zh: 10.5 };
 
 // Primer Octicons git-pull-request-16 (MIT)
 const PR_ICON_PATH = 'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z';
 const OCTICON_NOTICE = '\n\nPrimer Octicons git-pull-request-16 icon (MIT License, GitHub, Inc.).';
 
-const escapeXml = (value) => String(value ?? '')
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
-  .replace(/'/g, '&#39;');
-
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const escapeCssAttr = (value) => String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-
-function textUnits(text) {
-  return [...String(text ?? '')].reduce((sum, ch) => sum + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.58), 0);
-}
-
-function fitFontSize(text, maxWidth, preferred, minimum) {
-  const units = Math.max(1, textUnits(text));
-  const raw = maxWidth / units;
-  return Math.max(minimum, Math.min(preferred, Math.floor(raw * 10) / 10));
-}
 
 function parseAttributes(tag) {
   const attrs = {};
@@ -74,26 +54,6 @@ function injectIntoNodeGroup(source, nodeId, markup) {
   if (!group) return null;
   return source.slice(0, group.end - 4) + markup + source.slice(group.end - 4);
 }
-
-function boundsOf(boxes) {
-  if (!boxes.length) return { x: 0, y: 0, width: 100, height: 100 };
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  const maxX = Math.max(...boxes.map((b) => b.x + b.width));
-  const maxY = Math.max(...boxes.map((b) => b.y + b.height));
-  return { x, y, width: Math.max(1, maxX - x), height: Math.max(1, maxY - y) };
-}
-
-function fitCamera(box, area, maxScale = 2) {
-  const scale = Math.min(maxScale, area.w / (box.width + 28), area.h / (box.height + 28));
-  return {
-    scale,
-    x: area.x + area.w / 2 - (box.x + box.width / 2) * scale,
-    y: area.y + area.h / 2 - (box.y + box.height / 2) * scale,
-  };
-}
-
-const formatTransform = (camera) => `translate(${camera.x.toFixed(3)}px,${camera.y.toFixed(3)}px) scale(${camera.scale.toFixed(5)})`;
 
 const splitSourceLines = (content) => (content === '' ? [] : String(content).replace(/\r?\n$/, '').split(/\r?\n/));
 
@@ -601,12 +561,6 @@ function stripNodeChangeBadge(markup) {
   return out;
 }
 
-function badgeTextWidth(text, fontSize) {
-  let units = 0;
-  for (const ch of String(text ?? '')) units += /[\u2E80-\uFFFF]/u.test(ch) ? 2 : 1;
-  return units * fontSize * 0.62;
-}
-
 function nodeTextBoxes(groupSvg) {
   const boxes = [];
   for (const match of groupSvg.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
@@ -627,13 +581,6 @@ function nodeTextBoxes(groupSvg) {
   return boxes;
 }
 
-function pillOverlapsText(pill, boxes, pad = 2) {
-  return boxes.some((box) => pill.x < box.x + box.width + pad
-    && box.x < pill.x + pill.width + pad
-    && pill.y < box.y + box.height + pad
-    && box.y < pill.y + pill.height + pad);
-}
-
 function arrowheadPoints(svg) {
   const points = [];
   for (const match of svg.matchAll(/<path\b([^>]*)>/g)) {
@@ -651,12 +598,6 @@ function arrowheadPoints(svg) {
   return points;
 }
 
-function pillCoversArrowhead(pill, points) {
-  const pad = 10;
-  return points.some((point) => point.x + pad > pill.x && point.x - pad < pill.x + pill.width
-    && point.y + pad > pill.y && point.y - pad < pill.y + pill.height);
-}
-
 // Upgrades node-level 18x13 change badges into labeled pills while leaving 14x12 row badges untouched.
 export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'labeled', layout } = {}) {
   if (mode === 'compact') return svg;
@@ -669,7 +610,7 @@ export function upgradeSvgNodeBadges(svg, diagramType, { isZh = false, mode = 'l
     : { added: '+ Added', modified: '~ Modified', removed: '− Removed' };
   const pillW = isZh ? 54 : 68;
   const pillH = 18;
-  const fontSize = isZh ? 10.5 : 9.5;
+  const fontSize = isZh ? BADGE_FONT_SIZE.zh : BADGE_FONT_SIZE.en;
   const minNodeWidth = isZh ? 104 : 116;
   const round1 = (n) => Math.round(n * 10) / 10;
 
@@ -793,55 +734,6 @@ function prepareSubSvg({ view, rawSvg, nodeBadges, isZh }) {
   };
 }
 
-class StoryTimeline {
-  constructor(duration, iteration) {
-    this.duration = duration;
-    this.iteration = iteration;
-    this.keyframesCss = [];
-    // Tracks per selector per property so combined timelines never clash.
-    this.tracks = new Map();
-    this.index = 0;
-  }
-
-  // Adds a partial keyframe track on a selector for a single channel ('opacity', 'transform', 'dash', 'marker', 'motion').
-  add(selector, channel, points, ease = 'cubic-bezier(.65,0,.35,1)') {
-    if (!this.tracks.has(selector)) this.tracks.set(selector, new Map());
-    const channels = this.tracks.get(selector);
-    const existing = channels.get(channel);
-    if (!existing) {
-      channels.set(channel, { points: [...points], ease });
-      return;
-    }
-    // Merge later points (such as fading out during detail after enter) preserving earlier points before overlap.
-    const anchor = points.find((p, idx) => idx > 0 && p.styleText !== points[0].styleText);
-    const startIndex = anchor ? Math.max(0, points.indexOf(anchor) - 1) : 0;
-    const anchorTime = points[startIndex].t;
-    const kept = existing.points.filter((p) => p.t < anchorTime - 0.0001);
-    const holdValue = kept.at(-1)?.styleText;
-    const spliced = points.slice(startIndex).map((p, idx) => (idx === 0 && holdValue ? { ...p, styleText: holdValue } : p));
-    existing.points = [...kept, ...spliced];
-  }
-
-  emitCss() {
-    const bindings = [];
-    for (const [selector, channels] of this.tracks.entries()) {
-      const anims = [];
-      for (const { points, ease } of channels.values()) {
-        const sorted = [...points].sort((a, b) => a.t - b.t);
-        const name = `sf${this.index++}`;
-        const stops = sorted.map(({ t, styleText, easing }) => {
-          const pct = `${((Math.max(0, Math.min(this.duration, t)) / this.duration) * 100).toFixed(5)}%`;
-          return `${pct}{${styleText};animation-timing-function:${easing || ease}}`;
-        }).join('');
-        this.keyframesCss.push(`@keyframes ${name}{${stops}}`);
-        anims.push(`${name} ${this.duration}s linear ${this.iteration}`);
-      }
-      bindings.push(`${selector}{animation:${anims.join(',')}}`);
-    }
-    return [...this.keyframesCss, ...bindings];
-  }
-}
-
 function wrapSourceLines(text, maxUnits = 27.5) {
   const rows = [];
   let remaining = String(text ?? '').replace(/\t/g, '  ');
@@ -897,7 +789,7 @@ function buildDetailMarkup(detail, detailModel, timeline, duration, palette) {
   const rowStartY = CODE_Y + (detail.note ? 66 : 44);
   const hlX = mode === 'diff' ? CODE_X + 22 : CODE_X + 29;
   const hlW = mode === 'diff' ? CODE_WIDTH - 22 : CODE_WIDTH - 29;
-  const textX = mode === 'diff' ? CODE_X + 38 : CODE_X + 34;
+  const textX = mode === 'diff' ? CODE_X + 38 : CODE_TEXT_X;
 
   rows.forEach((row, index) => {
     const yy = rowStartY + index * gap;
@@ -957,7 +849,6 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
   const palette = storyPalette(theme, preset, styles);
   const viewById = new Map(pack.views.map((v) => [v.id, v]));
   const storyLocale = pack.views.find((v) => v.diagram?.meta?.locale)?.diagram.meta.locale || '';
-  const isZh = storyLocale.toLowerCase().startsWith('zh');
 
   const parts = {};
   for (const stage of story.stages) {
@@ -970,15 +861,16 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
       });
     }
     const viewIsZh = (view.diagram?.meta?.locale || storyLocale).toLowerCase().startsWith('zh');
-    parts[stage.view] = prepareSubSvg({ view, rawSvg, nodeBadges: story.nodeBadges || 'labeled', isZh: viewIsZh || isZh });
+    parts[stage.view] = prepareSubSvg({ view, rawSvg, nodeBadges: story.nodeBadges || 'labeled', isZh: viewIsZh });
   }
 
-  const timeline = new StoryTimeline(duration, iteration);
+  const timeline = new StoryTimeline(duration, iteration, theme);
   const staticCss = [
     styles.fontCss,
     `svg{font-family:${STORY_FONT_FALLBACK}}`,
     `[data-native-key] [data-legend]{display:none}`,
-    `[data-story-node-badge] text{font-size:${isZh ? '10.5px' : '9.5px'}!important}`,
+    // A shared node can carry the after-view badge inside the before-view layer.
+    ...Object.values(BADGE_FONT_SIZE).map(size => `[data-story-node-badge] text[font-size="${size}"]{font-size:${size}px!important}`),
   ];
 
   // Attach metric readouts directly under the node in its prepared sub-SVG.
@@ -1173,11 +1065,13 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
         const x = Number(/\bx="([^"]+)"/.exec(tag)?.[1] || a.x + a.width / 2);
         const y = Number(/\by="([^"]+)"/.exec(tag)?.[1] || a.y + a.height / 2 - 2);
         const fontSize = /\bfont-size="([^"]+)"/.exec(tag)?.[1] || '13';
-        markup = markup.replace(tag, tag.replace(/>$/, ' data-story-shared-old-label="">'))
-          .replace(/<\/g>$/, `<text x="${x}" y="${y}" font-size="${fontSize}" fill="${palette.text}" font-weight="600" data-node-label="" id="story-shared-label-${shared.id}" text-anchor="middle" style="opacity:0">${escapeXml(shared.label)}</text></g>`);
-        timeline.add(`#story-shared-${shared.id} [data-story-shared-old-label]`, 'opacity', [
-          { t: 0, styleText: 'opacity:1' }, { t: pair.at, styleText: 'opacity:1' }, { t: midAt, styleText: 'opacity:0' }, { t: duration, styleText: 'opacity:0' },
-        ]);
+        if (tag) {
+          markup = markup.replace(tag, tag.replace(/>$/, ' data-story-shared-old-label="">'));
+          timeline.add(`#story-shared-${shared.id} [data-story-shared-old-label]`, 'opacity', [
+            { t: 0, styleText: 'opacity:1' }, { t: pair.at, styleText: 'opacity:1' }, { t: midAt, styleText: 'opacity:0' }, { t: duration, styleText: 'opacity:0' },
+          ]);
+        }
+        markup = markup.replace(/<\/g>$/, `<text x="${x}" y="${y}" font-size="${fontSize}" fill="${palette.text}" font-weight="600" data-node-label="" id="story-shared-label-${shared.id}" text-anchor="middle" style="opacity:0">${escapeXml(shared.label)}</text></g>`);
         timeline.add(`#story-shared-label-${shared.id}`, 'opacity', [
           { t: 0, styleText: 'opacity:0' }, { t: midAt, styleText: 'opacity:0' }, { t: doneAt, styleText: 'opacity:1' }, { t: duration, styleText: 'opacity:1' },
         ]);

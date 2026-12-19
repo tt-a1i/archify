@@ -527,8 +527,8 @@
           // Plates are translated as a unit, including wrapped text runs.
           // The converter reads absolute label anchors, ignoring transforms.
           if (part.matches('g[transform]') && !part.querySelector('path')) {
-            var shift = part.transform.baseVal.consolidate().matrix;
-            part.querySelectorAll('text, tspan').forEach(function (el) {
+            var shift = part.transform?.baseVal?.consolidate()?.matrix;
+            if (shift) part.querySelectorAll('text, tspan').forEach(function (el) {
               if (el.hasAttribute('x')) el.setAttribute('x', Number(el.getAttribute('x')) + shift.e);
               if (el.hasAttribute('y')) el.setAttribute('y', Number(el.getAttribute('y')) + shift.f);
             });
