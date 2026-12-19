@@ -36,7 +36,7 @@ test('Claude Code plugin manifest is valid, canonical, and tracks archify/packag
 
   assert.equal(typeof plugin, 'object');
   assert.ok(plugin !== null && !Array.isArray(plugin));
-  assert.equal(plugin.$schema, 'https://anthropic.com/claude-code/plugin.schema.json');
+  assert.equal(plugin.$schema, 'https://json.schemastore.org/claude-code-plugin-manifest.json');
   assert.equal(plugin.name, 'archify');
   assert.equal(plugin.version, pkg.version);
   assert.equal(plugin.license, pkg.license);
@@ -77,7 +77,7 @@ test('Claude Code marketplace manifest is valid, canonical, and consistent with 
 
   assert.equal(typeof marketplace, 'object');
   assert.ok(marketplace !== null && !Array.isArray(marketplace));
-  assert.equal(marketplace.$schema, 'https://anthropic.com/claude-code/marketplace.schema.json');
+  assert.equal(marketplace.$schema, 'https://json.schemastore.org/claude-code-marketplace.json');
   assert.equal(marketplace.name, 'archify');
   assert.deepEqual(marketplace.owner, { name: 'tt-a1i', url: CANONICAL_AUTHOR_URL });
   assert.equal(typeof marketplace.metadata?.description, 'string');
