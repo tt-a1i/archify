@@ -1,20 +1,31 @@
 # PR review authoring
 
-Use this reference when the user asks to explain or visualize a pull request,
-a branch change, a `git diff`, or wants change diagrams attached to a PR. The
-whole path runs on the local checkout and the standard `gh` CLI: no extra API
-key, no hosted service. The code is the authority; the diagrams show what
-changed, where, and with what neighbours. They never grade the change.
+Use this reference for pull requests, merge requests, branch changes and `git diff`.
+When asked to explain or visualize a change, **stop at the local pack** by default.
+Report the changed code and its neighbours at the pinned revisions. Leave the
+verdict to the reviewer. Remote preview and publication have separate scopes.
 
 ## 1. Read the real change
 
-Run preflight against a checkout with current remote refs. Supply the PR’s actual target when it differs from the remote default.
+Preflight reads committed changes from the local checkout. Use local refs for
+the intended head and target branch. Initialize the draft once for a new pack.
 
 ```sh
 node bin/archify.mjs pr preflight --repo-root <repo> --base origin/<base> --head HEAD --init <pack-dir> --json
 ```
 
-Preflight resolves the merge-base and head, counts changed files and lines, classifies paths, and returns `materiality` and `policy`. Omit `--init` for a read-only check. With `--init`, fill in the generated manifest’s title and views before building. An existing manifest is preserved. Inspect the changed hunks with `git diff --find-renames <baseSha> <headSha>`.
+If `pr-pack.json` already exists, `--init` exits non-zero with
+`pr-preflight/init-exists` and preserves the manifest. To resume, rerun
+preflight without `--init` for a read-only check.
+
+```sh
+node bin/archify.mjs pr preflight --repo-root <repo> --base origin/<base> --head HEAD --json
+```
+
+Check the returned merge-base (`baseSha`), `headSha`, counts, `materiality`
+and `policy`. Compare the pins with the draft, inspect
+`git diff --find-renames <baseSha> <headSha>` and complete the title, summary
+and views in the intended manifest.
 
 On GitHub, use `policy.target` as the value of attach’s `--target`. A standalone rule such as `[archify pr: ask, target=comment]` in the repository root’s `AGENTS.md` or `CONTRIBUTING.md` sets the team preference. Preflight gives priority to explicit `--mode` and `--target`, then personal rules, then repository rules, then `ask` and `body`. Only a selected host’s personal rule, explicit personal path or explicit request can enable proactive attachment. Personal discovery supports Codex, Claude Code, Cursor and Devin using `HOME` or `USERPROFILE`; fallback discovery respects `on-demand` and never enables proactive attachment. Pass `--global-rules <path>` for a specific personal file. Small schema or migration changes remain candidates below the usual line threshold.
 
@@ -28,11 +39,12 @@ actually touches:
 2. **Boundaries and state** — `lifecycle` for state machines and transitions,
    `architecture` for new or retired services, stores, queues and their
    relationships, `workflow` for a changed decision path.
-3. **Interaction and payloads** — `sequence` for a changed call order or a new
-   hop, `dataflow` for a changed transformation path. Put the request or event
-   body on `messages[].payload` / `flows[].payload` (`summary`, `contentType`,
-   `before`, `after` or `sample`); the Viewer diffs before/after in the Semantic
-   Passport and the SVG never carries it.
+3. **Interaction and payloads** — use `sequence` for a changed call order or
+   a new hop and `dataflow` for a changed transformation. A message or flow with
+   `messages[].payload` or `flows[].payload` requires a stable, unique `id` on
+   that same relationship (`payload/missing-id`). Use `summary`, `contentType`,
+   `before`, `after` or `sample` inside the payload. The HTML Viewer compares
+   before and after in the Semantic Passport. SVG exports omit payloads.
 
 A one-table migration is one `erd` view. A new service with a new call is an
 `architecture` view plus a `sequence` view. Do not pad a pack with a view whose
@@ -67,20 +79,19 @@ Each view is a single diagram that contains both sides of the change:
   the Markdown folds it into `<details>`, and keep the overview's nodes to the
   change plus their one-hop neighbours. A diagram where every edge crosses
   another is not evidence; split it.
-- `change` and `emphasis` are accepted on architecture components, boundaries
-  and connections; workflow lanes, groups, nodes and edges; sequence
-  participants, segments and messages; dataflow nodes and flows; lifecycle
-  states and transitions; ERD entities, attributes and relationships; class
-  types, attributes, methods and relationships; tree nodes; timeline lanes and
-  events; and waterfall spans (`previousType` is also accepted on changed ERD
-  and class attributes). Diagrams without these keys validate and render
-  exactly as before.
+- `change` and `emphasis` work on architecture components, boundaries and
+  connections, workflow lanes, groups, nodes and edges, sequence participants,
+  segments and messages, dataflow nodes and flows, lifecycle states and
+  transitions, ERD entities, attributes and relationships, Class types and
+  relationships, tree nodes, timeline lanes and events, and waterfall spans.
+  Class attributes and methods accept `change` and reject `emphasis`.
+  Use `previousType` with `type` on retyped ERD or Class attributes.
 
 ## 4. Choose the route
 
 | Situation | Route |
 | --- | --- |
-| Explain what a PR changes across one or several diagram types | Inline `change` marks on merged-superset candidates, then `archify pr build` for a multi-view pack with Markdown and dual-theme SVGs. |
+| Explain what a PR changes across one or several diagram types | Inline `change` marks on merged-superset candidates, then `archify pr build` for a pack with Markdown and SVGs for the selected platform. |
 | Audit two complete architecture snapshots (base and head), including a count of every moved, added or removed component | `archify compare architecture <base.json> <head.json> --json` for its Before \| Delta \| After report. Author the snapshots as full architecture diagrams without `change` keys. |
 | Both | Run `compare` for the audit numbers, cite the counts in the manifest `stats`, and draw the inline-change views for the reader. |
 
@@ -90,48 +101,20 @@ emits a risk opinion.
 
 ## 5. Command loop
 
-```sh
-# each view: validate, deliver, check and browser-check one change-marked candidate
-node bin/archify.mjs finalize <type> <view.json> <view.html> --repo-root <repo> --quality showcase --json
+### Pack manifest
 
-# optional single-view export for a comment or another forge
-node bin/archify.mjs export-svg <type> <view.json> <out/view> --theme both --json
+See `schemas/pr-pack.schema.json` and `examples/checkout-ledger.pr-pack.json`
+with its three change-marked views.
 
-# GitHub pack (set target to policy.target or the user’s explicit choice)
-node bin/archify.mjs pr validate <pr-pack.json> --repo-root <repo> --json
-node bin/archify.mjs pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --json
-node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --dry-run --json
-node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --json
-```
-
-On GitLab, build the pack with `--platform gitlab`. A `story` walkthrough is
-published as one animated SVG in the manifest theme (`both` builds the light
-theme); GitLab renders it through
-`<img>`, which plays its CSS animation and runs no script. Sign in to the MR host with a
-version of `glab` that supports `glab api --form`. Use the full HTTPS MR URL.
-The GitLab target defaults to `comment`. If the URL uses a nondefault HTTPS
-port, configure `glab` with `api_host` set to `hostname:port` and `api_protocol`
-set to `https` for that hostname.
-
-```sh
-node bin/archify.mjs pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --platform gitlab --json
-node bin/archify.mjs pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --dry-run --json
-node bin/archify.mjs pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --json
-```
-
-GitLab attach checks the MR head and any merge base pinned in the receipt.
-It uploads changed SVGs to the target project, checks the revisions again,
-and creates or updates the signed-in user's Archify comment. If an upload or
-note write fails, retry the command. Files already uploaded during a failed
-attempt can remain in project storage.
-
-The manifest (`schemas/pr-pack.schema.json`; worked example
-`examples/checkout-ledger.pr-pack.json` with its three change-marked views)
-lists `title`, `summary`,
-`baseRef`/`headRef` (or `baseSha`/`headSha`), `views[]` with `id`, `title`,
-`type`, `input` (path relative to the manifest), optional `caption`,
-`collapsed`, `storyOnly`, `theme`, `preset`, an optional `story` walkthrough
-spec, and an optional `changes[]` table plus objective `stats`.
+- Required fields are `schema_version: 1`, `kind: "pr-pack"`, `title` and
+  `views` (1–12 entries). Each view needs `id`, `title`, `type` and `input`
+  (a JSON path relative to the manifest). Optional view fields include `caption`,
+  `collapsed`, `storyOnly`, `theme` and `preset`.
+- For `--repo-root` verification provide `baseRef` and `headRef` or both full
+  SHAs (`baseSha` and `headSha`). When both pairs are present, they must agree.
+- Optional pack fields include `summary`, `repository`, `platform`, `theme`,
+  `preset`, `nodeBadges` (`"labeled"` or `"compact"`), a `story` walkthrough,
+  a `changes[]` table with `changeTableLimit`, and objective `stats`.
 - A view without `preset` inherits `preset` from the pack manifest
   (`classic` when unset), and `pr build` stamps that unified preset onto the
   built view snapshot's `meta.visual_preset`; set `preset` on a view only when
@@ -160,25 +143,87 @@ spec, and an optional `changes[]` table plus objective `stats`.
     the story without emitting standalone images, and keep deep reference views
     (`erd`, `workflow`, `sequence`, etc.) as `collapsed: true` so reviewers can
     expand static diagrams inside `<details>`.
-`build` writes `views/<id>.json` snapshots pinned to the verified
-revisions, offline `views/<id>.html` (source links and payload diffs live
-here), `views/<id>-light.svg` / `-dark.svg` that pass strict XML and GitHub's
-Camo limits, `pr-pack.md` with asset placeholders, and `pr-pack.receipt.json`.
-On refresh, `attach` reads asset hashes and URLs from the hidden metadata in the selected body or sticky comment. It uploads only changed SVGs. A text-only refresh writes the pack in place with the existing URLs. GitHub diff links are filled with the actual PR URL during attach.
 
-On GitHub, `attach` uploads the SVGs with `gh … --attach`, rewrites the placeholders to
-the returned `user-attachments` URLs, and replaces only the
-`<!-- archify-pr-pack:start/end -->` block, so a hand-written description and
-a re-run both survive. `--target comment` keeps one sticky comment instead.
-Use `--no-html` when only the SVGs are needed, `--platform gitlab|generic`
-for a single-theme `![…](…)` image, and `--animate-flow` only when the user
-asks for a finite flow animation on `sequence`/`dataflow`; the default SVG is
-static and nothing moves the canvas.
+### Local pack
 
-Repair by diagnostic, then rerun the same command:
+Finalize each view at its selected quality (showcase in this example), then
+validate the manifest and run one build for the requested platform.
+
+```sh
+node bin/archify.mjs finalize <type> <view.json> <view.html> --repo-root <repo> --quality showcase --json
+# Optional standalone SVG export
+node bin/archify.mjs export-svg <type> <view.json> <out/view> --repo-root <repo> --theme both --json
+
+node bin/archify.mjs pr validate <pr-pack.json> --repo-root <repo> --json
+# Choose one build
+node bin/archify.mjs pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --json
+node bin/archify.mjs pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --platform gitlab --json
+```
+
+`pr build` writes pinned `views/<id>.json`, offline `views/<id>.html` with source
+links and payload diffs, SVGs, `pr-pack.md` with asset placeholders and
+`pr-pack.receipt.json`. GitHub defaults to light and dark Camo-safe SVGs.
+GitLab and generic builds use a single theme per view or story (`both`
+selects light). A GitLab story plays as a CSS-animated SVG inside `<img>`.
+Use `--no-html` to omit offline HTML or `--animate-flow` only for requested
+finite Sequence or Dataflow animation.
+
+Return local paths, view titles and objective findings. A local explanation is
+complete here, even if the PR description is empty.
+
+### Remote preview (read-only)
+
+Only when remote reads are in scope, `pr attach --dry-run` reads the GitHub PR
+with `gh pr view` or the GitLab MR, user and notes with `glab api`. It returns
+a Markdown preview without uploads or remote writes. Previewing grants no
+permission to publish.
+
+For GitHub, `attach` checks limits locally (at most 50 files, each under 5 MiB).
+It then runs `gh --version` (2.99.0 or newer), `gh auth status` and `gh pr view`
+in order, stopping on the first failure.
+Set `target` to the user's choice or `policy.target`. For GitLab use the full
+HTTPS MR URL and an authenticated `glab` supporting `glab api --form`. For a
+custom port, match `api_host` including the port and set `api_protocol` to `https`.
+
+```sh
+node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --dry-run --json
+node bin/archify.mjs pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --dry-run --json
+```
+
+### Authorized publication
+
+`pr attach` without `--dry-run` writes to the forge. A target preference alone
+does not authorize a write. Respect local-only instructions in every mode.
+
+- `ask` (default) — publish on an explicit request or acceptance of an offer
+  that includes attachment. Ask before writing if permission is unclear.
+- `on-demand` — never offer. Publish only on an explicit request to attach.
+- `proactive` — only the user's opt-in authorizes automatic attachment for
+  material PRs. Repository rules alone cannot enable it.
+
+If only the GitHub default applies and a written description exists, show the
+dry run or confirm the body target before writing. GitLab supports only
+`--target comment` (its default). Run only the authorized command.
+
+```sh
+node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --json
+node bin/archify.mjs pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --json
+```
+
+On refresh, `attach` reuses unchanged asset URLs from the selected block's
+metadata. GitHub uploads changed SVGs with `gh … --attach`, fills in
+`user-attachments` URLs and PR diff links, then updates the marked
+`<!-- archify-pr-pack:start/end -->` block in the body or sticky comment.
+GitLab checks the MR head and any pinned merge base, uploads changed SVGs to
+the target project, then rechecks revisions and notes before creating or
+updating the signed-in user's Archify comment.
+
+### Repair by diagnostic
 
 - `pr-pack/invalid-source-anchor` — choose a changed file and check the one-based line against the pinned Git blob. Put `path` and `line` on a change row or story step for a head-side link. Use `baseLine` for a deletion and `basePath` on a renamed change row for its old path. Select a line visible in the PR diff. GitHub can fold unchanged context or large files even when the cited line exists. GitHub builds include links in the table and below the story; other platforms show the location as text.
-- `pr-attach/head-sha-outdated` — compare the receipt head with the online PR head, push or fetch as appropriate, and rebuild at the intended commit. Use `--allow-stale` only when deliberately attaching an older pack.
+- `pr-attach/head-sha-outdated` — compare the receipt with the current PR or MR
+  head and rebuild at the intended commit. Use `--allow-stale` only when
+  deliberately attaching an older pack.
 - `pr-attach/base-sha-outdated` — rebuild against the GitLab MR's current merge
   base. Use `--allow-stale` only when deliberately attaching an older pack.
 - `pr-attach/base-sha-unavailable` — wait for GitLab to prepare the current
@@ -202,11 +247,11 @@ Repair by diagnostic, then rerun the same command:
   `mode: "diff"` found no `+/−` lines in the selected range, or an excerpt /
   selection omitted required `lines`/`baseLines`. Cite changed lines between
   `baseSha` and `headSha` or omit `baseLines`/`lines` to slice the hunk.
-- `pr-attach/*` — read the receipt: preflight stops before any `gh` call for
-  more than 50 attachments, a 5 MiB asset, an old `gh` (< 2.99.0) or a missing
-  login; a failed second step restores the original body or deletes the
-  temporary comment and reports it under `rollback`. Run `--dry-run` first on
-  an unfamiliar repository.
+- `pr-attach/*` — inspect the diagnostic and remote target before retrying.
+  After a failed GitHub write, `attach` attempts to restore the original body
+  or delete an identified temporary comment. Check the reported `rollback`
+  result. Recovery can fail. GitLab uploads may remain in project storage
+  after a failed attempt.
 - A change legend that does not appear in the exported SVG means the authored
   canvas is too small for it: widen the diagram's authored size rather than
   hiding the legend.

@@ -68,8 +68,8 @@
       page: 'cases/explainer/finalize-delivery.html',
       name: { en: 'Read a Repo', zh: '读代码仓库' },
       meta: { en: 'One-page answer · 4 panels · code pinned to a commit', zh: '一页式解答 · 4 个面板 · 代码固定到提交' },
-      title: { en: 'Which modules does Archify finalize pass through, and how is the last good file kept?', zh: 'Archify finalize 经过哪些模块？失败时旧产物怎么保住？' },
-      ask: '提交前为什么要先备份旧文件？'
+      title: { en: 'If Archify finalize fails, which HTML file is on disk?', zh: 'Archify finalize 失败时，旧 HTML 还在吗？' },
+      ask: '浏览器检查失败时，为什么新文件已经写入了？'
     }
   };
   /* the style beat leaves the authored style; the middle style also flips light and dark */

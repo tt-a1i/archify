@@ -5,12 +5,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
+import { validateSchema } from '../../archify/renderers/shared/validator.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { canonicalPath, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+
+test('published cases and Gallery sources use valid native diagram schemas', () => {
+  // Only declared inputs are diagrams. The same directories also contain evidence receipts.
+  const inputs = [
+    ...PUBLISHED_CASES.map(entry => entry.input).filter(input => input?.endsWith('.json')),
+    ...CASES.map(entry => `gallery/sources/${entry.input}`),
+  ];
+  for (const input of inputs) {
+    assert.doesNotThrow(() => {
+      const source = JSON.parse(fs.readFileSync(path.join(docs, input), 'utf8'));
+      validateSchema(source.diagram_type, source);
+    }, input);
+  }
+});
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-search-'));
   fs.cpSync(path.join(docs, 'gallery'), path.join(root, 'gallery'), { recursive: true });

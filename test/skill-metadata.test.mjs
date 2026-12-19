@@ -260,6 +260,32 @@ test('companion PR skill keeps ask-first filtering, install boundaries and the r
   for (const rule of ['[archify pr: on-demand]', '[archify pr: proactive]', '[archify pr: ask, target=comment]']) assert.ok(companionSkill.includes(rule), `missing rule example: ${rule}`);
 });
 
+test('core and companion PR guides agree on manifest, evidence and publication boundaries', () => {
+  for (const file of [path.join(skillRoot, 'references/pr-review.md'), path.join(companionRoot, 'references/pr-workflow.md')]) {
+    const guide = readFileSync(file, 'utf8');
+    const prose = guide.replace(/\s+/g, ' ');
+    for (const term of [
+      'schema_version: 1', 'kind: "pr-pack"', 'payload/missing-id', 'pr-preflight/init-exists',
+      'pr-attach/base-sha-outdated', 'pr-attach/base-sha-unavailable', 'pr-attach/gitlab-api-host',
+    ]) {
+      assert.ok(guide.includes(term), `${file} must cover ${term}`);
+    }
+    assert.match(prose, /Class attributes and methods[^.]*`change`[^.]*reject `emphasis`/i, file);
+    assert.match(prose, /`messages\[\]\.payload`.*?`flows\[\]\.payload` requires [^.]*`id`/, file);
+    assert.match(guide, /export-svg [^\n]*--repo-root /, file);
+    assert.match(prose, /`--init` exits non-zero.*?without `--init`/i, file);
+    assert.match(prose, /stop at the local pack/i, file);
+    assert.match(prose, /`pr attach --dry-run`[^.]*`gh pr view`/i, file);
+    assert.match(prose, /`gh --version`.*?`gh auth status`.*?`gh pr view`/, file);
+    assert.match(prose, /GitLab[^.]*single theme/i, file);
+    assert.match(prose, /`ask` \(default\)[^.]*attachment/i, file);
+    assert.match(prose, /`on-demand`[^.]*never offer/i, file);
+    assert.match(prose, /`proactive`[^.]*opt-in/i, file);
+    assert.match(prose, /attempts to restore.*?`rollback`/i, file);
+    assert.match(prose, /GitLab uploads may remain/i, file);
+  }
+});
+
 test('contributor review skill is internal and retains its repository references', () => {
   const reviewRoot = path.resolve(skillRoot, '..', '.agents', 'skills', 'archify-review');
   const review = readFileSync(path.join(reviewRoot, 'SKILL.md'), 'utf8');

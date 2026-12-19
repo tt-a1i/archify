@@ -4,7 +4,7 @@ See what changed in a pull request, open a standalone **Before / Delta / After**
 
 ## Five-minute setup
 
-Pick a workflow below and save it in `.github/workflows/`. The examples use `@main` for the Archify revision **once this integration lands there**. For production, pin the action to a reviewed full commit SHA containing this directory. To test a trusted checkout of Archify itself, use `uses: ./integrations/github-action`.
+Pick a workflow below and save it in `.github/workflows/`. The examples use `@main` for the Archify revision. For production, pin the action to a reviewed full commit SHA containing this directory. To test a trusted checkout of Archify itself, use `uses: ./integrations/github-action`.
 
 ### 1. Compare a tracked Architecture diagram on each PR
 
@@ -194,7 +194,7 @@ Use `contents: read` for checkout. [Comment writes](https://docs.github.com/en/r
 
 The adapter rejects traversal, workspace symlinks, remote brand captures and diagram inputs over 16 MiB. Use built-in brand marks. Treat diagram content and report metadata as repository data and limit artifact access accordingly. Pass Markdown to other steps via environment variables to avoid interpreting authored text as shell source.
 
-Run this from the Archify checkout to try the fixtures offline.
+Run this from the Archify checkout to try the fixtures offline. `--dry-run` skips posting or updating PR comments. It still writes `comment.md`, `receipt.json` and any generated HTML and SVG files to `--artifact-dir`.
 
 ```sh
 node integrations/github-action/run.mjs --dry-run \
