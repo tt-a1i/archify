@@ -146,6 +146,6 @@ flowchart LR
 - 你的读者是否需要点击聚焦、深浅色切换、高清导出（PNG / SVG / WebP / WebM / PDF）或可继续扩展的 HTML 交付物？
 - 当场景不需要死守 Markdown 代码块内嵌、而是可以交付一个双击即开的独立 HTML 时，Archify 的体验与说服力优势最明显。
 
-如果只是在文档里随手放三五个框，Mermaid 依然最顺手；需要多人实时白板选 Excalidraw；需要在 `ts|py|java|kotlin` 之外做 CI 静态分析时，请本地调用 Code Analysis CLI（Go/Rust/C/C++ 需对应工具链）。一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议查看可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)、同一个真实 PR 的[Git 架构评审四方实测（Mermaid vs draw.io vs D2 vs Archify）](cases/git-architecture-review.html)，或从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)与[快速上手安装页](start.html)开始尝试。
+如果只是在文档里随手放三五个框，Mermaid 依然最顺手；需要多人实时白板选 Excalidraw；需要在 `ts|py|java|kotlin` 之外做 CI 静态分析时，请本地调用 Code Analysis CLI（Go/Rust/C/C++ 需对应工具链）。一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议查看专项 [Mermaid 替代方案指南](mermaid-alternative.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)、可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)、同一个真实 PR 的[Git 架构评审四方实测（Mermaid vs draw.io vs D2 vs Archify）](cases/git-architecture-review.html)，或从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)与[快速上手安装页](start.html)开始尝试。
 
 官方唯一推荐安装命令（同时安装 `archify` 与 `archify-pr`）：`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`（项目级安装或原生 Windows 安装 Devin 时去掉 `--global`）。
