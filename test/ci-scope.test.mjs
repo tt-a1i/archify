@@ -577,14 +577,17 @@ test('individual documentation inputs select the Node suites that read them alon
   assert.ok(contributing.owners.includes('release-docs'));
 });
 
-test('the shared SVG baker runs both PR export and Story regression gates', () => {
-  const plan = classifyPaths(['archify/renderers/shared/svg-bake.mjs']);
-  assert.equal(plan.scope, 'core');
-  assert.deepEqual(plan.owners, ['pr', 'viewer']);
-  assert.ok(plan.generated && plan.browser && plan.webm && plan.package);
+test('shared SVG baking and Story primitives run both PR export and Story regression gates', () => {
   const affected = ['test/pr-pack.test.mjs', 'test/svg-bake.test.mjs', 'test/story-choreography.test.mjs',
-    'test/story-choreography-browser.test.mjs'];
-  assert.deepEqual(selectAffectedTests(plan.owners, [], [...affected, 'test/cli.test.mjs']), affected.sort());
+    'test/story-choreography-browser.test.mjs'].sort();
+  for (const source of ['archify/renderers/shared/svg-bake.mjs', 'archify/story/story-primitives.mjs']) {
+    const plan = classifyPaths([source]);
+    assert.equal(plan.scope, 'core', source);
+    assert.deepEqual(plan.owners, ['pr', 'viewer'], source);
+    assert.ok(plan.generated && plan.browser && plan.webm && plan.package, source);
+    assert.deepEqual(selectAffectedTests(plan.owners, [], [...affected, 'test/cli.test.mjs']), affected, source);
+  }
+  assert.deepEqual(classifyPaths(['archify/story/story-svg.mjs']).owners, ['viewer']);
 });
 
 test('companion PR skill changes keep PR authoring suites without packaging or browser gates', () => {

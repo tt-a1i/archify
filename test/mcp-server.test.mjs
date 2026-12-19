@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   createMcpServer,
@@ -38,6 +40,26 @@ function validateRequest(id) {
       arguments: { type: 'architecture', inputPath: path.join(examplesDir, 'web-app.architecture.json') },
     },
   };
+}
+
+function compareRequest(args) {
+  return {
+    jsonrpc: '2.0', id: 'compare', method: 'tools/call',
+    params: {
+      name: 'archify_compare',
+      arguments: {
+        basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+        headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+        ...args,
+      },
+    },
+  };
+}
+
+function withPreload(filename, source) {
+  const preload = path.join(tmp, filename);
+  fs.writeFileSync(preload, source);
+  return { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
 }
 
 function startTestServer(options) {
@@ -326,7 +348,7 @@ test('receipt-only publication refuses to overwrite a receipt created after capt
   fs.writeFileSync(destination, '{"source":"concurrent-writer"}\n');
   assert.throws(
     () => publishStagedReceipt(staged, target),
-    /Could not publish compare receipt/,
+    /Compare receipt could not be published/,
   );
   assert.equal(fs.readFileSync(destination, 'utf8'), '{"source":"concurrent-writer"}\n');
 
@@ -345,25 +367,122 @@ test('receipt-only compare preserves structured diagnostics for invalid receipt 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-receipt-diag-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const server = createMcpServer({ cwd: scratch });
-  const res = await server.handleMessage({
-    jsonrpc: '2.0',
-    id: 'bad-ext',
-    method: 'tools/call',
-    params: {
-      name: 'archify_compare',
-      arguments: {
-        basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
-        headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
-        receiptPath: 'delta.txt',
-      },
-    },
-  });
+  const res = await server.handleMessage(compareRequest({ receiptPath: 'delta.txt' }));
   assert.equal(res.result.isError, true);
   const body = parseToolJson(res.result);
   assert.equal(body.ok, false);
   assert.ok(Array.isArray(body.diagnostics) && body.diagnostics.length === 1);
   assert.equal(body.diagnostics[0].code, 'output/cli-extension');
   assert.ok(Array.isArray(body.diagnostics[0].supportedFixes) && body.diagnostics[0].supportedFixes.length > 0);
+});
+
+test('a compare timeout during pair commit leaves existing HTML and receipt untouched', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'timeout-'));
+  const outputPath = path.join(cwd, 'report.html');
+  const receiptPath = path.join(cwd, 'receipt.json');
+  fs.writeFileSync(outputPath, 'previous HTML');
+  fs.writeFileSync(receiptPath, 'previous receipt');
+  const env = withPreload('stall-compare.mjs', `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    delete process.env.NODE_OPTIONS; // Keep normal inline rendering before the fault.
+    const link = fs.linkSync;
+    fs.linkSync = (from, to) => {
+      // commitComparePair has moved any prior files aside at this point.
+      if (path.basename(to) === path.basename(process.argv[6])) {
+        fs.writeFileSync('commit-started', to);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+      }
+      return link(from, to);
+    };
+  `);
+  const server = createMcpServer({ cwd, env, timeoutMs: 3_000 });
+  const { result } = await server.handleMessage(compareRequest({ outputPath, receiptPath }));
+  assert.equal(result.isError, true);
+  assert.match(parseToolJson(result).error, /timed out/i);
+  assert.ok(fs.existsSync(path.join(cwd, 'commit-started')), 'the CLI reached pair publication');
+  assert.equal(fs.readFileSync(outputPath, 'utf8'), 'previous HTML');
+  assert.equal(fs.readFileSync(receiptPath, 'utf8'), 'previous receipt');
+  assert.deepEqual(fs.readdirSync(cwd).sort(), ['commit-started', 'receipt.json', 'report.html']);
+});
+
+test('compare updates a symlinked HTML target and its default adjacent receipt', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'publish-'));
+  const dir = path.join(cwd, 'reports');
+  fs.mkdirSync(dir);
+  const html = path.join(dir, 'report.html');
+  const receipt = path.join(dir, 'report.receipt.json');
+  const outputPath = path.join(cwd, 'alias.html');
+  fs.writeFileSync(html, 'previous HTML');
+  fs.symlinkSync(html, outputPath, 'file');
+  const { result } = await createMcpServer({ cwd }).handleMessage(compareRequest({ outputPath }));
+  assert.ok(!result.isError, result.content[0].text);
+  const body = parseToolJson(result);
+  assert.ok(fs.lstatSync(outputPath).isSymbolicLink());
+  assert.equal(createHash('sha256').update(fs.readFileSync(html)).digest('hex'), body.artifact.sha256);
+  assert.deepEqual(JSON.parse(fs.readFileSync(receipt, 'utf8')), body);
+  assert.deepEqual(fs.readdirSync(cwd).sort(), ['alias.html', 'reports']);
+});
+
+test('compare rejects input aliases and receipts outside the HTML directory before publishing', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'unsafe-'));
+  const server = createMcpServer({ cwd });
+  const basePath = path.join(cwd, 'base.json');
+  fs.copyFileSync(path.join(examplesDir, 'checkout-platform.base.architecture.json'), basePath);
+  fs.symlinkSync(basePath, path.join(cwd, 'alias.json'), 'file');
+  for (const [receiptPath, code] of [['alias.json', 'output/input-alias'], ['elsewhere/report.json', 'delta/receipt-directory']]) {
+    const { result } = await server.handleMessage(compareRequest({ basePath, outputPath: 'report.html', receiptPath }));
+    assert.equal(result.isError, true);
+    const body = parseToolJson(result);
+    assert.equal(body.stage, 'prepare');
+    assert.equal(body.diagnostics[0].code, code);
+  }
+  assert.deepEqual(fs.readdirSync(cwd).sort(), ['alias.json', 'base.json']);
+});
+
+test('compare preserves a receipt claimed while the CLI is generating the pair', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'claim-'));
+  const env = withPreload('claim-receipt.mjs', `
+    import fs from 'node:fs';
+    delete process.env.NODE_OPTIONS;
+    fs.writeFileSync('receipt.json', 'other writer', { flag: 'wx' });
+  `);
+  const { result } = await createMcpServer({ cwd, env }).handleMessage(
+    compareRequest({ outputPath: 'report.html', receiptPath: 'receipt.json' }),
+  );
+  assert.equal(result.isError, true);
+  assert.equal(parseToolJson(result).diagnostics[0].code, 'output/target-changed');
+  assert.equal(fs.readFileSync(path.join(cwd, 'receipt.json'), 'utf8'), 'other writer');
+  assert.deepEqual(fs.readdirSync(cwd), ['receipt.json']);
+});
+
+test('compare restores both previous files if publishing the receipt fails after HTML', async (t) => {
+  const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'rollback-')));
+  const outputPath = path.join(cwd, 'alias.html');
+  const receiptPath = path.join(cwd, 'receipt.json');
+  const target = path.join(cwd, 'report.html');
+  fs.writeFileSync(target, 'previous HTML');
+  fs.symlinkSync(target, outputPath, 'file');
+  fs.writeFileSync(receiptPath, 'previous receipt');
+  const link = fs.linkSync;
+  let sawNewHtml = false;
+  t.mock.method(fs, 'linkSync', (from, to) => {
+    if (to === receiptPath && !sawNewHtml) {
+      sawNewHtml = fs.readFileSync(outputPath, 'utf8').includes('<svg');
+      throw Object.assign(new Error('simulated receipt write failure'), { code: 'EIO' });
+    }
+    return link(from, to);
+  });
+  const { result } = await createMcpServer({ cwd }).handleMessage(compareRequest({ outputPath, receiptPath }));
+  assert.ok(sawNewHtml, 'the HTML was already published when the receipt failed');
+  assert.equal(result.isError, true);
+  const body = parseToolJson(result);
+  assert.equal(body.stage, 'commit');
+  assert.equal(body.diagnostics[0].code, 'delta/commit-failed');
+  assert.ok(fs.lstatSync(outputPath).isSymbolicLink());
+  assert.equal(fs.readFileSync(target, 'utf8'), 'previous HTML');
+  assert.equal(fs.readFileSync(receiptPath, 'utf8'), 'previous receipt');
+  assert.deepEqual(fs.readdirSync(cwd).sort(), ['alias.html', 'receipt.json', 'report.html']);
 });
 
 test('archify_render reports the completed HTML when the optional SVG export fails', async () => {
@@ -413,17 +532,13 @@ test('startMcpServer rejects an oversized line once before EOF and resumes at th
 });
 
 test('a hung CLI child times out, releases its slot and lets the server finish on EOF', async () => {
-  const preload = path.join(tmp, 'hung-cli.mjs');
-  fs.writeFileSync(preload, `
+  const env = withPreload('hung-cli.mjs', `
     process.on('SIGTERM', () => {});
     process.stdout.write('{"ok":true}');
     await new Promise(resolve => setTimeout(resolve, 5_000));
     process.exit(0);
   `);
-  const { input, done, replies } = startTestServer({
-    env: { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
-    timeoutMs: 200, maxConcurrency: 1,
-  });
+  const { input, done, replies } = startTestServer({ env, timeoutMs: 200, maxConcurrency: 1 });
   const invalid = validateRequest('next');
   invalid.params.arguments.type = 'unknown';
   input.end(JSON.stringify([validateRequest('slow'), invalid]));
@@ -433,6 +548,35 @@ test('a hung CLI child times out, releases its slot and lets the server finish o
   assert.equal(batch[0].result.isError, true);
   assert.match(parseToolJson(batch[0].result).error, /timed out.*200/i);
   assert.match(parseToolJson(batch[1].result).error, /type/);
+});
+
+test('a code-analysis timeout stops the nested check worker before it can keep writing', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'analysis-'));
+  const env = withPreload('stall-check.mjs', `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    if (path.basename(process.argv[1]) === 'check.mjs') {
+      const out = process.argv[process.argv.indexOf('--out') + 1];
+      fs.writeFileSync(path.join(out, 'started'), String(process.pid));
+      const deadline = Date.now() + 5_000;
+      while (!fs.existsSync(path.join(out, 'resume')) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      fs.writeFileSync(path.join(out, 'late-write'), 'worker survived');
+      process.exit(0);
+    }
+  `);
+  const server = createMcpServer({ cwd, env, timeoutMs: 1_000, maxConcurrency: 1 });
+  const { result } = await server.handleMessage({
+    jsonrpc: '2.0', id: 'slow', method: 'tools/call',
+    params: { name: 'archify_code_analysis', arguments: { repoPath: cwd, outDir: cwd, language: 'ts' } },
+  });
+  assert.equal(result.isError, true);
+  assert.match(parseToolJson(result).error, /timed out/i);
+  assert.ok(fs.existsSync(path.join(cwd, 'started')), 'the real check subprocess started');
+  fs.writeFileSync(path.join(cwd, 'resume'), '');
+  await delay(150);
+  assert.equal(fs.existsSync(path.join(cwd, 'late-write')), false);
 });
 
 test('one CLI concurrency cap covers batches and separate lines without delaying pings', async (t) => {

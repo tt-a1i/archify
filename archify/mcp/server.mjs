@@ -1,23 +1,22 @@
 #!/usr/bin/env node
 
-import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import {
-  captureAtomicOutput,
-  captureRegularFileBinding,
-  publishRegularFileBinding,
-  releaseRegularFileBinding,
-  removeOwnedRegularFile,
-} from '../renderers/shared/atomic-output.mjs';
+  compareReceiptPath,
+  loadSidecarPathRuntime,
+  setSidecarNamespaceComponentKeyRuntime,
+} from '../bin/cli/delivery-paths.mjs';
+import { captureAtomicOutput, verifyAtomicOutput } from '../renderers/shared/atomic-output.mjs';
 import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
-import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
-import { sameEntry } from '../renderers/shared/path-semantics.mjs';
+import { canonicalFuturePath, OutputPathError, resolveOutputPath } from '../renderers/shared/output-path.mjs';
+import { sameEntry, sameParent, sidecarNamespaceComponentKey } from '../renderers/shared/path-semantics.mjs';
 import { BAKE_PRESETS, BAKE_THEMES } from '../renderers/shared/svg-bake.mjs';
+import { publishStorySvgOutputs, writeStoryOutput } from '../story/output.mjs';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(moduleDir, '..');
@@ -406,35 +405,65 @@ function resolveJsonInput({ inputPath, inlineValue, pathField, inlineField, temp
   return writeInlineJson(tempDir, tempFilename, inlineValue, inlineField);
 }
 
-function runArchifyCli(args, { cwd, env, timeoutMs }) {
-  return new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      [cliPath, ...args],
-      {
-        cwd,
-        env,
-        timeout: timeoutMs,
-        killSignal: 'SIGKILL',
-        maxBuffer: DEFAULT_MAX_BUFFER,
-        encoding: 'utf8',
-        windowsHide: true,
-      },
-      (error, stdout = '', stderr = '') => {
-        if (!error) {
-          resolve({ status: 0, stdout, stderr });
-          return;
-        }
-        if (error.killed) {
-          // Partial stdout can look like a successful receipt. Never return it on timeout.
-          resolve({ status: 1, stdout: '', stderr: `Archify CLI timed out after ${timeoutMs} ms.` });
-          return;
-        }
-        const status = typeof error.code === 'number' ? error.code : 1;
-        resolve({ status, stdout, stderr, error: error.message });
-      },
-    );
+async function terminateCliTree(child) {
+  if (!child.pid) return;
+  // The CLI may be blocked in spawnSync waiting for a worker that can still write outputs.
+  if (process.platform === 'win32') {
+    const taskkill = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    await new Promise(done => {
+      execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, done);
+    });
+    child.kill();
+  } else {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+      return;
+    } catch {
+      child.kill('SIGKILL');
+    }
+  }
+  // A descendant can still hold an inherited pipe if tree termination failed.
+  child.stdout.destroy();
+  child.stderr.destroy();
+}
+
+async function runArchifyCli(args, { cwd, env, timeoutMs }) {
+  const child = spawn(process.execPath, [cliPath, ...args], {
+    cwd, env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let failure;
+  let termination;
+  child.on('error', error => { failure ??= error.message; });
+  function stop(message) {
+    if (failure) return;
+    failure = message;
+    termination = terminateCliTree(child);
+  }
+  function capture(stream, name) {
+    const chunks = [];
+    let bytes = 0;
+    stream.on('error', error => stop(error.message));
+    stream.on('data', chunk => {
+      if (failure) return;
+      bytes += chunk.length;
+      if (bytes > DEFAULT_MAX_BUFFER) stop(`Archify CLI ${name} exceeded ${DEFAULT_MAX_BUFFER} bytes.`);
+      else chunks.push(chunk);
+    });
+    return chunks;
+  }
+  const stdout = capture(child.stdout, 'stdout');
+  const stderr = capture(child.stderr, 'stderr');
+  const timer = setTimeout(() => stop(`Archify CLI timed out after ${timeoutMs} ms.`), timeoutMs);
+  // Keep the slot until the child has exited and its pipes are closed.
+  const { status, signal } = await new Promise(resolve => {
+    child.once('close', (status, signal) => resolve({ status, signal }));
+  });
+  clearTimeout(timer);
+  if (termination) await termination;
+  if (signal) failure ??= `Archify CLI terminated by ${signal}.`;
+  // Partial stdout can look like a successful receipt.
+  if (failure) return { status: 1, stdout: '', stderr: failure };
+  return { status, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') };
 }
 
 function parseJsonOrText(raw) {
@@ -478,52 +507,118 @@ function cliOutcomeToToolResult(result, { fallbackOk = {} } = {}) {
   }, { isError: true });
 }
 
-export function prepareReceiptTarget(requestedReceiptPath, inputPaths, cwd) {
+function captureCompareOutput(file, label) {
+  const capture = captureAtomicOutput(file);
+  if (capture.status !== 'captured') {
+    const reason = capture.reason?.code;
+    const message = `Could not capture compare ${label} safely (${reason || capture.status}).`;
+    throw new OutputPathError(message, {
+      code: reason?.endsWith('-hardlinked') ? 'output/target-hardlinked'
+        : reason === 'target-not-regular-file' ? 'output/target-not-regular-file' : 'output/target-indeterminate',
+      message, subject: { output: file },
+      supportedFixes: ['Choose an absent path or a regular file with one link.'],
+    });
+  }
+  return capture;
+}
+
+export function prepareReceiptTarget(requestedReceiptPath, inputPaths, cwd, outputPath) {
   const request = {
     requestedOutput: requestedReceiptPath,
     requiredExtension: '.json',
     inputPaths,
+    otherOutputPaths: outputPath ? [outputPath] : [],
     cwd,
   };
   const { outputPath: safeReceiptPath } = resolveOutputPath(request);
-  fs.mkdirSync(path.dirname(safeReceiptPath), { recursive: true });
-  const capture = captureAtomicOutput(safeReceiptPath);
-  if (capture.status !== 'captured') {
-    throw new ToolInputError(`Could not capture compare receipt output safely (${capture.reason?.code || capture.status}).`);
+  const canonicalReceipt = canonicalFuturePath(safeReceiptPath);
+  if (outputPath) {
+    const parent = sameParent(canonicalFuturePath(outputPath), canonicalReceipt);
+    if (parent.status !== 'match') {
+      const message = 'The compare receipt must be written beside the HTML artifact.';
+      throw new OutputPathError(message, {
+        code: parent.status === 'unknown' ? 'delta/receipt-directory-identity-indeterminate' : 'delta/receipt-directory',
+        message, subject: { output: safeReceiptPath }, evidence: { pathIdentity: parent.reason },
+        supportedFixes: ['Choose a receipt path in the same physical directory as the HTML output.'],
+      });
+    }
   }
-  return { request, safeReceiptPath, capture };
+  fs.mkdirSync(path.dirname(canonicalReceipt), { recursive: true });
+  return { request, safeReceiptPath, capture: captureCompareOutput(safeReceiptPath, 'receipt') };
 }
 
-export function publishStagedReceipt(stagedReceiptPath, target) {
-  const { request, safeReceiptPath, capture } = target;
-  const bytes = fs.readFileSync(stagedReceiptPath);
-  const candidate = path.join(path.dirname(capture.commitPath), `.archify-mcp-receipt-${randomUUID()}.json`);
-  let binding;
-  let owned;
-  try {
-    fs.writeFileSync(candidate, bytes, { flag: 'wx', ...(capture.mode === null ? {} : { mode: capture.mode }) });
-    const stat = fs.lstatSync(candidate, { bigint: true });
-    owned = { device: stat.dev, inode: stat.ino };
-    if (capture.mode !== null) fs.chmodSync(candidate, capture.mode);
-    const staged = captureRegularFileBinding(candidate, {
-      expectedIdentity: owned,
-      expectedSha256: createHash('sha256').update(bytes).digest('hex'),
-      expectedBytes: bytes.length,
-    });
-    if (staged.status !== 'captured') {
-      throw new ToolInputError(`Could not bind compare receipt candidate (${staged.reason?.code || staged.status}).`);
-    }
-    binding = staged.binding;
-    resolveOutputPath(request);
-    const publication = publishRegularFileBinding(binding, candidate, capture.snapshot, { subject: 'compare-receipt' });
-    if (!['committed', 'committed-with-warning'].includes(publication.status)) {
-      throw new ToolInputError(`Could not publish compare receipt (${publication.reason?.code || publication.status}).`);
-    }
-    return safeReceiptPath;
-  } finally {
-    if (binding) releaseRegularFileBinding(binding);
-    if (owned) removeOwnedRegularFile(candidate, owned, { subject: 'compare-receipt' });
+export function publishStagedReceipt(stagedReceiptPath, { request, safeReceiptPath, capture }) {
+  writeStoryOutput(safeReceiptPath, fs.readFileSync(stagedReceiptPath), () => resolveOutputPath(request), {
+    expectedSnapshot: capture.snapshot, outputLabel: 'Compare receipt', codePrefix: 'delta',
+  });
+  return safeReceiptPath;
+}
+
+async function prepareComparePair(outputPath, receiptPath, inputPaths, cwd) {
+  const request = { requestedOutput: outputPath, inputPaths, cwd, otherOutputPaths: receiptPath ? [receiptPath] : [] };
+  resolveOutputPath(request);
+  if (!receiptPath) {
+    // Use the CLI's sidecar namespace, including symlink targets and bounded filenames.
+    await loadSidecarPathRuntime();
+    setSidecarNamespaceComponentKeyRuntime(sidecarNamespaceComponentKey);
+    const canonical = canonicalFuturePath(outputPath);
+    fs.mkdirSync(path.dirname(canonical), { recursive: true });
+    receiptPath = compareReceiptPath(canonical);
+    request.otherOutputPaths.push(receiptPath);
   }
+  const receipt = prepareReceiptTarget(receiptPath, inputPaths, cwd, outputPath);
+  const html = captureCompareOutput(outputPath, 'HTML artifact');
+  const htmlSlot = html.snapshot.slot;
+  const receiptSlot = receipt.capture.snapshot.slot;
+  if (htmlSlot.parentDevice !== receiptSlot.parentDevice || htmlSlot.parentInode !== receiptSlot.parentInode) {
+    throw new ToolInputError('Compare output directories changed during preparation.');
+  }
+  return new Map([[outputPath, { request, capture: html }], [receiptPath, receipt]]);
+}
+
+function publishComparePair(targets, stagedHtml, stagedReceipt) {
+  const [outputPath, receiptPath] = targets.keys();
+  const guard = file => resolveOutputPath(targets.get(file).request);
+  const html = fs.readFileSync(stagedHtml);
+  const receipt = fs.readFileSync(stagedReceipt);
+  // The shared multi-file publisher accepts bytes and rolls back earlier writes.
+  // Check the pre-CLI identities after it takes its own publication snapshots.
+  publishStorySvgOutputs([outputPath, receiptPath], guard, publish => {
+    for (const { capture } of targets.values()) {
+      if (verifyAtomicOutput(capture.snapshot).status !== 'match') {
+        const output = capture.snapshot.requestedPath;
+        const message = `Compare target changed during generation: ${output}`;
+        throw new OutputPathError(message, {
+          code: 'output/target-changed', message, subject: { output },
+          supportedFixes: ['Retry after other writers finish updating the output.'],
+        });
+      }
+    }
+    publish(outputPath, html);
+    publish(receiptPath, receipt);
+  }, { svgLabel: 'Compare output', outputLabel: 'Compare output', codePrefix: 'delta' });
+}
+
+function compareOutputFailure(error, stage) {
+  // Retain compare's receipt format and the publisher's recovery details.
+  let diagnostics = error.archifyDiagnostics;
+  if (!diagnostics?.length) throw error;
+  const [diagnostic] = diagnostics;
+  const { restoration, cause, publication } = diagnostic.evidence ?? {};
+  if (restoration === 'incomplete') {
+    diagnostic.code = 'delta/commit-rollback-failed';
+  } else if (error instanceof OutputPathError && Array.isArray(cause)) {
+    diagnostics = cause;
+  } else if (restoration === 'complete') {
+    diagnostic.code = 'delta/commit-failed';
+  } else if (publication === 'committed') {
+    diagnostic.code = 'delta/recovery-cleanup';
+    diagnostic.message = 'Compare outputs were published but recovery cleanup failed.';
+  }
+  return toolResult({
+    schemaVersion: 1, ok: false, command: 'compare', type: 'architecture', stage,
+    error: diagnostics[0].message, diagnostics,
+  }, { isError: true });
 }
 
 function appendCommonFlags(cliArgs, { quality, repoRoot }, cwd) {
@@ -764,20 +859,25 @@ const TOOL_HANDLERS = {
         tempFilename: 'head.architecture.json',
         cwd,
       });
-      const receiptOnly = receiptPath !== undefined && outputPath === undefined;
-      const receiptTarget = receiptOnly
-        ? prepareReceiptTarget(receiptPath, [baseFile, headFile], cwd)
-        : undefined;
-      // The CLI always validates and writes the pair, defaulting the receipt beside the HTML.
-      const targetOutput = outputPath ?? path.join(tempDir, 'architecture-delta.html');
-      const targetReceipt = receiptOnly ? path.join(tempDir, 'architecture-delta.receipt.json') : receiptPath;
-      const cliArgs = ['compare', 'architecture', baseFile, headFile, targetOutput];
-      if (targetReceipt) cliArgs.push('--receipt', targetReceipt);
-      cliArgs.push('--json');
+      // A hard timeout can interrupt the CLI between backup and rollback. Its
+      // path-independent HTML and receipt must stay private until it exits.
+      const stagedHtml = path.join(tempDir, 'architecture-delta.html');
+      const stagedReceipt = path.join(tempDir, 'architecture-delta.receipt.json');
+      const cliArgs = ['compare', 'architecture', baseFile, headFile, stagedHtml, '--receipt', stagedReceipt, '--json'];
       appendCommonFlags(cliArgs, args, cwd);
-      const result = await runCli(cliArgs);
-      if (result.status === 0 && receiptOnly) {
-        const publishedReceipt = publishStagedReceipt(targetReceipt, receiptTarget);
+      const inputPaths = [baseFile, headFile];
+      const receiptTarget = !outputPath && receiptPath && prepareReceiptTarget(receiptPath, inputPaths, cwd);
+      let pair;
+      let result;
+      try {
+        if (outputPath) pair = await prepareComparePair(outputPath, receiptPath, inputPaths, cwd);
+        result = await runCli(cliArgs);
+        if (result.status === 0 && pair) publishComparePair(pair, stagedHtml, stagedReceipt);
+      } catch (error) {
+        return compareOutputFailure(error, pair ? 'commit' : 'prepare');
+      }
+      if (result.status === 0 && receiptTarget) {
+        const publishedReceipt = publishStagedReceipt(stagedReceipt, receiptTarget);
         const parsed = parseJsonOrText(result.stdout);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return toolResult({ ...parsed, receiptPath: publishedReceipt });

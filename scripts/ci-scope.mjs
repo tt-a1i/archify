@@ -207,6 +207,7 @@ export function classifyPaths(paths, onFullPath) {
     }
     if (name.startsWith('archify/story/') && storyPresentationFiles.has(name.slice('archify/story/'.length))) {
       media.add('story');
+      if (name === 'archify/story/story-primitives.mjs') own('pr'); // Also imported by pr/story-svg.mjs.
       own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
     }
     if (name.startsWith('archify/renderers/shared/') && renderShared.test(name.slice('archify/renderers/shared/'.length))) {

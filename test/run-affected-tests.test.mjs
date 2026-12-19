@@ -92,7 +92,7 @@ test('source changes select their cross-cutting consumers without unrelated suit
     ['viewer/export.js', ['excalidraw-export', 'generate-viewer', 'adaptive-reader-layout', 'joint-layout-contract',
       'preset-tryon', 'return-link', 'new-type-translations']],
     ['archify/bin/cli/dispatch.mjs', ['start', 'excalidraw-export', 'update-notifier', 'validate-next-action', 'mcp-server']],
-    ['archify/story/story-primitives.mjs', ['story-choreography', 'story-pptx']],
+    ['archify/story/story-primitives.mjs', ['story-choreography', 'story-pptx', 'pr-pack']],
     ['archify/modules/code-analysis/bin/serve.mjs', ['start', 'github-action']],
     ['archify/renderers/shared/svg-bake.mjs', ['github-action', 'excalidraw-export']],
     ['archify/renderers/dataflow/dataflow-layout.mjs', ['endpoint-side-repair', 'vertical-extent-repair']],
