@@ -4,6 +4,7 @@ import Navigation from './Navigation.astro';
 import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
+import PageFaq from './PageFaq.astro';
 import { githubPermalink, sourceCases } from '../data/source-cases.mjs';
 import { canonicalUrl } from '../data/site-urls.mjs';
 
@@ -35,6 +36,7 @@ const sections = [
   { id: 'path', label: zh ? '调用与职责拆解' : 'Calls and ownership' },
   { id: 'limits', label: zh ? '适用边界与不能证明什么' : 'What this proves — and what it does not' },
   { id: 'reuse', label: zh ? '用你的 Agent 复核' : 'Reuse with your agent' },
+  { id: 'faq', label: zh ? '常见问题' : 'FAQ' },
   { id: 'related', label: zh ? '相关延伸阅读' : 'Related reading' },
 ];
 const citationTitle = zh ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
@@ -115,20 +117,28 @@ const sourceLabel = (source: { path: string; line: number; endLine?: number }) =
           </details>
           <p><a href={startUrl}>{zh ? `用 ${item.diagramType} 图型开始制作` : `Start with the ${item.diagramType} diagram type`} →</a></p>
         </section>
+        <PageFaq page={item.page as any} lang={lang} />
         <section id="related">
-          <h2>{sections[6].label}</h2>
+          <h2>{sections[7].label}</h2>
           <ul>
             {related.map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
+            <li><a href="cases.html">{zh ? '浏览全部 18 个架构与任务案例' : 'Browse all 18 architecture & task cases'}</a></li>
             <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
             {item.slug === 'langgraph-pregel-interrupt-checkpoint' || item.slug === 'dify-plugin-sandbox'
               ? <li><a href="agent-diagrams.html#pr-diff">{zh ? '用变更图审查 PR' : 'Review a PR diff with a diagram'}</a></li>
               : <li><a href="agent-diagrams.html#repository-evidence">{zh ? '如何核对仓库源码证据' : 'Verify repository evidence'}</a></li>}
+            <li><a href="benchmark.html">{zh ? '可复现确定性回放基准测试' : 'Reproducible deterministic replay benchmark'}</a></li>
+            <li><a href="mermaid-alternative.html">{zh ? 'AI Agent 画图的 Mermaid 替代方案' : 'Mermaid alternative for AI coding agents'}</a></li>
+            <li><a href="claude-code-codex-diagrams.html">{zh ? 'Claude Code、Codex 与 Cursor 实战' : 'Claude Code, Codex & Cursor playbooks'}</a></li>
+            <li><a href="offline-edit-excalidraw-pptx.html">{zh ? '离线编辑、.excalidraw 与 .pptx 导出' : 'Offline Direct Edit, .excalidraw & .pptx export'}</a></li>
+            <li><a href="pr-diff-ci-drift.html">{zh ? 'PR Diff 图解与 archify-action 门禁' : 'PR diff diagrams & archify-action CI drift'}</a></li>
+            <li><a href="local-offline-private-codebase.html">{zh ? '内网离线与私有代码仓画架构图' : 'Offline architecture diagrams for private repos'}</a></li>
             <li><a href="compare.html">{zh ? 'Archify 与手动画图、文本绘图工具的对比' : 'Compare Archify with manual, text, and hosted diagram tools'}</a></li>
           </ul>
         </section>
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="gallery.html">{zh ? '探索验证作品集 →' : 'Explore the Proof Lab →'}</a><a href="agent-diagrams.html">{zh ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a></footer>
+  <footer class="article-footer"><a href="cases.html">{zh ? '全部案例 →' : 'All cases →'}</a><a href="gallery.html">{zh ? '探索验证作品集 →' : 'Explore the Proof Lab →'}</a><a href="agent-diagrams.html">{zh ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a></footer>
   <script is:inline set:html={clipboardScript}></script>
 </SiteLayout>

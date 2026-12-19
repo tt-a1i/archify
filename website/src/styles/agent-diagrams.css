@@ -54,6 +54,11 @@
 
 .case-quick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.5rem; margin:1.25rem 0; padding:1rem; background:var(--surface); border:1px solid var(--line-hi); border-radius:12px; font-size:.92rem; }
 .case-quick-actions > * { min-width:0; }
+.page-faq { margin-top:2.75rem; padding-top:1.75rem; border-top:1px solid var(--line-hi); }
+.page-faq-list { display:grid; gap:1rem; margin-top:1.1rem; }
+.page-faq-item { padding:1.05rem 1.2rem; border:1px solid var(--line-hi); border-radius:12px; background:var(--surface); }
+.page-faq-item h3 { margin:0 0 .45rem; font-family:var(--font-grot); font-size:1.02rem; font-weight:500; line-height:1.38; color:var(--text); }
+.page-faq-item p { margin:0; font-size:.9375rem; line-height:1.72; color:var(--text-2); }
 @media(max-width:640px) {
   /* Pair the original column headings with the first row, then repeat labels on later rows. */
   .article-body > p:has(#pr-diff) ~ table {

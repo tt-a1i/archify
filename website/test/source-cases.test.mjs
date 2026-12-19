@@ -116,7 +116,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 308);
+  assert.equal(sitemapUrls.length, 310);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;
@@ -145,11 +145,14 @@ test('all built source articles publish static evidence, reciprocal metadata, an
     assert.deepEqual(sectionLinks('answer'), [item.artifact, `${pageHref(item.page)}#evidence`, start]);
     assert.ok(sectionLinks('reuse').includes(start));
     const related = sectionLinks('related');
-    assert.equal(related.length, 5);
+    assert.equal(related.length, 12);
     assert.equal(sourceCases.filter(other => other !== item && related.includes(pageHref(other.page))).length, 2);
+    assert.ok(related.includes(pageHref('cases')));
     assert.ok(['cases/mco-runtime', 'cases/cache-miss-flow'].some(page => related.includes(pageHref(page))));
     assert.ok(['repository-evidence', 'pr-diff'].some(id => related.includes(`${pageHref('agent-diagrams')}#${id}`)));
-    assert.ok(related.includes(pageHref('compare')));
+    for (const pillar of ['benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'compare']) {
+      assert.ok(related.includes(pageHref(pillar)), `${file}: missing cross-link to ${pillar}`);
+    }
     for (const evidence of [...copy.evidence, ...copy.boundaries].flatMap(row => row.sources)) {
       assert.ok(hrefs.includes(githubPermalink(item.repository, evidence)), `${file}: missing exact permalink`);
     }
@@ -226,7 +229,7 @@ test('real Chrome: source articles stay static, responsive, selectable, and lang
       assert.equal(staticState.citation, expectedCitation);
       assert.equal(staticState.citationVisible, true);
       assert.equal(staticState.citationSelectable, true);
-      assert.equal(staticState.toc.length, 7);
+      assert.equal(staticState.toc.length, 8);
       assert.ok(staticState.toc.every(link => link.exists));
       assert.ok(staticState.overflow <= 0, `${item.slug}/${lang}/${width}: horizontal overflow ${staticState.overflow}px`);
       assert.equal(staticState.nav, lang === 'zh' ? '/ 源码专题' : '/ source case');

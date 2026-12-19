@@ -70,15 +70,61 @@ const descriptions = {
     en: ['Archify Proof Lab — Validated Diagram Gallery', 'Explore 10 diagram types and one-page explainers in interactive HTML. Inspect their sources, automated validation, and separate human visual review status.'],
     zh: ['Archify 验证作品集 — 可探索的图表成品', '想先看成品再决定用哪种图？在 Archify 作品集按用途浏览 10 种原生图型和四种风格的一页式解答，打开离线可交互 HTML，再查看对应的 JSON 或 Markdown 源文件。每件作品分别标明结构与布局的自动验证结果和人工视觉评审状态，方便核对已经完成哪些检查。'],
   },
+  cases: {
+    en: ['Archify Cases — 18 OSS Architecture Diagrams & Reviews', 'Browse 18 Archify cases: 13 pinned-commit OSS architecture diagrams, 2 deep architectural walkthroughs, and 3 verified task answers with JSON sources.'],
+    zh: ['Archify 案例库 — 18 个开源源码架构图与评审专题', '浏览全部 18 个 Archify 真实案例：13 篇绑定固定提交与永久链接的开源项目架构图（涵盖 Dify、OpenCode、LangGraph、Codex、n8n、Ollama 等）、2 篇深度架构评审与 3 篇已校验任务答案，均附离线可交互 HTML 与源文件。'],
+  },
   community: {
     en: ['Archify Community — Packages Built on Archify', 'Explore independent packages built on Archify: skills, recipes, themes, locales, and CLI wrappers, with source, license, compatibility, and evidence.'],
     zh: ['Archify 社区 — 基于 Archify 的独立包', '想为 Archify 找到适合自己场景的扩展？浏览社区独立维护的 Agent 技能、场景配方、视觉主题、本地化包和 CLI 封装，查看各项目的源码仓库、许可证、兼容版本和验证证据。先按包类型筛选，再打开条目中的证据链接核对使用条件和示例，判断它能否用于你现有的工作流。'],
   },
 };
 const websiteId = `${canonicalOrigin}/#website`;
+const organizationId = `${canonicalOrigin}/#organization`;
 const softwareId = `${canonicalOrigin}/#software`;
 const sourceId = `${canonicalOrigin}/#source`;
+const softwareSameAs = [
+  'https://github.com/tt-a1i/archify',
+  'https://skills.sh/tt-a1i/archify/archify',
+];
+const organizationSameAs = [
+  'https://github.com/tt-a1i/archify',
+];
+const socialImage = `${canonicalOrigin}/assets/archify-social-preview.png`;
+const sourceCasePublishedDates = {
+  'cases/astron-agent-runtime': '2026-12-06',
+  'cases/cobra-genman': '2026-12-06',
+  'cases/dify-plugin-sandbox': '2026-12-06',
+  'cases/browser-use-repl-guard': '2026-12-06',
+  'cases/cline-plugin-hook-sandbox': '2026-12-07',
+  'cases/opencode-permission-policy-auth': '2026-12-08',
+  'cases/mcp-ts-sdk-http-auth-session': '2026-12-09',
+  'cases/langgraph-pregel-interrupt-checkpoint': '2026-12-09',
+  'cases/codex-approval-guardian-sandbox': '2026-12-09',
+  'cases/n8n-task-runner-broker-sandbox': '2026-12-09',
+  'cases/open-webui-tool-approval-monty-sandbox': '2026-12-09',
+  'cases/gemini-cli-policy-trust-sandbox': '2026-12-10',
+  'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
+};
 const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+export const articleDates = {
+  'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
+  compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
+  benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'mermaid-alternative': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'claude-code-codex-diagrams': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'offline-edit-excalidraw-pptx': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'pr-diff-ci-drift': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'local-offline-private-codebase': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'cases/mco-runtime': { datePublished: '2026-10-16', dateModified: '2026-11-21' },
+  'cases/git-architecture-review': { datePublished: '2026-12-16', dateModified: '2026-12-19' },
+  ...Object.fromEntries(taskCases.map(item => [item.page, { datePublished: '2026-12-06', dateModified: '2026-12-06' }])),
+  ...Object.fromEntries(sourceCases.map(item => [item.page, {
+    ...(sourceCasePublishedDates[item.page] ? { datePublished: sourceCasePublishedDates[item.page] } : {}),
+    dateModified: '2026-12-19',
+  }])),
+};
+const caseCollectionPages = [...sourceCases.map(item => item.page), 'cases/git-architecture-review', 'cases/mco-runtime', ...taskCases.map(item => item.page)];
 const breadcrumbNames = {
   ...Object.fromEntries(taskCases.map(item => [item.page, {
     en: item.en.title.split(':')[0].replace(/ — Archify$/, ''),
@@ -100,6 +146,7 @@ const breadcrumbNames = {
   'pr-diff-ci-drift': { en: 'PR Diff & CI Drift', zh: 'PR Diff 与 CI 门禁' },
   'local-offline-private-codebase': { en: 'Local & Offline', zh: '内网离线与私有仓' },
   gallery: { en: 'Proof Lab', zh: '验证作品集' },
+  cases: { en: 'Cases', zh: '案例库' },
   guide: { en: 'Guide', zh: '场景指南' },
   start: { en: 'Get started', zh: '开始使用' },
   community: { en: 'Community', zh: '社区包' },
@@ -155,15 +202,44 @@ export function pageMetadata(page, lang, version) {
       return { '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } };
     }),
   }] : [];
-  return { title, description, canonical, ogType: isArticle ? 'article' : 'website', image: `${canonicalOrigin}/assets/archify-social-preview.png`,
+  const collection = page === 'cases' ? [
+    {
+      '@type': 'CollectionPage',
+      '@id': `${canonical}#collection`,
+      url: canonical,
+      name: title,
+      description,
+      inLanguage: language(lang),
+      isPartOf: { '@id': websiteId },
+      about: { '@id': softwareId },
+      publisher: { '@id': organizationId },
+      mainEntity: { '@id': `${canonical}#itemlist` },
+    },
+    {
+      '@type': 'ItemList',
+      '@id': `${canonical}#itemlist`,
+      numberOfItems: caseCollectionPages.length,
+      itemListElement: caseCollectionPages.map((casePage, position) => ({
+        '@type': 'ListItem',
+        position: position + 1,
+        name: descriptions[casePage][lang][0].replace(/ — Archify$/, ''),
+        url: canonicalUrl(casePage, lang),
+      })),
+    },
+  ] : [];
+  const dates = isArticle ? articleDates[page] : null;
+  return { title, description, canonical, ogType: isArticle ? 'article' : 'website', image: socialImage,
     schema: { '@context': 'https://schema.org', '@graph': [
-      { '@type': 'WebSite', '@id': websiteId, url: `${canonicalOrigin}/`, name: 'Archify', inLanguage: ['en', 'zh-Hans'] },
+      { '@type': 'WebSite', '@id': websiteId, url: `${canonicalOrigin}/`, name: 'Archify', inLanguage: ['en', 'zh-Hans'], publisher: { '@id': organizationId } },
       { '@type': 'SoftwareSourceCode', '@id': sourceId, name: 'Archify', codeRepository: 'https://github.com/tt-a1i/archify', url: 'https://github.com/tt-a1i/archify', license: 'https://github.com/tt-a1i/archify/blob/main/LICENSE', version, programmingLanguage: 'JavaScript', description: descriptions.index[lang][1], targetProduct: { '@id': softwareId } },
-      { '@type': 'SoftwareApplication', '@id': softwareId, name: 'Archify', url: `${canonicalOrigin}/`, applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS, Linux, Windows', isAccessibleForFree: true, license: 'https://www.apache.org/licenses/LICENSE-2.0', softwareVersion: version, description: descriptions.index[lang][1], featureList: featureLists[lang], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: ['https://github.com/tt-a1i/archify', 'https://skills.sh/tt-a1i/archify/archify'], subjectOf: [
+      { '@type': 'SoftwareApplication', '@id': softwareId, name: 'Archify', url: `${canonicalOrigin}/`, applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS, Linux, Windows', isAccessibleForFree: true, license: 'https://www.apache.org/licenses/LICENSE-2.0', softwareVersion: version, description: descriptions.index[lang][1], featureList: featureLists[lang], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, author: { '@id': organizationId }, publisher: { '@id': organizationId }, sameAs: softwareSameAs, subjectOf: [
         { '@type': 'NewsArticle', name: 'GitHub最热架构图Agent，开发者故事看哭了', url: 'https://www.qbitai.com/2026/09/482469.html', datePublished: '2026-09-01', inLanguage: 'zh-Hans', publisher: { '@type': 'Organization', name: 'QbitAI (量子位)' } },
         { '@type': 'NewsArticle', name: 'GitHub三榜第一背后，一个“专升本”工程师的十年', url: 'https://www.qbitai.com/2026/09/488519.html', datePublished: '2026-09-13', inLanguage: 'zh-Hans', publisher: { '@type': 'Organization', name: 'QbitAI (量子位)' } },
+        { '@type': 'VideoObject', name: 'Archify Product Walkthrough', url: 'https://www.youtube.com/watch?v=rzNSsEfVAq0' },
       ] },
-      ...(isArticle ? [{ '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, headline: title, description, inLanguage: language(lang), isPartOf: { '@id': websiteId }, about: { '@id': softwareId } }] : []),
+      { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, sameAs: organizationSameAs, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i'] } },
+      ...(isArticle ? [{ '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, mainEntityOfPage: canonical, headline: title, description, image: socialImage, inLanguage: language(lang), ...(dates || {}), author: { '@id': organizationId }, publisher: { '@id': organizationId }, isPartOf: { '@id': websiteId }, about: { '@id': softwareId } }] : []),
+      ...collection,
       ...breadcrumbs,
       ...faq,
     ] },
