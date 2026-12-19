@@ -38,7 +38,7 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | 生成后能拖拽吗 | 改文本再渲染 | 能，完整自由 `.drawio` 画布 | 改文本再渲染 | **内置离线 Direct Edit**（`#1807`：磁吸对齐、多选、改样式、撤销与 JSON 补丁回写）；非完整自由画板 | ProcessOn 在画布手动调整 |
 | 创作与离线阅读 | 本地工具免账号，导出图片离线读 | 桌面版免登录读写本地文件 | 本地 CLI 和离线 SVG 均无需云账号 | 本地 Node.js 构建（`inspect`/`draft`/`build`），离线 HTML 内置 10 套查看器语言（`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`） | 在线协作通常需账号，导出图片可离线读 |
 | GitHub README 原生渲染 | 支持 mermaid 代码块 | 嵌入导出图 | 嵌入导出图 | 嵌图并链接 HTML；**`archify-action`** 支持黏性 PR 评论与 `fail-on-drift` | 嵌图或分享链接 |
-| 架构变更与 PR 溯源 | 将改动的边链接到代码 | 对照前后图，标注提交 | 对照文本差异、CI 图片与代码 | 比对 JSON、箭头源码溯源、`archify-pr` 附 GitHub/GitLab MR 动态 Story SVG 及 `archify-action`（`mode: auto|compare|code-analysis`、`ts|py|java|kotlin`） | 在评审中附版本快照和代码链接 |
+| 架构变更与 PR 溯源 | 将改动的边链接到代码 | 对照前后图，标注提交 | 对照文本差异、CI 图片与代码 | 比对 JSON、箭头源码溯源、`archify-pr` 附 GitHub/GitLab MR 动态 Story SVG 及 `archify-action`（`mode`：`auto`、`compare`、`code-analysis`；`ts`、`py`、`java`、`kotlin`） | 在评审中附版本快照和代码链接 |
 | 谁核实事实 | 作者核对条件 | 设计者核对交接 | 维护者核对依赖 | 评审者对照指定提交核实 | 流程负责人确认规则 |
 
 PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www.d2lang.com/tour/exports/) 执行 `d2 order.d2` 默认导出 SVG 文件 `order.svg`。先用 `d2 layout` 查看[已安装的布局引擎](https://d2lang.com/tour/layouts/)，再比较走线。
