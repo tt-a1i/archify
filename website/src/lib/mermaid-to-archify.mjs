@@ -499,10 +499,10 @@ function tokenizeFlowStatement(statement) {
   let start = 0;
 
   const arrowPatterns = [
-    // Pipe-labeled arrows: -->|label|, -.->|label|, ==>|label|
-    /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
-    // Plain arrows
-    /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)/,
+    // Pipe-labeled arrows: -->|label|, --->|label|, -.->|label|, ==>|label|
+    /^(-{2,}>|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
+    // Plain arrows (including extended solid arrows like ---> and ---->)
+    /^(-{2,}>|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)/,
   ];
 
   while (cursor < clean.length) {
@@ -540,13 +540,15 @@ function tokenizeFlowStatement(statement) {
         for (let p = 0; p < arrowPatterns.length; p += 1) {
           const m = slice.match(arrowPatterns[p]);
           if (!m) continue;
+          const rawOp = m[1];
           // Allow compact undirected links like C---D while avoiding longer dash runs (----) or arrows (--->).
-          if (m[1] === '---') {
+          if (rawOp === '---') {
             const prev = cursor > 0 ? clean[cursor - 1] : '';
             const next = clean[cursor + 3] || '';
             if (prev === '-' || next === '-' || next === '>') continue;
           }
-          matched = { length: m[0].length, op: m[1], label: p === 0 ? unquote(m[2]) : '' };
+          const op = /^-{2,}>$/.test(rawOp) ? '-->' : rawOp;
+          matched = { length: m[0].length, op, label: p === 0 ? unquote(m[2]) : '' };
           break;
         }
       }
@@ -813,7 +815,15 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
 
     if (segments.length === 1 && segments[0].kind === 'nodes') {
       for (const part of splitTopLevelAmp(segments[0].raw)) {
-        const node = ensureNode(parseNodeToken(part), activeLane, { explicit: true });
+        const parsed = parseNodeToken(part);
+        if (!parsed) {
+          return fail('UNSUPPORTED_SYNTAX', `Line ${line}: unsupported or malformed node declaration "${part.slice(0, 40)}".`, {
+            line,
+            detectedType: 'flowchart',
+            hint: 'Use standard Mermaid node shapes like A[Label], A(Label), A{Decision}, or A[(DB)].',
+          });
+        }
+        const node = ensureNode(parsed, activeLane, { explicit: true });
         if (node?._budgetExceeded) {
           return fail('TOPOLOGY_BUDGET_EXCEEDED', `Diagram exceeds the browser editor limit of ${node.limit} nodes.`, {
             line,
@@ -840,7 +850,14 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
         const currentNodes = [];
         for (const part of splitTopLevelAmp(seg.raw)) {
           const parsed = parseNodeToken(part);
-          if (parsed && rawLaneIds.has(parsed.rawId) && !parsed.label) {
+          if (!parsed) {
+            return fail('INCOMPLETE_EDGE', `Line ${line}: unsupported or malformed node token "${part.slice(0, 40)}" in edge statement.`, {
+              line,
+              detectedType: 'flowchart',
+              hint: 'Use standard Mermaid node IDs and shapes like A[Label] --> B[Label].',
+            });
+          }
+          if (rawLaneIds.has(parsed.rawId) && !parsed.label) {
             const msg = `Line ${line}: edge references subgraph "${parsed.rawId}"; Archify workflows connect nodes directly rather than lane containers.`;
             report.omittedAnnotations.push({ line, kind: 'subgraph-edge', text: parsed.rawId });
             warnings.push(msg);

@@ -550,6 +550,28 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   const badSuffix = parseMermaidToArchify('flowchart LR\n  A@bad --> B');
   assert.equal(badSuffix.ok, false);
   assert.equal(badSuffix.code, 'INCOMPLETE_EDGE');
+
+  // Grouped edges and standalone declarations with unsupported @{ ... } properties must fail instead of silently dropping nodes.
+  const groupedProps = parseMermaidToArchify('flowchart LR\n  A@{ shape: rect } & B --> C');
+  assert.equal(groupedProps.ok, false);
+  assert.equal(groupedProps.code, 'INCOMPLETE_EDGE');
+  assert.equal(groupedProps.line, 2);
+
+  const standaloneProps = parseMermaidToArchify('flowchart LR\n  A@{ shape: rect }\n  B --> C');
+  assert.equal(standaloneProps.ok, false);
+  assert.equal(standaloneProps.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(standaloneProps.line, 2);
+
+  // Extended solid arrows (--->, ---->) normalize cleanly to directed edges.
+  const longArrow = parseMermaidToArchify('flowchart LR\n  A --->|ready| B ----> C');
+  assert.equal(longArrow.ok, true);
+  assert.equal(longArrow.stats.nodes, 3);
+  assert.equal(longArrow.stats.edges, 2);
+  assert.equal(longArrow.diagram.edges[0].from, 'A');
+  assert.equal(longArrow.diagram.edges[0].to, 'B');
+  assert.equal(longArrow.diagram.edges[0].label, 'ready');
+  assert.equal(longArrow.diagram.edges[1].from, 'B');
+  assert.equal(longArrow.diagram.edges[1].to, 'C');
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {
