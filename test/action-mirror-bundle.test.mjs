@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { isBuiltin } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import ts from '../archify/modules/code-analysis/vendor/typescript.cjs';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,8 +49,8 @@ function listFilesWithHashes(root) {
         walk(abs);
       } else {
         const rel = path.relative(root, abs).split(path.sep).join('/');
-        const hash = createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
-        entries.push([rel, hash]);
+        const bytes = fs.readFileSync(abs);
+        entries.push([rel, createHash('sha256').update(bytes).digest('hex'), bytes.length]);
       }
     }
   };
@@ -136,12 +138,37 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
 
   assert.equal(summaryA.fileCount, summaryB.fileCount);
   assert.equal(summaryA.totalBytes, summaryB.totalBytes);
-  assert.deepEqual(listFilesWithHashes(mirrorA), listFilesWithHashes(mirrorB));
+  const entries = listFilesWithHashes(mirrorA);
+  assert.deepEqual(entries, listFilesWithHashes(mirrorB));
+  assert.equal(summaryA.fileCount, entries.length);
+  assert.equal(summaryA.totalBytes, entries.reduce((sum, [, , size]) => sum + size, 0));
 
-  // Verify no bloat directories or lockfiles slipped in.
-  const files = listFilesWithHashes(mirrorA).map(([rel]) => rel);
-  for (const forbidden of [/^website\//, /^docs\//, /^examples\//, /^archify\/examples\//, /^test\//, /\/test\//, /^viewer\//, /^\.github\//, /pnpm-lock\.yaml$/, /node_modules\//, /\.ts$/]) {
-    assert.ok(!files.some(file => forbidden.test(file)), `Unexpected bundled file matching ${forbidden}`);
+  const files = entries.map(([rel]) => rel);
+  for (const forbidden of [
+    /(^|\/)(?:website|docs|examples|references|test|viewer|\.github|node_modules)\//,
+    /pnpm-lock\.yaml$/, /\.ts$/,
+    /^archify\/(?:mcp|explainer|story|pr)\//,
+    /^archify\/bin\/cli\/dispatch\.mjs$/,
+    /^archify\/renderers\/(?!architecture\/|shared\/)/,
+    /\/(?:three\.min\.js|atlas3d\.[^/]+)$/,
+    /^archify\/modules\/code-analysis\/extract\/(?:go|rust|c|cpp)\//,
+  ]) {
+    assert.deepEqual(files.filter(file => forbidden.test(file)), [], `Unexpected bundled files matching ${forbidden}`);
+  }
+  // Leave room for routine changes to the four parsers and architecture renderer.
+  assert.ok(summaryA.fileCount <= 270, `Action mirror grew to ${summaryA.fileCount} files`);
+  assert.ok(summaryA.totalBytes <= 18_000_000, `Action mirror grew to ${summaryA.totalBytes} bytes`);
+
+  // Check literal import(), require() and re-exports too, even on paths the
+  // fixtures don't take. No ancestor node_modules or source checkout fallback.
+  const inventory = new Set(files);
+  for (const file of files.filter(name => name.endsWith('.mjs'))) {
+    const source = fs.readFileSync(path.join(mirrorA, file), 'utf8');
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      if (isBuiltin(fileName)) continue;
+      assert.match(fileName, /^\.{1,2}\//, `External dependency in ${file}: ${fileName}`);
+      assert.ok(inventory.has(path.posix.join(path.posix.dirname(file), fileName)), `Missing ${fileName} from ${file}`);
+    }
   }
 
   // Verify root action.yml Marketplace fields and entrypoint existence.
@@ -163,18 +190,22 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   const mainEntry = path.join(mirrorA, ...match[1].split('/'));
   assert.ok(fs.existsSync(mainEntry) && fs.statSync(mainEntry).isFile(), `Missing entrypoint: ${match[1]}`);
 
-  // Zero source patching on action runtime files.
+  // Only the shared Markdown helper moves out of the PR pack.
   for (const rel of ['run.mjs', 'lib/engines.mjs', 'lib/github.mjs', 'lib/inputs.mjs', 'lib/report.mjs', 'lib/snapshots.mjs']) {
-    const srcBytes = fs.readFileSync(path.join(repoRoot, 'integrations', 'github-action', rel));
-    const mirroredBytes = fs.readFileSync(path.join(mirrorA, 'integrations', 'github-action', rel));
-    assert.ok(srcBytes.equals(mirroredBytes), `Unexpected modification in ${rel}`);
+    const source = fs.readFileSync(path.join(repoRoot, 'integrations', 'github-action', rel), 'utf8');
+    const mirrored = fs.readFileSync(path.join(mirrorA, 'integrations', 'github-action', rel), 'utf8');
+    assert.equal(mirrored, source.replace('archify/pr/markdown.mjs', 'archify/shared/markdown.mjs'), rel);
   }
 
   // Required Marketplace README & license compliance files.
   const readme = fs.readFileSync(path.join(mirrorA, 'README.md'), 'utf8');
   assert.ok(readme.includes('https://archify.si/pr-diff-ci-drift'));
   assert.ok(readme.includes('https://github.com/tt-a1i/archify'));
-  for (const legal of ['LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'archify/assets/JetBrainsMono-OFL.txt', 'archify/modules/code-analysis/vendor/LICENSES.txt']) {
+  for (const legal of [
+    'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'archify/assets/JetBrainsMono-OFL.txt',
+    'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
+    'archify/modules/code-analysis/vendor/LICENSES.txt', 'archify/modules/code-analysis/extract/py/upstream/LICENSE.txt',
+  ]) {
     assert.ok(fs.existsSync(path.join(mirrorA, ...legal.split('/'))), `Missing ${legal}`);
   }
   assert.ok(fs.readFileSync(path.join(mirrorA, 'LICENSE')).equals(fs.readFileSync(path.join(repoRoot, 'LICENSE'))));
@@ -185,11 +216,11 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   assert.match(failResult.stderr, /must be empty/);
 });
 
-test('isolated mirror executes CLI help, compare, TS code-analysis, and Python code-analysis with zero repo references', t => {
+test('isolated mirror compares architecture diagrams and analyzes all four Action languages', t => {
   const mirrorDir = makeTempDir(t, 'archify-mirror-run-');
   buildMirror(mirrorDir);
 
-  // 1. CLI --help from isolated mirror.
+  // The private CLI should only advertise commands available to the Action.
   const help = spawnSync(process.execPath, [path.join(mirrorDir, 'archify', 'bin', 'archify.mjs'), '--help'], {
     cwd: mirrorDir,
     encoding: 'utf8',
@@ -199,21 +230,25 @@ test('isolated mirror executes CLI help, compare, TS code-analysis, and Python c
   assert.ifError(help.error);
   assert.equal(help.status, 0, `${help.stdout}\n${help.stderr}`);
   assert.match(help.stdout, /compare/);
+  assert.doesNotMatch(help.stdout, /\b(?:mcp|story|explainer|pr|rust|cpp)\b/);
 
-  // 2. Compare mode (produces delta HTML + light/dark SVGs + receipt + comment.md).
+  // Compare produces delta HTML, light/dark SVGs, a receipt and a comment.
   const compareWs = makeTempDir(t, 'archify-mirror-cmp-');
   fs.writeFileSync(path.join(compareWs, 'base.json'), fixture('base'));
   fs.writeFileSync(path.join(compareWs, 'head.json'), fixture('head'));
-  const cmp = runMirrorAction(mirrorDir, compareWs, {}, [
+  const compareArgs = [
     '--mode', 'compare',
     '--base-diagram', 'base.json',
     '--head-diagram', 'head.json',
     '--dry-run',
-  ]);
+  ];
+  const cmp = runMirrorAction(mirrorDir, compareWs, {}, compareArgs);
   const expectedVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, 'archify', 'package.json'), 'utf8')).version;
   assert.equal(cmp.receipt.archifyVersion, expectedVersion);
   assert.equal(cmp.values['has-changes'], 'true');
   assert.equal(cmp.values['drift-status'], 'drift');
+  assert.match(cmp.markdown, /<picture>/);
+  assert.equal(cmp.receipt.commentSha256, createHash('sha256').update(cmp.markdown + '\n').digest('hex'));
   assert.ok(fs.readFileSync(path.join(compareWs, cmp.values['artifact-html']), 'utf8').includes('data-view="delta"'));
   for (const theme of ['light', 'dark']) {
     const svg = fs.readFileSync(path.join(compareWs, cmp.values[`svg-${theme}`]), 'utf8');
@@ -221,17 +256,27 @@ test('isolated mirror executes CLI help, compare, TS code-analysis, and Python c
     assert.ok(svg.includes(`data-theme="${theme}"`));
   }
 
-  // 3. TypeScript code-analysis mode (detects real cycle regression using bundled typescript.cjs).
+  // The architecture-only validator must still diagnose nested schema errors.
+  const invalid = JSON.parse(fixture('head'));
+  delete invalid.components[0].id;
+  fs.writeFileSync(path.join(compareWs, 'head.json'), JSON.stringify(invalid));
+  const failed = runMirrorAction(mirrorDir, compareWs, {}, compareArgs, 1);
+  assert.equal(failed.values['drift-status'], 'error');
+  assert.ok(failed.receipt.diagrams[0].failure.diagnostics.some(d => d.side === 'head' && d.code === 'schema/required'));
+
+  // A tracked diagram also exercises prepare's nested deliver and diagram overlay.
   const tsRepo = initGitWorkspace(t);
-  tsRepo.write('src/a.ts', 'import { b } from "./b";\nexport const a = b;\n');
-  tsRepo.write('src/b.ts', 'export const b = 1;\n');
+  tsRepo.write('docs/architecture.json', fixture('head'));
+  tsRepo.write('src/checkout/index.ts', 'import { b } from "../fraud/index";\nexport const a = b;\n');
+  tsRepo.write('src/fraud/index.ts', 'export const b = 1;\n');
   const tsBase = tsRepo.commit('base');
-  tsRepo.write('src/b.ts', 'import { a } from "./a";\nexport const b = a;\n');
+  tsRepo.write('src/fraud/index.ts', 'import { a } from "../checkout/index";\nexport const b = a;\n');
   const tsHead = tsRepo.commit('feature');
   const tsResult = runMirrorAction(mirrorDir, tsRepo.root, {}, [
     '--mode', 'code-analysis',
     '--analysis-path', 'src',
     '--language', 'ts',
+    '--diagram-path', 'docs/architecture.json',
     '--base-ref', tsBase,
     '--head-ref', tsHead,
     '--fail-on-drift', 'true',
@@ -239,27 +284,48 @@ test('isolated mirror executes CLI help, compare, TS code-analysis, and Python c
   ], 1);
   assert.equal(tsResult.values['drift-status'], 'drift');
   assert.ok(tsResult.receipt.analysis.regressions.some(item => item.code === 'coupling/import-cycle'));
+  assert.equal(tsResult.receipt.analysis.componentDrift.summary.newUndeclared, 1);
 
-  // 4. Python code-analysis mode (verifies bundled py extractor).
-  const pyRepo = initGitWorkspace(t);
-  pyRepo.write('src/app.py', 'def greet():\n    return "hi"\n');
-  const pyBase = pyRepo.commit('base');
-  pyRepo.write('src/app.py', 'def greet():\n    return "hello"\n');
-  const pyHead = pyRepo.commit('feature');
-  const pyResult = runMirrorAction(mirrorDir, pyRepo.root, {}, [
-    '--mode', 'code-analysis',
-    '--analysis-path', 'src',
-    '--language', 'py',
-    '--base-ref', pyBase,
-    '--head-ref', pyHead,
-    '--fail-on-drift', 'true',
-    '--dry-run',
+  const repo = initGitWorkspace(t);
+  repo.write('src/other.rs', 'fn main() {}\n');
+  const writeSources = greeting => {
+    repo.write('src/app.py', `def greet():\n    return "${greeting}"\n`);
+    repo.write('-h/app.py', `def flag_dir():\n    return "${greeting}"\n`);
+    repo.write('src/App.java', `class App { String greet() { return "${greeting}"; } }\n`);
+    repo.write('src/App.kt', `fun greet(): String = "${greeting}"\n`);
+  };
+  writeSources('hi');
+  const base = repo.commit('base');
+  writeSources('hello');
+  const head = repo.commit('feature');
+  for (const language of ['py', 'java', 'kotlin']) {
+    const { receipt, values } = runMirrorAction(mirrorDir, repo.root, {}, [
+      '--mode', 'code-analysis', '--analysis-path', 'src', '--language', language,
+      '--base-ref', base, '--head-ref', head, '--fail-on-drift', 'true', '--dry-run',
+    ]);
+    assert.equal(values['drift-status'], 'clean', language);
+    assert.equal(receipt.analysis.language, language);
+    assert.equal(receipt.analysis.changedSources, 1, language);
+    assert.equal(receipt.analysis.coverage.files.analyzed, 1, language);
+    assert.equal(receipt.analysis.after.functions, 1, language);
+    assert.deepEqual(receipt.analysis.coverage.otherLanguages.map(item => item.adapter).sort(),
+      ['java', 'kotlin', 'py'].filter(other => other !== language));
+  }
+  const flagDirResult = runMirrorAction(mirrorDir, repo.root, { INPUT_ANALYSIS_PATH: '-h' }, [
+    '--mode', 'code-analysis', '--language', 'py',
+    '--base-ref', base, '--head-ref', head, '--fail-on-drift', 'true', '--dry-run',
   ]);
-  assert.equal(pyResult.values['drift-status'], 'clean');
-  assert.equal(pyResult.receipt.analysis.changedSources, 1);
+  assert.equal(flagDirResult.values['drift-status'], 'clean');
+  assert.equal(flagDirResult.receipt.analysis.language, 'py');
+  assert.equal(flagDirResult.receipt.analysis.changedSources, 1);
+  const unsupported = runMirrorAction(mirrorDir, repo.root, {}, [
+    '--mode', 'code-analysis', '--language', 'rust', '--dry-run',
+  ], 1);
+  assert.match(unsupported.stderr, /Invalid language\. Choose ts, py, java, kotlin\./);
+  assert.equal(unsupported.receipt, null);
 });
 
-test('packager ignores untracked files and rejects symlinks escaping the source root', t => {
+test('packager skips untracked files and rejects symlinks and missing runtime dependencies', t => {
   const cloneDir = makeTempDir(t, 'archify-mirror-src-');
   const outsideFile = path.join(makeTempDir(t, 'archify-mirror-ext-'), 'secret.json');
   fs.writeFileSync(outsideFile, '{"secret":true}\n');
@@ -304,4 +370,23 @@ test('packager ignores untracked files and rejects symlinks escaping the source 
   const symResult = buildFromClone(symMirror);
   assert.notEqual(symResult.status, 0);
   assert.match(symResult.stderr, /symlink/i);
+
+  // Fail before writing a partial mirror, even for dependencies that the
+  // Action only loads for a particular language or locale.
+  fs.unlinkSync(symlinkPath);
+  for (const rel of [
+    'archify/modules/code-analysis/extract/kotlin/parse.mjs',
+    'archify/modules/code-analysis/schemas/raw-facts.schema.json',
+    'archify/locales/zh-CN.json',
+  ]) {
+    const source = path.join(cloneDir, rel);
+    fs.renameSync(source, source + '.hidden');
+    const outDir = makeTempDir(t, 'archify-mirror-incomplete-');
+    const incomplete = buildFromClone(outDir);
+    assert.ifError(incomplete.error);
+    assert.notEqual(incomplete.status, 0);
+    assert.ok(incomplete.stderr.includes(rel), incomplete.stderr);
+    assert.deepEqual(fs.readdirSync(outDir), []);
+    fs.renameSync(source + '.hidden', source);
+  }
 });
