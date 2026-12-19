@@ -106,7 +106,10 @@ process.env.ARCHIFY_UPDATE_CHECK_DISABLED = '1';
 const [command, ...args] = process.argv.slice(2);
 const usage = 'archify-action: compare architecture, export-svg architecture, deliver architecture, code-analysis prepare --language ${languages.join('|')}';
 try {
-  if (process.argv.slice(2).some(arg => arg === '--help' || arg === '-h')) console.log(usage);
+  if (!command || command === '--help' || command === '-h'
+    || (args.length === 1 && ['--help', '-h'].includes(args[0]))
+    || (command === 'code-analysis' && args[0] === 'prepare' && args.length === 2
+      && ['--help', '-h'].includes(args[1]))) console.log(usage);
   else if (command === 'code-analysis' && args[0] === 'prepare') {
     exitFrom(runNode([path.join(skillRoot, 'modules/code-analysis/bin/prepare.mjs'), ...args.slice(1)]));
   } else if (args[0] !== 'architecture') fail(usage);
@@ -351,8 +354,8 @@ function traceModule(rel, source, pending) {
     pending.add(target);
     if (SHARED_PATHS.has(target)) {
       const from = path.posix.dirname(SHARED_PATHS.get(rel) || rel);
-      const relative = path.posix.relative(from, SHARED_PATHS.get(target));
-      const replacement = relative.startsWith('.') ? relative : `./${relative}`;
+      const specifierPath = path.posix.relative(from, SHARED_PATHS.get(target));
+      const replacement = /^\.{1,2}\//.test(specifierPath) ? specifierPath : `./${specifierPath}`;
       source = source.slice(0, specifier.getStart(file) + 1) + replacement + source.slice(specifier.end - 1);
     }
   }

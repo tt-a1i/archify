@@ -290,6 +290,7 @@ test('isolated mirror compares architecture diagrams and analyzes all four Actio
   repo.write('src/other.rs', 'fn main() {}\n');
   const writeSources = greeting => {
     repo.write('src/app.py', `def greet():\n    return "${greeting}"\n`);
+    repo.write('-h/app.py', `def flag_dir():\n    return "${greeting}"\n`);
     repo.write('src/App.java', `class App { String greet() { return "${greeting}"; } }\n`);
     repo.write('src/App.kt', `fun greet(): String = "${greeting}"\n`);
   };
@@ -310,6 +311,13 @@ test('isolated mirror compares architecture diagrams and analyzes all four Actio
     assert.deepEqual(receipt.analysis.coverage.otherLanguages.map(item => item.adapter).sort(),
       ['java', 'kotlin', 'py'].filter(other => other !== language));
   }
+  const flagDirResult = runMirrorAction(mirrorDir, repo.root, { INPUT_ANALYSIS_PATH: '-h' }, [
+    '--mode', 'code-analysis', '--language', 'py',
+    '--base-ref', base, '--head-ref', head, '--fail-on-drift', 'true', '--dry-run',
+  ]);
+  assert.equal(flagDirResult.values['drift-status'], 'clean');
+  assert.equal(flagDirResult.receipt.analysis.language, 'py');
+  assert.equal(flagDirResult.receipt.analysis.changedSources, 1);
   const unsupported = runMirrorAction(mirrorDir, repo.root, {}, [
     '--mode', 'code-analysis', '--language', 'rust', '--dry-run',
   ], 1);
