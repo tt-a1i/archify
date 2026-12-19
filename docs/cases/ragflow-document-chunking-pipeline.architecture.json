@@ -162,6 +162,19 @@
       "toSide": "left"
     },
     {
+      "id": "storage-to-parse",
+      "from": "storage_ref",
+      "to": "parser_chunker",
+      "label": "readParserBinary bytes",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left",
+      "citations": [
+        { "path": "internal/ingestion/component/parser.go", "line": 487, "label": "readParserBinary before dispatchParse" },
+        { "path": "internal/ingestion/component/parser.go", "line": 704, "label": "FetchBinary or FetchRef by doc source" }
+      ]
+    },
+    {
       "id": "parse-to-engine",
       "from": "parser_chunker",
       "to": "doc_engine",
