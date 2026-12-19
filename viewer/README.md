@@ -142,12 +142,13 @@ compares SVG, PNG and Excalidraw bytes before editing and after Reset.
 
 `export.js` contains the complete Export heading and IIFE. It initializes once
 at its original position after Theme/Preset and before Motion Governor and
-Source Evidence. `export-cleanup.js` stays private to that closure. Assembly has
-one explicit child relationship: Export must contain exactly one EXPORT_CLEANUP
-marker and no other known marker. The shell owns EXPORT; all other fragments
-reject nested markers. Export is expanded before Cleanup in the fixed list,
-without changing the generated script's execution order. This is not a recursive
-loader or a second runtime initialization step.
+Source Evidence. `export-cleanup.js` stays private to that closure. Assembly has explicit child
+relationships owned by Export: `export.js` must contain exactly one
+EXPORT_CLEANUP marker and one EXCALIDRAW_SCENE marker, and no other known
+marker. The shell owns EXPORT; all other fragments reject nested markers.
+Export is expanded before its children in the fixed list, without changing the
+generated script's execution order. This is not a recursive loader or a second
+runtime initialization step.
 
 ### Interface and dependencies
 
@@ -194,12 +195,12 @@ are part of the interface, not normalized by the extraction.
   similar; styles remain in the main template.
 - **Excalidraw (.excalidraw)** saves editable shapes, routed arrows and bound
   text from the cleaned SVG in the active preset and theme. It runs offline.
-  The standalone script embeds `excalidrawScene` from
-  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs).
-  When editing that function, copy its declaration without `export` into the
-  marked block in `export.js` with six spaces of indentation. Run
-  `node --test test/excalidraw-export.test.mjs` from the repository root to
-  check parity before generating the Viewer.
+  The Viewer generator injects `excalidrawScene` directly from
+  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs)
+  into the `/* ARCHIFY:EXCALIDRAW_SCENE */` marker in `export.js` (indented six
+  spaces, without `export`). After editing that function, run
+  `pnpm --dir archify run generate:viewer` and
+  `node --test test/excalidraw-export.test.mjs` from the repository root.
 - Cleanup affects the clone. Canonical output excludes transient camera/focus/
   preview/route state; semantic cards intentionally apply their own share
   markers and styles afterwards. This does not promise that menu-driven focus

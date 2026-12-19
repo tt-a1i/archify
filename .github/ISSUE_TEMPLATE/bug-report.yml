@@ -71,7 +71,7 @@ body:
       description: Remove unrelated nodes and facts while preserving the failure. If JSON does not apply or cannot be produced, explain why and provide reproduction steps.
       render: json
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: validation_receipt
@@ -80,7 +80,7 @@ body:
       description: Prefer the complete JSON produced by `validate --json` or `deliver --json`. If no receipt or error exists, say so and describe the observed failure.
       render: json
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: expected

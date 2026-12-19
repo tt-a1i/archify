@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse } from 'yaml';
-import { JSCPD_VERSION } from '../archify/modules/code-analysis/lib/duplicates.mjs';
+import { JSCPD_VERSION } from '../archify/modules/code-analysis/evaluate/index.mjs';
 import { classifyPaths, comparisonPlan } from '../scripts/ci-scope.mjs';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

@@ -17,8 +17,9 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
   const englishMirror = fs.readFileSync(path.join(repoRoot, 'README_EN.md'), 'utf8');
   const chinese = fs.readFileSync(path.join(repoRoot, 'README_ZH.md'), 'utf8');
   const japanese = fs.readFileSync(path.join(repoRoot, 'README_JA.md'), 'utf8');
-  const start = fs.readFileSync(path.join(repoRoot, 'docs', 'start.html'), 'utf8');
-  const landing = fs.readFileSync(path.join(repoRoot, 'docs', 'index.html'), 'utf8');
+  const startPage = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'pages', 'start.astro'), 'utf8');
+  const startScript = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'scripts', 'start.js'), 'utf8');
+  const landing = fs.readFileSync(path.join(repoRoot, 'website', 'src', 'pages', 'index.astro'), 'utf8');
 
   assert.equal(english, englishMirror, 'English README mirrors must stay synchronized');
   for (const agent of ['Cursor', 'Claude Code', 'Codex CLI', 'OpenCode']) {
@@ -26,10 +27,8 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
     assert.ok(chinese.includes(agent), `Chinese README must name ${agent}`);
     assert.ok(japanese.includes(agent), `Japanese README must name ${agent}`);
   }
-  for (const surface of [english, chinese, japanese]) assert.ok(surface.includes(cursorCommand));
-  // The legacy static landing page keeps its original GitHub install source.
-  assert.ok(landing.includes('npx -y skills add tt-a1i/archify --skill archify --skill archify-pr --agent cursor --global --copy --yes'));
-  for (const surface of [english, chinese, japanese, start, landing]) {
+  for (const surface of [english, chinese, japanese, startPage]) assert.ok(surface.includes(cursorCommand));
+  for (const surface of [english, chinese, japanese, startPage, startScript, landing]) {
     assert.doesNotMatch(surface, /skills use[^\n<]*--agent cursor/);
     assert.doesNotMatch(surface, /~\/\.cursor\/skills\/archify/);
     assert.doesNotMatch(surface, /all Cursor models|every Cursor model/i);
@@ -43,12 +42,13 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
     ['github-copilot', 'GitHub Copilot'],
     ['devin', 'Devin'],
   ]) {
-    assert.match(start, new RegExp(`data-agent="${id}">${label}<\\/button>`));
+    assert.match(startPage, new RegExp(`data-agent="${id}">${label}<\\/button>`));
   }
-  assert.match(start, /KNOWN_AGENTS\.has\(requestedAgent\)/);
-  assert.match(start, /same Skill/);
-  assert.match(start, /同一份 Skill/);
-  assert.doesNotMatch(start, /vendor-specific (?:renderer|schema|skill)/i);
+  assert.match(startScript, /KNOWN_AGENTS\.has\(requestedAgent\)/);
+  assert.match(startScript, /same Skill/);
+  assert.match(startScript, /同一份 Skill/);
+  assert.doesNotMatch(startPage, /vendor-specific (?:renderer|schema|skill)/i);
+  assert.doesNotMatch(startScript, /vendor-specific (?:renderer|schema|skill)/i);
 });
 
 test('the zero-dependency archive works from the canonical Cursor-visible agent path', (t) => {

@@ -281,7 +281,7 @@ When two examples need to start side by side below the conclusion, use `@answer 
 Use the generated light DOM for page content. The single-file page carries its frozen assets and native diagram payloads and must not fetch external resources automatically. The static check rejects hand-authored `<template>` elements with `shadowrootmode="open"` or `shadowrootmode="closed"`.
 
 ```sh
-node archify/bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
+node bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
 ```
 
 After a pass, keep the reply readable on its own: the conclusion in one to three lines, then, as the last line, a Markdown link to the page with a descriptive title in the user's language, such as `[查看测试报告](/abs/path/test-report.html)`. Do not list gates, and do not replace the link with a directory, a log or `--open`. The same reply shape applies whether the page was requested or made by the proactive or always-on mode in the Skill's Choose the artifact section. When finalize does not pass and repair stops, answer in text, say the page was not produced, and give no page link.
@@ -301,7 +301,7 @@ Writing warnings apply the [Writing](#writing) rules: sentences over 50 Chinese 
 ## Panel replacement
 
 ```sh
-node archify/bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
+node bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
 ```
 
 The replacement holds one `##` panel with the same stable ID; untouched content and frozen assets are preserved. Rerun finalize on the full draft when changing shared sources, the conclusion or document-wide structure.

@@ -15,8 +15,11 @@ const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crosso
 const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
 const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
 const semanticsTests = {
-  'release-docs': ['release-package-gates.test.mjs'],
+  'release-docs': ['release-docs-contract.test.mjs'],
+  'compatibility-gate': ['compatibility-gate.test.mjs'],
+  'explainer-privacy': ['explainer-privacy-trim.test.mjs'],
   'explainer-examples': ['explainer-layout.test.mjs'],
+  'start-metrics': [],
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
@@ -39,8 +42,8 @@ export function selectAffectedTests(owners, changed, available) {
           : owner === 'viewer-artifacts' ? ['gallery.test.mjs', 'readme-showcase.test.mjs', 'architecture-delta.test.mjs'].includes(name)
           : owner === 'atlas' ? name === 'code-analysis.test.mjs'
           : owner === 'code-analysis' ? /^code-analysis.*\.test\.mjs$/.test(name) || name === 'finalize.test.mjs' || name === 'repository-directory-evidence.test.mjs'
-          : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery|start-page)/.test(name)
-            : owner === 'site' ? /^(gallery|guide-page|start-page|generated-artifact-xml)\.test\.mjs$/.test(name)
+          : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/.test(name)
+            : owner === 'site' ? /^(gallery|generated-artifact-xml)\.test\.mjs$/.test(name)
             : owner === 'artifact' ? name === 'generated-artifact-xml.test.mjs'
             : owner === 'delta' ? name === 'architecture-delta.test.mjs'
             : owner === 'pr' ? /^(pr-|svg-bake|svg-export-|change-marks|export-svg)/.test(name)
@@ -186,6 +189,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...plan.codeAnalysisTests]);
   }
   if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
+  if (owners.includes('start-metrics')) run(['--test', 'website/test/start-metrics.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;

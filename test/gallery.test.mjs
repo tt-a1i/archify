@@ -114,39 +114,7 @@ test('generated proof gallery matches its sources, receipts, and checked-in arti
     assert.equal(entry.composition.metrics.microSegmentCount, 0, `${entry.id}: micro segment remains`);
   }
 
-  const html = fs.readFileSync(path.join(generatedRoot, 'gallery.html'), 'utf8');
-  assert.equal((html.match(/class="showcase-card/g) || []).length, 16);
-  assert.match(html, /id="gallery-manifest" type="application\/json"/);
-  assert.match(html, /data-src-base="gallery\/artifacts\/agent-tool-call\.workflow\.html"/);
-  assert.match(html, /agent-tool-call\.workflow\.html#focus=planner/);
-  assert.doesNotMatch(html, /play=1|#view=|named chapter/);
-  assert.match(html, /id="proof-deployment-lifecycle"/);
-  assert.match(html, /Explore focus/);
-  assert.match(html, /Proof,<br><em>not promises\.<\/em>/);
-  assert.match(html, /Ten lenses\. Sixteen real stories\./);
-  assert.match(html, /Composition<\/span><span class="receipt-value ok" title="0 crossings · 0 border runs · 0 micro segments · 0 cramped turns">SHOWCASE · PASS/);
-  assert.match(html, /Engineering profile/);
-  assert.match(html, /DEPLOYMENT OWNERSHIP · PASS/);
-  assert.match(html, /<link rel="stylesheet" href="assets\/site-navigation\.css">/);
-  assert.match(
-    fs.readFileSync(path.join(generatedRoot, 'assets/site-navigation.css'), 'utf8'),
-    /\.site-nav \.nav-logo \{[^}]*min-height: 44px;/,
-  );
-  assert.match(html, /\.filter-button \{\s+min-height: 44px;/);
-  assert.match(html, /\.card-link \{ min-height: 44px;/);
-  assert.equal((html.match(/class="card-link create-link"/g) || []).length, 16);
-  for (const type of ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']) {
-    assert.match(html, new RegExp(`start\\.html\\?type=${type}&amp;source=gallery`), `${type}: gallery-to-start link missing`);
-  }
-  assert.match(html, /class="community-callout"/);
-  assert.match(html, /href="https:\/\/github\.com\/tt-a1i\/archify\/issues\/new\?template=showcase\.yml"[^>]+rel="noopener noreferrer"/);
-  assert.match(html, /Share a verified diagram/);
-  assert.match(html, /提交已验证成品/);
-
   for (const relative of [
-    'gallery.html',
-    'assets/site-language.js',
-    'assets/site-navigation.css',
     'gallery/manifest.json',
     ...manifest.entries.flatMap((entry) => [entry.artifact, entry.input]),
   ]) {

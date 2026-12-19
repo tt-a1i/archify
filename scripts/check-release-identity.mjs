@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'parse5';
 
 import {
   compareSemver,
@@ -70,13 +69,35 @@ function checkStableUpdateManifest(value, expectedVersion, previousVersion, pack
   fail(`docs/skill-updates/archify/stable.json must describe the ${releaseWindow} with the fixed repository, immutable tree/archive digests, and official release-notes URL.`);
 }
 
-function shieldEscape(value) {
-  return value.replaceAll('_', '__').replaceAll('-', '--');
-}
-
-function versionLabels(source) {
-  return [...source.matchAll(/\bv(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\b/g)]
-    .map((match) => match[1]);
+function shieldsBadgeMessages(source, label) {
+  const marker = `/badge/${label}-`;
+  const messages = [];
+  let searchFrom = 0;
+  while (searchFrom < source.length) {
+    const start = source.indexOf(marker, searchFrom);
+    if (start === -1) break;
+    let cursor = start + marker.length;
+    let message = '';
+    while (cursor < source.length) {
+      const character = source[cursor];
+      const next = source[cursor + 1];
+      if (character === '-' && next === '-') {
+        message += '-';
+        cursor += 2;
+      } else if (character === '_' && next === '_') {
+        message += '_';
+        cursor += 2;
+      } else if (character === '-') {
+        break;
+      } else {
+        message += character;
+        cursor += 1;
+      }
+    }
+    try { messages.push(decodeURIComponent(message)); } catch { messages.push(message); }
+    searchFrom = cursor + 1;
+  }
+  return messages;
 }
 
 const readmeMarkers = {
@@ -87,64 +108,23 @@ const readmeMarkers = {
 };
 
 function checkReadme(relativePath, source, version, language, isDevelopment, requireBadge = true) {
-  const badge = `/badge/version-${shieldEscape(version)}-`;
+  const badgeVersions = shieldsBadgeMessages(source, 'version');
+  const hasExactBadge = badgeVersions.length > 0 && badgeVersions.every((badgeVersion) => badgeVersion === version);
   const markerLabel = readmeMarkers[language][isDevelopment ? 'development' : 'stable'];
   const identity = isDevelopment ? 'development' : 'stable';
   const hasMarker = source.split('\n').some((line) => line.includes(markerLabel) && line.includes(`\`v${version}\``));
-  if ((requireBadge && !source.includes(badge)) || !hasMarker) {
+  if ((requireBadge && !hasExactBadge) || !hasMarker) {
+    const badgeDetail = requireBadge && badgeVersions.length > 0 && !hasExactBadge
+      ? ` (found badge versions: ${[...new Set(badgeVersions)].join(', ')})`
+      : '';
     const badgeRequirement = requireBadge ? 'an exact escaped badge and ' : '';
-    fail(`${relativePath} must advertise ${identity} identity v${version} with ${badgeRequirement}explicit ${identity} marker.`);
-  }
-}
-
-function checkDocument(relativePath, source, version, isDevelopment) {
-  const labels = versionLabels(source);
-  const identity = isDevelopment ? 'development' : 'stable';
-  const englishLabel = isDevelopment ? /development/i : /stable/i;
-  const chineseLabel = isDevelopment ? /开发版/ : /稳定版/;
-  if (labels.length === 0 || labels.some((label) => label !== version)
-    || !englishLabel.test(source) || !chineseLabel.test(source)) {
-    fail(`${relativePath} must advertise ${identity} identity v${version} in both languages without a conflicting version alias.`);
+    fail(`${relativePath} must advertise ${identity} identity v${version} with ${badgeRequirement}explicit ${identity} marker.${badgeDetail}`);
   }
 }
 
 function checkNoRavenSwitcher(relativePath, source) {
   if (/data-agent=["']raven["']|--agent\s+raven\b|[?&]agent=raven\b/i.test(source)) {
     fail(`${relativePath}: Raven is not an agent-switcher target.`);
-  }
-}
-
-function checkIdentityTemplate(relativePath, source, isDevelopment) {
-  // SVG path coordinates can resemble SemVer (for example, `4.3.6-3.1`).
-  // Remove only real SVG d attributes, not path-like text inside other
-  // attributes or scripts. Keep the original bytes everywhere else.
-  const pathDataRanges = [];
-  function collectPathData(node) {
-    const location = node.sourceCodeLocation?.attrs?.d;
-    if (node.namespaceURI === 'http://www.w3.org/2000/svg' && node.tagName === 'path' && location) {
-      pathDataRanges.push(location);
-    }
-    for (const child of node.childNodes || []) collectPathData(child);
-    if (node.content) collectPathData(node.content);
-  }
-  collectPathData(parse(source, { sourceCodeLocationInfo: true }));
-  let sourceWithoutPathData = source;
-  for (const { startOffset, endOffset } of pathDataRanges.sort((a, b) => b.startOffset - a.startOffset)) {
-    sourceWithoutPathData = sourceWithoutPathData.slice(0, startOffset) + sourceWithoutPathData.slice(endOffset);
-  }
-  const hasHardcodedVersion = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\b/.test(sourceWithoutPathData);
-  const identity = isDevelopment ? 'development and 开发版' : 'stable and 稳定版';
-  const hasIdentity = isDevelopment
-    ? /development/i.test(source) && /开发版/.test(source)
-    : /stable/i.test(source) && /稳定版/.test(source);
-  if (!source.includes('[[ARCHIFY_VERSION]]') || !hasIdentity || hasHardcodedVersion) {
-    fail(`${relativePath} must use [[ARCHIFY_VERSION]] with ${identity} labels, never a hardcoded package version.`);
-  }
-  const versionLines = source.split('\n').filter(line => line.includes('[[ARCHIFY_VERSION]]'));
-  const staleIdentity = isDevelopment ? /\bstable\b|稳定版/i : /\bdevelopment\b|开发版/i;
-  if (versionLines.some(line => staleIdentity.test(line))) {
-    const staleLabel = isDevelopment ? 'stable or 稳定版' : 'development or 开发版';
-    fail(`${relativePath} must not label [[ARCHIFY_VERSION]] as ${staleLabel}.`);
   }
 }
 
@@ -267,27 +247,7 @@ if (hasSupportedVersion) {
     }
   }
 
-  const landing = read('docs/index.html');
-  checkDocument('docs/index.html', landing, version, isDevelopment);
-  checkNoRavenSwitcher('docs/index.html', landing);
-  const proofCounts = [...landing.matchAll(/\b\d+\/\d+\b/g)].map((match) => match[0]);
-  const staleProofCounts = [...new Set(proofCounts.filter((count) => count !== '9/9'))];
-  if (proofCounts.length === 0 || staleProofCounts.length > 0) {
-    const found = staleProofCounts.length > 0 ? `; found ${staleProofCounts.join(', ')}` : '';
-    fail(`docs/index.html proof receipt must say 9/9 everywhere; every N/N proof receipt must be exactly 9/9${found}.`);
-  }
-  const start = read('docs/start.html');
-  checkDocument('docs/start.html', start, version, isDevelopment);
-  checkNoRavenSwitcher('docs/start.html', start);
   checkRoadmap('ROADMAP.md', read('ROADMAP.md'), version, isDevelopment);
-
-  for (const templatePath of [
-    'scripts/start-template.html',
-    'scripts/guide-template.html',
-    'scripts/gallery-template.html',
-  ]) {
-    checkIdentityTemplate(templatePath, read(templatePath), isDevelopment);
-  }
 
   const changelogMarker = `Development identity: \`v${version}\``;
   if (hasRealUnreleasedChanges && !unreleased.includes(changelogMarker)) {

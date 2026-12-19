@@ -15,6 +15,7 @@ import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directo
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
 import { parseInline } from './inline.mjs';
 import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
+import { resolveLocale } from '../renderers/shared/i18n.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,6 +37,10 @@ const GROUP_LENS = {
   es: { 'viewer.lens.title': 'Comparar grupos', 'viewer.lens.instruction': 'Elige un grupo para resaltarlo.' },
   ko: { 'viewer.lens.title': '그룹 비교', 'viewer.lens.instruction': '강조할 그룹을 선택하세요.' },
   ar: { 'viewer.lens.title': 'مقارنة المجموعات', 'viewer.lens.instruction': 'اختر مجموعةً لتمييز عناصرها.' },
+  ru: { 'viewer.lens.title': 'Сравнить группы', 'viewer.lens.instruction': 'Выберите группу для подсветки.' },
+  th: { 'viewer.lens.title': 'เปรียบเทียบกลุ่ม', 'viewer.lens.instruction': 'เลือกกลุ่มเพื่อเน้นองค์ประกอบ' },
+  ja: { 'viewer.lens.title': 'グループを比較', 'viewer.lens.instruction': 'ハイライトするグループを選択してください。' },
+  'pt-BR': { 'viewer.lens.title': 'Comparar grupos', 'viewer.lens.instruction': 'Escolha um grupo para destacar.' },
 };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const freezeBytes = bytes => ({ sha256: hash(bytes), bytes: bytes.length, contentBase64: bytes.toString('base64') });
@@ -1137,9 +1142,10 @@ export async function prepareExplainerDiagrams(document, {
         const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (inline && hasTranslations ? pageDefaultLocale : undefined);
         const inheritedLocale = inline && candidate.meta?.locale === undefined && effectiveLocale !== undefined
           ? { locale: effectiveLocale } : {};
-        const lensKey = effectiveLocale ? Object.keys(GROUP_LENS).find(key => key.toLowerCase() === effectiveLocale.toLowerCase()) : undefined;
+        const resolvedLens = typeof effectiveLocale === 'string' && effectiveLocale ? resolveLocale(effectiveLocale) : 'en';
+        const lensLocale = resolvedLens === 'en' && typeof effectiveLocale === 'string' && effectiveLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : resolvedLens;
         const lensDefaults = inline && customKinds
-          ? GROUP_LENS[lensKey] || (effectiveLocale?.toLowerCase().startsWith('zh') ? GROUP_LENS['zh-CN'] : GROUP_LENS.en)
+          ? GROUP_LENS[lensLocale] || GROUP_LENS.en
           : null;
         const mergedTranslations = lensDefaults ? { ...lensDefaults, ...translations } : candidate.meta?.translations;
         const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, ...(mergedTranslations ? { translations: mergedTranslations } : {}), output: 'diagram.html', quality_profile: quality } };
