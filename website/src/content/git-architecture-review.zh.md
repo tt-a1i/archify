@@ -24,13 +24,13 @@
 
 | 评审维度 | Mermaid | draw.io（diagrams.net） | D2（v0.9.0+） | Archify（`archify` + `archify-pr`） |
 | --- | --- | --- | --- | --- |
-| **Git diff 与 PR 可审阅性** | 小图体验最好：纯文本直接嵌在 Markdown / `.mmd` 里。 | 纯文本评审最弱：`.drawio` XML 混杂坐标与样式，通常要看视觉 diff 或导出图。 | 强：声明式 `.d2` 关系与嵌套容器文本 diff 干净直观。 | 结构化 JSON + `Before / Delta / After` 变更标注；`archify-pr` 自动产出浅/深色 PR SVG 与离线 HTML。 |
-| **GitHub / GitLab 原生渲染** | 原生渲染，零 CI 配置成本。 | 需随 `.drawio` 一起提交导出的 SVG / PNG。 | 需本地 CLI 或 CI 运行 `d2` 导出图片再嵌入。 | GitHub PR 附浅/深色 SVG（GitLab MR 附动态 Story SVG）并链接零依赖离线 HTML。 |
-| **识别上述 3 个代码陷阱** | 全靠人工核对：无源码绑定，容易把占位实现错画成真实 Redis / 队列调用。 | 全靠人工在画布上标注说明与代码链接。 | 语法清晰，但不自带 Git diff 抽取与源码证据卡片。 | 由 Agent 基于 `baseSha..headSha` 生成并绑定节点源码路径，清晰标注占位边界，且绝不自动输出“安全可合并”结论。 |
-| **复杂连线与嵌套容器** | 12–15 节点内够用；跨泳道多环通常需切 ELK 或拆图。 | 完全手工控制折点、对齐和云架构图标。 | 自动正交走线出色，v0.9.0+ 已内置 dagre、ELK 与开源 TALA（MPL-2.0）。 | 确定性路由引擎，原生图默认运行真实浏览器防重叠检查。 |
-| **交互式影响面追踪** | PR 中多为静态渲染。 | 导出图片后失去交互；需回 GUI 打开。 | CI 输出静态 SVG / PNG，默认无交互追踪。 | 双击离线 HTML 即可搜索节点、高亮上下游影响面、查看绑定源码与切换深浅主题。 |
-| **仓库级静态架构诊断** | 无内置。 | 无内置。 | 无内置。 | 内置本地确定性静态架构诊断（依赖提取阶段零 LLM Token 消耗，支持 JS/TS、Python、Java、Go、Rust、C/C++）。 |
-| **生成后鼠标拖拽精修** | 不支持（改文本重渲染）。 | 支持（完整 GUI；`drawio-skill` 可在刷新时保留人工排版）。 | 不支持（改 `.d2` 重渲染）。 | 不做画布拖拽（改 JSON 或对话让 Agent 重建，阅读器专注追踪与评审）。 |
+| **Git diff 与 PR 可审阅性** | 小图体验最好：纯文本直接嵌在 Markdown / `.mmd` 里。 | 纯文本评审最弱：`.drawio` XML 混杂坐标与样式，通常要看视觉 diff 或导出图。 | 强：声明式 `.d2` 关系与嵌套容器文本 diff 干净直观。 | 结构化 JSON + `Before / Delta / After` 变更标注 + 箭头源码溯源；`archify-pr` 与内置 **`archify-action`** CI 门禁产出本地浅/深色 SVG、含可复制片段的黏性 PR 评论（设置托管地址 `preview-base-url` 后可内嵌预览）与 `fail-on-drift` 检查。 |
+| **GitHub / GitLab 原生渲染** | 原生渲染，零 CI 配置成本。 | 需随 `.drawio` 一起提交导出的 SVG / PNG。 | 需本地 CLI 或 CI 运行 `d2` 导出图片再嵌入。 | GitHub PR 产出浅/深色 SVG（`archify-action` 自动运行 `mode`：`auto`、`compare`、`code-analysis`；内嵌预览需自行托管文件并配置 `preview-base-url`），GitLab MR 通过 `pr build` + `pr attach` 附动态 Story SVG，并链接 10 语言离线 HTML。 |
+| **识别上述 3 个代码陷阱** | 全靠人工核对：无源码绑定，容易把占位实现错画成真实 Redis / 队列调用。 | 全靠人工在画布上标注说明与代码链接。 | 语法清晰，但不自带 Git diff 抽取与源码证据卡片。 | 由 Agent 基于 `baseSha..headSha`（`inspect`/`draft`/`build`）绑定节点与箭头源码溯源，标明占位边界，绝不自动输出“安全可合并”结论。 |
+| **复杂连线与嵌套容器** | 12–15 节点内够用；跨泳道多环通常需切 ELK 或拆图。 | 完全手工控制折点、对齐和云架构图标。 | 自动正交走线出色，v0.9.0+ 已内置 dagre、ELK 与开源 TALA（MPL-2.0）。 | Slices 1–6 中文换行自动布局与走廊路由、Direction 1 卡片、Stripe/Linear 连接线、8 套 SVG 预设（4 套手绘），默认真实浏览器防重叠检查。 |
+| **交互式影响面追踪** | PR 中多为静态渲染。 | 导出图片后失去交互；需回 GUI 打开。 | CI 输出静态 SVG / PNG，默认无交互追踪。 | 零依赖离线 HTML：搜索节点、高亮上下游影响面、查看绑定源码、Stage 演示步进、导出 `.excalidraw` 与深浅主题（可编辑 `.pptx` Story 幻灯片通过 CLI `archify story pptx` 导出）。 |
+| **仓库级静态架构诊断** | 无内置。 | 无内置。 | 无内置。 | 内置本地确定性静态架构诊断（零 LLM Token 消耗，**8 个语言适配器**：JS/TS、Python、Java、**Kotlin**、Go、Rust、C、C++；`archify-action` 内置 `ts`、`py`、`java`、`kotlin`）。 |
+| **生成后鼠标拖拽精修** | 不支持（改文本重渲染）。 | 支持（完整自由 GUI 画布；`drawio-skill` 可在刷新时保留人工排版）。 | 不支持（改 `.d2` 重渲染）。 | **可选离线 Direct Edit 模式**（`#1807`：磁吸对齐参考线、多选、行内样式、撤销/重置与 JSON 补丁回写）；非完整自由手绘 GUI 画板。 |
 
 <span id="tool-inputs" class="section-anchor" aria-hidden="true"></span>
 
@@ -87,11 +87,12 @@ db: Database Migration 0002 {
 
 ### 4. Archify（`archify` + `archify-pr`）：从真实代码变更直接出发的交互式评审
 
-Archify 不要求团队提前维护一张总架构图。在 Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin 中，`archify-pr` 直接读取固定三点 diff（`git merge-base` → `headSha`），判断是否涉及实质结构变更，标出新增、修改与删除组件，完成布局与浏览器防重叠校验后交付：
+Archify v3.4.0 不要求团队提前维护一张总架构图。在 Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin 中，`archify-pr` 直接读取固定三点 diff（`git merge-base` → `headSha`），判断是否涉及实质结构变更，标出新增、修改与删除组件，完成布局与浏览器防重叠校验后交付：
 
-- **浅色/深色 SVG 附图**，直接挂到 GitHub PR 评论（GitLab MR 支持动态 Story SVG）；
-- **零依赖离线 HTML 成品**，评审者点击 `postCheckout`、`claimCheckoutLock` 或 `enqueueCheckoutJob` 即可高亮上下游链路并对照固定提交源码；
-- **可选本地静态架构诊断**（`archify code-analysis prepare <repo>`），依赖提取阶段不消耗 LLM Token。
+- **浅色/深色 SVG 附图**，直接挂到 GitHub PR 评论（GitLab MR 通过 `pr build --platform gitlab` 生成包，再由 `pr attach` 上传并附动态 Story SVG）；
+- **随仓库发布的 `archify-action` CI 防漂移门禁**（`integrations/github-action/action.yml`：`mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、支持全部 8 套 SVG 预设含 4 套手绘风格、黏性 PR 评论与 `fail-on-drift`；注意不存在名为 `archify-pr-action` 的 Action）；
+- **10 语言零依赖离线 HTML 成品**，评审者点击 `postCheckout`、`claimCheckoutLock` 或 `enqueueCheckoutJob` 即可高亮上下游链路、核对箭头源码溯源、开启**离线 Direct Edit 模式**（`#1807`）、进入 **Stage 演示步进模式**或导出 **`.excalidraw`**（可编辑 **`.pptx` Story 幻灯片**通过 CLI `archify story pptx` 单独导出）；
+- **可选本地静态架构诊断**（`archify code-analysis prepare <repo>`），依赖提取阶段不消耗 LLM Token，支持 **8 个语言适配器**（JS/TS、Python、Java、**Kotlin**、Go、Rust、C、C++）。
 
 ```bash
 # 使用官方最新命令一次安装核心 archify 与同伴 archify-pr
@@ -115,5 +116,6 @@ npx -y skills@latest add https://archify.si \
 
 - 本页所有代码核对结论仅适用于 [`tt-a1i/pr-lens-demo#5`](https://github.com/tt-a1i/pr-lens-demo/pull/5) 的固定提交 `8bcb443e82d1da97c78aa6d626ad6e18ec54120b`（基准提交 `e3a00b089748830a724dd51ae565ac03707c8c2a`），不代表后续改动或生产运行时行为。
 - 自动化布局与浏览器校验检查的是图表结构和可读性，不能证明业务实现正确。任何画图工具都不能替代代码审阅、测试验证与人工合入判断。
+- `archify-action` 目前内置 `ts`（JS/TS）、`py`、`java` 和 `kotlin` 四个代码分析适配器；Go、Rust 与 C/C++ 需通过本地 CLI 及对应工具链运行。
 
 下一步：查看全部工具与 Agent Skill 对比请前往[工具对比与选型边界](compare.html)，了解 `archify-pr` 完整流程见[PR 变更图解指南](agent-diagrams.html#pr-diff)，或阅读完整仓库案例[MCO 运行时源码案例](cases/mco-runtime.html)。
