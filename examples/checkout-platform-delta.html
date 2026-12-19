@@ -17522,8 +17522,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // Plates are translated as a unit, including wrapped text runs.
           // The converter reads absolute label anchors, ignoring transforms.
           if (part.matches(&#39;g[transform]&#39;) &amp;&amp; !part.querySelector(&#39;path&#39;)) {
-            var shift = part.transform.baseVal.consolidate().matrix;
-            part.querySelectorAll(&#39;text, tspan&#39;).forEach(function (el) {
+            var shift = part.transform?.baseVal?.consolidate()?.matrix;
+            if (shift) part.querySelectorAll(&#39;text, tspan&#39;).forEach(function (el) {
               if (el.hasAttribute(&#39;x&#39;)) el.setAttribute(&#39;x&#39;, Number(el.getAttribute(&#39;x&#39;)) + shift.e);
               if (el.hasAttribute(&#39;y&#39;)) el.setAttribute(&#39;y&#39;, Number(el.getAttribute(&#39;y&#39;)) + shift.f);
             });
@@ -26682,6 +26682,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return title ? title.textContent : document.title;
       }
       function edgeId(el) { return el.dataset.edgeId || el.dataset.edgeKey; }
+      // A label plate can be indexed without a matching route. An empty
+      // points list is valid when we can measure the path itself.
+      function hasRoute(edge) { return edge?.path &amp;&amp; Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll(&#39;g[data-node-id]&#39;).forEach(el =&gt; {
           const card = el.querySelector(&#39;:scope &gt; rect[data-animate=&quot;node&quot;], :scope &gt; rect[class*=&quot;c-&quot;]:not(.c-mask)&#39;);
@@ -27096,6 +27099,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         node.sublabel.added = true;
       }
       function createEdgeLabel(edge) {
+        if (!hasRoute(edge)) return;
         const part = edge.parts[0];
         const plate = shape(&#39;g&#39;, { &#39;data-detail&#39;: &#39;context&#39; });
         for (const name of [&#39;data-edge-from&#39;, &#39;data-edge-to&#39;, &#39;data-edge-key&#39;, &#39;data-edge-id&#39;, &#39;data-tree-ancestors&#39;]) {
@@ -27185,11 +27189,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (primary.hasAttribute(&#39;data-card-width&#39;)) {
           const tag = node.el.querySelector(&#39;:scope &gt; text[data-detail=&quot;fine&quot;]:not([data-node-step])&#39;);
           const tile = node.el.querySelector(&#39;:scope &gt; [data-sigil-anchor]&#39;);
+          const icon = tile?.firstElementChild;
           if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = {
               y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;),
-              tag: tag?.getAttribute(&#39;y&#39;), icon: tile?.firstElementChild.getAttribute(&#39;transform&#39;)
+              tag: tag?.getAttribute(&#39;y&#39;), icon: icon?.getAttribute(&#39;transform&#39;)
             };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag &amp;&amp; sublabel ? 54 : 38));
@@ -27202,8 +27207,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             if (tile) {
               restore(tile, &#39;data-detail-anchor&#39;, anchor);
               // Reading depth owns the wrapper transform, including during edit.
-              const shift = reset ? &#39;&#39; : &#39;translate(0 &#39; + (y - node.rows.y) + &#39;) &#39;;
-              restore(tile.firstElementChild, &#39;transform&#39;, shift + node.rows.icon);
+              if (icon) {
+                const shift = &#39;translate(0 &#39; + (y - node.rows.y) + &#39;)&#39;;
+                const transform = node.rows.icon;
+                restore(icon, &#39;transform&#39;, reset ? transform : shift + (transform ? &#39; &#39; + transform : &#39;&#39;));
+              }
             }
             if (tag) {
               const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute(&#39;font-size&#39;))) : 12;
@@ -27476,7 +27484,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (!record(entries)) return null;
           for (const [id, fields] of Object.entries(entries)) {
             const owner = collection.get(id);
-            if (!owner || !record(fields) || (collection === edges &amp;&amp; !owner.path)) return null;
+            if (!owner || !record(fields) || (collection === edges &amp;&amp; !hasRoute(owner))) return null;
             for (const [key, value] of Object.entries(fields)) {
               if (!Object.hasOwn(owner.base, key)) return null;
               if (key === &#39;dx&#39; || key === &#39;dy&#39;) {
@@ -27701,6 +27709,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         refreshSelection();
       }
       function selectEdge(edge) {
+        if (!hasRoute(edge)) return clearSelection();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -27787,7 +27796,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const toggle = node &amp;&amp; event.shiftKey &amp;&amp; selection.has(node);
         if (node &amp;&amp; !selection.has(node)) selectNodes(event.shiftKey ? [...selection, node] : [node], node);
         else if (node) node.el.focus({ preventScroll: true });
-        const inverse = svg.getScreenCTM().inverse();
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
         drag = {
           node, toggle, inverse, start, scale: 1 / Math.hypot(inverse.a, inverse.b),
@@ -27888,7 +27899,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function edgeRect(edge) {
         if (edge.plate?.isConnected &amp;&amp; edge.pill) return edge.pill.getBoundingClientRect();
         const path = edge.path;
-        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        const matrix = path.getScreenCTM();
+        if (!matrix) return path.getBoundingClientRect();
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
         return new DOMRect(mid.x - 4, mid.y - 4, 8, 8);
       }
       function positionEditor() {
@@ -27952,11 +27965,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const anchor = text.isConnected ? text : owner.el || owner.path;
           const style = getComputedStyle(anchor);
           const matrix = anchor.getScreenCTM();
+          const scale = matrix ? Math.hypot(matrix.c, matrix.d) : 1;
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
           input.style.textAlign = text.hasAttribute(&#39;data-card-width&#39;) ? &#39;start&#39; : &#39;&#39;;
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + &#39;px&#39;;
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * scale, compact?.matches ? 16 : 13, 36) + &#39;px&#39;;
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + &#39;px&#39;;
           place(input, rect);
@@ -28062,6 +28076,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         event.preventDefault();
         event.stopPropagation();
         const { node, edge, field } = hit(event);
+        if (edge &amp;&amp; !hasRoute(edge)) return;
         if (event.type === &#39;click&#39; &amp;&amp; event.detail !== 0) {
           if (fixedLayout &amp;&amp; event.pointerType === &#39;touch&#39;) {
             if (edge) selectEdge(edge);
@@ -39084,8 +39099,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // Plates are translated as a unit, including wrapped text runs.
           // The converter reads absolute label anchors, ignoring transforms.
           if (part.matches(&#39;g[transform]&#39;) &amp;&amp; !part.querySelector(&#39;path&#39;)) {
-            var shift = part.transform.baseVal.consolidate().matrix;
-            part.querySelectorAll(&#39;text, tspan&#39;).forEach(function (el) {
+            var shift = part.transform?.baseVal?.consolidate()?.matrix;
+            if (shift) part.querySelectorAll(&#39;text, tspan&#39;).forEach(function (el) {
               if (el.hasAttribute(&#39;x&#39;)) el.setAttribute(&#39;x&#39;, Number(el.getAttribute(&#39;x&#39;)) + shift.e);
               if (el.hasAttribute(&#39;y&#39;)) el.setAttribute(&#39;y&#39;, Number(el.getAttribute(&#39;y&#39;)) + shift.f);
             });
@@ -48244,6 +48259,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return title ? title.textContent : document.title;
       }
       function edgeId(el) { return el.dataset.edgeId || el.dataset.edgeKey; }
+      // A label plate can be indexed without a matching route. An empty
+      // points list is valid when we can measure the path itself.
+      function hasRoute(edge) { return edge?.path &amp;&amp; Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll(&#39;g[data-node-id]&#39;).forEach(el =&gt; {
           const card = el.querySelector(&#39;:scope &gt; rect[data-animate=&quot;node&quot;], :scope &gt; rect[class*=&quot;c-&quot;]:not(.c-mask)&#39;);
@@ -48658,6 +48676,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         node.sublabel.added = true;
       }
       function createEdgeLabel(edge) {
+        if (!hasRoute(edge)) return;
         const part = edge.parts[0];
         const plate = shape(&#39;g&#39;, { &#39;data-detail&#39;: &#39;context&#39; });
         for (const name of [&#39;data-edge-from&#39;, &#39;data-edge-to&#39;, &#39;data-edge-key&#39;, &#39;data-edge-id&#39;, &#39;data-tree-ancestors&#39;]) {
@@ -48747,11 +48766,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (primary.hasAttribute(&#39;data-card-width&#39;)) {
           const tag = node.el.querySelector(&#39;:scope &gt; text[data-detail=&quot;fine&quot;]:not([data-node-step])&#39;);
           const tile = node.el.querySelector(&#39;:scope &gt; [data-sigil-anchor]&#39;);
+          const icon = tile?.firstElementChild;
           if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = {
               y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;),
-              tag: tag?.getAttribute(&#39;y&#39;), icon: tile?.firstElementChild.getAttribute(&#39;transform&#39;)
+              tag: tag?.getAttribute(&#39;y&#39;), icon: icon?.getAttribute(&#39;transform&#39;)
             };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag &amp;&amp; sublabel ? 54 : 38));
@@ -48764,8 +48784,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             if (tile) {
               restore(tile, &#39;data-detail-anchor&#39;, anchor);
               // Reading depth owns the wrapper transform, including during edit.
-              const shift = reset ? &#39;&#39; : &#39;translate(0 &#39; + (y - node.rows.y) + &#39;) &#39;;
-              restore(tile.firstElementChild, &#39;transform&#39;, shift + node.rows.icon);
+              if (icon) {
+                const shift = &#39;translate(0 &#39; + (y - node.rows.y) + &#39;)&#39;;
+                const transform = node.rows.icon;
+                restore(icon, &#39;transform&#39;, reset ? transform : shift + (transform ? &#39; &#39; + transform : &#39;&#39;));
+              }
             }
             if (tag) {
               const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute(&#39;font-size&#39;))) : 12;
@@ -49038,7 +49061,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (!record(entries)) return null;
           for (const [id, fields] of Object.entries(entries)) {
             const owner = collection.get(id);
-            if (!owner || !record(fields) || (collection === edges &amp;&amp; !owner.path)) return null;
+            if (!owner || !record(fields) || (collection === edges &amp;&amp; !hasRoute(owner))) return null;
             for (const [key, value] of Object.entries(fields)) {
               if (!Object.hasOwn(owner.base, key)) return null;
               if (key === &#39;dx&#39; || key === &#39;dy&#39;) {
@@ -49263,6 +49286,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         refreshSelection();
       }
       function selectEdge(edge) {
+        if (!hasRoute(edge)) return clearSelection();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -49349,7 +49373,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const toggle = node &amp;&amp; event.shiftKey &amp;&amp; selection.has(node);
         if (node &amp;&amp; !selection.has(node)) selectNodes(event.shiftKey ? [...selection, node] : [node], node);
         else if (node) node.el.focus({ preventScroll: true });
-        const inverse = svg.getScreenCTM().inverse();
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
         drag = {
           node, toggle, inverse, start, scale: 1 / Math.hypot(inverse.a, inverse.b),
@@ -49450,7 +49476,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function edgeRect(edge) {
         if (edge.plate?.isConnected &amp;&amp; edge.pill) return edge.pill.getBoundingClientRect();
         const path = edge.path;
-        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        const matrix = path.getScreenCTM();
+        if (!matrix) return path.getBoundingClientRect();
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
         return new DOMRect(mid.x - 4, mid.y - 4, 8, 8);
       }
       function positionEditor() {
@@ -49514,11 +49542,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const anchor = text.isConnected ? text : owner.el || owner.path;
           const style = getComputedStyle(anchor);
           const matrix = anchor.getScreenCTM();
+          const scale = matrix ? Math.hypot(matrix.c, matrix.d) : 1;
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
           input.style.textAlign = text.hasAttribute(&#39;data-card-width&#39;) ? &#39;start&#39; : &#39;&#39;;
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + &#39;px&#39;;
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * scale, compact?.matches ? 16 : 13, 36) + &#39;px&#39;;
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + &#39;px&#39;;
           place(input, rect);
@@ -49624,6 +49653,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         event.preventDefault();
         event.stopPropagation();
         const { node, edge, field } = hit(event);
+        if (edge &amp;&amp; !hasRoute(edge)) return;
         if (event.type === &#39;click&#39; &amp;&amp; event.detail !== 0) {
           if (fixedLayout &amp;&amp; event.pointerType === &#39;touch&#39;) {
             if (edge) selectEdge(edge);
