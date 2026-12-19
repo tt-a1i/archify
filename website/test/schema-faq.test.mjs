@@ -33,19 +33,20 @@ test('every page graph binds the software entity, public source, and license wit
     assert.deepEqual(app.sameAs, [
       'https://github.com/tt-a1i/archify',
       'https://skills.sh/tt-a1i/archify/archify',
-      'https://www.youtube.com/watch?v=rzNSsEfVAq0',
-      'https://dev.to/tta1i',
     ]);
     const org = nodeOf(schema, 'Organization');
     assert.equal(org['@id'], 'https://archify.si/#organization');
     assert.equal(org.name, 'Archify');
     assert.equal(org.url, 'https://archify.si');
-    assert.deepEqual(org.sameAs, app.sameAs);
+    assert.deepEqual(org.sameAs, ['https://github.com/tt-a1i/archify']);
+    assert.equal(org.founder['@type'], 'Person');
+    assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i']);
     assert.equal(app.author['@id'], org['@id']);
     assert.equal(app.publisher['@id'], org['@id']);
     assert.deepEqual(app.subjectOf.map(item => [item['@type'], item.url]), [
       ['NewsArticle', 'https://www.qbitai.com/2026/09/482469.html'],
       ['NewsArticle', 'https://www.qbitai.com/2026/09/488519.html'],
+      ['VideoObject', 'https://www.youtube.com/watch?v=rzNSsEfVAq0'],
     ]);
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
@@ -58,6 +59,8 @@ test('every page graph binds the software entity, public source, and license wit
       assert.equal(article.image, 'https://archify.si/assets/archify-social-preview.png');
       assert.match(article.datePublished, /^\d{4}-\d{2}-\d{2}$/);
       assert.match(article.dateModified, /^\d{4}-\d{2}-\d{2}$/);
+      if (page === 'cases/ollama-host-proxy-scheduler-runner') assert.equal(article.datePublished, '2026-12-11');
+      if (page === 'cases/gemini-cli-policy-trust-sandbox') assert.equal(article.datePublished, '2026-12-10');
     }
     if (page === 'cases') {
       const collection = nodeOf(schema, 'CollectionPage');

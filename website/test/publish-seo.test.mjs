@@ -41,7 +41,8 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
     assert.doesNotMatch(sitemap, /priority|changefreq|\.json|\.html|tt-a1i\.github/);
     assert.equal((sitemap.match(/<loc>/g) || []).length, urls.length);
-    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length);
+    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length - contributors.length);
+    assert.doesNotMatch(sitemap, /\/c\/[^<]+<\/loc><lastmod>/);
     for (const { entry, presentation } of selectedArtifacts(root)) {
       const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
       const published = fs.readFileSync(path.join(root, entry.artifact), 'utf8');

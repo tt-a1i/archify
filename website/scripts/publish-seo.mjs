@@ -264,10 +264,10 @@ export function publishSeo(root, target) {
     ...sitePages.flatMap(page => ['en', 'zh'].map(lang => ({ url: canonicalUrl(page, lang), lastmod: PAGE_LASTMOD[page] ?? DEFAULT_LASTMOD }))),
     ...selected.map(({ entry }) => ({ url: `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`, lastmod: DEFAULT_LASTMOD })),
     ...PUBLISHED_CASES.map(entry => ({ url: `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`, lastmod: DEFAULT_LASTMOD })),
-    ...contributors.map(route => ({ url: `${CANONICAL_ORIGIN}${route}`, lastmod: DEFAULT_LASTMOD })),
+    ...contributors.map(route => ({ url: `${CANONICAL_ORIGIN}${route}`, lastmod: null })),
   ];
   const urls = urlEntries.map(item => item.url);
-  fs.writeFileSync(path.join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries.map(({ url, lastmod }) => `  <url><loc>${escape(url)}</loc><lastmod>${lastmod}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  fs.writeFileSync(path.join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries.map(({ url, lastmod }) => `  <url><loc>${escape(url)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
   // Disallow synthetic RFC 6901 JSON Pointer prefixes (including bare /answer
   // and /meta root pointers) embedded in Explainer <script id="archify-explainer-prepared">
   // payloads while keeping /gallery/sources/ and /cases/ crawlable so X-Robots-Tag: noindex is read.
