@@ -16,9 +16,10 @@ permissions:
   contents: read
 
 # Nightly checks out dev but retains the caller's event and ref.
+# Manual retries of an older dev push stay isolated so they never cancel the current dev tip.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'push-dev') || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.run_attempt == 1 && 'push-dev') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.run_attempt == 1) }}
 
 jobs:
   scope:
@@ -208,17 +209,31 @@ jobs:
         with:
           path: ${{ runner.temp }}/archify-test-cache-ci
           key: &core-cache-key archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}
-          restore-keys: |
+          restore-keys: &core-cache-restore-keys |
             archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-
+      # Core dev pushes only run their affected subset. Restore the prior trusted
+      # dev/main seed before running cold (ARCHIFY_TEST_CACHE_WRITE_ONLY=1) so a
+      # small push refreshes entries in place instead of shadowing older ones.
+      - &restore-core-seed
+        name: Restore prior cold core cache for merge
+        if: &seed-core "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'seed'"
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archify-test-cache-ci
+          key: *core-cache-key
+          restore-keys: *core-cache-restore-keys
       - &harden-core-cache
         name: Ensure Node test cache permissions
-        if: "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'reuse'"
+        if: "env.CI_RUN_CORE == 'true' && (needs.scope.outputs.testCache == 'reuse' || needs.scope.outputs.testCache == 'seed')"
         shell: bash
         run: *harden-test-cache
-      - &create-core-cache
-        name: Create empty Node test cache
-        if: &seed-core "env.CI_RUN_CORE == 'true' && needs.scope.outputs.testCache == 'seed'"
-        run: mkdir -m 700 "$RUNNER_TEMP/archify-test-cache-ci"
+      - &mark-core-seed
+        name: Snapshot prior core cache entries
+        if: *seed-core
+        shell: bash
+        run: |
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          find "$cache_dir" -maxdepth 2 -type f -name '*.json' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$RUNNER_TEMP/archify-core-seed.before"
       - &cli-smoke
         name: Core public CLI contracts
         if: env.CI_RUN_CORE == 'true' && needs.scope.outputs.compatibility == 'true'
@@ -239,16 +254,19 @@ jobs:
           ARCHIFY_TEST_CACHE_CI: *cache-enabled
           ARCHIFY_TEST_CACHE_WRITE_ONLY: *cache-write-only
           ARCHIFY_TEST_CACHE_DIR: ${{ runner.temp }}/archify-test-cache-ci
-      # Some core changes run no cacheable Node files. An empty archive
-      # would shadow the last useful seed for every new dev PR.
+      # Publish only when this cold run wrote at least one new or refreshed entry.
       - &check-core-seed
         name: Check for cacheable core results
         id: core-seed
         if: *seed-core
         shell: bash
         run: |
-          if compgen -G "$RUNNER_TEMP/archify-test-cache-ci/*/*.json" > /dev/null; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          cache_dir="$RUNNER_TEMP/archify-test-cache-ci"
+          if compgen -G "$cache_dir/*/*.json" > /dev/null; then
+            find "$cache_dir" -maxdepth 2 -type f -name '*.json' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$RUNNER_TEMP/archify-core-seed.after"
+            if ! cmp -s "$RUNNER_TEMP/archify-core-seed.before" "$RUNNER_TEMP/archify-core-seed.after"; then
+              echo 'ready=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
       - &save-core-cache
         name: Save cold Node test results
@@ -338,8 +356,9 @@ jobs:
         if: env.CI_RUN_CORE == 'true'
         run: pnpm install --frozen-lockfile
       - *restore-core-cache
+      - *restore-core-seed
       - *harden-core-cache
-      - *create-core-cache
+      - *mark-core-seed
       - *cli-smoke
       - *core-generated
       - *affected-tests

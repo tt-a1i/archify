@@ -153,7 +153,7 @@ the plan and requires the work selected by `scripts/ci-scope.mjs` to succeed.
 
 Ordinary `dev` PRs and pushes to `dev` use the same input rules. Node 18, 20 and
 24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
-`test/core-smoke.test.mjs`. Native path and delivery-lock changes also select
+`test/core-smoke.test.mjs`. Native path, delivery-lock and TypeScript extractor changes also select
 macOS and Windows package jobs. Windows portability runs for path, lock, Java,
 shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. Cloudflare deployment inputs also run the Cloudflare build and browser shards. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
 
@@ -181,7 +181,9 @@ therefore needs fresh checks after retargeting to `main`.
 Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
 dispatch. The scheduled workflow must be on the default branch. It resolves
 `dev` once and uses that commit for every checkout and archive check. Each
-push to `dev` cancels the previous `dev` push run. CI compares the new tree
+fresh push to `dev` (`github.run_attempt == 1`) cancels the previous `dev` push
+run; manual retries stay isolated so retrying an older run never cancels the
+current `dev` tip. CI compares the new tree
 with the last successful `dev` push so changes from cancelled runs stay in
 scope. A missing or invalid push base, failed run lookup or failed comparison
 selects the complete matrix. An invalid `dev` PR comparison fails classification.
@@ -276,9 +278,12 @@ Only ordinary PRs targeting `dev` can restore and reuse Node results. CI
 keeps separate keys for each root shard and for affected core tests. Pushes
 to `dev` and scheduled Nightly runs on `main` checking out `dev` seed those
 keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
-and `ARCHIFY_TEST_CACHE_WRITE_ONLY=1`, start with a fresh private directory,
-execute every selected file and save eligible results only after success.
-Core runs with no eligible files leave the previous seed in place.
+and `ARCHIFY_TEST_CACHE_WRITE_ONLY=1`, execute every selected file cold and
+save eligible results only after success. Root shards start from a fresh
+private directory; core seeds restore the prior trusted `dev`/`main` core
+archive first (still running every selected file cold) and publish the merged
+archive only when this run wrote or refreshed at least one entry, so a narrow
+`dev` push never shadows older core entries.
 Pushes to `main`, other PR bases, `full-ci`, manual runs and releases run cold
 without restoring or saving test results. Keep `test:full` for complete verification.
 

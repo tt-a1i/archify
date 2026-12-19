@@ -20,7 +20,7 @@ const shardFirst = [
   'architecture-layers', 'architecture-layers-frames', 'architecture-delta',
   'architecture-layers-routing', 'architecture-compare-recovery', 'architecture-dense-crossings',
   'code-analysis-drift', 'architecture-route-regressions', 'cli-delivery-lock',
-  'explainer-patch', 'workflow-vertical-stack', 'cli',
+  'workflow-vertical-stack', 'explainer-patch', 'cli',
   'action-mirror-bundle', 'architecture-reflow', 'repository-investigation',
   'output-path', 'class-bus-routing', 'explainer-cli',
   'delivery-sidecar-path', 'finalize', 'cli-delivery',
@@ -29,8 +29,8 @@ const shardFirst = [
   'release-package-gates', 'ordinary-model-floor', 'preview',
   'explainer-chart-data', 'generate-viewer', 'skill-installation',
   'cli-validation', 'visual-check', 'architecture-frame-order',
-  'repair-rounds', 'workflow-automatic-width', 'offline-self-containment',
-  'story', 'delivery-update', 'degraded',
+  'repair-rounds', 'delivery-update', 'offline-self-containment',
+  'story', 'workflow-automatic-width', 'degraded',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const argv = process.argv.slice(2);

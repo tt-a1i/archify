@@ -124,7 +124,7 @@ test('isolated Code Analysis starts the same core checks in parallel and aggrega
     assert.ok(!nonCore.some(step => ['pnpm test', 'pnpm run test:affected'].includes(step.run)));
   }
   for (const step of canonical.steps.filter(step => step.uses || step.name === 'Install renderer dependencies')) {
-    if (/^actions\/cache(?:\/save)?@/.test(step.uses)) {
+    if (/^actions\/cache(?:\/(?:restore|save))?@/.test(step.uses)) {
       assert.ok(step.if.startsWith(core + ' && '), 'aggregation must not touch the test cache');
     } else {
       assert.equal(step.if, core, 'aggregation must not bootstrap another runtime');
@@ -143,10 +143,10 @@ test('dev branch protection has four stable checks even if optional jobs skip or
   for (const name of checks) assert.ok(guide.includes('`' + name + '`'), name);
 });
 
-test('only PR revisions, labels and dev pushes can supersede running CI', () => {
+test('only PR revisions, labels and fresh dev pushes can supersede running CI', () => {
   assert.deepEqual(ci.on.push.branches, ['main', 'dev']);
   assert.deepEqual(ci.on.pull_request.types, ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled']);
-  const push = "github.event_name == 'push' && github.ref == 'refs/heads/dev'";
+  const push = "github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.run_attempt == 1";
   assert.equal(ci.concurrency.group,
     `ci-\${{ github.event.pull_request.number || (${push} && 'push-dev') || github.run_id }}`);
   assert.equal(ci.concurrency['cancel-in-progress'],

@@ -15,7 +15,7 @@ import {
   baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth,
 } from '../archify/renderers/architecture/layered-text.mjs';
 import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
-import { layout, assertNoCrossings, layoutInOrders, readingHeight, renderShowcase } from './architecture-layers-fixture.mjs';
+import { layout, assertNoCrossings, layoutInOrders, readingHeight, renderShowcase } from './helpers/architecture-layers.mjs';
 
 test('two callers enter a server above its services, with stores below and captions on their own runs', async t => {
   const stores = ['store', 'cache', 'files', 'mail', 'push'];

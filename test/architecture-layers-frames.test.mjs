@@ -5,7 +5,7 @@ import { measuredCrossingPairs } from '../archify/renderers/architecture/automat
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, rectsOverlap, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
-import { layout, assertNoCrossings, layoutInOrders, readingHeight } from './architecture-layers-fixture.mjs';
+import { layout, assertNoCrossings, layoutInOrders, readingHeight } from './helpers/architecture-layers.mjs';
 
 test('a shared store stays accessible from the clients without crossing the service frame', async t => {
   const emphasis = { variant: 'emphasis' };

@@ -1191,6 +1191,17 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
     const plan = devPr(path);
     assert.ok(plan.nativePackage && plan.windows, path);
   }
+  for (const path of ['archify/modules/code-analysis/extract/ts/snapshot-host.mjs',
+    'archify/modules/code-analysis/test/ts-snapshot.test.mjs',
+    'archify/modules/code-analysis/test/calls.test.mjs']) {
+    for (const plan of [
+      devPr(path),
+      comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) }, () => `M\0${path}\0`),
+    ]) {
+      assert.ok(plan.codeAnalysis && plan.package && plan.nativePackage, path);
+      assert.equal(plan.windows, false, path);
+    }
+  }
   for (const path of ['archify/modules/code-analysis/extract/java/SourceBindings.java', 'benchmarks/java-binding-probe/compare.mjs',
     'archify/modules/code-analysis/test/task-command-shell.test.mjs', 'archify/modules/code-analysis/lib/task-command.mjs',
     'scripts/ci-scope.mjs', '.github/workflows/ci.yml', '.github/workflows/nightly.yml', '.github/workflows/release.yml']) {
@@ -1333,30 +1344,43 @@ test('only root shards and core tests can restore or publish the same scoped Nod
     }
     const { gate, key, commands } = expected[name];
     const prefix = 'archify-node-test-cache-v1-${{ runner.os }}-node22-' + key + "-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-";
-    const [restore, save] = actions;
-    assert.deepEqual(actions.map(step => step.uses), [`actions/cache@${pin}`, `actions/cache/save@${pin}`]);
+    const seed = `${gate} && needs.scope.outputs.testCache == 'seed'`;
+    const restore = actions[0];
+    const save = actions.at(-1);
+    assert.equal(restore.uses, `actions/cache@${pin}`);
+    assert.equal(save.uses, `actions/cache/save@${pin}`);
     assert.equal(restore.if, `${gate} && needs.scope.outputs.testCache == 'reuse'`);
     assert.equal(restore.with.key, prefix + '${{ github.run_id }}');
     assert.equal(restore.with['restore-keys'].trim(), prefix);
-    const seed = `${gate} && needs.scope.outputs.testCache == 'seed'`;
+    const harden = steps.find(step => step.name === 'Ensure Node test cache permissions');
     if (name === 'canonical-test') {
+      assert.deepEqual(actions.map(step => step.uses), [`actions/cache@${pin}`, `actions/cache/restore@${pin}`, `actions/cache/save@${pin}`]);
+      const seedRestore = actions[1];
+      assert.equal(seedRestore.if, seed);
+      assert.deepEqual(seedRestore.with, restore.with);
+      assert.equal(harden.if, `${gate} && (needs.scope.outputs.testCache == 'reuse' || needs.scope.outputs.testCache == 'seed')`);
+      const mark = steps.find(step => step.name === 'Snapshot prior core cache entries');
       const probe = steps.find(step => step.id === 'core-seed');
+      assert.equal(mark.if, seed);
       assert.equal(probe.if, seed);
+      assert.ok(steps.indexOf(seedRestore) < steps.indexOf(harden) && steps.indexOf(harden) < steps.indexOf(mark));
+      assert.ok(steps.indexOf(mark) < steps.indexOf(consumers[0]));
       assert.ok(steps.indexOf(consumers.at(-1)) < steps.indexOf(probe) && steps.indexOf(probe) < steps.indexOf(save));
       assert.equal(save.if, `${gate} && steps.core-seed.outputs.ready == 'true'`);
     } else {
+      assert.deepEqual(actions.map(step => step.uses), [`actions/cache@${pin}`, `actions/cache/save@${pin}`]);
+      const fresh = steps.find(step => step.name === 'Create empty Node test cache');
+      assert.equal(harden.if, restore.if);
+      assert.equal(fresh.if, seed);
+      assert.ok(steps.indexOf(restore) < steps.indexOf(harden));
+      assert.ok(steps.indexOf(fresh) < steps.indexOf(consumers[0]));
       assert.equal(save.if, seed);
     }
     assert.deepEqual(save.with, { path: directory, key: restore.with.key });
-    const harden = steps.find(step => step.name === 'Ensure Node test cache permissions');
-    const fresh = steps.find(step => step.name === 'Create empty Node test cache');
-    assert.equal(harden.if, restore.if);
-    assert.equal(fresh.if, seed);
-    assert.ok(steps.indexOf(restore) < steps.indexOf(harden));
     assert.deepEqual(consumers.map(step => step.run), commands);
     for (const step of consumers) {
       assert.ok(step.if.startsWith(gate), step.run);
-      assert.ok(steps.indexOf(harden) < steps.indexOf(step) && steps.indexOf(fresh) < steps.indexOf(step));
+      assert.ok(steps.indexOf(harden) < steps.indexOf(step));
       assert.ok(steps.indexOf(step) < steps.indexOf(save), 'publish only after the cold tests succeed');
       assert.equal(step.env.ARCHIFY_TEST_CACHE, enabled);
       assert.equal(step.env.ARCHIFY_TEST_CACHE_CI, enabled);
@@ -1381,28 +1405,46 @@ test('cold cache setup rejects old directories and symlinks, restore repairs pri
       workflow.jobs[name].steps.find(step => step.name === label).run], {
       env: { ...process.env, RUNNER_TEMP: temp, GITHUB_OUTPUT: output },
     }).status;
-    const create = 'Create empty Node test cache';
     const harden = 'Ensure Node test cache permissions';
-    assert.equal(run(create), 0);
-    assert.equal(mode(base), 0o700);
-    assert.notEqual(run(create), 0);
-    fs.mkdirSync(nested);
-    if (name === 'canonical-test') {
+    if (name === 'full-regression') {
+      const create = 'Create empty Node test cache';
+      assert.equal(run(create), 0);
+      assert.equal(mode(base), 0o700);
+      assert.notEqual(run(create), 0);
+      fs.mkdirSync(nested);
+      fs.writeFileSync(entry, '{}');
+      for (const file of [base, nested, entry]) fs.chmodSync(file, 0o777);
+      assert.equal(run(harden), 0);
+      assert.deepEqual([base, nested, entry].map(mode), [0o700, 0o700, 0o600]);
+      fs.rmSync(base, { recursive: true });
+      fs.symlinkSync(temp, base);
+      assert.notEqual(run(create), 0);
+      assert.notEqual(run(harden), 0);
+      fs.unlinkSync(base);
+    } else {
+      // Core seed creates private dir on cache miss, snapshots restored entries,
+      // and publishes only when a cold test writes or refreshes at least one entry.
+      assert.equal(run(harden), 0);
+      assert.equal(mode(base), 0o700);
+      assert.equal(run('Snapshot prior core cache entries'), 0);
       assert.equal(run('Check for cacheable core results'), 0);
       assert.equal(fs.existsSync(output), false, 'empty seeds must not shadow a useful archive');
-    }
-    fs.writeFileSync(entry, '{}');
-    if (name === 'canonical-test') {
+      fs.mkdirSync(nested);
+      fs.writeFileSync(entry, '{"timestamp":1}');
+      assert.equal(run('Snapshot prior core cache entries'), 0);
+      assert.equal(run('Check for cacheable core results'), 0);
+      assert.equal(fs.existsSync(output), false, 'unchanged restored seeds must not trigger a redundant upload');
+      fs.writeFileSync(entry, '{"timestamp":2}');
       assert.equal(run('Check for cacheable core results'), 0);
       assert.equal(fs.readFileSync(output, 'utf8'), 'ready=true\n');
+      fs.unlinkSync(output);
+      for (const file of [base, nested, entry]) fs.chmodSync(file, 0o777);
+      assert.equal(run(harden), 0);
+      assert.deepEqual([base, nested, entry].map(mode), [0o700, 0o700, 0o600]);
+      fs.rmSync(base, { recursive: true });
+      fs.symlinkSync(temp, base);
+      assert.notEqual(run(harden), 0);
+      fs.unlinkSync(base);
     }
-    for (const file of [base, nested, entry]) fs.chmodSync(file, 0o777);
-    assert.equal(run(harden), 0);
-    assert.deepEqual([base, nested, entry].map(mode), [0o700, 0o700, 0o600]);
-    fs.rmSync(base, { recursive: true });
-    fs.symlinkSync(temp, base);
-    assert.notEqual(run(create), 0);
-    assert.notEqual(run(harden), 0);
-    fs.unlinkSync(base);
   }
 });

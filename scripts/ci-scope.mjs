@@ -327,6 +327,9 @@ const nativePaths = [
   /^scripts\/(?:run-windows-path-tests|windows-path-fixtures|package-archive|stage-clean-skill|build-zip)\./,
   /^test\/(?:cli-delivery-lock|repository-evidence-replacement|(?:native-|portable-|output-|sidecar-|delivery-sidecar-)?path(?:-[^/]+)?|atomic-output-recovery|renderer-atomic-write|open-artifact)\.test\.mjs$/,
 ];
+const nativeTsPaths = [
+  /^archify\/modules\/code-analysis\/(?:extract\/ts\/|test\/(?:ts-[^/]+|calls)\.test\.mjs$)/,
+];
 const windowsInputs = [
   /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
   /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
@@ -357,9 +360,10 @@ function matrixPlan(paths, { forceFull } = {}) {
   // Unknown inputs retain complete Node and media coverage. Native and
   // compatibility runners are independently selected by their actual inputs.
   const touches = patterns => paths.some(name => patterns.some(pattern => pattern.test(name)));
+  const nativePath = touches(nativePaths);
   plan.nodeMatrix = paths.some(name => nodeInputs.has(name));
-  plan.nativePackage = touches(nativePaths);
-  plan.windows = plan.nativePackage || touches(windowsInputs);
+  plan.nativePackage = nativePath || touches(nativeTsPaths);
+  plan.windows = nativePath || touches(windowsInputs);
   plan.cloudflare = touches(cloudflareInputs);
   if (plan.cloudflare) plan.website = true;
   return plan;

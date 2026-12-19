@@ -7,7 +7,7 @@ import {
   labelPoint, polylineSegments, rectsOverlap, segmentIntersectsRect, segmentRectClearance,
 } from '../archify/renderers/shared/geometry.mjs';
 import { frameBounds, measureBoundaryTitle, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
-import { layout, routeCrossings, assertNoCrossings, layoutInOrders, readingHeight } from './architecture-layers-fixture.mjs';
+import { layout, routeCrossings, assertNoCrossings, layoutInOrders, readingHeight } from './helpers/architecture-layers.mjs';
 
 test('a route-relative caption stays at its authored offset through a multi-column service group', async t => {
   const offset = { labelDx: -28, labelDy: 4 };

@@ -3,16 +3,16 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from '../archify/renderers/architecture/architecture-reading.mjs';
-import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
-import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
-import { rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
-import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
-import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
-import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from '../../archify/renderers/architecture/architecture-reading.mjs';
+import { measuredCrossingPairs } from '../../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { connectorPath } from '../../archify/renderers/shared/connector-style.mjs';
+import { rectsOverlap } from '../../archify/renderers/shared/geometry.mjs';
+import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
+import { layoutReportFromSvg } from '../../archify/renderers/shared/layout-report.mjs';
+import { rectContains } from '../../archify/renderers/architecture/architecture-boundaries.mjs';
+import { runRendererInProcess } from './cli.mjs';
 
-const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
+const renderer = fileURLToPath(new URL('../../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 
 export const readingHeight = viewBox => viewBox[1] * ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
 
