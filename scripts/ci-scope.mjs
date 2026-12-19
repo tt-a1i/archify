@@ -54,6 +54,9 @@ const dshDocs = new Set([
 const actionMirrorInputs = new Set([
   'scripts/build-action-mirror.mjs', 'integrations/github-action/action.yml', 'integrations/github-action/MARKETPLACE.md',
 ]);
+const npmHomebrewInputs = new Set([
+  'scripts/build-npm-packages.mjs', 'scripts/build-homebrew-formula.mjs',
+]);
 const gates = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
 const storyPresentationFiles = new Set([
   'component-stage.mjs', 'story-primitives.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
@@ -135,6 +138,7 @@ export function classifyPaths(paths, onFullPath) {
     if (name === 'CHANGELOG.md') { own('changelog'); continue; }
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
     if (actionMirrorInputs.has(name)) { own('github-action'); continue; }
+    if (npmHomebrewInputs.has(name)) { own('npm-homebrew'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
     if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
     if (/^\.claude-plugin\/(?:plugin|marketplace)\.json$/.test(name)) { own('plugin-manifest'); continue; }
@@ -144,6 +148,7 @@ export function classifyPaths(paths, onFullPath) {
     if (name === 'llms.txt' || name === 'server.json') {
       own(name === 'llms.txt' ? 'llms' : 'mcp');
       own('release-identity');
+      if (name === 'server.json') own('npm-homebrew');
       if (name === 'llms.txt') plan.website = true;
       continue;
     }
@@ -152,6 +157,7 @@ export function classifyPaths(paths, onFullPath) {
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
       if (name === 'docs/mcp.md') own('mcp');
+      if (name === 'docs/distribution-npm-homebrew.md') own('npm-homebrew');
       if (/^docs\/gallery\//.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
       if (name === 'docs/cases/explainer/p99-tail-latency.archify.md') own('explainer-privacy');
@@ -315,7 +321,7 @@ export function classifyPaths(paths, onFullPath) {
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
     !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
-      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) || /^[^/]+\.md$/.test(name))));
+      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) || npmHomebrewInputs.has(name) || /^[^/]+\.md$/.test(name))));
   return plan;
 }
 
