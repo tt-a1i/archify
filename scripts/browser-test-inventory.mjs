@@ -43,6 +43,7 @@ export const browserTestFiles = [
   'passport-explanation-browser.test.mjs',
   'repository-evidence-types-browser.test.mjs',
   'menu-modifier-browser.test.mjs',
+  'semantic-passport.test.mjs',
   'semantic-passport-move-browser.test.mjs',
   'crossover-state-browser.test.mjs',
   'sequence-segment-contrast-browser.test.mjs',
@@ -77,4 +78,10 @@ export const browserTestFiles = [
   'return-link-browser.test.mjs',
   'hand-drawn-presets-browser.test.mjs',
   'chrome-daemon.test.mjs',
+  // Mixed Node suites also exercise real Chrome through CLI subprocesses.
+  'archify-tuning.test.mjs',
+  'repair-rounds.test.mjs',
+  'repository-investigation.test.mjs',
+  'sequence-width-review.test.mjs',
+  'tree-rendering.test.mjs',
 ];

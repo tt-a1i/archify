@@ -186,10 +186,13 @@ Code Analysis tests can include `CHANGELOG.md`. They keep the
 four module shards, root Code Analysis cases, Atlas browser suites and package
 checks. Mixed changes with shared code or unknown paths select full regression.
 
-The five root README languages, `CHANGELOG.md`, repository policy Markdown and
-community badge assets use documentation checks. README and changelog changes
-install check dependencies and verify release identity. README changes also run
-the website entry-point contract. Policy and badge checks need no install.
+The five root README languages, `CHANGELOG.md`, repository policy files
+(including `CLAUDE.md`, `.coderabbit.yaml` and the PR template), the internal
+`archify-review` Skill instructions and community badge assets use documentation
+checks. README, changelog, policy and review Skill checks install root dependencies.
+README and changelog changes verify release identity. README changes also run
+the website entry-point contract. Review Skill changes run metadata and isolated
+installation tests. Badge-only checks need no install.
 The DeepSeek Harness README and docs contract run their own documentation
 check. The separate DSH workflow covers the adapter and distribution. Mixed
 product changes retain the applicable documentation checks.
@@ -364,10 +367,9 @@ The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`;
 suites there so both workflows keep the same coverage. Website browser suites
 support `pnpm --dir website run test:browser --list` and `--shard=1/2` /
 `--shard=2/2`, while omitting `--shard` runs all ten files locally. `pnpm run test:full`
-retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts,
-Story media, and checked-in site-language integration. Website CI runs the
-site-language integration. When render inputs change without a website job,
-the generated-output job also exercises the site builders without Chrome.
+retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts
+and Story media checks. Website CI runs the built site navigation and
+language continuity checks via `pnpm --dir website run test:browser`.
 
 On Ubuntu the browser jobs use preinstalled Google Chrome 120 or newer when
 available. The pinned setup action installs stable Chrome and dependencies as
@@ -418,12 +420,10 @@ Review source and focused tests before regenerating artifacts. Regenerate only o
 
 ```sh
 node scripts/build-gallery.mjs docs
-node scripts/build-guide.mjs docs/guide.html
-node scripts/build-start.mjs docs/start.html
 scripts/build-zip.sh /tmp/archify-contrib.zip
 ```
 
-Canonical ZIP bytes require official Node 22 with bundled zlib `1.3.1-e00f703` (for example, the official Node 22.23.2 distribution). The builder rejects other Node majors and zlib versions before staging or replacing an archive. A distribution linked against system zlib can produce different bytes even at the same Node version; check the actual executable with `node -p 'JSON.stringify({ executable: process.execPath, node: process.versions.node, zlib: process.versions.zlib })'`. This packaging constraint does not change the Skill runtime's supported Node range. When updating the canonical toolchain, verify reproducibility against independent clean builds.
+Canonical ZIP bytes require official Node 22 with bundled zlib `1.3.1-e00f703` (for example, the official Node 22.23.5 distribution). The builder rejects other Node majors and zlib versions before staging or replacing an archive. A distribution linked against system zlib can produce different bytes even at the same Node version; check the actual executable with `node -p 'JSON.stringify({ executable: process.execPath, node: process.versions.node, zlib: process.versions.zlib })'`. This packaging constraint does not change the Skill runtime's supported Node range. When updating the canonical toolchain, verify reproducibility against independent clean builds.
 
 Keep `archify.zip` out of Git. Installation and discovery tests build temporary samples from tracked Skill files with the same stager and ZIP writer, or use `ARCHIFY_PACKAGE_ARCHIVE` to test a specific file. These tests check package content on supported runtimes. Only the canonical builder verifies release bytes. For installation tests on older Node versions, point `ARCHIFY_SKILLS_NODE` at Node 22.20+ for the external Skills CLI.
 
@@ -443,8 +443,10 @@ Use this single checklist in the release PR or its linked release record. Link e
 2. [ ] **Identity and build.** Verify package/Skill identity and generated outputs using the candidate revision's existing checks. Use the canonical Node/zlib toolchain above for `scripts/build-zip.sh`; confirm two clean builds match byte for byte. The release workflow extracts and smokes the exact `archify.zip` it uploads to GitHub Releases. Do not change versions or regenerate unrelated artifacts in ordinary feature PRs. Preserve the previous stable manifest until the new stable Release exists.
 3. [ ] **Final-head validation.** Account for the latest target base and verify required CI at the final candidate: identity and ZIP gates, schema/renderer tests, installation parser and real Skills CLI discovery, package smoke on Linux/macOS/Windows, browser/WebM checks, and affected website checks. Record run URLs, SHA, real-use evidence, and any skipped or unavailable checks; an earlier green head or zero checks is not final acceptance. Use commands from that revision's manifests/workflows: current `dev` installs root and renderer dependencies and runs `pnpm run test:full`, `pnpm run test:browser`, and `pnpm run test:webm` at the repository root (see [Local setup](#local-setup-and-verification)); older `main`/release revisions may run these from `archify/`. Website commands run in `website/`. Do not transplant a command or its working directory across revisions without checking.
 4. [ ] **Authorized publication.** Confirm authorization for the exact release version/channel and source SHA before pushing a release tag. Stable `v<version>` tags must be annotated and resolve to the verified commit; the workflow checks tag/package identity and the release channel. Verify the resulting GitHub Release and its `archify.zip` asset, digest, and expected stable/prerelease status. Do not overwrite existing versions, tags, or assets to repair a release. Installing or updating a user's live installation requires its own authorization.
-5. [ ] **Manifest, website, and integrations.** After the stable Release exists, publish `docs/skill-updates/archify/stable.json` in a follow-up commit through the normal branch process. Retain the `published-update-manifest` result that verifies the Release asset digest, annotated tag time, tagged Skill tree and deterministic rebuild from the tag; wait for the gated `main` Pages deployment. Development/prerelease tags do not advance the stable notifier. Complete the [DSH synchronization checklist](#release-checklist-dsh-synchronization) or record an explicit deferral. Evaluate other integrations by their actual distribution mechanism: [Hermes](integrations/hermes-agent/README.md#install-shows-up-in-available-skills) installs the main Skill identifier; do not invent a separate Hermes release simply because Archify changed. Record any documentation/compatibility update or indexing lag that needs follow-up.
+5. [ ] **Manifest, website, and integrations.** After the stable Release exists, publish `docs/skill-updates/archify/stable.json` in a follow-up commit through the normal branch process. Retain the `published-update-manifest` result that verifies the Release asset digest, annotated tag time, tagged Skill tree and deterministic rebuild from the tag; wait for the gated `main` Pages deployment. Note that this gate verifies the Release asset at deployment time: if GitHub immutable releases are not enabled, replacing an asset after deployment will not automatically re-trigger verification, so maintainers must never replace published assets and must enable/verify immutable release before public rollout. Development/prerelease tags do not advance the stable notifier. Complete the [DSH synchronization checklist](#release-checklist-dsh-synchronization) or record an explicit deferral. Evaluate other integrations by their actual distribution mechanism: [Hermes](integrations/hermes-agent/README.md#install-shows-up-in-available-skills) installs the main Skill identifier; do not invent a separate Hermes release simply because Archify changed. Record any documentation/compatibility update or indexing lag that needs follow-up.
 6. [ ] **Public acceptance and closure.** Check the public download and advertised installation/discovery paths against the released artifact in an isolated environment, without changing live user installations. Verify the public stable manifest, Pages version, installation instructions, and community catalog source/evidence/compatibility links describe what users can actually obtain; distinguish published, pending, and explicitly deferred integration versions. Record the final release/tag/SHA, asset digest, CI and deployment receipts, public acceptance result, and every remaining owner/follow-up. Only describe each channel as complete after its own verification.
+
+> **Update-notifier concurrency & fencing rationale (archived from the retired v0.1 design proposal):** Coordination directories under the version-sharded cache form an append-only local journal (`reserved`, `committed`, `fenced`, `cancelled`, `retired-claim`, `discarded-claim`) so concurrent writers never run recursive cleanup or reuse generations. Generations order commits while the fixed `active-claim` serializes network fetches: a writer promotes its prefilled claim only when absent, checks freshness/token before fetching, and leaves claim retirement to the next writer after terminal generation or the 30-second hard lease expires. A higher generation fences all lower `pending-*` directories before re-reading the highest `committed` snapshot and atomically promoting its own state, so stale owners cannot overwrite newer commits.
 
 ### Release checklist: DSH synchronization
 

@@ -84,7 +84,23 @@ test('Semantic Passport flips to an authored explanation and back without moving
     fs.writeFileSync(path.join(process.env.ARCHIFY_TEST_EVIDENCE_DIR, 'short-1440x900.png'), Buffer.from(capture.data, 'base64'));
   }
 
-  const exported = await run(`(() => { const clone = Archify.exportMenu && Archify.exportMenu.snapshot ? null : null; const svg = document.querySelector('.diagram-container > svg').outerHTML; return { svg }; })()`);
+  const exported = await run(`(async () => {
+    const create = URL.createObjectURL;
+    let artifact;
+    URL.createObjectURL = blob => {
+      if (blob.type.startsWith('image/svg+xml')) artifact = blob;
+      return create.call(URL, blob);
+    };
+    try {
+      await Archify.exportMenu.run('svg');
+      const svg = await artifact.text();
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      return { hasUsers: !!doc.querySelector('svg [data-node-id="users"]'), svg };
+    } finally {
+      URL.createObjectURL = create;
+    }
+  })()`);
+  assert.equal(exported.hasUsers, true, 'the exported SVG contains the explained node');
   assert.doesNotMatch(exported.svg, /Anyone with the app installed/, 'prose stays outside the canonical SVG');
 
   await click('focus-explanation-back');

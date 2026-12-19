@@ -69,6 +69,9 @@
         return title ? title.textContent : document.title;
       }
       function edgeId(el) { return el.dataset.edgeId || el.dataset.edgeKey; }
+      // A label plate can be indexed without a matching route. An empty
+      // points list is valid when we can measure the path itself.
+      function hasRoute(edge) { return edge?.path && Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll('g[data-node-id]').forEach(el => {
           const card = el.querySelector(':scope > rect[data-animate="node"], :scope > rect[class*="c-"]:not(.c-mask)');
@@ -483,6 +486,7 @@
         node.sublabel.added = true;
       }
       function createEdgeLabel(edge) {
+        if (!hasRoute(edge)) return;
         const part = edge.parts[0];
         const plate = shape('g', { 'data-detail': 'context' });
         for (const name of ['data-edge-from', 'data-edge-to', 'data-edge-key', 'data-edge-id', 'data-tree-ancestors']) {
@@ -572,11 +576,12 @@
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
           const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          const icon = tile?.firstElementChild;
           if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = {
               y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
-              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+              tag: tag?.getAttribute('y'), icon: icon?.getAttribute('transform')
             };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
@@ -589,8 +594,11 @@
             if (tile) {
               restore(tile, 'data-detail-anchor', anchor);
               // Reading depth owns the wrapper transform, including during edit.
-              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
-              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+              if (icon) {
+                const shift = 'translate(0 ' + (y - node.rows.y) + ')';
+                const transform = node.rows.icon;
+                restore(icon, 'transform', reset ? transform : shift + (transform ? ' ' + transform : ''));
+              }
             }
             if (tag) {
               const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
@@ -863,7 +871,7 @@
           if (!record(entries)) return null;
           for (const [id, fields] of Object.entries(entries)) {
             const owner = collection.get(id);
-            if (!owner || !record(fields) || (collection === edges && !owner.path)) return null;
+            if (!owner || !record(fields) || (collection === edges && !hasRoute(owner))) return null;
             for (const [key, value] of Object.entries(fields)) {
               if (!Object.hasOwn(owner.base, key)) return null;
               if (key === 'dx' || key === 'dy') {
@@ -1088,6 +1096,7 @@
         refreshSelection();
       }
       function selectEdge(edge) {
+        if (!hasRoute(edge)) return clearSelection();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -1174,7 +1183,9 @@
         const toggle = node && event.shiftKey && selection.has(node);
         if (node && !selection.has(node)) selectNodes(event.shiftKey ? [...selection, node] : [node], node);
         else if (node) node.el.focus({ preventScroll: true });
-        const inverse = svg.getScreenCTM().inverse();
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
         drag = {
           node, toggle, inverse, start, scale: 1 / Math.hypot(inverse.a, inverse.b),
@@ -1275,7 +1286,9 @@
       function edgeRect(edge) {
         if (edge.plate?.isConnected && edge.pill) return edge.pill.getBoundingClientRect();
         const path = edge.path;
-        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        const matrix = path.getScreenCTM();
+        if (!matrix) return path.getBoundingClientRect();
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
         return new DOMRect(mid.x - 4, mid.y - 4, 8, 8);
       }
       function positionEditor() {
@@ -1339,11 +1352,12 @@
           const anchor = text.isConnected ? text : owner.el || owner.path;
           const style = getComputedStyle(anchor);
           const matrix = anchor.getScreenCTM();
+          const scale = matrix ? Math.hypot(matrix.c, matrix.d) : 1;
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
           input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * scale, compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';
           place(input, rect);
@@ -1449,6 +1463,7 @@
         event.preventDefault();
         event.stopPropagation();
         const { node, edge, field } = hit(event);
+        if (edge && !hasRoute(edge)) return;
         if (event.type === 'click' && event.detail !== 0) {
           if (fixedLayout && event.pointerType === 'touch') {
             if (edge) selectEdge(edge);

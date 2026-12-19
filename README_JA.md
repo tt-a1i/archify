@@ -4,15 +4,15 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">理解したいこと、計画したいこと、共有したいことを、触れるビジュアルに変えます。</h3>
+<h3 align="center">AI エージェントで図を作成。アイデア、文書、コードから、検証済みのインタラクティブな HTML を生成します。</h3>
 
 <p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — インタラクティブな図" width="960" /></p>
 
 <p align="center"><strong>公式リンク：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify は無料のオープンソースプロジェクトです。第三者のオンラインサービスや有料プランは各運営者が提供するもので、Archify の公式サービスではありません。 <a href="#official-services">詳細 →</a></p>
 
-<p align="center">アイデア、疑問、計画のどれから始めても構いません。AI エージェントに説明すれば、Archify が探索・カスタマイズ・共有できるインタラクティブな HTML を生成します。旅行の行程や学習マップから複雑なシステムまで、あなた自身のものに作り込めます。</p>
+<p align="center">Claude Code、Codex、Cursor、Devin にアイデアを伝えたり、文書やリポジトリを渡したりすると、Archify が図を生成して検証します。出力は単独で開ける HTML ファイルです。オフラインで図をたどり、編集して共有できます。複雑なテーマの解説や旅行の日程、学習マップも 1 ページにまとめられます。</p>
 
-<p align="center"><strong>10 種類の図 · 4 スタイルの 1 ページ解説 · アーキテクチャ診断 · 1080p 動画付き Story · PR/MR 変更ウォークスルー</strong></p>
+<p align="center"><strong>10 種類の図 · オフラインで使える Direct Edit · 8 種類のプリセット（手描き風 4 種類） · .excalidraw と .pptx への書き出し · Kotlin を含む 8 言語のコード診断（Code Analysis） · archify-action で CI 実行時に差分を検出 · Viewer は 10 言語に対応 · 1 ページ解説</strong></p>
 
 <p align="center">コミュニティが何を作っているかを見て、自分なら次に何を作れるかを考えてみてください。</p>
 
@@ -55,7 +55,7 @@
 
 https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
 
-**ひと言で、リポジトリを可視化。** 約60秒の英語ツアーで、リポジトリ全体の可視化、アーキテクチャ図上の診断結果、実際の PR の解説、動画書き出しをご覧ください。[インタラクティブな作例を試す ↗](https://archify.si/gallery)
+**ひと言で、リポジトリを可視化。** 約60秒の英語ツアーで、リポジトリ全体の可視化、アーキテクチャ図上の診断結果、実際の PR の解説、動画書き出しをご覧ください。[インタラクティブな作例を試す ↗](https://archify.si/gallery) · [デモ PR の解説を見る ↗](https://github.com/tt-a1i/pr-lens-demo/pull/5)
 
 <a id="start"></a>
 
@@ -80,7 +80,7 @@ the API checks Redis, and a cache miss queries PostgreSQL and fills the cache.
 
 **リポジトリは不要です:** 説明から始めることも、リポジトリを読ませてソースに基づくアーキテクチャ図を作らせることもできます。
 
-[エージェントを選ぶ](https://archify.si/start?agent=cursor&type=architecture) · [インストールの詳細と更新チェック](#クイックスタート)
+[エージェントを選ぶ](https://archify.si/start?agent=cursor&type=architecture) · [インストールの詳細と更新チェック](#クイックスタート) · [エージェントと図を作成して検証する](https://archify.si/agent-diagrams) · [Mermaid、draw.io、D2、Archify を比較する](https://archify.si/compare) · [キャッシュミスのシーケンス図](https://archify.si/cases/cache-miss-flow)
 
 ## 質問すると、1 ページで答えが返る
 
@@ -155,7 +155,7 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 
 [![公開リポジトリ mco-org/mco から生成した MCO ランタイムアーキテクチャ](docs/assets/mco-runtime-share-card.png)](https://archify.si/cases/mco-runtime.architecture.html?theme=dark&present=1)
 
-Archify は [`mco-org/mco`](https://github.com/mco-org/mco) の `9f1a1cf` を解析し、この検証済みマップを生成しました。**[開く ↗](https://archify.si/cases/mco-runtime.architecture.html?theme=dark&present=1)** · [到達範囲をトレース ↗](https://archify.si/cases/mco-runtime.architecture.html?theme=dark#focus=router&reach=downstream) · [型付きソース](docs/cases/mco-runtime.architecture.json)
+Archify は [`mco-org/mco`](https://github.com/mco-org/mco) の `9f1a1cf` を解析し、この検証済みマップを生成しました。**[開く ↗](https://archify.si/cases/mco-runtime.architecture.html?theme=dark&present=1)** · [MCO の事例](https://archify.si/cases/mco-runtime) · [Dify プラグインのサンドボックスの事例](https://archify.si/cases/dify-plugin-sandbox) · [到達範囲をトレース ↗](https://archify.si/cases/mco-runtime.architecture.html?theme=dark#focus=router&reach=downstream) · [型付きソース](docs/cases/mco-runtime.architecture.json)
 
 ### リポジトリを診断する
 
@@ -177,8 +177,8 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR ウォークスルー</sub>
 
-- **Story 動画とスライド。** 図にタイムラインと字幕を付け、**Export → Story video** で 1080p の動画（WebM または MP4、既定は 60 fps）に書き出せます。複数の図を 1 つのステージにまとめることもできます。CLI の `story video` は整数のフレームレート（`--fps 1..120`）に対応し、`story pptx` で編集可能な PowerPoint ファイル（`.pptx`）を作成できます。[Story の書き方](archify/references/story-authoring.md)
-- **PR ウォークスルー。** PR やブランチの変更点を示す図をローカルで作成します。許可を得たうえで、GitHub PR にはライトとダークの両方、GitLab MR には図ごとに 1 テーマの SVG を添付できます。`archify-pr` Skill は実質的な変更があるときに図解を提案します。[PR レビュー](archify/references/pr-review.md)
+- **Story 動画とスライド。** 図にタイムラインと字幕を付け、**Export → Story video** で 1080p の動画（WebM または MP4、既定は 60 fps）に書き出せます。複数の図を 1 つのステージにまとめることもできます。CLI の `story video` は整数のフレームレート（`--fps 1..120`）に対応し、`archify story pptx` で編集可能な PowerPoint ファイル（`.pptx`）を作成できます。[Story の書き方](archify/references/story-authoring.md)
+- **PR の解説と CI での差分検出。** PR やブランチの変更点を示す図をローカルで作成します。許可を得たうえで、GitHub PR にはライトとダークの両方、GitLab MR には図ごとに 1 テーマの SVG を添付できます。`archify-pr` Skill は実質的な変更があるときに図解を提案します。GitHub Actions では [`archify-action`](integrations/github-action/action.yml) を使って、差分があれば `fail-on-drift` でチェックを失敗させたり、同じ PR コメントに最新の結果を反映したりできます。[PR レビュー](archify/references/pr-review.md)
 
 ```text
 Use archify to add a guided story to this diagram and export it as a video.
@@ -291,6 +291,13 @@ npx skills use tt-a1i/archify@archify --agent codex
 Archify は固定の安定版マニフェストを GET して任意の更新リマインダーを表示することがありますが、更新をダウンロードしたりインストールしたりすることはありません。チェックに成功すると次回まで約 24 時間（±20%）待機し、失敗した場合はアクティブに使用していれば 6 時間後、その後は 24 時間後に再試行します。サーバーが受け取るのは通常の HTTP メタデータ（IP と時刻）だけで、バージョン、Agent、プロジェクトデータ、プロンプト、アカウント／デバイス ID、ETag は送信されません。更新するかどうか、いつ更新するかは常にあなたが決めます。`ARCHIFY_UPDATE_CHECK_DISABLED=1` を設定すると、ネットワーク通信とリマインダー状態の書き込みを無効化できます。時間のかかる確認はバックグラウンドで完了し、次回の納品時に通知できます。更新がある場合、幅と空きに余裕のある図では上部バーに、その他のページではフッターに閉じられる通知が表示されます。通知はオフラインで動作し、通信は行いません。Agent 用の更新プロンプトをワンクリックでコピーでき、リリースノートへのリンクもあります。`--no-update-notice` を指定するか `ARCHIFY_UPDATE_NOTICE_DISABLED=1` を設定すると、ページは変更されません。
 
 </details>
+
+### リリース情報を受け取る
+
+- GitHub リポジトリ上部の **Watch → Custom → Releases** を選ぶと、新しいリリースの通知が届きます。Star だけでは通知されません。
+- [リリースノートで変更点を確認](https://github.com/tt-a1i/archify/releases) · [フィードリーダーで購読](https://github.com/tt-a1i/archify/releases.atom)
+
+更新チェックを備えたバージョンでは、図の出力時にも新しい安定版をお知らせできます。古いバージョンでこの機能を利用するには、手動で更新してください。更新のタイミングは自分で選べます。自動インストールは行いません。
 
 ### 2. 説明から始める — リポジトリは不要
 
@@ -479,13 +486,15 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 }
 ```
 
-`meta.locale=en|zh-CN|zh-TW|es|ko|ar|ru|th|ja|pt-BR` はページタイトル、Legend、状態／エラー、アクセシビリティ、HTML/SVG の `lang` をローカライズします（記述された内容自体は変更しません）。該当しない場合は省略し、要求された言語の文言はそのまま維持し、英語へフォールバックした場合はその旨を明示してください。`meta.animation` は省略してください。Live の設定が保存されていない場合は Still で開きます。
+`meta.locale` はページタイトル、凡例、状態やエラーの表示、アクセシビリティ用のラベル、HTML/SVG の `lang` に適用されます。作成した図の文言はそのままです。Viewer には `en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR` の 10 言語が組み込まれています。`meta.translations` でメッセージのキーごとに訳文を指定すると、その項目だけを上書きできます。他の言語では [翻訳例](archify/examples/locales/) を参考に翻訳一式を指定してください。翻訳がない場合は英語に切り替わり、その旨が表示されます。
+
+`meta.animation` は省略してください。Viewer は読者が Live を保存している場合を除き、Still で開きます。旧形式の `trace` と `none` も受け付けますが、起動時の動作には影響しません。
 
 </details>
 
 ## 出力を探索して共有する
 
-`S` キーで **8 種類のプリセット**を切り替えられます。`classic`（既定）、`signal-flow`、`blueprint`、`editorial` のほか、手描き・イラスト風の `sketch`、`pastel`、`playbook`、`notebook` があります。アーキテクチャ図、ワークフロー図、シーケンス図、データフロー図、ライフサイクル図では **49 種類のセマンティックアイコン**（および非表示用の `none`）も使えます。
+`meta.visual_preset` で初期スタイルを指定し、`S` キーで **8 種類のプリセット**を切り替えられます。`classic`（既定）、`signal-flow`、`blueprint`、`editorial` のほか、手描き・イラスト風の `sketch`、`pastel`、`playbook`、`notebook` があります。アーキテクチャ図、ワークフロー図、シーケンス図、データフロー図、ライフサイクル図では **49 種類のセマンティックアイコン**（および非表示用の `none`）も使えます。
 
 単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** で変更が現在のページに残ります。元のファイルは書き換わらず、開き直すと元の図が表示されます。後で再適用するには JSON パッチをコピーまたはダウンロードしてください。
 
@@ -500,8 +509,9 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 1〜2 個のセマンティックロールを比較 | <kbd>L</kbd> または `LENS` |
 | ライブの全体レーダーを開く | <kbd>M</kbd> または `MAP` |
 | プレゼンテーションステージに入る | <kbd>F</kbd> |
-| ガイド付きストーリーを再生、または動画に書き出す（ストーリー付きの図） | モーション操作 → `Story` · Export → `Story video` |
-| ビジュアルスタイルを選択（`S` で循環）/ テーマ切り替え / Export を開く | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
+| ストーリーを再生し、動画や編集可能なスライドに書き出す（ストーリー付きの図） | モーション操作 → `Story` · Export → `Story video` · CLI `archify story pptx` |
+| Direct Edit で位置を揃え、変更を JSON パッチで保存する | Viewer ツールバー → `Edit` または <kbd>Shift+E</kbd> |
+| プリセットを切り替える / テーマを変える / Export を開く（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | ズーム / リセット | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
 安定したリンクで `#focus=<id>`、`#focus=<id>&reach=upstream|downstream`、`#relation=<id>`、`#route=<source>~<target>`、`#lens=<kind>~<kind>` を復元できます。Live は一時停止するまで接続の流れを繰り返し、意味的なプレビューは有限のままです。モーションは `prefers-reduced-motion` を尊重し、正規のエクスポートには含まれません。
@@ -529,7 +539,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [ロードマップ](ROADMAP.md)
 - [生成された Proof Lab](https://archify.si/gallery)
 
-Mermaid の自動パース、ホスティング型の共有、本格的な WYSIWYG 作図スイートは対象外です。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
+Mermaid の自動パース、ホスティング型の共有、本格的な WYSIWYG 作図スイートは対象外です。生成後はオフラインの **Direct Edit** で、ガイドに沿った位置合わせ、複数選択、スタイルの調整、JSON パッチからの復元ができます。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
 
 ## コミュニティ
 
@@ -564,6 +574,8 @@ Mermaid の自動パース、ホスティング型の共有、本格的な WYSIW
 
 ## コントリビュート
 
+Archify をベースに独立したパッケージを作成した方は、[コミュニティカタログに登録](community/README.md#submitting-a-package)できます。ガイドには折りたたみ式の例と中国語の手順もあります。
+
 Issue、プルリクエスト、実際の図の投稿を歓迎します。まずは[コントリビューションガイド](CONTRIBUTING.md)をご覧ください。不具合は再現可能なバグ報告フォームから、検証済みの図は[コミュニティショーケースフォーム](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)から投稿できます。過去のバイナリ履歴を避けて軽量にクローンする場合は `git clone --filter=blob:none https://github.com/tt-a1i/archify.git` を推奨します。&nbsp;·&nbsp;[LINUX&nbsp;DO](https://linux.do)
 
 ## Archify を支援する
@@ -592,7 +604,7 @@ Alipay で下の QR コードをスキャンするか、画像を保存して Al
 
 ## コントリビューター
 
-Archify の開発を支えてくれたすべての人に感謝します。[フォローしてみてください。](https://github.com/tt-a1i/archify/graphs/contributors) ❤️
+Archify の開発を支えてくれたすべての人に感謝します。[フォローしてみてください。](https://github.com/tt-a1i/archify/graphs/contributors) ❤️ · [archify.si でコントリビューターを探す ↗](https://archify.si/contributors)
 
 <p align="center"><a href="https://github.com/tt-a1i/archify/graphs/contributors"><img alt="Archify のコントリビューター" src="https://raw.githubusercontent.com/tt-a1i/archify/contributors/contributors.svg" width="1000" /></a></p>
 

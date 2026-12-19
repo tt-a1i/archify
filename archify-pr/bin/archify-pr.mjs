@@ -100,6 +100,16 @@ function missingCore({ error, searched }) {
 const resolved = resolveCore();
 if (!resolved.core) {
   missingCore(resolved);
+} else if (args.length === 1 && args[0] === '--review-guide') {
+  // Follow the CLI itself, including an ARCHIFY_BIN symlink, as Node does for imports.
+  const root = path.resolve(path.dirname(fs.realpathSync(resolved.core)), '..');
+  const guide = path.join(root, 'references', 'pr-review.md');
+  if (isFile(guide)) {
+    console.log(guide);
+  } else {
+    console.error('archify-pr/review-guide-missing: expected the core PR guide at ' + guide);
+    process.exitCode = 1;
+  }
 } else {
   const result = spawnSync(process.execPath, [resolved.core, ...args], { stdio: 'inherit' });
   if (result.error) {

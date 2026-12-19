@@ -1,6 +1,6 @@
 # Archify
 
-> Turn ideas, plans, Mermaid drafts, or code into offline interactive HTML diagrams (10 types) or 4-style explainers — zero syntax, CJK-aware auto layout, Direct Edit, 8 SVG presets (4 hand-drawn), 10 locales, `.excalidraw`/`.pptx`/1080p Story export, Kotlin Code Analysis & `archify-action` CI drift guard. Apache-2.0.
+> Turn ideas, Mermaid drafts, or code into offline interactive HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`/`.pptx`/1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
 
 Version: 3.4.1-dev.1
 Repository: https://github.com/tt-a1i/archify
@@ -8,46 +8,42 @@ Website: https://archify.si
 
 ## Install for the user
 
-If you are an agent asked to install Archify, do only the steps below. Tell the user what each command will run, then wait for them to confirm the scope before you install. Do not generate a diagram, scan a repository, or update anything else as part of installation.
+If asked to install Archify, do only these steps. Tell the user what each command runs, then confirm the scope before you install. Do not generate a diagram, scan a repo, or update anything else.
 
-Confirm this scope first:
+Confirm scope first:
+- Global (`--global`) or current project only.
+- Target agent (`cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin`).
 
-- Global (`--global`) or the current project only.
-- Target agent: the agent you are running in, unless the user names others. Switcher ids: `cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin`.
-
-1. Discover the skills. This only lists the package; it does not install it.
+1. Discover the skills (lists only, does not install):
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
 
-   If that times out or does not list both skills, use the GitHub source here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
+   If that times out or does not list both skills, use GitHub here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
 
-   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story video); `archify-pr` is the companion PR/MR Skill and requires `archify`.
+   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story); `archify-pr` is the companion PR/MR Skill (requires `archify`).
 
 2. Before either install command, inspect every selected agent destination. If an existing `archify` or `archify-pr` destination contains unmanaged files, stop and report the conflict before running the installer; preserve those files.
 
-   Install those skills for the confirmed agent (`--copy` copies files instead of symlinking; leave unmanaged files in place and stop on conflict; `--yes` only skips prompts for the confirmed scope):
+   Install (`--copy` copies files; `--yes` skips prompts for the confirmed scope):
 
    One agent:
-
    `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
 
-   Several agents:
-
+   All agents:
    `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes`
 
-   Omit `--global` for a project-only install. Do not add other skills, agents, sources, or force flags. On native Windows, install Devin in its own command without `--global`.
+   Omit `--global` for a project-only install. On native Windows, install Devin in its own command without `--global`. No other skills, agents, sources, or force flags.
 
-3. Verify with the installed package (`<installed-path>` is the directory reported for `archify`; `archify-pr` installs beside it):
+3. Verify (`<installed-path>` is the directory reported for `archify`; `archify-pr` sits beside it):
 
    `node <installed-path>/bin/archify.mjs doctor`
 
-   Report each selected target and its verification result. Say Archify is ready only for targets whose installation and doctor check succeeded; report skipped or failed targets separately. They can ask for any of the ten diagram types, or a one-page explainer. `/archify-pr` offers a diagram while they prepare a material pull request.
+   Report each target and result. Ready only where install and doctor succeeded; report skipped/failed separately. Supports ten diagram types, one-page explainers, and `/archify-pr` for material PRs.
 
-If you were only asked to install Archify, stop here and do not fetch the reference links below.
+If only asked to install, stop here.
 
 ## Documentation and verified examples
 
-- [Full reference](https://archify.si/llms-full.txt): Complete product facts, universal life & engineering scope, 10 diagram types, 4-style explainers, and FAQ.
-- [Comparison & guides](https://archify.si/compare) · [Benchmark](https://archify.si/benchmark) · [Scenario guide](https://archify.si/guide) · [Proof gallery](https://archify.si/gallery) · [Agent guide](https://archify.si/agent-diagrams) · [中文对比：draw.io / ProcessOn](https://archify.si/zh/compare)
-- [Life & community](https://archify.si/cases/explainer/first-rental) · [Leave workflow](https://archify.si/cases/life/leave-plan.workflow) · [Shanghai CityWalk](https://archify.si/cases/community/shanghai-citywalk)
-- [Technical cases](https://archify.si/cases/explainer/p99-tail-latency) · [MCO runtime case](https://archify.si/cases/mco-runtime)
+- [Full reference](https://archify.si/llms-full.txt): Product facts, 10 diagram types, 4-style explainers, and FAQ.
+- [Compare](https://archify.si/compare) · [Mermaid alt](https://archify.si/mermaid-alternative) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
+- [Cases](https://archify.si/cases/explainer/first-rental) · [Leave](https://archify.si/cases/life/leave-plan.workflow) · [CityWalk](https://archify.si/cases/community/shanghai-citywalk) · [P99](https://archify.si/cases/explainer/p99-tail-latency) · [MCO](https://archify.si/cases/mco-runtime)

@@ -39,12 +39,6 @@ test('local font declarations preserve the original families, weights and swap b
     assert.match(face.body, /unicode-range:\s*U\+0000-00FF/);
     assert.ok(manifest.fonts.some(font => font.file === face.file));
   }
-  for (const page of pages) {
-    const headPage = page.startsWith('cases/') || ['compare', 'benchmark'].includes(page) ? 'agent-diagrams' : page;
-    const head = fs.readFileSync(new URL(`../src/data/${headPage}-head.html`, import.meta.url), 'utf8');
-    assert.doesNotMatch(head, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-    assert.equal((head.match(/href="fonts\/fonts.css"/g) || []).length, 1);
-  }
 });
 
 test('tracked public staging ships authentic WOFF2 bytes, licenses and the CSS references', () => {
@@ -70,8 +64,7 @@ test('tracked public staging ships authentic WOFF2 bytes, licenses and the CSS r
   } finally { fs.rmSync(output, { recursive: true, force: true }); }
 });
 
-// Integration evidence is selected explicitly after the corresponding build.
-if (process.env.ARCHIFY_FONT_BUILD_CHECK === '1') test('built font links resolve to deployed bytes for both languages and the selected host', () => {
+test('built head links resolve to deployed bytes for both languages and the selected host', () => {
   const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
   const output = new URL(cloudflare ? '../dist-cloudflare/' : '../dist/', import.meta.url);
   const root = cloudflare ? 'https://archify.si/' : 'https://tt-a1i.github.io/archify/';
@@ -79,11 +72,15 @@ if (process.env.ARCHIFY_FONT_BUILD_CHECK === '1') test('built font links resolve
     const file = page === 'index' ? `${lang === 'zh' ? 'zh' : 'index'}.html` : `${lang === 'zh' ? 'zh/' : ''}${page}.html`;
     const html = fs.readFileSync(new URL(file, output), 'utf8');
     assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
-    const all = nodes(parse(html));
+    const head = nodes(parse(html)).find(node => node.tagName === 'head');
+    const all = nodes(head);
+    const icons = all.filter(node => node.tagName === 'link' && attr(node, 'rel') === 'icon');
+    assert.deepEqual(icons.map(icon => attr(icon, 'href')), ['assets/archify-mark.svg'], file);
     const documentUrl = cloudflare ? new URL(file.replace(/index\.html$/, '').replace(/\.html$/, ''), root) : new URL(file, root);
     const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
     const links = all.filter(node => node.tagName === 'link' && attr(node, 'href') === 'fonts/fonts.css');
     assert.equal(links.length, 1, file);
+    assert.equal(attr(links[0], 'rel'), 'stylesheet', file);
     assert.equal(new URL(attr(links[0], 'href'), base).href, `${root}fonts/fonts.css`, file);
   }
   const publishedCss = fs.readFileSync(new URL('fonts/fonts.css', output), 'utf8');

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { parse } from 'parse5';
 import { pageMetadata } from '../src/data/site-metadata.mjs';
 import { faqFacts } from '../src/data/faq-facts.mjs';
+import { pageFaqs } from '../src/data/page-faqs.mjs';
 import { sitePages } from '../src/data/site-urls.mjs';
 import { taskCases } from '../src/data/task-cases.mjs';
 import { sourceCases } from '../src/data/source-cases.mjs';
@@ -37,9 +38,9 @@ test('every page graph binds the software entity, public source, and license wit
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) assert.equal(article.about['@id'], app['@id']);
-    assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index', `${page}/${lang}: FAQPage scope`);
+    assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index' || Boolean(pageFaqs[page]), `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
   }
 });
@@ -73,6 +74,11 @@ test('built graphs describe software features and the localized Home-to-page nav
     'agent-diagrams': ['Agent Diagrams', 'Agent 画图'],
     compare: ['Compare', '工具对比'],
     benchmark: ['Benchmark', '基准测试'],
+    'mermaid-alternative': ['Mermaid Alternative', 'Mermaid 替代方案'],
+    'claude-code-codex-diagrams': ['Claude Code, Codex & Cursor', 'Claude Code / Codex / Cursor 指南'],
+    'offline-edit-excalidraw-pptx': ['Offline Edit & Exports', '离线编辑与导出'],
+    'pr-diff-ci-drift': ['PR Diff & CI Drift', 'PR Diff 与 CI 门禁'],
+    'local-offline-private-codebase': ['Local & Offline', '内网离线与私有仓'],
     gallery: ['Proof Lab', '验证作品集'],
     guide: ['Guide', '场景指南'],
     start: ['Get started', '开始使用'],
@@ -109,7 +115,13 @@ test('built graphs describe software features and the localized Home-to-page nav
       { '@type': 'ListItem', position: 1, name, item: home },
       { '@type': 'ListItem', position: 2, name: labels[page][index], item: `${home.replace(/\/$/, '')}/${page}` },
     ], file);
-    assert.equal(nodeOf(schema, 'FAQPage'), undefined, file);
+    if (pageFaqs[page]) {
+      const faq = nodeOf(schema, 'FAQPage');
+      assert.ok(faq, `${file}: expected FAQPage`);
+      assert.equal(faq.mainEntity.length, pageFaqs[page].length, file);
+    } else {
+      assert.equal(nodeOf(schema, 'FAQPage'), undefined, file);
+    }
   }
 });
 

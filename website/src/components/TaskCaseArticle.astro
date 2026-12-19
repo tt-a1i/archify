@@ -1,7 +1,6 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from './Navigation.astro';
-import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
 import { galleryEntryFor, taskCases } from '../data/task-cases.mjs';
@@ -24,7 +23,7 @@ const zh = lang === 'zh';
 const citationTitle = zh ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
 const markdownCitation = `[${citationTitle}](${canonicalUrl(item.page, lang)})\n\n${zh ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.'}`;
 ---
-<SiteLayout page={item.page} lang={lang} head={head} css={css}>
+<SiteLayout page={item.page} lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page={item.page} />
   <main class="agent-guide">

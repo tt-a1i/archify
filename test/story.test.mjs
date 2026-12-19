@@ -10,6 +10,9 @@ import vm from 'node:vm';
 import {scanStory,buildStory,draftStory} from '../archify/story/tool.mjs';
 import {compileBrief,draftBrief} from '../archify/story/story-plan.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from '../archify/story/output.mjs';
+import {buildStoryStageHtml} from '../archify/story/story-stage-html.mjs';
+import {SUPPORTED_LOCALES,registerLocale} from '../archify/renderers/shared/i18n.mjs';
+import {parse as parseHtml} from 'parse5';
 import {fixture as repositoryFixture} from './helpers/repository-evidence-fixture.mjs';
 import {createScratchDirectory} from './helpers/scratch-directory.mjs';
 
@@ -290,4 +293,81 @@ test('a package-only copy runs the full story chain outside the repository witho
   const attached=await run(['attach',input,plan,output],outside,entry);assert.equal(attached.status,0,attached.stderr+attached.stdout);assert.ok(embedded(fs.readFileSync(output,'utf8')).includes(facts.nodes[0].label));
   fs.writeFileSync(output,'previous standalone output');fs.unlinkSync(path.join(pack,'story/native-motion.js'));
   assert.equal((await run(['attach',input,plan,output],outside,entry)).status,1);assert.equal(fs.readFileSync(output,'utf8'),'previous standalone output');
+});
+
+test('story messages and stage chrome cover every bundled locale without collapsing non-Chinese tags to English',()=>{
+  const findAll=(node,match,out=[])=>{
+    if(match(node))out.push(node);
+    for(const child of node.childNodes||[])findAll(child,match,out);
+    return out;
+  };
+  const attr=(node,name)=>node?.attrs?.find(entry=>entry.name===name)?.value;
+  const text=(node)=>(node?.childNodes||[]).map(child=>child.nodeName==='#text'?child.value:text(child)).join('');
+  const messages=JSON.parse(fs.readFileSync(path.join(skill,'story/messages.json'),'utf8'));
+  const expectedStage={
+    en:{play:'Play',pause:'Pause',present:'Present',exporting:'Exporting 1080p video…',playbackTime:'Story playback time',steps:'Story steps',feedback:'Feedback'},
+    'zh-CN':{play:'播放',pause:'暂停',present:'演示',exporting:'正在导出 1080p 视频…',playbackTime:'讲解播放进度',steps:'讲解步骤',feedback:'反馈'},
+    'zh-TW':{play:'播放',pause:'暫停',present:'簡報',exporting:'正在匯出 1080p 影片…',playbackTime:'講解播放進度',steps:'講解步驟',feedback:'回饋'},
+    es:{play:'Reproducir',pause:'Pausar',present:'Presentar',exporting:'Exportando video 1080p…',playbackTime:'Tiempo de reproducción de la historia',steps:'Pasos de la historia',feedback:'Comentarios'},
+    ko:{play:'재생',pause:'일시정지',present:'프레젠테이션',exporting:'1080p 동영상 내보내는 중…',playbackTime:'스토리 재생 시간',steps:'스토리 단계',feedback:'피드백'},
+    ar:{play:'تشغيل',pause:'إيقاف',present:'عرض',exporting:'جارٍ تصدير فيديو 1080p…',playbackTime:'وقت تشغيل القصة',steps:'خطوات القصة',feedback:'ملاحظات'},
+    ru:{play:'Воспроизвести',pause:'Пауза',present:'Презентация',exporting:'Экспорт видео 1080p…',playbackTime:'Время воспроизведения истории',steps:'Шаги истории',feedback:'Отзыв'},
+    th:{play:'เล่น',pause:'พัก',present:'นำเสนอ',exporting:'กำลังส่งออกวิดีโอ 1080p…',playbackTime:'เวลาเล่นเรื่องราว',steps:'ขั้นตอนเรื่องราว',feedback:'ข้อเสนอแนะ'},
+    ja:{play:'再生',pause:'一時停止',present:'プレゼンテーション',exporting:'1080p 動画を書き出し中…',playbackTime:'ストーリー再生位置',steps:'ストーリーのステップ',feedback:'フィードバック'},
+    'pt-BR':{play:'Reproduzir',pause:'Pausar',present:'Apresentar',exporting:'Exportando vídeo 1080p…',playbackTime:'Tempo de reprodução da história',steps:'Etapas da história',feedback:'Feedback'},
+  };
+  for(const locale of SUPPORTED_LOCALES){
+    assert.deepEqual(Object.keys(messages[locale]||{}).sort(),['viewer.story.label','viewer.story.next','viewer.story.switch'],locale);
+    const html=buildStoryStageHtml({
+      plan:{title:'Stage',locale,duration:10,loop:false,steps:[{at:0,title:'One',body:''}]},
+      stageSvg:'<svg viewBox="0 0 100 100"></svg>',
+    });
+    const doc=parseHtml(html);
+    const byId=id=>findAll(doc,node=>attr(node,'id')===id)[0];
+    const byClass=cls=>findAll(doc,node=>(attr(node,'class')||'').split(/\s+/).includes(cls))[0];
+    const meta=JSON.parse(text(byId('story-stage-meta')));
+    const exp=expectedStage[locale];
+    assert.equal(meta.labels.play,exp.play,`${locale}: play`);
+    assert.equal(meta.labels.exporting,exp.exporting,`${locale}: exporting`);
+    assert.equal(text(byId('stage-play')),exp.pause,`${locale}: #stage-play text`);
+    assert.equal(text(byId('stage-present')),exp.present,`${locale}: #stage-present text`);
+    assert.equal(attr(byId('stage-range'),'aria-label'),exp.playbackTime,`${locale}: #stage-range aria-label`);
+    assert.equal(attr(byClass('steps'),'aria-label'),exp.steps,`${locale}: nav.steps aria-label`);
+    assert.equal(attr(byClass('stage-feedback-popover'),'aria-label'),exp.feedback,`${locale}: popover aria-label`);
+    if(locale!=='en'){
+      assert.notEqual(attr(byId('stage-range'),'aria-label'),expectedStage.en.playbackTime,`${locale}: playbackTime must be localized`);
+      assert.notEqual(attr(byClass('steps'),'aria-label'),expectedStage.en.steps,`${locale}: steps must be localized`);
+    }
+    if(locale!=='en'&&locale!=='zh-CN'){
+      assert.notEqual(meta.labels.exporting,expectedStage.en.exporting,`${locale}: exporting must not fall back to en`);
+      assert.notEqual(meta.labels.exporting,expectedStage['zh-CN'].exporting,`${locale}: exporting must not fall back to zh-CN`);
+    }
+  }
+  const trickyTrigger='Отзыв "A" & <B>';
+  const trickyCopied='Скопировано "1" & <ok>';
+  const trickyPause='Пауза <1> & "2"';
+  registerLocale('ru',{
+    'viewer.feedback.trigger':trickyTrigger,
+    'viewer.common.copied':trickyCopied,
+    'viewer.route.pause.label':trickyPause,
+  });
+  try{
+    const html=buildStoryStageHtml({
+      plan:{title:'Stage',locale:'ru',duration:10,loop:false,steps:[{at:0,title:'One',body:''}]},
+      stageSvg:'<svg viewBox="0 0 100 100"></svg>',
+    });
+    const doc=parseHtml(html);
+    const byId=id=>findAll(doc,node=>attr(node,'id')===id)[0];
+    const byClass=cls=>findAll(doc,node=>(attr(node,'class')||'').split(/\s+/).includes(cls))[0];
+    const copyBtn=findAll(doc,node=>attr(node,'data-copy-email')!==undefined)[0];
+    assert.equal(attr(byClass('stage-feedback-popover'),'aria-label'),trickyTrigger,'attribute value must round-trip without truncation');
+    assert.equal(attr(copyBtn,'data-copied-text'),trickyCopied,'data attribute must round-trip without truncation');
+    assert.equal(text(byId('stage-play')),trickyPause,'button text must escape HTML specials');
+    const meta=JSON.parse(text(byId('story-stage-meta')));
+    assert.equal(meta.labels.feedbackTrigger,trickyTrigger,'embedded JSON meta must remain raw unescaped text');
+    assert.equal(meta.labels.feedbackCopied,trickyCopied,'embedded JSON meta must remain raw unescaped text');
+    assert.equal(meta.labels.pause,trickyPause,'embedded JSON meta must remain raw unescaped text');
+  }finally{
+    registerLocale('ru');
+  }
 });

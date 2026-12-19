@@ -4,14 +4,13 @@ import { productChannel } from '../data/product-facts';
 import SupportedDiagrams from '../components/SupportedDiagrams.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
-import Brand from '../components/Brand';
+import Brand from '../components/Brand.astro';
 import SponsorsStrip from '../components/SponsorsStrip.astro';
 import ProductFacts from '../components/ProductFacts.astro';
 import ContributorsBand from '../components/ContributorsBand.astro';
 import { contributorLinks } from '../data/contributor-links';
 import { sourceRef } from '../data/product-facts';
 import { defaultProofLabels } from '../data/default-proof-labels.mjs';
-import head from '../data/index-head.html?raw';
 import css from '../styles/index.css?raw';
 import pageScript from '../scripts/index.js?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
@@ -31,7 +30,7 @@ const diagramTypes = [
 const installCommand = 'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes';
 const { lang = 'en' } = Astro.props;
 ---
-<SiteLayout page="index" lang={lang} head={versioned(head)} css={css}>
+<SiteLayout page="index" lang={lang} css={css}>
 
   <!-- NAV -->
   <Navigation page="index" />
@@ -479,7 +478,6 @@ const { lang = 'en' } = Astro.props;
     </div>
   </dialog>
 
-  <script is:inline src="assets/site-language.js"></script>
   <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
 
 </SiteLayout>

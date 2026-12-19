@@ -13,11 +13,11 @@ export const cli = path.join(skillRoot, 'bin/archify.mjs');
 export const ES_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/es.json'), 'utf8'));
 
 // locales/ holds the package-owned catalogs that meta.locale selects through
-// locales/manifest.json. examples/locales/fr.partial.json is the genericity
+// locales/manifest.json. test/fixtures/fr.partial.json is the genericity
 // proof — an unbundled language, deliberately partial to also exercise the
 // coverage/fallback contract.
 export const KO_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/ko.json'), 'utf8'));
-export const FR_PARTIAL_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/locales/fr.partial.json'), 'utf8'));
+export const FR_PARTIAL_TRANSLATIONS = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../fixtures/fr.partial.json', import.meta.url)), 'utf8'));
 export const MANIFEST = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/manifest.json'), 'utf8'));
 
 export const EXAMPLES = {

@@ -1,6 +1,31 @@
 # Explainer authoring
 
-An explainer turns an answer with a conclusion and some structure (an explanation, comparison, decision, diagnosis, review or plan) into one page. The page leads with the conclusion and shows the reasoning in panels with diagrams, tables, steps and short text. See [Choose the artifact](../SKILL.md#choose-the-artifact) for eligibility and mode rules. Ask for an explainer to generate it directly. The default `offer` mode suggests a page at most once per conversation for eligible answers and waits for a request. `on-demand` silences offers, while `proactive` and `always-on` opt in to automatic pages. A request to draw a system uses a native diagram type.
+## Offers and automatic pages
+
+Apply the [eligibility exclusions](../SKILL.md#explainer-pages) in every mode.
+A direct request gets a page without an offer. Otherwise follow the conversation instruction,
+then the active rules line, then the default.
+
+- `offer` (default). For a complex flow, diagnosis, comparison, decision, test or review report,
+  or plan that benefits from tables, steps or several sections, answer in text first.
+  End with one brief offer at most once per conversation. Wait for a request.
+- `on-demand`. Make a page only when asked and never offer one.
+- `proactive` (opt-in). Also make a page unasked for complex answers eligible for `offer`.
+- `always-on` (opt-in only). Give every eligible reply reaching a conclusion a compact page
+  of at most four panels.
+
+For an `offer` reply, end with a single sentence in the user's language, for example “Ask for an
+Explainer to get an offline, shareable page with the conclusion first, interactive diagrams and
+panels, or set `[archify explainer: proactive]` for automatic pages on complex answers or
+`[archify explainer: on-demand]` to silence offers.”
+
+Only when asked to switch modes, write or replace one line in the current agent's global rules file
+(such as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name the file.
+Deleting the line restores `offer`. Never switch to automatic pages unasked.
+
+- `[archify explainer: on-demand]` for “关闭 explainer 提示” or “only make pages when I ask”.
+- `[archify explainer: proactive]` for “以后复杂问答默认自动生成” or automatic pages for complex answers.
+- `[archify explainer: always-on]` for “always make a page”.
 
 This guide is the complete draft language. Write the draft from it directly.
 
@@ -281,10 +306,19 @@ When two examples need to start side by side below the conclusion, use `@answer 
 Use the generated light DOM for page content. The single-file page carries its frozen assets and native diagram payloads and must not fetch external resources automatically. The static check rejects hand-authored `<template>` elements with `shadowrootmode="open"` or `shadowrootmode="closed"`.
 
 ```sh
-node archify/bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
+node bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
 ```
 
-After a pass, keep the reply readable on its own: the conclusion in one to three lines, then, as the last line, a Markdown link to the page with a descriptive title in the user's language, such as `[查看测试报告](/abs/path/test-report.html)`. Do not list gates, and do not replace the link with a directory, a log or `--open`. The same reply shape applies whether the page was requested or made by the proactive or always-on mode in the Skill's Choose the artifact section. When finalize does not pass and repair stops, answer in text, say the page was not produced, and give no page link.
+After a pass, give the conclusion in one to three lines, including the key cause,
+numbers or recommendation. Put any update notice before the link. Use the same
+format in automatic modes. On the last line, put a Markdown link to the page with
+a descriptive title in the user's language, such as
+`[查看测试报告](/abs/path/test-report.html)`. Do not replace the link with a
+directory, a log or `--open`.
+
+Mention gates only for failures or remaining writing warnings. Do not paste the draft.
+When finalize does not pass and repair stops, answer in text, say the page was
+not produced, and give no page link.
 
 Link form: use the absolute local path as the Markdown link target, wrapped in `<...>` when it contains spaces, not `file://`. Hosts differ. A desktop or IDE chat that renders local Markdown links can open the page on click; a terminal interface may show it as styled text that does not open on click; for example, Codex CLI hyperlinks web URLs but not local files (openai/codex#25934, openai/codex#22585). Keep the absolute path so the page can still be opened by hand, and do not tell the user a link is clickable or was opened in a host where you have not seen that happen.
 
@@ -301,7 +335,7 @@ Writing warnings apply the [Writing](#writing) rules: sentences over 50 Chinese 
 ## Panel replacement
 
 ```sh
-node archify/bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
+node bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
 ```
 
 The replacement holds one `##` panel with the same stable ID; untouched content and frozen assets are preserved. Rerun finalize on the full draft when changing shared sources, the conclusion or document-wide structure.

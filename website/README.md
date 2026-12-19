@@ -1,6 +1,6 @@
 # Archify website
 
-The public website is an independent Astro + React + TypeScript project in this repository. It builds static files for GitHub Pages at `/archify/`; it does not add dependencies to the distributed Skill.
+The public website is an independent Astro + TypeScript project in this repository. It builds static files for GitHub Pages at `/archify/`; it does not add dependencies to the distributed Skill.
 
 ## Development
 
@@ -28,26 +28,26 @@ TypeScript stays on the supported 6.x line because the Astro checker currently r
 
 ## Source ownership
 
-- `src/pages/` renders the 25 routes in `sitePages` (`src/data/site-urls.mjs`) in both English and Chinese. Each language has seven main pages and 18 case articles. The homepages build as `index.html` and `zh.html`, with other Chinese routes under `zh/`. Contributor lists and cards have their own [route inventory](#contributor-cards).
+- `src/pages/` renders the 26 routes in `sitePages` (`src/data/site-urls.mjs`) in both English and Chinese. Each language has eight main pages and 18 case articles. The homepages build as `index.html` and `zh.html`, with other Chinese routes under `zh/`. Contributor lists and cards have their own [route inventory](#contributor-cards).
 - `src/layouts/SiteLayout.astro` and `src/components/Navigation.astro`: shared document and navigation.
-- `src/components/Brand.tsx`: shared server-rendered React identity; no unnecessary hydration is shipped. Future interactive React components can opt into Astro client directives.
-- `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation. The existing artifact builder imports the same card renderer and curated case metadata.
+- `src/components/Brand.astro`: the Archify logo in the shared navigation and homepage.
+- `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation and curated case metadata (while `scripts/build-gallery.mjs` imports only `CASES` to generate `docs/gallery/{artifacts,sources,manifest.json}`).
 - `src/data/site.ts`: version and content derived from the Skill package, canonical recipes and validated gallery manifest. Do not paste generated recipe JSON into pages.
-- `src/styles/` and `src/scripts/`: the original page styles and behavior, preserved for migration parity. Tailwind utilities use `tw:` prefixes and omit Preflight so existing CSS classes and variables retain their behavior.
-- `public/` holds website-only static files. [`scripts/stage-public.mjs`](scripts/stage-public.mjs) copies Git-tracked files into `.public/`, rejects symlinks and URL collisions, and stages Skill distribution separately. Add new static assets to Git before previewing them.
+- `src/styles/` and `src/scripts/`: shared and page-specific CSS and browser scripts.
+- `public/` holds website-only static files. [`scripts/stage-public.mjs`](scripts/stage-public.mjs) copies Git-tracked files (including the repository-root `llms.txt`) into `.public/`, rejects symlinks and URL collisions, and stages Skill distribution separately. Add new static assets to Git before previewing them.
 
 The `isPublicDocsPath` allowlist in `stage-public.mjs` controls which tracked files ship from `docs/`. All paths below are relative to that directory.
 
-- `.nojekyll`, `llms.txt`, `skill-updates/archify/stable.json` and `gallery/manifest.json`.
+- `.nojekyll`, `skill-updates/archify/stable.json` and `gallery/manifest.json` (`llms.txt` is staged directly from the repository root).
 - `gallery/artifacts/*.html` and `gallery/sources/*.json`.
-- PNG, JPG/JPEG, WebP, SVG, CSS and JS files directly in `assets/` or one of its `code-analysis-c7`, `code-analysis-views`, `community`, `explainer`, `life`, `sponsors` and `support` subdirectories.
+- Only the explicit allowlist of website-referenced images and SVGs under `assets/` (top-level diagram/brand/social assets, `code-analysis-views/{atlas,atlas-3d}.png`, `explainer/*.webp`, `life/*.webp`, and active `sponsors/` logos). README banners, QR codes, payment images, and review evidence stay in Git without being staged to the public website.
 - Artifacts and available inputs listed in [`PUBLISHED_CASES`](src/data/published-cases.mjs), HTML files directly under `cases/`, and the Astron runtime visual-check JSON and light/dark PNGs at 1440×900 and 2048×1320.
 
-`docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html` and the legacy page templates remain compatibility/visual baselines in this migration. They are **not** the deployed page source. Do not implement website features in those snapshots. The legacy builders still support artifact generation and existing integrations; the production website reads the underlying shared data directly. When deliberately changing the design or content in a later PR, review and update the baseline assertions explicitly rather than silently refreshing them.
+The legacy static HTML snapshots (`docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html`) and their page templates have been retired. The Astro project under `website/` is the single deployed website source; `scripts/build-gallery.mjs` maintains only `docs/gallery/{artifacts,sources,manifest.json}`.
 
 ## Validation and publishing
 
-`pnpm test` checks the homepage proof, release labels and legacy page anchors against the migration baseline. It verifies that allowlisted files retain their source bytes outside the exact SEO metadata block added to published HTML artifacts, and that excluded non-page files stay out of `dist/`.
+`pnpm test` checks the homepage proof, release labels, Astro anchors, gallery/start/guide DOM contracts, and privacy metrics. It verifies that allowlisted files retain their source bytes outside the exact SEO metadata block added to published HTML artifacts, and that excluded non-page files stay out of `dist/`.
 
 The existing real Chrome integration suite can run against the built site, including its `/archify` deployment prefix:
 
@@ -86,7 +86,7 @@ Cut over in this order:
 3. Add `archify.si` as a free Cloudflare zone. Inventory existing DNS records (including MX/TXT), registrar DNSSEC and DS records before changing nameservers; preserve records used by other services. Bind the root domain inside the Pages project, not only by adding DNS records.
 4. Change only `archify.si`'s nameservers at Dynadot to the two assigned by Cloudflare. Keep registration and renewal at Dynadot. Verify authoritative DNS, active zone/domain status and HTTPS certificate issuance before changing public links.
 5. Configure `www.archify.si` to redirect permanently to the root domain, preserving paths and query strings. Check both HTTP and HTTPS and avoid redirect loops. Keep the Pages preview available until formal-domain acceptance is complete.
-6. Test the formal domain through actual mainland networks without a proxy. Record operator, location, time and observed page/resource behavior; tests through a local proxy or an overseas runner do not establish mainland availability. The current site also uses Google Fonts and links to GitHub, so validate the full user journey.
+6. Test the formal domain through actual mainland networks without a proxy. Record operator, location, time and observed page/resource behavior; tests through a local proxy or an overseas runner do not establish mainland availability. Fonts are self-hosted under `public/fonts/`, and outbound actions still link to GitHub, so validate the full user journey.
 7. Only after acceptance, update README and repository website metadata. Social profile edits are a separate account action. Keep GitHub Pages and the old `skill-updates/archify/stable.json` endpoint available: existing installed Skills still request that URL. Do not change the Skill updater or install/update live Skills as part of this migration.
 
 For rollback, disable the Cloudflare deployment variable and roll back to the last verified Pages deployment; keep the old GitHub site available. Record DNS before any cutover so changes can be reversed deliberately. Removing a project is not a rollback: first detach custom domains and their DNS records to avoid dangling destinations.
@@ -103,7 +103,7 @@ The migration visual receipt is in `test/evidence/visual-parity.json`. Full-page
 
 ## Search and AI discovery
 
-The 25 localized routes serve translated body text and metadata in both languages before JavaScript runs. Language links navigate to real URLs, and the URL language takes precedence over stored preferences. Existing `?lang=` entry links migrate to the matching route and preserve other parameters and fragments. Guide drafts survive a language switch once in session storage, expire after 30 seconds, and are never placed in the URL or sent over the network.
+The 26 localized routes serve translated body text and metadata in both languages before JavaScript runs. Language links navigate to real URLs, and the URL language takes precedence over stored preferences. Existing `?lang=` entry links migrate to the matching route and preserve other parameters and fragments. Guide drafts survive a language switch once in session storage, expire after 30 seconds, and are never placed in the URL or sent over the network.
 
 `src/data/site-urls.mjs` defines the preferred `https://archify.si` URLs for both hosts. Each language has its own canonical and reciprocal `en`/`zh-Hans`/`x-default` links. GitHub Pages retains its `/archify` resource paths while pointing search engines to the official domain. Release identity and recipes come from this checkout: stable and development builds must not advertise each other's capabilities.
 

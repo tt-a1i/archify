@@ -459,6 +459,7 @@ test('authoring defaults point to the bounded automatic port rules and READMEs d
   }
   assert.match(fs.readFileSync(path.join(repoRoot, 'README_ZH.md'), 'utf8'), /共享的自动端点会确定性展开/);
   assert.match(fs.readFileSync(path.join(repoRoot, 'README_JA.md'), 'utf8'), /共有される自動接続点は決定論的に分散/);
+  assert.match(fs.readFileSync(path.join(repoRoot, 'README_KO.md'), 'utf8'), /자동 연결점을 분산.*입력이 같으면.*같은 위치/);
 });
 
 function settledDetourDataflow() {

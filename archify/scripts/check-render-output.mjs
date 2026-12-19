@@ -331,7 +331,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     // Dataflow exports identify their SVG with the stream choreography marker.
     const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
     const arrows = collectArrows(beforeLegend, {
-      useActualPoints: workflowV2, architecture, dataflow, inspectedPath,
+      useActualPoints: workflowV2, architecture, dataflow, sequence: Boolean(svgAttrs['data-sequence-column-fit']), inspectedPath,
     });
     const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
     addCheck(
@@ -399,12 +399,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       svgAttrs, fragment: beforeLegend, legendFragment, frames: compositionFrames, arrows,
     });
     const labelClearanceThreshold = qualityProfile === 'showcase' ? 4 : 2;
-    const labelRouteMeasurements = subpathLabelClearance({
-      labels: relationshipLabels,
-      routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
-      threshold: Number.MAX_VALUE,
-    });
-    const labelRouteClearance = subpathLabelClearance({
+    const { issues: labelRouteClearance, minimum: minLabelRouteClearance } = subpathLabelClearance({
       labels: relationshipLabels,
       routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
       threshold: labelClearanceThreshold,
@@ -458,7 +453,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         containerBorderRuns: containerBorderRuns.length,
         labelRouteClearanceIssues: labelRouteClearance.length,
         labelCanvasOverflowIssues: labelCanvasOverflow.length,
-        minLabelRouteClearance: minimumLabelRouteClearance(labelRouteMeasurements),
+        minLabelRouteClearance,
         desktopReadabilityIssues: desktopReadabilityIssue ? 1 : 0,
         viewportHeightIssues: viewportHeightIssue ? 1 : 0,
         minProjectedNodeTextPx: desktopReadability.evidence.minimumProjectedTextPx,
@@ -519,7 +514,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
           labelRect: roundedRect(hit.rect),
           clearance: Math.round(hit.clearance * 10) / 10,
           intersectionLength: Math.round((hit.intersectionLength || 0) * 10) / 10,
-          threshold: hit.threshold,
+          threshold: labelClearanceThreshold,
           from: hit.start.map((value) => Math.round(value * 10) / 10),
           to: hit.end.map((value) => Math.round(value * 10) / 10),
         })),
@@ -621,7 +616,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       'label_route_clearance',
       !labelClearanceIsError || labelRouteClearance.length === 0,
       labelRouteClearance.map((hit) => (
-        `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${hit.threshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
+        `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${labelClearanceThreshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
       )),
     );
     addCheck(
@@ -685,7 +680,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
-function collectArrows(fragment, { useActualPoints, architecture, dataflow, inspectedPath }) {
+function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequence, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
   let index = 0;
@@ -693,7 +688,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
   let previousTag = null;
   let previousTagEnd = 0;
 
-  for (const [tag, viewport] of svgTagsWithViewports(fragment)) {
+  for (const [tag, viewport, parent] of svgTagsWithViewports(fragment)) {
     const name = tag[2]?.toLowerCase();
     if (tag[1] || !['path', 'line'].includes(name)) continue;
     if (name === 'path') pathIndex += 1;
@@ -769,7 +764,8 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       from: attrs['data-edge-from'] || attrs['data-composition-edge-from'],
       to: attrs['data-edge-to'] || attrs['data-composition-edge-to'],
       id: attrs['data-edge-id'] || attrs['data-composition-edge-id'],
-      key: attrs['data-edge-key'],
+      // Sequence paths inherit the message key from their enclosing group.
+      key: attrs['data-edge-key'] ?? (sequence && parent?.name === 'g' ? parseHtmlSvgAttrs(parent.tag)['data-edge-key'] : undefined),
       label: attrs['data-edge-label'],
       offset: tag.index,
     });
@@ -912,32 +908,75 @@ function subpathCorridors({ routedRelations, ...options }) {
   return hits;
 }
 
-function subpathLabelClearance({ routedRelations, labels, threshold }) {
-  if (routedRelations.every(entry => entry.relation.routeSubpaths.length <= 1)) {
-    return collectLabelRouteClearance({ routedRelations, labels, threshold });
+// The report needs the global minimum even when no label violates the gate.
+// One hit within the search radius proves that no omitted route is closer.
+// Start locally so the shared spatial index can prune distant routes.
+function indexedLabelClearance(routedRelations, labels, threshold, include) {
+  const measure = radius => {
+    const hits = collectLabelRouteClearance({ routedRelations, labels, threshold: radius });
+    return include ? hits.filter(include) : hits;
+  };
+  let radius = Math.max(threshold, 32);
+  let hits = measure(radius);
+  if (!hits.length) {
+    // Every distance is bounded by the distance from a label corner to a
+    // route's first point. Stop even when the only routes are the labels' owners.
+    let extent = 0;
+    for (const { rect } of labels) extent = Math.max(extent, Math.abs(rect.x), Math.abs(rect.y));
+    for (const { points } of routedRelations) {
+      if (points.length) extent = Math.max(extent, Math.abs(points[0][0]), Math.abs(points[0][1]));
+    }
+    while (!hits.length && radius < 4 * extent) {
+      radius *= 4;
+      hits = measure(radius);
+    }
   }
-  // The shared helper deduplicates by relationship identity. Measure each piece
-  // independently, then preserve one nearest hit per label/relationship pair.
-  const hits = [];
+  return {
+    minimum: minimumLabelRouteClearance(hits),
+    // Match collectLabelRouteClearance's tolerance before rounding for display.
+    issues: hits.filter(hit => hit.clearance + 0.0001 < threshold),
+  };
+}
+
+function subpathLabelClearance({ routedRelations, labels, threshold }) {
+  if (!labels.length || routedRelations.length < 2) return { minimum: null, issues: [] };
+  if (routedRelations.every(entry => entry.relation.routeSubpaths.length <= 1)) {
+    return indexedLabelClearance(routedRelations, labels, threshold);
+  }
+  // Deduplicate whole relationships first. Numeric piece keys are distinct
+  // from SVG string keys, and each original relationIndex excludes its own label.
+  const pieces = [];
   const seen = new Set();
   for (const entry of routedRelations) {
     const relation = entry.relation;
     const identity = relation.key !== undefined ? `key:${relation.key}`
       : relation.id ? `id:${relation.from || ''}\0${relation.to || ''}\0${relation.id}` : `index:${entry.relationIndex}`;
-    if (seen.has(identity) || !routeParts(entry).length) continue;
+    const parts = routeParts(entry);
+    if (seen.has(identity) || !parts.length) continue;
     seen.add(identity);
-    const nearest = new Map();
-    for (const part of routeParts(entry)) {
-      for (const hit of collectLabelRouteClearance({ routedRelations: [part], labels, threshold })) {
-        const current = nearest.get(hit.labelRelationIndex);
-        if (!current || hit.clearance < current.clearance) nearest.set(hit.labelRelationIndex, {
-          ...hit, segmentIndex: hit.segmentIndex + part.segmentOffset,
-        });
-      }
+    for (const { points, segmentOffset } of parts) {
+      pieces.push({
+        points, relationIndex: entry.relationIndex,
+        relation: { key: pieces.length, owner: relation, segmentOffset },
+      });
     }
-    hits.push(...nearest.values());
   }
-  return hits;
+  const { minimum, issues } = indexedLabelClearance(pieces, labels, threshold, ({ labelRelation, otherRelation: { owner } }) => {
+    // A duplicate drawing can own the label under a different artifact index.
+    if (labelRelation.key !== undefined && owner.key !== undefined) return labelRelation.key !== owner.key;
+    return !(labelRelation.id && labelRelation.id === owner.id && labelRelation.from === owner.from && labelRelation.to === owner.to);
+  });
+  // Keep the first violating piece's position even if a later one is closer.
+  issues.sort((a, b) => a.otherRelation.key - b.otherRelation.key);
+  const nearest = new Map();
+  for (const hit of issues) {
+    const { owner, segmentOffset } = hit.otherRelation;
+    const pair = `${hit.otherRelationIndex}:${hit.labelRelationIndex}`;
+    const current = nearest.get(pair);
+    if (current && hit.clearance >= current.clearance) continue;
+    nearest.set(pair, { ...hit, otherRelation: owner, segmentIndex: hit.segmentIndex + segmentOffset });
+  }
+  return { minimum, issues: [...nearest.values()] };
 }
 
 function collectRelationshipLabelMasks(fragment, arrows) {
@@ -1460,6 +1499,7 @@ function collectSequenceNoteBorders({ svgAttrs, fragment, legendFragment, frames
   if (!svgAttrs['data-sequence-column-fit'] || svgAttrs.transform) return [];
   const segments = frames.filter(frame => frame.kind === 'segment' && !frame.shape);
   if (!segments.length) return [];
+  const arrowsByKey = new Map(arrows.map(arrow => [arrow.key, arrow]));
   const automaticCanvas = svgAttrs['data-reader-fit'] === 'width-first';
   const visibleLegend = (legendFragment ?? fragment).includes(' data-legend=""');
   const legendGroup = legendFragment?.match(/<g\b[^>]*\sdata-legend=""[^>]*>([\s\S]*?)<\/g>/i);
@@ -1482,7 +1522,7 @@ function collectSequenceNoteBorders({ svgAttrs, fragment, legendFragment, frames
     if (!owner?.['data-edge-key'] || !['context', 'fine'].includes(attrs['data-detail']) || attrs.transform || attrs.rotate || attrs.dx || attrs.dy) continue;
     const index = Number(owner['data-edge-key']);
     if (!Number.isSafeInteger(index) || index < 0) continue;
-    const arrow = arrows[index], arrowY = arrow?.routePoints?.[0]?.[1];
+    const arrowY = arrowsByKey.get(owner['data-edge-key'])?.routePoints?.[0]?.[1];
     if (!Number.isFinite(arrowY)) continue;
     const end = fragment.indexOf('</text>', tag.index + tag[0].length);
     if (end < 0) continue;
@@ -1573,7 +1613,7 @@ function collectLegendBoxes(fragment) {
 
   for (const match of fragment.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gi)) {
     const attrs = parseAttrs(match[1]);
-    const box = textBox(attrs, stripTags(match[2]).trim(), legendTextWidth);
+    const box = textBox(attrs, stripTags(match[2]).trim());
     if (box) boxes.push(box);
   }
 
@@ -1594,20 +1634,19 @@ function collectLegendCollisions(arrows, boxes) {
   return collisions;
 }
 
-// The footprint a legend entry reserves is the renderer's own: textUnits() at
-// TEXT_ADVANCE_EM (renderers/shared/legend.mjs). The default estimate below stays
-// as it is for the readability projection, which is deliberately conservative.
-function legendTextWidth(text, fontSize) {
+// Legend and sequence evidence use the same text units and advance as
+// renderers/shared/legend.mjs, including full-width characters and emoji.
+function estimatedTextWidth(text, fontSize) {
   const TEXT_ADVANCE_EM = 0.62;
   return Math.max(fontSize, textUnits(text) * fontSize * TEXT_ADVANCE_EM);
 }
 
-function textBox(attrs, text, measure = estimatedTextWidth) {
+function textBox(attrs, text) {
   const x = numberAttr(attrs, 'x');
   const y = numberAttr(attrs, 'y');
   const fontSize = Number.parseFloat(attrs['font-size'] || '10');
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(fontSize)) return null;
-  const width = measure(text, fontSize);
+  const width = estimatedTextWidth(text, fontSize);
   const anchor = attrs['text-anchor'] || 'start';
   let x1 = x;
   if (anchor === 'middle') x1 = x - width / 2;
@@ -1734,12 +1773,6 @@ function collectDesktopReadability(svgAttrs, fragment, contract) {
     semanticTextCount: entries.length,
   };
   return { evidence, issue: worst && hardFloorMet === false ? worst : null };
-}
-
-function estimatedTextWidth(text, fontSize) {
-  let units = 0;
-  for (const char of text) units += char.charCodeAt(0) > 255 ? 1.8 : 0.62;
-  return Math.max(fontSize, units * fontSize);
 }
 
 function properSegmentIntersection(a, b, c, d) {
@@ -1954,7 +1987,7 @@ export function checkRenderOutputFile(input) {
 
 function main(input) {
   if (!input || input === '-h' || input === '--help') {
-    console.error('Usage: node scripts/check-render-output.mjs <diagram.html|--stdin>');
+    console.error('Usage: node archify/scripts/check-render-output.mjs <diagram.html|--stdin>');
     return input ? 0 : 2;
   }
 

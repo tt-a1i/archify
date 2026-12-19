@@ -8,8 +8,8 @@ import test from 'node:test';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { attachPrPack } from '../archify/pr/attach.mjs';
 import { RISK_VERDICTS, fillAssets, findRiskVerdict, renderPackMarkdown, replacePackBlock, themedPicture } from '../archify/pr/markdown.mjs';
-import { resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
-import { attr, prepareStageSvg, visitAst } from '../archify/story/component-stage.mjs';
+import { compilePrStorySvg, resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
+import { attr, parseSvgElement, prepareStageSvg, textContent, visitAst } from '../archify/story/component-stage.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import { git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 import { parseXml } from './helpers/xml.mjs';
@@ -694,6 +694,70 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
   assert.match(prBody, /https:\/\/github\.com\/user-attachments\/assets\/archify-asset-3-/);
 });
 
+test('pr story validates local excerpts only inside the manifest directory without --repo-root', async (t) => {
+  const root = scratch();
+  const dir = path.join(root, 'pack');
+  fs.mkdirSync(dir);
+  const file = writePack(dir, { manifest: manifest({
+    story: {
+      duration: 16, stages: [{ view: 'topology' }],
+      steps: [{ at: 0, title: 'Checkout', body: 'Call the checkout service.' }],
+      detail: { view: 'topology', nodes: ['api'], start: 8, end: 15, title: 'api.mjs', path: 'api.mjs', lines: [1] },
+    },
+  }) });
+  const source = path.join(dir, 'api.mjs');
+  fs.writeFileSync(source, 'export const ok = true;\n');
+  const valid = await runFast(['pr', 'build', file, '--out-dir', path.join(root, 'output'), '--json']);
+  assert.equal(valid.status, 0, valid.stdout);
+  const svg = fs.readFileSync(JSON.parse(valid.stdout).story.svgs.light, 'utf8');
+  assert.match(svg, /export const ok = true/);
+  const outside = path.join(root, 'outside.mjs');
+  fs.renameSync(source, outside);
+  try {
+    fs.symlinkSync(outside, source, 'file');
+  } catch (error) {
+    if (error.code === 'EPERM') return t.skip('creating file symlinks requires privileges');
+    throw error;
+  }
+  const escaped = await runFast(['pr', 'validate', file, '--json']);
+  assert.equal(escaped.status, 1, escaped.stdout);
+  assert.equal(JSON.parse(escaped.stdout).diagnostics[0].code, 'pr-story/source-not-found');
+});
+
+test('pr story with --repo-root reads Git excerpts even when a conflicting local symlink sits beside the manifest', async (t) => {
+  const repo = changeRepository();
+  t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
+  const root = scratch();
+  const dir = path.join(root, 'pack');
+  fs.mkdirSync(dir);
+  const file = writePack(dir, { manifest: manifest({
+    baseRef: 'main',
+    headRef: 'feat/ledger',
+    story: {
+      duration: 16,
+      stages: [{ view: 'topology' }],
+      steps: [{ at: 0, title: 'Checkout', body: 'Inspect pinned Git API source.' }],
+      detail: { view: 'topology', nodes: ['api'], start: 8, end: 15, title: 'src/api.mjs', path: 'src/api.mjs', lines: [1, 2] },
+    },
+  }) });
+  const outside = path.join(root, 'outside.mjs');
+  fs.writeFileSync(outside, 'export const leaked = true;\n');
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(dir, 'src', 'api.mjs'), 'file');
+  } catch (error) {
+    if (error.code === 'EPERM') return t.skip('creating file symlinks requires privileges');
+    throw error;
+  }
+  const validated = await runFast(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
+  assert.equal(validated.status, 0, validated.stdout + validated.stderr);
+  const built = await runFast(['pr', 'build', file, '--out-dir', path.join(root, 'out'), '--repo-root', repo.root, '--json']);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  const svg = fs.readFileSync(JSON.parse(built.stdout).story.svgs.light, 'utf8');
+  assert.doesNotMatch(svg, /leaked/);
+  assert.match(svg, /return append\(\);/);
+});
+
 test('pr story validation fails closed on unknown views, bad timings, out-of-range code lines, risk verdicts, and hidden packs', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
@@ -886,6 +950,61 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
   assert.equal(emptyRes.status, 1);
   assert.equal(JSON.parse(emptyRes.stdout).diagnostics[0].code, 'pr-story/empty-diff');
   fs.rmSync(repo.root, { recursive: true, force: true });
+});
+
+function pairedStory(theme) {
+  const views = ['zh-CN', 'en'].map((locale, i) => ({
+    id: i ? 'after' : 'before', type: 'architecture', diagram: { meta: { locale } },
+  }));
+  const svg = '<svg viewBox="0 0 200 120"><g data-node-id="api" data-change="modified">'
+    + '<rect x="20" y="30" width="160" height="60"/>'
+    + '<g data-change-badge="modified"><rect x="155" y="35" width="18" height="13"/></g></g></svg>';
+  return compilePrStorySvg({
+    theme, pack: { views }, bakedViews: new Map(views.map(({ id }) => [id, new Map([[theme, svg]])])),
+    story: {
+      title: 'API transition', duration: 10,
+      stages: [{ view: 'before', end: 5 }, { view: 'after', start: 4 }],
+      pair: { before: 'before', after: 'after', at: 4, shared: [{ id: 'api', label: 'API & jobs' }] },
+      steps: [{ at: 0, title: 'Baseline' }, { at: 4, title: 'New label' }],
+    },
+  }).svg;
+}
+
+test('PR story adds a shared label without targeting a missing old label', () => {
+  const svg = pairedStory('light');
+  parseXml(svg);
+  const shared = visitAst(parseSvgElement(svg)).find(node => attr(node, 'id') === 'story-shared-api');
+  const label = visitAst(shared).find(node => attr(node, 'data-node-label') !== undefined);
+  assert.equal(textContent(label), 'API & jobs');
+  assert.doesNotMatch(svg, /data-story-shared-old-label/);
+});
+
+test('inline light and dark PR stories have disjoint keyframes and scoped animation bindings', () => {
+  const names = new Set();
+  for (const theme of ['light', 'dark']) {
+    const svg = pairedStory(theme);
+    const frames = [...svg.matchAll(/@keyframes ([\w-]+)\{/g)].map(match => match[1]);
+    assert.ok(frames.length > 0);
+    for (const name of frames) {
+      assert.ok(!names.has(name), `Duplicate keyframes ${name}`);
+      names.add(name);
+    }
+    const bindings = svg.split('\n').filter(line => line.includes('{animation:') && !line.startsWith('@media'));
+    assert.ok(bindings.length > 0);
+    for (const rule of bindings) {
+      assert.ok(rule.startsWith(`svg[data-theme="${theme}"][data-archify-bake] `), rule);
+      assert.ok(frames.includes(rule.match(/\{animation:([\w-]+)/)[1]));
+    }
+  }
+});
+
+test('PR story uses each view’s locale for badge text and font size, including the shared target badge', () => {
+  const svg = pairedStory('light');
+  const badges = visitAst(parseSvgElement(svg)).filter(node => attr(node, 'class') === 't-change-badge-modified');
+  assert.deepEqual(badges.map(node => [attr(node, 'font-size'), textContent(node)]), [
+    ['10.5', '~ 修改'], ['9.5', '~ Modified'], ['9.5', '~ Modified'],
+  ]);
+  assert.doesNotMatch(svg, /\[data-story-node-badge\] text\{font-size:/, 'one blanket size would override the different badge sizes');
 });
 
 test('labeled node badges lift clear of node titles they would otherwise cover', () => {

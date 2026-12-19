@@ -4,11 +4,13 @@ Code Analysis is an integrated Archify module. This document describes the imple
 
 ## Entry point and lifecycle
 
-From the Archify package directory:
+From the installed `archify/` package directory:
 
 ```sh
-npm start -- "/path/to/project" --ir architecture.json
+node bin/archify.mjs start "/path/to/project" --ir architecture.json
 ```
+
+(In a source repository checkout, `npm start -- "/path/to/project" --ir architecture.json` runs the same command.)
 
 `bin/archify.mjs` dispatches `start` to this module's `bin/serve.mjs`. The legacy `archify code-analysis serve` command reaches the same implementation. The unified entry supplies a temporary output directory when `--out` is omitted.
 
@@ -141,7 +143,7 @@ Source references with line numbers show a nine-line context window and highligh
 - `evaluate/rules/coupling/`: import-cycle, module-cycle, hub, concentration and internal-leak rules. Cycles are errors; see [Severity levels](docs/USAGE.md#severity-levels).
 - `evaluate/rules/architecture/`: opt-in layer boundary rules declared in the config.
 - `evaluate/rules/complexity/`: shared function complexity and nesting thresholds; measurements come from each language extractor.
-- `evaluate/rules/redundancy/`: the duplicate rule and its optional jscpd runner. `evaluate/` does not import `lib/`; the previous `lib/duplicates.mjs` entrypoint remains a compatibility re-export.
+- `evaluate/rules/redundancy/`: the duplicate rule and its optional jscpd runner. `evaluate/` does not import `lib/`; callers import duplicate helpers from `evaluate/index.mjs`.
 - `lib/`: the data stages (extract → graph → evaluate), config merging, intermediate-data checks, review (`review.mjs`: baseline, run comparison and comparability), AI tasks (`task.mjs`: task model and Markdown rendering) and evidence checks (`evidence.mjs`: captured source against the working tree).
 - `bin/check.mjs`: headless analysis for terminals and CI; `bin/task.mjs`: AI task export and evidence check; `bin/analyze-run.mjs`: one analysis run in a child process for the server.
 - `overlay/`: mapping and browser presentation; `overlay/page.mjs` is the whole analysis for one delivered page; `overlay/client/` holds the browser scripts and styles as plain files, inlined at build time by `overlay/client-assets.mjs`. `overlay/` builds on `lib/`, never the reverse.

@@ -1123,5 +1123,10 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     if (selected !== baseline) scene.viewBox[0] = canvasFor(selected).viewBox[0];
     return selected;
   }
-  return { separateCrossedBranches, LANE_STEP, relationshipLabelBox, ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT, legacySide, depthOrderedPorts, outerRowRoutes, segmentBox, outerWaypoints, outerRail, bandKey, planRelationships, corridorKey, planLaneOffsets, TRUNK_OFFSETS, TRUNK_SNAP, TRUNK_BRIDGE, TRUNK_CAP, TRUNK_LEG, DEFAULT_RELATIONSHIP_STROKE_WIDTH, relationshipStrokeWidth, isHorizontalSide, relationshipAutoRouted, sideAnchor, planTrunkAssignments, trunkCandidateShape, relationshipTrunkRuns, bundledRelationshipD, bundledTrunkPaths, cardinalityGlyphBox, placeRelationshipLabels, channelFallback, laneCandidates, selectRelationshipPlan, shortenCrossingApproach, relationshipInk, hasCrossingAtAlignedPorts, relationshipGeometryStaysClear, relationshipGeometryConflicts, selectDepthOrder, buildRelationshipPlan };
+  return {
+    separateCrossedBranches, relationshipLabelBox, ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT,
+    DEFAULT_RELATIONSHIP_STROKE_WIDTH, relationshipStrokeWidth, isHorizontalSide, relationshipAutoRouted,
+    bundledRelationshipD, bundledTrunkPaths, cardinalityGlyphBox, relationshipInk,
+    relationshipGeometryConflicts, buildRelationshipPlan,
+  };
 }

@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const checker = path.join(repoRoot, 'scripts', 'check-release-identity.mjs');
+const koreanDevelopmentBadge = '![개발 버전](https://img.shields.io/badge/version-2.13.0--dev.0-blue)';
+const koreanDevelopmentMarker = '**현재 개발 버전:** `v2.13.0-dev.0`';
 
 function writeFile(root, relativePath, content) {
   const target = path.join(root, relativePath);
@@ -93,12 +95,7 @@ function writeValidDevelopmentFixture(root, overrides = {}) {
     'README_EN.md': english,
     'README_ZH.md': chinese,
     'README_JA.md': japanese,
-    'README_KO.md': `**현재 개발 버전:** \`v${version}\` (안정 릴리스가 아닙니다).\n`,
-    'scripts/start-template.html': 'development · 开发版 · [[ARCHIFY_VERSION]]',
-    'scripts/guide-template.html': 'development · 开发版 · [[ARCHIFY_VERSION]]',
-    'scripts/gallery-template.html': 'development · 开发版 · [[ARCHIFY_VERSION]]',
-    'docs/index.html': `<span>development · v${version} · 开发版 · 9/9 checks</span>`,
-    'docs/start.html': `<span>development · v${version} · 开发版</span>`,
+    'README_KO.md': `${koreanDevelopmentBadge}\n\n${koreanDevelopmentMarker}\n`,
     'ROADMAP.md': `The current development line is \`v${version}\`; it contains the work under Changelog Unreleased and is not a stable release.`,
   };
   for (const [relativePath, content] of Object.entries({ ...files, ...overrides })) {
@@ -154,12 +151,7 @@ function writeValidStableFixture(root, overrides = {}) {
     'README_EN.md': english,
     'README_ZH.md': chinese,
     'README_JA.md': japanese,
-    'README_KO.md': `**현재 안정 버전:** \`v${version}\`\n`,
-    'scripts/start-template.html': 'stable · 稳定版 · [[ARCHIFY_VERSION]]',
-    'scripts/guide-template.html': 'stable · 稳定版 · [[ARCHIFY_VERSION]]',
-    'scripts/gallery-template.html': 'stable · 稳定版 · [[ARCHIFY_VERSION]]',
-    'docs/index.html': `<span>stable · v${version} · 稳定版 · 9/9 checks</span>`,
-    'docs/start.html': `<span>stable · v${version} · 稳定版</span>`,
+    'README_KO.md': `![안정 버전](https://img.shields.io/badge/version-2.13.0-blue)\n\n**현재 안정 버전:** \`v${version}\`\n`,
     'ROADMAP.md': `The current stable version is \`v${version}\`.`,
   };
   for (const [relativePath, content] of Object.entries({ ...files, ...overrides })) {
@@ -391,8 +383,6 @@ test('package, lockfile, Skill metadata, escaped Shields badge, and public docs 
     writeFile(fixture, 'README_EN.md', staleEnglish);
     writeFile(fixture, 'README_ZH.md', '![Version](https://img.shields.io/badge/version-2.13.0-blue)\n\nArchify 2.12 包含未发布能力。\n');
     writeFile(fixture, 'README_JA.md', '![Version](https://img.shields.io/badge/version-2.13.0-blue)\n\nArchify 2.12 は未リリース機能を含みます。\n');
-    writeFile(fixture, 'docs/index.html', '<span>Agent Skill · v2.12.0</span>');
-    writeFile(fixture, 'docs/start.html', '<span>Archify v2.12.0</span>');
 
     const result = runCheck(fixture);
     assert.notEqual(result.status, 0);
@@ -400,60 +390,48 @@ test('package, lockfile, Skill metadata, escaped Shields badge, and public docs 
     assert.match(result.stderr, /SKILL\.md metadata version 2\.12 must map to package 2\.13\.0-dev\.0/);
     assert.match(result.stderr, /README\.md must advertise development identity v2\.13\.0-dev\.0/);
     assert.match(result.stderr, /README_JA\.md must advertise development identity v2\.13\.0-dev\.0/);
-    assert.match(result.stderr, /docs\/index\.html must advertise development identity v2\.13\.0-dev\.0/);
-    assert.match(result.stderr, /docs\/start\.html must advertise development identity v2\.13\.0-dev\.0/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
 });
 
-test('landing proof receipt matches the current nine-check artifact contract', () => {
+test('README rejects any stale version badge even when a matching badge is also present', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {
-    writeValidDevelopmentFixture(fixture, {
-      'docs/index.html': '<span>development · v2.13.0-dev.0 · 开发版 · 8/8 checks</span>',
-    });
+    const mixed = [
+      '![Version](https://img.shields.io/badge/version-2.13.0--dev.0-blue)',
+      '![Stale](https://img.shields.io/badge/version-2.12.0-gray)',
+      '',
+      'Current development version: `v2.13.0-dev.0`',
+      '',
+    ].join('\n');
+    writeValidDevelopmentFixture(fixture, { 'README.md': mixed, 'README_EN.md': mixed });
 
     const result = runCheck(fixture);
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /docs\/index\.html proof receipt must say 9\/9/);
+    assert.match(result.stderr, /found badge versions: 2\.13\.0-dev\.0, 2\.12\.0/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
 });
 
-test('landing rejects every stale N/N contract count even when 9/9 is also present', () => {
+test('Raven is not a README agent-switcher target', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {
-    writeValidDevelopmentFixture(fixture, {
-      'docs/index.html': [
-        '<span>development · v2.13.0-dev.0 · 开发版 · 9/9 checks</span>',
-        '<span>legacy receipt · 7/7 checks</span>',
-      ].join('\n'),
-    });
+    const withRaven = [
+      '![Version](https://img.shields.io/badge/version-2.13.0--dev.0-blue)',
+      '',
+      'Current development version: `v2.13.0-dev.0`',
+      '<pre>npx skills add tt-a1i/archify --agent raven</pre>',
+      '',
+    ].join('\n');
+    writeValidDevelopmentFixture(fixture, { 'README.md': withRaven, 'README_EN.md': withRaven });
+    fs.appendFileSync(path.join(fixture, 'README_KO.md'), '[Raven](https://archify.si/start?agent=raven)\n');
 
     const result = runCheck(fixture);
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /every N\/N proof receipt must be exactly 9\/9; found 7\/7/);
-  } finally {
-    fs.rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test('Raven is not a generated agent-switcher target', () => {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
-  try {
-    writeValidDevelopmentFixture(fixture, {
-      'docs/start.html': [
-        '<span>development · v2.13.0-dev.0 · 开发版</span>',
-        '<button data-agent="raven">Raven</button>',
-        '<pre>npx skills add tt-a1i/archify --agent raven</pre>',
-      ].join('\n'),
-    });
-
-    const result = runCheck(fixture);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /docs\/start\.html: Raven is not an agent-switcher target/);
+    assert.match(result.stderr, /README\.md: Raven is not an agent-switcher target/);
+    assert.match(result.stderr, /README_KO\.md: Raven is not an agent-switcher target/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
@@ -479,26 +457,42 @@ test('the Japanese README must carry its own development marker, not the English
   }
 });
 
-test('the Korean README checks its own exact development identity without requiring a badge', () => {
+test('the Korean README requires both an exact escaped badge and its own development marker', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {
     writeValidDevelopmentFixture(fixture);
     const valid = runCheck(fixture);
     assert.equal(valid.status, 0, valid.stderr);
-    for (const marker of [
-      '**현재 개발 버전:** `v2.12.0-dev.0`',
-      '**현재 안정 버전:** `v2.13.0-dev.0`',
-      'Current development version: `v2.13.0-dev.0`',
+    for (const [badge, marker] of [
+      ['', koreanDevelopmentMarker],
+      [koreanDevelopmentBadge.replace('--dev', '-dev'), koreanDevelopmentMarker],
+      [koreanDevelopmentBadge.replace('2.13', '2.12'), koreanDevelopmentMarker],
+      [koreanDevelopmentBadge, '**현재 개발 버전:** `v2.12.0-dev.0`'],
+      [koreanDevelopmentBadge, '**현재 안정 버전:** `v2.13.0-dev.0`'],
+      [koreanDevelopmentBadge, 'Current development version: `v2.13.0-dev.0`'],
     ]) {
-      writeFile(fixture, 'README_KO.md', marker);
+      writeFile(fixture, 'README_KO.md', `${badge}\n\n${marker}\n`);
       const stale = runCheck(fixture);
-      assert.notEqual(stale.status, 0, marker);
+      assert.notEqual(stale.status, 0, `${badge} ${marker}`);
       assert.match(stale.stderr, /README_KO\.md must advertise development identity v2\.13\.0-dev\.0/);
-      assert.doesNotMatch(stale.stderr, /escaped badge/);
     }
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test('release identity requires the quoted core Skill version and exact generator tag', (t) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  writeValidDevelopmentFixture(fixture, {
+    'archify/SKILL.md': '---\nmetadata:\n  version: 2.13\n---\n',
+    'archify/assets/template.html': '<meta name="generator" content="archify 2.13.0-dev.0" />',
+  });
+
+  const result = runCheck(fixture);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /archify\/SKILL\.md metadata version/);
+  assert.match(result.stderr, /archify\/assets\/template\.html generator/);
 });
 
 test('renderer template generator carries the complete package prerelease identity', () => {
@@ -526,81 +520,6 @@ test('roadmap current identity follows the package release state', () => {
     const result = runCheck(fixture);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /ROADMAP\.md must declare the current development line as v2\.13\.0-dev\.0/);
-  } finally {
-    fs.rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test('generated public-page templates keep a development marker and version placeholder', () => {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
-  try {
-    writeValidDevelopmentFixture(fixture, {
-      'scripts/gallery-template.html': 'Proof Lab / 2.12.0',
-    });
-
-    const result = runCheck(fixture);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /scripts\/gallery-template\.html must use \[\[ARCHIFY_VERSION\]\] with development and 开发版 labels/);
-  } finally {
-    fs.rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test('stable public-page templates reject development labels on version-bearing fallbacks', () => {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
-  try {
-    writeValidStableFixture(fixture, {
-      'scripts/guide-template.html': [
-        '<span data-i18n="versionLabel">Scenario guide / development / v[[ARCHIFY_VERSION]]</span>',
-        "versionLabel:'Scenario guide / stable / v[[ARCHIFY_VERSION]]'",
-        "versionLabel:'场景指南 / 稳定版 / v[[ARCHIFY_VERSION]]'",
-      ].join('\n'),
-    });
-
-    const result = runCheck(fixture);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /scripts\/guide-template\.html must not label \[\[ARCHIFY_VERSION\]\] as development or 开发版/);
-  } finally {
-    fs.rmSync(fixture, { recursive: true, force: true });
-  }
-});
-
-test('public-page identity ignores compact SVG coordinates without hiding real version literals', () => {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
-  const templatePath = 'scripts/start-template.html';
-  const identity = 'development · 开发版 · [[ARCHIFY_VERSION]]';
-  const coordinates = 'M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4z';
-  try {
-    for (const pathElement of [
-      `<path d="${coordinates}"/>`,
-      `<path d='${coordinates}'/>`,
-      `<path aria-label="x > y" d = "${coordinates}"/>`,
-    ]) {
-      writeValidDevelopmentFixture(fixture, {
-        [templatePath]: `${identity}<svg>${pathElement}</svg>`,
-      });
-      const valid = runCheck(fixture);
-      assert.equal(valid.status, 0, valid.stderr);
-    }
-
-    // A nearby path attribute, another element's d attribute, and visible text
-    // still belong to the release-identity contract, not SVG coordinate data.
-    for (const content of [
-      `<svg><path data-version="2.12.0" d="${coordinates}"/></svg>`,
-      `<svg><path d="${coordinates}" data-version="2.12.0"/></svg>`,
-      `<div d="2.12.0"></div>`,
-      `<path-data d="2.12.0"></path-data>`,
-      `<svg><path aria-label="release d='2.12.0'" d="M0 0"/></svg>`,
-      `<div title="<path d='2.12.0'>"></div>`,
-      `<script>const markup = "<path d='2.12.0'>";</script>`,
-      `<path d="2.12.0"></path>`,
-      `<svg><path d="${coordinates}"/></svg><span>2.12.0</span>`,
-    ]) {
-      writeFile(fixture, templatePath, `${identity}${content}`);
-      const stale = runCheck(fixture);
-      assert.notEqual(stale.status, 0, content);
-      assert.match(stale.stderr, /scripts\/start-template\.html must use \[\[ARCHIFY_VERSION\]\]/);
-    }
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
   }

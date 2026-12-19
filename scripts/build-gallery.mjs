@@ -5,10 +5,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copySiteAssets } from './copy-site-assets.mjs';
-import { diagramTypeCopyReplacements } from './site-copy.mjs';
-
-import { CASES, renderCard } from '../website/src/data/gallery-presentation.mjs';
+import { NODE_COLLECTIONS } from '../archify/renderers/shared/node-collections.mjs';
+import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-semantics.mjs';
+import { CASES } from '../website/src/data/gallery-presentation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -16,22 +15,8 @@ const skillRoot = path.join(repoRoot, 'archify');
 const outputRoot = path.resolve(process.argv[2] || path.join(repoRoot, 'docs'));
 const artifactsRoot = path.join(outputRoot, 'gallery', 'artifacts');
 const sourcesRoot = path.join(outputRoot, 'gallery', 'sources');
-const templatePath = path.join(__dirname, 'gallery-template.html');
 const packageJson = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
 
-
-const SHAPES = {
-  architecture: ['components', 'connections'],
-  workflow: ['nodes', 'edges'],
-  sequence: ['participants', 'messages'],
-  dataflow: ['nodes', 'flows'],
-  lifecycle: ['states', 'transitions'],
-  erd: ['entities', 'relationships'],
-  class: ['types', 'relationships'],
-  tree: ['nodes', 'edges'],
-  timeline: ['events', 'transitions'],
-  waterfall: ['spans', 'phases'],
-};
 
 function digest(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -64,7 +49,8 @@ for (const item of CASES) {
   ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const validation = JSON.parse(checkOutput);
   const artifactBuffer = fs.readFileSync(artifactPath);
-  const [nodeKey, edgeKey] = SHAPES[item.type];
+  const nodeKey = NODE_COLLECTIONS[item.type];
+  const edgeKey = RELATIONSHIP_COLLECTIONS[item.type];
   const checksPassed = validation.checks.filter((check) => check.ok).length;
 
   entries.push({
@@ -73,14 +59,12 @@ for (const item of CASES) {
     subtitle: source.meta.subtitle || '',
     schemaVersion: source.schema_version,
     visualPreset: source.meta.visual_preset || 'classic',
-    animation: ['class', 'tree', 'timeline', 'waterfall'].includes(item.type)
-      ? artifactBuffer.toString('utf8').match(/<svg\b[^>]*\bdata-animation="([^"]+)"/)?.[1] || 'static'
-      : source.meta.animation || 'static',
+    animation: artifactBuffer.toString('utf8').match(/<svg\b[^>]*\bdata-animation="([^"]+)"/)?.[1] || 'static',
     engineeringProfile: source.meta.engineering_profile || null,
     nodeCount: Array.isArray(source[nodeKey]) ? source[nodeKey].length : 0,
     edgeCount: ['tree', 'waterfall'].includes(item.type)
-      ? source[nodeKey].filter(node => node.parent).length
-      : Array.isArray(source[edgeKey]) ? source[edgeKey].length : 0,
+      ? (Array.isArray(source[nodeKey]) ? source[nodeKey].filter((node) => node.parent).length : 0)
+      : edgeKey && Array.isArray(source[edgeKey]) ? source[edgeKey].length : 0,
     artifactBytes: artifactBuffer.byteLength,
     sourceBytes: sourceBuffer.byteLength,
     artifactSha256: digest(artifactBuffer),
@@ -122,27 +106,8 @@ const manifest = {
 };
 
 const manifestJson = JSON.stringify(manifest, null, 2);
-fs.writeFileSync(path.join(outputRoot, 'gallery', 'manifest.json'), `${manifestJson}\n`);
-
-const replacements = {
-  ...diagramTypeCopyReplacements(),
-  '[[ARCHIFY_VERSION]]': packageJson.version,
-  '[[ENTRY_COUNT]]': String(manifest.entryCount),
-  '[[CHECK_COUNT]]': String(manifest.checkCount),
-  '[[GALLERY_CARDS]]': entries.map(renderCard).join('\n'),
-  '[[MANIFEST_JSON]]': manifestJson.replace(/<\/script/gi, '<\\/script'),
-};
-
-let html = fs.readFileSync(templatePath, 'utf8');
-for (const [placeholder, value] of Object.entries(replacements)) {
-  html = html.split(placeholder).join(value);
-}
-if (/\[\[[A-Z0-9_]+\]\]/.test(html)) {
-  throw new Error('Gallery template contains unresolved placeholders');
-}
-const galleryPath = path.join(outputRoot, 'gallery.html');
-copySiteAssets(galleryPath);
-fs.writeFileSync(galleryPath, html);
+const manifestPath = path.join(outputRoot, 'gallery', 'manifest.json');
+fs.writeFileSync(manifestPath, `${manifestJson}\n`);
 
 console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
-console.log(path.join(outputRoot, 'gallery.html'));
+console.log(manifestPath);

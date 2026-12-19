@@ -1,7 +1,7 @@
-html[data-bauify="on"] path[data-edge-id], html[data-bauify="on"] text[data-edge-label-for], html[data-bauify="on"] .edge-label { opacity: .12; }
+html[data-bauify="on"] path[data-edge-id], html[data-bauify="on"] text[data-edge-label-for] { opacity: .12; }
 html[data-bauify="on"] g[data-node-id] { opacity: .35; transition: opacity .15s; }
 html[data-bauify="on"] g[data-node-id].bauify-mapped { opacity: 1; }
-html[data-bauify="on"] .guided-views, html[data-bauify="on"] [class*="story"], html[data-bauify="on"] [class*="chapter"] { opacity: .25; pointer-events: none; }
+html[data-bauify="on"] [class*="story"], html[data-bauify="on"] [class*="chapter"] { opacity: .25; pointer-events: none; }
 #bauify-layer { pointer-events: none; }
 #bauify-layer { --halo-red: #F43F5E; --halo-amber: #F59E0B; --halo-blue: #3B82F6; --halo-green: #10B981; --halo-grey: #94A3B8; }
 /* Rings sit outside Archify's own coloured border: a crisp core line plus a glow.
@@ -81,15 +81,12 @@ html[data-bauify="on"] .guided-views, html[data-bauify="on"] [class*="story"], h
 #bauify-overview[hidden] { display: none; }
 #bauify-overview h3 { margin: 4px 0 2px; font-size: 14px; }
 #bauify-overview .k { color: var(--text-muted, #94a3b8); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-top: 12px; }
-#bauify-overview .ov-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-#bauify-overview .ov-head .k { margin-top: 0; }
-#bauify-overview .ov-toggle { flex: none; width: 22px; height: 22px; padding: 0; border: 1px solid var(--panel-border, #1e293b); border-radius: 6px; background: none; color: var(--text-muted, #94a3b8); font: inherit; line-height: 1; cursor: pointer; }
 #bauify-overview .ev { color: var(--text-muted, #94a3b8); font-size: 11px; }
 #bauify-overview details { margin-top: 6px; }
 #bauify-overview summary { cursor: pointer; color: var(--text-muted, #94a3b8); font-size: 11px; }
 #bauify-overview .cov div { margin-top: 2px; }
 #bauify-overview.collapsed { width: auto; max-width: min(380px, calc(100vw - 32px)); padding: 8px 12px; }
-#bauify-overview.collapsed > :not(.ov-head):not(h3) { display: none; }
+#bauify-overview.collapsed > :not(h3) { display: none; }
 #bauify-overview.collapsed h3 { cursor: pointer; margin-bottom: 0; }
 .bauify-item { display: block; width: 100%; box-sizing: border-box; text-align: left; margin: 6px 0 0; padding: 6px 8px; border: 0; border-left: 2px solid #60A5FA; border-radius: 0 6px 6px 0; background: color-mix(in srgb, #60A5FA 8%, transparent); color: var(--text, #f8fafc); font: inherit; font-size: 12px; cursor: pointer; }
 .bauify-item.amber { border-left-color: #FBBF24; background: color-mix(in srgb, #FBBF24 10%, transparent); }
@@ -185,7 +182,6 @@ html:not([data-analysis-mode="standalone"]) #bauify-reader.collapsed > .reader-n
 #bauify-reader .technical summary { color: var(--text-muted, #94a3b8); }
 #bauify-reader .next-step { margin: 12px 0; padding: 12px; background: color-mix(in srgb, var(--backend-stroke, #34D399) 7%, transparent); border-radius: 8px; }
 #bauify-reader .next-step p { margin: 4px 0; }
-#bauify-reader .verdict-note { margin: 8px 0 16px; }
 html[data-bauify="on"] .cards, html[data-bauify="on"] .guided-views { display: none; }
 @media (min-width: 1001px) {
   html[data-bauify="on"] .container { width: 100%; max-width: none; }
@@ -193,7 +189,6 @@ html[data-bauify="on"] .cards, html[data-bauify="on"] .guided-views { display: n
   html[data-bauify="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) .diagram-container,
   html[data-bauify="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) #bauify-views,
   html[data-bauify="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) .cards { margin-right: 444px; }
-  html[data-bauify="on"] .guided-views { display: none; }
 }
 @media (max-width: 1000px) {
   /* In normal flow, the reader and canvas remain separately reachable. */
@@ -493,7 +488,6 @@ html[data-bauify-focus="on"] #bauify-layer g.count.focus rect { opacity: 1; }
 /* PR priorities use the workbench's existing surfaces, controls and colours. */
 html[data-bauify-context="pr"] #bauify-reader .pr-context { font-size: 13px; line-height: 1.55; margin: 12px 0 8px; }
 html[data-bauify-context="pr"] #bauify-reader .pr-context + .ev { font-size: 11px; margin: 6px 0; }
-html[data-bauify-context="pr"] #bauify-reader .workbench-steps { margin: 10px 0 14px; }
 html[data-bauify-context="pr"] #bauify-reader .comparison-banner { border: 0; border-left: 2px solid var(--panel-border); border-radius: 0; padding: 3px 0 3px 12px; margin: 14px 0; }
 html[data-bauify-context="pr"] #bauify-reader .comparison-banner.positive { border-left-color: var(--backend-stroke); }
 #bauify-reader .pr-head-checks { margin: 12px 0 16px; }
@@ -521,7 +515,6 @@ html[data-bauify-context="pr"] #bauify-reader .comparison-banner.positive { bord
 #bauify-reader .pr-origin { flex: none; padding: 1px 6px; border: 1px solid var(--panel-border); border-radius: 5px; color: var(--text-muted); font-size: 11px; line-height: 19px; font-weight: 400; }
 #bauify-reader .pr-assessment-summary { margin: 10px 0 5px; font-size: 14px; line-height: 1.6; font-weight: 600; }
 #bauify-reader .pr-assessment-scope { margin: 4px 0; color: var(--text-muted); font-size: 12px; line-height: 1.65; }
-#bauify-reader .pr-assessment-count { margin: 8px 0; color: var(--text-muted); font-size: 11px; }
 #bauify-reader .pr-review .priority-card { display: block; margin: 10px 0 0; padding: 12px 0 4px; border: 0; border-top: 1px solid var(--panel-border); border-radius: 0; }
 #bauify-reader .pr-review .pr-impact-record { display: block; }
 #bauify-reader .pr-review .pr-impact-record .quick-handoff.compact { display: flex; align-items: center; gap: 6px; }
@@ -648,7 +641,6 @@ html[data-bauify-fly="open"] #bauify-stage .stage-first { opacity: 0; transform:
 #bauify-stage .stage-first.collapsed { width: auto; padding-bottom: 12px; }
 #bauify-stage .stage-first.collapsed header { gap: 14px; }
 #bauify-stage .stage-first.collapsed .first-body { display: none; }
-#bauify-stage .first-lede { margin: 3px 0 4px; font-size: 12px; color: var(--fly-muted); }
 #bauify-stage .first-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; margin-top: 4px; padding: 6px 8px 6px 0; border: 0; border-radius: 10px; background: none; text-align: left; transition: background-color .15s; }
 #bauify-stage .first-row:hover { background: var(--fly-hover); }
 #bauify-stage .first-row .bar { align-self: stretch; border-radius: 2px; background: var(--fly-grey); }

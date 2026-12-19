@@ -2,12 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { cliConsole, cliCwd, cliEnv, setCliExitCode } from '../bin/cli/runtime.mjs';
 import { ChromeVisualBrowser, findChrome } from '../bin/visual-check.mjs';
 import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import {
+  EXPORT_TYPES as NATIVE_EXPORT_TYPES,
+  SvgExportError,
+  exportOutputPaths as resolveExportOutputPaths,
+  renderDiagramHtml,
+  themesFor as resolveThemesFor,
+} from '../renderers/shared/svg-export.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 
 import { prepareStageSvg } from './component-stage.mjs';
@@ -26,11 +33,10 @@ import { compileBrief, MAX_BRIEF_EXCERPT_LINES } from './story-plan.mjs';
 import { buildStoryPptx } from './story-pptx.mjs';
 import { buildStoryStageHtml } from './story-stage-html.mjs';
 import { compileStorySvg, createCompiledStoryTheme } from './story-svg.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
+import { BAKE_PRESETS, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
 import { buildStory, draftStory, readStoryView, scanStory } from './tool.mjs';
 
-const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXPORT_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
+const EXPORT_TYPES = new Set(NATIVE_EXPORT_TYPES);
 const LEGACY_ACTIONS = new Set(['scan', 'draft', 'attach']);
 const CHOREO_ACTIONS = new Set(['validate', 'svg', 'stage', 'video', 'pptx']);
 const PPTX_USAGE = 'archify story pptx <story.json|choreography.json> <output.pptx> [--theme light|dark] [--preset name] [--repo-root path] [--json]\n'
@@ -73,23 +79,21 @@ function readJsonFile(filePath, subject = {}) {
 }
 
 function themesFor(selection = 'both') {
-  if (!['both', 'light', 'dark'].includes(selection)) {
-    failChoreography('cli/unsupported-option', 'arguments', `Unknown theme "${selection}". Expected one of: both, light, dark.`, {
-      subject: { option: '--theme', value: selection },
-      supportedFixes: ['pass --theme both|light|dark'],
-    });
+  try {
+    return resolveThemesFor(selection);
+  } catch (error) {
+    if (error instanceof SvgExportError) {
+      failChoreography('cli/unsupported-option', 'arguments', error.message.endsWith('.') ? error.message : `${error.message}.`, {
+        subject: { option: '--theme', value: selection },
+        supportedFixes: ['pass --theme both|light|dark'],
+      });
+    }
+    throw error;
   }
-  return selection === 'both' ? [...BAKE_THEMES] : [selection];
 }
 
 function exportOutputPaths(output, themes) {
-  const resolved = path.resolve(cliCwd(), output);
-  const hasSvgExt = path.extname(resolved).toLowerCase() === '.svg';
-  const stem = hasSvgExt ? resolved.slice(0, -4) : resolved;
-  if (themes.length === 1) {
-    return { [themes[0]]: hasSvgExt ? resolved : `${resolved}.svg` };
-  }
-  return Object.fromEntries(themes.map((theme) => [theme, `${stem}-${theme}.svg`]));
+  return resolveExportOutputPaths(path.resolve(cliCwd(), output), themes);
 }
 
 function renderDiagramToHtml({ type, input, out, env = {} }) {
@@ -99,34 +103,20 @@ function renderDiagramToHtml({ type, input, out, env = {} }) {
       supportedFixes: [`use one of: ${[...EXPORT_TYPES].join(', ')}`],
     });
   }
-  const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
-  const result = spawnSync(process.execPath, [renderer, input, out], {
-    cwd: cliCwd(),
-    encoding: 'utf8',
-    stdio: 'pipe',
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...cliEnv(), ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
-  });
-  if (result.error || result.status !== 0) {
-    let diagnostics = [];
-    let message = 'Renderer failed before emitting a structured diagnostic.';
-    try {
-      const payload = JSON.parse((result.stderr || '').trim());
-      if (payload?.ok === false && Array.isArray(payload.diagnostics) && payload.diagnostics.length) {
-        diagnostics = payload.diagnostics;
-        message = payload.error || payload.diagnostics[0].message;
-      }
-    } catch {}
-    if (result.error) message = `Renderer process could not start: ${result.error.message}`;
-    const err = new StoryChoreographyError(message, {
-      code: diagnostics[0]?.code || 'internal/renderer-process',
-      stage: diagnostics.some((entry) => String(entry.code || '').startsWith('input/')) ? 'input' : 'render',
-      diagnostics,
-    });
-    if (diagnostics.length) err.archifyDiagnostics = diagnostics;
-    throw err;
+  try {
+    return renderDiagramHtml({ type, input, out, env, cwd: cliCwd(), baseEnv: cliEnv() });
+  } catch (error) {
+    if (error instanceof SvgExportError) {
+      const err = new StoryChoreographyError(error.message, {
+        code: error.code,
+        stage: error.stage,
+        diagnostics: error.diagnostics,
+      });
+      if (error.diagnostics.length) err.archifyDiagnostics = error.diagnostics;
+      throw err;
+    }
+    throw error;
   }
-  return fs.readFileSync(out, 'utf8');
 }
 
 function makeSourceLoader({ baseDir, repoRoot, viewDiagrams, inputPaths, htmlFacts = null, requireDetailSource = false }) {

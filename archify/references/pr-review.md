@@ -27,7 +27,36 @@ and `policy`. Compare the pins with the draft, inspect
 `git diff --find-renames <baseSha> <headSha>` and complete the title, summary
 and views in the intended manifest.
 
-On GitHub, use `policy.target` as the value of attach’s `--target`. A standalone rule such as `[archify pr: ask, target=comment]` in the repository root’s `AGENTS.md` or `CONTRIBUTING.md` sets the team preference. Preflight gives priority to explicit `--mode` and `--target`, then personal rules, then repository rules, then `ask` and `body`. Only a selected host’s personal rule, explicit personal path or explicit request can enable proactive attachment. Personal discovery supports Codex, Claude Code, Cursor and Devin using `HOME` or `USERPROFILE`; fallback discovery respects `on-demand` and never enables proactive attachment. Pass `--global-rules <path>` for a specific personal file. Small schema or migration changes remain candidates below the usual line threshold.
+On GitHub, use `policy.target` for attach’s `--target`. A standalone line
+such as `[archify pr: ask, target=comment]` in the repository root’s `AGENTS.md`
+or `CONTRIBUTING.md` sets the team preference. Each field resolves from
+explicit `--mode` or `--target`, then personal rules, then repository rules,
+then `ask` and `body`. Ignore examples in code blocks and HTML comments.
+
+### Personal rule discovery
+
+`--global-rules <path>` selects one personal file. Otherwise use the host
+detected from process markers or selected by `ARCHIFY_AGENT=codex|claude|cursor|devin`.
+Home comes from `HOME`, then `USERPROFILE`, then the operating system.
+
+| Host | Personal rules |
+| --- | --- |
+| Codex | `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`) |
+| Claude Code | `$CLAUDE_CONFIG_DIR/CLAUDE.md` (default `~/.claude/CLAUDE.md`) |
+| Cursor | `~/.cursor/AGENTS.md` |
+| Devin | `$XDG_CONFIG_HOME/devin/AGENTS.md` (default `~/.config/devin/AGENTS.md`) |
+
+- A matching host rule wins. With no directive or no identified host,
+  preflight checks other locations. `on-demand` wins, otherwise fallback
+  rules resolve to `ask`. For the selected mode, keep one shared explicit
+  target, use `body` with source `global-conflict` for conflicting targets,
+  or inherit the repository target if none is specified.
+- Fallback discovery never enables `proactive`. Only the selected host’s
+  personal rule, an explicit personal path or an explicit user request
+  (`--mode proactive`) can do that. Files inside the repository, including
+  symlink targets, retain the repository's `ask` cap.
+- Inspect the code before offering. Small schema and migration changes
+  remain candidates even below 40 changed lines.
 
 ## 2. Slice by dependency (change stacks)
 
@@ -119,7 +148,10 @@ with its three change-marked views.
   (`classic` when unset), and `pr build` stamps that unified preset onto the
   built view snapshot's `meta.visual_preset`; set `preset` on a view only when
   that view must override the pack preset.
-- For complex or cross-layer PRs, author `story` (`duration`, `stages`, optional
+
+### Story walkthrough
+
+- For complex or cross-layer PRs, author root-level `story` (`duration`, `stages`, optional
   `loop` defaulting to `true`, `nodeBadges` defaulting to `"labeled"` across
   both the story and static PR pack views including ERD/Class headers,
   `pair.shared`, `enter`/`connect`/`fade`/`focus`/`relabel`, `traces`, `metrics`,
@@ -255,3 +287,10 @@ updating the signed-in user's Archify comment.
 - A change legend that does not appear in the exported SVG means the authored
   canvas is too small for it: widen the diagram's authored size rather than
   hiding the legend.
+
+## 6. Wrap up
+
+Report local paths for a build or the preview for a dry run. Only after a
+successful publication include the target and returned asset URLs. Give
+view titles and objective counts. Leave severity and mergeability to the
+reviewer and report visual quality only if you inspected it.

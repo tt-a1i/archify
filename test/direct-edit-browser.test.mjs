@@ -144,6 +144,71 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     Archify.exportMenu.isOpen()]`);
   const empty = { schemaVersion: 1, diagramTitle: 'Sample Web App', nodes: {}, edges: {} };
 
+  await t.test('pathless edge parts cannot open an editor or leave a broken selection', async () => {
+    await open();
+    const state = await run(`(() => {
+      const svg = document.querySelector('.diagram-container > svg');
+      svg.insertAdjacentHTML('beforeend',
+        '<g data-edge-id="orphan" data-edge-from="api" data-edge-to="db" tabindex="0"><rect width="10" height="10"/></g>' +
+        '<g data-edge-id="plate" data-edge-from="api" data-edge-to="db"><text>Detached label</text></g>');
+      Archify.directEdit.enter();
+      const orphan = svg.querySelector('[data-edge-id="orphan"]');
+      orphan.focus();
+      orphan.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true }));
+      orphan.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      svg.querySelector('[data-edge-id="plate"] text').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return [errors, document.getElementById('direct-edit-input').hidden, document.getElementById('direct-edit-edge').hidden];
+    })()`);
+    assert.deepEqual(state, [[], true, true]);
+    await click(sql);
+    assert.equal(await run("document.getElementById('direct-edit-edge').hidden"), false);
+    assert.deepEqual(await edits(), empty);
+  });
+
+  await t.test('missing screen matrices leave dragging inert and text editing usable', async () => {
+    await open();
+    const route = 'path[data-edge-id="cdn-to-lb"]';
+    await run(`document.querySelector('${route}').removeAttribute('data-composition-points');
+      document.querySelector('${route}').getScreenCTM = () => null;
+      Archify.directEdit.enter();
+      document.querySelector('.diagram-container > svg').getScreenCTM = () => null;
+      document.querySelector('${title}').getScreenCTM = () => null;`);
+    const start = await point(title);
+    await mouse('mousePressed', start);
+    await mouse('mouseMoved', { ...start, x: start.x + 20 });
+    await mouse('mouseReleased', { ...start, x: start.x + 20 });
+    assert.deepEqual(await edits(), empty);
+    await run("delete document.querySelector('.diagram-container > svg').getScreenCTM");
+    await change(title, 'New API');
+    assert.equal((await edits()).nodes.api.label, 'New API');
+    // A real path can still supply a label anchor without a points attribute.
+    await run(`document.querySelector('${route}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    assert.equal(await focused(), 'direct-edit-input');
+    await send('Input.insertText', { text: 'TLS' });
+    await key('Enter');
+    assert.equal((await edits()).edges['cdn-to-lb'].label, 'TLS');
+    await run('Archify.directEdit.reset()');
+    assert.deepEqual(await run('errors'), []);
+  });
+
+  await t.test('clearing a sublabel tolerates an empty sigil or an icon without a transform', async () => {
+    await open();
+    const { shifted, ...result } = await run(`(() => {
+      const tile = document.querySelector('#node-users [data-sigil-anchor]');
+      const icon = tile.firstElementChild;
+      icon.removeAttribute('transform');
+      document.querySelector('#node-auth').insertAdjacentHTML('beforeend', '<g data-sigil-anchor=""></g>');
+      const edit = Archify.directEdit;
+      edit.enter();
+      const applied = edit.applyPatch({ ...edit.patch(), nodes: { users: { sublabel: '' }, auth: { sublabel: '' } } });
+      const shifted = icon.getAttribute('transform');
+      edit.undo();
+      return { applied, shifted, restored: icon.getAttribute('transform'), patch: edit.patch(), errors };
+    })()`);
+    assert.match(shifted, /^translate\(0 -?[\d.]+\)$/);
+    assert.deepEqual(result, { applied: true, restored: null, patch: empty, errors: [] });
+  });
+
   await open('&embed=1');
   await key('E', shift);
   assert.deepEqual(await mode(), [false, false, false]);

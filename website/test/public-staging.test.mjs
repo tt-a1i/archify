@@ -15,10 +15,11 @@ test('public staging retains required downloads, site assets and published cases
   const required = [
     '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
     'gallery/artifacts/agent-tool-call.workflow.html', 'gallery/sources/agent-tool-call.workflow.json',
-    'assets/archify-mark.svg', 'assets/archify-social-preview.png', 'assets/site-language.js', 'assets/site-navigation.css',
-    'assets/code-analysis-c7/finding-evidence.jpg', 'assets/code-analysis-views/atlas.png',
-    'assets/community/discord.svg', 'assets/explainer/finalize-delivery.webp', 'assets/life/job-search.lifecycle.webp',
-    'assets/sponsors/Devin_Primary_Logo.svg', 'assets/support/alipay.png',
+    'assets/archify-mark.svg', 'assets/archify-social-preview.png',
+    'assets/code-analysis-views/atlas.png', 'assets/code-analysis-views/atlas-3d.png',
+    'assets/explainer/finalize-delivery.webp', 'assets/life/job-search.lifecycle.webp',
+    'assets/sponsors/Devin_Primary_Logo.svg', 'assets/sponsors/modelflare-logo-dark.png',
+    'assets/sponsors/yuzuapi-logo-light.svg', 'assets/sponsors/yuzuapi-logo-dark.svg',
     'cases/community/shanghai-citywalk.html', 'cases/mco-runtime.architecture.json',
     'cases/explainer/finalize-delivery.html', 'cases/explainer/finalize-delivery.archify.md',
     'cases/life/job-search.lifecycle.html', 'cases/life/job-search.lifecycle.json',
@@ -30,6 +31,97 @@ test('public staging retains required downloads, site assets and published cases
     'cases/astron-agent-runtime.architecture.visual-check.2048x1320.dark.png',
   ];
   for (const file of required) assert.ok(fs.statSync(path.join(output, file)).isFile(), file);
+  assert.deepEqual(
+    fs.readFileSync(path.join(output, 'llms.txt')),
+    fs.readFileSync(fileURLToPath(new URL('../../llms.txt', import.meta.url))),
+    'llms.txt must be staged directly from the repository root',
+  );
+  // Explicit retirement contract for non-page docs/assets URLs blocked from public staging.
+  const retiredNonPageAssets = [
+    // support/ payment QR codes (kept in repo for README sponsorship, never staged)
+    'assets/support/alipay.png',
+    'assets/support/wechat-pay.png',
+    // sponsors/ inactive banners & paused placements (kept in repo, never staged)
+    'assets/sponsors/archify-kimi-work.png',
+    'assets/sponsors/modelflare-banner-en.png',
+    'assets/sponsors/modelflare-banner-ja.png',
+    'assets/sponsors/modelflare-banner-ko.png',
+    'assets/sponsors/modelflare-banner-zh.png',
+    'assets/sponsors/openlux-logo.png',
+    // community/ icons & QR codes used only in READMEs
+    'assets/community/discord.svg',
+    'assets/community/qq-qr.png',
+    'assets/community/qq.svg',
+    'assets/community/shanghai-citywalk.png',
+    'assets/community/wechat-qr.png',
+    'assets/community/wechat.svg',
+    // README hero, product screenshots, and share cards
+    'assets/archify-demo-lens.png',
+    'assets/archify-demo-reach.png',
+    'assets/archify-demo-route.png',
+    'assets/archify-dsh-lockup.svg',
+    'assets/archify-light.png',
+    'assets/archify-menu.png',
+    'assets/archify-readme-hero.png',
+    'assets/archify-route-share-card.png',
+    'assets/architecture-delta-proof.jpg',
+    'assets/explainer-p99-zh.png',
+    'assets/explainer-tls-en.png',
+    'assets/mco-runtime-reach-share-card.png',
+    'assets/mco-runtime-share-card.png',
+    // review evidence kept in repo outside the public website
+    'assets/code-analysis-c7/finding-evidence.jpg',
+    'assets/code-analysis-c7/findings-list.jpg',
+    'assets/code-analysis-c7/overview-map.jpg',
+    'assets/workflow-routing-clarity/maka-after.png',
+    'assets/workflow-routing-clarity/maka-before.png',
+    'assets/workflow-routing-clarity/openpi-after.png',
+    'assets/workflow-routing-clarity/openpi-before.png',
+    // deleted legacy static site & zero-reference assets
+    'assets/site-language.js',
+    'assets/site-navigation.css',
+    'assets/sponsors/evermind-archify-raven.png',
+    'assets/claude-skills-settings.png',
+    'assets/code-analysis-views/classic-source.png',
+    'assets/code-analysis-views/roadmap-phases.png',
+    'assets/drilldown-api-dataflow.back-bar.1440x900.dark.png',
+    'assets/drilldown-overview.1440x900.dark.png',
+    'assets/drilldown-overview.1440x900.light.png',
+    'assets/drilldown-overview.visual-check.json',
+  ];
+  for (const file of retiredNonPageAssets) {
+    assert.equal(fs.existsSync(path.join(output, file)), false, `${file} must not be staged`);
+  }
+  const allowedAssets = new Set([
+    'assets/archify-architecture.png', 'assets/archify-class.png', 'assets/archify-dark.png',
+    'assets/archify-dataflow.png', 'assets/archify-erd.png', 'assets/archify-lifecycle.png',
+    'assets/archify-lockup-dark.svg', 'assets/archify-lockup-light.svg', 'assets/archify-mark.svg',
+    'assets/archify-sequence.png', 'assets/archify-social-preview.png', 'assets/archify-timeline.png',
+    'assets/archify-tree.png', 'assets/archify-waterfall.png', 'assets/archify-workflow.png',
+    'assets/code-analysis-views/atlas.png', 'assets/code-analysis-views/atlas-3d.png',
+    'assets/explainer/finalize-delivery.webp', 'assets/explainer/first-rental.webp',
+    'assets/explainer/p99-tail-latency.webp', 'assets/explainer/tls-first-visit.webp',
+    'assets/life/job-search.lifecycle.webp', 'assets/life/leave-plan.workflow.webp',
+    'assets/life/monthly-money.dataflow.webp', 'assets/life/renting.sequence.webp',
+    'assets/sponsors/Devin_Primary_Logo.svg', 'assets/sponsors/Devin_Primary_Logo_Light.svg',
+    'assets/sponsors/Devin_Symbol.svg', 'assets/sponsors/Devin_Symbol_Light.svg',
+    'assets/sponsors/modelflare-logo-dark.png', 'assets/sponsors/yuzuapi-logo-dark.svg',
+    'assets/sponsors/yuzuapi-logo-light.svg',
+  ]);
+  const stagedAssets = [];
+  const walkAssets = (dir, prefix = 'assets') => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (rel === 'assets/contributors') continue;
+        walkAssets(path.join(dir, entry.name), rel);
+      } else {
+        stagedAssets.push(rel);
+      }
+    }
+  };
+  walkAssets(path.join(output, 'assets'));
+  assert.deepEqual(new Set(stagedAssets), allowedAssets, 'staged docs/assets must match the independent allowlist exactly');
 });
 
 test('public staging excludes internal and untracked files and rejects symlinks and URL collisions', () => {
@@ -39,12 +131,15 @@ test('public staging excludes internal and untracked files and rejects symlinks 
   const write = (file, text) => { const target = path.join(root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); };
   try {
     git('init', '-q');
+    write('llms.txt', 'root install brief');
     write('docs/index.html', 'legacy page');
     write('docs/cases/demo.html', 'interactive artifact');
     const internal = [
+      'llms.txt',
       'specs/explainer/examples/comparison.md', 'skill-embedded-optional-update-notifier-design.md',
       'article-cover.jpg', 'evidence/review/shot.png', 'assets/code-analysis-c7/review-20261112/native-base-finding.jpg',
       'assets/workflow-routing-clarity/maka-after.png', 'assets/drilldown-overview.visual-check.json',
+      'assets/support/alipay.png', 'assets/sponsors/archify-kimi-work.png',
       'cases/explainer/narrative-refactor-demo.archify.md', 'cases/draft.json', 'cases/life/draft.html',
       'cases/astron-agent-runtime.architecture.visual-check.800x600.dark.png',
       'gallery/artifacts/drafts/demo.html', 'gallery/sources/draft.html', 'skill-updates/archify/preview.json',
@@ -56,9 +151,10 @@ test('public staging excludes internal and untracked files and rejects symlinks 
     for (const file of untracked) write(`docs/${file}`, 'local only');
     write('website/public/local.svg', 'local only');
     stagePublic(root, output);
+    assert.equal(fs.readFileSync(path.join(output, 'llms.txt'), 'utf8'), 'root install brief');
     assert.equal(fs.readFileSync(path.join(output, 'cases/demo.html'), 'utf8'), 'interactive artifact');
     assert.equal(fs.existsSync(path.join(output, 'new.svg')), true);
-    for (const file of ['index.html', 'local.svg', ...internal, ...untracked]) {
+    for (const file of ['index.html', 'local.svg', ...internal.filter(item => item !== 'llms.txt'), ...untracked]) {
       assert.equal(fs.existsSync(path.join(output, file)), false, file);
     }
     fs.symlinkSync(path.join(root, 'docs/private-note.txt'), path.join(root, 'docs/link.txt'));

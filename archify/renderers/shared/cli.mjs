@@ -20,6 +20,7 @@ import {
 } from './atomic-output.mjs';
 import { registerLocale, localeDiagnostics } from './i18n.mjs';
 import { prepareDiagramBrandMarks } from './brand-marks.mjs';
+import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
 import {
   collectExplanations,
   collectPayloads,
@@ -127,7 +128,7 @@ export async function loadDiagramWithBrandMarks(options) {
   return loaded;
 }
 
-const START_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
+const START_TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 
 function isFilesystemError(error) {
   return typeof error?.code === 'string'

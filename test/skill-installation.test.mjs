@@ -260,6 +260,12 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     });
     assert.equal(explicitBin.status, 0, explicitBin.stderr);
     assert.match(explicitBin.stdout, /Usage:/);
+
+    const guide = runWrapper(cwd, 'archify-pr', ['--review-guide'], {
+      ARCHIFY_BIN: path.join(repoRoot, 'archify', 'bin', 'archify.mjs'),
+    });
+    assert.equal(guide.status, 0, guide.stderr);
+    assert.equal(guide.stdout.trim(), fs.realpathSync(path.join(repoRoot, 'archify', 'references', 'pr-review.md')));
   });
   await t.test('installed companion delegates to a sibling core Skill', () => {
     const cwd = createTarget('dual');
@@ -275,6 +281,17 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     const validate = runWrapper(cwd, 'archify-pr', ['pr', 'validate', writePack(cwd), '--json']);
     assert.equal(validate.status, 0, validate.stderr);
     assert.equal(JSON.parse(validate.stdout).ok, true);
+
+    const file = path.join(installedSkill(cwd, 'archify'), 'references', 'pr-review.md');
+    const guide = runWrapper(cwd, 'archify-pr', ['--review-guide']);
+    assert.equal(guide.status, 0, guide.stderr);
+    assert.equal(guide.stdout.trim(), fs.realpathSync(file));
+
+    fs.unlinkSync(file);
+    const missing = runWrapper(cwd, 'archify-pr', ['--review-guide']);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /archify-pr\/review-guide-missing/);
+    assert.equal(missing.stdout, '');
   });
   await t.test('maintainers can still explicitly select the internal review Skill', () => {
     const result = install(source, ['--skill', 'archify-review']);

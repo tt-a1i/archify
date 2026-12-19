@@ -798,6 +798,24 @@ test('compact finalize retains owners referenced by index and path when the summ
   });
 });
 
+test('compact finalize keeps the last requesting diagnostic when making room for its repair owner', () => {
+  const diagnostics = Array.from({ length: 9 }, (_, index) => ({
+    code: `layout/check-${index}`, message: `Failure ${index}`, subject: { path: `/checks/${index}` },
+  }));
+  diagnostics[8].evidence = { verifiedRepair: { kind: 'optional-component-size' } };
+  for (const reference of [{ verifiedRepairIndex: 8 }, { verifiedRepairAt: '/checks/8' }]) {
+    diagnostics[7].evidence = reference;
+    const { diagnostics: shown } = compactFinalizeReceipt({ ok: false, diagnostics });
+    assert.equal(shown.length, 8);
+    const requester = shown.find(entry => entry.code === 'layout/check-7');
+    assert.ok(requester);
+    const owner = 'verifiedRepairIndex' in reference
+      ? shown[requester.evidence.verifiedRepairIndex]
+      : shown.find(entry => entry.subject.path === requester.evidence.verifiedRepairAt);
+    assert.deepEqual(owner.evidence, diagnostics[8].evidence);
+  }
+});
+
 test('compact finalize removes dangling bundle instructions and preserves independent advice', () => {
   const { diagnostics } = compactFinalizeReceipt({ ok: false, diagnostics: [{
     code: 'layout/label', message: 'Sibling', evidence: { verifiedRepairIndex: 1, verifiedRepairAt: '/meta/viewBox', width: 720 },

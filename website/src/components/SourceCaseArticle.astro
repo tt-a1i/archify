@@ -1,7 +1,6 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from './Navigation.astro';
-import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
 import { githubPermalink, sourceCases } from '../data/source-cases.mjs';
@@ -42,7 +41,7 @@ const markdownCitation = `[${citationTitle}](${canonicalUrl(item.page, lang)})\n
 const sourceLabel = (source: { path: string; line: number; endLine?: number }) =>
   `${source.path}#L${source.line}${source.endLine && source.endLine !== source.line ? `-L${source.endLine}` : ''}`;
 ---
-<SiteLayout page={item.page} lang={lang} head={head} css={css}>
+<SiteLayout page={item.page} lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page={item.page} />
   <main class="agent-guide">

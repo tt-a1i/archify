@@ -278,4 +278,4 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 接下来做什么？
 
-去[快速开始](start.html)完成安装，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，在[基准测试页](benchmark.html)核对可复现的 `v3.3.5 → v3.4.0` 回放指标，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。
+去[快速开始](start.html)完成安装，阅读 [Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)走通三大工程工作流，查看 [Mermaid 替代方案](mermaid-alternative.html)排查重试回路重叠，阅读 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)了解单工具交付链路，查看 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)接入 `archify-action` 或 GitLab MR 演练，查看 [内网离线与私有代码仓指南](local-offline-private-codebase.html)核对隐私边界，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，在[基准测试页](benchmark.html)核对可复现的 `v3.3.5 → v3.4.0` 回放指标，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。

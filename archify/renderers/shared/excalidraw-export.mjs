@@ -57,6 +57,7 @@ export function svgToExcalidraw(source, options) {
 
 // Keep this function self-contained for the standalone Viewer. The DOM subset
 // used here is also provided by Archify's bundled HTML parser.
+// ARCHIFY:EXCALIDRAW_SCENE_START
 export function excalidrawScene(svg, { preset, style, variable }) {
   const sketch = preset === 'sketch' || style === 'sketch';
   const roughness = sketch || ['pastel', 'playbook', 'notebook'].includes(preset) ? 1 : 0;
@@ -512,6 +513,7 @@ export function excalidrawScene(svg, { preset, style, variable }) {
     appState: { viewBackgroundColor: color('bg', '#ffffff'), gridSize: null }, files: {},
   };
 }
+// ARCHIFY:EXCALIDRAW_SCENE_END
 
 function diagramType(svg) {
   const attrs = new Map(svg.attrs.map(a => [a.name, a.value]));

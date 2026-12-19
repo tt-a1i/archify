@@ -28,7 +28,6 @@ export async function renderFile() {
   try {
     const options = {
       workflow,
-      embedded: rendererEnv().ARCHIFY_EMBEDDED_WORKFLOW === '1',
       qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
       sourceEvidence,
       verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {
@@ -43,7 +42,7 @@ export async function renderFile() {
     const plans = [];
     const withinBudget = workflow.nodes.length <= 40 && workflow.edges.length <= 64;
     let rescue;
-    if (!options.embedded && options.qualityProfile === 'showcase' && canFoldWorkflow(workflow)
+    if (options.qualityProfile === 'showcase' && canFoldWorkflow(workflow)
         && (workflow.layout?.mode === 'auto' || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
       const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
       if (workflow.edges.length) rescue = () => trial({ rescue: true });

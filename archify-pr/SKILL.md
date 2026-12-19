@@ -19,7 +19,7 @@ Every command goes through this Skill's wrapper, `bin/archify-pr.mjs`:
 node <archify-pr-root>/bin/archify-pr.mjs pr validate <manifest.json> --repo-root <repo> --json
 ```
 
-The wrapper delegates unchanged to the installed core `archify/bin/archify.mjs`. It never downloads or installs anything.
+The wrapper forwards Archify commands unchanged to the installed core `archify/bin/archify.mjs`. Its own `--review-guide` option locates that core’s PR guide. It never downloads or installs anything.
 
 ## Route the request
 
@@ -44,9 +44,19 @@ When the user only asks to create or summarize a PR:
 - `on-demand`: never offer. Publish only on an explicit request to attach. Rule line `[archify pr: on-demand]`.
 - `proactive`: a user opt-in authorizes attachment for material PRs without another prompt. Respect any narrower instruction, including local-only work. Rule line `[archify pr: proactive]`.
 
-A rule may also select the attach target, for example `[archify pr: ask, target=comment]`. An explicit request takes precedence (pass `--mode` or `--target` to preflight), followed by the current agent’s personal rules, then the repository root’s `AGENTS.md` or `CONTRIBUTING.md`. The default is `ask` with target `body`. Repository rules requesting `proactive` resolve to `ask`. Preflight discovers personal rules for Codex, Claude Code, Cursor and Devin. See [personal rule discovery](references/pr-workflow.md#personal-rule-discovery); pass `--global-rules <path>` to select the current agent’s personal file explicitly.
+A rule may select an attach target, for example `[archify pr: ask, target=comment]`.
+Explicit `--mode` or `--target` wins, followed by personal rules and then the
+repository root's `AGENTS.md` or `CONTRIBUTING.md`. Defaults are `ask` and `body`.
+Repository `proactive` rules resolve to `ask`. For Codex, Claude Code, Cursor
+and Devin discovery see **Personal rule discovery** via the
+[PR workflow](references/pr-workflow.md). Use `--global-rules <path>` for an
+explicit personal file.
 
-To switch personal modes, only when the user asks, write or replace one rule line in the current agent's global rules file (such as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name the file. Deleting the line restores the repository or default policy. Never switch to `proactive` unasked.
+Only when the user asks to change personal modes, write or replace one rule
+line in the current agent's global rules file (such as `~/.codex/AGENTS.md`,
+`~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name it.
+Deleting the line restores repository or default policy.
+Never switch to `proactive` unasked.
 
 ## Materiality filter
 
@@ -76,7 +86,7 @@ Use the user's current language and at most three short lines:
 
 ## Build, preview and publish
 
-Use the [PR workflow](references/pr-workflow.md) for the manifest, change marks, story and diagnostics. Keep these scopes distinct.
+Read the core guide via the [PR workflow](references/pr-workflow.md) before building, previewing or publishing. Keep these scopes distinct.
 
 1. **Local pack.** Run `pr validate` and `pr build` against the pinned revisions. Use `--platform gitlab` for single-theme GitLab SVGs. Return the local files and findings.
 2. **Remote preview.** When remote reads are in scope, `pr attach --dry-run` reads GitHub with `gh pr view` or GitLab with `glab api`. It skips uploads and writes. A preview grants no permission to publish.
