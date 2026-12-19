@@ -11,9 +11,15 @@ const diagram = name => fs.readFileSync(path.join(skillRoot, '..', 'examples', n
 const ofType = (scene, type) => scene.elements.filter(el => el.type === type);
 
 test('the standalone Viewer bundles the same converter as the installed CLI', () => {
-  const source = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
+  const exportSource = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
+  assert.equal(
+    exportSource.split('/* ARCHIFY:EXCALIDRAW_SCENE */').length,
+    2,
+    'viewer/export.js must inject excalidrawScene through its marker rather than copying it manually.',
+  );
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
   const bundled = String(excalidrawScene).replace(/^(.+)$/gm, '      $1');
-  assert.ok(source.includes(bundled), 'Refresh the excalidrawScene block in viewer/export.js before generating the Viewer.');
+  assert.ok(template.includes(bundled), 'Regenerate archify/assets/template.html after editing excalidrawScene.');
 });
 
 function checkScene(scene, leftAlignedCards = false) {

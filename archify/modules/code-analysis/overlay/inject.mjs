@@ -2,7 +2,7 @@
 //
 // The delivered artifact is never modified; a new file is written next to it.
 // The overlay adds one toolbar button ("Code analysis"). When it is on, the
-// authored diagram and guided views recede and every mapped component gets a
+// authored diagram recedes and every mapped component gets a
 // status ring around its box: pulsing red for an error (a circular dependency),
 // amber when a rule warns (deferred cycle, hub, complex function), blue when only
 // informational facts exist, green when nothing fired, grey when no code maps to it.
