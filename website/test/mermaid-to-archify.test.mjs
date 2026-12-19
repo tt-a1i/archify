@@ -411,3 +411,20 @@ test('flowchart preserves quoted arrow text, unclamped propagated ranks, and tru
   assert.equal(longSeq.ok, true);
   assert.ok(longSeq.warnings.some((w) => w.includes('shortened')));
 });
+
+test('flowchart handles contractions across chained links and stays linear on quoted undirected chains', () => {
+  const contractions = parseMermaidToArchify("flowchart LR\n  A -- don't retry --> B -- can't skip --> C");
+  assert.equal(contractions.ok, true);
+  assert.equal(contractions.stats.nodes, 3);
+  assert.equal(contractions.stats.edges, 2);
+  assert.equal(contractions.diagram.edges[0].label, "don't retry");
+  assert.equal(contractions.diagram.edges[1].label, "can't skip");
+
+  const chainParts = ['N0'];
+  for (let i = 1; i <= 40; i += 1) chainParts.push(`-- "label ${i}" --- N${i}`);
+  const start = Date.now();
+  const res = parseMermaidToArchify(`flowchart LR\n  ${chainParts.join(' ')}`);
+  const elapsed = Date.now() - start;
+  assert.equal(res.ok, true);
+  assert.ok(elapsed < 200, `quoted undirected chain took ${elapsed}ms`);
+});

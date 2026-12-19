@@ -250,6 +250,50 @@ function splitTopLevelAmp(str) {
   return parts;
 }
 
+// Linear-time scanner for inline labeled arrows: -- label -->, -. label .->, == label ==>
+// Avoids regex backtracking on quoted chains and ignores apostrophes inside contractions (don't/can't).
+function scanInlineArrow(slice) {
+  let opPrefix = null;
+  let closeTokens = null;
+  let outOp = null;
+  if (/^--\s+/.test(slice)) { opPrefix = slice.match(/^--\s+/)[0].length; closeTokens = ['-->', '---']; outOp = '-->'; }
+  else if (/^-\.\s+/.test(slice)) { opPrefix = slice.match(/^-\.\s+/)[0].length; closeTokens = ['.->', '.-']; outOp = '-.->'; }
+  else if (/^==\s+/.test(slice)) { opPrefix = slice.match(/^==\s+/)[0].length; closeTokens = ['==>']; outOp = '==>'; }
+  else return null;
+
+  let quote = null;
+  for (let i = opPrefix; i < slice.length; i += 1) {
+    const ch = slice[i];
+    if (quote) {
+      if (ch === '\\' && i + 1 < slice.length) { i += 1; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' && (i === opPrefix || /[\s]/.test(slice[i - 1]))) {
+      quote = '"';
+      continue;
+    }
+    if (ch === "'" && i === opPrefix) {
+      quote = "'";
+      continue;
+    }
+    if (ch === '|') return null;
+    if (/\s/.test(ch)) {
+      let j = i;
+      while (j < slice.length && /\s/.test(slice[j])) j += 1;
+      for (const tok of closeTokens) {
+        if (slice.startsWith(tok, j)) {
+          const label = unquote(slice.slice(opPrefix, i).trim());
+          const op = tok === '---' ? '---' : tok === '.-' ? '-.-' : outOp;
+          return { length: j + tok.length, op, label };
+        }
+      }
+      i = j - 1;
+    }
+  }
+  return null;
+}
+
 // Tokenize a flowchart statement into alternating node-group expressions and arrow tokens.
 function tokenizeFlowStatement(statement) {
   const clean = statement.replace(/;+$/, '').trim();
@@ -263,12 +307,6 @@ function tokenizeFlowStatement(statement) {
   let start = 0;
 
   const arrowPatterns = [
-    // Labeled inline arrows: -- label -->, -- "quoted --> label" -->, -. label .->, == label ==>
-    /^--\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+-->/,
-    /^--\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+---/,
-    /^-\.\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+\.->/,
-    /^-\.\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+\.-/,
-    /^==\s+((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^|])+?)\s+==>/,
     // Pipe-labeled arrows: -->|label|, -.->|label|, ==>|label|
     /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
     // Plain arrows
@@ -305,27 +343,17 @@ function tokenizeFlowStatement(statement) {
 
     if (!inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
       const slice = clean.slice(cursor);
-      let matched = null;
-      for (let p = 0; p < arrowPatterns.length; p += 1) {
-        const m = slice.match(arrowPatterns[p]);
-        if (!m) continue;
-        // Require leading delimiter before plain '---' so hyphenated IDs aren't split.
-        const prev = cursor > 0 ? clean[cursor - 1] : ' ';
-        if (p >= 5 && m[1] === '---' && !/[\s\])}]/.test(prev)) continue;
-        if (p >= 5 && m[1] === '-->' && !/[\s\])}]/.test(prev)) {
-          // Allow A-->B without spaces too!
+      let matched = scanInlineArrow(slice);
+      if (!matched) {
+        for (let p = 0; p < arrowPatterns.length; p += 1) {
+          const m = slice.match(arrowPatterns[p]);
+          if (!m) continue;
+          // Require leading delimiter before plain '---' so hyphenated IDs aren't split.
+          const prev = cursor > 0 ? clean[cursor - 1] : ' ';
+          if (m[1] === '---' && !/[\s\])}]/.test(prev)) continue;
+          matched = { length: m[0].length, op: m[1], label: p === 0 ? unquote(m[2]) : '' };
+          break;
         }
-        let op = '-->';
-        let label = '';
-        if (p === 0) { op = '-->'; label = unquote(m[1]); }
-        else if (p === 1) { op = '---'; label = unquote(m[1]); }
-        else if (p === 2) { op = '-.->'; label = unquote(m[1]); }
-        else if (p === 3) { op = '-.-'; label = unquote(m[1]); }
-        else if (p === 4) { op = '==>'; label = unquote(m[1]); }
-        else if (p === 5) { op = m[1]; label = unquote(m[2]); }
-        else { op = m[1]; label = ''; }
-        matched = { length: m[0].length, op, label };
-        break;
       }
       if (matched) {
         const nodeText = clean.slice(start, cursor).trim();
