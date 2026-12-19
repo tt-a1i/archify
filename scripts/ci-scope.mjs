@@ -144,6 +144,8 @@ export function classifyPaths(paths, onFullPath) {
       plan.website = true;
       if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
+      if (name === 'docs/skill-embedded-optional-update-notifier-design.md') own('release-docs');
+      if (/^docs\/specs\/explainer\/examples\/(?:comparison|mechanism|diagram)\.md$/.test(name)) own('explainer-examples');
       continue;
     }
     if (javaBindingBenchmark.test(name)) {
@@ -227,6 +229,7 @@ export function classifyPaths(paths, onFullPath) {
       own('pr'); own('authoring'); plan.generated = true; continue;
     }
     if (/^archify\/(SKILL\.md$|references\/|recipes\/|examples\/)/.test(name)) {
+      if (name === 'archify/references/pr-review.md') own('pr');
       own('authoring'); plan.generated = plan.package = true;
       if (name.startsWith('archify/recipes/')) plan.website = true;
       continue;

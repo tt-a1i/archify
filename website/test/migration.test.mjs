@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
+import { isPublicDocsPath } from '../scripts/stage-public.mjs';
 import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -154,17 +156,15 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     }
     return Buffer.from(stripPublishedArtifactMetadata(html), 'utf8');
   }
-  function visit(dir, rel = '') {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(rel, entry.name);
-      if (entry.isDirectory()) {
-        if (file === 'evidence') assert.equal(fs.existsSync(path.join(dist, file)), false, 'internal docs/evidence must stay out of website dist');
-        else visit(path.join(dir, entry.name), file);
-      }
-      else if (!pages.includes(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
-    }
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'docs/'], {
+    cwd: path.resolve(root, '..'), encoding: 'utf8',
+  });
+  for (const source of tracked.split('\0').filter(Boolean)) {
+    const file = source.slice('docs/'.length);
+    if (pages.includes(file)) continue; // Astro renders these URLs from its own sources.
+    if (isPublicDocsPath(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
+    else assert.equal(fs.existsSync(path.join(dist, file)), false, file);
   }
-  visit(docs);
 });
 
 test('every generated Astro asset referenced by a page exists under the Pages base', () => {

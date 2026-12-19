@@ -15,6 +15,8 @@ const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crosso
 const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
 const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
 const semanticsTests = {
+  'release-docs': ['release-package-gates.test.mjs'],
+  'explainer-examples': ['explainer-layout.test.mjs'],
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
