@@ -154,16 +154,20 @@ Across all 41 built-in diagrams, these counts remained identical between `v3.3.5
 
 ## Reproduce this benchmark locally
 
-Run both commands from a clean clone of [`tt-a1i/archify`](https://github.com/tt-a1i/archify) (Node.js ≥ 18, no browser needed unless passing `--browser-check`). Git refs execute inside isolated temporary worktrees:
+Run both commands from a clean clone of [`tt-a1i/archify`](https://github.com/tt-a1i/archify) (Node.js ≥ 18, no browser needed unless passing `--browser-check`). Git refs execute inside isolated temporary worktrees. Pass both pinned `v3.4.0` example directories via repeated `--corpus` flags (do not pass the whole repo root to a single `--corpus`) to reproduce the exact historical `48 / 41 / 7` count:
 
 ```bash
-# 1. Replay all 41 built-in examples (48 discovered, 7 non-diagram skipped)
+# 1. Replay all 41 built-in examples from the pinned v3.4.0 corpus (48 discovered, 7 non-diagram skipped)
+git worktree add --detach /tmp/archify-v3.4.0 v3.4.0
 node scripts/replay-corpus.mjs \
   --base v3.3.5 \
   --candidate v3.4.0 \
+  --corpus /tmp/archify-v3.4.0/examples \
+  --corpus /tmp/archify-v3.4.0/archify/examples \
   --allow-diffs \
   --json replay-41.json \
   --markdown replay-41.md
+git worktree remove /tmp/archify-v3.4.0
 
 # 2. Replay the 12-node retry workflow separately
 node scripts/replay-corpus.mjs \

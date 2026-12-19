@@ -82,9 +82,9 @@ jobs:
           CI_BASE_REF: ${{ github.base_ref }}
           CI_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       - uses: ./.github/actions/setup-pnpm
-        if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog') || contains(fromJSON(steps.classify.outputs.owners), 'policy'))
+        if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog') || contains(fromJSON(steps.classify.outputs.owners), 'policy') || contains(fromJSON(steps.classify.outputs.owners), 'compatibility-gate'))
       - name: Install documentation check dependencies
-        if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog') || contains(fromJSON(steps.classify.outputs.owners), 'policy'))
+        if: steps.classify.outputs.scope == 'docs' && (contains(fromJSON(steps.classify.outputs.owners), 'readme') || contains(fromJSON(steps.classify.outputs.owners), 'changelog') || contains(fromJSON(steps.classify.outputs.owners), 'policy') || contains(fromJSON(steps.classify.outputs.owners), 'compatibility-gate'))
         run: pnpm --filter archify-repository install --frozen-lockfile --ignore-scripts
       - name: Check affected documentation contracts
         if: steps.classify.outputs.scope == 'docs'
