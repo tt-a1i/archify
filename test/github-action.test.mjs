@@ -147,6 +147,7 @@ test('tracked snapshots use Git on both sides, verify the delta and bake both th
   assert.match(markdown, /<details>[\s\S]*authorize-payment[\s\S]*\/fromSide/);
   assert.match(markdown, /<picture>.*prefers-color-scheme: dark.*architecture-dark\.svg.*architecture-light\.svg/);
   assert.ok(markdown.includes(comparison.artifact.sha256.slice(0, 12)));
+  assert.match(markdown, /\[Archify\]\(https:\/\/archify\.si\) .* · \[GitHub\]\(https:\/\/github\.com\/tt-a1i\/archify\) · <code>\.archify-action\/receipt\.json<\/code>/);
 
   const clean = run({ ...env, INPUT_BASE_REF: head, INPUT_THEME: 'dark', INPUT_FAIL_ON_DRIFT: 'true' });
   assert.equal(clean.values['has-changes'], 'false');

@@ -119,6 +119,6 @@ export function renderReport(report, config, runUrl) {
     }
     lines.push(section);
   }
-  lines.push(`Archify ${archifyVersion} · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
+  lines.push(`[Archify](https://archify.si) ${archifyVersion} · [GitHub](https://github.com/tt-a1i/archify) · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
   return lines.join('\n');
 }

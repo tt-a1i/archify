@@ -20,7 +20,7 @@ import {
   CODE_DIVIDER_X, CODE_FONT_FAMILY, CODE_TEXT_X, CODE_WIDTH, CODE_X, CODE_Y, STORY_FONT_FALLBACK,
   StoryTimeline, easedProgress, fitCamera, fitFontSize, formatTransform,
 } from './story-primitives.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, GENERATOR_METADATA_XML, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
 
 export { CANVAS_HEIGHT, CANVAS_WIDTH, CAPTION_BAND_BOTTOM };
 
@@ -1010,7 +1010,7 @@ function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timel
   }
   const storyTitle = plan.title || 'Story Walkthrough';
   const storyDesc = `${storyTitle}: ${plan.steps.map((s) => s.title).join(' -> ')}`;
-  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices)}</metadata>`;
+  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices)}</metadata>${GENERATOR_METADATA_XML}`;
   const bakeKind = stillAt === null ? 'story' : 'story-still';
   const loopAttr = stillAt === null ? ` data-story-loop="${plan.loop ? 'infinite' : 'finite'}"` : ` data-story-still="${stillAt}"`;
   const switchableAttr = switchable ? ' data-story-switchable=""' : '';

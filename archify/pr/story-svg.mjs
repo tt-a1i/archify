@@ -4,7 +4,7 @@ import { containedBy } from '../renderers/shared/path-semantics.mjs';
 import { runGit } from '../renderers/shared/repository-evidence.mjs';
 import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
-import { assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
+import { GENERATOR_METADATA_XML, assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
 import {
   badgeTextWidth, boundsOf, escapeCssAttr, escapeXml, pillCoversArrowhead, pillOverlapsText, textUnits,
 } from '../story/component-stage.mjs';
@@ -706,7 +706,7 @@ function prepareSubSvg({ view, rawSvg, nodeBadges, isZh }) {
   const viewBox = viewBoxMatch ? viewBoxMatch[1].trim().split(/[\s,]+/).map(Number) : [0, 0, ...(layout.viewBox || [800, 400])];
   let svg = rawSvg
     .replace(/<\?xml[^>]*>\s*/g, '')
-    .replace(/<metadata\b[^>]*id="archify-software-notices"[^>]*>[\s\S]*?<\/metadata>/g, '')
+    .replace(/<metadata\b[^>]*id="archify-(?:software-notices|generator)"[^>]*>[\s\S]*?<\/metadata>/g, '')
     .replace(/<rect\b[^>]*class="archify-bake-background"[^>]*\/>/g, '')
     .replace(/<rect\b[^>]*fill="url\(#grid\)"[^>]*\/>/g, '');
   svg = upgradeSvgNodeBadges(svg, view.type, { isZh, mode: nodeBadges, layout });
@@ -1440,7 +1440,7 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
 
   const storyTitle = story.title || pack.manifest.title;
   const storyDesc = `${storyTitle}: ${resolvedSteps.map((s) => s.title).join(' -> ')}`;
-  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices + OCTICON_NOTICE)}</metadata>`;
+  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices + OCTICON_NOTICE)}</metadata>${GENERATOR_METADATA_XML}`;
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
     + `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}" role="img" aria-labelledby="archify-story-title archify-story-desc" data-theme="${theme}" data-preset="${escapeXml(preset)}" data-archify-bake="story" data-story-loop="${story.loop === false ? 'finite' : 'infinite'}">`
