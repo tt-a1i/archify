@@ -30,8 +30,8 @@ const descriptions = {
     zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   index: {
-    en: ['Archify — Interactive Diagrams, Explainers, Diagnosis & Story Video', 'An open-source Agent Skill (Apache-2.0) with offline HTML, 10 diagram types, explainers, Architecture Diagnosis, Story video export, and PR walkthroughs.'],
-    zh: ['Archify — 把万物变成可互动的可视化图表与一页式解答', '开源免费（Apache-2.0）的 AI Agent 技能，无需画图语法即可把生活规划、复杂知识、旅行攻略或代码仓库变成独立可交互 HTML：覆盖 10 种原生图型、4 套风格一页式解答、内置架构诊断、Story 1080p 演练视频与 PR 变更可视化。'],
+    en: ['Archify — Interactive Diagramming & Architecture Maps for AI Agents', 'Open-source Agent Skill (Apache-2.0): validated HTML diagrams, Direct Edit, hand-drawn presets, .excalidraw/.pptx export, archify-action & Diagnosis.'],
+    zh: ['Archify — AI Agent 交互式架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex、Cursor 与 Devin：生成经过校验的交互式 HTML 架构图与流程图，支持离线 Direct Edit、8 套预设（4 手绘）、.excalidraw 与 .pptx 导出、archify-action 门禁、8 语言架构诊断及一页式解答。'],
   },
   guide: {
     en: ['Archify Scenario Guide — 10 Diagram Types Beyond Code', 'Choose among 10 interactive diagram types for everyday plans, concepts, and software systems. Copy a starter prompt and inspect a validated example.'],
@@ -75,18 +75,22 @@ const breadcrumbNames = {
 };
 const featureLists = {
   en: [
-    '10 native diagram types in offline interactive HTML',
-    'One-page explainers in four presentation styles',
-    'Architecture Diagnosis for repository dependencies, cycles, and hotspots',
-    '1080p Story video export',
-    'PR walkthroughs for GitHub and change diagrams for GitLab merge requests',
+    '10 native diagram types in offline interactive HTML with offline Direct Edit mode',
+    '8 SVG visual presets (4 engineering: classic, signal-flow, blueprint, editorial; 4 hand-drawn: sketch, pastel, playbook, notebook)',
+    'Offline .excalidraw export, editable PowerPoint (.pptx) decks via archify story pptx with Stage presenter mode, and 1080p Story video export (60 fps)',
+    'PR walkthroughs for GitHub (archify-action fail-on-drift CI guard) and GitLab MR Story walkthroughs',
+    '8-language Code Analysis & Architecture Diagnosis (JS/TS, Python, Java, Kotlin, Go, Rust, C, C++)',
+    '10 bundled Viewer locales (en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR)',
+    'One-page explainers in four presentation styles with cited sources and pinned code excerpts',
   ],
   zh: [
-    '10 种可离线交互的原生 HTML 图型',
-    '四种排版风格的一页式解答',
-    '通过架构诊断检查仓库依赖、循环和热点',
-    '导出 1080p Story 演练视频',
-    'GitHub PR 变更讲解与 GitLab MR 变更图',
+    '10 种可离线交互的原生 HTML 图型，内置离线 Direct Edit 画布编辑模式',
+    '8 套 SVG 视觉预设（4 套工程风：classic、signal-flow、blueprint、editorial；4 套手绘风：sketch、pastel、playbook、notebook）',
+    '离线 .excalidraw 导出、通过 archify story pptx 导出可编辑 .pptx 演示稿与 Stage 逐步演练模式，以及 1080p Story 视频导出（60 fps）',
+    'GitHub PR 架构变更对比与 archify-action（fail-on-drift）门禁，以及 GitLab MR Story 演练',
+    '8 语言静态代码分析与架构诊断（JS/TS、Python、Java、Kotlin、Go、Rust、C、C++）',
+    '10 套内置 Viewer 语言包（en、zh-CN、zh-TW、es、ko、ar、ru、th、ja、pt-BR）',
+    '四种排版风格的一页式解答，附编号引用与固定提交源码摘录',
   ],
 };
 const language = lang => (lang === 'zh' ? 'zh-Hans' : 'en');
