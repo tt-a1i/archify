@@ -53,10 +53,10 @@ const PRESET_LABELS: Record<string, { en: string; zh: string }> = {
   'signal-flow': { en: 'signal-flow', zh: 'signal-flow 信号流' },
   blueprint: { en: 'blueprint', zh: 'blueprint 蓝图' },
   editorial: { en: 'editorial', zh: 'editorial 社论' },
-  sketch: { en: 'sketch (hand-drawn)', zh: 'sketch (手绘)' },
-  pastel: { en: 'pastel (hand-drawn)', zh: 'pastel (手绘柔彩)' },
-  playbook: { en: 'playbook (hand-drawn)', zh: 'playbook (手绘手册)' },
-  notebook: { en: 'notebook (hand-drawn)', zh: 'notebook (手绘笔记)' },
+  sketch: { en: 'sketch (palette · .excalidraw rough)', zh: 'sketch (配色 · .excalidraw 手绘)' },
+  pastel: { en: 'pastel (palette · .excalidraw rough)', zh: 'pastel (柔彩配色 · .excalidraw 手绘)' },
+  playbook: { en: 'playbook (palette · .excalidraw rough)', zh: 'playbook (手册配色 · .excalidraw 手绘)' },
+  notebook: { en: 'notebook (palette · .excalidraw rough)', zh: 'notebook (笔记配色 · .excalidraw 手绘)' },
 };
 
 const COPY = {
@@ -70,6 +70,7 @@ const COPY = {
     exportExcalidraw: 'Export .excalidraw',
     copyJson: 'Copy Archify JSON',
     copiedJson: 'Copied Archify JSON',
+    copyFailed: 'Copy failed — please select and copy manually.',
     downloadedSvg: 'Downloaded SVG',
     exportedExcalidraw: 'Exported .excalidraw',
     exportFailed: 'Export failed: ',
@@ -98,6 +99,7 @@ const COPY = {
     exportExcalidraw: '导出 .excalidraw',
     copyJson: '复制 Archify JSON',
     copiedJson: '已复制 Archify JSON',
+    copyFailed: '复制失败，请手动选中复制。',
     downloadedSvg: '已下载 SVG',
     exportedExcalidraw: '已导出 .excalidraw',
     exportFailed: '导出失败：',
@@ -288,6 +290,8 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     if (!stage) return;
     const svg = stage.querySelector('svg');
     if (!svg) return;
+    svg.setAttribute('data-theme', theme);
+    svg.setAttribute('data-preset', visualPreset);
 
     stage.classList.toggle('has-selection', Boolean(selectedId));
     const allTagged = svg.querySelectorAll('.me-dimmed, .me-focused');
@@ -318,7 +322,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
       if (from === selectedId || to === selectedId) el.classList.add('me-focused');
       else el.classList.add('me-dimmed');
     });
-  }, [selectedId, result.svg, adjacency]);
+  }, [selectedId, result.svg, adjacency, theme, visualPreset]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -377,9 +381,9 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
       ta.value = JSON.stringify(result.diagram, null, 2);
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      const copied = document.execCommand('copy');
       ta.remove();
-      flashToast(t.copiedJson);
+      flashToast(copied ? t.copiedJson : t.copyFailed);
     }
   };
 
@@ -398,6 +402,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     dragRef.current.active = false;
   };
   const onStageClick = (ev: React.MouseEvent<HTMLDivElement>) => {
+    if ((ev.target as Element)?.closest('.me-zoom-controls')) return;
     const svg = stageRef.current?.querySelector('svg') ?? null;
     const hit = resolveNodeIdFromElement(ev.target, svg);
     setSelectedId((curr) => (hit && curr !== hit ? hit : null));

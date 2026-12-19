@@ -61,7 +61,7 @@ function scopeSvgSelector(selector) {
 }
 
 function extractThemeBundle(svgBake) {
-  const { BAKE_THEMES, BAKE_PRESETS, loadViewerStyles, resolveThemeVariables } = svgBake;
+  const { BAKE_THEMES, BAKE_PRESETS, loadViewerStyles, resolveThemeVariables, collectSvgRules } = svgBake;
   const styles = loadViewerStyles();
   const themeVars = {};
   const cssParts = [];
@@ -79,52 +79,36 @@ function extractThemeBundle(svgBake) {
     }
   }
 
-  const SVG_SELECTOR_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-|\.sk-|\[data-legend|\[data-node|\[data-edge|\[data-lifecycle|\[data-sequence|\[data-change)/;
-  const seen = new Set();
-  for (const rule of styles.rules) {
-    if (rule.media || rule.keyframes) continue;
-    const rawSelector = String(rule.selector || '').trim();
-    if (!rawSelector || rawSelector.includes(':hover') || rawSelector.includes(':focus')) continue;
-    const parts = rawSelector.split(',').map((s) => s.trim()).filter(Boolean);
-    const matching = parts.filter((part) => {
-      if (part.startsWith('.diagram-container > svg')) return true;
-      return SVG_SELECTOR_RE.test(part);
-    });
-    if (!matching.length) continue;
-    const normalized = matching
-      .map((part) => part.replace(/^\.diagram-container\s*>\s*svg/, 'svg'))
-      .map((part) => part.replace(/^html\[data-theme="[^"]+"\]\s*/g, '').replace(/^html\[data-preset="[^"]+"\]\s*/g, ''));
-    const scoped = normalized.map(scopeSvgSelector).filter(Boolean).join(', ');
-    if (!scoped) continue;
-    const body = rule.declarations
-      .filter((d) => !/^(transition|animation|cursor|will-change)/.test(d.property))
-      .map((d) => `  ${d.property}: ${d.value};`)
-      .join('\n');
-    if (!body) continue;
-    const block = `${scoped} {\n${body}\n}`;
-    if (!seen.has(block)) {
-      seen.add(block);
-      cssParts.push(block);
-    }
-  }
-
+  // Reuse native svg-bake selector rescoping so html[data-theme]/[data-preset]
+  // paint rules survive as svg[data-theme]/[data-preset] in preview and export.
+  const collected = collectSvgRules(styles.rules, {
+    theme: BAKE_THEMES[0],
+    preset: BAKE_PRESETS[0],
+    variables: new Map(),
+    switchable: true,
+  });
+  const stageSeen = new Set();
   const standaloneCss = [];
-  for (const rule of styles.rules) {
-    if (rule.media || rule.keyframes) continue;
-    const rawSelector = String(rule.selector || '').trim();
-    if (!rawSelector || rawSelector.includes(':hover') || rawSelector.includes(':focus')) continue;
-    const matching = rawSelector
-      .split(',')
-      .map((s) => s.trim())
-      .filter((part) => part.startsWith('.diagram-container > svg') || SVG_SELECTOR_RE.test(part))
-      .map((part) => part.replace(/^\.diagram-container\s*>\s*svg/, 'svg'));
-    if (!matching.length) continue;
-    const body = rule.declarations
-      .filter((d) => !/^(transition|animation|cursor|will-change)/.test(d.property))
-      .map((d) => `${d.property}:${d.value}`)
-      .join(';');
+  for (const ruleText of collected) {
+    const braceIdx = ruleText.indexOf('{');
+    if (braceIdx === -1) continue;
+    const selector = ruleText.slice(0, braceIdx).trim();
+    const body = ruleText.slice(braceIdx + 1, ruleText.lastIndexOf('}')).trim();
     if (!body) continue;
-    standaloneCss.push(`${matching.join(',')}{${body}}`);
+    const filteredDecls = body
+      .split(';')
+      .map((s) => s.trim())
+      .filter((decl) => decl && !/^(transition|animation|cursor|will-change)\s*:/.test(decl));
+    if (!filteredDecls.length) continue;
+    const scoped = scopeSvgSelector(selector);
+    if (scoped) {
+      const block = `${scoped} {\n  ${filteredDecls.join(';\n  ')};\n}`;
+      if (!stageSeen.has(block)) {
+        stageSeen.add(block);
+        cssParts.push(block);
+      }
+    }
+    standaloneCss.push(`${selector}{${filteredDecls.join(';')}}`);
   }
 
   return {

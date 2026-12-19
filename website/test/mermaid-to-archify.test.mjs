@@ -264,3 +264,60 @@ test('sequenceDiagram supports directive-like participant IDs and stacked activa
   const bActs = parsed.diagram.activations.filter((a) => a.participant === 'B');
   assert.equal(bActs.length, 2, 'both inner and outer stacked activations must be preserved');
 });
+
+test('flowchart RL preserves forward-edge order even when later nodes appear first', () => {
+  const input = 'flowchart RL\n  B\n  C\n  A --> B';
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(nodes.A.col > nodes.B.col, `expected A.col (${nodes.A.col}) > B.col (${nodes.B.col})`);
+});
+
+test('main-path selection stays linear on dense layered flowcharts and multi-edge state machines', () => {
+  const layers = [];
+  for (let l = 0; l < 9; l += 1) {
+    layers.push(Array.from({ length: 6 }, (_, i) => `L${l}_${i}`));
+  }
+  const lines = ['flowchart LR'];
+  for (let l = 0; l < layers.length - 1; l += 1) {
+    for (const u of layers[l]) {
+      for (const v of layers[l + 1]) lines.push(`  ${u} --> ${v}`);
+    }
+  }
+  const start = Date.now();
+  const wf = parseMermaidToArchify(lines.join('\n'));
+  const elapsed = Date.now() - start;
+  assert.equal(wf.ok, true);
+  assert.ok(elapsed < 1000, `dense flowchart parse took ${elapsed}ms`);
+
+  const smLines = ['stateDiagram-v2', '  [*] --> S0'];
+  for (let i = 0; i < 6; i += 1) {
+    for (let e = 0; e < 20; e += 1) smLines.push(`  S${i} --> S${i + 1} : ev${e}`);
+  }
+  const smStart = Date.now();
+  const sm = parseMermaidToArchify(smLines.join('\n'));
+  const smElapsed = Date.now() - smStart;
+  assert.equal(sm.ok, true);
+  assert.ok(smElapsed < 1000, `multi-edge stateDiagram parse took ${smElapsed}ms`);
+});
+
+test('stateDiagram keeps arrow text in descriptions and isolates authored start_1/done_1 IDs', () => {
+  const input = `stateDiagram-v2
+    state "Review" as start_1
+    state "Archive" as done_1
+    start_1 : waiting for A --> B
+    [*] --> A
+    A --> start_1
+    start_1 --> done_1
+    done_1 --> [*]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const startAuthored = parsed.diagram.states.find((s) => s.label === 'Review');
+  const doneAuthored = parsed.diagram.states.find((s) => s.label === 'Archive');
+  const startPseudo = parsed.diagram.states.find((s) => s.type === 'start' && s.label === 'Start');
+  const endPseudo = parsed.diagram.states.find((s) => s.label === 'End');
+  assert.ok(startAuthored && doneAuthored && startPseudo && endPseudo);
+  assert.notEqual(startAuthored.id, startPseudo.id);
+  assert.notEqual(doneAuthored.id, endPseudo.id);
+  assert.equal(startAuthored.sublabel, 'waiting for A --> B');
+});

@@ -379,11 +379,12 @@ function assignWorkflowColumns(nodes, edges, direction) {
     }
   }
 
-  // Keep lanes compact when multiple nodes in different lanes share columns;
-  // avoid two nodes in the exact same (lane, col) colliding.
+  // Assign slots in ascending topological rank order so earlier nodes never
+  // get bumped past their downstream targets in the same lane.
+  const rankedNodes = [...nodes].sort((a, b) => (col.get(a.id) || 0) - (col.get(b.id) || 0));
   const usedSlots = new Set();
   const maxCols = 8;
-  for (const n of nodes) {
+  for (const n of rankedNodes) {
     let c = Math.min(maxCols, col.get(n.id) || 0);
     while (usedSlots.has(`${n.lane}:${c}`)) c += 1;
     usedSlots.add(`${n.lane}:${c}`);
@@ -579,49 +580,70 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   // Strip internal markers before emitting JSON IR.
   const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, ...rest }) => rest);
 
-  // Build deterministic mainPath strictly along real directed forward edges
-  // (every consecutive mainPath pair must have a matching edge per Archify workflow schema).
+  // Build deterministic mainPath strictly along real directed forward edges using O(V + E) DAG DP
+  // so dense layered graphs never trigger exponential DFS blowup.
   const laneVariantById = new Map(activeLanes.map((l) => [l.id, l.variant]));
-  const forwardAdj = new Map(cleanNodes.map((n) => [n.id, []]));
+  const forwardAdjSet = new Map(cleanNodes.map((n) => [n.id, new Set()]));
   const forwardIndeg = new Map(cleanNodes.map((n) => [n.id, 0]));
   for (const edge of edges) {
     if (backEdges.has(edge) || edge.from === edge.to) continue;
-    if (forwardAdj.has(edge.from) && forwardAdj.has(edge.to)) {
-      forwardAdj.get(edge.from).push(edge.to);
+    const neighbors = forwardAdjSet.get(edge.from);
+    if (neighbors && forwardAdjSet.has(edge.to) && !neighbors.has(edge.to)) {
+      neighbors.add(edge.to);
       forwardIndeg.set(edge.to, (forwardIndeg.get(edge.to) || 0) + 1);
     }
   }
-  const startCandidates = cleanNodes.filter((n) => (forwardIndeg.get(n.id) || 0) === 0);
-  const roots = startCandidates.length ? startCandidates : cleanNodes.slice(0, 1);
-  let bestPath = [];
+  const topoQueue = cleanNodes.filter((n) => (forwardIndeg.get(n.id) || 0) === 0).map((n) => n.id);
+  const topoOrder = [];
+  for (let i = 0; i < topoQueue.length; i += 1) {
+    const u = topoQueue[i];
+    topoOrder.push(u);
+    for (const v of forwardAdjSet.get(u) || []) {
+      const nextDeg = (forwardIndeg.get(v) || 0) - 1;
+      forwardIndeg.set(v, nextDeg);
+      if (nextDeg === 0) topoQueue.push(v);
+    }
+  }
+  const nodeWeight = (id) => (laneVariantById.get(nodeById.get(id)?.lane) !== 'exception' ? 11 : 1);
+  const dpScore = new Map();
+  const dpNext = new Map();
+  for (let i = topoOrder.length - 1; i >= 0; i -= 1) {
+    const u = topoOrder[i];
+    let bestTail = 0;
+    let bestV = null;
+    for (const v of forwardAdjSet.get(u) || []) {
+      const candidate = dpScore.get(v) || 0;
+      if (candidate > bestTail) {
+        bestTail = candidate;
+        bestV = v;
+      }
+    }
+    dpScore.set(u, nodeWeight(u) + bestTail);
+    dpNext.set(u, bestV);
+  }
+  let bestStart = null;
   let bestScore = -1;
-  function dfsMain(u, path, seen) {
-    const nonExc = path.filter((id) => laneVariantById.get(nodeById.get(id)?.lane) !== 'exception').length;
-    const score = nonExc * 10 + path.length;
-    if (score > bestScore) {
-      bestScore = score;
-      bestPath = [...path];
-    }
-    if (path.length >= 10) return;
-    for (const v of forwardAdj.get(u) || []) {
-      if (seen.has(v)) continue;
-      seen.add(v);
-      path.push(v);
-      dfsMain(v, path, seen);
-      path.pop();
-      seen.delete(v);
+  for (const n of cleanNodes) {
+    const s = dpScore.get(n.id) ?? -1;
+    if (s > bestScore) {
+      bestScore = s;
+      bestStart = n.id;
     }
   }
-  for (const root of roots) {
-    dfsMain(root.id, [root.id], new Set([root.id]));
+  const mainPath = [];
+  for (let curr = bestStart; curr && mainPath.length < 10; curr = dpNext.get(curr)) {
+    mainPath.push(curr);
   }
-  const mainPath = bestPath;
 
+  const hasReversedInversion = (direction === 'RL' || direction === 'BT')
+    && edges.some((e) => !backEdges.has(e) && e.from !== e.to && (nodeById.get(e.from)?.col || 0) <= (nodeById.get(e.to)?.col || 0));
   const maxCol = Math.max(0, ...cleanNodes.map((n) => n.col || 0));
   const wantsReversed = direction === 'RL' || direction === 'BT';
-  const useReversedColumns = wantsReversed && maxCol <= 5;
+  const useReversedColumns = wantsReversed && maxCol <= 5 && !hasReversedInversion;
   if (direction === 'TD' || direction === 'TB') {
     warnings.push(`Direction "${direction}" is rendered left-to-right because Archify's native workflow renderer uses horizontal swimlanes.`);
+  } else if (wantsReversed && hasReversedInversion) {
+    warnings.push(`Direction "${direction}" fell back to automatic left-to-right layout because same-lane slot packing could not preserve reversed column order.`);
   } else if (wantsReversed && !useReversedColumns) {
     warnings.push(`Direction "${direction}" exceeds the 6-column manual layout limit in Archify's native workflow renderer; rendered with automatic left-to-right layout.`);
   } else if (direction === 'BT') {
@@ -901,10 +923,8 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
   const stateById = new Map();
   const transitions = [];
   const warnings = [];
-  let startCount = 0;
-  let endCount = 0;
-  let hasStartEdge = false;
-  let hasEndEdge = false;
+  let startEndpoint = null;
+  let endEndpoint = null;
 
   function ensureState(raw, label = null, flags = {}) {
     const key = raw.trim();
@@ -949,7 +969,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     }
 
     const descMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*:\s*(.+)$/);
-    if (descMatch && !text.includes('-->')) {
+    if (descMatch) {
       const s = ensureState(descMatch[1]);
       if (s && !s.sublabel) s.sublabel = truncateText(descMatch[2], 24);
       continue;
@@ -963,26 +983,26 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
 
       let fromState;
       if (fromRaw === '[*]') {
-        if (!hasStartEdge) {
-          startCount += 1;
-          fromState = ensureState(`start_${startCount}`, 'Start', { isStart: true });
-          hasStartEdge = true;
-        } else {
-          fromState = stateById.get(rawToId.get('start_1'));
+        if (!startEndpoint) {
+          const id = sanitizeId('start', usedIds, 'state');
+          startEndpoint = { id, type: 'start', label: 'Start' };
+          stateById.set(id, startEndpoint);
+          states.push(startEndpoint);
         }
+        fromState = startEndpoint;
       } else {
         fromState = ensureState(fromRaw);
       }
 
       let toState;
       if (toRaw === '[*]') {
-        if (!hasEndEdge) {
-          endCount += 1;
-          toState = ensureState(`done_${endCount}`, 'End', { isEnd: true });
-          hasEndEdge = true;
-        } else {
-          toState = stateById.get(rawToId.get('done_1'));
+        if (!endEndpoint) {
+          const id = sanitizeId('end', usedIds, 'state');
+          endEndpoint = { id, type: 'success', label: 'End' };
+          stateById.set(id, endEndpoint);
+          states.push(endEndpoint);
         }
+        toState = endEndpoint;
       } else {
         toState = ensureState(toRaw);
       }
@@ -1016,23 +1036,29 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     || states[0];
   startState.type = 'start';
 
-  // Compute longest simple forward path from startState (avoiding failure/terminal detours when possible).
-  const out = new Map(states.map((s) => [s.id, []]));
+  // Compute longest simple forward path from startState with deduplicated edges and a hard visit budget
+  // so multi-edge or dense state machines never freeze the browser editor.
+  const out = new Map(states.map((s) => [s.id, new Set()]));
   for (const t of transitions) {
-    if (t.from !== t.to) out.get(t.from)?.push(t.to);
+    if (t.from !== t.to) out.get(t.from)?.add(t.to);
   }
   let bestPath = [startState.id];
+  let visits = 0;
+  const MAX_VISITS = 2000;
   function walkPath(curr, path, seen) {
+    if (visits >= MAX_VISITS) return;
+    visits += 1;
     if (path.length > bestPath.length) bestPath = [...path];
     if (path.length >= 7) return;
-    const neighbors = (out.get(curr) || []).filter((id) => !seen.has(id));
+    const neighbors = [...(out.get(curr) || [])].filter((id) => !seen.has(id));
     // Prefer non-failure states along main happy path.
-    const sorted = [...neighbors].sort((a, b) => {
+    neighbors.sort((a, b) => {
       const sa = stateById.get(a)?.type === 'failure' ? 1 : 0;
       const sb = stateById.get(b)?.type === 'failure' ? 1 : 0;
       return sa - sb;
     });
-    for (const next of sorted) {
+    for (const next of neighbors) {
+      if (visits >= MAX_VISITS) break;
       seen.add(next);
       path.push(next);
       walkPath(next, path, seen);

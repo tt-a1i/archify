@@ -79,6 +79,16 @@ export function buildStandaloneSvg(svgElementOrMarkup, { theme = 'dark', preset 
   if (!/\bxmlns=/.test(out)) {
     out = out.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
   }
+  if (/\bdata-theme=/.test(out)) {
+    out = out.replace(/\bdata-theme="[^"]*"/, `data-theme="${theme}"`);
+  } else {
+    out = out.replace('<svg', `<svg data-theme="${theme}"`);
+  }
+  if (/\bdata-preset=/.test(out)) {
+    out = out.replace(/\bdata-preset="[^"]*"/, `data-preset="${preset}"`);
+  } else {
+    out = out.replace('<svg', `<svg data-preset="${preset}"`);
+  }
   out = out.replace(
     /(<svg\b[^>]*>)/,
     `$1${metaDesc}${styleBlock}<rect x="0" y="0" width="100%" height="100%" fill="${bg}"/>`,
