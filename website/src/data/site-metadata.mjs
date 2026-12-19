@@ -92,7 +92,7 @@ const softwareSameAs = [
   'https://skills.sh/tt-a1i/archify/archify',
 ];
 const organizationSameAs = [
-  'https://github.com/tt-a1i/archify',
+  'https://github.com/tt-a1i',
 ];
 const socialImage = `${canonicalOrigin}/assets/archify-social-preview.png`;
 const sourceCasePublishedDates = {

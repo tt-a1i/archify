@@ -193,9 +193,11 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [copyFallbackJson, setCopyFallbackJson] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const copyFallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false, startX: 0, startY: 0, origX: 0, origY: 0,
   });
@@ -230,7 +232,20 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const result: RenderState = useMemo(() => {
     const presetMeta = MERMAID_PRESETS.find((p) => p.id === activePresetId);
     const title = presetMeta ? (lang === 'zh' ? presetMeta.labelZh : presetMeta.labelEn) : 'Mermaid Diagram';
-    const parsed = parseMermaidToArchify(source, { title }) as ParseResult;
+    let parsed: ParseResult;
+    try {
+      parsed = parseMermaidToArchify(source, { title }) as ParseResult;
+    } catch (err: any) {
+      parsed = {
+        ok: false,
+        code: 'PARSE_EXCEPTION',
+        error: err?.message || String(err),
+        line: null,
+        detectedType: 'mermaid',
+        hint: t.supportedNote,
+        supportedTypes: ['flowchart', 'sequenceDiagram', 'stateDiagram-v2'],
+      };
+    }
     if (!parsed.ok) {
       return { ok: false as const, phase: 'parse' as const, parsed, svg: '' as const, error: parsed.error, diagram: null };
     }
@@ -371,19 +386,44 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     }
   };
 
+  useEffect(() => {
+    setCopyFallbackJson(null);
+  }, [result.diagram]);
+
+  useEffect(() => {
+    if (copyFallbackJson && copyFallbackRef.current) {
+      copyFallbackRef.current.focus();
+      copyFallbackRef.current.select();
+    }
+  }, [copyFallbackJson]);
+
   const handleCopyJson = async () => {
     if (!result.diagram) return;
+    const jsonText = JSON.stringify(result.diagram, null, 2);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result.diagram, null, 2));
+      await navigator.clipboard.writeText(jsonText);
+      setCopyFallbackJson(null);
       flashToast(t.copiedJson);
     } catch {
+      let copied = false;
       const ta = document.createElement('textarea');
-      ta.value = JSON.stringify(result.diagram, null, 2);
+      ta.value = jsonText;
       document.body.appendChild(ta);
       ta.select();
-      const copied = document.execCommand('copy');
-      ta.remove();
-      flashToast(copied ? t.copiedJson : t.copyFailed);
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        ta.remove();
+      }
+      if (copied) {
+        setCopyFallbackJson(null);
+        flashToast(t.copiedJson);
+      } else {
+        setCopyFallbackJson(jsonText);
+        flashToast(t.copyFailed);
+      }
     }
   };
 
@@ -550,6 +590,16 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
               </>
             ) : (
               <span>{t.supportedNote}</span>
+            )}
+            {copyFallbackJson && (
+              <textarea
+                ref={copyFallbackRef}
+                className="me-textarea"
+                readOnly
+                aria-label={t.copyJson}
+                value={copyFallbackJson}
+                onFocus={(ev) => ev.currentTarget.select()}
+              />
             )}
           </div>
         </div>
