@@ -1,6 +1,6 @@
 (() => {
-  const WIDTH = 1920;
-  const HEIGHT = 1080;
+  const WIDTH = /*stage:width*/1920;
+  const HEIGHT = /*stage:height*/1080;
   const DEFAULT_FPS = 60;
   const FRAMES_PER_READ = 4;
   const FRAME_BYTES = WIDTH * HEIGHT * 4;
@@ -110,7 +110,7 @@
     const clamped = Math.max(0, Math.min(meta.duration, time));
     const ms = clamped * 1000;
     for (const anim of allAnims(activeSvg())) {
-      anim.currentTime = captionTime != null && anim.effect.target.matches('.story-caption') ? captionTime * 1000 : ms;
+      anim.currentTime = captionTime != null && anim.effect.target.matches(/*stage:held*/'.story-caption') ? captionTime * 1000 : ms;
       if (shouldPlay) anim.play();
       else anim.pause();
     }
@@ -354,9 +354,9 @@
 
   function createStageCapturer(captionTime) {
     const serializer = new XMLSerializer();
-    const scale = Math.min(WIDTH / 960, HEIGHT / 560);
-    const drawW = Math.round(960 * scale);
-    const drawH = Math.round(560 * scale);
+    const scale = Math.min(WIDTH / /*stage:width*/960, HEIGHT / /*stage:height*/560);
+    const drawW = Math.round(/*stage:width*/960 * scale);
+    const drawH = Math.round(/*stage:height*/560 * scale);
     const dx = Math.round((WIDTH - drawW) / 2);
     const dy = Math.round((HEIGHT - drawH) / 2);
     const support = inspectDocumentCaptureSupport();

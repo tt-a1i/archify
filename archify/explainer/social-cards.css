@@ -1,0 +1,68 @@
+:root {
+  --ink: var(--text);
+  --accent-ink: color-mix(in srgb, var(--arrow-emphasis) 64%, var(--text));
+  --soft-ink: color-mix(in srgb, var(--text-muted) 66%, var(--text));
+  --rule: color-mix(in srgb, var(--text) 18%, var(--bg));
+  --tint: color-mix(in srgb, var(--arrow-emphasis) 10%, var(--bg));
+  --mono: 'JetBrains Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
+  --display: var(--mono);
+}
+:root[data-preset="editorial"] { --display: Georgia, 'Songti SC', serif }
+:root:is([data-preset="sketch"],[data-preset="pastel"],[data-preset="playbook"],[data-preset="notebook"]) {
+  --display: 'Excalifont', 'Kaiti SC', 'PingFang SC', sans-serif;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; padding: 16px 12px; min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px;
+  background: color-mix(in srgb, var(--text) 5%, var(--bg)); color: var(--ink);
+  font: 500 15px/1.3 system-ui, sans-serif;
+}
+header,nav,footer { display: flex; align-items: center; gap: 10px }
+header { width: min(540px,100%); flex-wrap: wrap }
+h1 { margin: 0 auto 0 0; font-size: 17px; letter-spacing: -.03em }
+button,select { min-height: 40px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 11px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer }
+button:disabled { opacity: .45; cursor: default }
+button:hover:not(:disabled),select:hover { border-color: var(--accent-ink) }
+:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 3px }
+#cards-png { background: var(--ink); color: var(--bg) }
+#cards { width: min(540px,100%,max(230px,calc((100dvh - 212px) * .75))); aspect-ratio: 3/4; touch-action: pan-y pinch-zoom; box-shadow: 0 1px 3px #0002,0 14px 40px -12px #0003 }
+nav button { border-radius: 50%; width: 42px; padding: 0; font-size: 22px }
+output { min-width: 84px; text-align: center; font: 600 14px var(--mono) }
+#cards-status:empty { display: none }
+#cards-status { color: var(--soft-ink); font-size: 14px }
+@media(max-width:430px) {
+  body { padding: 12px 10px; gap: 12px; font-size: 14px }
+  button,select { padding: 0 10px }
+  h1 { font-size: 15px }
+  header { gap: 6px }
+}
+
+/* These rules also style the detached SVG passed to the PNG encoder. */
+.social-card { display: block; width: 100%; height: auto; font-family: var(--mono); fill: var(--ink) }
+.social-card .background { fill: var(--bg) }
+.social-card .paper { fill: var(--bg); stroke: var(--rule); stroke-width: 2 }
+.social-card .grid-line,.social-card .dot { fill: none; stroke: none }
+[data-preset="blueprint"] .grid-line { stroke: var(--frontend-stroke); stroke-opacity: .1 }
+[data-preset="notebook"] .grid-line { stroke: var(--text); stroke-opacity: .07 }
+:is([data-preset="sketch"],[data-preset="playbook"],[data-preset="signal-flow"]) .dot { fill: var(--text); opacity: .11 }
+.social-card .brand,.social-card .page-number { font-weight: 700 }
+.social-card .section,.social-card .page-number { text-anchor: end; fill: var(--soft-ink); font-weight: 600 }
+.social-card .card-title,.social-card .row-title { font-family: var(--display); font-weight: 700 }
+.social-card .accent { stroke: var(--arrow-emphasis) }
+.social-card .rule { stroke: var(--rule); stroke-width: 2 }
+.social-card .marker,.social-card .stat-pill { fill: var(--tint) }
+.social-card .marker-text,.social-card .stat { fill: var(--accent-ink); font-weight: 700 }
+.social-card .marker-text { text-anchor: middle }
+.social-card .figure-title { fill: var(--soft-ink); font-weight: 600 }
+.social-card .code { white-space: pre }
+.pele {
+  --pele-bg: var(--bg); --pele-fg: var(--text); --pele-muted: var(--soft-ink);
+  --pele-line: var(--rule); --pele-border: var(--rule); --pele-surface: var(--panel);
+  --pele-surface-alt: var(--tint); --pele-accent: var(--accent-ink);
+  --pele-series-1: var(--frontend-stroke); --pele-series-2: var(--cloud-stroke);
+  --pele-series-3: var(--backend-stroke); --pele-series-4: var(--database-stroke);
+  --pele-series-5: var(--security-stroke); --pele-font-mono: var(--mono);
+}
+.archify-bake-background { fill: var(--bg) }
