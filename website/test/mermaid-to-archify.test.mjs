@@ -623,6 +623,15 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(singleQuotePct.stats.edges, 2);
   assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'A')?.label, '50%% complete');
   assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'C')?.label, 'Need "character');
+
+  // Leading apostrophes in edge labels must not hide trailing comments or later multiline double-quoted labels.
+  const apoComment = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[Done] %% see [ticket]");
+  assert.equal(apoComment.ok, true);
+  assert.equal(apoComment.diagram.nodes.find((n) => n.id === 'B')?.label, 'Done');
+  const apoMultiline = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[\"First line\nSecond line\"]\n  B --> C");
+  assert.equal(apoMultiline.ok, true);
+  assert.equal(apoMultiline.stats.edges, 2);
+  assert.equal(apoMultiline.diagram.nodes.find((n) => n.id === 'B')?.label, 'First line Second line');
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {

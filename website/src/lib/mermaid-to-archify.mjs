@@ -816,8 +816,28 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
     }
 
     // Quote-aware comment stripping & multiline double-quoted label assembly.
-    // Track both single and double quotes on a line so single-quoted labels preserve
-    // literal '%%' and '"', while only unclosed double quotes continue across lines.
+    // Track paired single-quoted labels on a single line (preserving literal '%%' and '"')
+    // without misclassifying leading apostrophes (e.g. `'24 report`) as quote openers.
+    // Only unclosed double quotes continue across physical lines.
+    const hasSingleQuoteClose = (s, openIdx) => {
+      for (let k = openIdx + 1; k < s.length; k += 1) {
+        const c = s[k];
+        if (c === '\\' && k + 1 < s.length) {
+          k += 1;
+          continue;
+        }
+        if (c === "'") {
+          const next = s[k + 1] || '';
+          return !next || /[\s\])}|;]/.test(next);
+        }
+        // Leading apostrophe in an edge label (`-- '24 report --> B[Customers' reports]`)
+        // crosses an arrow or shape opener before any apostrophe; never treat it as a quote.
+        if (c === '[' || c === '(' || c === '{' || s.startsWith('-->', k) || s.startsWith('---', k) || s.startsWith('-.->', k) || s.startsWith('==>', k)) {
+          return false;
+        }
+      }
+      return false;
+    };
     let assembled = '';
     let quote = null;
     let chunk = raw;
@@ -835,7 +855,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
           }
         } else {
           if (ch === '%' && chunk[j + 1] === '%') break;
-          if (isQuoteOpener(chunk, j)) {
+          if (isQuoteOpener(chunk, j) && (ch === '"' || hasSingleQuoteClose(chunk, j))) {
             quote = ch;
           }
           out += ch;
