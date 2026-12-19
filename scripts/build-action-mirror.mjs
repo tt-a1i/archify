@@ -9,6 +9,7 @@
  * Usage:
  *   node scripts/build-action-mirror.mjs --out <dir> [--root <repoRoot>]
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,7 +132,55 @@ function resolveUrlCandidate(absDir, specifier) {
   return null;
 }
 
+function readTrackedFiles(repoRoot) {
+  try {
+    const inside = execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-inside-work-tree'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (inside !== 'true') return null;
+    const output = execFileSync('git', ['-C', repoRoot, 'ls-files', '-z', '--cached'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const tracked = new Set();
+    for (const entry of output.split('\0')) {
+      if (entry) tracked.add(toPosix(entry));
+    }
+    return tracked;
+  } catch {
+    return null;
+  }
+}
+
+function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel, required = false) {
+  if (!isInsideRoot(repoRoot, absPath)) {
+    if (required) {
+      throw new Error(`Required action runtime path escapes repository root: ${relLabel}`);
+    }
+    return null;
+  }
+  let lstat;
+  try {
+    lstat = fs.lstatSync(absPath);
+  } catch {
+    if (required) {
+      throw new Error(`Required action runtime path is missing: ${relLabel}`);
+    }
+    return null;
+  }
+  if (lstat.isSymbolicLink()) {
+    throw new Error(`Refusing to bundle symlinked runtime path: ${relLabel}`);
+  }
+  const realPath = fs.realpathSync(absPath);
+  if (!isInsideRoot(repoRoot, realPath)) {
+    throw new Error(`Refusing to bundle runtime path resolving outside repository root: ${relLabel}`);
+  }
+  return lstat;
+}
+
 function collectRuntimeFiles(repoRoot) {
+  const trackedFiles = readTrackedFiles(repoRoot);
   const collected = new Set();
   const visitedCode = new Set();
   const queue = [];
@@ -140,9 +189,16 @@ function collectRuntimeFiles(repoRoot) {
     const normalized = toPosix(relPath);
     if (isExcludedRelative(normalized)) return;
     const absPath = path.join(repoRoot, normalized);
-    if (!isInsideRoot(repoRoot, absPath) || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+    const lstat = assertNotSymlinkInsideRoot(repoRoot, absPath, normalized, required);
+    if (!lstat || !lstat.isFile()) {
       if (required) {
         throw new Error(`Required action runtime file is missing: ${normalized}`);
+      }
+      return;
+    }
+    if (trackedFiles !== null && !trackedFiles.has(normalized)) {
+      if (required) {
+        throw new Error(`Required action runtime file is not tracked in Git: ${normalized}`);
       }
       return;
     }
@@ -159,14 +215,20 @@ function collectRuntimeFiles(repoRoot) {
 
   for (const { dir, ext } of EXTRA_DIRS) {
     const absDir = path.join(repoRoot, dir);
-    if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+    const dirStat = assertNotSymlinkInsideRoot(repoRoot, absDir, dir, true);
+    if (!dirStat || !dirStat.isDirectory()) {
       throw new Error(`Required action runtime directory is missing: ${dir}`);
     }
     const entries = fs.readdirSync(absDir, { withFileTypes: true })
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isSymbolicLink()) {
+        throw new Error(`Refusing to bundle symlinked runtime path: ${rel}`);
+      }
       if (entry.isFile() && ext.test(entry.name)) {
-        enqueue(`${dir}/${entry.name}`, true);
+        if (trackedFiles !== null && !trackedFiles.has(rel)) continue;
+        enqueue(rel, true);
       }
     }
   }
@@ -313,13 +375,14 @@ export function buildActionMirror({ repoRoot = defaultRepoRoot, outDir }) {
   const resolvedRoot = fs.realpathSync(path.resolve(repoRoot));
   const resolvedOut = path.resolve(outDir);
   const relOut = path.relative(resolvedRoot, resolvedOut);
-  if (relOut === '' || (!relOut.startsWith('..') && !path.isAbsolute(relOut))) {
-    // Allow building outside repo root; inside repo root warn only if same as root.
-    if (relOut === '') {
-      throw new Error('Refusing to write action mirror directly into the repository root.');
-    }
+  if (relOut === '') {
+    throw new Error('Refusing to write action mirror directly into the repository root.');
   }
   ensureEmptyOutputDir(resolvedOut);
+  const realOut = fs.realpathSync(resolvedOut);
+  if (path.relative(resolvedRoot, realOut) === '') {
+    throw new Error('Refusing to write action mirror directly into the repository root.');
+  }
 
   const files = collectRuntimeFiles(resolvedRoot);
   let totalBytes = 0;

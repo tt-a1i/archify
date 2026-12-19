@@ -32,14 +32,36 @@ git push -u origin main
 5. Click **Publish release**.
 
 ### 4. Optional: automate future releases
-Once `tt-a1i/archify-action` exists and an `ACTION_MIRROR_TOKEN` secret (with `contents: write` on `tt-a1i/archify-action` only) is configured in `tt-a1i/archify`, add this workflow to `.github/workflows/sync-action-mirror.yml`:
+Once `tt-a1i/archify-action` exists and an `ACTION_MIRROR_TOKEN` secret (with `contents: write` on `tt-a1i/archify-action` only) is configured in `tt-a1i/archify`, add this reusable workflow to `.github/workflows/sync-action-mirror.yml`.
+
+Because `.github/workflows/release.yml` publishes releases with the default `GITHUB_TOKEN`, GitHub suppresses downstream `release: published` triggers from that step. Invoke this workflow explicitly via `uses: ./.github/workflows/sync-action-mirror.yml` from a job with `needs: release` after verified publication (or trigger it via `workflow_dispatch`).
 
 ```yaml
 name: Sync archify-action mirror
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+    secrets:
+      ACTION_MIRROR_TOKEN:
+        required: true
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Source Git ref or commit SHA to mirror
+        required: true
+        type: string
+      tag:
+        description: Exact release tag to create on tt-a1i/archify-action (optional)
+        required: false
+        type: string
+permissions:
+  contents: read
 
 jobs:
   sync:
@@ -47,7 +69,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.ref }}
           path: source
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: tt-a1i/archify-action
+          path: mirror-repo
+          token: ${{ secrets.ACTION_MIRROR_TOKEN }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -56,23 +85,31 @@ jobs:
         run: node source/scripts/build-action-mirror.mjs --root source --out "$RUNNER_TEMP/mirror"
       - name: Push mirror and tag
         env:
-          MIRROR_TOKEN: ${{ secrets.ACTION_MIRROR_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          git clone "https://x-access-token:${MIRROR_TOKEN}@github.com/tt-a1i/archify-action.git" "$RUNNER_TEMP/repo"
-          find "$RUNNER_TEMP/repo" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-          cp -R "$RUNNER_TEMP/mirror/." "$RUNNER_TEMP/repo/"
-          cd "$RUNNER_TEMP/repo"
+          set -euo pipefail
+          find mirror-repo -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R "$RUNNER_TEMP/mirror/." mirror-repo/
+          cd mirror-repo
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
+          if [ -n "$TAG" ] && git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+            if git diff --cached --quiet "refs/tags/$TAG"; then
+              echo "Tag $TAG already matches the built mirror; no-op."
+              exit 0
+            fi
+            echo "Tag $TAG already exists on origin with different contents; refusing to overwrite." >&2
+            exit 1
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "chore: sync archify-action ${TAG:-manual}"
             git push origin main
           fi
           if [ -n "$TAG" ]; then
-            git tag -f "$TAG"
-            git push -f origin "$TAG"
+            git tag "$TAG"
+            git push origin "$TAG"
           fi
 ```
 

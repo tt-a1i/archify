@@ -258,3 +258,50 @@ test('isolated mirror executes CLI help, compare, TS code-analysis, and Python c
   assert.equal(pyResult.values['drift-status'], 'clean');
   assert.equal(pyResult.receipt.analysis.changedSources, 1);
 });
+
+test('packager ignores untracked files and rejects symlinks escaping the source root', t => {
+  const cloneDir = makeTempDir(t, 'archify-mirror-src-');
+  const outsideFile = path.join(makeTempDir(t, 'archify-mirror-ext-'), 'secret.json');
+  fs.writeFileSync(outsideFile, '{"secret":true}\n');
+
+  execFileSync('git', ['clone', '--shared', '--no-checkout', repoRoot, cloneDir], {
+    stdio: 'pipe',
+    env: baseEnv,
+  });
+  execFileSync('git', ['-C', cloneDir, 'checkout', '--quiet', 'HEAD'], {
+    stdio: 'pipe',
+    env: baseEnv,
+  });
+
+  const cleanMirror = makeTempDir(t, 'archify-mirror-clean-');
+  const buildFromClone = outDir => {
+    const result = spawnSync(process.execPath, [packager, '--root', cloneDir, '--out', outDir], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: baseEnv,
+    });
+    return result;
+  };
+  const cleanResult = buildFromClone(cleanMirror);
+  assert.ifError(cleanResult.error);
+  assert.equal(cleanResult.status, 0, `${cleanResult.stdout}\n${cleanResult.stderr}`);
+
+  // Untracked locale JSON must not enter the bundle.
+  const untrackedLocale = path.join(cloneDir, 'archify', 'locales', 'local-review.json');
+  fs.writeFileSync(untrackedLocale, '{"untracked":true}\n');
+  const dirtyMirror = makeTempDir(t, 'archify-mirror-dirty-');
+  const dirtyResult = buildFromClone(dirtyMirror);
+  assert.ifError(dirtyResult.error);
+  assert.equal(dirtyResult.status, 0, `${dirtyResult.stdout}\n${dirtyResult.stderr}`);
+  assert.equal(fs.existsSync(path.join(dirtyMirror, 'archify', 'locales', 'local-review.json')), false);
+  assert.deepEqual(listFilesWithHashes(dirtyMirror), listFilesWithHashes(cleanMirror));
+
+  // Symlink inside a swept directory must fail closed.
+  const symlinkPath = path.join(cloneDir, 'archify', 'locales', 'escape.json');
+  fs.symlinkSync(outsideFile, symlinkPath);
+  const symMirror = makeTempDir(t, 'archify-mirror-sym-');
+  const symResult = buildFromClone(symMirror);
+  assert.notEqual(symResult.status, 0);
+  assert.match(symResult.stderr, /symlink/i);
+});
