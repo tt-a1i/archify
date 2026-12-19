@@ -134,24 +134,27 @@ function resolveUrlCandidate(absDir, specifier) {
 }
 
 function readTrackedFiles(repoRoot) {
+  let inside;
   try {
-    const inside = execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-inside-work-tree'], {
+    inside = execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-inside-work-tree'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    if (inside !== 'true') return null;
-    const output = execFileSync('git', ['-C', repoRoot, 'ls-files', '-z', '--cached'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const tracked = new Set();
-    for (const entry of output.split('\0')) {
-      if (entry) tracked.add(toPosix(entry));
-    }
-    return tracked;
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error(`Unable to read Git tracked-file inventory for ${repoRoot}: ${error.message}`);
   }
+  if (inside !== 'true') {
+    throw new Error(`Source root must be a Git worktree with a tracked-file inventory: ${repoRoot}`);
+  }
+  const output = execFileSync('git', ['-C', repoRoot, 'ls-files', '-z', '--cached'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const tracked = new Set();
+  for (const entry of output.split('\0')) {
+    if (entry) tracked.add(toPosix(entry));
+  }
+  return tracked;
 }
 
 function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel, required = false) {
@@ -180,8 +183,7 @@ function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel, required = fals
   return lstat;
 }
 
-function collectRuntimeFiles(repoRoot) {
-  const trackedFiles = readTrackedFiles(repoRoot);
+function collectRuntimeFiles(repoRoot, trackedFiles) {
   const collected = new Set();
   const visitedCode = new Set();
   const queue = [];
@@ -197,7 +199,7 @@ function collectRuntimeFiles(repoRoot) {
       }
       return;
     }
-    if (trackedFiles !== null && !trackedFiles.has(normalized)) {
+    if (!trackedFiles.has(normalized)) {
       if (required) {
         throw new Error(`Required action runtime file is not tracked in Git: ${normalized}`);
       }
@@ -228,7 +230,7 @@ function collectRuntimeFiles(repoRoot) {
         throw new Error(`Refusing to bundle symlinked runtime path: ${rel}`);
       }
       if (entry.isFile() && ext.test(entry.name)) {
-        if (trackedFiles !== null && !trackedFiles.has(rel)) continue;
+        if (!trackedFiles.has(rel)) continue;
         enqueue(rel, true);
       }
     }
@@ -248,9 +250,10 @@ function collectRuntimeFiles(repoRoot) {
     for (const match of source.matchAll(IMPORT_RE)) {
       const specifier = match[1] || match[2] || match[3];
       const resolved = resolveModuleCandidate(dir, specifier);
-      if (resolved && isInsideRoot(repoRoot, resolved)) {
-        enqueue(path.relative(repoRoot, resolved), false);
+      if (!resolved || !isInsideRoot(repoRoot, resolved)) {
+        throw new Error(`Unresolved required runtime import "${specifier}" in ${rel}`);
       }
+      enqueue(path.relative(repoRoot, resolved), true);
     }
     for (const match of source.matchAll(URL_RE)) {
       const specifier = match[1];
@@ -264,8 +267,16 @@ function collectRuntimeFiles(repoRoot) {
   return [...collected].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-function buildRootActionYml(repoRoot) {
-  const sourcePath = path.join(repoRoot, 'integrations/github-action/action.yml');
+function buildRootActionYml(repoRoot, trackedFiles) {
+  const relPath = 'integrations/github-action/action.yml';
+  const sourcePath = path.join(repoRoot, relPath);
+  const stat = assertNotSymlinkInsideRoot(repoRoot, sourcePath, relPath, true);
+  if (!stat || !stat.isFile()) {
+    throw new Error(`Required action metadata file is missing: ${relPath}`);
+  }
+  if (!trackedFiles.has(relPath)) {
+    throw new Error(`Required action metadata file is not tracked in Git: ${relPath}`);
+  }
   const content = fs.readFileSync(sourcePath, 'utf8');
   const matches = content.split(SOURCE_ACTION_RUN_LINE).length - 1;
   if (matches !== 1) {
@@ -383,7 +394,8 @@ export function buildActionMirror({ repoRoot = defaultRepoRoot, outDir }) {
     throw new Error('Refusing to write action mirror directly into the repository root.');
   }
 
-  const files = collectRuntimeFiles(resolvedRoot);
+  const trackedFiles = readTrackedFiles(resolvedRoot);
+  const files = collectRuntimeFiles(resolvedRoot, trackedFiles);
   let totalBytes = 0;
   let fileCount = 0;
 
@@ -407,7 +419,7 @@ export function buildActionMirror({ repoRoot = defaultRepoRoot, outDir }) {
     writeFile(relPath, data, isExecutable ? 0o755 : 0o644);
   }
 
-  writeFile('action.yml', Buffer.from(buildRootActionYml(resolvedRoot), 'utf8'), 0o644);
+  writeFile('action.yml', Buffer.from(buildRootActionYml(resolvedRoot, trackedFiles), 'utf8'), 0o644);
   writeFile('README.md', Buffer.from(buildMirrorReadme(), 'utf8'), 0o644);
 
   return { outDir: resolvedOut, fileCount, totalBytes };

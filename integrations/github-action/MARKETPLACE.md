@@ -26,10 +26,16 @@ git push -u origin main
 
 ### 3. Publish free to GitHub Marketplace
 1. Open `https://github.com/tt-a1i/archify-action/releases/new`.
-2. Create tag `v1.0.0` (and later move a floating major tag `v1` to the latest `v1.x.y` commit).
+2. Create tag `v1.0.0`.
 3. GitHub automatically detects root `action.yml` (`author: tt-a1i`, `branding.icon: git-pull-request`, `branding.color: blue`).
 4. Check **"Publish this Action to the GitHub Marketplace"**, accept the free Marketplace Developer Agreement if prompted, and choose categories **Code review** and **Continuous integration**.
 5. Click **Publish release**.
+6. Create and push the floating `v1` tag at the same initial release commit so `tt-a1i/archify-action@v1` in the generated README resolves immediately (on later `v1.x.y` releases, move only the floating `v1` tag):
+
+```sh
+git tag -f v1 v1.0.0
+git push -f origin v1
+```
 
 ### 4. Optional: automate future releases
 Once `tt-a1i/archify-action` exists and an `ACTION_MIRROR_TOKEN` secret (with `contents: write` on `tt-a1i/archify-action` only) is configured in `tt-a1i/archify`, add this reusable workflow to `.github/workflows/sync-action-mirror.yml`.
