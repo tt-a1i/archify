@@ -157,3 +157,48 @@ test('group-wide SIGKILL to a group-leading CLI kills stage and grandchildren im
   assert.deepEqual(await exited, [null, 'SIGKILL']);
   await waitFor(() => !alive(stagePid) && !alive(grandchildPid));
 });
+
+test('escalation scan rediscovers children spawned by an already-tracked intermediate launcher', { skip: process.platform === 'win32' }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-late-child-'));
+  const ready = path.join(dir, 'ready');
+  const late = path.join(dir, 'late');
+  const controller = new AbortController();
+  const childScript = `
+    process.on('SIGTERM', () => {});
+    require('node:fs').writeFileSync(process.argv[1], String(process.pid));
+    setTimeout(() => {}, 15000);
+  `;
+  // The intermediate launcher is non-root and already in trackedPids after the first
+  // SIGTERM scan; it spawns a second TERM-resistant child in its SIGTERM handler.
+  // Without a separate per-pass visited set, the second scan skips queueing it and misses late.
+  const middleLauncher = `
+    const { spawn } = require('node:child_process');
+    spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}, process.argv[1]], { stdio: 'ignore' });
+    process.on('SIGTERM', () => {
+      const second = spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}, process.argv[2]], { stdio: 'ignore' });
+      second.unref();
+    });
+    setTimeout(() => {}, 15000);
+  `;
+  const stage = `
+    const { spawn } = require('node:child_process');
+    process.on('SIGTERM', () => {});
+    spawn(process.execPath, ['-e', ${JSON.stringify(middleLauncher)}, process.argv[1], process.argv[2]], { stdio: 'ignore' });
+    setTimeout(() => {}, 15000);
+  `;
+  const pids = [];
+  t.after(() => {
+    controller.abort();
+    for (const pid of pids) if (pid > 1 && alive(pid)) process.kill(pid, 'SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const pending = runArtifactStage(['-e', stage, ready, late], { stdio: 'pipe', signal: controller.signal });
+  await waitFor(() => fs.existsSync(ready) && fs.statSync(ready).size > 0);
+  pids.push(Number(fs.readFileSync(ready, 'utf8').trim()));
+  controller.abort();
+  await waitFor(() => fs.existsSync(late) && fs.statSync(late).size > 0);
+  pids.push(Number(fs.readFileSync(late, 'utf8').trim()));
+  const result = await pending;
+  assert.equal(result.error?.code, 'ABORT_ERR');
+  await waitFor(() => pids.every(pid => !alive(pid)));
+});

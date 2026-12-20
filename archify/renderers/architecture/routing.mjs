@@ -75,7 +75,7 @@ export function createArchitectureRouter(components, connections, {
   acceptsBypass,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
-  preferredCandidates, reservedSides, fast = false,
+  preferredCandidates, reservedSides,
 } = {}) {
   return createRouter(components, connections, {
     acceptsBypass,
@@ -84,7 +84,7 @@ export function createArchitectureRouter(components, connections, {
     cornerClamp: CONNECTOR_CORNER_CLAMP,
     distinctAutomaticPorts: true,
     countSharedEndpointCrossings: true,
-    preferReadableRoutes: !fast,
+    preferReadableRoutes: true,
     repairAutomaticPorts: automaticPlacement,
     readablePorts,
     spreadLanes,
@@ -100,17 +100,13 @@ export function createArchitectureRouter(components, connections, {
     // Intrinsic canvases can use one outward stub without shrinking their text.
     readabilityBottomMargin: fixedCanvas ? 0 : 24,
     frames,
-    labelRectFor: (conn, points, { routes, labels }) => {
-      if (!conn.label) return null;
-      const label = { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points)) };
-      // Fast planning reserves the initial mask and places it once all routes exist.
-      if (fast) return label;
-      return reservedLabelRect({
-        label, points, labels,
-        routes: routes.map((route, index) => ({ relationIndex: index, points: route })),
-        components: [...components.values()],
-      });
-    },
+    labelRectFor: (conn, points, { routes, labels }) => (conn.label ? reservedLabelRect({
+      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points)) },
+      points,
+      routes: routes.map((route, index) => ({ relationIndex: index, points: route })),
+      labels,
+      components: [...components.values()],
+    }) : null),
   });
 }
 
@@ -345,20 +341,6 @@ export function createRouter(components, connections = [], {
         }
       }
     }
-  }
-
-  const fastFallback = new Set();
-  const labelBlockedFallback = new Set();
-  function gridBlocked(conn) {
-    return fastFallback.has(conn) || (state.honourReservedLabels && labelBlockedFallback.has(conn));
-  }
-  function exhaustGrid(conn, reason) {
-    fastFallback.add(conn);
-    planningMetrics.gridBudgetExhaustedCount += 1;
-    planningMetrics.conflictFallbackCount += 1;
-    planningMetrics.gridAttempts.push({
-      relationship: conn.id || `${conn.from}->${conn.to}`, status: 'fast-fallback', reason, accepted: false,
-    });
   }
 
   function routeClearsComponents(conn, points, clearance = 2, labels = state.reservedLabels, obstacles = components.values()) {
@@ -808,9 +790,10 @@ export function createRouter(components, connections = [], {
         // Alternative endpoint pairs are cheap probes, not another grid-search
         // budget. A legal short bridge often beats the first grid detour.
         const fallback = sideSafe[0] || sideAware[0] || horizontalFirst;
-        if (!state.allowGridSearch || gridBlocked(conn)) return fallback;
+        if (!state.allowGridSearch) return fallback;
         if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
-          exhaustGrid(conn, 'search-budget-exceeded');
+          planningMetrics.gridBudgetExhaustedCount += 1;
+          planningMetrics.conflictFallbackCount += 1;
           return fallback;
         }
         // First-draft architecture graphs are not always planar at their
@@ -821,7 +804,8 @@ export function createRouter(components, connections = [], {
         // genuinely crossing-free path whenever one is available.
         for (const { strict, avoidedSegments, gap, obstacles } of gridSearches(conn, start, end, resolvedRoutes)) {
           if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
-            exhaustGrid(conn, 'search-budget-exceeded');
+            planningMetrics.gridBudgetExhaustedCount += 1;
+            planningMetrics.conflictFallbackCount += 1;
             return fallback;
           }
           const gridMetrics = {};
@@ -886,18 +870,6 @@ export function createRouter(components, connections = [], {
             planningMetrics.gridRoutedCount += 1;
             if (!clearsRelationships) planningMetrics.crossoverRoutedCount += 1;
             return searched.points.slice(1, -1);
-          }
-          if (gridMetrics.status === 'obstacle-budget-exceeded' || gridMetrics.status === 'node-budget-exceeded') {
-            // If reserved label rectangles contributed to the over-budget obstacle set,
-            // defer permanent exhaustion so the label-free retry pass can still search
-            // within budget. Any component-only subset over budget guarantees the full
-            // unclipped component set is also over budget.
-            if (state.honourReservedLabels && obstacles.some(rect => rect.id == null)) {
-              labelBlockedFallback.add(conn);
-              return fallback;
-            }
-            exhaustGrid(conn, gridMetrics.status);
-            return fallback;
           }
         }
 
@@ -1376,7 +1348,7 @@ export function createRouter(components, connections = [], {
     if (!chosen && repairAutomaticPorts) {
       state.honourReservedLabels = false;
       for (const stub of [16, 32]) {
-        if (fastFallback.has(conn) || planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) break;
+        if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) break;
         chosen = clearRoute(stub);
         if (chosen) break;
       }

@@ -35,9 +35,7 @@ import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
-export function compileArchitecture(arch, {
-  discoverFixes = true, alternateAxis = false, placementStrategy, prepared, qualityProfile: requestedProfile,
-} = {}) {
+export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy, prepared } = {}) {
   const grid = gridLayout(arch);
 
   const LEGEND_CATALOG = [
@@ -71,11 +69,7 @@ export function compileArchitecture(arch, {
   }
 
   const auto = arch.layout?.mode === 'auto';
-  // Fast is a planning option. Keep the requested validation gates and
-  // authored geometry, even for previews of showcase diagrams.
-  const fast = requestedProfile === 'fast' && !prepared && !placementStrategy;
-  const qualityProfile = (requestedProfile === 'fast' ? undefined : requestedProfile)
-    ?? (rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile);
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
@@ -213,7 +207,7 @@ export function compileArchitecture(arch, {
   const makeRouter = (boxes, boundaries = state.rawBoundaries, routingOptions = {}) => {
     let acceptedProblems;
     return createArchitectureRouter(boxes, planningOrder, {
-      automaticPlacement: Boolean(automaticPositions), fast,
+      automaticPlacement: Boolean(automaticPositions),
       ...routingOptions,
       fixedCanvas: Boolean(arch.meta?.viewBox),
       frames: forRouting(boundaries),
@@ -249,7 +243,7 @@ export function compileArchitecture(arch, {
     state.remainingPlacementRoutes -= 1;
     return makeRouter(boxes, bounds, options);
   }
-  if (!fast && !prepared && !banks && automaticPositions && !arch.meta?.viewBox) {
+  if (!prepared && !banks && automaticPositions && !arch.meta?.viewBox) {
     const leaf = placeCrossedLeaf(routable, planningOrder, routingFrames, state.router, routePlacement);
     const sinks = placeCrossedSinks(routable, planningOrder, routingFrames, state.router, routePlacement,
       (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
@@ -345,7 +339,7 @@ export function compileArchitecture(arch, {
   }
   // A single-line title that exceeds its measured rail cannot be
   // repaired by trying another edge order. Measure wrapped cards first.
-  const canFold = !fast && !prepared && !placementStrategy && inferredStructure && qualityProfile === 'showcase'
+  const canFold = !prepared && !placementStrategy && inferredStructure && qualityProfile === 'showcase'
     && (!arch.boundaries?.length || reflow)
     && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64
     && connections.every(c => canRoute(c) && c.from !== c.to);
@@ -368,10 +362,8 @@ export function compileArchitecture(arch, {
     state.placementSettled = true;
   }
   const wrappedRanks = placementStrategy === 'wrapped-ranks' && connections.every(canRoute);
-  if (prepared || wrappedRanks || fast) state.placementSettled = true;
+  if (prepared || wrappedRanks) state.placementSettled = true;
   state.automaticComposition = prepared ? { ...resolveConnectionComposition(components, pathFor, state.rawBoundaries), channelFont: 11 }
-    : fast ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries,
-      { deferLabels: auto }))
     : measured ? measured.next
     : wrappedRanks ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries))
       : (placementStrategy && placementStrategy !== 'balanced-hub' ? undefined : tryHubTrunks()) ?? chooseAutomaticPlacement();

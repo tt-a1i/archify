@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
-import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { createArchitectureRouter, createRouter } from '../archify/renderers/architecture/routing.mjs';
 import { polylineSegments, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
 function detour(dense) {
@@ -35,14 +35,66 @@ test('80 cards plus a reserved label still allow an obstacle-free detour', () =>
   }
 });
 
-test('a locally over-budget edge stops grid and stub retries after one fallback', () => {
+test('a locally over-budget edge stays bounded by the shared grid search cap', () => {
   const { metrics } = detour(true);
-  assert.equal(metrics.gridSearchCount, 1);
-  assert.equal(metrics.conflictFallbackCount, 1);
-  assert.equal(metrics.gridAttempts.filter(attempt => attempt.status === 'fast-fallback').length, 1);
+  assert.ok(metrics.gridSearchCount >= 1);
+  assert.ok(metrics.gridSearchCount <= metrics.maximumGridSearchCount);
 });
 
-test('fast auto planning keeps all 80 components, 97 labelled edges and eight frames', t => {
+test('default-mode 32-node architecture retries with a shorter stub after 24px hits node budget', () => {
+  const components = [
+    { id: 'source', label: 'Source', type: 'backend', pos: [40, 200], size: [100, 60] },
+    { id: 'target', label: 'Target', type: 'backend', pos: [500, 200], size: [100, 60] },
+    { id: 'wall', label: 'Wall', type: 'backend', pos: [255, 90], size: [80, 280] },
+    ...Array.from({ length: 29 }, (_, i) => ({
+      id: 'c' + i, label: 'C' + i, type: 'backend',
+      pos: [710 + 150 * i, 800 + 115 * i], size: [100, 60],
+    })),
+  ];
+  const link = { id: 'edge', from: 'source', to: 'target', fromSide: 'right', toSide: 'left' };
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Stub Retry', quality_profile: 'standard' },
+    components, connections: [link],
+  };
+  const plan = compileArchitecture(diagram);
+  plan.validateArchitecture();
+
+  const router = createArchitectureRouter(plan.composition.boxes, [link], { automaticPlacement: true });
+  const points = router.pathFor(link).points;
+  const attempts = router.routingMetrics().gridAttempts.filter(attempt => attempt.relationship === 'edge');
+  assert.equal(attempts[0]?.status, 'node-budget-exceeded');
+  assert.equal(attempts[1]?.status, 'routed');
+  assert.equal(attempts[1]?.accepted, true);
+  assert.ok(!polylineSegments(points).some(segment => segmentIntersectsRect(segment, plan.composition.boxes.get('wall'), 2)));
+});
+
+test('shared router crossingFreeGridFirst falls back to relaxed search after strict hits node budget', () => {
+  const boxes = new Map();
+  function add(id, x, y, width = 100, height = 60) {
+    boxes.set(id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 });
+  }
+  add('source', 40, 200);
+  add('target', 500, 200);
+  add('wall', 255, 90, 80, 280);
+  add('x1', 160, 20, 60, 40);
+  add('x2', 410, 420, 60, 40);
+  for (let i = 0; i < 28; i += 1) {
+    add('d' + i, 710 + 150 * i, 800 + 115 * i);
+  }
+  const cross = { id: 'cross', from: 'x1', to: 'x2', via: [[190, 120], [440, 120], [440, 320]] };
+  const main = { id: 'main', from: 'source', to: 'target', fromSide: 'right', toSide: 'left' };
+  const router = createRouter(boxes, [cross, main], { crossingFreeGridFirst: true, componentGapPx: 10 });
+  const points = router.pathFor(main).points;
+  const attempts = router.routingMetrics().gridAttempts.filter(attempt => attempt.relationship === 'main');
+  assert.ok(attempts.some(attempt => attempt.status === 'node-budget-exceeded' && attempt.inputAvoidedSegmentCount > 0),
+    `expected strict attempt to hit node budget, saw ${JSON.stringify(attempts)}`);
+  assert.ok(attempts.some(attempt => attempt.status === 'routed' && attempt.accepted && attempt.inputAvoidedSegmentCount === 0),
+    `expected relaxed fallback to route cleanly, saw ${JSON.stringify(attempts)}`);
+  assert.ok(!polylineSegments(points).some(segment => segmentIntersectsRect(segment, boxes.get('wall'), 2)));
+});
+
+test('default-mode 80-node router stays within the shared grid search budget', t => {
   const components = Array.from({ length: 80 }, (_, i) => ({
     id: 'm' + i, label: 'Module ' + i, sublabel: 'pkg/mod' + i, type: 'backend',
   }));
@@ -59,51 +111,26 @@ test('fast auto planning keeps all 80 components, 97 labelled edges and eight fr
   const boundaries = Array.from({ length: 8 }, (_, i) => ({
     kind: 'region', label: 'Group ' + i, wraps: components.slice(i * 10, i * 10 + 10).map(c => c.id),
   }));
-  const diagram = {
-    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
-    meta: { title: 'Services', quality_profile: 'showcase' }, components, connections, boundaries,
-  };
-  const original = structuredClone(diagram);
+  const boxes = new Map(components.map((component, index) => {
+    const x = 40 + (index % 10) * 160;
+    const y = 40 + Math.floor(index / 10) * 120;
+    return [component.id, { id: component.id, x, y, width: 110, height: 60, cx: x + 55, cy: y + 30 }];
+  }));
   const start = performance.now();
-  const { composition } = compileArchitecture(diagram, { qualityProfile: 'fast' });
-  t.diagnostic(`80n/97e fast compile: ${(performance.now() - start).toFixed(1)} ms`);
-  assert.deepEqual(diagram, original);
-  assert.equal(composition.boxes.size, components.length);
-  assert.equal(composition.titles.boundaries.length, boundaries.length);
-  assert.deepEqual(composition.routes.map(route => route.relation.id), connections.map(edge => edge.id));
-  assert.deepEqual(composition.labels.map(label => label.label), connections.map(edge => edge.label));
-  assert.ok(composition.routes.every(route => route.points.length >= 2 && route.points.flat().every(Number.isFinite)));
-
-  // Measure actual work, independent of host speed and parallel test load.
-  const metrics = createArchitectureRouter(composition.boxes, connections, {
-    fast: true, automaticPlacement: true, frames: forRouting(composition.titles.boundaries),
-  }).routingMetrics();
+  const router = createArchitectureRouter(boxes, connections, {
+    automaticPlacement: true,
+    frames: forRouting(boundaries.map((boundary, index) => ({
+      x: 20, y: 20 + index * 120, width: 1620, height: 100,
+    }))),
+  });
+  const metrics = router.routingMetrics();
+  t.diagnostic(`80n/97e default router: ${(performance.now() - start).toFixed(1)} ms, searches: ${metrics.gridSearchCount}/${metrics.maximumGridSearchCount}`);
   assert.ok(metrics.gridSearchCount <= metrics.maximumGridSearchCount);
-  assert.ok(metrics.gridBudgetExhaustedCount <= connections.length);
-  const exhausted = metrics.gridAttempts.filter(attempt => attempt.status === 'fast-fallback');
-  assert.equal(new Set(exhausted.map(attempt => attempt.relationship)).size, metrics.gridBudgetExhaustedCount);
-});
-
-test('fast planning preserves authored routes, label anchors and validation', () => {
-  const link = { from: 'a', to: 'b', label: 'save', fromSide: 'right', toSide: 'left',
-    via: [[240, 110]], labelAt: [240, 85] };
-  const diagram = {
-    schema_version: 1, diagram_type: 'architecture', meta: { title: 'Orders', quality_profile: 'showcase' },
-    layout: { mode: 'auto' },
-    components: [
-      { id: 'a', label: 'Orders', type: 'backend', pos: [40, 80], size: [120, 60] },
-      { id: 'b', label: 'Store', type: 'database', pos: [320, 80], size: [120, 60] },
-    ],
-    connections: [link],
-  };
-  const plan = compileArchitecture(diagram, { qualityProfile: 'fast' });
-  plan.validateArchitecture();
-  const { routes, labels: [label] } = plan.composition;
-  assert.deepEqual(routes[0].points.slice(1, -1), link.via);
-  assert.deepEqual([label.lx, label.ly], link.labelAt);
-  diagram.components.push({ id: 'wall', label: 'Other', type: 'backend', pos: [180, 80], size: [120, 60] });
-  const blocked = compileArchitecture(diagram, { qualityProfile: 'fast', discoverFixes: false });
-  assert.throws(() => blocked.validateArchitecture(), /edge-through-node/);
+  assert.equal(metrics.routeCount, connections.length);
+  for (const conn of connections) {
+    const points = router.pathFor(conn).points;
+    assert.ok(points.length >= 2 && points.flat().every(Number.isFinite));
+  }
 });
 
 test('reserved labels pushing a corridor over obstacle budget still allow the label-free retry', () => {

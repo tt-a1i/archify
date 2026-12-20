@@ -169,7 +169,7 @@ const shutdownSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 function collectDescendants(rootPid, target = new Set()) {
   if (!rootPid || process.platform === 'win32') return target;
   target.add(rootPid);
-  const result = spawnSync('ps', ['-eo', 'pid=,ppid='], {
+  const result = spawnSync('ps', ['-e', '-o', 'pid=', '-o', 'ppid='], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000,
   });
   if (result.status !== 0 || !result.stdout) return target;
@@ -182,11 +182,13 @@ function collectDescendants(rootPid, target = new Set()) {
     if (!childrenByParent.has(ppid)) childrenByParent.set(ppid, []);
     childrenByParent.get(ppid).push(pid);
   }
+  const visited = new Set([rootPid]);
   const queue = [rootPid];
   while (queue.length) {
     const current = queue.shift();
     for (const next of childrenByParent.get(current) || []) {
-      if (target.has(next)) continue;
+      if (visited.has(next)) continue;
+      visited.add(next);
       target.add(next);
       queue.push(next);
     }
