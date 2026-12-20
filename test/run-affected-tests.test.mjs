@@ -74,7 +74,7 @@ test('a new Node suite runs the ownership check even when no production file cha
 });
 
 test('MCP, discovery files and GitHub Action packaging select their focused contracts', () => {
-  const action = ['action-mirror-bundle', 'github-action'];
+  const action = ['action-mirror-bundle', 'github-action', 'path-boundary-contract'];
   for (const [source, suites] of [
     ['archify/mcp/server.mjs', ['mcp-server']],
     ['docs/mcp.md', ['mcp-server']],

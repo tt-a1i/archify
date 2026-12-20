@@ -347,7 +347,7 @@ async function main() {
   const comment = target ? await upsertComment(target, markdown, { create: status !== 'skipped' }) : 'skipped';
   console.log(`Archify · has-changes=${report.hasChanges} drift-status=${status} comment=${comment} pr-artifacts=${prArtifactCount}`);
   if (status === 'error') throw new ActionError('Archify could not verify the inputs. See comment.md and receipt.json for diagnostics.');
-  if (config.strict && status === 'drift') throw new ActionError('Drift guard failed. See comment.md and receipt.json for the triggered checks.');
+  if (config.strict && (status === 'drift' || report.strictFailed)) throw new ActionError('Drift guard failed. See comment.md and receipt.json for the triggered checks.');
 }
 
 function isMain() {

@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ActionError } from './inputs.mjs';
+import { scanChecksTouched } from '../../../archify/pr/checks-touched.mjs';
+import { ActionError, readEvent } from './inputs.mjs';
 import { childOptions } from './snapshots.mjs';
 
 const cli = fileURLToPath(new URL('../../../archify/bin/archify.mjs', import.meta.url));
@@ -81,6 +82,7 @@ function analyze({ root, scope, language }, temp, { pins, changedSources, scopeA
   const read = file => JSON.parse(fs.readFileSync(path.join(out, 'analysis', file), 'utf8'));
   const { before, after, impact, componentDrift } = read('view-context.json').run.pullRequest;
   const { counts, review: { comparison }, coverage, findings, investigation } = read('overview.json');
+  const unresolved = coverage.unresolved ?? read('raw-facts.json').unresolved;
   const previous = new Map(read('base/overview.json').findings.map(f => [f.id, f.severity]));
   const regressions = findings.filter(f => f.severity !== 'info' && (f.since === 'new' ||
     previous.get(f.id) === 'info' || (previous.get(f.id) === 'warning' && f.severity === 'error')));
@@ -91,12 +93,12 @@ function analyze({ root, scope, language }, temp, { pins, changedSources, scopeA
   const drift = [];
   if (regressions.length) drift.push(`${regressions.length} new or escalated warnings or errors`);
   if (componentDrift?.summary.newUndeclared) drift.push(`${componentDrift.summary.newUndeclared} new undeclared dependencies`);
-  if (!comparison.comparable || coverage.files.parseErrors.length || componentDrift?.summary.inconclusive) drift.push('Incomplete source comparison');
+  if (componentDrift?.summary.inconclusive) drift.push('Incomplete source comparison');
   return {
     scope, language, changedSources, drift, before, after, counts, regressions,
     comparison: { comparable: comparison.comparable, reasons: comparison.reasons.map(r => r.code),
       new: comparison.new.length, notDetected: comparison.notDetected.length, evidenceChanged: comparison.evidenceChanged.length },
-    coverage: { adapter: coverage.adapter, files: coverage.files, otherLanguages: coverage.otherLanguages },
+    coverage: { unresolved, adapter: coverage.adapter, files: coverage.files, otherLanguages: coverage.otherLanguages },
     leads: investigation.leads.map(({ code, severity, where, symbol }) => ({ code, severity, where, symbol })),
     hotspots: investigation.architecture.hotspots,
     impact: { status: impact.status, dependencies, complexity, omitted: impact.omitted },
@@ -104,16 +106,59 @@ function analyze({ root, scope, language }, temp, { pins, changedSources, scopeA
   };
 }
 
+function feedbackEnabled({ before, after }) {
+  try {
+    return JSON.parse(fs.readFileSync(after || before, 'utf8'))?.meta?.feedback_links !== false;
+  } catch { return false; }
+}
+
 export function runEngines(config, prepared, temp) {
-  const diagrams = prepared.diagrams.map((pair, i) => compare(config, temp, pair, i));
+  const { pins } = prepared;
+  const audit = pins && scanChecksTouched({
+    repoRoot: config.root, baseSha: pins.base, headSha: pins.head,
+    prBody: readEvent(process.env.GITHUB_EVENT_PATH).pull_request?.body,
+  });
+  const skipped = audit?.exempt.applied;
+  const diagrams = skipped ? [] : prepared.diagrams.map((pair, i) => compare(config, temp, pair, i));
   const analysis = prepared.changedSources ? analyze(config, temp, prepared) : null;
   const checks = analysis ? [...diagrams, analysis] : diagrams;
-  const hasChanges = Boolean(analysis) || diagrams.some(d => d.hasChanges);
+  const blindSpots = audit?.blindSpots || [];
+  if (analysis && !analysis.failure) {
+    const { files, unresolved } = analysis.coverage;
+    const gap = code => blindSpots.push({ code, scope: 'code-analysis' });
+    if (files.parseErrors.length) gap('parse-errors');
+    if (unresolved?.opaque || unresolved?.unknown) gap('unresolved-imports');
+    if (!analysis.comparison.comparable || analysis.componentDrift?.summary.inconclusive) gap('incomplete-comparison');
+  }
+  const hasIncompleteComparison = Boolean(
+    analysis && !analysis.failure && (
+      analysis.coverage.files.parseErrors.length
+      || !analysis.comparison.comparable
+      || analysis.componentDrift?.summary.inconclusive
+    ),
+  );
+  const gate = audit?.checksTouched.gate;
+  const review = gate === 'BLOCK' || gate === 'REVIEW';
+  const drift = checks.some(check => check.drift.length);
+  const hasChanges = review || Boolean(analysis) || diagrams.some(d => d.hasChanges);
   const driftStatus = checks.some(check => check.failure) ? 'error'
-    : checks.some(check => check.drift.length) ? 'drift' : checks.length ? 'clean' : 'skipped';
+    : review ? 'needs-check-review' : drift ? 'drift' : blindSpots.length ? 'clean-with-blind-spots'
+    : skipped || !checks.length ? 'skipped' : 'clean';
+  const strictFailed = Boolean(config.strict && ((review && (gate === 'BLOCK' || drift)) || drift || hasIncompleteComparison));
+  // The runner publishes receipts before exiting and handles ordinary drift and strict incomplete comparisons.
+  if (config.strict && ((review && (gate === 'BLOCK' || drift)) || hasIncompleteComparison)) process.exitCode = 1;
   return {
     schemaVersion: 1, command: 'archify-action', archifyVersion: version,
-    mode: config.mode, preset: config.preset, theme: config.theme, pins: prepared.pins,
-    hasChanges, driftStatus, diagrams, analysis,
+    mode: config.mode, preset: config.preset, theme: config.theme, pins,
+    feedbackLinks: prepared.diagrams.length ? prepared.diagrams.every(feedbackEnabled)
+      : !prepared.ir || feedbackEnabled({ after: prepared.ir }),
+    hasChanges, driftStatus, strictFailed, diagrams, analysis, blindSpots,
+    checksTouched: audit?.checksTouched, humanDisposition: audit?.humanDisposition,
+    claims: {
+      checksTouched: audit?.claims.checksTouched ?? 'not_applicable', runtime: 'unknown',
+      diagram: !diagrams.length ? 'not_applicable' : diagrams.some(d => d.failure) ? 'unknown' : diagrams.some(d => d.drift.length) ? 'fail' : 'pass',
+      analysis: !analysis ? 'not_applicable' : analysis.failure ? 'unknown' : analysis.drift.length ? 'fail'
+        : blindSpots.some(gap => gap.scope === 'code-analysis') ? 'unknown' : 'pass',
+    },
   };
 }
