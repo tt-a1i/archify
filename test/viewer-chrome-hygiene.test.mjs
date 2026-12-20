@@ -29,8 +29,8 @@ test('generated artifacts across renderers omit promotional footer and shortcut 
 
 test('viewer template supports wide screens without forcing an empty subtitle row', () => {
   const template = fs.readFileSync(path.join(repoRoot, 'archify/assets/template.html'), 'utf8');
-  assert.match(template, /max-width: var\(--archify-reader-width, 1440px\)/);
-  assert.match(template, /Archify\.readerLayout = \(function \(\)/);
+  assert.match(template, /max-width:\s*var\(--archify-reader-width,\s*1440px\)/);
+  assert.match(template, /Archify\.readerLayout\s*=\s*\(function\s*\(\)/);
 
   const webAppInput = JSON.parse(
     fs.readFileSync(path.join(repoRoot, 'archify/examples/web-app.architecture.json'), 'utf8'),

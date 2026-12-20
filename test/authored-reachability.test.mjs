@@ -36,7 +36,7 @@ function canonicalSvg(html) {
 
 function reachabilityFunction() {
   const start = template.indexOf('function computeReachability(');
-  const end = template.indexOf('\n      function reachabilityFor(', start);
+  const end = template.indexOf('function reachabilityFor(', start);
   assert.ok(start >= 0 && end > start, 'template exposes one extractable reachability function');
   return vm.runInNewContext(`(${template.slice(start, end)})`);
 }
@@ -47,8 +47,8 @@ test('authored reachability is available in every typed artifact without enterin
     assert.match(html, /id="focus-reach" hidden/);
     assert.match(html, /id="btn-reach-upstream"[^>]+aria-pressed="false"/);
     assert.match(html, /id="btn-reach-downstream"[^>]+aria-pressed="false"/);
-    assert.match(html, /function computeReachability\(originId, direction, relationships\)/);
-    assert.match(html, /svg\.setAttribute\('data-reach-active', direction\)/);
+    assert.match(html, /function computeReachability\(originId,\s*direction,\s*relationships\)/);
+    assert.match(html, /svg\.setAttribute\('data-reach-active',\s*direction\)/);
     assert.doesNotMatch(canonicalSvg(html), /data-reach-(?:active|match|origin|depth)/, mode);
   }
 });
@@ -79,10 +79,11 @@ test('reachability uses stable breadth-first depth, supports cycles, and dedupli
 });
 
 test('reachability stays explicit, deep-linkable, keyboard reachable, and export-clean', () => {
-  assert.match(template, /Authored Reachability is a bounded graph query over the relationships/);
-  assert.match(template, /direction !== 'upstream' && direction !== 'downstream'/);
-  assert.match(template, /encodeURIComponent\(activeIds\[0\]\) \+ '&reach=' \+ direction/);
-  assert.match(template, /applyReachability\(reach, \{ updateUrl: false, toggle: false, reveal: false \}\)/);
+  const canvasCss = fs.readFileSync(path.join(skillRoot, '../viewer/css/14-canvas.css'), 'utf8');
+  assert.match(canvasCss, /Authored Reachability is a bounded graph query over the relationships/);
+  assert.match(template, /direction\s*!==\s*'upstream'\s*&&\s*direction\s*!==\s*'downstream'/);
+  assert.match(template, /encodeURIComponent\(activeIds\[0\]\)\s*\+\s*'&reach='\s*\+\s*direction/);
+  assert.match(template, /applyReachability\(reach,\s*\{\s*updateUrl:\s*false,\s*toggle:\s*false,\s*reveal:\s*false\s*\}\)/);
   assert.match(template, /upstreamBtn\.addEventListener\('click'/);
   assert.match(template, /downstreamBtn\.addEventListener\('click'/);
   assert.match(template, /clone\.removeAttribute\('data-reach-active'\)/);
