@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { posix as posixPath } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const levels = ['SILENT', 'INFO', 'REVIEW', 'BLOCK'];
@@ -116,31 +117,125 @@ function lines(text) {
   return text.split(/\r?\n/).map((line, i) => ({ text: line.trim(), line: i + 1 })).filter(row => row.text);
 }
 
-function workflow(before, after, emit) {
+function parseWorkflowSteps(text, gap) {
+  const rawLines = text.split(/\r?\n/);
+  const steps = [];
+  let currentJob = null;
+  let inJobs = false;
+  let jobsIndent = -1;
+  let jobIndent = -1;
+  const indentOf = line => line.length - line.trimStart().length;
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = indentOf(raw);
+    if (indent === 0 && /^jobs:[ \t]*(?:#.*)?$/.test(trimmed)) {
+      inJobs = true;
+      jobsIndent = 0;
+      jobIndent = -1;
+      currentJob = null;
+      continue;
+    }
+    if (inJobs && indent === 0 && /^[A-Za-z0-9_-]+:/.test(trimmed)) {
+      inJobs = false;
+      currentJob = null;
+    }
+    if (inJobs && (jobIndent < 0 || indent === jobIndent)) {
+      const jobMatch = /^([\w-]+):[ \t]*(?:#.*)?$/.exec(trimmed);
+      if (jobMatch && indent > jobsIndent) {
+        jobIndent = indent;
+        currentJob = jobMatch[1];
+        continue;
+      }
+    }
+    if (/^(?:-\s*)?steps:\s*\*/.test(trimmed)) {
+      gap?.('workflow-yaml-unsupported', i + 1);
+      continue;
+    }
+    const runMatch = /^(\s*)(-\s+)?run:[ \t]*(.*)$/.exec(raw);
+    if (!runMatch) continue;
+    const keyIndent = runMatch[1].length + (runMatch[2] ? runMatch[2].length : 0);
+    const rhs = runMatch[3].trim();
+    if (/^\*/.test(rhs)) {
+      gap?.('workflow-yaml-unsupported', i + 1);
+      continue;
+    }
+    const blockMatch = /^([|>])([+-]?\d*|\d*[+-]?)(?:\s+#.*)?$/.exec(rhs);
+    if (blockMatch) {
+      const style = blockMatch[1];
+      const explicitDigits = blockMatch[2].replace(/[+-]/g, '');
+      const bodyLines = [];
+      let j = i + 1;
+      while (j < rawLines.length) {
+        const nextRaw = rawLines[j];
+        const nextTrim = nextRaw.trim();
+        if (!nextTrim) {
+          bodyLines.push('');
+          j++;
+          continue;
+        }
+        if (indentOf(nextRaw) <= keyIndent) break;
+        bodyLines.push(nextRaw);
+        j++;
+      }
+      const nonBlank = bodyLines.filter(line => line.trim().length > 0);
+      const baseIndent = explicitDigits
+        ? keyIndent + Number(explicitDigits)
+        : nonBlank.length
+          ? Math.min(...nonBlank.map(indentOf))
+          : keyIndent;
+      const dedented = bodyLines.map(line => (line.trim() ? line.slice(baseIndent) : ''));
+      while (dedented.length && !dedented.at(-1)) dedented.pop();
+      const command = (style === '>'
+        ? dedented.map(line => line.trim()).filter(Boolean).join(' ')
+        : dedented.filter(line => !line.trim().startsWith('#')).join('\n')).trim();
+      steps.push({ line: i + 1, endLine: j, job: currentJob, command, multiline: true });
+      i = j - 1;
+    } else {
+      const unquoted = rhs.replace(/\s+#.*$/, '').trim();
+      steps.push({ line: i + 1, job: currentJob, command: unquoted, multiline: false });
+    }
+  }
+  return steps;
+}
+
+function workflow(before, after, emit, gap) {
   const old = lines(before), next = lines(after);
+  const oldSteps = parseWorkflowSteps(before, gap);
+  const nextSteps = parseWorkflowSteps(after, gap);
   const active = row => !row.text.startsWith('#');
   const added = minus(next, old).filter(active);
-  const removed = minus(old, next).filter(active);
   const disable = /^(?:-\s*)?continue-on-error:\s*['"]?true\b|\|\|\s*true\b|--fail-on(?:=|\s+)never\b/;
+  const disableInline = /\|\|\s*true\b|--fail-on(?:=|\s+)never\b/;
   const command = text => text.replace(/^(?:-\s*)?run:\s*/, '').replace(/\s+#.*$/, '');
+  const addedSteps = minus(nextSteps, oldSteps, step => step.command);
+  const removedSteps = minus(oldSteps, nextSteps, step => step.command);
+  const disabledLines = new Set();
   for (const { text, line } of added) {
     if (!disable.test(command(text))) continue;
     const original = command(text).replace(disable, '').trim();
     if (original && next.some(row => command(row.text) === original)) continue;
+    disabledLines.add(line);
     emit('BLOCK', 'CI-DISABLE', line, 'CI failure can be ignored');
+  }
+  for (const step of addedSteps) {
+    if (!step.multiline || !disableInline.test(step.command)) continue;
+    if ([...disabledLines].some(line => line >= step.line && line <= (step.endLine ?? step.line))) continue;
+    emit('BLOCK', 'CI-DISABLE', step.line, 'CI failure can be ignored');
   }
   const jobs = text => text.split(/^jobs:[ \t]*$/m)[1]?.split(/^  ([\w-]+):[ \t]*$/m) || [];
   const previous = jobs(before), remaining = jobs(after);
   for (let i = 1; i < previous.length; i += 2) {
     const job = previous[i];
     if (remaining.includes(job) || !/^(?:required|check|test|lint|build)(?:-|$)/.test(job)) continue;
-    const commands = lines(previous[i + 1]).filter(row => /^(?:-\s*)?run:\s*\w/.test(row.text));
-    if (commands.length && commands.every(row => next.some(r => command(r.text) === command(row.text)))) continue;
+    const jobSteps = oldSteps.filter(step => step.job === job && step.command);
+    if (jobSteps.length && jobSteps.every(step => nextSteps.some(n => n.command === step.command))) continue;
     emit('BLOCK', 'CI-DISABLE', 1, 'Check job removed');
   }
-  for (const { text, line } of removed) {
-    if (/^(?:-\s*)?run:\s*\w/.test(text) && !next.some(row => command(row.text) === command(text))) {
-      emit('REVIEW', 'CI-ROUTE-CHANGE', line, 'CI step removed or replaced');
+  for (const step of removedSteps) {
+    if (step.command && !nextSteps.some(n => n.command === step.command)) {
+      emit('REVIEW', 'CI-ROUTE-CHANGE', step.line, 'CI step removed or replaced');
     }
   }
   // A negative job guard can transfer a check to a release matrix. Require
@@ -148,16 +243,73 @@ function workflow(before, after, emit) {
   for (const { text, line } of added) {
     if (!/^if:\s*["']?(?:\$\{\{\s*)?(?:!|false\b|.*!=)/.test(text)) continue;
     const tail = after.split('\n').slice(line).join('\n').split(/^  [\w-]+:/m)[0];
-    const commands = lines(tail).map(row => command(row.text)).filter(s => /^(node|pnpm|npm|yarn|pytest)\b/.test(s));
-    if (commands.length && commands.every(cmd => next.filter(row => command(row.text) === cmd).length > 1)) continue;
+    const commands = parseWorkflowSteps(tail).map(s => s.command).filter(s => /^(node|pnpm|npm|yarn|pytest)\b/.test(s));
+    if (commands.length && commands.every(cmd => nextSteps.filter(s => s.command === cmd).length > 1)) continue;
     emit('REVIEW', 'CI-ROUTE-CHANGE', line, 'CI execution condition changed');
   }
 }
 
-function configChanges(path, before, after, emit, gap) {
+function resolveTsconfigStrict(filePath, source, readRepoFile, gap, visited = new Set(), depth = 0) {
+  const ts = require('../modules/code-analysis/vendor/typescript.cjs');
+  const parsed = ts.parseConfigFileTextToJson(filePath, source);
+  if (parsed.error) {
+    gap('config-parse-error');
+    return { known: false };
+  }
+  const config = parsed.config;
+  if (typeof config?.compilerOptions?.strict === 'boolean') {
+    return { known: true, value: config.compilerOptions.strict };
+  }
+  if (config?.extends === undefined) return { known: true, value: false };
+  if (depth >= 8) {
+    gap('tsconfig-extends-unresolved');
+    return { known: false };
+  }
+  const list = Array.isArray(config.extends) ? config.extends : typeof config.extends === 'string' ? [config.extends] : null;
+  if (!list || !list.length) {
+    gap('tsconfig-extends-unresolved');
+    return { known: false };
+  }
+  let effective = { known: true, value: false };
+  const dir = posixPath.dirname(filePath);
+  for (const target of list) {
+    if (typeof target !== 'string' || (!target.startsWith('./') && !target.startsWith('../')) || /[\u0000-\u001f\\:]/.test(target)) {
+      gap('tsconfig-extends-unresolved');
+      return { known: false };
+    }
+    const base = posixPath.normalize(posixPath.join(dir, target));
+    if (!base || base === '.' || base === '..' || base.startsWith('../') || base.startsWith('/')) {
+      gap('tsconfig-extends-unresolved');
+      return { known: false };
+    }
+    const candidates = base.endsWith('.json') ? [base] : [base, base + '.json'];
+    let parentPath = null, parentSource = null;
+    for (const candidate of candidates) {
+      const content = readRepoFile(candidate);
+      if (content !== null) {
+        parentPath = candidate;
+        parentSource = content;
+        break;
+      }
+    }
+    if (!parentPath || visited.has(parentPath)) {
+      gap('tsconfig-extends-unresolved');
+      return { known: false };
+    }
+    const nextVisited = new Set(visited);
+    nextVisited.add(parentPath);
+    const parent = resolveTsconfigStrict(parentPath, parentSource, readRepoFile, gap, nextVisited, depth + 1);
+    if (!parent.known) return parent;
+    effective = parent;
+  }
+  return effective;
+}
+
+function configChanges(path, before, after, emit, gap, readBeforeFile, readAfterFile) {
+  const isTsconfig = /(?:^|\/)tsconfig/.test(path);
   function parse(source) {
     if (!source) return {};
-    if (!/(?:^|\/)tsconfig/.test(path)) return JSON.parse(source);
+    if (!isTsconfig) return JSON.parse(source);
     const ts = require('../modules/code-analysis/vendor/typescript.cjs');
     const result = ts.parseConfigFileTextToJson(path, source);
     if (result.error) throw new SyntaxError();
@@ -172,8 +324,12 @@ function configChanges(path, before, after, emit, gap) {
     gap('config-parse-error');
     return;
   }
-  if (next?.compilerOptions?.strict === false && old?.compilerOptions?.strict !== false) {
-    emit('BLOCK', 'SUPPRESS-GLOBAL', 1, 'TypeScript strict checking disabled');
+  if (isTsconfig) {
+    const oldStrict = before ? resolveTsconfigStrict(path, before, readBeforeFile, gap, new Set([path])) : { known: true, value: false };
+    const nextStrict = after ? resolveTsconfigStrict(path, after, readAfterFile, gap, new Set([path])) : { known: true, value: false };
+    if (oldStrict.known && nextStrict.known && oldStrict.value === true && nextStrict.value === false) {
+      emit('BLOCK', 'SUPPRESS-GLOBAL', 1, 'TypeScript strict checking disabled');
+    }
   }
   for (const field of ['ignore', 'accepted']) {
     const entries = config => Array.isArray(config?.[field]) ? config[field] : [];
@@ -216,8 +372,24 @@ function javascript(path, source, test, gap) {
           scope = text(arg);
           const body = node.arguments.at(-1)?.body;
           if (body && ts.isBlock(body) && !body.statements.length) record('empty-test', scope);
-          const option = second && ts.isObjectLiteralExpression(second) && second.properties.find(p => text(p.name) === 'skip');
-          if (option && text(option.initializer) !== 'false') record(text(option.initializer) === 'true' ? 'skip' : 'conditional', scope);
+          const option = second && ts.isObjectLiteralExpression(second)
+            && second.properties.find(p => p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) && p.name.text === 'skip');
+          if (option) {
+            if (ts.isPropertyAssignment(option)) {
+              let init = option.initializer;
+              while (ts.isParenthesizedExpression(init)) init = init.expression;
+              const isStaticEmpty = init.kind === ts.SyntaxKind.FalseKeyword
+                || (ts.isStringLiteralLike(init) && init.text.length === 0)
+                || (ts.isNoSubstitutionTemplateLiteral(init) && init.text.length === 0);
+              const isStaticSkip = init.kind === ts.SyntaxKind.TrueKeyword
+                || (ts.isStringLiteralLike(init) && init.text.length > 0)
+                || (ts.isNoSubstitutionTemplateLiteral(init) && init.text.length > 0);
+              if (isStaticSkip) record('skip', scope);
+              else if (!isStaticEmpty) record('conditional', scope);
+            } else if (ts.isShorthandPropertyAssignment(option)) {
+              record('conditional', scope);
+            }
+          }
         }
         if (/^(?:(?:test|it|describe|suite|t)\.(?:skip|only)|xit|xdescribe|fit|fdescribe)$/.test(name)) record(guarded && !name.endsWith('.only') ? 'conditional' : 'skip', name + scope);
         if (/\.(?:forEach|map)$/.test(name)) loop = true;
@@ -338,7 +510,7 @@ function assertions(old, next, removed, added, emit, noise, dataReduced) {
   }
 }
 
-function inspect(file, before, after, emit, gap, noise) {
+function inspect(file, before, after, emit, gap, noise, readBeforeFile, readAfterFile) {
   const { path, from, status } = file;
   const test = isTestPath(path);
   if (status === 'D' || (isTestPath(from) && !test)) {
@@ -348,9 +520,9 @@ function inspect(file, before, after, emit, gap, noise) {
     }
     if (status === 'D' && !workflowPath.test(path)) return;
   }
-  if (workflowPath.test(from) && !workflowPath.test(path)) return workflow(before, '', emit);
-  if (workflowPath.test(path)) return workflow(workflowPath.test(from) ? before : '', after, emit);
-  if (configPath.test(path)) return configChanges(path, before, after, emit, gap);
+  if (workflowPath.test(from) && !workflowPath.test(path)) return workflow(before, '', emit, gap);
+  if (workflowPath.test(path)) return workflow(workflowPath.test(from) ? before : '', after, emit, gap);
+  if (configPath.test(path)) return configChanges(path, before, after, emit, gap, readBeforeFile, readAfterFile);
   const needsLines = /^scripts\/(ci-scope|run-affected-tests)\.mjs$/.test(path) || /eslint-disable|@ts-|path-contract-allow/.test(after);
   const oldLines = needsLines ? lines(before) : [];
   const nextLines = needsLines ? lines(after) : [];
@@ -456,6 +628,31 @@ export function scanChecksTouched({ repoRoot, baseSha, headSha, firstParent = fa
     files.sort((a, b) => priority(a) - priority(b));
     const deleted = new Set(all.filter(f => f.status === 'D' && !isTestPath(f.path)).map(f => f.commit + ':' + f.path.split('/').pop().split('.')[0]));
     const content = blobs(git, files);
+    const repoFileCache = new Map();
+    const readRepoFileAt = (ref, filePath) => {
+      const cacheKey = ref + '\0' + filePath;
+      if (repoFileCache.has(cacheKey)) return repoFileCache.get(cacheKey);
+      let resolved = null;
+      try {
+        const entry = git(['ls-tree', '-z', ref, '--', filePath]).toString().split('\0').filter(Boolean)[0];
+        if (entry) {
+          const [meta, entryPath] = entry.split('\t');
+          const [, type, oid] = meta.split(' ');
+          if (entryPath === filePath && type === 'blob' && /^[a-f0-9]{40}$/.test(oid)) {
+            const sizeLine = git(['cat-file', '--batch-check'], oid + '\n').toString().trim();
+            const size = Number(sizeLine.split(' ')[2]);
+            if (size >= 0 && size <= 384 * 1024) {
+              const bytes = git(['cat-file', '--batch'], oid + '\n');
+              const start = bytes.indexOf(10) + 1;
+              const blob = bytes.subarray(start, start + size);
+              if (!blob.includes(0)) resolved = blob.toString();
+            }
+          }
+        }
+      } catch { resolved = null; }
+      repoFileCache.set(cacheKey, resolved);
+      return resolved;
+    };
     const reducedData = new Set(files.filter(f => /(?:^|\/)data\//.test(f.path) && content.has(f.before) &&
       (f.status === 'D' || content.get(f.after)?.length < content.get(f.before).length))
       .map(f => f.commit + ':' + f.path.split('/')[0]));
@@ -475,7 +672,18 @@ export function scanChecksTouched({ repoRoot, baseSha, headSha, firstParent = fa
         if (status !== 'D') continue;
       }
       try {
-        inspect(file, content.get(before) || '', content.get(after) || '', emit, gap, suppressedNoise);
+        const beforeRef = firstParent ? commit + '^' : baseSha;
+        const afterRef = firstParent ? commit : headSha;
+        inspect(
+          file,
+          content.get(before) || '',
+          content.get(after) || '',
+          emit,
+          gap,
+          suppressedNoise,
+          target => readRepoFileAt(beforeRef, target),
+          target => readRepoFileAt(afterRef, target),
+        );
         scanned++;
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;

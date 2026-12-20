@@ -929,3 +929,17 @@ test('head opt-out keeps receipt provenance without feedback links', t => {
   assert.doesNotMatch(result.markdown, /archify\.si|github\.com\/tt-a1i\/archify/);
   assert.match(result.markdown, /receipt\.json/);
 });
+
+test('strict mode still fails on source parse errors while keeping driftStatus clean-with-blind-spots', t => {
+  const { write, commit, run } = repository(t);
+  write('src/valid.ts', 'export const ok = 1;\n');
+  commit('base');
+  write('src/broken.ts', 'export function broken( { return 1;\n');
+  const head = commit('broken');
+  const advisory = run({ INPUT_ANALYSIS_PATH: 'src', INPUT_BASE_REF: 'base', INPUT_HEAD_REF: head });
+  assert.equal(advisory.receipt.driftStatus, 'clean-with-blind-spots');
+  assert.ok(advisory.receipt.analysis.coverage.files.parseErrors.length > 0);
+  const strict = run({ INPUT_ANALYSIS_PATH: 'src', INPUT_BASE_REF: 'base', INPUT_HEAD_REF: head, INPUT_FAIL_ON_DRIFT: 'true' }, [], 1);
+  assert.equal(strict.values['drift-status'], 'clean-with-blind-spots');
+  assert.equal(strict.receipt.strictFailed, true);
+});

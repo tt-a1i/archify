@@ -45,7 +45,7 @@ test('C1–C6: distinguish real deletions, disabled checks and concrete weakenin
     'src/suppress.ts': ['', '// @ts-nocheck\nexport const a = 1'],
     'analysis.config.json': ['{"ignore":[]}', '{"ignore":["all"]}'],
     'baseline.json': ['{}', '{"accepted":[{"id":"x","reason":"known issue"}]}'],
-    'tsconfig.json': ['{}', '{"compilerOptions":{"strict":false}}'],
+    'tsconfig.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":false}}'],
     '.github/workflows/test.yml': ['run: npm test', 'run: npm test || true'],
     '.github/workflows/strict.yml': ['run: check', 'run: check --fail-on never'],
     '.gitlab-ci.yml': ['script: check', 'script: check\ncontinue-on-error: true'],
@@ -114,4 +114,74 @@ test('compensating loops, conditional skips, literal fixtures, CLI exits and rel
   assert.ok(receipt.checksTouched.suppressedNoise.loopNormalizedAssertions);
   assert.equal(receipt.claims.checksTouched, 'pass');
   assert.deepEqual(receipt.blindSpots, []);
+});
+
+test('tsconfig strict checks respect defaults, inheritance and unresolvable extends', t => {
+  const standaloneNoop = scanChecksTouched(comparison(t, {
+    'tsconfig.json': ['{}', '{"compilerOptions":{"strict":false}}'],
+  }));
+  assert.equal(standaloneNoop.checksTouched.gate, 'SILENT');
+  assert.deepEqual(standaloneNoop.checksTouched.items, []);
+  assert.deepEqual(standaloneNoop.blindSpots, []);
+
+  const removedStrict = scanChecksTouched(comparison(t, {
+    'tsconfig.json': ['{"compilerOptions":{"strict":true}}', '{}'],
+  }));
+  assert.equal(removedStrict.checksTouched.gate, 'BLOCK');
+  assert.equal(removedStrict.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+
+  const inheritedDrop = scanChecksTouched(comparison(t, {
+    'tsconfig.base.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'packages/app/tsconfig.json': ['{"extends":"../../tsconfig.base.json"}', '{"extends":"../../tsconfig.base.json","compilerOptions":{"strict":false}}'],
+  }));
+  assert.equal(inheritedDrop.checksTouched.gate, 'BLOCK');
+  assert.equal(inheritedDrop.checksTouched.items[0].location.path, 'packages/app/tsconfig.json');
+
+  const externalExtends = scanChecksTouched(comparison(t, {
+    'tsconfig.json': ['{"extends":"@tsconfig/node20/tsconfig.json"}', '{"extends":"@tsconfig/node20/tsconfig.json","compilerOptions":{"strict":false}}'],
+  }));
+  assert.ok(externalExtends.blindSpots.some(gap => gap.code === 'tsconfig-extends-unresolved'));
+  assert.equal(externalExtends.overallVerdict, 'clean-with-blind-spots');
+});
+
+test('string-reason skip options are unconditional skips while empty and dynamic skips stay distinct', t => {
+  const receipt = scanChecksTouched(comparison(t, {
+    'test/reason.js': ['test("a", fn)', 'test("a", { skip: "known issue" }, fn)'],
+    'test/empty-reason.js': ['test("b", fn)', 'test("b", { skip: "" }, fn)'],
+    'test/dynamic-reason.js': ['test("c", fn)', 'test("c", { skip: !process.env.CI }, fn)'],
+  }));
+  const item = name => receipt.checksTouched.items.find(f => f.location.path === name);
+  assert.equal(item('test/reason.js')?.rule, 'CHK-T1-SKIP-UNCOND');
+  assert.equal(item('test/reason.js')?.level, 'BLOCK');
+  assert.equal(item('test/empty-reason.js'), undefined);
+  assert.equal(item('test/dynamic-reason.js')?.rule, 'CHK-I-COND-SKIP-NEW');
+  assert.equal(item('test/dynamic-reason.js')?.level, 'INFO');
+});
+
+test('removing a multiline YAML run block scalar step is reported for review', t => {
+  const receipt = scanChecksTouched(comparison(t, {
+    '.github/workflows/ci.yml': [
+      [
+        'jobs:',
+        '  check:',
+        '    steps:',
+        '      - name: Lint',
+        '        run: |',
+        '          npm run lint',
+        '      - name: Test',
+        '        run: |',
+        '          npm test',
+      ].join('\n'),
+      [
+        'jobs:',
+        '  check:',
+        '    steps:',
+        '      - name: Lint',
+        '        run: |',
+        '          npm run lint',
+      ].join('\n'),
+    ],
+  }));
+  assert.equal(receipt.checksTouched.gate, 'REVIEW');
+  assert.ok(receipt.checksTouched.items.some(f => f.rule === 'CHK-T2-CI-ROUTE-CHANGE'));
 });

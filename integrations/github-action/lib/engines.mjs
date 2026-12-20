@@ -130,6 +130,13 @@ export function runEngines(config, prepared, temp) {
     if (unresolved?.opaque || unresolved?.unknown) gap('unresolved-imports');
     if (!analysis.comparison.comparable || analysis.componentDrift?.summary.inconclusive) gap('incomplete-comparison');
   }
+  const hasIncompleteComparison = Boolean(
+    analysis && !analysis.failure && (
+      analysis.coverage.files.parseErrors.length
+      || !analysis.comparison.comparable
+      || analysis.componentDrift?.summary.inconclusive
+    ),
+  );
   const gate = audit?.checksTouched.gate;
   const review = gate === 'BLOCK' || gate === 'REVIEW';
   const drift = checks.some(check => check.drift.length);
@@ -137,14 +144,15 @@ export function runEngines(config, prepared, temp) {
   const driftStatus = checks.some(check => check.failure) ? 'error'
     : review ? 'needs-check-review' : drift ? 'drift' : blindSpots.length ? 'clean-with-blind-spots'
     : skipped || !checks.length ? 'skipped' : 'clean';
-  // The runner publishes receipts before exiting and handles ordinary drift.
-  if (config.strict && review && (gate === 'BLOCK' || drift)) process.exitCode = 1;
+  const strictFailed = Boolean(config.strict && ((review && (gate === 'BLOCK' || drift)) || drift || hasIncompleteComparison));
+  // The runner publishes receipts before exiting and handles ordinary drift and strict incomplete comparisons.
+  if (config.strict && ((review && (gate === 'BLOCK' || drift)) || hasIncompleteComparison)) process.exitCode = 1;
   return {
     schemaVersion: 1, command: 'archify-action', archifyVersion: version,
     mode: config.mode, preset: config.preset, theme: config.theme, pins,
     feedbackLinks: prepared.diagrams.length ? prepared.diagrams.every(feedbackEnabled)
       : !prepared.ir || feedbackEnabled({ after: prepared.ir }),
-    hasChanges, driftStatus, diagrams, analysis, blindSpots,
+    hasChanges, driftStatus, strictFailed, diagrams, analysis, blindSpots,
     checksTouched: audit?.checksTouched, humanDisposition: audit?.humanDisposition,
     claims: {
       checksTouched: audit?.claims.checksTouched ?? 'not_applicable', runtime: 'unknown',
