@@ -221,6 +221,30 @@ test('Python keeps a package a package when include leaves out its initializer',
   assert.deepEqual(facts.imports.map((edge) => [edge.from, edge.resolved]), [['pkg/worker.py', false]]);
 });
 
+test('Python namespace lookup stops at a src/ package when include leaves out its initializer', (t) => {
+  const files = {
+    'src/ns/start.py': 'from .sub import work\n', 'src/ns/sub.py': 'work = 1\n',
+    'ns/sub.py': 'work = 2\n', 'ns/run.py': 'import helper\n', 'ns/helper.py': '',
+  };
+  // A relative and an absolute import reach the same package; either initializer above start.py confines it.
+  for (const [initializer, module, extra] of [
+    ['src/ns/__init__.py', 'ns.start', { 'main.py': 'import ns.sub\n' }],
+    ['src/__init__.py', 'src.ns.start', {}],
+  ]) {
+    const { root } = analyze(t, { ...files, ...extra, [initializer]: '' });
+    const actual = python(root, `import sys, os, importlib
+sys.path = [os.getcwd(), os.path.join(os.getcwd(), 'src')]
+print(importlib.import_module('${module}').work)`);
+    assert.equal(actual.stdout.trim(), '1', actual.stderr);
+    const include = Object.keys({ ...files, ...extra });
+    const { facts } = extractFacts(root, { language: 'py', config: { ...config, include } });
+    assert.deepEqual(facts.imports.map((edge) => [edge.from, edge.to]), [
+      ...Object.keys(extra).map((from) => [from, 'src/ns/sub.py']),
+      ['ns/run.py', 'ns/helper.py'], ['src/ns/start.py', 'src/ns/sub.py'],
+    ], initializer);
+  }
+});
+
 test('Python sibling lookup keeps root, package, standard library and own-name imports as they were', (t) => {
   for (const [label, files, expected] of [
     ['the root wins over a sibling', { 'b.py': '', 'scripts/b.py': '', 'scripts/a.py': 'import b\n' }, 'b.py'],

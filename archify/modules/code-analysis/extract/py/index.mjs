@@ -42,10 +42,13 @@ export function extract(root, config) {
   const analyses = [...snapshot].map(([file, bytes]) => analyzeFile(file, bytes, targetVersion));
   const dependencies = captureDeclarations(fs.realpathSync(absRoot), config.python?.declarations, targetVersion, fileSet);
   const records = analyses.map(analysis => analysis.record);
-  const packageDirs = packageDirectories(records, fileSet, directories, new Set(packageMarkers));
+  // Every initializer makes its directory a regular package, even one `include`
+  // leaves out. Edges still target captured files only.
+  const markers = new Set(packageMarkers);
+  const packageDirs = packageDirectories(records, fileSet, directories, markers);
   resolveSourceCalls(analyses, (from, module, level, name) => {
     if (level && dependencies.origins.has(from)) return dependencies.locate(from, module, level, name);
-    const edges = resolveDeclaredImport({ module, level, names: name ? [name] : ['*'] }, from, fileSet, directories, packageDirs);
+    const edges = resolveDeclaredImport({ module, level, names: name ? [name] : ['*'] }, from, fileSet, directories, markers, packageDirs);
     if (edges.length !== 1) return;
     const edge = edges[0];
     if (edge.to) return { file: edge.to, module: !name || !edge.names?.includes(name) };
@@ -57,7 +60,7 @@ export function extract(root, config) {
   // Reuse captured import resolution for one explicit reexport. No project
   // import or arbitrary chain traversal; ambiguous/rebound bindings are absent.
   const importedDefinition = (from, binding, reexports = 1) => {
-    const edges = resolveDeclaredImport({ module: binding.module, level: binding.level, names: [binding.name] }, from, fileSet, directories, packageDirs);
+    const edges = resolveDeclaredImport({ module: binding.module, level: binding.level, names: [binding.name] }, from, fileSet, directories, markers, packageDirs);
     const targets = edges.filter(edge => edge.to && edge.to !== from && edge.names?.includes(binding.name));
     if (targets.length !== 1) return null;
     const file = targets[0].to, record = parsedFiles.get(file);
@@ -97,7 +100,7 @@ export function extract(root, config) {
         unresolved.opaque += 1;
         continue;
       }
-      for (const edge of resolveImport(found, record.path, fileSet, directories, packageDirs)) {
+      for (const edge of resolveImport(found, record.path, fileSet, directories, markers, packageDirs)) {
         // Aliases share an AST statement position; semicolon-separated statements do not.
         if (edge.implicit) {
           const key = JSON.stringify([found.line, found.column, edge.to]);
@@ -139,8 +142,8 @@ function compareText(a, b) {
 // Returns one or more edges for a raw import. A `from pkg import a, b` whose
 // names are themselves submodules yields one edge per submodule plus the
 // package edge when any name is an attribute rather than a submodule.
-function resolveImport(found, fromFile, fileSet, directories, packageDirs) {
-  const declared = resolveDeclaredImport(found, fromFile, fileSet, directories, packageDirs);
+function resolveImport(found, fromFile, fileSet, directories, markers, packageDirs) {
+  const declared = resolveDeclaredImport(found, fromFile, fileSet, directories, markers, packageDirs);
   const seen = new Set(declared.filter((e) => e.to).map((e) => e.to));
   const initializers = [];
   for (const edge of declared) {
@@ -159,7 +162,7 @@ function resolveImport(found, fromFile, fileSet, directories, packageDirs) {
   return [...initializers, ...declared];
 }
 
-function resolveDeclaredImport(found, fromFile, fileSet, directories, packageDirs) {
+function resolveDeclaredImport(found, fromFile, fileSet, directories, markers, packageDirs) {
   const { level, module, names } = found;
   const specifier = `${'.'.repeat(level)}${module}`;
   if (level === 0 && !module) return [];
@@ -176,8 +179,8 @@ function resolveDeclaredImport(found, fromFile, fileSet, directories, packageDir
     if (base === undefined) return [{ specifier, names, reason: 'outside' }];
   }
 
-  const searchDirs = base === null ? absoluteSearchDirs(module, fromFile, fileSet, directories, packageDirs) : relativeSearchDirs(base, fileSet, directories);
-  const target = module ? resolveDotted(module, searchDirs, fileSet, directories)
+  const searchDirs = base === null ? absoluteSearchDirs(module, fromFile, fileSet, directories, markers, packageDirs) : relativeSearchDirs(base, fileSet, directories, markers);
+  const target = module ? resolveDotted(module, searchDirs, fileSet, directories, markers)
     : { file: packageFile(base, fileSet), dirs: searchDirs };
   const moduleTarget = target?.file;
 
@@ -187,7 +190,7 @@ function resolveDeclaredImport(found, fromFile, fileSet, directories, packageDir
     if (target?.dirs.length && names.length && names[0] !== '*') {
       const edges = [];
       for (const name of names) {
-        const sub = resolveDotted(name, target.dirs, fileSet, directories)?.file;
+        const sub = resolveDotted(name, target.dirs, fileSet, directories, markers)?.file;
         const member = module ? `${specifier}.${name}` : `${specifier}${name}`;
         if (sub) edges.push({ specifier: member, names: ['*'], to: sub });
         else edges.push({ specifier: member, names: ['*'], reason: 'unknown' });
@@ -207,7 +210,7 @@ function resolveDeclaredImport(found, fromFile, fileSet, directories, packageDir
   const edges = [];
   const attributeNames = [];
   for (const name of names) {
-    const sub = resolveDotted(name, target.dirs, fileSet, directories)?.file;
+    const sub = resolveDotted(name, target.dirs, fileSet, directories, markers)?.file;
     if (sub) edges.push({ specifier: module ? `${specifier}.${name}` : `${specifier}${name}`, names: ['*'], to: sub });
     else attributeNames.push(name);
   }
@@ -220,12 +223,12 @@ function resolveDeclaredImport(found, fromFile, fileSet, directories, packageDir
 // has no implicit relative imports, and a standard library name stays external:
 // which one loads depends on how the file is run. A sibling directory without
 // __init__.py does not count: an installed library of that name would win.
-function absoluteSearchDirs(module, fromFile, fileSet, directories, packageDirs) {
+function absoluteSearchDirs(module, fromFile, fileSet, directories, markers, packageDirs) {
   const head = module.split('.')[0];
   const dir = parentDir(path.posix.dirname(fromFile), 0);
   if (!dir || STDLIB.has(head) || packageDirs.has(dir)
-    || resolveDotted(head, ROOT_DIRS, fileSet, directories)) return ROOT_DIRS;
-  const sibling = resolveDotted(head, [dir], fileSet, directories)?.file;
+    || resolveDotted(head, ROOT_DIRS, fileSet, directories, markers)) return ROOT_DIRS;
+  const sibling = resolveDotted(head, [dir], fileSet, directories, markers)?.file;
   // `redis.py` importing redis means the library, not itself.
   return sibling && sibling !== fromFile ? [dir] : ROOT_DIRS;
 }
@@ -256,13 +259,13 @@ function packageDirectories(records, fileSet, directories, markers) {
         for (let i = 0; i < level && dir; i += 1, dir = parentDir(dir, 1)) used.add(dir);
         const base = parentDir(path.posix.dirname(record.path), level - 1);
         if (base === undefined) continue;
-        searchDirs = relativeSearchDirs(base, fileSet, directories);
+        searchDirs = relativeSearchDirs(base, fileSet, directories, markers);
       }
       const portions = level ? searchDirs : [];
       // `from a import b` may name the module a.b.
       const submodules = names.filter((name) => name !== '*').map((name) => module ? `${module}.${name}` : name);
       for (const dotted of [module, ...submodules].filter(Boolean)) {
-        const target = resolveDotted(dotted, searchDirs, fileSet, directories);
+        const target = resolveDotted(dotted, searchDirs, fileSet, directories, markers);
         for (const dir of target?.dirs || []) addWithParents(dir, portions);
         if (target?.file) addWithParents(parentDir(path.posix.dirname(target.file), 0), portions);
       }
@@ -275,12 +278,12 @@ function packageDirectories(records, fileSet, directories, markers) {
 // Expand only when the inferred package includes this physical directory.
 // An analyzed package root has no known external import name; keep its lexical
 // relative paths, as for regular packages and shadowed source directories.
-function relativeSearchDirs(base, fileSet, directories) {
+function relativeSearchDirs(base, fileSet, directories, markers) {
   if (!base || fileSet.has('__init__.py') || packageFile(base, fileSet)) return [base];
   const parts = base.split('/');
-  if (parts[0] === 'src' && !fileSet.has('src/__init__.py')) parts.shift();
+  if (parts[0] === 'src' && !markers.has('src/__init__.py')) parts.shift();
   if (!parts.length) return [base];
-  const target = resolveDotted(parts.join('.'), ['', 'src'], fileSet, directories);
+  const target = resolveDotted(parts.join('.'), ['', 'src'], fileSet, directories, markers);
   return target && !target.file && target.dirs.includes(base) ? target.dirs : [base];
 }
 
@@ -302,15 +305,14 @@ function packageFile(dir, fileSet) {
 // Resolve each parent before its children. A regular package confines lookup
 // to its directory; a module has no children. PEP 420 portions accumulate only
 // until a regular package or module is found in the ordered search paths.
-function resolveDotted(dotted, searchDirs, fileSet, directories) {
+function resolveDotted(dotted, searchDirs, fileSet, directories, markers) {
   let target;
   for (const part of dotted.split('.')) {
     const portions = [];
     target = null;
     for (const parent of searchDirs) {
       const dir = parent ? `${parent}/${part}` : part;
-      const init = packageFile(dir, fileSet);
-      if (init) { target = { file: init, dirs: [dir] }; break; }
+      if (packageFile(dir, markers)) { target = { file: packageFile(dir, fileSet), dirs: [dir] }; break; }
       if (fileSet.has(`${dir}.py`)) { target = { file: `${dir}.py`, dirs: [] }; break; }
       if (directories.has(dir)) portions.push(dir);
     }
