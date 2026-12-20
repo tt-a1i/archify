@@ -60,7 +60,60 @@ export function renderExplainer(document, options = {}) {
   let revision = computeExplainerRevision({document,sourceText,preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies});
   const footnotes = [];
   const citations = new Map();
-  const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), {document,sources,diagrams,panelId,blockId,footnotes,citations,allowRelativeLinks});
+  const inlineContext = (panelId, blockId) => ({document,sources,diagrams,panelId,blockId,footnotes,citations,allowRelativeLinks});
+  const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), inlineContext(panelId, blockId));
+  const hasAnchorToken = tokens => (tokens || []).some(token => token.type === 'link' || hasAnchorToken(token.children));
+  const renderStepHeading = (item, panelId, blockId) => {
+    if (!item.target) return inline(item.text, panelId, blockId);
+    const source = String(item.text ?? '');
+    const context = inlineContext(panelId, blockId);
+    const parsed = parseInline(source, context);
+    if (parsed.diagnostics.length || !hasAnchorToken(parsed.tokens)) return nativeLink(item.target, renderInline(source, context));
+    // Never nest <a> elements inside the viewer jump link: keep step text as the
+    // diagram-link label and emit inline anchors/citations as adjacent siblings.
+    const siblingParts = [];
+    const renderNode = tokens => tokens.map(token => {
+      if (token.type === 'text') return escape(token.value);
+      if (token.type === 'code') return `<code>${escape(token.value)}</code>`;
+      if (token.type === 'strong' || token.type === 'em') {
+        const inner = renderNode(token.children);
+        return inner ? `<${token.type}>${inner}</${token.type}>` : '';
+      }
+      const ref = token.reference, label = escape(token.label);
+      if (ref.kind === 'source') {
+        if (!citations.has(ref.id)) citations.set(ref.id, citations.size + 1);
+        siblingParts.push(`<sup class="cite"><a href="#source-${escape(ref.id)}">${citations.get(ref.id)}</a></sup>`);
+        return label;
+      }
+      if (ref.kind === 'typical') {
+        const index = footnotes.length + 1, id = `explainer-typical-${index}`;
+        footnotes.push({id, index, text: ref.text, label: token.label});
+        siblingParts.push(`<span class="typical" title="${escape(ref.text)}"><sup><a href="#${id}" role="doc-noteref" class="typical-ref">[${index}]</a></sup></span>`);
+        return label;
+      }
+      if (ref.kind === 'web') {
+        siblingParts.push(`<a href="${escape(ref.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+        return '';
+      }
+      if (ref.kind === 'local-page') {
+        siblingParts.push(`<a class="local-page-link" href="${escape(ref.url)}">${label}</a>`);
+        return '';
+      }
+      if (ref.kind === 'block') {
+        siblingParts.push(`<a href="#${escape(ref.id)}" data-block-ref="${escape(ref.id)}">${label}</a>`);
+        return '';
+      }
+      if (ref.kind === 'node' || ref.kind === 'route') {
+        const hash = ref.kind === 'node' ? `focus=${encodeURIComponent(ref.node)}` : `route=${encodeURIComponent(ref.from)}~${encodeURIComponent(ref.to)}`;
+        siblingParts.push(`<a class="diagram-link" href="#${escape(ref.diagram)}" data-diagram-link="${escape(ref.diagram)}" data-diagram-hash="${escape(hash)}">${label}</a>`);
+        return '';
+      }
+      return label;
+    }).join('');
+    const rendered = renderNode(parsed.tokens).trim();
+    const labelHtml = rendered || escape(plain(parsed.tokens).trim() || item.target.diagram);
+    return `${nativeLink(item.target, labelHtml)}${siblingParts.length ? ` ${siblingParts.join(' ')}` : ''}`;
+  };
   function unavailable(block, message) {
     const panelIndex = document.panels.findIndex(panel => panel.blocks.includes(block));
     const pointer = `/panels/${panelIndex}/blocks/${document.panels[panelIndex]?.blocks.indexOf(block)}`;
@@ -86,7 +139,7 @@ export function renderExplainer(document, options = {}) {
         body = `<div class="metric${over ? ' metric-over-limit' : ''}" data-metric-status="${over ? 'over-limit' : block.value === undefined ? 'limit-only' : 'within-limit'}"><span class="metric-label">${i(block.label)}</span><p class="metric-value">${block.value === undefined ? `${english?'Limit':'上限'} ${escape(block.limit)}<span>${unit}</span>` : `${escape(block.value)}${block.unit ? `<span>${unit}</span>` : ''}${block.limit === undefined ? '' : `<small> / ${escape(block.limit)}${unit}</small>`}`}</p>${block.value !== undefined && block.limit > 0 ? `<meter min="0" max="${escape(block.limit)}" value="${escape(Math.max(0, Math.min(block.value,block.limit)))}" aria-label="${escape(block.label)}">${escape(block.value)} / ${escape(block.limit)}</meter>` : ''}${over ? `<p class="metric-overflow">${english?'Over limit by':'超限'} ${escape(block.value - block.limit)}${block.unit ? ` ${unit}` : ''}</p>` : ''}${block.typical ? `<span class="typical">${words.typical}</span>` : ''}${block.note ? `<p class="fine">${i(block.note)}</p>` : ''}</div>`;
         break;
       }
-      case 'steps': body = `<ol class="steps">${block.items.map(item => `<li id="${escape(item.id)}"><b>${item.target ? nativeLink(item.target,i(item.text)) : i(item.text)}</b>${item.detail ? `<p>${i(item.detail)}</p>` : ''}</li>`).join('')}</ol>`; break;
+      case 'steps': body = `<ol class="steps">${block.items.map(item => `<li id="${escape(item.id)}"><b>${renderStepHeading(item, panelId, block.id)}</b>${item.detail ? `<p>${i(item.detail)}</p>` : ''}</li>`).join('')}</ol>`; break;
       case 'diagram': { const diagram = diagrams[block.id]; if (!diagram?.svg || !diagram?.html) unavailable(block,`Missing prepared native diagram: ${block.id}`); const title = diagram.spec?.meta?.title || block.id; const svg = staticSvg(diagram.svg, block.id); const previewClass = previewPrefix(block.id); const nativeStyle = scopeNativeCss(diagram.styles ?? nativeStyles(diagram.html), '.' + previewClass, previewClass + '-', diagram.svg); const nativeWidth = Number(diagram.svg.match(/viewBox=["'][^"']*?[\d.-]+[ ,]+[\d.-]+[ ,]+([\d.]+)/)?.[1]); const lanes = diagram.previewLanes ?? diagram.spec?.lanes ?? [], singleLane = lanes.length === 1 ? ' single-lane bare-lanes' : lanes.length && lanes.every(lane => /^lane-\d+$/.test(lane.id)) ? ' bare-lanes' : ''; body = `<figure class="diagram"><figcaption><span class="diagram-title">${escape(title)}</span><span class="diagram-actions interactive"><button class="tool-button explore-button" type="button" data-open-diagram="${escape(block.id)}" title="${words.exploreTitle}">${icons.expand}<span>${words.explore}</span></button></span></figcaption><div class="diagram-preview ${previewClass}${singleLane}" role="img" aria-label="${escape(title)}"${block.nodeSources ? ` data-node-sources="${escape(JSON.stringify(block.nodeSources))}"` : ''}${block.nodeBlocks ? ` data-node-blocks="${escape(JSON.stringify(block.nodeBlocks))}"` : ''}${nativeWidth > 0 ? ` style="--native-width:${Math.round(nativeWidth)}px"` : ''}><style>${nativeStyle}</style>${svg}</div></figure><p class="diagram-fit-status fine" role="status" hidden></p><details class="diagram-semantics" open><summary>${words.graph}</summary><ul>${(diagram.semantic?.nodes || []).map(node => `<li>${escape(node.label || node.id)} <code>${escape(node.id)}</code></li>`).join('')}${(diagram.semantic?.edges || []).map(edge => `<li><code>${escape(edge.from)}</code> → <code>${escape(edge.to)}</code>${edge.label ? ` · ${escape(edge.label)}` : ''}</li>`).join('')}</ul></details>${block.changes?.length ? `<dl class="changes"><dt>${words.changes}</dt>${block.changes.map(change => `<dd data-change-target="${escape(change.target)}"><span class="chip ${escape(change.change)}">${words[change.change]}</span> ${changeTargetName(diagram.semantic, change.target)}</dd>`).join('')}</dl>` : ''}`; break; }
       case 'chart': { const text = block.text ?? preparedSources.charts?.[block.id]; if (typeof text !== 'string') unavailable(block,`Missing prepared chart data: ${block.id}`); const chart = compileExplainerChart(text); if (chart.error) unavailable(block, chart.error); body = `<figure class="chart" style="--native-width:${Math.round(chart.width)}px">${chart.svg.replace(/^<svg\b[^>]*>/, tag => tag.replace(/\s(?:width|height)="[^"]*"/g, ''))}${block.title ? `<figcaption>${i(block.title)}</figcaption>` : ''}</figure>`; break; }
       case 'snippet': body = `<figure class="snippet"><figcaption><span class="snippet-label">${block.title ? i(block.title) : ''}${block.language ? `<code class="snippet-language">${escape(block.language)}</code>` : ''}</span><button class="text-button interactive" type="button" data-copy>${words.copy}</button></figcaption><pre><code${block.language ? ` class="language-${escape(block.language)}"` : ''}>${escape(block.text)}</code></pre></figure>`; break;
@@ -161,9 +214,13 @@ export function renderExplainer(document, options = {}) {
   manifest.diagnostics = page.diagnostics;
   manifest.dependencies = (page.dependencies || []).map(({contentBase64,...entry})=>entry);
   const hasDiagrams = Object.keys(diagrams).length > 0;
+  const hasStepDiagramLink = block => block.type === 'steps' && (block.items || []).some(item =>
+    Boolean(item.target)
+    || [item.text, item.detail].some(field => typeof field === 'string' && parseInline(field, {allowRelativeLinks}).references.some(ref => ref.kind === 'node' || ref.kind === 'route'))
+  );
   const hasWalks = hasDiagrams && (
     Object.values(diagrams).some(diagram => diagram?.diagramType === 'workflow' || diagram?.diagramType === 'sequence')
-    || document.panels.some(panel => panel.blocks.some(block => block.type === 'steps' && block.items?.some(item => item.target)))
+    || document.panels.some(panel => panel.blocks.some(hasStepDiagramLink))
   );
   const hasSources = citations.size > 0 || document.panels.some(panel => panel.blocks.some(block => block.type === 'diagram' && (block.nodeSources || block.nodeBlocks)));
   const chunkNames = [

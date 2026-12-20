@@ -43,7 +43,7 @@ window.__archifyRegisterChunk('sources', ctx => {
         note.hidden = false;
         note.append(domEl('span',{},source.method));
       }
-      const rawUrl = typeof source.url === 'string' ? source.url.trim() : '';
+      const rawUrl = typeof source.url === 'string' ? source.url : '';
       const isWebUrl = /^https?:/i.test(rawUrl);
       const isRelativeSafe = allowRelative && !isWebUrl && /^(?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:html|md|svg)(?:#[A-Za-z0-9._-]+)?$/.test(rawUrl) && (() => { let d = 0; for (const s of rawUrl.split('#')[0].split('/')) { if (s === '.') continue; if (s === '..') { if (--d < 0) return false; } else d++; } return d > 0; })();
       const safeUrl = isWebUrl || isRelativeSafe ? rawUrl : '';

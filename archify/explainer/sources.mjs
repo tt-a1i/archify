@@ -5,6 +5,7 @@ import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
 import { spawnRepositoryGit, verifyRepositoryEvidence } from '../renderers/shared/repository-evidence.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 import { chartFromData, compileExplainerChart } from './charts.mjs';
+import { isSafeRelativeLink } from './inline.mjs';
 
 const MAX_CODE_BYTES = 16 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -203,8 +204,14 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
     if (entry.url) {
       let url; try { url = new URL(entry.url); } catch {}
-      if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[\u0000-\u0020\u007f]/.test(entry.url)) fail(context, `${pointer}/url`, 'source', 'source-url',
-        'Source links require credential-free HTTP(S) URLs.', 'Use https://example.com/article.');
+      const allowRelativeLinks = document.meta?.allow_relative_links === true;
+      const safeWeb = url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !/[\u0000-\u0020\u007f]/.test(entry.url);
+      const safeLocal = allowRelativeLinks && isSafeRelativeLink(entry.url);
+      if (!safeWeb && !safeLocal) fail(context, `${pointer}/url`, 'source', 'source-url',
+        allowRelativeLinks
+          ? 'Source links require credential-free HTTP(S) URLs or safe relative .html/.md/.svg paths.'
+          : 'Source links require credential-free HTTP(S) URLs.',
+        allowRelativeLinks ? 'Use ./subpage.html or https://example.com/article.' : 'Use https://example.com/article.');
     }
     sources[entry.id] = Object.freeze({id:entry.id,title:entry.title,...(entry.url?{url:entry.url}:{}),...(entry.path?{path:entry.path}:{}),...(entry.lines?{lines:[...entry.lines]}:{}),...(entry.revision?{revision:entry.revision}:{})});
     if (codeIds.has(entry.id)) {

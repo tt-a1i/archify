@@ -46,15 +46,8 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     });
     if (malformed.length) return { ok: false, diagnostics: malformed };
   }
-  const allowRelativeLinksRaw = document?.meta?.allow_relative_links;
-  const hasAllowRelativeLinks = document && typeof document === 'object' && document.meta && typeof document.meta === 'object' && Object.hasOwn(document.meta, 'allow_relative_links');
-  let docForSchema = document;
-  if (hasAllowRelativeLinks) {
-    const { allow_relative_links: _, ...restMeta } = document.meta;
-    docForSchema = { ...document, meta: restMeta };
-  }
-  const allowRelativeLinks = allowRelativeLinksRaw === true;
-  if(!validateGenerated(docForSchema)) {
+  const allowRelativeLinks = document?.meta?.allow_relative_links === true;
+  if(!validateGenerated(document)) {
     const seen=new Set();
     for(const error of validateGenerated.errors||[]) {
       if(error.keyword==='if')continue;
@@ -80,13 +73,6 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
       else example=component==='panel'?'## Why does this happen? {#reasoning}\nA direct explanation.':component==='source'?'@source facts example title="Stated facts"':`@${component} id=example`;
       fail(`schema-${error.keyword}`,pointer||'/',component,reason,example);
     }
-    if (hasAllowRelativeLinks && typeof allowRelativeLinksRaw !== 'boolean') {
-      fail('schema-type','/meta/allow_relative_links','document','/meta/allow_relative_links must be boolean','allow_relative_links=true');
-    }
-    return {ok:false,diagnostics};
-  }
-  if (hasAllowRelativeLinks && typeof allowRelativeLinksRaw !== 'boolean') {
-    fail('schema-type','/meta/allow_relative_links','document','/meta/allow_relative_links must be boolean','allow_relative_links=true');
     return {ok:false,diagnostics};
   }
   const targets=new Map([['answer',{pointer:'/answer',component:'answer'}]]), sourceIds=new Map(), diagrams=new Map(), invalidNative=new Set();

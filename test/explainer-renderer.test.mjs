@@ -143,6 +143,50 @@ test('renderer: allow_relative_links emits same-tab local-page-link anchors for 
   assert.doesNotMatch(html,/href="\.\/resources\/state\.html[^"]*"[^>]*target="_blank"/);
 });
 
+test('renderer: architecture steps with inline diagram links load walks chunk without nested anchors',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'arch-steps', title: 'Arch steps', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Walk the architecture.' },
+    panels: [{
+      id: 'p1',
+      title: 'Flow',
+      blocks: [
+        { id: 'native-diagram', type: 'diagram', diagramType: 'architecture', spec: { schema_version: 1, diagram_type: 'architecture', meta: { title: 'System' }, components: [{ id: 'api', label: 'API', type: 'backend' }, { id: 'db', label: 'DB', type: 'database' }], connections: [{ id: 'read', from: 'api', to: 'db', label: 'read' }] } },
+        { id: 'steps', type: 'steps', items: [
+          { id: 's1', text: 'Call [API](node:native-diagram.api)' },
+          { id: 's2', text: 'Read [DB](node:native-diagram.db)' },
+        ] },
+      ],
+    }],
+    sources: [],
+  };
+  const archResources = resources();
+  archResources.preparedDiagrams.diagrams['native-diagram'] = { ...diagram, diagramType: 'architecture' };
+  const html = renderExplainer(doc, archResources);
+  const tree = parse(html);
+  const chunks = all(tree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.ok(chunks.includes('walks'), `expected walks chunk for inline step links, got ${JSON.stringify(chunks)}`);
+
+  const nestedDoc = structuredClone(doc);
+  nestedDoc.panels[0].blocks[1].items = [
+    { id: 's1', text: 'Check API [Read guide](guide.html)', target: { diagram: 'native-diagram', node: 'api' } },
+    { id: 's2', text: '[Only guide](guide.html)', target: { diagram: 'native-diagram', node: 'db' } },
+    { id: 's3', text: 'Open [Docs](https://example.com)', target: { diagram: 'native-diagram', node: 'api' } },
+  ];
+  const nestedTree = parse(renderExplainer(nestedDoc, archResources));
+  const stepLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'data-diagram-link') === 'native-diagram');
+  assert.equal(stepLinks.length, 3);
+  for (const link of stepLinks) {
+    assert.equal(all(link, child => child !== link && child.tagName === 'a').length, 0, 'diagram-link must not contain nested <a>');
+    assert.ok(text(link).replace(/↗/g, '').trim().length > 0, 'diagram-link must retain a non-empty label');
+  }
+  const guideLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'class') === 'local-page-link' && attr(n, 'href') === 'guide.html');
+  assert.equal(guideLinks.length, 2, 'inline local-page links must remain intact as siblings');
+  assert.equal(all(nestedTree, n => n.tagName === 'a' && attr(n, 'href') === 'https://example.com').length, 1);
+});
+
 test('renderer: resources fail closed and native previews preserve identity without leaking styles',()=>{
   assert.throws(()=>renderExplainer(fixture()),/Missing prepared native diagram/);
   const altered = resources(); altered.preparedDiagrams.diagrams['native-diagram'] = {...diagram,sha256:'false'};

@@ -253,3 +253,16 @@ test('resource ids are required and diagnostics use caller source positions with
     return true;
   });
 });
+
+test('relative source URLs are accepted only with allow_relative_links and block escapes or protocol injection', async () => {
+  const doc = { meta: { id: 'bundle', title: 'Bundle' }, sources: [{ id: 'sub', title: 'Subpage', url: './resources/state.html#top' }], panels: [] };
+  await rejects(doc, {}, 'source-url');
+
+  const optedIn = { ...doc, meta: { ...doc.meta, allow_relative_links: true } };
+  const resolved = await resolveExplainerSources(optedIn, {});
+  assert.equal(resolved.sources.sub.url, './resources/state.html#top');
+
+  for (const unsafe of ['../secret.html', '/etc/passwd.html', '//evil.com/x.html', 'javascript:alert(1)', 'https://user:pass@example.com/']) {
+    await rejects({ ...optedIn, sources: [{ id: 'bad', title: 'Bad', url: unsafe }] }, {}, 'source-url');
+  }
+});
