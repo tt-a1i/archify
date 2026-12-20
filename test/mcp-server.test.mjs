@@ -211,6 +211,12 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   assert.deepEqual(initModern.result.capabilities, { tools: {} });
   assert.deepEqual(initModern.result.serverInfo, { name: SERVER_NAME, version: SERVER_VERSION });
   assert.equal(SERVER_VERSION, archifyPkg.version);
+  assert.match(initModern.result.instructions, /archify_get_template/);
+  assert.match(initModern.result.instructions, /archify_validate/);
+  assert.match(initModern.result.instructions, /archify_render/);
+  assert.match(initModern.result.instructions, /archify_export_excalidraw/);
+  assert.match(initModern.result.instructions, /archify_code_analysis/);
+  assert.match(initModern.result.instructions, /cwd/);
 
   const initFallback = await server.handleMessage({
     jsonrpc: '2.0',
@@ -230,6 +236,7 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   assert.deepEqual(
     list.result.tools.map((tool) => tool.name),
     [
+      'archify_get_template',
       'archify_validate',
       'archify_render',
       'archify_export_excalidraw',
@@ -244,6 +251,17 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.ok(tool.description.length > 20);
   }
+  const templateTool = list.result.tools.find((tool) => tool.name === 'archify_get_template');
+  assert.deepEqual(templateTool.inputSchema.required, ['type']);
+  assert.equal(templateTool.inputSchema.properties.type.enum.length, 10);
+  assert.equal(templateTool.inputSchema.properties.type.enum.includes('explainer'), false);
+  assert.deepEqual(templateTool.inputSchema.properties.detail.enum, ['minimal', 'full']);
+  for (const toolName of ['archify_validate', 'archify_render', 'archify_export_excalidraw']) {
+    const tool = list.result.tools.find((entry) => entry.name === toolName);
+    assert.match(tool.description, /mutually exclusive/i);
+  }
+  assert.match(list.result.tools.find((entry) => entry.name === 'archify_story_pptx').description, /mutually exclusive/i);
+  assert.match(list.result.tools.find((entry) => entry.name === 'archify_compare').description, /mutually exclusive/i);
 
   const invalidReq = await server.handleMessage({ id: 5, method: 'ping' });
   assert.equal(invalidReq.error.code, -32600);
@@ -313,6 +331,24 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
     params: { name: 'archify_export_excalidraw', arguments: { diagram: {}, outputPath: '/tmp/out.excalidraw' } },
   });
   assert.equal(missingTypeExcalidraw.result.isError, true);
+
+  const badTemplateType = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 13,
+    method: 'tools/call',
+    params: { name: 'archify_get_template', arguments: { type: 'explainer' } },
+  });
+  assert.equal(badTemplateType.result.isError, true);
+  assert.match(parseToolJson(badTemplateType.result).error, /type must be one of/);
+
+  const badTemplateDetail = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 14,
+    method: 'tools/call',
+    params: { name: 'archify_get_template', arguments: { type: 'workflow', detail: 'verbose' } },
+  });
+  assert.equal(badTemplateDetail.result.isError, true);
+  assert.match(parseToolJson(badTemplateDetail.result).error, /detail must be one of/);
 
   // JSON-RPC 2.0 batching (required by MCP 2025-03-26).
   const batchMixed = await server.handleMessage([
@@ -662,7 +698,68 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.deepEqual(ping.result, {});
 
   const list = await client.request('tools/list');
-  assert.equal(list.result.tools.length, 6);
+  assert.equal(list.result.tools.length, 7);
+  assert.equal(list.result.tools[0].name, 'archify_get_template');
+
+  // 0. archify_get_template (minimal -> validate -> render on try #1; full; invalid type)
+  const tplMinRes = await client.request('tools/call', {
+    name: 'archify_get_template',
+    arguments: { type: 'workflow', detail: 'minimal' },
+  });
+  assert.ok(!tplMinRes.result.isError, tplMinRes.result.content[0].text);
+  const tplMin = parseToolJson(tplMinRes.result);
+  assert.equal(tplMin.ok, true);
+  assert.equal(tplMin.type, 'workflow');
+  assert.equal(tplMin.detailLevel, 'minimal');
+  assert.ok(tplMin.template && typeof tplMin.template === 'object');
+  assert.ok(tplMin.textBudgets && typeof tplMin.textBudgets === 'object');
+  assert.ok(Array.isArray(tplMin.authoringTips) && tplMin.authoringTips.length === 2);
+  assert.equal(tplMin.schema, undefined, 'minimal template must omit full JSON schema');
+  assert.equal(tplMin.nextStep.validate.tool, 'archify_validate');
+  assert.equal(tplMin.nextStep.render.tool, 'archify_render');
+  assert.equal(tplMin.nextStep.render.arguments.outputPath, '<output-path>.html');
+
+  const tplValidateRes = await client.request('tools/call', {
+    name: 'archify_validate',
+    arguments: { type: 'workflow', diagram: tplMin.template },
+  });
+  assert.ok(!tplValidateRes.result.isError, tplValidateRes.result.content[0].text);
+  assert.equal(parseToolJson(tplValidateRes.result).ok, true);
+
+  const tplRenderPath = path.join(scratch, 'from-template.html');
+  const tplRenderRes = await client.request('tools/call', {
+    name: 'archify_render',
+    arguments: { type: 'workflow', diagram: tplMin.template, outputPath: tplRenderPath },
+  });
+  assert.ok(!tplRenderRes.result.isError, tplRenderRes.result.content[0].text);
+  const tplRenderBody = parseToolJson(tplRenderRes.result);
+  assert.equal(tplRenderBody.ok, true);
+  assert.equal(tplRenderBody.outputPath, tplRenderPath);
+  assert.deepEqual(tplRenderBody.artifacts, { html: tplRenderPath });
+  assert.ok(fs.existsSync(tplRenderPath) && fs.readFileSync(tplRenderPath, 'utf8').includes('<svg'));
+
+  const tplFullRes = await client.request('tools/call', {
+    name: 'archify_get_template',
+    arguments: { type: 'workflow', detail: 'full' },
+  });
+  assert.ok(!tplFullRes.result.isError, tplFullRes.result.content[0].text);
+  const tplFull = parseToolJson(tplFullRes.result);
+  assert.equal(tplFull.ok, true);
+  assert.equal(tplFull.detailLevel, 'full');
+  assert.equal(typeof tplFull.instructions, 'string');
+  assert.equal(typeof tplFull.checklist, 'string');
+  assert.ok(tplFull.schema && typeof tplFull.schema === 'object');
+  assert.ok(tplFull.definitions && typeof tplFull.definitions === 'object');
+  assert.ok(tplFull.example && typeof tplFull.example === 'object');
+  assert.ok(tplMinRes.result.content[0].text.length < tplFullRes.result.content[0].text.length / 3,
+    'minimal template response should stay substantially smaller than full draft guide');
+
+  const tplInvalidRes = await client.request('tools/call', {
+    name: 'archify_get_template',
+    arguments: { type: 'not-a-type' },
+  });
+  assert.equal(tplInvalidRes.result.isError, true);
+  assert.equal(parseToolJson(tplInvalidRes.result).ok, false);
 
   // Malformed JSON line yields -32700 without terminating the server.
   client.sendRaw('{not json');
@@ -741,6 +838,10 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.ok(fs.existsSync(renderedHtml) && fs.readFileSync(renderedHtml, 'utf8').includes('<svg'));
   assert.equal(renderBody.svg.ok, true);
   assert.ok(renderBody.svg.outputs.length >= 1 && fs.existsSync(renderBody.svg.outputs[0].path));
+  assert.deepEqual(renderBody.artifacts, {
+    html: renderedHtml,
+    svg: renderBody.svg.outputs.map((entry) => entry.path),
+  });
 
   // 3. archify_export_excalidraw (to temp dir)
   const excalidrawPath = path.join(scratch, 'web-app.excalidraw');
@@ -756,6 +857,7 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.ok(!excalidrawRes.result.isError, excalidrawRes.result.content[0].text);
   const excalidrawBody = parseToolJson(excalidrawRes.result);
   assert.equal(excalidrawBody.ok, true);
+  assert.equal(excalidrawBody.outputPath, excalidrawPath);
   const scene = JSON.parse(fs.readFileSync(excalidrawPath, 'utf8'));
   assert.equal(scene.type, 'excalidraw');
   assert.ok(Array.isArray(scene.elements) && scene.elements.length > 0);
@@ -826,6 +928,7 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   const pptxBody = parseToolJson(pptxRes.result);
   assert.equal(pptxBody.ok, true);
   assert.equal(pptxBody.action, 'pptx');
+  assert.equal(pptxBody.outputPath, pptxPath);
   const pptxBytes = fs.readFileSync(pptxPath);
   assert.equal(pptxBytes[0], 0x50); // 'P'
   assert.equal(pptxBytes[1], 0x4b); // 'K'
