@@ -222,6 +222,12 @@ function nonEmptyString(value) {
   return value !== undefined && value !== null && value !== '' ? String(value) : undefined;
 }
 
+// Convert a v1 or live compiler layout receipt to archify-layout/v2.
+// Note: standalone JSON-serialized v1 workflow receipts cannot recover label
+// ownership for edges lacking an authored id, edgeIndex, or labelAt anchor
+// because JSON drops the non-enumerable WORKFLOW_LABEL_EDGE_INDEX symbol.
+// Callers needing exact workflow v2 ownership should request --layout-format v2
+// so conversion runs before JSON serialization.
 export function layoutReportToV2(report, {
   diagramType,
   qualityProfile,

@@ -424,3 +424,93 @@ test('layoutReportToV2 is idempotent and preserves explicit external_id values',
   assert.deepEqual(converted.edges[0].label_rect, { x: 12, y: 14, width: 32, height: 14, anchor: [28, 21] });
   assert.strictEqual(layoutReportToV2(converted), converted);
 });
+
+test('workflow validate --layout-json --layout-format v2 preserves un-ided captions before JSON serialization while v1 stays unchanged', () => {
+  const wfPath = path.join(ROOT, 'archify/examples/incident-response.workflow.json');
+  const wfRenderer = path.join(ROOT, 'archify/renderers/workflow/render-workflow.mjs');
+
+  const v1Default = spawnSync(process.execPath, [CLI, 'validate', 'workflow', wfPath, '--layout-json'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(v1Default.status, 0, v1Default.stderr);
+
+  const v1Explicit = spawnSync(process.execPath, [CLI, 'validate', 'workflow', wfPath, '--layout-json', '--layout-format', 'v1'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(v1Explicit.status, 0, v1Explicit.stderr);
+  assert.equal(v1Explicit.stdout, v1Default.stdout, 'explicit --layout-format v1 must be byte-identical to default v1');
+
+  const v1Parsed = JSON.parse(v1Default.stdout);
+  assert.equal(v1Parsed.contract, 'fixed-v1');
+  assert.equal(v1Parsed.labels.length, 1);
+  assert.equal(Object.hasOwn(v1Parsed.labels[0], 'edgeIndex'), false);
+
+  for (const flagArgs of [['--layout-format', 'v2'], ['--layout-format=v2']]) {
+    const v2Res = spawnSync(process.execPath, [CLI, 'validate', 'workflow', wfPath, '--layout-json', ...flagArgs], {
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    assert.equal(v2Res.status, 0, v2Res.stderr);
+    const v2Parsed = JSON.parse(v2Res.stdout);
+    assertValidLayoutV2(v2Parsed, 'workflow');
+    assert.equal(v2Parsed.contract, LAYOUT_V2_CONTRACT);
+    const alertPage = v2Parsed.edges.find((e) => e.from === 'alert' && e.to === 'page');
+    assert.ok(alertPage, 'expected alert->page edge in v2 report');
+    assert.equal(alertPage.label, 'page');
+    assert.deepEqual(alertPage.label_rect, {
+      x: 139,
+      y: 146,
+      width: 30,
+      height: 14,
+      anchor: [154, 156],
+    });
+  }
+
+  // Standalone v1 JSON lacks the non-enumerable symbol, so post-serialization conversion cannot recover un-ided ownership.
+  const roundTripped = layoutReportToV2(v1Parsed);
+  const roundTrippedEdge = roundTripped.edges.find((e) => e.from === 'alert' && e.to === 'page');
+  assert.equal(roundTrippedEdge.label, undefined);
+  assert.equal(roundTrippedEdge.label_rect, undefined);
+
+  // Direct workflow renderer supports --layout-format=v2 and emits JSON diagnostic envelopes on invalid format.
+  const directV2 = spawnSync(process.execPath, [wfRenderer, wfPath, '--layout-json', '--layout-format=v2'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(directV2.status, 0, directV2.stderr);
+  assert.equal(JSON.parse(directV2.stdout).edges[0].label, 'page');
+
+  const directInvalid = spawnSync(process.execPath, [wfRenderer, wfPath, '--layout-json', '--layout-format=bad'], {
+    encoding: 'utf8',
+    timeout: 30000,
+    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json' },
+  });
+  assert.notEqual(directInvalid.status, 0);
+  const envelope = JSON.parse(directInvalid.stderr);
+  assert.equal(envelope.ok, false);
+  assert.match(envelope.diagnostics[0].message, /Invalid --layout-format value "bad"/);
+
+  // CLI rejects invalid/unsupported --layout-format combinations cleanly.
+  const badValue = spawnSync(process.execPath, [CLI, 'validate', 'workflow', wfPath, '--layout-json', '--layout-format', 'v3'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.notEqual(badValue.status, 0);
+  assert.match(badValue.stderr, /Invalid --layout-format value "v3"/);
+
+  const withoutLayoutJson = spawnSync(process.execPath, [CLI, 'validate', 'workflow', wfPath, '--layout-format', 'v2'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.notEqual(withoutLayoutJson.status, 0);
+  assert.match(withoutLayoutJson.stderr, /--layout-format requires --layout-json/);
+
+  const unsupportedType = spawnSync(process.execPath, [CLI, 'validate', 'sequence', path.join(ROOT, 'archify/examples/cache-miss-request.sequence.json'), '--layout-json', '--layout-format', 'v2'], {
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.notEqual(unsupportedType.status, 0);
+  assert.match(unsupportedType.stderr, /--layout-format is currently supported for architecture and workflow/);
+});
