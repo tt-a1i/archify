@@ -562,6 +562,13 @@ test('PR Artifacts publisher enforces gating, SHA-256 integrity, mixed filtering
     driftStatus: 'drift',
     diagrams: [makeDiagram()],
     analysis: null,
+    blindSpots: [],
+    claims: {
+      checksTouched: 'not_applicable',
+      runtime: 'unknown',
+      diagram: 'pass',
+      analysis: 'not_applicable',
+    },
     ...overrides,
   });
 

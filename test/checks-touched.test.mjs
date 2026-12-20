@@ -212,7 +212,7 @@ test('editing an unrelated line inside a multiline run script does not re-flag u
   assert.equal(receipt.checksTouched.items.some(f => f.rule === 'CHK-T1-CI-DISABLE'), false);
 });
 
-test('tsconfig extends array preserves inherited strict:true across unset later entries', t => {
+test('tsconfig extends array preserves inherited strict:true across unset later entries and detects explicit null resets', t => {
   const preservedThenDisabled = scanChecksTouched(comparison(t, {
     'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
     'tsconfig.output.json': ['{"compilerOptions":{"outDir":"dist"}}', '{"compilerOptions":{"outDir":"dist"}}'],
@@ -223,6 +223,50 @@ test('tsconfig extends array preserves inherited strict:true across unset later 
   }));
   assert.equal(preservedThenDisabled.checksTouched.gate, 'BLOCK');
   assert.equal(preservedThenDisabled.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+
+  const clearedByLaterNull = scanChecksTouched(comparison(t, {
+    'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'tsconfig.override.json': ['{"compilerOptions":{"strict":null}}', '{"compilerOptions":{"strict":null}}'],
+    'tsconfig.json': [
+      '{"extends":["./tsconfig.strict.json"]}',
+      '{"extends":["./tsconfig.strict.json","./tsconfig.override.json"]}',
+    ],
+  }));
+  assert.equal(clearedByLaterNull.checksTouched.gate, 'BLOCK');
+  assert.equal(clearedByLaterNull.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+
+  const nullThenStrict = scanChecksTouched(comparison(t, {
+    'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'tsconfig.override.json': ['{"compilerOptions":{"strict":null}}', '{"compilerOptions":{"strict":null}}'],
+    'tsconfig.json': [
+      '{"extends":["./tsconfig.override.json","./tsconfig.strict.json"]}',
+      '{"extends":["./tsconfig.override.json","./tsconfig.strict.json"],"compilerOptions":{"strict":false}}',
+    ],
+  }));
+  assert.equal(nullThenStrict.checksTouched.gate, 'BLOCK');
+  assert.equal(nullThenStrict.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+
+  const clearedByNullThenEmpty = scanChecksTouched(comparison(t, {
+    'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'tsconfig.override.json': ['{"compilerOptions":{"strict":null}}', '{"compilerOptions":{"strict":null}}'],
+    'tsconfig.empty.json': ['{"compilerOptions":{}}', '{"compilerOptions":{}}'],
+    'tsconfig.json': [
+      '{"extends":["./tsconfig.strict.json"]}',
+      '{"extends":["./tsconfig.strict.json","./tsconfig.override.json","./tsconfig.empty.json"]}',
+    ],
+  }));
+  assert.equal(clearedByNullThenEmpty.checksTouched.gate, 'BLOCK');
+  assert.equal(clearedByNullThenEmpty.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+
+  const clearedByChildNull = scanChecksTouched(comparison(t, {
+    'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'tsconfig.json': [
+      '{"extends":"./tsconfig.strict.json"}',
+      '{"extends":"./tsconfig.strict.json","compilerOptions":{"strict":null}}',
+    ],
+  }));
+  assert.equal(clearedByChildNull.checksTouched.gate, 'BLOCK');
+  assert.equal(clearedByChildNull.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
 });
 
 test('renamed tsconfig resolves base extends relative to its original path', t => {

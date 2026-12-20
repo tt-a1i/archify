@@ -251,6 +251,9 @@ function resolveTsconfigStrict(filePath, source, readRepoFile, gap, visited = ne
   if (typeof config?.compilerOptions?.strict === 'boolean') {
     return { known: true, value: config.compilerOptions.strict };
   }
+  if (config?.compilerOptions?.strict === null) {
+    return { known: true, value: null };
+  }
   if (config?.extends === undefined) return { known: true, value: undefined };
   if (depth >= 8) {
     gap('tsconfig-extends-unresolved');
