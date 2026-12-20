@@ -2,7 +2,7 @@
 
 Community DeepSeek Harness integration for [Archify](https://github.com/tt-a1i/archify). This is **not** an official DeepSeek product and does not imply DeepSeek endorsement.
 
-This package bundles **Archify 3.4.0** from immutable `v3.4.0` tag commit `50e924bcff4a9c89feb831b3ba94539e9cd84f72`. Both bundled version manifests declare 3.4.0. Fixes that reached `dev` after that tag are not included. Adapter and Archify versions are independent.
+This package bundles **Archify 3.4.0** from immutable `v3.4.0` tag commit `50e924bcff4a9c89feb831b3ba94539e9cd84f72`. Both bundled version manifests declare 3.4.0. Every bundled Skill file is byte-identical to that commit; the file set comes from this adapter's clean-Skill stager, which leaves out the Python extractor's build sources. Fixes merged after the tag are not included, among them a fix for `pr/story-svg.mjs`, which in this 3.4.0 snapshot can follow a symlink out of the manifest directory when `--repo-root` is omitted. Adapter and Archify versions are independent.
 
 The accepted host is the exact developer-preview **`@deepseek-ai/dsh@0.3.0-rc.4`** on Node.js **`^22.19.0 || >=24.0.0`**. It does not make the host stable or guarantee compatibility with other DSH versions. The three-platform release gate establishes clean installation and same-profile upgrades from plugin 0.1.0, 1.0.0, 1.1.0, and 1.2.0 to 1.3.0 on Linux, macOS, and Windows using Node 22; the release record carries the verified tarball digest. CLI acceptance does not establish Desktop/Electron or running-host updater support.
 
@@ -22,7 +22,7 @@ For an npm download problem, an integrity-verified tarball can be installed with
 
 Personal and project copies named `archify` outrank this bundle on the target host. A successful plugin upgrade does not necessarily upgrade the effective Skill. Check the actual loaded source path and body/version when diagnosing a stale Skill; do not automatically remove live personal/project copies.
 
-The bundle is read from the local host. According to the host's `dsh-skill-filesystem` source, when a session runs on a non-local execution host that the model cannot switch away from, that host's home roots replace the local custom, user, and bundled roots, so this bundle is not offered there. Acceptance covers local-host sessions only.
+The bundle is read from the local host. According to the host's `dsh-skill-filesystem` source, on a non-local execution host the model can switch away from, Archify is still listed from the local host, so its scripts may not exist where the shell runs; on one it cannot switch away from, that host's home roots replace the local custom, user, and bundled roots, so this bundle is not offered. Acceptance covers local-host sessions only.
 
 The adapter remains MIT-licensed. The bundled Archify 3.4.0 Skill is Apache-2.0; its `LICENSE`, `LICENSE-MIT`, `NOTICE` and `THIRD_PARTY_NOTICES.md` preserve the applicable grants and attribution. The outer package license does not replace those bundled notices.
 
