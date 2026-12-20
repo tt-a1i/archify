@@ -883,3 +883,49 @@ test('PR Artifacts publisher enforces gating, SHA-256 integrity, mixed filtering
     }
   }
 });
+
+test('checks run outside analysis scope, and strict blocking still publishes a diagram-only exemption', t => {
+  const { write, commit, run } = repository(t);
+  write('test/guard.js', 'test("contract", fn)');
+  commit('base');
+  write('test/guard.js', 'test.skip("contract", fn)');
+  write('app.architecture.json', fixture('head'));
+  const head = commit('head');
+  write('event.json', JSON.stringify({ pull_request: { body: 'pr-diagram: exempt — diagram unchanged' } }));
+  const env = { INPUT_BASE_REF: 'base', INPUT_HEAD_REF: head, GITHUB_EVENT_PATH: 'event.json' };
+  const advisory = run(env);
+  assert.equal(advisory.receipt.driftStatus, 'needs-check-review');
+  assert.equal(advisory.receipt.humanDisposition.status, 'human_skipped');
+  assert.deepEqual(advisory.receipt.diagrams, []);
+  assert.equal(advisory.receipt.claims.checksTouched, 'fail');
+  assert.doesNotMatch(advisory.markdown, /✅ Clean/);
+  assert.match(advisory.markdown, /Checks Touched · BLOCK/);
+  const strict = run({ ...env, INPUT_FAIL_ON_DRIFT: 'true' }, [], 1);
+  assert.equal(strict.values['drift-status'], 'needs-check-review');
+});
+
+test('pre-existing opaque imports prevent a clean badge, new ones require review', t => {
+  const { write, commit, run } = repository(t);
+  write('src/x.ts', 'export async function load(name: string) { return import(name); }');
+  commit('base');
+  write('src/x.ts', 'export async function load(name: string) { return import(name); }\nexport const x = 1;');
+  commit('feature');
+  const result = run({ INPUT_ANALYSIS_PATH: 'src' });
+  assert.equal(result.receipt.driftStatus, 'clean-with-blind-spots');
+  assert.ok(result.receipt.analysis.coverage.unresolved.opaque);
+  assert.doesNotMatch(result.markdown, /✅ Clean/);
+  write('src/x.ts', 'export const load = name => require(name);');
+  commit('added');
+  assert.equal(run({}).receipt.driftStatus, 'needs-check-review');
+});
+
+test('head opt-out keeps receipt provenance without feedback links', t => {
+  const { write, run } = workspace(t);
+  const diagram = JSON.parse(fixture('head'));
+  diagram.meta.feedback_links = false;
+  write('before.json', fixture('base'));
+  write('after.json', JSON.stringify(diagram));
+  const result = run({ INPUT_BASE_DIAGRAM: 'before.json', INPUT_HEAD_DIAGRAM: 'after.json' });
+  assert.doesNotMatch(result.markdown, /archify\.si|github\.com\/tt-a1i\/archify/);
+  assert.match(result.markdown, /receipt\.json/);
+});

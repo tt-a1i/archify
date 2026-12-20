@@ -129,13 +129,29 @@ function prArtifactsSection(prArtifacts, target) {
 
 export function renderReport(report, config, runUrl, options = {}) {
   const { diagrams, analysis, pins, hasChanges, driftStatus, archifyVersion } = report;
-  const badge = { clean: '✅ Clean', drift: '⚠️ Drift', skipped: '➖ Skipped', error: '❌ Error' }[driftStatus];
+  const badge = {
+    'clean-with-blind-spots': '⚠️ Unverified gaps', 'needs-check-review': '⚠️ Checks need review',
+    clean: '✅ Clean', drift: '⚠️ Drift', skipped: '➖ Skipped', error: '❌ Error' }[driftStatus];
   const lines = [config.marker, '## Archify · Architecture diff & drift guard', '',
     '| Changes | Drift guard | Diagrams | Changed sources |', '| :-- | :-- | --: | --: |',
     `| ${hasChanges ? 'Changed' : 'No changes'} | **${badge}** · ${config.strict ? 'strict' : 'advisory'} | ${diagrams.length} | ${analysis?.changedSources ?? '—'} |`, ''];
   if (pins) lines.push(`Git ${code(pins.base.slice(0, 12))} → ${code(pins.head.slice(0, 12))}`, '');
+  const { claims, checksTouched, blindSpots, humanDisposition } = report;
+  lines.push('| Diagrams | Code Analysis | Checks Touched | Runtime |', '| :-- | :-- | :-- | :-- |',
+    `| ${claims.diagram} | ${claims.analysis} | ${claims.checksTouched} | ${claims.runtime} |`, '');
+  if (checksTouched?.items.length) {
+    lines.push(`<details><summary>Checks Touched · ${checksTouched.gate}</summary>`, '');
+    for (const { location, level, summary, witness } of checksTouched.items.slice(0, 12)) {
+      lines.push(`- **${level}** · ${summary} · ${code(location.path + ':' + location.line)}` +
+        (witness === undefined ? '' : ` · witness ${code(witness)}`));
+    }
+    lines.push('', '</details>', '');
+  }
+  if (blindSpots.length) lines.push('**Blind Spots**', '',
+    ...blindSpots.slice(0, 8).map(gap => `- ${code(gap.code)} · ${code(gap.scope)}`), '');
+  if (humanDisposition?.status === 'human_skipped') lines.push('Diagram skipped by request (diagram-only).', '');
   if (config.scope && !analysis) lines.push(`No changed ${config.language} sources under ${code(config.scope)}.`, '');
-  if (!diagrams.length && !config.scope) lines.push('No changed Architecture JSON files detected.', '');
+  if (!diagrams.length && !config.scope && humanDisposition?.status !== 'human_skipped') lines.push('No changed Architecture JSON files detected.', '');
   const sections = diagrams.map(diagram => diagramSection(diagram, config));
   if (analysis) sections.unshift(analysisSection(analysis));
   const artifactsBlock = prArtifactsSection(report.prArtifacts, options.prArtifactTarget);
@@ -147,6 +163,8 @@ export function renderReport(report, config, runUrl, options = {}) {
     }
     lines.push(section);
   }
-  lines.push(`[Archify](https://archify.si) ${archifyVersion} · [GitHub](https://github.com/tt-a1i/archify) · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
+  lines.push('Static comparison only. Runtime behavior has not been verified.', '');
+  const credit = report.feedbackLinks ? `[Archify](https://archify.si) ${archifyVersion} · [GitHub](https://github.com/tt-a1i/archify)` : `Archify ${archifyVersion}`;
+  lines.push(`${credit} · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
   return lines.join('\n');
 }

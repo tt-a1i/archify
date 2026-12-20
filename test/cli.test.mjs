@@ -1539,3 +1539,32 @@ test('installed Skill copy excludes concurrent package-test markers and nested d
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+
+test('cli: changes pins both commits, follows first-parent history and leaves dirty files alone', async () => {
+  const { fixture, git } = await import('./helpers/repository-evidence-fixture.mjs');
+  const { root, revision } = fixture();
+  const router = path.join(root, 'src/router.js');
+  const original = fs.readFileSync(router);
+  fs.writeFileSync(router, 'process.exit(0);');
+  git(root, 'commit', '-am', 'intermediate');
+  const intermediate = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, original);
+  git(root, 'commit', '-am', 'restore');
+  const head = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, 'import(dirty)');
+  const before = git(root, 'status', '--porcelain');
+  const args = ['changes', '--base', revision.slice(0, 10), '--head', head, '--json'];
+  const net = run(args, { cwd: root });
+  assert.equal(net.status, 0, net.stderr);
+  assert.equal(JSON.parse(net.stdout).claims.checksTouched, 'not_applicable');
+  const history = run([...args, '--first-parent'], { cwd: root });
+  assert.equal(history.status, 0, history.stderr);
+  const receipt = JSON.parse(history.stdout);
+  assert.deepEqual(receipt.pins, { base: revision, head });
+  assert.equal(receipt.checksTouched.gate, 'BLOCK');
+  assert.equal(receipt.checksTouched.items[0].location.commit, intermediate);
+  assert.equal(receipt.materiality.tier, 'T2_alert');
+  assert.equal(git(root, 'status', '--porcelain'), before);
+  assert.equal(fs.readFileSync(router, 'utf8'), 'import(dirty)');
+  assert.notEqual(run(['changes', '--base', 'HEAD'], { cwd: root }).status, 0);
+});

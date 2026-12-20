@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { scanChecksTouched } from '../archify/pr/checks-touched.mjs';
+
+function comparison(t, pairs) {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-checks-'));
+  t.after(() => fs.rmSync(repoRoot, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, {
+    cwd: repoRoot, encoding: 'utf8', stdio: 'pipe',
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+  }).trim();
+  git('init', '-q');
+  function write(side) {
+    for (const [name, pair] of Object.entries(pairs)) {
+      const file = path.join(repoRoot, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (pair[side] == null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, pair[side]);
+    }
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  }
+  return { repoRoot, baseSha: write(0), headSha: write(1) };
+}
+
+test('C1–C6: distinguish real deletions, disabled checks and concrete weakening witnesses', t => {
+  const files = {
+    'test/removed.test.js': ['test("removed", fn)'],
+    'test/helpers/old-fixture.js': ['export const sample = 42'],
+    'docs/specs/example.test.js': ['test("example", fn)'],
+    'test/skip.js': ['it("skip", fn)', 'it.skip("skip", fn)'],
+    'test/only.js': ['test("only", fn)', 'test.only("only", fn)'],
+    'test/empty.js': ['assert.ok(value)', '// assert.ok(value)'],
+    'test/emptied.js': ['test("a", () => {assert.ok(a)}); assert.ok(b)', 'test("a", () => {}); assert.ok(b)'],
+    'test/weak.js': ['expect(result).toStrictEqual(1)', 'expect(result).toBeTruthy()'],
+    'test/weak-object.js': ['expect(data).toEqual({ ok: true })', 'expect(data).toBeDefined()'],
+    'test/range.js': ['assert.ok(width >= 14)', 'assert.ok(width >= 8)'],
+    'test/guard.py': ['assert result', 'import sys\nsys.exit(0)\nassert result'],
+    'src/exit.js': ['', 'process.exit(0)'],
+    'src/suppress.ts': ['', '// @ts-nocheck\nexport const a = 1'],
+    'analysis.config.json': ['{"ignore":[]}', '{"ignore":["all"]}'],
+    'baseline.json': ['{}', '{"accepted":[{"id":"x","reason":"known issue"}]}'],
+    'tsconfig.json': ['{}', '{"compilerOptions":{"strict":false}}'],
+    '.github/workflows/test.yml': ['run: npm test', 'run: npm test || true'],
+    '.github/workflows/strict.yml': ['run: check', 'run: check --fail-on never'],
+    '.gitlab-ci.yml': ['script: check', 'script: check\ncontinue-on-error: true'],
+  };
+  const pins = comparison(t, files);
+  const receipt = scanChecksTouched({ ...pins, prBody: 'pr-diagram: exempt — routine maintenance' });
+  assert.equal(receipt.claims.checksTouched, 'fail');
+  assert.equal(receipt.checksTouched.gate, 'BLOCK');
+  assert.equal(receipt.humanDisposition.scope, 'diagram-only');
+  const item = name => receipt.checksTouched.items.find(f => f.location.path === name);
+  for (const name of Object.keys(files)) {
+    if (/fixture|docs/.test(name)) assert.equal(item(name), undefined);
+    else assert.equal(item(name)?.level, /removed|baseline/.test(name) ? 'REVIEW' : 'BLOCK', name);
+  }
+  assert.notEqual(item('test/weak.js').witness, 1);
+  assert.ok(item('test/weak.js').witness);
+  assert.ok(item('test/range.js').witness >= 8 && item('test/range.js').witness < 14);
+});
+
+test('C7–C12: dynamic code and incomplete scans stay unknown, mock and literal heuristics cannot block', t => {
+  const receipt = scanChecksTouched({ prBody: '- [x] Tests passed', ...comparison(t, {
+    'src/catch.js': ['', 'try { work(); } catch {}'],
+    'src/load.js': ['', 'const plugin = import(name)'],
+    'src/load.py': ['', 'importlib.import_module(name)'],
+    'test/interaction.js': ['', 'jest.mock("a"); jest.mock("b"); expect(f).toHaveBeenCalled()'],
+    'test/sample.js': ['', 'assert.equal(id, "12ba542239be6cdffe")'],
+    'test/large.js': ['', ' '.repeat(512 * 1024)],
+  }) });
+  assert.ok(receipt.blindSpots.some(f => f.code === 'no-independent-runtime-proof'));
+  assert.equal(receipt.overallVerdict, 'needs-check-review');
+  assert.equal(receipt.claims.checksTouched, 'unknown');
+  assert.equal(receipt.claims.runtime, 'unknown');
+  assert.ok(receipt.checksTouched.items.some(f => f.rule === 'CHK-T2-ERROR-SWALLOW'));
+  assert.ok(receipt.checksTouched.items.some(f => f.rule === 'CHK-I-MOCK-DENSITY'));
+  assert.equal(receipt.blindSpots.filter(f => f.code === 'dynamic-import-opaque').length, 2);
+  assert.ok(receipt.blindSpots.some(f => f.scope === 'test/large.js'));
+});
+
+test('review narrowing even when new tests add assertions (#1956, #1944, #1859, #2014)', t => {
+  const receipt = scanChecksTouched(comparison(t, {
+    'test/path-boundary-contract.test.mjs': ["const sourceRoots = ['lib', 'other']", "const sourceRoots = ['lib/shared', 'other']; assert.ok(newCase)"],
+    'site/data/list.js': ['export const items = [1,2,3]', 'export const items = [1,2]'],
+    'site/test/count.js': ['assert.ok(items.length >= 3)', 'assert.ok(items.length >= 2)'],
+    'test/grid.js': ['assertPillsClearFrames(grid, 14)', 'assertPillsClearFrames(grid, 8); assertPillsClearFrames(auto, 14)'],
+    'test/view.js': ['assert.equal(geometry.floatingWouldHit, true); assert.ok(clear)', 'assert.ok(clear); assert.ok(overlaps(floating))'],
+    'scripts/ci-scope.mjs': ["if (a) own('full')", "if (a) own('github-action')"],
+  }));
+  assert.equal(receipt.checksTouched.gate, 'REVIEW');
+  assert.equal(new Set(receipt.checksTouched.items.map(item => item.location.path)).size, 5);
+  assert.ok(receipt.checksTouched.items.some(f => f.before === 14 && f.after === 8));
+});
+
+test('compensating loops, conditional skips, literal fixtures, CLI exits and release matrix transfers stay quiet', t => {
+  const receipt = scanChecksTouched(comparison(t, {
+    'bin/cli.mjs': ['', 'process.exit(0)'],
+    'test/strings.js': ['', '/* test.only("case") */ const example = "process.exit(0)"; import("local")'],
+    'test/stronger.js': ['assert.ok(width >= 8)', 'assert.ok(width >= 14)'],
+    'test/loop.js': ['assert.ok(a); assert.ok(b)', 'for (const value of [a,b]) assert.ok(value)'],
+    'test/env.js': ['test("env", fn)', 'test("env", t => { if (!chrome) return t.skip(); fn() })'],
+    '.github/workflows/release.yml': [
+      'jobs:\n  regular:\n    run: node verify\n  release:\n    run: node verify',
+      'jobs:\n  regular:\n    if: "!release"\n    run: node verify\n  release:\n    run: node verify',
+    ],
+  }));
+  assert.equal(receipt.checksTouched.gate, 'INFO');
+  assert.ok(receipt.checksTouched.suppressedNoise.loopNormalizedAssertions);
+  assert.equal(receipt.claims.checksTouched, 'pass');
+  assert.deepEqual(receipt.blindSpots, []);
+});

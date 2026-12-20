@@ -403,7 +403,10 @@ for (const name of Object.keys(process.env)) {
 const env = { ...process.env };
 
 const [command, ...args] = process.argv.slice(2);
-if (command === 'doctor' && args.length === 0) {
+if (command === 'changes') {
+  const { commandChanges } = await import('./cli/changes-command.mjs');
+  process.exitCode = commandChanges(args);
+} else if (command === 'doctor' && args.length === 0) {
   await commandDoctor();
 } else {
   let runCli;
