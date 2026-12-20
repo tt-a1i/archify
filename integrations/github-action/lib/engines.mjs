@@ -34,8 +34,11 @@ function compare(config, temp, pair, index) {
   }
   if (before) {
     const html = `delta${suffix}.html`;
+    // Always produce lightweight inline-SVG Delta HTML without embedded srcdoc
+    // snapshot iframes so PR artifacts remain compact and render reliably in
+    // GitHub's sandboxed Pull Request Artifacts viewer.
     const result = invoke(temp, 'compare', 'architecture', before, after, path.join(temp, html),
-      '--repo-root', config.root, '--json');
+      '--repo-root', config.root, '--no-embed-snapshots', '--json');
     if (!result.ok) return { ...diagram, failure: result };
     diagram.html = html;
     diagram.comparison = result;
@@ -72,7 +75,9 @@ function analyze({ root, scope, language }, temp, { pins, changedSources, scopeA
   if (result.status !== 'ok') return { scope, language, changedSources, failure: result, drift: [] };
 
   // The pinned prepare command owns extraction, pairing and rule evaluation.
-  // Its workbench contains captured source. Only return the review evidence.
+  // SECURITY BOUNDARY: Its workbench HTML contains captured repository source.
+  // Only return structured review evidence; NEVER expose workbench HTML to
+  // reports, workflow artifacts, or GitHub PR Artifacts.
   const read = file => JSON.parse(fs.readFileSync(path.join(out, 'analysis', file), 'utf8'));
   const { before, after, impact, componentDrift } = read('view-context.json').run.pullRequest;
   const { counts, review: { comparison }, coverage, findings, investigation } = read('overview.json');

@@ -47,8 +47,8 @@ When the user only asks to create or summarize a PR:
 A rule may select an attach target, for example `[archify pr: ask, target=comment]`.
 Explicit `--mode` or `--target` wins, followed by personal rules and then the
 repository root's `AGENTS.md` or `CONTRIBUTING.md`. Defaults are `ask` and `body`.
-Repository `proactive` rules resolve to `ask`. For Codex, Claude Code, Cursor
-and Devin discovery see **Personal rule discovery** via the
+Repository `proactive` rules resolve to `ask`. For Codex, Claude Code, Cursor,
+Devin, Gemini CLI and Antigravity discovery see **Personal rule discovery** via the
 [PR workflow](references/pr-workflow.md). Use `--global-rules <path>` for an
 explicit personal file.
 
@@ -81,7 +81,7 @@ When unsure, stay silent. A missed offer costs less than an unwanted interruptio
 Use the user's current language and at most three short lines:
 
 1. Name the part of this diff that is hard to read, concretely.
-2. State the concrete value: for example one looping story walkthrough plus collapsible static before/after diagrams, hosted through GitHub `user-attachments`. On GitLab, offer the same story walkthrough and static diagrams in an MR comment.
+2. State the concrete value: one static overview image in the PR body/comment plus interactive views published as GitHub PR Artifacts when available (automatically falling back to `user-attachments` if Preview is off, or static diagrams in a GitLab MR comment).
 3. Say it is optional. If the user declines or ignores it, finish the text-only PR and do not ask again.
 
 ## Build, preview and publish
@@ -90,7 +90,7 @@ Read the core guide via the [PR workflow](references/pr-workflow.md) before buil
 
 1. **Local pack.** Run `pr validate` and `pr build` against the pinned revisions. Use `--platform gitlab` for single-theme GitLab SVGs. Return the local files and findings.
 2. **Remote preview.** When remote reads are in scope, `pr attach --dry-run` reads GitHub with `gh pr view` or GitLab with `glab api`. It skips uploads and writes. A preview grants no permission to publish.
-3. **Authorized publication.** Run `pr attach` without `--dry-run` only under the interaction policy above. Use the requested GitHub target or `policy.target`. If only the default applies and a description already exists, show the dry run or confirm the body target before writing. GitLab accepts only a comment at the full HTTPS MR URL.
+3. **Authorized publication.** Run `pr attach` without `--dry-run` only under the interaction policy above. Use the requested GitHub target or `policy.target`. On GitHub, `pr attach` defaults to auto `--pr-artifacts` (disable with `--no-pr-artifacts`): digest-verified `views/<id>.html` publish as PR Artifacts (skipped on `--allow-stale`), non-primary collapsed sub-views skip duplicate `user-attachments` uploads when published, and missing tokens or unavailable APIs fail open to `user-attachments`. If only the default applies and a description already exists, show the dry run or confirm the body target before writing. GitLab accepts only a comment at the full HTTPS MR URL.
 
 Report the actual result. After a failed GitHub write, `attach` attempts rollback where possible. Check the reported `rollback` result and inspect the target before retrying. Recovery can fail. GitLab uploads can remain in project storage after a failed attempt.
 

@@ -256,6 +256,9 @@ export function classifyPaths(paths, onFullPath) {
       sharedRenderChanged = true;
       own('renderer'); plan.generated = plan.browser = plan.package = true; continue;
     }
+    if (name === 'archify/shared/github-artifacts.mjs') {
+      own('pr'); own('github-action'); plan.package = true; continue;
+    }
     if (reviewExport.test(name)) {
       own('pr'); plan.browser = plan.package = true;
       if (name === sharedSvgBaker) {

@@ -1,4 +1,5 @@
 import { architectureDeltaChangeRows } from '../../../archify/delta/architecture-delta.mjs';
+import { validateArtifactHtmlUrl, validateArtifactName } from '../../../archify/shared/github-artifacts.mjs';
 import { escapeHtml, renderImage } from '../../../archify/shared/markdown.mjs';
 
 // Even inside a Markdown table or an HTML details block, authored strings
@@ -101,7 +102,32 @@ function analysisSection(analysis) {
   return lines.join('\n');
 }
 
-export function renderReport(report, config, runUrl) {
+function prArtifactsSection(prArtifacts, target) {
+  if (!Array.isArray(prArtifacts) || !prArtifacts.length || !target) return '';
+  const items = [];
+  for (const item of prArtifacts) {
+    const nameCheck = validateArtifactName(item?.name);
+    const safeUrl = validateArtifactHtmlUrl(item?.htmlUrl, target);
+    if (!nameCheck.ok || !safeUrl) continue;
+    const fileNote = typeof item.path === 'string' && /^delta(?:-\d+)?\.html$/.test(item.path)
+      ? ` · ${code(item.path)}`
+      : '';
+    items.push(`- [\`${nameCheck.name}\`](${safeUrl})${fileNote}`);
+  }
+  if (!items.length) return '';
+  return [
+    '### Interactive Delta Review',
+    '',
+    'Inspect Before / Delta / After views directly in GitHub to verify structural changes (components, connections, and boundaries):',
+    '',
+    ...items,
+    '',
+    '<sub>Requires the GitHub Pull Request Artifacts preview.</sub>',
+    '',
+  ].join('\n');
+}
+
+export function renderReport(report, config, runUrl, options = {}) {
   const { diagrams, analysis, pins, hasChanges, driftStatus, archifyVersion } = report;
   const badge = { clean: '✅ Clean', drift: '⚠️ Drift', skipped: '➖ Skipped', error: '❌ Error' }[driftStatus];
   const lines = [config.marker, '## Archify · Architecture diff & drift guard', '',
@@ -112,6 +138,8 @@ export function renderReport(report, config, runUrl) {
   if (!diagrams.length && !config.scope) lines.push('No changed Architecture JSON files detected.', '');
   const sections = diagrams.map(diagram => diagramSection(diagram, config));
   if (analysis) sections.unshift(analysisSection(analysis));
+  const artifactsBlock = prArtifactsSection(report.prArtifacts, options.prArtifactTarget);
+  if (artifactsBlock) sections.unshift(artifactsBlock);
   for (const section of sections) {
     if (lines.join('\n').length + section.length > 58_000) {
       lines.push('Additional details omitted to fit GitHub. See the complete JSON receipt.', '');

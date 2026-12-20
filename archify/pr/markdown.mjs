@@ -33,6 +33,162 @@ export function assertNoRiskVerdict(text, subject) {
   }
 }
 
+const RESERVED_MARKER_RE = /\{\{archify:(?:asset|pr-url)|<!--\s*\/?archify-view-slot:|<!--\s*archify-pr-pack:/i;
+const PAYLOAD_SCRIPT_RE = /<script\b[^>]*\bid\s*=\s*(?:"archify-payloads-data"|'archify-payloads-data'|archify-payloads-data(?=[\s/>]))/i;
+const VIEW_SLOT_TOKEN_RE = /<!--\s*(\/?)archify-view-slot:([A-Za-z0-9_.-]+)\s*-->/g;
+const VIEW_SLOT_MARKER_RE = /^<!-- \/?archify-view-slot:[A-Za-z0-9_.-]+ -->\n?/gm;
+
+export function htmlHasPayloads(html) {
+  return PAYLOAD_SCRIPT_RE.test(String(html ?? ''));
+}
+
+export function isArchifyViewerHtml(html) {
+  const text = String(html ?? '');
+  return /<svg\b/i.test(text)
+    && /\bid="btn-theme"/i.test(text)
+    && /\bid="btn-export"/i.test(text)
+    && /\bid="diagram-guide"/i.test(text);
+}
+
+export function assertNoReservedPlaceholder(text, subject) {
+  if (RESERVED_MARKER_RE.test(String(text ?? ''))) {
+    const error = new Error(`${subject} contains a reserved Archify placeholder or anchor marker.`);
+    error.code = 'pr-pack/reserved-placeholder';
+    throw error;
+  }
+}
+
+export function assertNoReservedMarkersInValue(value, subject = 'manifest') {
+  if (typeof value === 'string') {
+    assertNoReservedPlaceholder(value, subject);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertNoReservedMarkersInValue(value[i], `${subject}/${i}`);
+    }
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, entry] of Object.entries(value)) {
+      assertNoReservedMarkersInValue(entry, `${subject}/${key}`);
+    }
+  }
+}
+
+// Parses and validates unique, non-nested, properly paired view slot markers.
+// Shared single source of truth for both Markdown rewriting and SVG suppression.
+export function parseViewSlots(markdown, views = []) {
+  const source = String(markdown ?? '');
+  const declared = new Set((Array.isArray(views) ? views : []).filter((v) => v && !v.storyOnly && typeof v.id === 'string').map((v) => v.id));
+  const slots = new Map();
+  let open = null;
+  for (const match of source.matchAll(VIEW_SLOT_TOKEN_RE)) {
+    const isClose = match[1] === '/';
+    const id = match[2];
+    const start = match.index;
+    const end = start + match[0].length;
+    if (!declared.has(id)) {
+      const error = new Error(`Unexpected view slot marker for undeclared view "${id}".`);
+      error.code = 'pr-attach/invalid-view-slot';
+      throw error;
+    }
+    if (!isClose) {
+      if (open) {
+        const error = new Error(`Nested view slot marker "${id}" inside "${open.id}".`);
+        error.code = 'pr-attach/invalid-view-slot';
+        throw error;
+      }
+      if (slots.has(id)) {
+        const error = new Error(`Duplicate view slot marker for view "${id}".`);
+        error.code = 'pr-attach/invalid-view-slot';
+        throw error;
+      }
+      open = { id, start, innerStart: end };
+      continue;
+    }
+    if (!open || open.id !== id) {
+      const error = new Error(`Unmatched closing view slot marker for view "${id}".`);
+      error.code = 'pr-attach/invalid-view-slot';
+      throw error;
+    }
+    slots.set(id, {
+      id,
+      start: open.start,
+      end,
+      innerStart: open.innerStart,
+      innerEnd: start,
+      inner: source.slice(open.innerStart, start).replace(/^\n|\n$/g, ''),
+    });
+    open = null;
+  }
+  if (open) {
+    const error = new Error(`Unclosed view slot marker for view "${open.id}".`);
+    error.code = 'pr-attach/invalid-view-slot';
+    throw error;
+  }
+  return slots;
+}
+
+function escapeMarkdownLabel(value) {
+  return escapeHtml(value).replace(/[\[\]()]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
+
+function viewSlotStart(viewId) {
+  return `<!-- archify-view-slot:${viewId} -->`;
+}
+
+function viewSlotEnd(viewId) {
+  return `<!-- /archify-view-slot:${viewId} -->`;
+}
+
+export function stripViewSlotMarkers(markdown) {
+  return String(markdown ?? '').replace(VIEW_SLOT_MARKER_RE, '');
+}
+
+// Single source of truth for logical primary view selection (before filtering HTML availability).
+export function resolveLogicalPrimaryView(views = []) {
+  const visible = (Array.isArray(views) ? views : []).filter((view) => view && !view.storyOnly && typeof view.id === 'string');
+  return visible.find((view) => !view.collapsed) || visible[0] || null;
+}
+
+export function renderArtifactLink({ name, title, htmlUrl }) {
+  const label = title || name;
+  assertNoRiskVerdict(label, 'pr-artifact/title');
+  assertNoRiskVerdict(name, 'pr-artifact/name');
+  assertNoReservedPlaceholder(label, 'pr-artifact/title');
+  const line = `Interactive view: <a href="${escapeAttr(htmlUrl)}">Open ${escapeMarkdownLabel(label)}</a> (<code>${escapeMarkdownLabel(name)}</code> · GitHub PR Artifact; if unavailable, PR Artifacts Preview may not be enabled).`;
+  assertNoRiskVerdict(`Interactive view: Open ${label} (${name})`, 'pr-artifact/link');
+  return line;
+}
+
+// Rewrites only validated <!-- archify-view-slot:<id> --> regions from a single
+// `parseViewSlots` pass. Views in `preserveStaticViewIds` (or non-collapsed views)
+// keep their 0-click <picture> entry and gain an interactive link below it.
+export function applyPrArtifactLinks(markdown, { views = [], artifactsByView = new Map(), preserveStaticViewIds = new Set(), slots } = {}) {
+  if (!artifactsByView || artifactsByView.size === 0) return markdown;
+  const source = String(markdown);
+  const parsedSlots = slots || parseViewSlots(source, views);
+  const viewById = new Map((Array.isArray(views) ? views : []).filter((v) => v?.id).map((v) => [v.id, v]));
+  const replacements = [];
+  for (const [viewId, slot] of parsedSlots.entries()) {
+    const view = viewById.get(viewId);
+    if (!view || view.storyOnly) continue;
+    const artifact = artifactsByView.get(viewId);
+    if (!artifact?.htmlUrl) continue;
+    const linkLine = renderArtifactLink({ name: artifact.name, title: view.title, htmlUrl: artifact.htmlUrl });
+    const dropStatic = Boolean(view.collapsed) && !preserveStaticViewIds.has(viewId);
+    const text = dropStatic ? linkLine : `${slot.inner}\n\n${linkLine}`;
+    replacements.push({ start: slot.start, end: slot.end, text });
+  }
+  replacements.sort((a, b) => b.start - a.start);
+  let result = source;
+  for (const rep of replacements) {
+    result = result.slice(0, rep.start) + rep.text + result.slice(rep.end);
+  }
+  return result;
+}
+
 function renderStats(stats) {
   const entries = Object.entries(stats || {});
   if (!entries.length) return '';
@@ -138,6 +294,9 @@ export function renderPackMarkdown(pack, assets) {
     ...(manifest.changes || []).flatMap((row, index) => [[`changes/${index}/subject`, row.subject], [`changes/${index}/detail`, row.detail]]),
   ];
   for (const [field, text] of checked) assertNoRiskVerdict(text, `manifest ${field}`);
+  assertNoReservedMarkersInValue(manifest, 'manifest');
+  assertNoReservedMarkersInValue(pack.views, 'views');
+  if (story) assertNoReservedMarkersInValue(story, 'story');
   const lines = [PACK_START, renderPackMetadata({ baseSha: pack.baseSha, headSha: pack.headSha }), `## ${manifest.title}`, ''];
   if (manifest.summary) lines.push(manifest.summary, '');
   const stats = renderStats(manifest.stats);
@@ -156,14 +315,15 @@ export function renderPackMarkdown(pack, assets) {
     if (view.storyOnly) continue;
     const { light, dark } = viewAssets(view, assets);
     const image = renderImage({ platform, light, dark, alt: `${view.title} (${view.type} diagram)` });
+    const slottedImage = [viewSlotStart(view.id), image, viewSlotEnd(view.id)].join('\n');
     if (view.collapsed) {
       lines.push(`<details><summary><b>${escapeHtml(view.title)}</b></summary>`, '');
       if (view.caption) lines.push(view.caption, '');
-      lines.push(image, '', '</details>', '');
+      lines.push(slottedImage, '', '</details>', '');
     } else {
       lines.push(`### ${view.title}`, '');
       if (view.caption) lines.push(view.caption, '');
-      lines.push(image, '');
+      lines.push(slottedImage, '');
     }
   }
   const table = renderChangeTable(manifest.changes, pack.changeTableLimit, platform, pack.sourceAnchorPaths);

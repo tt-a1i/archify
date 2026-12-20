@@ -68,7 +68,7 @@ const testsByOwner = {
     'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
   artifact: ['generated-artifact-xml'],
   delta: ['architecture-delta'],
-  pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, ...githubAction, 'excalidraw-export', 'return-link'],
+  pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, 'github-artifacts', ...githubAction, 'excalidraw-export', 'return-link'],
   schema: [/^(generate-validators|base-input-|v1-|workflow-migration|schema-)/, 'degraded', 'meta-output-contract',
     'new-type-translations', 'repair-receipt', 'return-link', 'feedback-links'],
   readme: ['readme-showcase', 'readme-support', 'cursor-onboarding', 'llms-txt', 'skill-metadata', 'preview-contract',

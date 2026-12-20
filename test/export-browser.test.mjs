@@ -112,6 +112,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
     return { scratch: laneScratch, input, file, browser, session, send, run, load, key, click, record };
   }
+  const errorToastReady = `(()=>{const el=document.querySelector('.archify-toast');return Boolean(el&&el.getAttribute('role')==='alert'&&el.getAttribute('data-tone')==='error'&&el.classList.contains('show')&&el.textContent.trim().length>0);})()`;
   const route = `Archify.routeProbe.begin({source:'users',focusNode:false});if(!Archify.routeProbe.choose('db',{updateUrl:false}))throw new Error('route fixture failed');`;
   const reach = `Archify.focus.set('api',{toggle:false,updateUrl:false});if(!Archify.focus.reach('downstream',{toggle:false,updateUrl:false,reveal:false}))throw new Error('reach fixture failed');`;
 
@@ -247,9 +248,16 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       await run(`Archify.exportMenu.open();${variant === 'route' ? 'Archify.routeProbe.clear()' : 'Archify.focus.clearReach()'};`);
       assert.equal(await run(`document.querySelector('[data-action="${variant}-share-card"]').hidden`), true);
       await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}()`);
+      await run(`exportWait(()=>${errorToastReady})`);
       const missing = await record(variant + '-invalidated');
       assert.equal(missing.receipt['data-last-export-error-format'], 'share-card');
-      assert.equal(missing.receipt['data-last-export-variant'], undefined);assert.equal(missing.alerts.length, 1);
+      assert.equal(missing.receipt['data-last-export-variant'], undefined);
+      assert.deepEqual(missing.alerts, []);
+      // Verify rapid consecutive error toasts keep the latest message and dismiss after display.
+      await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();`);
+      await run(`exportWait(()=>${errorToastReady})`);
+      assert.equal(await run(`document.querySelector('.archify-toast').classList.contains('show')`), true);
+      await run(`exportWait(()=>!document.querySelector('.archify-toast').classList.contains('show')&&document.querySelector('.archify-toast').textContent.length>0)`);
       // An invalid provider snapshot must not be sanitized into a different route.
       await run(variant === 'route' ? route : reach);
       await run(`(()=>{const provider=${variant === 'route' ? 'Archify.routeProbe' : 'Archify.focus'};const method=${JSON.stringify(variant === 'route' ? 'exportSnapshot' : 'reachabilitySnapshot')};const snapshot=provider[method]();snapshot.nodeIds=['missing'];provider[method]=()=>snapshot;})()`);
@@ -267,7 +275,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write(items){copyCalls.push({write:true});if(${JSON.stringify(mode)}==='reject'){copyDone=true;return Promise.reject(new Error('clipboard denied'));}return Promise.resolve(items[0].value).then(blob=>{copyBlob=blob;copyDone=true;});}}});
         document.querySelector('[data-action="${action}"]').disabled=false;Archify.exportMenu.open();`);
       await click(`[data-action="${action}"]`);
-      await run(`exportWait(()=>copyDone&&(${JSON.stringify(mode)}==='reject'?exportAlerts.length>0:document.querySelector('.archify-toast').textContent.length>0))`);
+      await run(`exportWait(()=>copyDone&&(${JSON.stringify(mode)}==='reject'?${errorToastReady}:document.querySelector('.archify-toast').textContent.length>0))`);
       const calls = await run('copyCalls');
       assert.deepEqual(calls[0], { promise: true, gesture: true, inClickHandler: true });
       if (mode === 'fallback') assert.equal(calls[1].inClickHandler, false, 'Blob fallback remains asynchronous');
@@ -280,7 +288,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
         assert.ok(dims[0] > 1200);
         assert.equal(state.receipt['data-last-export-format'], undefined);
       } else {
-        assert.equal(state.alerts.length,1);
+        assert.deepEqual(state.alerts, []);
         assert.equal(state.receipt['data-last-export-error-format'], undefined);
       }
       await run('exportWait(()=>[...exportUrls.values()].every(u=>u.revoked))');
@@ -298,8 +306,9 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       if (fault === 'context') await run('HTMLCanvasElement.prototype.getContext=()=>null');
       if (fault === 'null-blob') await run('HTMLCanvasElement.prototype.toBlob=function(callback){callback(null)}');
       await run(`Archify.exportMenu.run('png')`);
+      await run(`exportWait(()=>${errorToastReady})`);
       const state = await record('raster-' + fault);
-      assert.equal(state.receipt['data-last-export-error-format'],'png');assert.equal(state.alerts.length,1);
+      assert.equal(state.receipt['data-last-export-error-format'],'png');assert.deepEqual(state.alerts,[]);
       assert.equal(state.urls.length,1);assert.equal(state.urls[0].revoked,true);assert.deepEqual(state.downloads,[]);
       await run(`window.Image=savedImage;HTMLCanvasElement.prototype.getContext=savedContext;HTMLCanvasElement.prototype.toBlob=savedToBlob;Archify.exportMenu.run('png')`);
       await run('exportWait(()=>exportDownloads.length===1)');

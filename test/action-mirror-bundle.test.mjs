@@ -197,6 +197,8 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
       assert.ok(inventory.has(path.posix.join(path.posix.dirname(file), fileName)), `Missing ${fileName} from ${file}`);
     }
   }
+  // Shared PR Artifacts publisher lives under archify/shared/ while archify/pr/ stays fully excluded above.
+  assert.ok(files.includes('archify/shared/github-artifacts.mjs'), 'Expected archify/shared/github-artifacts.mjs in action mirror');
 
   // Verify root action.yml Marketplace fields and entrypoint existence.
   const actionYml = parse(fs.readFileSync(path.join(mirrorA, 'action.yml'), 'utf8'));
@@ -228,6 +230,7 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   const readme = fs.readFileSync(path.join(mirrorA, 'README.md'), 'utf8');
   assert.ok(readme.includes('https://archify.si/pr-diff-ci-drift'));
   assert.ok(readme.includes('https://github.com/tt-a1i/archify'));
+  assert.ok(readme.includes('publish-pr-artifacts'));
   for (const legal of [
     'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'archify/assets/JetBrainsMono-OFL.txt',
     'archify/shared/vendor/README.md', 'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
@@ -326,7 +329,12 @@ test('isolated mirror compares architecture diagrams and analyzes all four Actio
   assert.equal(cmp.values['drift-status'], 'drift');
   assert.match(cmp.markdown, /<picture>/);
   assert.equal(cmp.receipt.commentSha256, createHash('sha256').update(cmp.markdown + '\n').digest('hex'));
-  assert.ok(fs.readFileSync(path.join(compareWs, cmp.values['artifact-html']), 'utf8').includes('data-view="delta"'));
+  const deltaHtml = fs.readFileSync(path.join(compareWs, cmp.values['artifact-html']), 'utf8');
+  assert.ok(deltaHtml.includes('data-view="delta"'));
+  assert.doesNotMatch(deltaHtml, /class="snapshot-frame"|<iframe\b[^>]*\bsrcdoc\s*=/i);
+  assert.ok(Buffer.byteLength(deltaHtml, 'utf8') < 1_000_000, `Expected lightweight delta HTML, got ${Buffer.byteLength(deltaHtml, 'utf8')} bytes`);
+  assert.equal(cmp.values['pr-artifacts-published'], 'false');
+  assert.equal(cmp.values['pr-artifact-urls'], '[]');
   for (const theme of ['light', 'dark']) {
     const svg = fs.readFileSync(path.join(compareWs, cmp.values[`svg-${theme}`]), 'utf8');
     assert.ok(assertCamoSafeSvg(svg).ok);

@@ -45,7 +45,7 @@ jobs:
           include-hidden-files: true
 ```
 
-Download the artifact from the workflow run and open `delta.html` locally. The two SVGs show the **head** diagram. GitHub cannot render images inside a workflow ZIP. Without hosting, the comment includes a copyable image snippet and the names of the files. To render an inline preview, set `preview-base-url` to a public HTTPS directory serving those same files, for example `https://raw.githubusercontent.com/OWNER/REPO/BRANCH/docs`. Use a revision-specific URL to avoid stale cached images. The action never publishes images.
+Download the artifact from the workflow run and open `delta.html` locally. The action generates lightweight Delta HTML with inline Before / Delta / After SVGs (no embedded `srcdoc` snapshot iframes). When GitHub Pull Request Artifacts are enabled on a same-repository pull request with diagram changes, the action also publishes the Delta HTML directly to the PR and links it from the sticky comment (see [Pull Request Artifacts](#pull-request-artifacts-public-preview)). The two SVGs show the **head** diagram. GitHub cannot render images inside a workflow ZIP. Without hosting, the comment includes a copyable image snippet and the names of the files. To render an inline preview, set `preview-base-url` to a public HTTPS directory serving those same files, for example `https://raw.githubusercontent.com/OWNER/REPO/BRANCH/docs`. Use a revision-specific URL to avoid stale cached images. The action never publishes images.
 
 To discover changed `*.architecture.json` files, omit `diagram-path`. To compare two already generated workspace files, replace it with `base-diagram` and `head-diagram`. To check code as well as diagrams, set `analysis-path: src` in auto mode.
 
@@ -169,9 +169,10 @@ All paths are workspace-relative, with forward slashes. Use a complete [checkout
 | `preview-base-url` | unset | Public HTTPS directory for inline previews. Omit credentials, query and fragment. |
 | `comment-pr` | `true` | Enable sticky comments for eligible PRs. Set to `false` for artifact-only runs. |
 | `comment-id` | `architecture` | Stable per-job marker ID, 1–64 letters, digits, `_`, `.` or `-`, without `--`. |
+| `publish-pr-artifacts` | `auto` | Publish lightweight zero-source Delta HTML to GitHub PR Artifacts: `auto`, `true` or `false`. |
 | `fail-on-drift` | `false` | Set to `true` to fail after writing evidence when a drift condition below is observed. |
 | `artifact-dir` | `.archify-action` | Dedicated empty directory or an unmodified prior report directory. The action checks file digests before replacing outputs or removing obsolete previews. |
-| `github-token` | unset | Pass `${{ github.token }}` for a same-repository PR comment. Leave unset for dry runs. |
+| `github-token` | unset | Pass `${{ github.token }}` for a same-repository PR comment and PR Artifacts. Leave unset for dry runs. |
 
 ## Outputs and gate
 
@@ -183,10 +184,20 @@ All paths are workspace-relative, with forward slashes. Use a complete [checkout
 | `receipt-json` | Path to `receipt.json`, with Git pins, Archify version, diagram results, SVG digests and optional source analysis. |
 | `has-changes` | `true` for a changed diagram, presentation or provenance, an added or removed diagram, or a selected source change. Formatting alone does not count. |
 | `drift-status` | `clean`, `drift`, `skipped` (no relevant change to analyze), or `error` (engine validation or execution failed). |
+| `pr-artifacts-published` | `true` if at least one lightweight Delta HTML was published to GitHub PR Artifacts, otherwise `false`. |
+| `pr-artifact-urls` | JSON array of validated GitHub PR Artifact URLs published during the run. |
 
 File outputs are workspace-relative and empty when unavailable. Discovery handles up to ten changed diagrams, including detected renames. Additional artifact names use numeric suffixes. For each pair, `diagrams[i].comparison` contains the real CLI receipt with `summary`, `changes`, `proofLevel`, validation totals and the HTML digest. Mixed classifications overlap. An added diagram gets SVGs and a removed diagram triggers drift. Neither has a two-sided HTML comparison.
 
-The guard reports drift on component, connection or boundary removal, changed connection endpoints, lost revision evidence or incomplete validation. Source checks flag new or escalated warnings and errors, new undeclared component dependencies and incomplete comparisons, including inconclusive component dependencies. A move or reroute alone passes. Invalid inputs, missing Git objects, failed engine runs and failed API calls are operational errors even when the drift gate is advisory. Inspect the step summary and receipt before retrying.
+The guard reports drift on component, connection or boundary removal, changed connection endpoints, lost revision evidence or incomplete validation. Source checks flag new or escalated warnings and errors, new undeclared component dependencies and incomplete comparisons, including inconclusive component dependencies. A move or reroute alone passes. Invalid inputs, missing Git objects, failed engine runs and failed sticky-comment API calls are operational errors even when the drift gate is advisory. Degradable PR Artifact failures log a warning and fail open. Inspect the step summary and receipt before retrying.
+
+## Pull Request Artifacts (Public Preview)
+
+With `publish-pr-artifacts: auto` (the default), the action publishes each changed, successfully exported zero-source `delta.html` directly to GitHub Pull Request Artifacts as `archify-delta` (with `-<n>` suffixes when multiple default-ID diagrams are published), or `archify-delta-id-<sanitized|custom>-<6hex>` for custom `comment-id` (with `-d<n>` suffixes for multiple diagrams). Unchanged diagrams, failed SVG exports, and runs without changes skip publishing so pull requests stay free of empty artifacts.
+
+- **Account-level Public Preview and fail-open behavior:** Interactive PR Artifacts require the GitHub Pull Request Artifacts Feature Preview to be enabled at the account level. When the API responds with a degradable error (`403`, `404`, size-limit `422`, `429`, `5xx`, network error, or timeout), the action logs a warning and skips publishing without failing the workflow, altering `drift-status`, or blocking the sticky comment. Endpoint-wide `403`, `404`, and `429` responses stop the remaining batch immediately. Set `publish-pr-artifacts: 'false'` to disable publishing explicitly.
+- **Same-repository fork protection:** Publishing reuses the exact same `pull_request` gate as sticky comments. Fork pull requests, Dependabot runs, missing tokens, `--dry-run`, and events such as `pull_request_target` are always skipped (read-only). Never switch to `pull_request_target` to bypass fork protections. The action never falls back to a local `gh` CLI token.
+- **Zero-source boundary:** Only lightweight architecture Delta HTML files (`--no-embed-snapshots`, inline Before / Delta / After SVGs without `srcdoc` iframes) whose exact bytes match the compare receipt SHA-256 and byte length are eligible for PR Artifact upload. Source-bearing `code-analysis prepare` workbench HTML files are never uploaded or exposed.
 
 ## Permissions and local testing
 
