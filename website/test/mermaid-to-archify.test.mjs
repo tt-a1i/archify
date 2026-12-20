@@ -854,3 +854,41 @@ test('mermaid-share roundtrips state via #v1: fragments, handles CJK, and reject
   assert.equal(bombRes.ok, false);
   assert.equal(bombRes.code, 'DECOMPRESSED_TOO_LARGE');
 });
+
+test('flowchart rejects unclosed accDescr block instead of silently dropping remaining edges', () => {
+  const res = parseMermaidToArchify('flowchart LR\n  A --> B\n  accDescr {\n  B --> C');
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(res.line, 3);
+  assert.match(res.error, /unterminated accDescr/i);
+});
+
+test('flowchart preserves single-quoted inline labels containing literal arrows and contractions', () => {
+  const literalArrow = parseMermaidToArchify("flowchart LR\n  A -- 'ready --> sent' --> B");
+  assert.equal(literalArrow.ok, true);
+  assert.equal(literalArrow.stats.nodes, 2);
+  assert.equal(literalArrow.stats.edges, 1);
+  assert.equal(literalArrow.diagram.edges[0].label, 'ready --> sent');
+
+  const withContraction = parseMermaidToArchify("flowchart LR\n  A -- 'it's --> ok' --> B");
+  assert.equal(withContraction.ok, true);
+  assert.equal(withContraction.stats.nodes, 2);
+  assert.equal(withContraction.stats.edges, 1);
+  assert.equal(withContraction.diagram.edges[0].label, "it's --> ok");
+
+  const withEscaped = parseMermaidToArchify("flowchart LR\n  A -- 'it\\'s --> ok' --> B");
+  assert.equal(withEscaped.ok, true);
+  assert.equal(withEscaped.stats.edges, 1);
+  assert.equal(withEscaped.diagram.edges[0].label, "it's --> ok");
+});
+
+test('sequence honors titleOverride while keeping source title by default', () => {
+  const source = 'sequenceDiagram\n  title Source Sequence Title\n  Client->>API: POST /login';
+  const defaultRes = parseMermaidToArchify(source, { title: 'Preset Fallback' });
+  assert.equal(defaultRes.ok, true);
+  assert.equal(defaultRes.diagram.meta.title, 'Source Sequence Title');
+
+  const overrideRes = parseMermaidToArchify(source, { title: 'Customer login', titleOverride: true });
+  assert.equal(overrideRes.ok, true);
+  assert.equal(overrideRes.diagram.meta.title, 'Customer login');
+});

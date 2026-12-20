@@ -168,14 +168,24 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 function parseTrustedSvgElement(svgMarkup) {
   if (typeof svgMarkup !== 'string' || !svgMarkup.trim()) return null;
+  let markup = svgMarkup.trim();
+  const openTagMatch = markup.match(/<svg\b[^>]*>/);
+  if (!openTagMatch) return null;
+  if (!/\bxmlns\s*=/.test(openTagMatch[0])) {
+    markup = markup.replace('<svg', `<svg xmlns="${SVG_NS}"`);
+  }
   const parser = new DOMParser();
-  const doc = parser.parseFromString(svgMarkup, 'image/svg+xml');
+  const doc = parser.parseFromString(markup, 'image/svg+xml');
   if (doc.querySelector('parsererror')) return null;
   const root = doc.documentElement;
-  if (!root || root.tagName.toLowerCase() !== 'svg') return null;
-  return document.importNode(root, true);
+  if (!root || root.localName !== 'svg' || root.namespaceURI !== SVG_NS) return null;
+  const imported = document.importNode(root, true);
+  if (!(imported instanceof SVGSVGElement)) return null;
+  return imported;
 }
 
 function triggerDownload(filename, content, mime) {
@@ -253,6 +263,7 @@ function mountEditor(root) {
   const initialPreset = MERMAID_PRESETS[0];
   let activePresetId = initialPreset.id;
   let docTitle = lang === 'zh' ? initialPreset.labelZh : initialPreset.labelEn;
+  let hasCustomTitle = false;
   let isDirty = false;
   let source = initialPreset.code;
   let debouncedSource = initialPreset.code;
@@ -651,7 +662,10 @@ function mountEditor(root) {
 
     let parsed;
     try {
-      parsed = parseMermaidToArchify(debouncedSource, { title: debouncedTitle });
+      parsed = parseMermaidToArchify(debouncedSource, {
+        title: debouncedTitle,
+        titleOverride: hasCustomTitle,
+      });
     } catch (err) {
       parsed = {
         ok: false,
@@ -782,6 +796,7 @@ function mountEditor(root) {
     }
     activePresetId = p.id;
     docTitle = nextTitle;
+    hasCustomTitle = false;
     titleInput.value = docTitle;
     isDirty = false;
     source = p.code;
@@ -862,6 +877,7 @@ function mountEditor(root) {
   titleInput.addEventListener('input', (ev) => {
     userEdited = true;
     docTitle = ev.target.value;
+    hasCustomTitle = true;
     isDirty = true;
     scheduleRender();
   });
@@ -998,6 +1014,7 @@ function mountEditor(root) {
       activePresetId = exactPreset ? exactPreset.id : null;
       docTitle = state.title
         || (exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : t.titlePlaceholder);
+      hasCustomTitle = Boolean(state.title);
       titleInput.value = docTitle;
       isDirty = false;
       if (state.theme === 'dark' || state.theme === 'light') {

@@ -448,6 +448,24 @@ function splitTopLevelAmp(str) {
 
 // Linear-time scanner for inline labeled arrows: -- label -->, -. label .->, == label ==>
 // Avoids regex backtracking on quoted chains and ignores apostrophes inside contractions (don't/can't).
+function hasClosingInlineSingleQuote(slice, openIdx, closeTokens) {
+  for (let k = openIdx + 1; k < slice.length; k += 1) {
+    const c = slice[k];
+    if (c === '\\' && k + 1 < slice.length) { k += 1; continue; }
+    if (c === "'" ) {
+      const prev = slice[k - 1] || '';
+      const next = slice[k + 1] || '';
+      // Skip word-internal contractions like `it's` or `don't`.
+      if (/[\p{L}\p{N}]/u.test(prev) && /[\p{L}\p{N}]/u.test(next)) continue;
+      let p = k + 1;
+      while (p < slice.length && /\s/.test(slice[p])) p += 1;
+      if (p > k + 1 && closeTokens.some((tok) => slice.startsWith(tok, p))) return true;
+      return false;
+    }
+  }
+  return false;
+}
+
 function scanInlineArrow(slice) {
   let opPrefix = null;
   let closeTokens = null;
@@ -462,11 +480,20 @@ function scanInlineArrow(slice) {
     const ch = slice[i];
     if (quote) {
       if (ch === '\\' && i + 1 < slice.length) { i += 1; continue; }
-      if (ch === quote) quote = null;
+      if (ch === quote) {
+        if (quote === "'" && /[\p{L}\p{N}]/u.test(slice[i - 1] || '') && /[\p{L}\p{N}]/u.test(slice[i + 1] || '')) {
+          continue;
+        }
+        quote = null;
+      }
       continue;
     }
     if (ch === '"' && (i === opPrefix || /[\s]/.test(slice[i - 1]))) {
       quote = '"';
+      continue;
+    }
+    if (ch === "'" && (i === opPrefix || /[\s]/.test(slice[i - 1])) && hasClosingInlineSingleQuote(slice, i, closeTokens)) {
+      quote = "'";
       continue;
     }
     if (ch === '|') return null;
@@ -803,13 +830,18 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
         rest = bodyLines[i].text;
         closeIdx = rest.indexOf('}');
       }
+      if (closeIdx === -1) {
+        return fail('UNSUPPORTED_SYNTAX', `Line ${startLine}: unterminated accDescr block.`, {
+          line: startLine,
+          detectedType: 'flowchart',
+          hint: 'Close the accDescr { ... } block with `}` before continuing the diagram.',
+        });
+      }
       report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
-      if (closeIdx !== -1) {
-        const trailing = stripInlineComment(rest.slice(closeIdx + 1)).trim();
-        if (trailing) {
-          for (const part of splitTopLevelSemicolons(trailing)) {
-            expandedStatements.push({ text: part, line: bodyLines[i].line });
-          }
+      const trailing = stripInlineComment(rest.slice(closeIdx + 1)).trim();
+      if (trailing) {
+        for (const part of splitTopLevelSemicolons(trailing)) {
+          expandedStatements.push({ text: part, line: bodyLines[i].line });
         }
       }
       continue;
@@ -1250,7 +1282,7 @@ function inferParticipantType(id, label, isActor) {
   return 'backend';
 }
 
-function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
+function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = false } = {}) {
   const usedIds = new Set();
   const rawToId = new Map();
   const participants = [];
@@ -1362,14 +1394,16 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
 
     const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
     if (titleMatch) {
-      const titleHolder = { label: '' };
-      diagramTitle = applyTruncateWithDetail(titleHolder, 'label', titleMatch[1], 48, {
-        kind: 'title',
-        id: 'title',
-        warnings,
-        report,
-        detailField: null,
-      });
+      if (!titleOverride) {
+        const titleHolder = { label: '' };
+        diagramTitle = applyTruncateWithDetail(titleHolder, 'label', titleMatch[1], 48, {
+          kind: 'title',
+          id: 'title',
+          warnings,
+          report,
+          detailField: null,
+        });
+      }
       continue;
     }
     if (/^autonumber$/i.test(text)) continue;
