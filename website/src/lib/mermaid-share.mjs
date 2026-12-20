@@ -105,8 +105,8 @@ function sanitizeShareState(input) {
     const trimmed = input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SHARE_TITLE_CHARS);
     if (trimmed) state.title = trimmed;
   }
-  if (input.titleOverride === true) {
-    state.titleOverride = true;
+  if (typeof input.titleOverride === 'boolean') {
+    state.titleOverride = input.titleOverride;
   }
   return { ok: true, state };
 }
@@ -134,8 +134,8 @@ function normalizeOutgoingPayload(raw) {
     const title = raw.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SHARE_TITLE_CHARS);
     if (title) payload.title = title;
   }
-  if (raw?.titleOverride === true) {
-    payload.titleOverride = true;
+  if (typeof raw?.titleOverride === 'boolean') {
+    payload.titleOverride = raw.titleOverride;
   }
   return { ok: true, payload };
 }

@@ -285,6 +285,8 @@ function mountEditor(root) {
   let debounceTimer = null;
   let diagramGen = 0;
   let userEdited = false;
+  let userTouchedTheme = false;
+  let userTouchedPreset = false;
   let lastDiagramRef = null;
   const drag = { active: false, startX: 0, startY: 0, origX: 0, origY: 0 };
 
@@ -846,14 +848,14 @@ function mountEditor(root) {
     }
   }
 
-  async function buildCurrentShareFragment() {
-    const payload = {
+  async function buildCurrentShareFragment(snapshot = null) {
+    const payload = snapshot || {
       v: 1,
       source,
       preset: visualPreset,
       theme,
       title: getEffectiveTitle(),
-      ...(hasCustomTitle ? { titleOverride: true } : {}),
+      titleOverride: hasCustomTitle,
     };
     const encoded = await encodeShareFragment(payload);
     if (!encoded.ok) {
@@ -866,9 +868,10 @@ function mountEditor(root) {
     return encoded.fragment;
   }
 
-  btnDark.addEventListener('click', () => { theme = 'dark'; updateThemeAndSelection(); });
-  btnLight.addEventListener('click', () => { theme = 'light'; updateThemeAndSelection(); });
+  btnDark.addEventListener('click', () => { userTouchedTheme = true; theme = 'dark'; updateThemeAndSelection(); });
+  btnLight.addEventListener('click', () => { userTouchedTheme = true; theme = 'light'; updateThemeAndSelection(); });
   presetSelect.addEventListener('change', (ev) => {
+    userTouchedPreset = true;
     visualPreset = ev.target.value;
     if (debounceTimer) {
       window.clearTimeout(debounceTimer);
@@ -904,14 +907,23 @@ function mountEditor(root) {
   });
 
   btnCopyReadme.addEventListener('click', async () => {
-    const fragment = await buildCurrentShareFragment();
+    const snapshot = {
+      v: 1,
+      source,
+      preset: visualPreset,
+      theme,
+      title: getEffectiveTitle(),
+      titleOverride: hasCustomTitle,
+    };
+    const snapshotSlug = slugifyTitle(snapshot.title);
+    const fragment = await buildCurrentShareFragment(snapshot);
     if (!fragment) return;
     const canonicalBase = lang === 'zh' ? 'https://archify.si/zh/mermaid-editor' : ARCHIFY_EDITOR_URL;
     const shareUrl = buildShareUrl(canonicalBase, fragment);
     const md = buildReadmeMarkdown({
-      title: getEffectiveTitle(),
+      title: snapshot.title,
       shareUrl,
-      svgPath: `docs/archify-${getExportSlug()}.svg`,
+      svgPath: `docs/archify-${snapshotSlug}.svg`,
     });
     await copyTextWithFallback(md, t.copiedReadme, t.copyReadme);
   });
@@ -984,6 +996,7 @@ function mountEditor(root) {
   window.addEventListener('archify:themechange', (ev) => {
     const next = ev?.detail?.theme;
     if (next === 'dark' || next === 'light') {
+      userTouchedTheme = true;
       theme = next;
       updateThemeAndSelection();
     }
@@ -1026,10 +1039,10 @@ function mountEditor(root) {
       }
       titleInput.value = docTitle;
       isDirty = false;
-      if (state.theme === 'dark' || state.theme === 'light') {
+      if (!userTouchedTheme && (state.theme === 'dark' || state.theme === 'light')) {
         theme = state.theme;
       }
-      if (state.preset && ARCHIFY_PRESETS.includes(state.preset)) {
+      if (!userTouchedPreset && state.preset && ARCHIFY_PRESETS.includes(state.preset)) {
         visualPreset = state.preset;
         presetSelect.value = visualPreset;
       }

@@ -784,6 +784,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
     }
     const existing = nodeById.get(rawToNodeId.get(parsed.rawId));
     if (parsed.label && !existing._hasExplicitLabel) {
+      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'node' && r.id === existing.id));
       applyTruncateWithDetail(existing, 'label', parsed.label, 34, { kind: 'node', id: existing.id, warnings, report });
       existing.type = inferNodeType(parsed.rawId, parsed.label, parsed.shapeType);
       existing._hasExplicitLabel = true;
@@ -1619,6 +1620,8 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
       if (/^(classDef|style)\b/i.test(text)) {
         report.omittedAnnotations.push({ line, kind: 'style', text: text.slice(0, 80) });
         warnings.push(`Line ${line}: ignored styling directive ("${directive}"); Archify applies deterministic presets.`);
+      } else if (/^(accTitle|accDescr)\b/i.test(text)) {
+        report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
       }
       continue;
     }

@@ -935,6 +935,18 @@ test('mermaid-share preserves optional titleOverride boolean', async () => {
   assert.equal(decodedWithout.state.title, 'OAuth 2.0 Sequence');
   assert.equal(decodedWithout.state.titleOverride, undefined);
 
+  const withFalse = await encodeShareFragment({
+    v: 1,
+    source: 'sequenceDiagram\n  title Auth\n  Client->>API: POST /login',
+    title: 'OAuth 2.0 Sequence',
+    titleOverride: false,
+  });
+  assert.equal(withFalse.ok, true);
+  const decodedFalse = await decodeShareFragment(withFalse.fragment);
+  assert.equal(decodedFalse.ok, true);
+  assert.equal(decodedFalse.state.title, 'OAuth 2.0 Sequence');
+  assert.equal(decodedFalse.state.titleOverride, false);
+
   const withOverride = await encodeShareFragment({
     v: 1,
     source: 'sequenceDiagram\n  title Auth\n  Client->>API: POST /login',
@@ -946,4 +958,22 @@ test('mermaid-share preserves optional titleOverride boolean', async () => {
   assert.equal(decodedWith.ok, true);
   assert.equal(decodedWith.state.title, 'Customer login');
   assert.equal(decodedWith.state.titleOverride, true);
+});
+
+test('flowchart clears provisional shortened label when node receives short explicit label', () => {
+  const longId = 'very_long_provisional_service_identifier_node';
+  const res = parseMermaidToArchify(`flowchart LR\n  ${longId} --> B\n  ${longId}[API]`);
+  assert.equal(res.ok, true);
+  const node = res.diagram.nodes.find((n) => n.label === 'API');
+  assert.ok(node);
+  assert.equal(res.report.shortenedLabels.length, 0);
+  assert.equal(res.report.isLossy, false);
+});
+
+test('stateDiagram records skipped accTitle and accDescr as omitted annotations', () => {
+  const res = parseMermaidToArchify('stateDiagram-v2\n  accTitle: Release states\n  accDescr: Tracks release lifecycle\n  A --> B');
+  assert.equal(res.ok, true);
+  assert.equal(res.report.omittedAnnotations.length, 2);
+  assert.equal(res.report.omittedAnnotations.every((a) => a.kind === 'accessibility'), true);
+  assert.equal(res.report.isLossy, true);
 });
