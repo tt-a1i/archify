@@ -11,7 +11,7 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '9325b516f838bfdf1ab0ea630814f2e40b740a080b55a416b2f85e9f77ba8067'],
-  ['renderers/architecture/render-architecture.mjs', 'd42637d98ad714f3e2050696e9c6ab1650d095bed83003ea93bb223d73e4eb8b'],
+  ['renderers/architecture/render-architecture.mjs', '2920e0d0f3d78e8fa7f42732e21319ed2556f2bc0ebc0b24816b38b55a2c31cf'],
   ['renderers/class/render-class.mjs', 'c4bb98d7ce65d187aba5c87346e2c5ca8052c167459454272857a2d7444e9413'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', 'd00c834c4b92ce42acb66895397ff70a563b33b91d749d2a45c9c85b9012ebe1'],
@@ -21,7 +21,7 @@ const entryHashes = new Map([
   ['renderers/timeline/render-timeline.mjs', '374e69816ba9940d50c3541c18e678e87cfc8442a6426f68038537c6c0ffb20b'],
   ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
-  ['renderers/workflow/render-workflow.mjs', '16ddc4ae62de51464cc1611393739c84b5e49b8b684943339a4b3cbeb52070f3'],
+  ['renderers/workflow/render-workflow.mjs', 'a4a4916310536d2d71dfbe1b1bd55c5d93612181eb4f186a9567323fe020175a'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
 
 export function isBundledStage(script) {

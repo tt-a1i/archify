@@ -4,7 +4,7 @@ import { ARCHITECTURE_TEXT_FLOOR, readingCard, readingFonts } from './architectu
 import { automaticGeometry } from './layered-placement.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
-import { rendererEnv } from '../shared/renderer-context.mjs';
+import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
   readerMinimumTextPx, meetsDesktopTextFloor, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
@@ -22,7 +22,9 @@ import {
   svgAccessibleText,
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
-import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
+import {
+  componentBox, boundaryBox, connectionPath, LAYOUT_V2_CONTRACT, normalizeLayoutFormat, parseLayoutFormatArg,
+} from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -73,7 +75,127 @@ export function createArchitectureOutput({
     return scopes.length ? scopes.join(' › ') : i18nText(arch.meta.locale, 'node.context.architecture');
   }
 
-  function buildLayoutReport() {
+  function buildLayoutReportV2({ ok = true, diagnostics = [], qualityProfile } = {}) {
+    const resolvedQuality = qualityProfile
+      ?? rendererEnv().ARCHIFY_QUALITY_PROFILE
+      ?? arch.meta?.quality_profile
+      ?? 'standard';
+    const layout_meta = grid
+      ? {
+          mode: 'grid',
+          grid: {
+            cols: grid.cols,
+            ...(grid.cellW !== undefined ? { cellW: grid.cellW } : {}),
+            ...(grid.cellH !== undefined ? { cellH: grid.cellH } : {}),
+            ...(grid.gapX !== undefined ? { gapX: grid.gapX } : {}),
+            ...(grid.gapY !== undefined ? { gapY: grid.gapY } : {}),
+          },
+        }
+      : { mode: automaticPositions ? 'auto' : 'free' };
+    const nodes = [...components.values()].map((c) => ({
+      id: c.id,
+      external_id: String(c.external_id ?? c.externalId ?? c.id),
+      kind: c.type,
+      label: c.label,
+      ...(c.sublabel !== undefined ? { sublabel: c.sublabel } : {}),
+      ...(c.tag !== undefined ? { tag: c.tag } : {}),
+      // Preserve exact finite geometry so fractional node borders align with edge points.
+      x: c.x,
+      y: c.y,
+      width: c.width,
+      height: c.height,
+      ...(Number.isInteger(c.row) ? { row: c.row } : {}),
+      ...(Number.isInteger(c.col) ? { col: c.col } : {}),
+      ...(c.change ? { change: c.change } : {}),
+      ...(Array.isArray(c.sources) ? { sources: c.sources } : {}),
+    }));
+    const groups = boundaries.map((b, index) => {
+      const id = String(b.id ?? `${b.kind || 'boundary'}-${index}`);
+      return {
+        id,
+        external_id: String(b.external_id ?? b.externalId ?? id),
+        kind: b.kind || 'boundary',
+        label: b.label,
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+        member_ids: asArray(b.wraps).map(String),
+        ...(b.title ? {
+          title_rect: {
+            x: b.title.x,
+            y: b.title.y,
+            width: b.title.width,
+            height: b.title.height,
+          },
+        } : {}),
+      };
+    });
+    const edgeIdCounts = new Map();
+    const edges = asArray(arch.connections)
+      .filter((conn) => components.has(conn.from) && components.has(conn.to))
+      .map((conn) => {
+        const routed = pathFor(conn);
+        const box = connectionLabelBox(conn);
+        const hasAuthoredId = conn.id !== undefined && conn.id !== null && conn.id !== '';
+        const baseId = hasAuthoredId ? String(conn.id) : `${conn.from}->${conn.to}`;
+        const seen = edgeIdCounts.get(baseId) ?? 0;
+        edgeIdCounts.set(baseId, seen + 1);
+        const id = seen === 0 ? baseId : `${baseId}#${seen}`;
+        const hasExternalId = conn.external_id !== undefined && conn.external_id !== null && conn.external_id !== '';
+        const hasLegacyExternalId = conn.externalId !== undefined && conn.externalId !== null && conn.externalId !== '';
+        const external_id = hasExternalId
+          ? String(conn.external_id)
+          : (hasLegacyExternalId ? String(conn.externalId) : (hasAuthoredId ? baseId : id));
+        return {
+          id,
+          external_id,
+          from: conn.from,
+          to: conn.to,
+          variant: conn.variant ?? 'default',
+          ...(conn.label !== undefined && conn.label !== null ? { label: conn.label } : {}),
+          // Preserve exact floating-point port coordinates for native rendering and repair.
+          points: routed.points.map(([x, y]) => [x, y]),
+          ...(box ? {
+            label_rect: {
+              x: box.x,
+              y: box.y,
+              width: box.width,
+              height: box.height,
+              anchor: [box.lx, box.ly],
+            },
+          } : {}),
+          ...(conn.change ? { change: conn.change } : {}),
+        };
+      });
+    return {
+      contract: LAYOUT_V2_CONTRACT,
+      ok,
+      diagram_type: 'architecture',
+      quality_profile: resolvedQuality,
+      viewBox,
+      layout_meta,
+      nodes,
+      groups,
+      edges,
+      diagnostics,
+    };
+  }
+
+  function buildLayoutReport(options = {}) {
+    const optionFormat = options?.format !== undefined
+      ? normalizeLayoutFormat(options.format, 'options.format')
+      : undefined;
+    const runtimeArgv = (rendererContext() ?? (typeof process !== 'undefined' ? process : undefined))?.argv;
+    const argvFormat = parseLayoutFormatArg(runtimeArgv);
+    const rawEnvFormat = rendererEnv()?.ARCHIFY_LAYOUT_FORMAT;
+    const envFormat = rawEnvFormat !== undefined
+      ? normalizeLayoutFormat(rawEnvFormat, 'ARCHIFY_LAYOUT_FORMAT')
+      : undefined;
+    const requestedFormat = optionFormat ?? argvFormat ?? envFormat ?? 'v1';
+    if (requestedFormat === 'v2') {
+      return buildLayoutReportV2(options);
+    }
     const labels = connectionLabels.map((rect) => ({
       text: rect.label,
       x: Math.round(rect.x),
@@ -292,5 +414,5 @@ ${renderLegend(onFixedLegendFailure)}
       </svg>`;
   }
 
-  return { buildLayoutReport, renderSvg, renderLegend };
+  return { buildLayoutReport, buildLayoutReportV2, renderSvg, renderLegend };
 }
