@@ -546,7 +546,7 @@
       }
       function writeStored() {
         try {
-          if (readerPaused) localStorage.removeItem(STORAGE_KEY);
+          if (readerPaused) localStorage.setItem(STORAGE_KEY, 'still');
           else localStorage.setItem(STORAGE_KEY, 'live');
         } catch (_) {}
       }
