@@ -403,6 +403,7 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     const file = source.slice('docs/'.length);
     if (!fs.existsSync(path.join(docs, file)) && (selected.has(file) || file.startsWith('gallery/'))) continue;
     if (pages.includes(file)) continue; // Astro renders these URLs from its own sources.
+    if (file.endsWith('.architecture.evidence.json')) assert.equal(isPublicDocsPath(file), false, file);
     if (isPublicDocsPath(file)) {
       const expectedRaw = fs.readFileSync(path.join(docs, file));
       const proof = selected.get(file.replaceAll(path.sep, '/'));

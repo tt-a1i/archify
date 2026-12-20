@@ -565,6 +565,8 @@ test('site fixture consumers follow the gallery builder, templates and canonical
     'website/src/data/gallery-presentation.mjs']) {
     assert.deepEqual(selectTestsByDepGraph([file], suites), { mode: 'selected', files: suites }, file);
   }
+  assert.deepEqual(selectTestsByDepGraph(['scripts/case-evidence.mjs'], suites),
+    { mode: 'selected', files: [gallery, xml] });
   assert.deepEqual(selectTestsByDepGraph(['scripts/build-gallery.mjs'], suites),
     { mode: 'selected', files: [gallery, xml] });
 });

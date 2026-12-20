@@ -11,6 +11,7 @@ test('public staging retains required downloads, site assets and published cases
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-public-assets-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));
   await stageSite(fileURLToPath(new URL('../../', import.meta.url)), output);
+  assert.deepEqual(fs.readdirSync(path.join(output, 'cases')).filter(file => file.endsWith('.evidence.json')), []);
   // Keep these public URLs independent of the staging predicate and case catalog.
   const required = [
     '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
@@ -20,7 +21,7 @@ test('public staging retains required downloads, site assets and published cases
     'assets/explainer/finalize-delivery.webp', 'assets/life/job-search.lifecycle.webp',
     'assets/sponsors/Devin_Primary_Logo.svg', 'assets/sponsors/modelflare-logo-dark.png',
     'assets/sponsors/yuzuapi-logo-light.svg', 'assets/sponsors/yuzuapi-logo-dark.svg',
-    'cases/community/shanghai-citywalk.html', 'cases/mco-runtime.architecture.json',
+    'cases/community/shanghai-citywalk.html', 'cases/mco-runtime.architecture.json', 'cases/mco-runtime.architecture.html',
     'cases/explainer/finalize-delivery.html', 'cases/explainer/finalize-delivery.archify.md',
     'cases/life/leave-plan.workflow.html', 'cases/life/monthly-money.dataflow.html', 'cases/life/renting.sequence.html',
     'cases/mermaid-migration.workflow.html', 'cases/explainer/tls-first-visit.html',

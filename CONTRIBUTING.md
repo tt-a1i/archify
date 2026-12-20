@@ -471,6 +471,32 @@ Keep `archify.zip` out of Git. Installation and discovery tests build temporary 
 
 Skill runtime, schema, renderer, and published Skill-instruction changes require checking ZIP reproducibility. Website staging rebuilds the Gallery and cases marked `render` from source. Keep these outputs out of Git. Run `pnpm --dir website test` to build and verify the published site.
 
+### Publishing a source-backed architecture case
+
+Keep the authored `docs/cases/<slug>.architecture.json` and its generated
+`.architecture.evidence.json` together. Register the public input and HTML URL
+in `website/src/data/published-cases.mjs` with `render: 'architecture'`.
+Snapshot policy v1 covers files in a single public GitHub repository at a
+full lowercase commit SHA. Use the canonical HTTPS URL, repository-relative
+paths and built-in brand presets. After any input edit, including whitespace,
+refresh from a local checkout with that origin and commit available.
+
+```sh
+node scripts/case-evidence.mjs --refresh mco-runtime --repo-root /path/to/mco
+node scripts/case-evidence.mjs --check
+pnpm --dir website test
+```
+
+Review the source links and warnings. A comment-only citation cannot establish
+executable behavior. The offline check binds exact input bytes and validates
+the evidence structure. PR admission independently fetches the pinned commit,
+trees and cited blobs for added or modified pairs, then compares the complete
+verifier result including warnings with lazy Git fetches disabled. To reproduce
+that network check for one case, run `node scripts/case-evidence.mjs --admit mco-runtime`.
+An unavailable upstream fails admission. Ordinary site builds and deployments
+use local files only. The installed CLI still requires `--repo-root` and never
+reads these snapshots.
+
 List regenerated files and explain freshness when an affected output is left unchanged. Changes that do not affect generated outputs may omit that PR section. Resolve generated conflicts by rebuilding from combined source. Keep unrelated generated output out of the diff.
 
 Treat published versions as immutable. Ordinary feature PRs do not change versions, tags, or distribution identities unless release work is explicitly in scope.

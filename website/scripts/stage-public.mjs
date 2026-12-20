@@ -88,7 +88,7 @@ export function stagePublic(repo, target) {
 export async function stageSite(repo, target) {
   stagePublic(repo, target);
   await buildGallery(target);
-  await buildCases(target);
+  await buildCases(target, repo);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

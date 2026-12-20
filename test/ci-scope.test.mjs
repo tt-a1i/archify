@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { classifyPaths, comparisonPlan, testCacheMode } from '../scripts/ci-scope.mjs';
+import { changedCases, classifyPaths, comparisonPlan, testCacheMode } from '../scripts/ci-scope.mjs';
 import { selectAffectedTests } from '../scripts/run-affected-tests.mjs';
 import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
 import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
@@ -871,7 +871,7 @@ test('required jobs fail when classification fails or returns an unknown scope',
   }
   const fetch = workflow.jobs.scope.steps.find(step => step.name === 'Fetch PR comparison base');
   assert.ok(fetch.run.includes('--depth=1') && fetch.run.includes('--no-tags'));
-  assert.equal(fetch.if, "github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')");
+  assert.equal(fetch.if, "github.event_name == 'pull_request'");
 });
 
 test('package smoke requires a bound candidate only when packaging is selected', () => {
@@ -1555,4 +1555,31 @@ test('cold cache setup rejects old directories and symlinks, restore repairs pri
       fs.unlinkSync(base);
     }
   }
+});
+
+test('upstream admission is limited to changed architecture pairs on PRs', () => {
+  const context = { event: 'pull_request', base: 'a'.repeat(40), fullCi: true };
+  const unrelated = ['viewer/template.source.html', 'archify/renderers/shared/cli.mjs',
+    'docs/cases/demo.architecture.visual-check.json', 'docs/cases/life/demo.architecture.json'];
+  const git = args => {
+    assert(args.includes('--diff-filter=AMT') && args.includes('--no-renames'));
+    return [...unrelated, 'docs/cases/a.architecture.json', 'docs/cases/a.architecture.evidence.json',
+      'docs/cases/b.architecture.evidence.json', 'docs/cases/c.architecture.json'].join('\0');
+  };
+  assert.deepEqual(changedCases(context, git), ['a', 'b', 'c']);
+  assert.deepEqual(changedCases(context, () => unrelated.join('\0')), []);
+  assert.deepEqual(changedCases({ ...context, event: 'push' }, git), []);
+  assert.equal(workflow.jobs['case-admission'].if, "github.event_name == 'pull_request' && needs.scope.outputs.caseAdmission != '[]'");
+  assert.ok(workflow.jobs['canonical-test'].needs.includes('case-admission'));
+  const admissionGate = workflow.jobs['canonical-test'].steps.find(step => step.name === 'Require changed case admission');
+  assert.ok(admissionGate);
+  const runGate = (casesJson, result) => spawnSync('bash', ['-eo', 'pipefail', '-c', admissionGate.run], {
+    env: { ...process.env, CASE_ADMISSION: casesJson, CASE_ADMISSION_RESULT: result },
+  }).status;
+  assert.equal(runGate('[]', 'skipped'), 0);
+  assert.equal(runGate('["mco-runtime"]', 'success'), 0);
+  assert.notEqual(runGate('["mco-runtime"]', 'failure'), 0);
+  assert.notEqual(runGate('["mco-runtime"]', 'skipped'), 0);
+  assert.notEqual(runGate('[]', 'failure'), 0);
+  assert.notEqual(runGate('', 'skipped'), 0);
 });

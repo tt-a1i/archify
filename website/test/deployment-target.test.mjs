@@ -16,6 +16,7 @@ const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.valu
 const pages = sitePages;
 
 test('deployment publishes only the declared case metadata while retaining every original artifact and source byte', () => {
+  assert.deepEqual(fs.readdirSync(new URL('cases/', output)).filter(file => file.endsWith('.evidence.json')), []);
   for (const entry of PUBLISHED_CASES) {
     const html = fs.readFileSync(new URL(entry.artifact, output), 'utf8');
     assert.equal(html.split(SEO_BLOCK_START).length, 2);

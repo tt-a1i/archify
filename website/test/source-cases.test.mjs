@@ -13,7 +13,7 @@ import { validateSourceCases } from '../scripts/publish-seo.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
 const output = path.join(website, cloudflare ? 'dist-cloudflare' : 'dist');
 const clone = value => structuredClone(value);

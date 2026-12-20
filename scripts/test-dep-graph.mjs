@@ -96,7 +96,8 @@ function inputs(name, source) {
       && (!spawnsChildProcess || /\b(?:spawnSync|execFileSync|spawn|execFile)\(\s*(?:process\.execPath|['"]node['"])/.test(source))));
   const scopedRuntimeReads = {
     'test/helpers/site-artifacts.mjs': { scopes: ['archify', 'docs/cases'], files: [] },
-    'scripts/build-gallery.mjs': { scopes: ['archify'], files: [] },
+    'scripts/build-gallery.mjs': { scopes: ['archify', 'docs/cases'], files: [] },
+    'scripts/case-evidence.mjs': { scopes: ['docs/cases'], files: [] },
     'archify/renderers/shared/i18n.mjs': { scopes: ['archify/locales'], files: [] },
     'archify/renderers/shared/software-notices.mjs': {
       scopes: [],

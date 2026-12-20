@@ -93,6 +93,11 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
         assert.equal(entry.title, source.meta.title);
         assert.equal(entry.lang, source.meta.locale || 'en');
       }
+      if (entry.render === 'architecture') {
+        const snapshot = JSON.parse(fs.readFileSync(new URL('../../docs/' + entry.input.replace(/\.json$/, '.evidence.json'), import.meta.url)));
+        const payload = published.match(/<script id="archify-source-evidence-data" type="application\/json">(.*?)<\/script>/);
+        assert.deepEqual(JSON.parse(payload[1]), snapshot.evidence, entry.artifact);
+      }
       assertCaseMetadata(published, entry, name);
       assert.ok(urls.includes(`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`));
     }

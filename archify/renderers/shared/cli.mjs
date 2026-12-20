@@ -54,6 +54,21 @@ function applyLocaleTranslations(diagramType, diagram) {
   }
 }
 
+export function validateDiagramInput(diagramType, diagram, cwd, qualityProfile) {
+  validateShowcaseSourceText(diagramType, diagram, qualityProfile);
+  const authoredOutput = diagram?.meta?.output;
+  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd });
+  validateSchema(diagramType, diagram);
+  applyLocaleTranslations(diagramType, diagram);
+  validateCrossCollectionContracts(diagramType, diagram);
+  validateReturnLink(diagramType, diagram);
+  validateEngineeringProfile(diagramType, diagram);
+}
+
+export function diagramTemplate(skillRoot) {
+  return fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
+}
+
 // Common CLI head: node render-<type>.mjs [input.json] [output.html]
 // Keep this synchronous because callers also use it to establish the guarded
 // output path before testing a last-moment filesystem alias change.
@@ -90,18 +105,11 @@ export function loadDiagram({
       supportedFixes: ['repair the JSON syntax and run validation again'],
     }]);
   }
-  validateShowcaseSourceText(diagramType, diagram, qualityProfile);
-  const authoredOutput = diagram?.meta?.output;
-  if (authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd });
-  validateSchema(diagramType, diagram);
-  applyLocaleTranslations(diagramType, diagram);
-  validateCrossCollectionContracts(diagramType, diagram);
-  validateReturnLink(diagramType, diagram);
-  validateEngineeringProfile(diagramType, diagram);
+  validateDiagramInput(diagramType, diagram, cwd, qualityProfile);
   const sourceWarnings = [];
   const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT, { warnings: sourceWarnings });
   for (const warning of sourceWarnings) recordDiagnostic(warning);
-  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
+  const template = diagramTemplate(skillRoot);
   const outputRequest = {
     requestedOutput: argv[3],
     authoredOutput: diagram.meta?.output,

@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { NODE_COLLECTIONS } from '../archify/renderers/shared/node-collections.mjs';
 import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-semantics.mjs';
 import { CASES } from '../website/src/data/gallery-presentation.mjs';
+import { validateCase } from './case-evidence.mjs';
+import { renderPreparedArchitecture } from '../archify/renderers/architecture/render-architecture.mjs';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
 import { canInlineStage, checkerPath } from '../archify/renderers/shared/artifact-stages.mjs';
 import { containedBy, sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
@@ -19,13 +22,19 @@ const skillRoot = path.join(repoRoot, 'archify');
 
 export const renderedCases = PUBLISHED_CASES.filter(entry => entry.render);
 
-async function render(type, input, output) {
+async function render(type, input, output, snapshot) {
   if (fs.existsSync(output)) throw new Error(`Duplicate public URL: ${output}`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^ARCHIFY_/i.test(key) || key === 'ARCHIFY_CLI_SUBPROCESS'));
-  // The CLI runner guards inline execution and falls back to a child process.
-  const result = await runCli(['render', type, input, output], { capture: true, cwd: repoRoot, env });
-  if (result.status !== 0) throw new Error(`${input}: ${result.stderr || result.stdout}`);
+  if (snapshot) {
+    const diagram = validateCase(fs.readFileSync(input), snapshot);
+    const html = await withRendererContext({ env, stderr: process.stderr, cwd: () => repoRoot },
+      () => renderPreparedArchitecture(diagram, snapshot.evidence, repoRoot));
+    fs.writeFileSync(output, html, { flag: 'wx' });
+  } else {
+    const result = await runCli(['render', type, input, output], { capture: true, cwd: repoRoot, env });
+    if (result.status !== 0) throw new Error(`${input}: ${result.stderr || result.stdout}`);
+  }
   const bytes = fs.readFileSync(output);
   const validation = canInlineStage(checkerPath, env)
     ? (await import('../archify/scripts/check-render-output.mjs')).checkRenderOutputHtml(bytes.toString('utf8'), { file: output })
@@ -48,9 +57,9 @@ function assertNoSymlinkSegments(base, segments, message) {
   }
 }
 
-export async function buildCases(root) {
+export async function buildCases(root, repo = repoRoot, entries = renderedCases) {
   assertDestination(root);
-  for (const { input, artifact, render: type } of renderedCases) {
+  for (const { input, artifact, render: type } of entries) {
     for (const file of [input, artifact]) {
       if (!/^cases\/(?:[\w-]+\/)*[\w-][\w.-]+$/.test(file)) throw new Error(`Invalid case path: ${file}`);
     }
@@ -60,7 +69,14 @@ export async function buildCases(root) {
       throw new Error(`Expected a staged input beside its output without symlinks: ${input}`);
     }
     assertNoSymlinkSegments(root, input.split('/'), `Expected a staged input beside its output without symlinks: ${input}`);
-    await render(type, source, output);
+    let snapshot;
+    if (type === 'architecture') {
+      const file = 'docs/' + input.replace(/\.json$/, '.evidence.json');
+      assertNoSymlinkSegments(repo, file.split('/'), `Refusing case evidence symlink: ${file}`);
+      snapshot = JSON.parse(fs.readFileSync(path.join(repo, file)));
+      if (!snapshot) throw new Error(`Missing evidence: ${file}`);
+    }
+    await render(type, source, output, snapshot);
   }
 }
 

@@ -41,7 +41,11 @@ The `isPublicDocsPath` allowlist in `stage-public.mjs` controls which tracked fi
 - Only the explicit allowlist of website-referenced images and SVGs under `assets/` (top-level diagram/brand/social assets, `code-analysis-views/{atlas,atlas-3d}.png`, `explainer/*.webp`, `life/*.webp`, and active `sponsors/` logos). README banners, QR codes, payment images, and review evidence stay in Git without being staged to the public website.
 - Artifacts and available inputs listed in [`PUBLISHED_CASES`](src/data/published-cases.mjs), HTML files directly under `cases/`, and the Astron runtime visual-check JSON and light/dark PNGs at 1440×900 and 2048×1320.
 
-Staging generates `gallery/artifacts/*.html`, `gallery/sources/*.json` and the proof manifest from tracked Skill examples. Cases marked `render` in the inventory are built from staged inputs. Keep other case HTML in Git, including the finalize Explainer with frozen source excerpts.
+Staging generates `gallery/artifacts/*.html`, `gallery/sources/*.json` and the proof manifest from tracked Skill examples. Cases marked `render` in the inventory are built from staged inputs. Keep the finalize Explainer with frozen source excerpts and the Shanghai City Walk community page in Git.
+
+Source-backed architecture cases use the current Viewer and layout engine on every build. Staging reads the private `docs/cases/*.architecture.evidence.json` files directly, validates them against the staged input bytes and checks the rendered HTML. Only the authored JSON and rendered HTML get public URLs. See [publishing a case](../CONTRIBUTING.md#publishing-a-source-backed-architecture-case) for refresh and PR admission.
+
+The Astron `astron-agent-runtime.architecture.visual-check.*` report and screenshots retain their original public URLs as historical acceptance evidence. They describe the original capture and cannot certify a fresh build.
 
 The legacy static HTML snapshots (`docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html`) and their page templates have been retired. The Astro project under `website/` is the single deployed website source.
 

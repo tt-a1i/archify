@@ -66,7 +66,7 @@ const testsByOwner = {
     'adaptive-reader-layout', 'plugin-manifest'],
   site: ['gallery', 'readme-showcase', 'crossing-broad-phase', 'excalidraw-export', 'story-pptx',
     'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
-  artifact: ['generated-artifact-xml'],
+  artifact: ['generated-artifact-xml', 'case-evidence', 'real-repository-proof'],
   delta: ['architecture-delta'],
   pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, 'github-artifacts', ...githubAction, 'excalidraw-export', 'return-link'],
   schema: [/^(generate-validators|base-input-|v1-|workflow-migration|schema-)/, 'degraded', 'meta-output-contract',

@@ -398,7 +398,7 @@ const windowsInputs = [
 const cloudflareInputs = [
   /(?:^|\/)cloudflare\//,
   /(?:^|\/)(?:[^/]*cloudflare[^/]*|wrangler\.[^/]+|_headers|_redirects|_routes\.json)$/,
-  /^scripts\/build-gallery\.mjs$/,
+  /^scripts\/(?:build-gallery|case-evidence)\.mjs$/,
   /^website\/(?:astro\.config\.mjs|scripts\/(?:site-target|stage-public|publish-seo)\.mjs|src\/(?:data\/(?:site-urls|localize-html)\.mjs|layouts\/SiteLayout\.astro|scripts\/site-language\.js)|test\/deployment-target\.test\.mjs)$/,
   /^\.github\/workflows\/ci\.yml$/,
 ];
@@ -426,6 +426,22 @@ function matrixPlan(paths, { forceFull } = {}) {
   plan.cloudflareFull = false;
   if (plan.cloudflare) plan.website = true;
   return plan;
+}
+
+// Admission is PR-only, including full-ci and non-dev targets. Never infer
+// network access from a broad test plan or from a deleted case.
+export function changedCases({ event, base }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
+  if (event !== 'pull_request') return [];
+  if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('Invalid admission base');
+  const paths = git(['diff', '--no-renames', '--diff-filter=AMT', '--name-only', '-z', base, 'HEAD', '--', 'docs/cases/']);
+  const names = new Set();
+  for (const file of paths.split('\0')) {
+    const match = /^docs\/cases\/([^/]+)\.architecture(?:\.evidence)?\.json$/.exec(file);
+    if (!match) continue;
+    if (!/^[a-z0-9-]+$/.test(match[1])) throw new Error('Invalid architecture case slug');
+    names.add(match[1]);
+  }
+  return [...names];
 }
 
 export function comparisonPlan({ event, ref, base, baseRef, fullCi }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
@@ -465,7 +481,7 @@ export function testCacheMode({ event, ref, baseRef, fullCi, checkoutRef }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const context = { event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA,
     baseRef: process.env.CI_BASE_REF, fullCi: process.env.CI_FULL === 'true', checkoutRef: process.env.CI_CHECKOUT_REF };
-  const plan = { ...comparisonPlan(context), testCache: testCacheMode(context) };
+  const plan = { ...comparisonPlan(context), caseAdmission: changedCases(context), testCache: testCacheMode(context) };
   console.log(`CI plan: ${JSON.stringify(plan)}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
     Object.entries(plan).map(([name, value]) => `${name}=${Array.isArray(value) ? JSON.stringify(value) : value}\n`).join(''));
