@@ -185,3 +185,54 @@ test('removing a multiline YAML run block scalar step is reported for review', t
   assert.equal(receipt.checksTouched.gate, 'REVIEW');
   assert.ok(receipt.checksTouched.items.some(f => f.rule === 'CHK-T2-CI-ROUTE-CHANGE'));
 });
+
+test('editing an unrelated line inside a multiline run script does not re-flag unchanged || true', t => {
+  const receipt = scanChecksTouched(comparison(t, {
+    '.github/workflows/ci.yml': [
+      [
+        'jobs:',
+        '  check:',
+        '    steps:',
+        '      - name: Lint',
+        '        run: |',
+        '          echo "old message"',
+        '          npm run optional || true',
+      ].join('\n'),
+      [
+        'jobs:',
+        '  check:',
+        '    steps:',
+        '      - name: Lint',
+        '        run: |',
+        '          echo "new message"',
+        '          npm run optional || true',
+      ].join('\n'),
+    ],
+  }));
+  assert.equal(receipt.checksTouched.items.some(f => f.rule === 'CHK-T1-CI-DISABLE'), false);
+});
+
+test('tsconfig extends array preserves inherited strict:true across unset later entries', t => {
+  const preservedThenDisabled = scanChecksTouched(comparison(t, {
+    'tsconfig.strict.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'tsconfig.output.json': ['{"compilerOptions":{"outDir":"dist"}}', '{"compilerOptions":{"outDir":"dist"}}'],
+    'tsconfig.json': [
+      '{"extends":["./tsconfig.strict.json","./tsconfig.output.json"]}',
+      '{"extends":["./tsconfig.strict.json","./tsconfig.output.json"],"compilerOptions":{"strict":false}}',
+    ],
+  }));
+  assert.equal(preservedThenDisabled.checksTouched.gate, 'BLOCK');
+  assert.equal(preservedThenDisabled.checksTouched.items[0].rule, 'CHK-T1-SUPPRESS-GLOBAL');
+});
+
+test('renamed tsconfig resolves base extends relative to its original path', t => {
+  const shared = '  "include": ["src/**/*.ts", "packages/**/*.ts", "scripts/**/*.ts"],\n  "exclude": ["node_modules", "dist", "coverage", "build"]';
+  const receipt = scanChecksTouched(comparison(t, {
+    'tsconfig.base.json': ['{"compilerOptions":{"strict":true}}', '{"compilerOptions":{"strict":true}}'],
+    'old/tsconfig.json': [`{\n  "extends": "../tsconfig.base.json",\n${shared}\n}\n`, null],
+    'nested/dir/tsconfig.json': [null, `{\n  "extends": "../../tsconfig.base.json",\n  "compilerOptions": { "strict": false },\n${shared}\n}\n`],
+  }));
+  assert.equal(receipt.checksTouched.gate, 'BLOCK');
+  assert.equal(receipt.checksTouched.items[0].location.path, 'nested/dir/tsconfig.json');
+  assert.deepEqual(receipt.blindSpots, []);
+});

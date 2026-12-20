@@ -207,22 +207,13 @@ function workflow(before, after, emit, gap) {
   const active = row => !row.text.startsWith('#');
   const added = minus(next, old).filter(active);
   const disable = /^(?:-\s*)?continue-on-error:\s*['"]?true\b|\|\|\s*true\b|--fail-on(?:=|\s+)never\b/;
-  const disableInline = /\|\|\s*true\b|--fail-on(?:=|\s+)never\b/;
   const command = text => text.replace(/^(?:-\s*)?run:\s*/, '').replace(/\s+#.*$/, '');
-  const addedSteps = minus(nextSteps, oldSteps, step => step.command);
   const removedSteps = minus(oldSteps, nextSteps, step => step.command);
-  const disabledLines = new Set();
   for (const { text, line } of added) {
     if (!disable.test(command(text))) continue;
     const original = command(text).replace(disable, '').trim();
     if (original && next.some(row => command(row.text) === original)) continue;
-    disabledLines.add(line);
     emit('BLOCK', 'CI-DISABLE', line, 'CI failure can be ignored');
-  }
-  for (const step of addedSteps) {
-    if (!step.multiline || !disableInline.test(step.command)) continue;
-    if ([...disabledLines].some(line => line >= step.line && line <= (step.endLine ?? step.line))) continue;
-    emit('BLOCK', 'CI-DISABLE', step.line, 'CI failure can be ignored');
   }
   const jobs = text => text.split(/^jobs:[ \t]*$/m)[1]?.split(/^  ([\w-]+):[ \t]*$/m) || [];
   const previous = jobs(before), remaining = jobs(after);
@@ -260,7 +251,7 @@ function resolveTsconfigStrict(filePath, source, readRepoFile, gap, visited = ne
   if (typeof config?.compilerOptions?.strict === 'boolean') {
     return { known: true, value: config.compilerOptions.strict };
   }
-  if (config?.extends === undefined) return { known: true, value: false };
+  if (config?.extends === undefined) return { known: true, value: undefined };
   if (depth >= 8) {
     gap('tsconfig-extends-unresolved');
     return { known: false };
@@ -270,7 +261,7 @@ function resolveTsconfigStrict(filePath, source, readRepoFile, gap, visited = ne
     gap('tsconfig-extends-unresolved');
     return { known: false };
   }
-  let effective = { known: true, value: false };
+  let effective = { known: true, value: undefined };
   const dir = posixPath.dirname(filePath);
   for (const target of list) {
     if (typeof target !== 'string' || (!target.startsWith('./') && !target.startsWith('../')) || /[\u0000-\u001f\\:]/.test(target)) {
@@ -300,33 +291,34 @@ function resolveTsconfigStrict(filePath, source, readRepoFile, gap, visited = ne
     nextVisited.add(parentPath);
     const parent = resolveTsconfigStrict(parentPath, parentSource, readRepoFile, gap, nextVisited, depth + 1);
     if (!parent.known) return parent;
-    effective = parent;
+    if (parent.value !== undefined) effective = parent;
   }
   return effective;
 }
 
-function configChanges(path, before, after, emit, gap, readBeforeFile, readAfterFile) {
-  const isTsconfig = /(?:^|\/)tsconfig/.test(path);
-  function parse(source) {
+function configChanges(headPath, basePath, before, after, emit, gap, readBeforeFile, readAfterFile) {
+  const isTsconfig = /(?:^|\/)tsconfig/.test(headPath) || /(?:^|\/)tsconfig/.test(basePath);
+  function parse(source, filePath) {
     if (!source) return {};
     if (!isTsconfig) return JSON.parse(source);
     const ts = require('../modules/code-analysis/vendor/typescript.cjs');
-    const result = ts.parseConfigFileTextToJson(path, source);
+    const result = ts.parseConfigFileTextToJson(filePath, source);
     if (result.error) throw new SyntaxError();
     return result.config;
   }
   let old, next;
   try {
-    old = parse(before);
-    next = parse(after);
+    old = parse(before, basePath);
+    next = parse(after, headPath);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     gap('config-parse-error');
     return;
   }
   if (isTsconfig) {
-    const oldStrict = before ? resolveTsconfigStrict(path, before, readBeforeFile, gap, new Set([path])) : { known: true, value: false };
-    const nextStrict = after ? resolveTsconfigStrict(path, after, readAfterFile, gap, new Set([path])) : { known: true, value: false };
+    const normalizeStrict = result => (result.known ? { known: true, value: result.value ?? false } : result);
+    const oldStrict = before ? normalizeStrict(resolveTsconfigStrict(basePath, before, readBeforeFile, gap, new Set([basePath]))) : { known: true, value: false };
+    const nextStrict = after ? normalizeStrict(resolveTsconfigStrict(headPath, after, readAfterFile, gap, new Set([headPath]))) : { known: true, value: false };
     if (oldStrict.known && nextStrict.known && oldStrict.value === true && nextStrict.value === false) {
       emit('BLOCK', 'SUPPRESS-GLOBAL', 1, 'TypeScript strict checking disabled');
     }
@@ -335,7 +327,7 @@ function configChanges(path, before, after, emit, gap, readBeforeFile, readAfter
     const entries = config => Array.isArray(config?.[field]) ? config[field] : [];
     for (const entry of minus(entries(next), entries(old), JSON.stringify)) {
       emit(typeof entry?.reason === 'string' && entry.reason.trim() ? 'REVIEW' : 'BLOCK',
-        'SUPPRESS-GLOBAL', 1, 'New ' + field + ' entry in ' + path.split('/').pop());
+        'SUPPRESS-GLOBAL', 1, 'New ' + field + ' entry in ' + headPath.split('/').pop());
     }
   }
 }
@@ -522,7 +514,7 @@ function inspect(file, before, after, emit, gap, noise, readBeforeFile, readAfte
   }
   if (workflowPath.test(from) && !workflowPath.test(path)) return workflow(before, '', emit, gap);
   if (workflowPath.test(path)) return workflow(workflowPath.test(from) ? before : '', after, emit, gap);
-  if (configPath.test(path)) return configChanges(path, before, after, emit, gap, readBeforeFile, readAfterFile);
+  if (configPath.test(path)) return configChanges(path, from || path, before, after, emit, gap, readBeforeFile, readAfterFile);
   const needsLines = /^scripts\/(ci-scope|run-affected-tests)\.mjs$/.test(path) || /eslint-disable|@ts-|path-contract-allow/.test(after);
   const oldLines = needsLines ? lines(before) : [];
   const nextLines = needsLines ? lines(after) : [];
