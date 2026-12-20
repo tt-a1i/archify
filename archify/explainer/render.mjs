@@ -2,18 +2,17 @@ import fs from 'node:fs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { escapeHtml as escape, parseInline, renderInline } from './inline.mjs';
+import { escapeHtml as escape, isSafeRelativeLink, parseInline, renderInline } from './inline.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { layoutExplainerPanels, isGuidedPanel } from './layout.mjs';
 import { compileExplainerChart } from './charts.mjs';
-import { EXPLAINER_PACKAGED_READER_JS, EXPLAINER_READER_WORDS, packPageBundle } from './page-bundle.mjs';
+import { EXPLAINER_READER_WORDS, packPageBundle, renderExplainerReaderScripts } from './page-bundle.mjs';
 
 const css = fs.readFileSync(new URL('./reader.css', import.meta.url), 'utf8');
 const imageCss = fs.readFileSync(new URL('./image.css', import.meta.url), 'utf8');
 const { version: archifyVersion } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const json = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
-const js = EXPLAINER_PACKAGED_READER_JS;
 const hash = text => createHash('sha256').update(text).digest('hex');
 // Toolbar glyphs, drawn with currentColor so they follow the theme.
 const icon = path => `<svg class="tool-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
@@ -46,7 +45,8 @@ const factFormatters = {
 
 /** Render a validated canonical explainer with separately prepared, immutable resources. */
 export function renderExplainer(document, options = {}) {
-  const { preparedBundle, sourceText = JSON.stringify(document), sourceMap = {}, sourcePath, preparedSources = {}, preparedDiagrams = {}, diagnostics = [], pageDirectory } = options;
+  const { preparedBundle, sourceText = JSON.stringify(document), sourceMap = {}, sourcePath, preparedSources = {}, preparedDiagrams = {}, diagnostics = [], pageDirectory, features = {} } = options;
+  const allowRelativeLinks = document.meta?.allow_relative_links === true;
   const locale = document.meta.locale || 'zh-CN';
   // Chinese pages get Chinese controls; every other language gets the English ones.
   const english = !locale.startsWith('zh');
@@ -60,16 +60,35 @@ export function renderExplainer(document, options = {}) {
   let revision = computeExplainerRevision({document,sourceText,preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies});
   const footnotes = [];
   const citations = new Map();
-  const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), {document,sources,diagrams,panelId,blockId,footnotes,citations});
+  const inlineContext = (panelId, blockId) => ({document,sources,diagrams,panelId,blockId,footnotes,citations,allowRelativeLinks});
+  const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), inlineContext(panelId, blockId));
+  const hasAnchorToken = tokens => (tokens || []).some(token => token.type === 'link' || hasAnchorToken(token.children));
+  const diagramTargetLabel = target => {
+    const diagram = diagrams[target.diagram];
+    const nodeLabel = id => diagram?.semantic?.nodes?.find(node => node.id === id)?.label || id;
+    if (target.node) return nodeLabel(target.node);
+    if (Array.isArray(target.route) && target.route.length === 2) return `${nodeLabel(target.route[0])} → ${nodeLabel(target.route[1])}`;
+    return diagram?.spec?.meta?.title || target.diagram;
+  };
+  const renderStepHeading = (item, panelId, blockId) => {
+    if (!item.target) return inline(item.text, panelId, blockId);
+    const source = String(item.text ?? '');
+    const context = inlineContext(panelId, blockId);
+    const parsed = parseInline(source, context);
+    if (parsed.diagnostics.length || !hasAnchorToken(parsed.tokens)) return nativeLink(item.target, renderInline(source, context), { stepTarget: true });
+    // Never nest <a> elements inside the viewer jump link and keep authored sentence order intact:
+    // render the step text normally, then place the explicit diagram target link beside it.
+    return `${renderInline(source, context)} ${nativeLink(item.target, escape(diagramTargetLabel(item.target)), { stepTarget: true })}`;
+  };
   function unavailable(block, message) {
     const panelIndex = document.panels.findIndex(panel => panel.blocks.includes(block));
     const pointer = `/panels/${panelIndex}/blocks/${document.panels[panelIndex]?.blocks.indexOf(block)}`;
     const diagnostic = {code:'explainer/render-resource',severity:'error',message,subject:{component:block.type,path:pointer,input:sourcePath,...sourceMap[pointer]},evidence:{reason:message,example:'Prepare Git excerpts and native diagrams before rendering.'},supportedFixes:[]};
     throw Object.assign(new Error(message), {code:diagnostic.code,diagnostics:[diagnostic],archifyDiagnostics:[diagnostic]});
   }
-  const nativeLink = (target, text) => {
+  const nativeLink = (target, text, { stepTarget = false } = {}) => {
     const nativeHash = target.node ? `focus=${encodeURIComponent(target.node)}` : target.route ? `route=${encodeURIComponent(target.route[0])}~${encodeURIComponent(target.route[1])}` : '';
-    return `<a class="diagram-link" href="#${escape(target.diagram)}" data-diagram-link="${escape(target.diagram)}" data-diagram-hash="${escape(nativeHash)}"${target.edges ? ` data-diagram-edges="${escape(JSON.stringify(target.edges))}"` : ''}>${text}<span aria-hidden="true"> ↗</span></a>`;
+    return `<a class="diagram-link" href="#${escape(target.diagram)}" data-diagram-link="${escape(target.diagram)}" data-diagram-hash="${escape(nativeHash)}"${stepTarget ? ' data-step-target="true"' : ''}${target.edges ? ` data-diagram-edges="${escape(JSON.stringify(target.edges))}"` : ''}>${text}<span aria-hidden="true"> ↗</span></a>`;
   };
   function blockHtml(block, panelId) {
     const i = text => inline(text,panelId,block.id);
@@ -86,7 +105,7 @@ export function renderExplainer(document, options = {}) {
         body = `<div class="metric${over ? ' metric-over-limit' : ''}" data-metric-status="${over ? 'over-limit' : block.value === undefined ? 'limit-only' : 'within-limit'}"><span class="metric-label">${i(block.label)}</span><p class="metric-value">${block.value === undefined ? `${english?'Limit':'上限'} ${escape(block.limit)}<span>${unit}</span>` : `${escape(block.value)}${block.unit ? `<span>${unit}</span>` : ''}${block.limit === undefined ? '' : `<small> / ${escape(block.limit)}${unit}</small>`}`}</p>${block.value !== undefined && block.limit > 0 ? `<meter min="0" max="${escape(block.limit)}" value="${escape(Math.max(0, Math.min(block.value,block.limit)))}" aria-label="${escape(block.label)}">${escape(block.value)} / ${escape(block.limit)}</meter>` : ''}${over ? `<p class="metric-overflow">${english?'Over limit by':'超限'} ${escape(block.value - block.limit)}${block.unit ? ` ${unit}` : ''}</p>` : ''}${block.typical ? `<span class="typical">${words.typical}</span>` : ''}${block.note ? `<p class="fine">${i(block.note)}</p>` : ''}</div>`;
         break;
       }
-      case 'steps': body = `<ol class="steps">${block.items.map(item => `<li id="${escape(item.id)}"><b>${item.target ? nativeLink(item.target,i(item.text)) : i(item.text)}</b>${item.detail ? `<p>${i(item.detail)}</p>` : ''}</li>`).join('')}</ol>`; break;
+      case 'steps': body = `<ol class="steps">${block.items.map(item => `<li id="${escape(item.id)}"><b>${renderStepHeading(item, panelId, block.id)}</b>${item.detail ? `<p>${i(item.detail)}</p>` : ''}</li>`).join('')}</ol>`; break;
       case 'diagram': { const diagram = diagrams[block.id]; if (!diagram?.svg || !diagram?.html) unavailable(block,`Missing prepared native diagram: ${block.id}`); const title = diagram.spec?.meta?.title || block.id; const svg = staticSvg(diagram.svg, block.id); const previewClass = previewPrefix(block.id); const nativeStyle = scopeNativeCss(diagram.styles ?? nativeStyles(diagram.html), '.' + previewClass, previewClass + '-', diagram.svg); const nativeWidth = Number(diagram.svg.match(/viewBox=["'][^"']*?[\d.-]+[ ,]+[\d.-]+[ ,]+([\d.]+)/)?.[1]); const lanes = diagram.previewLanes ?? diagram.spec?.lanes ?? [], singleLane = lanes.length === 1 ? ' single-lane bare-lanes' : lanes.length && lanes.every(lane => /^lane-\d+$/.test(lane.id)) ? ' bare-lanes' : ''; body = `<figure class="diagram"><figcaption><span class="diagram-title">${escape(title)}</span><span class="diagram-actions interactive"><button class="tool-button explore-button" type="button" data-open-diagram="${escape(block.id)}" title="${words.exploreTitle}">${icons.expand}<span>${words.explore}</span></button></span></figcaption><div class="diagram-preview ${previewClass}${singleLane}" role="img" aria-label="${escape(title)}"${block.nodeSources ? ` data-node-sources="${escape(JSON.stringify(block.nodeSources))}"` : ''}${block.nodeBlocks ? ` data-node-blocks="${escape(JSON.stringify(block.nodeBlocks))}"` : ''}${nativeWidth > 0 ? ` style="--native-width:${Math.round(nativeWidth)}px"` : ''}><style>${nativeStyle}</style>${svg}</div></figure><p class="diagram-fit-status fine" role="status" hidden></p><details class="diagram-semantics" open><summary>${words.graph}</summary><ul>${(diagram.semantic?.nodes || []).map(node => `<li>${escape(node.label || node.id)} <code>${escape(node.id)}</code></li>`).join('')}${(diagram.semantic?.edges || []).map(edge => `<li><code>${escape(edge.from)}</code> → <code>${escape(edge.to)}</code>${edge.label ? ` · ${escape(edge.label)}` : ''}</li>`).join('')}</ul></details>${block.changes?.length ? `<dl class="changes"><dt>${words.changes}</dt>${block.changes.map(change => `<dd data-change-target="${escape(change.target)}"><span class="chip ${escape(change.change)}">${words[change.change]}</span> ${changeTargetName(diagram.semantic, change.target)}</dd>`).join('')}</dl>` : ''}`; break; }
       case 'chart': { const text = block.text ?? preparedSources.charts?.[block.id]; if (typeof text !== 'string') unavailable(block,`Missing prepared chart data: ${block.id}`); const chart = compileExplainerChart(text); if (chart.error) unavailable(block, chart.error); body = `<figure class="chart" style="--native-width:${Math.round(chart.width)}px">${chart.svg.replace(/^<svg\b[^>]*>/, tag => tag.replace(/\s(?:width|height)="[^"]*"/g, ''))}${block.title ? `<figcaption>${i(block.title)}</figcaption>` : ''}</figure>`; break; }
       case 'snippet': body = `<figure class="snippet"><figcaption><span class="snippet-label">${block.title ? i(block.title) : ''}${block.language ? `<code class="snippet-language">${escape(block.language)}</code>` : ''}</span><button class="text-button interactive" type="button" data-copy>${words.copy}</button></figcaption><pre><code${block.language ? ` class="language-${escape(block.language)}"` : ''}>${escape(block.text)}</code></pre></figure>`; break;
@@ -108,7 +127,9 @@ export function renderExplainer(document, options = {}) {
   const plainText = value => plain(parseInline(value).tokens);
   const titleHtml = inline(document.meta.title);
   const titleText = plainText(document.meta.title);
-  const askButton = `<button type="button" class="ask-button interactive" aria-haspopup="dialog">${words.ask}</button>`;
+  const enableExport = features.export !== false;
+  const enableFollowUps = features.followUps !== false;
+  const askButton = enableFollowUps ? `<button type="button" class="ask-button interactive" aria-haspopup="dialog">${words.ask}</button>` : '';
   const answerHtml = `<header class="panel-head"><span class="panel-id answer-id" aria-hidden="true">${words.answerMark}</span><h2>${words.answer}</h2>${askButton}</header><div class="panel-body"><p class="verdict">${inline(document.answer.summary)}</p>${document.answer.reasons?.length ? `<ol class="reasons">${document.answer.reasons.map(reason=>`<li>${inline(reason)}</li>`).join('')}</ol>` : ''}</div>${document.answer.scope ? `<p class="answer-scope"><span class="scope-label">${words.scope}</span>${scopeHtml(document.answer.scope)}</p>` : ''}`;
   const rows=layoutExplainerPanels(document,diagrams);
   const panels=rows.flatMap((row,rowIndex)=>row.map(item=>{
@@ -128,7 +149,7 @@ export function renderExplainer(document, options = {}) {
   const sourceList=[...citations].map(([id,number])=>{
     const source=sources[id] || document.sources.find(source=>source.id===id);
     const location=source?.path ? `<code>${escape(source.path)}${source.lines?':'+escape(source.lines.join('–')):''}${source.revision?' @ '+escape(source.revision):''}</code>` : '';
-    const title=source?.url ? `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.title)}</a>` : escape(source?.title || id);
+    const title=source?.url ? (allowRelativeLinks && isSafeRelativeLink(source.url) ? `<a class="local-page-link" href="${escape(source.url)}">${escape(source.title)}</a>` : `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.title)}</a>`) : escape(source?.title || id);
     return `<li id="source-${escape(id)}" value="${number}">${title}${location}</li>`;
   }).join('');
   for (const [id,diagram] of Object.entries(diagrams)) { if (diagram.sha256 && diagram.sha256 !== hash(diagram.html)) throw new Error(`Native child hash mismatch: ${id}`); if (diagram.bytes !== undefined && diagram.bytes !== Buffer.byteLength(diagram.html)) throw new Error(`Native child byte count mismatch: ${id}`); }
@@ -158,11 +179,29 @@ export function renderExplainer(document, options = {}) {
   manifest.sourceSha256 = page.source?.sha256 ?? sourceSha256;
   manifest.diagnostics = page.diagnostics;
   manifest.dependencies = (page.dependencies || []).map(({contentBase64,...entry})=>entry);
+  const hasDiagrams = Object.keys(diagrams).length > 0;
+  const hasStepDiagramLink = block => block.type === 'steps' && (block.items || []).some(item =>
+    Boolean(item.target)
+    || [item.text, item.detail].some(field => typeof field === 'string' && parseInline(field, {allowRelativeLinks}).references.some(ref => ref.kind === 'node' || ref.kind === 'route'))
+  );
+  const hasWalks = hasDiagrams && (
+    Object.values(diagrams).some(diagram => diagram?.diagramType === 'workflow' || diagram?.diagramType === 'sequence')
+    || document.panels.some(panel => panel.blocks.some(hasStepDiagramLink))
+  );
+  const hasSources = citations.size > 0 || document.panels.some(panel => panel.blocks.some(block => block.type === 'diagram' && (block.nodeSources || block.nodeBlocks)));
+  const chunkNames = [
+    enableExport && 'export',
+    hasDiagrams && 'viewer',
+    hasWalks && 'walks',
+    enableFollowUps && 'follow-ups',
+    hasSources && 'sources',
+  ].filter(Boolean);
+  const readerScripts = renderExplainerReaderScripts(chunkNames);
   const followId = 'explainer-follow-up-';
   const ask = (en, zh) => english ? en : zh;
   const count = '<span data-count>0</span>';
-  const followButton = `<button type="button" class="tool-button" aria-controls="${followId}list" aria-expanded="false" hidden><span>${ask(`View follow-ups (${count})`,`查看追问（${count}）`)}</span></button>`;
-  const followDialogs = `<div class="interactive follow-up-controls"><section id="${followId}list" class="follow-up-list" data-follow-up-ui hidden aria-label="${ask('View follow-ups','查看追问')}">
+  const followButton = enableFollowUps ? `<button type="button" class="tool-button" aria-controls="${followId}list" aria-expanded="false" hidden><span>${ask(`View follow-ups (${count})`,`查看追问（${count}）`)}</span></button>` : '';
+  const followDialogs = enableFollowUps ? `<div class="interactive follow-up-controls"><section id="${followId}list" class="follow-up-list" data-follow-up-ui hidden aria-label="${ask('View follow-ups','查看追问')}">
     <header><h2>${ask('Follow-ups','追问')}</h2><p class="follow-up-status" role="status"></p><button type="button">${ask('Copy all follow-ups','复制全部追问')}</button><button type="button">${words.close}</button></header><div></div>
   </section>
   <section id="${followId}annotation" class="follow-up-annotation" data-follow-up-ui hidden aria-labelledby="${followId}annotation-title">
@@ -184,18 +223,18 @@ export function renderExplainer(document, options = {}) {
     <textarea rows="8" readonly aria-labelledby="${followId}copy-title"></textarea>
     <footer><button type="button">${words.close}</button></footer>
   </form></dialog>
-  <button type="button" class="ask-floating" hidden aria-haspopup="dialog">${words.askQuote}</button></div>`;
-  const imageDefinitions = `<template id="explainer-image-definitions">
+  <button type="button" class="ask-floating" hidden aria-haspopup="dialog">${words.askQuote}</button></div>` : '';
+  const imageDefinitions = enableExport ? `<template id="explainer-image-definitions">
     <div data-archify-retained-defs aria-hidden="true" style="position:fixed!important;left:-100000px!important;top:0!important;width:0!important;height:0!important;overflow:hidden!important;contain:layout paint style!important;pointer-events:none!important">
       <svg style="display:block!important;overflow:hidden!important"><defs></defs></svg>
     </div>
-  </template>`;
-  const walkBar = `<template id="explainer-walk-bar"><div class="walk-bar">
+  </template>` : '';
+  const walkBar = hasWalks ? `<template id="explainer-walk-bar"><div class="walk-bar">
     <button type="button" data-walk="prev">← ${words.prev}</button><span class="walk-count"></span>
     <button type="button" data-walk="next">${words.next} →</button><span class="walk-text" aria-live="polite"></span>
     <button type="button" data-walk="end">${words.end}</button>
-  </div></template>`;
-  const sourceCard = `<div class="source-card" role="group" aria-label="${escape(words.messages.sourceDetails)}" hidden>
+  </div></template>` : '';
+  const sourceCard = hasSources ? `<div class="source-card" role="group" aria-label="${escape(words.messages.sourceDetails)}" hidden>
     <header><span class="source-icon" aria-hidden="true">
       <svg viewBox="0 0 16 16" data-source-kind="code" hidden=""><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5"/></svg>
       <svg viewBox="0 0 16 16" data-source-kind="web" hidden=""><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 2z"/></svg>
@@ -207,8 +246,9 @@ export function renderExplainer(document, options = {}) {
       <span class="source-pin">${escape(words.messages.sourcePinned)} <code></code></span>
       <a target="_blank" rel="noopener noreferrer">${escape(words.messages.openSource)} ↗</a>
     </footer>
-  </div>`;
-  return `<!doctype html>\n<html lang="${escape(locale)}" data-style="${escape(document.meta.style || 'clean')}" data-archify-artifact="explainer" data-artifact="${escape(document.meta.id)}" data-revision="${revision}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="generator" content="archify ${escape(archifyVersion)}"><meta name="description" content="${escape(document.answer.summary)}"><title>${escape(titleText)} · Archify</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${css}</style><style id="explainer-image-style" media="not all">${imageCss}</style>${softwareNoticesHtml}</head><body><a class="skip-link" href="#board">${english?'Skip to content':'跳至正文'}</a><div class="shell"><header class="masthead" data-title="${escape(titleText)}"><h1>${titleHtml}</h1><div class="tools interactive"><div class="theme-controls" role="group" aria-label="${english?'Theme':'主题'}">${['auto','light','dark'].map(theme=>`<button type="button" data-theme-choice="${theme}" aria-pressed="${theme === 'auto'}">${words[theme]}</button>`).join('')}</div><div class="tool-menu style-menu"><button type="button" class="tool-button" data-style-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${words.style}"><span class="style-swatch" data-swatch="${escape(document.meta.style || 'clean')}"></span><span data-style-label>${words.styles[document.meta.style || 'clean']}</span>${icons.chevron}</button><div class="menu-options style-options" role="menu" aria-label="${words.style}" hidden>${['clean','editorial','product','swiss'].map(style=>`<button type="button" role="menuitemradio" aria-checked="${style === (document.meta.style || 'clean')}" data-style-choice="${style}" tabindex="-1"><span class="style-swatch" data-swatch="${style}"></span><span>${words.styles[style]}</span>${icons.check}</button>`).join('')}</div></div><div class="tool-menu export-menu"><button type="button" class="tool-button" data-export-toggle aria-haspopup="menu" aria-expanded="false">${icons.export}<span>${words.export}</span>${icons.chevron}</button><div class="menu-options" role="menu" aria-label="${words.export}" hidden><p class="menu-label" role="presentation">${words.image}</p>${[['png','PNG'],['webp','WebP'],['jpeg','JPG']].map(([format,label],index)=>`<button type="button" role="menuitem" tabindex="-1" data-export-image="${format}" aria-label="${words.image} ${label}">${icons.image}<span>${label}</span><small>${words.imageHints[index]}</small></button>`).join('')}<hr role="separator"><button type="button" role="menuitem" tabindex="-1" data-print>${icons.print}<span>${words.print}</span></button></div></div>${followButton}</div></header><main id="board"><div class="board">${panels}</div></main><footer>${footnotesHtml}<section class="sources"><h2>${words.sources}</h2><ol>${sourceList}</ol></section>${colophon}</footer></div><dialog class="viewer-dialog" id="diagram-dialog" aria-labelledby="diagram-dialog-title"><header><h2 id="diagram-dialog-title"></h2><button type="button" class="viewer-close" data-close-diagram>${icons.close}<span>${words.close}</span><kbd>Esc</kbd></button></header><p class="dialog-loading" role="status">${words.loading}</p></dialog>${followDialogs}${sourceCard}${walkBar}${imageDefinitions}<div id="toast" role="status" aria-live="polite"></div><script type="application/json" id="archify-explainer-prepared">${json(packPageBundle(page))}</script><script type="application/json" id="explainer-manifest">${json(manifest)}</script><script type="application/json" id="explainer-reader-words">${json(words)}</script><script id="explainer-reader">${js}</script></body></html>`;
+  </div>` : '';
+  const exportItems = enableExport ? `<p class="menu-label" role="presentation">${words.image}</p>${[['png','PNG'],['webp','WebP'],['jpeg','JPG']].map(([format,label],index)=>`<button type="button" role="menuitem" tabindex="-1" data-export-image="${format}" aria-label="${words.image} ${label}">${icons.image}<span>${label}</span><small>${words.imageHints[index]}</small></button>`).join('')}<hr role="separator">` : '';
+  return `<!doctype html>\n<html lang="${escape(locale)}" data-style="${escape(document.meta.style || 'clean')}" data-archify-artifact="explainer" data-artifact="${escape(document.meta.id)}" data-revision="${revision}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="generator" content="archify ${escape(archifyVersion)}"><meta name="description" content="${escape(document.answer.summary)}"><title>${escape(titleText)} · Archify</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${css}</style><style id="explainer-image-style" media="not all">${imageCss}</style>${softwareNoticesHtml}</head><body><a class="skip-link" href="#board">${english?'Skip to content':'跳至正文'}</a><div class="shell"><header class="masthead" data-title="${escape(titleText)}"><h1>${titleHtml}</h1><div class="tools interactive"><div class="theme-controls" role="group" aria-label="${english?'Theme':'主题'}">${['auto','light','dark'].map(theme=>`<button type="button" data-theme-choice="${theme}" aria-pressed="${theme === 'auto'}">${words[theme]}</button>`).join('')}</div><div class="tool-menu style-menu"><button type="button" class="tool-button" data-style-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${words.style}"><span class="style-swatch" data-swatch="${escape(document.meta.style || 'clean')}"></span><span data-style-label>${words.styles[document.meta.style || 'clean']}</span>${icons.chevron}</button><div class="menu-options style-options" role="menu" aria-label="${words.style}" hidden>${['clean','editorial','product','swiss'].map(style=>`<button type="button" role="menuitemradio" aria-checked="${style === (document.meta.style || 'clean')}" data-style-choice="${style}" tabindex="-1"><span class="style-swatch" data-swatch="${style}"></span><span>${words.styles[style]}</span>${icons.check}</button>`).join('')}</div></div><div class="tool-menu export-menu"><button type="button" class="tool-button" data-export-toggle aria-haspopup="menu" aria-expanded="false">${icons.export}<span>${words.export}</span>${icons.chevron}</button><div class="menu-options" role="menu" aria-label="${words.export}" hidden>${exportItems}<button type="button" role="menuitem" tabindex="-1" data-print>${icons.print}<span>${words.print}</span></button></div></div>${followButton}</div></header><main id="board"><div class="board">${panels}</div></main><footer>${footnotesHtml}<section class="sources"><h2>${words.sources}</h2><ol>${sourceList}</ol></section>${colophon}</footer></div><dialog class="viewer-dialog" id="diagram-dialog" aria-labelledby="diagram-dialog-title"><header><h2 id="diagram-dialog-title"></h2><button type="button" class="viewer-close" data-close-diagram>${icons.close}<span>${words.close}</span><kbd>Esc</kbd></button></header><p class="dialog-loading" role="status">${words.loading}</p></dialog>${followDialogs}${sourceCard}${walkBar}${imageDefinitions}<div id="toast" role="status" aria-live="polite"></div><script type="application/json" id="archify-explainer-prepared">${json(packPageBundle(page))}</script><script type="application/json" id="explainer-manifest">${json(manifest)}</script><script type="application/json" id="explainer-reader-words">${json(words)}</script>${readerScripts}</body></html>`;
 }
 
 // Native check filenames refer to disposable build files, not reader resources.

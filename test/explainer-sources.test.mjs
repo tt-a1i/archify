@@ -253,3 +253,32 @@ test('resource ids are required and diagnostics use caller source positions with
     return true;
   });
 });
+
+test('relative source URLs are accepted only with allow_relative_links and block escapes or protocol injection', async t => {
+  const doc = { meta: { id: 'bundle', title: 'Bundle' }, sources: [{ id: 'sub', title: 'Subpage', url: './resources/state.html#top' }], panels: [] };
+  await rejects(doc, {}, 'source-url');
+
+  const optedIn = { ...doc, meta: { ...doc.meta, allow_relative_links: true } };
+  const resolved = await resolveExplainerSources(optedIn, {});
+  assert.equal(resolved.sources.sub.url, './resources/state.html#top');
+
+  for (const unsafe of ['../secret.html', '/etc/passwd.html', '//evil.com/x.html', 'javascript:alert(1)', 'https://user:pass@example.com/']) {
+    await rejects({ ...optedIn, sources: [{ id: 'bad', title: 'Bad', url: unsafe }] }, {}, 'source-url');
+  }
+
+  const repo = fixture(t, { 'src/app.js': 'line1\nline2\nline3\nline4\n' });
+  repo.git('remote', 'set-url', 'origin', 'https://git.internal.example/team/repo');
+  const codeDoc = {
+    meta: { id: 'local-code', title: 'Local code', allow_relative_links: true, repository: { url: 'https://git.internal.example/team/repo', revision: repo.revision, link_mode: 'local-only' } },
+    sources: [
+      { id: 'excerpt', title: 'Code', path: 'src/app.js', lines: [1, 3], url: 'guide.html' },
+      { id: 'cited', title: 'Cited', path: 'src/app.js', lines: [2, 3], url: 'notes.md' },
+    ],
+    panels: [{ id: 'p1', blocks: [{ id: 'c1', type: 'code', source: 'excerpt' }] }],
+  };
+  const verified = await resolveExplainerSources(codeDoc, { repoRoot: repo.root });
+  assert.equal(verified.sources.excerpt.text, 'line1\nline2\nline3');
+  assert.equal(verified.sources.excerpt.url, 'guide.html');
+  assert.equal(verified.sources.cited.text, 'line2\nline3');
+  assert.equal(verified.sources.cited.url, 'notes.md');
+});

@@ -89,7 +89,104 @@ test('renderer: canonical input, draft hash, child bytes and prepared bundle sur
   assert.equal(manifest.documentSha256,sha(JSON.stringify(input)));
   assert.equal(manifest.children['native-diagram'].sha256,sha(nativeHtml));
   assert.equal(manifest.children['native-diagram'].bytes,Buffer.byteLength(nativeHtml));
-  assert.equal(all(tree,node=>node.tagName === 'script' && !attr(node,'type')).length,1,'input must not create executable scripts');
+  const scripts = all(tree,node=>node.tagName === 'script' && !attr(node,'type'));
+  assert.ok(scripts.length >= 1,'expected core reader script');
+  for (const script of scripts) {
+    const id = attr(script,'id');
+    const chunk = attr(script,'data-explainer-chunk');
+    assert.ok(id === 'explainer-reader' || ['export','viewer','walks','follow-ups','sources'].includes(chunk),
+      `input must not create unexpected executable scripts (got id=${id}, chunk=${chunk})`);
+  }
+  assert.ok(scripts.filter(script=>attr(script,'id') === 'explainer-reader').length === 1,'expected exactly one core reader script');
+});
+
+test('renderer: core reader stays slim and injects feature chunks only on demand',()=>{
+  const proseDoc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'prose-only', title: 'Simple note', locale: 'en' },
+    answer: { summary: 'Just prose.' },
+    panels: [{ id: 'p1', title: 'Details', blocks: [{ id: 'b1', type: 'prose', text: 'No diagrams, no sources.' }] }],
+    sources: [],
+  };
+  const proseHtml = renderExplainer(proseDoc);
+  const proseTree = parse(proseHtml);
+  const proseCore = text(all(proseTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(proseCore) <= 35_000, `expected core <= 35,000 B, got ${Buffer.byteLength(proseCore)}`);
+  const proseChunks = all(proseTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(proseChunks,['export','follow-ups']);
+
+  const bareHtml = renderExplainer(proseDoc, { features: { export: false, followUps: false } });
+  const bareTree = parse(bareHtml);
+  const bareChunks = all(bareTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(bareChunks,[]);
+  const bareCore = text(all(bareTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(bareCore) <= 30_000, `expected bare core <= 30,000 B, got ${Buffer.byteLength(bareCore)}`);
+  assert.equal(all(bareTree,n=>attr(n,'data-export-image')!==undefined).length,0);
+  assert.equal(all(bareTree,n=>attr(n,'class')?.includes('ask-button')).length,0);
+});
+
+test('renderer: allow_relative_links emits same-tab local-page-link anchors for prose and sources',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'bundle-index', title: 'Bundle', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Read [State](./resources/state.html#top) and [Guide](docs/guide.md).' },
+    panels: [{ id: 'p1', title: 'Links', blocks: [{ id: 'b1', type: 'prose', text: 'See [Diagram](assets/arch.svg).' }] }],
+    sources: [{ id: 's1', title: 'Subpage', url: './resources/state.html' }],
+  };
+  const html = renderExplainer(doc);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html#top">State<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="docs\/guide\.md">Guide<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="assets\/arch\.svg">Diagram<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html">Subpage<\/a>/);
+  assert.doesNotMatch(html,/href="\.\/resources\/state\.html[^"]*"[^>]*target="_blank"/);
+});
+
+test('renderer: architecture steps with inline diagram links load walks chunk without nested anchors',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'arch-steps', title: 'Arch steps', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Walk the architecture.' },
+    panels: [{
+      id: 'p1',
+      title: 'Flow',
+      blocks: [
+        { id: 'native-diagram', type: 'diagram', diagramType: 'architecture', spec: { schema_version: 1, diagram_type: 'architecture', meta: { title: 'System' }, components: [{ id: 'api', label: 'API', type: 'backend' }, { id: 'db', label: 'DB', type: 'database' }], connections: [{ id: 'read', from: 'api', to: 'db', label: 'read' }] } },
+        { id: 'steps', type: 'steps', items: [
+          { id: 's1', text: 'Call [API](node:native-diagram.api)' },
+          { id: 's2', text: 'Read [DB](node:native-diagram.db)' },
+        ] },
+      ],
+    }],
+    sources: [],
+  };
+  const archResources = resources();
+  archResources.preparedDiagrams.diagrams['native-diagram'] = { ...diagram, diagramType: 'architecture' };
+  const html = renderExplainer(doc, archResources);
+  const tree = parse(html);
+  const chunks = all(tree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.ok(chunks.includes('walks'), `expected walks chunk for inline step links, got ${JSON.stringify(chunks)}`);
+
+  const nestedDoc = structuredClone(doc);
+  nestedDoc.panels[0].blocks[1].items = [
+    { id: 's1', text: 'If [maintenance mode](guide.html) is off, start the API.', target: { diagram: 'native-diagram', node: 'api' } },
+    { id: 's2', text: '[Only guide](guide.html)', target: { diagram: 'native-diagram', node: 'db' } },
+    { id: 's3', text: 'Open [Docs](https://example.com)', target: { diagram: 'native-diagram', node: 'api' } },
+  ];
+  const nestedTree = parse(renderExplainer(nestedDoc, archResources));
+  const stepLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'data-diagram-link') === 'native-diagram');
+  assert.equal(stepLinks.length, 3);
+  for (const link of stepLinks) {
+    assert.equal(all(link, child => child !== link && child.tagName === 'a').length, 0, 'diagram-link must not contain nested <a>');
+    assert.ok(text(link).replace(/↗/g, '').trim().length > 0, 'diagram-link must retain a non-empty label');
+  }
+  const s1Heading = text(all(find(nestedTree, 's1'), n => n.tagName === 'b')[0]);
+  assert.ok(s1Heading.startsWith('If maintenance mode is off, start the API.'), `authored sentence order must be preserved, got: ${s1Heading}`);
+  const guideLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'class') === 'local-page-link' && attr(n, 'href') === 'guide.html');
+  assert.equal(guideLinks.length, 2, 'inline local-page links must remain intact as siblings');
+  assert.equal(all(nestedTree, n => n.tagName === 'a' && attr(n, 'href') === 'https://example.com').length, 1);
 });
 
 test('renderer: resources fail closed and native previews preserve identity without leaking styles',()=>{
@@ -305,4 +402,37 @@ test('renderer: inline reader keeps parsing after a Live Server style injection 
   const injectedReader=scanHtml(injected).scripts.find(script=>!script.attrs.type);
   assert.ok(injectedReader,'the reader script survives the injection');
   assert.doesNotThrow(()=>new Script(injectedReader.text),'a reload script injected before the first closing body tag must not cut the reader script short');
+});
+
+test('renderer: walkthrough step with both inline diagram link and explicit target prefers data-step-target',()=>{
+  const input=fixture();
+  const base=resources();
+  base.preparedDiagrams.diagrams['native-diagram'].semantic.nodes.push({id:'db',label:'DB'});
+  input.panels[0].blocks.push({
+    id:'walk-step-target',
+    type:'steps',
+    items:[
+      {
+        text:'After checking [DB](node:native-diagram.db), start the API.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+      {
+        text:'Verify health.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+    ],
+  });
+  const html=renderExplainer(input,base);
+  const tree=parse(html);
+  const items=all(find(tree,'walk-step-target'),node=>node.tagName==='li');
+  assert.equal(items.length,2);
+  const firstLinks=all(items[0],node=>node.tagName==='a');
+  assert.equal(firstLinks.length,2,'inline prose link and explicit step target link stay adjacent siblings');
+  assert.equal(attr(firstLinks[0],'data-diagram-hash'),'focus=db');
+  assert.equal(attr(firstLinks[0],'data-step-target'),undefined);
+  assert.equal(attr(firstLinks[1],'data-diagram-hash'),'focus=api');
+  assert.equal(attr(firstLinks[1],'data-step-target'),'true');
+  assert.match(text(items[0]),/After checking DB.*, start the API\./);
+  assert.equal(attr(all(items[1],node=>node.tagName==='a')[0],'data-step-target'),'true');
+  assert.match(html,/\.diagram-link\[data-step-target\]/);
 });

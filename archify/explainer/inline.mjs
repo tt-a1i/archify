@@ -1,10 +1,28 @@
+import path from 'node:path';
+
 /** The explainer's deliberately small inline language; never an HTML escape hatch. */
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const identifier = /^[\p{L}\p{N}_-]+$/u;
 const targetIdentifier = /^[\p{L}\p{N}_.:-]+$/u;
+const RELATIVE_LINK_PATH = /^(?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:html|md|svg)$/;
+const RELATIVE_LINK_FRAGMENT = /^[A-Za-z0-9._-]+$/;
 
-function referenceFor(href) {
+/** Allow only safe same-repo relative .html/.md/.svg links without root escape or protocol injection. */
+export function isSafeRelativeLink(href) {
+  if (typeof href !== 'string' || !href || /[\u0000-\u0020\u007f\\:]/u.test(href)) return false;
+  const hashIndex = href.indexOf('#');
+  if (hashIndex !== -1 && href.indexOf('#', hashIndex + 1) !== -1) return false;
+  const pathname = hashIndex === -1 ? href : href.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? '' : href.slice(hashIndex + 1);
+  if (hashIndex !== -1 && !RELATIVE_LINK_FRAGMENT.test(fragment)) return false;
+  if (!RELATIVE_LINK_PATH.test(pathname)) return false;
+  const normalized = path.posix.normalize(pathname);
+  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../') || normalized.startsWith('/')) return false;
+  return /\.(?:html|md|svg)$/.test(normalized);
+}
+
+function referenceFor(href, allowRelativeLinks = false) {
   if (/^https?:\/\//i.test(href)) {
     try {
       const url = new URL(href);
@@ -26,12 +44,14 @@ function referenceFor(href) {
     const route = target.split('~');
     if (kind === 'route' && route.length === 2 && route.every(id => targetIdentifier.test(id))) return {kind,diagram,from:route[0],to:route[1]};
   }
+  if (allowRelativeLinks && isSafeRelativeLink(href)) return {kind:'local-page',url:href};
   return null;
 }
 
 /** Returns tokens and references, with offsets for validation and actionable diagnostics. */
 export function parseInline(value, options = {}) {
   const text = String(value ?? '');
+  const allowRelativeLinks = options.allowRelativeLinks === true;
   const references = [], diagnostics = [];
   function problem(code, index, reason, example) {
     const before = text.slice(0,index), lastBreak = before.lastIndexOf('\n');
@@ -94,7 +114,7 @@ export function parseInline(value, options = {}) {
             problem('link',i,'The link destination is not closed.','[Evidence](source:cache-read)');literal(c);i++;continue;
           }
           const label=text.slice(i+1,labelEnd), href=text.slice(labelEnd+2,close).replace(/\\([()\\])/g,'$1');
-          const reference=referenceFor(href);
+          const reference=referenceFor(href, allowRelativeLinks);
           if ((!label.trim() && reference?.kind !== 'source') || !reference) {
             problem('target',i,'Use a nonempty label and an HTTP(S), source, block, node, route or typical destination.','[Redis](node:read-path.redis)');
             literal(text.slice(i,close+1));
@@ -131,6 +151,7 @@ export function renderInline(value, context = {}) {
     if (token.type === 'strong' || token.type === 'em') return `<${token.type}>${render(token.children)}</${token.type}>`;
     const label=escapeHtml(token.label), ref=token.reference;
     if (ref.kind === 'web') return `<a href="${escapeHtml(ref.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    if (ref.kind === 'local-page') return `<a class="local-page-link" href="${escapeHtml(ref.url)}">${label}</a>`;
     if (ref.kind === 'source') {
       const citations = context.citations || (context.citations = new Map());
       if (!citations.has(ref.id)) citations.set(ref.id,citations.size + 1);

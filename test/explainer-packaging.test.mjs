@@ -69,10 +69,16 @@ if (spec.nodes.some(node => node.col > 0)) {
   const recovered = deliverCycle();
   assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
   const lastGood = fs.readFileSync(cycleOutput);
-  const reader = lastGood.toString('utf8').match(/<script id="explainer-reader">([\s\S]*?)<\/script>/)?.[1];
+  const deliveredHtml = lastGood.toString('utf8');
+  const reader = deliveredHtml.match(/<script id="explainer-reader">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(reader, 'the delivered HTML must embed the reader');
   const readerBytes = Buffer.byteLength(reader);
-  assert.ok(readerBytes <= 95_000, `expected at most 95,000 inline reader bytes per Explainer, got ${readerBytes}`);
+  assert.ok(readerBytes <= 35_000, `expected at most 35,000 inline core reader bytes per Explainer, got ${readerBytes}`);
+  const chunkMatches = [...deliveredHtml.matchAll(/<script data-explainer-chunk="([^"]+)">([\s\S]*?)<\/script>/g)];
+  const chunkBytes = chunkMatches.reduce((sum, [, , body]) => sum + Buffer.byteLength(body), 0);
+  const totalInlineJsBytes = readerBytes + chunkBytes;
+  assert.ok(totalInlineJsBytes <= 95_000, `expected at most 95,000 total inline reader+chunk bytes for workflow Explainer, got ${totalInlineJsBytes}`);
+  assert.ok(!chunkMatches.some(([, name]) => name === 'sources'), 'workflow Explainer without sources must not inject sources chunk');
   fs.writeFileSync(path.join(workflow, 'fault-mode.txt'), 'internal/unclassified');
   const internal = deliverCycle();
   assert.notEqual(internal.status, 0, 'internal errors must not be hidden by a successful alternative');
