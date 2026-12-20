@@ -464,6 +464,41 @@ test('attach --target comment deletes its temporary comment when mapping fails',
   assert.equal(state.comments.length, 0);
 });
 
+test('attach --target comment deletes its temporary comment if final PATCH commits before failing, while preserving concurrent human edits', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'] });
+  const base = fakeGh();
+  const gh = (call) => {
+    if (call.args[0] === 'api' && call.args.includes('PATCH')) {
+      // Simulate GitHub saving the final pack body before the connection drops.
+      base.gh(call);
+      return { status: 1, stdout: '', stderr: 'connection reset after PATCH' };
+    }
+    return base.gh(call);
+  };
+  await assert.rejects(
+    attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, target: 'comment', gh }),
+    (error) => error.code === 'pr-attach/gh-failed' && error.stage === 'write' && error.rollback.deletedComment === 901,
+  );
+  assert.equal(base.state.comments.length, 0);
+
+  // If a human edited the temporary comment concurrently when PATCH fails, rollback preserves it.
+  const humanEdited = fakeGh();
+  const humanBody = 'Human reviewer reply added concurrently.';
+  const ghRace = (call) => {
+    if (call.args[0] === 'api' && call.args.includes('PATCH')) {
+      humanEdited.state.comments[0].body = humanBody;
+      return { status: 1, stdout: '', stderr: 'HTTP 502' };
+    }
+    return humanEdited.gh(call);
+  };
+  await assert.rejects(
+    attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, target: 'comment', gh: ghRace }),
+    (error) => error.code === 'pr-attach/gh-failed' && error.stage === 'write' && error.rollback.deletedComment === null && error.rollback.reason === 'concurrent-edit',
+  );
+  assert.equal(humanEdited.state.comments.length, 1);
+  assert.equal(humanEdited.state.comments[0].body, humanBody);
+});
+
 test('attach preflight blocks oversized and excessive attachments, old gh, missing auth and bad references', async () => {
   const oversized = receiptFixture({ views: ['big'], bytes: 5 * 1024 * 1024 });
   const { gh, state } = fakeGh();

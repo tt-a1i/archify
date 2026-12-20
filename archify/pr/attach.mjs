@@ -1028,7 +1028,9 @@ export async function attachPrPack({
   let tempCommentModifiedByHuman = false;
   let sentCommentBlock = '';
   let mappedTempCommentBody = null;
+  let finalTempCommentBody = null;
   const isOwnedTempComment = (body) => {
+    if (finalTempCommentBody !== null && body === finalTempCommentBody) return true;
     if (mappedTempCommentBody !== null && body === mappedTempCommentBody) return true;
     return Boolean(sentCommentBlock) && (body === sentCommentBlock || matchesExpectedAttachmentBody(body, sentCommentBlock, uploads));
   };
@@ -1105,6 +1107,7 @@ export async function attachPrPack({
             supportedFixes: ['inspect the pull request comments and retry'],
           });
         }
+        finalTempCommentBody = finalBlock;
         ghApi('PATCH', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`, { body: finalBlock });
       }
       finalComment = { id: tempCommentId, url: createdUrl, bodySha256: sha256(finalBlock) };
