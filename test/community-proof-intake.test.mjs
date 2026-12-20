@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -15,26 +16,35 @@ function read(relativePath) {
 test('showcase intake requires reproducible proof, redaction, and explicit publication permission', () => {
   const template = read('.github/ISSUE_TEMPLATE/showcase.yml');
 
-  for (const field of [
-    'id: diagram_type',
-    'id: archify_version',
-    'id: agent',
-    'id: model',
-    'id: prompt',
-    'id: source_json',
-    'id: artifact',
-    'id: validation_receipt',
-    'id: visual_review',
-    'id: sensitive_data',
-    'id: sharing_rights',
-    'id: public_permission',
+  const parsed = parse(template);
+  const fieldsById = new Map(parsed.body.filter((item) => item.id).map((item) => [item.id, item]));
+  for (const id of [
+    'diagram_type',
+    'archify_version',
+    'agent',
+    'model',
+    'prompt',
+    'source_json',
+    'artifact',
+    'validation_receipt',
+    'visual_review',
+    'sensitive_data',
+    'sharing_rights',
+    'public_permission',
   ]) {
-    assert.match(template, new RegExp(field), field);
+    assert.ok(fieldsById.has(id), id);
+  }
+  for (const id of ['sensitive_data', 'sharing_rights', 'public_permission']) {
+    const field = fieldsById.get(id);
+    assert.equal(field.type, 'checkboxes', `${id}: expected checkboxes`);
+    assert.ok(field.attributes?.options?.length > 0, `${id}: expected checkbox options`);
+    for (const option of field.attributes.options) {
+      assert.equal(option.required, true, `${id}: option "${option.label}" must be required: true`);
+    }
   }
   assert.match(template, /access tokens/i);
   assert.match(template, /personal or customer data/i);
   assert.match(template, /repository, documentation, gallery, and project website/i);
-  assert.match(template, /required:\s*true/g);
 
   const submissionUrl = 'https://github.com/tt-a1i/archify/issues/new?template=showcase.yml';
   for (const readme of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md']) {
@@ -44,36 +54,58 @@ test('showcase intake requires reproducible proof, redaction, and explicit publi
 
 test('bug intake captures a minimal deterministic reproduction before visual diagnosis', () => {
   const template = read('.github/ISSUE_TEMPLATE/bug-report.yml');
+  const parsed = parse(template);
+  const fieldsById = new Map(parsed.body.filter((item) => item.id).map((item) => [item.id, item]));
 
-  for (const field of [
-    'id: archify_version',
-    'id: install_method',
-    'id: diagram_type',
-    'id: command',
-    'id: minimal_json',
-    'id: validation_receipt',
-    'id: expected',
-    'id: actual',
-    'id: visual_evidence',
-    'id: environment',
-    'id: sensitive_data',
+  for (const id of [
+    'archify_version',
+    'install_method',
+    'diagram_type',
+    'command',
+    'minimal_json',
+    'validation_receipt',
+    'expected',
+    'actual',
+    'visual_evidence',
+    'environment',
+    'sensitive_data',
   ]) {
-    assert.match(template, new RegExp(field), field);
+    assert.ok(fieldsById.has(id), id);
+  }
+  for (const id of ['archify_version', 'install_method', 'diagram_type', 'command', 'expected', 'actual', 'environment']) {
+    assert.equal(fieldsById.get(id).validations?.required, true, `${id}: must remain required`);
+  }
+  for (const id of ['minimal_json', 'validation_receipt']) {
+    assert.equal(fieldsById.get(id).validations?.required, false, `${id}: must be optional for non-diagram reports`);
+    assert.match(fieldsById.get(id).attributes?.description || '', /does not apply|no receipt/i, `${id}: explain non-diagram reports`);
   }
   assert.ok(
     template.indexOf('id: validation_receipt') < template.indexOf('id: visual_evidence'),
     'deterministic evidence should be requested before visual evidence',
   );
+  const evidenceField = fieldsById.get('visual_evidence');
+  assert.equal(evidenceField.type, 'upload');
+  assert.equal(evidenceField.validations?.required, false);
   const evidenceBlock = template.slice(
     template.indexOf('id: visual_evidence'),
     template.indexOf('id: environment'),
   );
-  assert.match(template, /type: upload\s+id: visual_evidence/);
-  assert.match(evidenceBlock, /required:\s*false/);
   assert.match(evidenceBlock, /screenshots or recordings/i);
   assert.match(evidenceBlock, /Reproducible steps above may be enough/i);
   assert.doesNotMatch(evidenceBlock, /Required for visual problems/i);
   assert.doesNotMatch(evidenceBlock, /accept:/);
+});
+
+test('documentation CI installs repository dependencies when the policy owner runs this suite', () => {
+  const ci = parse(read('.github/workflows/ci.yml'));
+  const steps = ci.jobs.scope.steps;
+  const setupPnpm = steps.find((step) => step.uses === './.github/actions/setup-pnpm');
+  const install = steps.find((step) => step.name === 'Install documentation check dependencies');
+  assert.ok(setupPnpm, 'setup-pnpm step must exist in scope job');
+  assert.ok(install, 'Install documentation check dependencies step must exist in scope job');
+  for (const step of [setupPnpm, install]) {
+    assert.match(step.if || '', /contains\(fromJSON\(steps\.classify\.outputs\.owners\),\s*'policy'\)/, 'policy owner must install yaml dependency');
+  }
 });
 
 test('contributor and pull-request guides keep proof changes reproducible and stability-first', () => {
@@ -84,7 +116,7 @@ test('contributor and pull-request guides keep proof changes reproducible and st
     '.github/ISSUE_TEMPLATE/showcase.yml',
     '.github/ISSUE_TEMPLATE/bug-report.yml',
     'pnpm test',
-    'node scripts/build-gallery.mjs docs',
+    'node scripts/build-gallery.mjs',
     'Do not include secrets',
     'Agent-first',
     'diagnostics[]',

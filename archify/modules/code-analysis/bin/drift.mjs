@@ -101,7 +101,7 @@ async function run([repoArg, ...args]) {
       fail('drift/diagram-invalid', 'Archify could not deliver the authored Architecture diagram.');
     }
     const { extractFacts, buildGraph, loadConfig, mergeConfig, stableJson } = await import('../lib/analysis.mjs');
-    const { compareArchitectureDrift, checkDriftMapping } = await import('../lib/architecture-drift.mjs');
+    const { addCompiledOutputInputs, compareArchitectureDrift, checkDriftMapping } = await import('../lib/architecture-drift.mjs');
     const { renderDriftOverlay } = await import('../overlay/drift.mjs');
     checkDriftMapping(ir, map);
     const config = custom ? mergeConfig(loadConfig(null), custom) : loadConfig(null);
@@ -124,6 +124,7 @@ async function run([repoArg, ...args]) {
           }
         }
       } });
+      addCompiledOutputInputs(resolutionInputs, facts);
       const tsconfig = 'tsconfig.json';
       if (!resolutionInputs.has(tsconfig)) resolutionInputs.set(tsconfig, null);
       if (!facts.files.length) fail('drift/no-sources', 'No JS/TS source files were selected.', { subject: { side } });

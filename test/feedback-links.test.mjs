@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildStory } from '../archify/story/tool.mjs';
+import { runFast } from './helpers/cli.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repoRoot, 'archify/bin/archify.mjs');
@@ -37,9 +38,11 @@ test('diagram pages carry the feedback colophon and star card unless meta.feedba
   const shown = render(t, 'architecture', 'web-app.architecture.json');
   assert.equal(shown.split(footer).length - 1, 1);
   assert.ok(shown.includes('id="page-feedback-star-tip"'));
+  assert.ok(shown.includes('href="https://archify.si"'));
   for (const link of links) assert.ok(shown.includes(link), link);
   const hidden = render(t, 'architecture', 'web-app.architecture.json', (spec) => { spec.meta.feedback_links = false; });
   assert.ok(!hidden.includes(footer));
+  assert.ok(!hidden.includes('href="https://archify.si"'));
   assert.ok(!hidden.includes('mailto:'));
 });
 
@@ -47,13 +50,16 @@ test('explainer pages carry the feedback colophon and star card unless meta.feed
   const shown = render(t, 'explainer', 'delivery.explainer.json');
   assert.equal(shown.split(colophon).length - 1, 1);
   assert.ok(shown.includes('id="colophon-star-tip"'));
+  assert.ok(shown.includes('href="https://archify.si"'));
   for (const link of links) assert.ok(shown.includes(link), link);
   const hidden = render(t, 'explainer', 'delivery.explainer.json', (spec) => { spec.meta.feedback_links = false; });
   assert.ok(!hidden.includes(colophon));
+  assert.ok(!hidden.includes('href="https://archify.si"'));
+  assert.ok(!hidden.includes('href="https://github.com/tt-a1i/archify"'));
   assert.ok(!hidden.includes('mailto:'));
 });
 
-test('story studio follows the source diagram feedback setting', (t) => {
+test('Story Studio, animated SVGs and stills follow the source diagram feedback setting', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-story-feedback-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const renderHtml = (feedbackLinks, name) => {
@@ -75,16 +81,62 @@ test('story studio follows the source diagram feedback setting', (t) => {
     scenes: [{ title: 'Scene 1', points: [{ anchor: 'api', title: 'API', text: 'Handles requests.' }] }],
   }));
 
+  const shownSource = renderHtml(true, 'shown');
+  const hiddenSource = renderHtml(false, 'hidden');
   const shownOut = path.join(dir, 'story-shown.html');
-  buildStory(renderHtml(true, 'shown'), briefPath, shownOut, { standalone: true, repoRoot });
+  buildStory(shownSource, briefPath, shownOut, { standalone: true, repoRoot });
   const shown = fs.readFileSync(shownOut, 'utf8');
   assert.equal(shown.split(storyFooter).length - 1, 1);
   assert.ok(shown.includes('id="story-star-tip"'));
   for (const link of links) assert.ok(shown.includes(link), link);
 
   const hiddenOut = path.join(dir, 'story-hidden.html');
-  buildStory(renderHtml(false, 'hidden'), briefPath, hiddenOut, { standalone: true, repoRoot });
+  buildStory(hiddenSource, briefPath, hiddenOut, { standalone: true, repoRoot });
   const hidden = fs.readFileSync(hiddenOut, 'utf8');
   assert.ok(!hidden.includes(storyFooter));
   assert.ok(!hidden.includes('mailto:'));
+
+  const views = [
+    { id: 'first', type: 'architecture', input: 'hidden.html' },
+    { id: 'second', type: 'architecture', input: 'shown.json' },
+  ];
+  fs.writeFileSync(path.join(dir, 'mixed.json'), JSON.stringify({
+    schema_version: 1, views,
+    steps: views.map(({ id }) => ({ view: id, duration: 5, title: id, body: 'Inspect the API.' })),
+  }));
+  const cases = [
+    { input: [shownSource, briefPath], generators: 1 },
+    { input: [hiddenSource, briefPath], generators: 0 },
+    { input: ['mixed.json'], generators: 0 },
+  ];
+  for (const { input, generators } of cases) {
+    const result = await runFast(['story', 'svg', ...input, 'story.svg', '--still', '--json'], { cwd: dir });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const { outputs, stills } = JSON.parse(result.stdout);
+    assert.ok(outputs.length > 0);
+    assert.equal(stills.length, outputs.length);
+    for (const { path: file } of [...outputs, ...stills]) {
+      const svg = fs.readFileSync(file, 'utf8');
+      assert.equal(svg.split('id="archify-generator"').length - 1, generators, file);
+      assert.equal(svg.split('id="archify-software-notices"').length - 1, 1, file);
+    }
+  }
+
+  // Legacy Viewer HTML predating feedback footers lacks both the footer and its CSS rules;
+  // it must retain default provenance rather than being misclassified as opted out.
+  const legacyHtml = fs.readFileSync(hiddenSource, 'utf8').replace(/\.page-feedback\s*\{/g, '.legacy-removed {');
+  const legacySource = path.join(dir, 'legacy.html');
+  fs.writeFileSync(legacySource, legacyHtml);
+  const legacyStoryOut = path.join(dir, 'story-legacy.html');
+  buildStory(legacySource, briefPath, legacyStoryOut, { standalone: true, repoRoot });
+  const legacyStoryHtml = fs.readFileSync(legacyStoryOut, 'utf8');
+  assert.equal(legacyStoryHtml.split(storyFooter).length - 1, 1, 'legacy footer-less HTML retains default Story footer');
+  assert.doesNotMatch(legacyStoryHtml, /"feedback_links":false/, 'legacy HTML must not persist an inferred opt-out');
+  const legacySvgRun = await runFast(['story', 'svg', legacySource, briefPath, 'legacy.svg', '--still', '--json'], { cwd: dir });
+  assert.equal(legacySvgRun.status, 0, legacySvgRun.stdout + legacySvgRun.stderr);
+  const { outputs: legacyOutputs, stills: legacyStills } = JSON.parse(legacySvgRun.stdout);
+  for (const { path: file } of [...legacyOutputs, ...legacyStills]) {
+    const svg = fs.readFileSync(file, 'utf8');
+    assert.equal(svg.split('id="archify-generator"').length - 1, 1, file);
+  }
 });

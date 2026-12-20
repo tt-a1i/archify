@@ -1,6 +1,6 @@
 # Go and Rust source-first baseline
 
-Work in progress, 7 November 2026. No Go/Rust capability is claimed yet.
+This baseline records the source review from 7 November 2026, before the Go and Rust extractors shipped.
 
 ## Baseline and ownership
 

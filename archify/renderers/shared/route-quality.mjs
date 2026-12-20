@@ -28,10 +28,6 @@ function rounded(value) {
   return Math.round(value * 100) / 100;
 }
 
-function pointKey(point) {
-  return `${point[0]}\u0000${point[1]}`;
-}
-
 class MinHeap {
   constructor() {
     this.entries = [];

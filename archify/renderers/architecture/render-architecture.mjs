@@ -1,11 +1,13 @@
 import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
-import { rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { prepareDiagramBrandMarks } from '../shared/brand-marks.mjs';
+import { validateDiagramInput, diagramTemplate, loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { installRendererDiagnosticBoundary, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
+import { parseLayoutFormatArg } from '../shared/layout-report.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { compositionCost, bestComposition } from '../shared/composition-choice.mjs';
 import { ARCHITECTURE_TEXT_FLOOR, readingArea, readingFonts } from './architecture-reading.mjs';
@@ -136,11 +138,27 @@ function chooseArchitecture(artifact) {
   return { plan: winner.plan, svg: winner.svg.replace('<svg ', '<svg data-layout-choice="' + encoded + '" ') };
 }
 
+function stripLayoutFormatArgs(argv) {
+  const cleaned = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--layout-format') {
+      i += 1;
+      continue;
+    }
+    if (typeof arg === 'string' && arg.startsWith('--layout-format=')) continue;
+    cleaned.push(arg);
+  }
+  return cleaned;
+}
+
 export async function renderFile() {
+  if (!rendererContext()) installRendererDiagnosticBoundary();
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const layoutJsonMode = runtime.argv.includes('--layout-json');
-  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
+  const layoutFormat = parseLayoutFormatArg(runtime.argv);
+  const cliArgs = stripLayoutFormatArgs(runtime.argv.filter((arg) => arg !== '--layout-json'));
   const { diagram: arch, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'architecture',
@@ -148,6 +166,19 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
+  return renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode, layoutFormat });
+}
+
+// Internal callers supply verified data in memory. File-based entry points
+// always use loadDiagramWithBrandMarks, including repository verification.
+export async function renderPreparedArchitecture(arch, sourceEvidence, cwd) {
+  validateDiagramInput('architecture', arch, cwd);
+  await prepareDiagramBrandMarks('architecture', arch);
+  const template = diagramTemplate(fileURLToPath(new URL('../../', import.meta.url)));
+  return renderPrepared({ arch, template, sourceEvidence, layoutJsonMode: false });
+}
+
+function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode, layoutFormat }) {
   const artifact = { diagram: arch, template, diagramType: 'architecture', meta: arch.meta, cards: arch.cards, sourceEvidence };
   const choice = chooseArchitecture(artifact);
   const compiled = choice?.plan ?? compileArchitecture(arch);
@@ -157,22 +188,25 @@ export async function renderFile() {
   });
 
   if (layoutJsonMode) {
+    const reportOptions = layoutFormat ? { format: layoutFormat } : undefined;
     try {
       if (!choice) validate();
     } catch (error) {
       // A rejected layout is still useful repair evidence. Input/implementation
       // failures must retain their existing failure boundary, not partial geometry.
       if (!error.archifyDiagnostics?.length) throw error;
+      const report = buildLayoutReport(reportOptions);
       runtime.stdout.write(JSON.stringify({
-        ...buildLayoutReport(),
+        ...report,
         ...rendererFailure(error),
-        contract: 'archify-architecture-layout-v1',
+        contract: report.contract ?? 'archify-architecture-layout-v1',
       }, null, 2) + '\n');
       runtime.exitCode = 1;
     }
-    if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(), null, 2) + '\n');
+    if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(reportOptions), null, 2) + '\n');
   } else {
     const svg = choice?.svg ?? validate();
+    if (!runtime) return renderDiagramHtml({ ...artifact, svg });
     writeDiagram({ ...artifact, warnings: sourceWarnings, outPath, svg, layoutReport: buildLayoutReport });
   }
 }

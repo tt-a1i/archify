@@ -26,8 +26,10 @@ export function createCommunityFixture() {
   const tracked = execFileSync('git', ['ls-files', '-z', '--',
     'website/src/', 'website/public/', 'website/astro.config.mjs', 'website/scripts/', 'website/package.json',
     'archify/package.json', 'archify/skill-release.json', 'archify/recipes/',
+    'archify/renderers/', 'archify/locales/', 'archify/assets/template.html', 'archify/shared/vendor/html-parser.mjs',
+    'archify/NOTICE', 'archify/LICENSE', 'archify/LICENSE-MIT', 'archify/THIRD_PARTY_NOTICES.md',
     'scripts/site-copy.mjs', 'scripts/check-community-packages.mjs',
-    'docs/gallery/', 'docs/assets/', ...PUBLISHED_CASES.flatMap(entry => [entry.artifact, entry.input].filter(file => file !== null).map(file => `docs/${file}`))], { cwd: repoRoot, encoding: 'utf8' })
+    'docs/assets/', ...PUBLISHED_CASES.flatMap(entry => [entry.render ? null : entry.artifact, entry.input].filter(file => file !== null).map(file => `docs/${file}`))], { cwd: repoRoot, encoding: 'utf8' })
     .split('\0').filter(Boolean);
   for (const relative of tracked) copy(relative);
   for (const relative of [
@@ -37,19 +39,21 @@ export function createCommunityFixture() {
     'website/src/components/SourceCaseArticle.astro',
     'website/src/pages/cases/[slug].astro',
     'website/src/pages/zh/cases/[slug].astro',
-    'docs/cases/cobra-genman.architecture.html',
     'docs/cases/cobra-genman.architecture.json',
   ]) copy(relative);
   fs.symlinkSync(path.join(websiteRoot, 'node_modules'), path.join(root, 'website/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   const publicRoot = path.join(root, 'website/.public');
   fs.mkdirSync(publicRoot, { recursive: true });
-  // Only the tracked public evidence/assets above enter the fixture output.
-  // Production stage-public remains unchanged and keeps its own tracked-only gate.
+  // Reuse the staged proofs along with the tracked assets in this isolated Astro build.
   for (const relative of tracked.filter(file => file.startsWith('docs/') || file.startsWith('website/public/'))) {
     const prefix = relative.startsWith('docs/') ? 'docs/' : 'website/public/';
     const target = path.join(publicRoot, relative.slice(prefix.length));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(root, relative), target);
+  }
+  fs.cpSync(path.join(websiteRoot, '.public/gallery'), path.join(publicRoot, 'gallery'), { recursive: true });
+  for (const { render, artifact } of PUBLISHED_CASES) {
+    if (render) fs.copyFileSync(path.join(websiteRoot, '.public', artifact), path.join(publicRoot, artifact));
   }
   const registry = path.join(root, 'community/packages');
   fs.mkdirSync(registry, { recursive: true });

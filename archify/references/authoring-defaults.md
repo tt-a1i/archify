@@ -1,6 +1,8 @@
 # Authoring defaults
 
-For fresh drafts read the checks below, [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes) and your type. Frozen inputs need these only for authorized edits.
+For fresh drafts, `node bin/archify.mjs guide --draft <type>` includes the [first draft checks](#first-draft-checks), [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes) and your type's section. Consult those sections here only if the CLI is unavailable, output is truncated, a `$ref` is missing or a diagnostic needs investigation. Frozen inputs need these only for authorized edits.
+
+[Architecture](#architecture) · [Workflow](#workflow) · [Sequence](#sequence) · [Dataflow](#dataflow) · [Lifecycle](#lifecycle) · [ERD](#erd) · [Class](#class) · [Tree](#tree) · [Timeline](#timeline) · [Waterfall](#waterfall)
 
 ## First draft checks
 
@@ -19,7 +21,7 @@ Trace defaults with optional features off. Branch actions from the input each re
 
 For full native repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Use `citations` on relationships with the same reference format. Keep sources off cards. Pass `--repo-root` to `finalize`.
 
-`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate. For [batches](delivery-contract.md#batch-delivery), investigate and write JSON in parallel, then serialize `finalize` and `deliver` per physical HTML output directory.
+Use the example, type schema and all referenced definitions in `guide --draft <type>`. Resolve Markdown links relative to `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate. For [batches](delivery-contract.md#batch-delivery), investigate and write JSON in parallel, then serialize `finalize` and `deliver` per physical HTML output directory.
 
 The text budgets in `guide --draft` and `inspect` are estimates in text units. Keep labels short, counting CJK characters as two units. Preserve the action or guard and put the full condition in the same element’s `detail`. Cite both together.
 
@@ -68,9 +70,9 @@ For a real repository, follow [Repository authoring](repository-authoring.md) wh
 
 Use examples for field shape. Choose fresh IDs, wording and layout unless the user supplied them. Follow the defaults here instead of copying optional showcase fields (`meta.subtitle`, `meta.viewBox`, `meta.column_fit`, `via`, `labelAt`) or example facts.
 
-For Architecture, start with the top-level rules, `components` and `connections` in [architecture.schema.json](../schemas/architecture.schema.json). If you draw boundaries, check `boundaries[].kind` and `wraps`. Follow relevant `$ref` links into [common.schema.json](../schemas/common.schema.json). You can skip unrelated sections of both schemas.
+For Architecture, start with the included schema's top-level rules, `components` and `connections`. If you draw boundaries, check `boundaries[].kind` and `wraps`.
 
-In every mode, check each new field, enum and constrained text against its [schema definition](authoring-contract.md#schema-lookup), even when it appears in the example. Keep longer evidence in a card while retaining the fact.
+In every mode, check new fields, enums and constrained text against the guide's schema, even when they appear in the example. Resolve `$ref` in the supplied definitions. For missing references or diagnostics, see [Schema lookup](authoring-contract.md#schema-lookup). Keep longer evidence in a card while retaining the fact.
 
 Go straight to the candidate. Skip preliminary help, doctor, starter validation, temporary diagrams and output-path listings.
 
@@ -90,7 +92,7 @@ Set required `meta.output` to a portable POSIX-relative `.html` path within the 
 
 `finalize` performs the browser gate. Keep the complete drawing comfortably readable on desktop, with zero horizontal overflow. Use meaningful vertical rows and intrinsic-height page scroll when necessary. The 6px projected-text check is a failure floor; at 1440px, aim for ordinary context text around 7.5px or larger. See [Automated browser evidence](delivery-contract.md#automated-browser-evidence) when viewport evidence fails.
 
-Use only the defaults for your diagram type. [Architecture](#architecture) is above. For other modes, jump to [ERD](#erd), [Workflow](#workflow), [Sequence](#sequence), [Dataflow](#dataflow), [Lifecycle](#lifecycle), [Class](#class), [Tree](#tree), [Timeline](#timeline) or [Waterfall](#waterfall). Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
+Use only the defaults for your diagram type. Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
 
 ## ERD
 

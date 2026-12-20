@@ -1,5 +1,5 @@
 ---
-import Brand from './Brand';
+import Brand from './Brand.astro';
 import { taskCases } from '../data/task-cases.mjs';
 import { sourceCases } from '../data/source-cases.mjs';
 interface Props { page: string }
@@ -10,7 +10,15 @@ const identities: Record<string, { en: string; zh: string; label: string }> = {
   'cases/git-architecture-review': { en: '/ Git review case', zh: '/ Git 评审对比', label: 'Archify home' },
   'agent-diagrams': { en: '/ agent diagrams', zh: '/ Agent 画图', label: 'Archify home' },
   compare: { en: '/ compare', zh: '/ 工具对比', label: 'Archify home' },
+  benchmark: { en: '/ benchmark', zh: '/ 基准测试', label: 'Archify home' },
+  'mermaid-alternative': { en: '/ mermaid alternative', zh: '/ Mermaid 替代', label: 'Archify home' },
+  'mermaid-editor': { en: '/ mermaid editor', zh: '/ Mermaid 编辑器', label: 'Archify home' },
+  'claude-code-codex-diagrams': { en: '/ agent playbooks', zh: '/ Agent 实战', label: 'Archify home' },
+  'offline-edit-excalidraw-pptx': { en: '/ edit & exports', zh: '/ 离线编辑与导出', label: 'Archify home' },
+  'pr-diff-ci-drift': { en: '/ pr diff & ci', zh: '/ PR 与 CI 门禁', label: 'Archify home' },
+  'local-offline-private-codebase': { en: '/ offline & private', zh: '/ 内网离线', label: 'Archify home' },
   gallery: { en: '/ proof lab', zh: '/ 验证作品集', label: 'Back to Archify home' },
+  cases: { en: '/ cases', zh: '/ 案例库', label: 'Archify home' },
   guide: { en: '/ guide', zh: '/ 场景指南', label: 'Archify home' },
   start: { en: '/ start', zh: '/ 快速上手', label: 'Archify project page' },
   community: { en: '/ community', zh: '/ 社区包', label: 'Archify home' },

@@ -4,15 +4,15 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">把你想理解、规划或分享的事，变成可以互动的可视化作品。</h3>
+<h3 align="center">AI Agent 交互式绘图工具 —— 把想法、文档或代码仓库变成经过校验的可交互 HTML 图表。</h3>
 
 <p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">从一个想法、一个问题或一份计划开始。把它描述给 AI Agent，Archify 就能生成可以探索、修改和分享的交互式 HTML。从旅行行程、知识地图到复杂系统，你都可以继续扩展，做成自己需要的样子。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互 HTML 图表，支持离线编辑与分享；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
-<p align="center"><strong>10 种原生图型 · 4 种风格的一页式解答 · 架构诊断 · Story 演练与 1080p 视频 · PR / MR 变更图解</strong></p>
+<p align="center"><strong>10 种原生图型 · 离线 Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与 .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 
@@ -35,7 +35,7 @@
   <a href="https://skills.sh/tt-a1i/archify/archify"><img src="https://img.shields.io/badge/installs-200K%2B-0EA5E9?style=flat-square" alt="200K+ installs on skills.sh" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache License 2.0" /></a>
   <a href="#安装方式"><img src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_OpenCode_%7C_Copilot-7C3AED?style=flat-square" alt="Works with Claude Code, Codex, Cursor, OpenCode, and GitHub Copilot" /></a>
-  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.3.6--dev.1-0891b2?style=flat-square" alt="Development version 3.3.6-dev.1" /></a>
+  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.4.1--dev.1-0891b2?style=flat-square" alt="Development version 3.4.1-dev.1" /></a>
 </p>
 
 <p align="center">
@@ -102,7 +102,7 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
 
 想换模式，可以直接告诉 Agent，也可以在全局规则文件（如 `~/.codex/AGENTS.md` 或 `~/.claude/CLAUDE.md`）里加一行。`[archify explainer: on-demand]` 会关闭提示，只在你要求时生成；`[archify explainer: proactive]` 会为符合条件的复杂回答自动生成；`[archify explainer: always-on]` 会为符合条件且有结论的回复附上一页精简版。删除该行即可恢复 `offer` 模式。
 
-在线示例：[P99 延迟排查](https://archify.si/cases/explainer/p99-tail-latency.html) · [读 Archify 仓库：finalize 怎么保住旧产物](https://archify.si/cases/explainer/finalize-delivery.html) · [第一次租房要确认什么](https://archify.si/cases/explainer/first-rental.html) · [第一次打开 HTTPS 网站（英文）](https://archify.si/cases/explainer/tls-first-visit.html)
+在线示例：[P99 延迟排查](https://archify.si/cases/explainer/p99-tail-latency.html) · [从源码看 Archify 的 finalize 交付流程](https://archify.si/cases/explainer/finalize-delivery.html) · [第一次租房要确认什么](https://archify.si/cases/explainer/first-rental.html) · [第一次打开 HTTPS 网站（英文）](https://archify.si/cases/explainer/tls-first-visit.html)
 
 <a id="sponsors"></a>
 
@@ -147,7 +147,7 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
 | [![Agent 工作流中 Planner 驱动的全部下游](docs/assets/archify-demo-reach.png)](https://archify.si/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![缓存未命中时从 Web App 到 Postgres 的路径](docs/assets/archify-demo-route.png)](https://archify.si/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![生产架构中后端与数据库角色的真实关系](docs/assets/archify-demo-lens.png)](https://archify.si/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | 追踪一个步骤影响到的全部下游。 | 点亮 Web App 到数据库的路径。 | 聚焦后端与数据库之间已定义的连接。 |
 
-[Proof Lab](https://archify.si/zh/gallery) 收录全部 11 个仓库内场景、JSON 源和校验回执。
+[Proof Lab](https://archify.si/zh/gallery) 收录了 16 个场景的 JSON 源文件和 144 项检查的回执。
 
 ### 看懂一个真实代码仓库
 
@@ -159,13 +159,13 @@ Archify 追踪 [`mco-org/mco`](https://github.com/mco-org/mco) 的 `9f1a1cf` 版
 
 ### 诊断一个代码仓库
 
-<sub>CODE ANALYSIS · Skill 自带，无需额外安装</sub>
+<sub>CODE ANALYSIS · Skill 内置</sub>
 
 | 依赖星图 | 同一次分析的 3D 模型 |
 |---|---|
 | [![Atlas 星图：模块排成一圈，文件依赖横穿其中，侧栏列出问题与耦合度](docs/assets/code-analysis-views/atlas.png)](archify/modules/code-analysis/docs/USAGE.md) | [![Atlas 3D：被依赖最多的模块作为树干，其他模块按依赖层级向上分枝](docs/assets/code-analysis-views/atlas-3d.png)](archify/modules/code-analysis/docs/USAGE.md) |
 
-**架构诊断**会读取仓库，告诉你代码实际上是怎么连在一起的：循环依赖、耦合过紧的模块、复杂度热点、违反分层规则的地方。每条发现都能点开对应源码，还附有可以直接交回给 Agent 的修复任务。和架构图一起使用时，每个组件上会标出问题数。支持 JS/TS、Python、Java、Go、Rust、C 和 C++，结果是一个可离线打开的 HTML 文件。
+**架构诊断**会读取仓库，告诉你代码实际上是怎么连在一起的：循环依赖、耦合过紧的模块、复杂度热点、违反分层规则的地方。每条发现都能点开对应源码，还附有可以直接交回给 Agent 的修复任务。和架构图一起使用时，每个组件上会标出问题数。支持 JS/TS、Python、Java、Kotlin、Go、Rust、C 和 C++，可生成离线 HTML 报告。Kotlin 支持依赖抽取、复杂度分析和词法调用分析。各语言的源码问答、重复代码检测和工具要求见[能力矩阵](archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix)。
 
 ```text
 用 archify 的 Code Analysis 分析这个仓库：看模块耦合、循环依赖和复杂度热点。
@@ -177,8 +177,8 @@ Archify 追踪 [`mco-org/mco`](https://github.com/mco-org/mco) 的 `9f1a1cf` 版
 
 <sub>STORY · PR 导览</sub>
 
-- **Story 视频。** 让 Agent 给任意一张图加上导览故事。页面会多出 Story 模式，带时间轴和字幕；**导出 → Story video** 可录成 1080p、60 fps 的视频（WebM 或 MP4）。也可以把多张图编排进同一个舞台页面或视频。[Story 编写说明](archify/references/story-authoring.md)
-- **PR 导览。** 让 Agent 讲解一个 PR 或分支：Archify 直接在图上标出改动，还能把深浅两版图附到 GitHub PR 或 GitLab MR。默认安装已包含 `archify-pr` Skill，它会在你准备 PR 时主动询问，且只针对实质性改动。[PR 审阅说明](archify/references/pr-review.md)
+- **Story 演示稿与视频。** 给图加上时间轴和字幕，也可以把多张图编排到同一个 Stage 页面，演示时逐步讲解。用**导出 → Story video** 录制 1080p 视频（WebM 或 MP4，默认 60 fps）。命令行 `story video` 支持整数帧率 `--fps 1..120`，`archify story pptx` 可导出可编辑的 PowerPoint 演示稿（`.pptx`）。[Story 编写说明](archify/references/story-authoring.md)
+- **PR 导览与 CI 防漂移门禁。** 让 Agent 把 PR 或分支的改动标在图上，生成本地图包。经你授权，GitHub PR 可附深浅两版 SVG，GitLab MR 每个视图只附一个主题的 SVG。准备 PR 时，`archify-pr` Skill 可针对实质性改动提出导览建议。[`archify-action` GitHub Action](integrations/github-action/action.yml) 可自动执行 CI 检查，支持 `fail-on-drift` 和持续更新同一条 PR 评论。[PR 审阅说明](archify/references/pr-review.md)
 
 ```text
 用 archify 给这张图加一段导览故事，并导出成视频。
@@ -247,7 +247,7 @@ Export 菜单支持复制 PNG，并下载静态或动态格式：
 
 ## 快速开始
 
-**当前开发版本：** `v3.3.6-dev.1`。详见[版本历史](CHANGELOG.md#unreleased)。
+**当前开发版本：** `v3.4.1-dev.1`。详见[版本历史](CHANGELOG.md#unreleased)。
 
 ### 1. 安装
 
@@ -312,7 +312,9 @@ DeepSeek Harness（社区集成、显式启用）：运行 `dsh plugin --profile
 辅助信息放进说明卡片，不要继续增加连线。
 ```
 
-Archify 自带**架构诊断**，可以把仓库的依赖关系画成环形星图和可旋转的 3D 模型，还能在架构图上标出每个组件的问题数。循环依赖、图中遗漏的依赖等发现都能点开查看源码。交付基于仓库源码的架构图后，Archify 会在总结末尾列出架构诊断能做什么，架构图右上角也有「架构诊断」按钮可以随时查看介绍。得到你的同意后才会启动。无需额外安装。详见 [Code Analysis 使用指南](archify/modules/code-analysis/docs/USAGE.md)。
+为[仓库绘图](archify/references/repository-authoring.md)时，`draft` 会从已提交的代码中提取片段，写入 `EVIDENCE.md`。Agent 核对证据后，用 `build --session <file> --patch patch.json` 生成候选图并执行交付检查。
+
+Archify 自带**架构诊断**，可以把仓库的依赖关系画成环形星图和可旋转的 3D 模型，还能在架构图上标出每个组件的问题数。循环依赖、图中遗漏的依赖等发现都能点开查看源码。为仓库生成架构图时，如果发现可分析的源码，Archify 会在交付总结中介绍诊断功能。部分架构图也会显示「架构诊断」按钮。得到你的同意后才会启动分析。详见 [Code Analysis 使用指南](archify/modules/code-analysis/docs/USAGE.md)。
 
 ```text
 用 archify 的 Code Analysis 分析这个仓库：看模块耦合、循环依赖和复杂度热点。
@@ -433,12 +435,12 @@ Architecture 示例：[`Web App`](examples/web-app.html) · [`Archify Pipeline`]
 
 - **布局判断为主，按需自动摆放** —— Agent 根据故事选择层级、留白、线路和强调关系。架构图可以开启 `layout.mode: "auto"`，按组件关系自动摆放，你写定的位置和线路保持不变。共享的自动端点会确定性展开，不再让多支箭头堆在同一个中点。
 - **Typed JSON IR** —— 每种 Renderer 模式都有 Schema 和可复现的源文件。
-- **原子交付前校验** —— Schema、布局、HTML/SVG、线路和标签到其他路径的净空检查必须全部通过，Showcase 成品才会替换上一份可信结果。
+- **Showcase 校验** —— 检查 Schema、布局、HTML/SVG、线路以及标签与其他路径之间的净空。
 - **失败也有结构化修复回执** —— `validate --json` 和 `deliver --json` 会返回稳定规则码、准确对象、测量证据和真正支持的修复旋钮，不再让 Agent 从 Node 堆栈或自由文本里猜。
 - **保留最后好图的实时预览** —— 可选桌面循环只监听一个 JSON；只有最新候选通过全部门禁才刷新，半写入或无效保存时继续显示上一份验证成品。
 - **交互不编造拓扑** —— 聚焦、上下游可达范围、精确路径、角色对比和故事都复用作者定义的节点与关系，也不把图上可达误报成真实运行时影响。
-- **只在需要时附源码证据** —— 有证据的 Architecture 节点会显示 `SRC n`，并可打开由 Git 校验、固定到公开 commit 的文件与行号；普通成品不携带源码信息。
-- **结果默认便携** —— 一个 HTML 文件即可分享；导出永远是完整原图，不携带临时 Viewer 状态。
+- **源码证据** —— 有源码证据的节点会在无障碍标签中标明引用数。聚焦节点即可在 Passport 中查看经 Git 校验、固定到具体提交的文件路径及可用行号范围。
+- **结果默认便携** —— 一个 HTML 文件即可分享，整图导出会去掉临时控件和选中状态。
 
 Archify 不是通用绘图编辑器，也不是 Mermaid 主题；它负责把技术意图变成可交流的成品。
 
@@ -454,7 +456,7 @@ Archify 不是通用绘图编辑器，也不是 Mermaid 主题；它负责把技
 | **生成** | Agent 根据描述创建 Typed JSON IR。 |
 | **校验** | 内置 Validator 和布局规则检查源文件；失败时用机器可读 JSON 指出准确的局部修复。 |
 | **预览（可选）** | 仅 loopback 的桌面会话监听一个源文件，只刷新验证版本；失败时保留最后好图。 |
-| **交付** | 在目标同目录生成并检查候选；只有通过门禁的结果才原子替换目标文件，随后可选用 `--open` 打开这个确切成品。 |
+| **交付** | `deliver` 写入已检查的 HTML 和回执。原生图的 `finalize` 随后对该文件执行严格的来源校验和浏览器检查。 |
 | **迭代** | Agent 修改源文件，不干扰无关结构。 |
 
 仓库常用命令：
@@ -471,27 +473,34 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `preview` 是显式启用的桌面创作模式，不是默认后台服务：它只在随机端口监听 `127.0.0.1`，只观察指定 JSON，失败时保留上一份验证输出，并通过 Ctrl-C 停止。测试或准备手动打开打印出的本地 URL 时可加 `--no-open`。生成的 HTML 不会携带 Preview Runtime。
 
-`deliver --open` 适合一次性的本地交互交付。它默认关闭，并且只在验证成品原子提交后执行；系统无法打开时，交付仍保持成功，JSON 只写 stdout，stderr 会给出可手动打开的绝对路径。
+`deliver --open` 适合一次性的本地交互交付。它默认关闭，并且只在成品写入成功后执行；系统无法打开时，交付仍保持成功，JSON 只写 stdout，stderr 会给出可手动打开的绝对路径。
 
-失败时，`validate --json` 和 `deliver --json` 仍然只输出一个 JSON 对象。读取 `diagnostics[]`，只修改其中 `subject` 指向的对象，并使用 `supportedFixes` 列出的修复方式；不要整图重写，也不要突破 Skill 最多两轮的聚焦修复上限。确定性诊断仍不等于视觉复核。
+失败时，`validate --json` 和 `deliver --json` 仍然只输出一个 JSON 对象。对于可编辑的草稿，按 `diagnostics[]` 指出的 `subject` 和 `supportedFixes` 做局部修改。如果同一问题经两次针对性修复仍未解决，先核对测量结果或相关契约，再据此重试一次，仍有问题就说明具体原因。[修复次数按问题分别计算](archify/references/delivery-contract.md#failed-finalize-and-candidate-repair)。视觉复核另行进行。
 
-动态和演示样式需要显式选择：
+语言和初始样式示例：
 
 ```json
 {
   "meta": {
     "locale": "zh-CN",
-    "animation": "trace",
     "visual_preset": "signal-flow"
   }
 }
 ```
 
-不设置 `animation` 时结果完全静态；`classic` 始终是默认视觉预设。设计评审、发布说明和技术文档可以显式选择 `editorial`，获得暖纸张与深墨色的编辑风格，同时保持几何完全不变。将 `meta.locale` 设为任意合法语言标签，可选择 `<html lang>`、默认图例、无障碍文案和所有固定 Viewer UI。`en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja` 与 `pt-BR` 已内置，只需设置 `meta.locale`；`meta.translations`（规范消息键到译文字符串的映射）可逐键覆盖，其余文案保持所选语言。其他语言需在该字段中提供完整目录（参见 `archify/examples/locales/`），否则渲染器回退为英文并在 stderr 中说明。作者编写的标题、节点、关系和卡片不会被机器翻译。未带该字段的旧文件仍然有效，并默认使用英文。对于既未内置也未提供 `meta.translations` 的创作语言，应省略 `meta.locale`、保持 authored content 使用用户要求的语言，并主动告知用户固定 Viewer UI 与 `<html lang>` 回退为英文，因此该成品不属于完整本地化。
+省略 `meta.animation` 即可。读者没有保存过动态偏好时，页面从静止模式（Still）开始。切换到动态模式（Live）后，Viewer 会记住选择。旧值 `trace` 和 `none` 仍可读取，不再控制启动模式。
+
+将 `meta.locale` 设为任意合法语言标签，可选择 `<html lang>`、默认图例、无障碍文案和所有固定 Viewer UI。`en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja` 与 `pt-BR` 已内置，只需设置 `meta.locale`；`meta.translations`（规范消息键到译文字符串的映射）可逐键覆盖，其余文案保持所选语言。其他语言需在该字段中提供完整目录（参见 `archify/examples/locales/`），否则渲染器回退为英文并在 stderr 中说明。作者编写的标题、节点、关系和卡片不会被机器翻译。未带该字段的旧文件仍然有效，并默认使用英文。对于既未内置也未提供 `meta.translations` 的创作语言，应省略 `meta.locale`、保持 authored content 使用用户要求的语言，并主动告知用户固定 Viewer UI 与 `<html lang>` 回退为英文，因此该成品不属于完整本地化。
 
 </details>
 
 ## 探索与分享
+
+可用 `meta.visual_preset` 设置初始样式，按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **49 个可见语义图标**（另支持 `none` 隐藏图标）。
+
+用浏览器单独打开 HTML，按 **Shift+E** 可开启 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)，微调文字、样式和节点位置。时序图（Sequence）、时间线（Timeline）和瀑布图（Waterfall）锁定节点位置。点「完成」后改动保留在当前页面，重新打开时仍显示原图。复制或下载 JSON 补丁即可日后重新应用，源文件保持不变。
+
+通过「导出 → Excalidraw」或命令行 `export-excalidraw` 可离线保存可编辑的 `.excalidraw` 文件。
 
 | 操作 | 控制方式 |
 |---|---|
@@ -502,8 +511,9 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 对比一种或两种语义角色 | <kbd>L</kbd> 或“透镜” |
 | 打开实时全局雷达 | <kbd>M</kbd> 或“地图” |
 | 进入 Presentation Stage | <kbd>F</kbd> |
-| 播放导览故事或导出视频（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` |
-| 选择视觉风格（<kbd>S</kbd> 循环）/ 切换主题 / 打开 Export | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
+| 播放导览故事或导出视频 / 可编辑演示稿（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` · CLI `archify story pptx` |
+| 离线 Direct Edit（磁吸对齐、多选、JSON 补丁恢复） | Viewer 工具栏 → `Edit` 或 <kbd>Shift+E</kbd> |
+| 选择视觉预设（<kbd>S</kbd> 循环全部 8 套）/ 切换主题 / 打开 Export（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | 缩放或复位 | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
 稳定链接可以恢复 `#focus=<id>`、`#focus=<id>&reach=upstream|downstream`、`#relation=<id>`、`#route=<source>~<target>` 和 `#lens=<kind>~<kind>`。动态模式持续播放连线流动，直到读者暂停；语义预览仍有限运行。动效遵守 `prefers-reduced-motion`，并且不会进入标准导出。
@@ -529,12 +539,12 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [Schema 说明](archify/schemas/README.md)
 - [Skill 与 Renderer 契约](archify/SKILL.md)
 - [示例](archify/examples/)
-- [Agent 编图手册](docs/authoring-cookbook.zh-CN.md) · [English](docs/authoring-cookbook.md)
+- [使用指南](https://archify.si/guide) · [Agent 编图默认规则（英文）](archify/references/authoring-defaults.md)
 - [版本历史](CHANGELOG.md)
 - [路线图](ROADMAP.md)
 - [自动生成的 Proof Lab](https://archify.si/zh/gallery)
 
-自动 Mermaid Parser、托管分享服务和 WYSIWYG 编辑器目前都不在产品范围内。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
+自动解析 Mermaid、托管分享服务和完整的 WYSIWYG 绘图套件目前都不在产品范围内。生成后如需微调，可开启离线 **Direct Edit**，使用磁吸对齐线、多选、样式控制和 JSON 补丁恢复功能。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
 
 ## 社区交流
 

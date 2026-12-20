@@ -1,28 +1,23 @@
 # Experiment design
 
-Read this when running independent authors, comparing complete authoring time, or judging screenshots. Use only the evidence needed for the current claim.
+Read this when running independent authors, making speed claims, or comparing screenshots. Keep overhead proportional to the decision; if a protocol step costs more than the decision it informs, challenge it and propose a lighter design to the user.
 
-## Author comparisons
+## Author and engine comparisons
 
-- Freeze the source revision, task, runtime, required instructions and starting input (if any). Record model/reasoning settings when available and say when they are unknown. Keep each author's context independent. Describe the intended difference between arms; hold other conditions comparable.
-- Use a separate subagent for each author task. For generated `prompts.json`, preserve the task and record any experiment appendix, such as an optional mode or an attempt budget, before dispatch. Keep source projects and active runtimes read-only. Follow the repository's model-selection instructions.
-- Discovery tasks may run concurrently. For speed comparisons, prefer serial runs without competing parent rendering/tests, and alternate run order when repeating. A parallel one-off measures a workload under contention, not an isolated version speed difference.
-- Preserve the first draft, every failed attempt, edits and the final artifact. If the budget interrupts normal recovery, retain the last verified usable result and label the final experiment state separately. A cap that prevents restoring a prior good draft is not evidence that ordinary delivery cannot recover.
-- A repair trial with a supplied JSON tests recovery, not fresh prompt-to-diagram generation. Independent authors may choose different abstractions; audit against source facts before comparing outcomes. Use same-JSON cross-rendering to isolate runtime effects where useful.
-- One pair provides a case observation. Use contrasting complete inputs or another project before generalizing a benefit; reserve broader fresh generation for claims that require it.
+- **Isolate one variable.** Freeze source revision, task, runtime, instructions and starting input. Keep contexts independent between samples (separate sessions or clean runs; do not share prior drafts across arms). Record model and reasoning settings when known, or state that they are unknown.
+- **Split engine vs author effects.** Replay identical JSON across engines to prove renderer improvements. Use fresh prompt-to-diagram runs to evaluate authoring guidance or a new model. When both changed, cross-render two drafts across two engines before running a larger matrix.
+- **Avoid survivorship bias.** Keep historical failing, slow and multi-repair drafts alongside passing finals—never merge their denominators. Preserve first drafts, every failed attempt and the last verified usable output separately.
+- **Respect the dev/unseen boundary.** Once you inspect and tune on a project or topology, move it into the dev set. Do not keep calling a repeatedly tuned corpus "unseen" or "OOD".
 
-## Whole-process timing
+## Timing (only when making a speed claim)
 
-- Record task dispatch, work start before initial reads, first JSON, first verified usable result, visual review and final delivery/report timestamps. Include source reading, authoring, repairs, failed commands and necessary review in elapsed time.
-- Record CLI durations and known waits separately. Leave unclassified time unknown; do not call it pure model reasoning or subtract it merely because a run was slow. Existing trace collection does not automatically provide these timings.
-- Compare similar delivered outcomes. Report failed/unfinished tasks and their costs separately. A small render-time change deserves another optimization round only when it creates meaningful cumulative cost in the real authoring path.
+- Measure on an idle machine with **serial, alternating order** pairs (`A/B`, `B/A`). Concurrent runs or background test suites distort both CLI and agent timings.
+- Report **common-pass pairs, failed/unfinished costs, median and worst tail** separately. Never report a raw summed speedup when one arm failed early on a task the other arm completed slowly.
+- Include full authoring time (reading, drafting, repairs, CLI and review) for end-to-end claims, and report pure layout/CLI timing separately from model latency.
 
-## Semantic and visual comparison
+## Semantic and visual review
 
-- Keep raw inputs, source snapshots and runtime identities immutable. For same-input comparisons, use identical JSON; identify any benchmark normalization and the checks it omits. For placement experiments, list allowed position/spacing changes and separately record source-backed semantic corrections.
-- Audit relationship endpoints, directions, conditions, ownership, labels, source facts and completeness. First/final counts alone cannot establish accuracy. Judge proposed moves on the entire graph, including exception and return paths.
-- Match CSS viewport, theme, style, motion, zoom, detail mode and scroll position. Wait for rendering to settle and inspect the actual images. The `shots.mjs` helper supplies a light-theme comparison; add relevant dark/detail states when the affected behavior requires them.
-- Use fixed-viewport top and scrolled captures for first-screen visibility, floating controls and occlusion claims. Full-page captures can change floating-control relationships; corroborate suspected overlap in the live viewport and, when needed, element bounds.
-- Read the diagram as a user: follow conditions to endpoints, distinguish crossings from junctions, read labels and assess overview and balance. Capture failures are missing evidence. Gate success, fewer bends and shorter routes each answer only part of this review.
-
-Keep these records in the existing round directory and journal. Reuse unchanged evidence with its revision and limitations instead of repeating an entire suite or inventing a separate scoring system.
+- **Verify facts first.** Check the 2–3 highest-risk edges (allow/deny branches, fallbacks, writes, exclusivity words) directly against executable code—not comments or docstrings alone. Valid line citations do not prove directional or semantic accuracy.
+- **Inspect actual screenshots.** Match viewport (`1440×900` initial plus scrolled views where scrolling applies), theme, style, motion and zoom. Check absolute readability first (can a reader follow entry → main path → exceptions without clipping, wall escapes or false junctions?), then compare changed pairs side by side.
+- **Use blind comparison selectively.** Reserve blind swapped-order dual review for high-stakes visual tradeoffs. Do not compare raw blind numeric scores across different rounds—baseline scores drift substantially between judging sessions even on identical images.
+- **Separate layout-only replays.** When repository evidence is stripped for offline layout replay (`--strip-evidence`), label the result as layout-only and never count it as provenance or factual acceptance.

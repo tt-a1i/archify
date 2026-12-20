@@ -17,7 +17,6 @@ import {
   extractRepoRootArgs,
   formatDiagnostics,
   inputDiagnostic,
-  prepareExplainerInput,
   reportArtifactFailure,
   rejectCliArgument,
   rendererEnv,
@@ -63,7 +62,7 @@ import {
   writeDeliveryFailureReceipt,
 } from './delivery-transaction.mjs';
 
-function parseDeliveryArguments(args) {
+function parseDeliveryArguments(args, capabilities) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const writingArgs = extractExplainerWritingArgs(repoArgs.rest);
@@ -71,7 +70,8 @@ function parseDeliveryArguments(args) {
   const json = repoArgs.rest.includes('--json');
   const open = repoArgs.rest.includes('--open');
   const noUpdateNotice = repoArgs.rest.includes('--no-update-notice');
-  const knownOptions = new Set(['--json', '--open', '--no-update-notice']);
+  const knownOptions = new Set(['--json', '--no-update-notice']);
+  if (capabilities.openDeliveredArtifact) knownOptions.add('--open');
   const unknown = repoArgs.rest.filter((arg) => arg.startsWith('--') && !knownOptions.has(arg));
   if (unknown.length) rejectCliArgument(`Unknown deliver option "${unknown[0]}".`, {
     code: 'cli/unknown-option',
@@ -88,13 +88,10 @@ function parseDeliveryArguments(args) {
   return { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer };
 }
 
-async function commandDeliver(args, { prepare = false } = {}) {
-  if (prepare) {
-    parseDeliveryArguments(args);
-    return true;
-  }
-  await loadSidecarPathRuntime();
-  const { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer } = parseDeliveryArguments(args);
+async function commandDeliver(args, { prepare = false, capabilities = {} } = {}) {
+  if (!prepare) await loadSidecarPathRuntime();
+  const { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer } = parseDeliveryArguments(args, capabilities);
+  if (prepare) return true;
   const {
     canonicalFuturePath,
     pathsAlias,
@@ -176,13 +173,14 @@ async function commandDeliver(args, { prepare = false } = {}) {
   const inputPath = path.resolve(cliCwd(), input);
   let specification;
   let diagram;
+  let explainerRuntime;
   let explainerBundle;
   try {
     specification = fs.readFileSync(inputPath);
     if (type === 'explainer') {
-      const { declaredExplainerInputPaths } = await import('../../explainer/prepare.mjs');
-      protectedInputs = declaredExplainerInputPaths(specification.toString('utf8'), inputPath);
-      explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality, writingMode: writingArgs.writingMode });
+      explainerRuntime = await capabilities.loadExplainer();
+      protectedInputs = explainerRuntime.declaredExplainerInputPaths(specification.toString('utf8'), inputPath);
+      explainerBundle = await explainerRuntime.prepareExplainerInput(specification, inputPath, { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality, writingMode: writingArgs.writingMode });
       // Prepared patch/finalize inputs may retain resources relative to their
       // original draft rather than the execution-only temporary input.
       protectedInputs = [...new Set([...protectedInputs, explainerBundle.sourcePath,
@@ -570,8 +568,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     let preparedBundlePath;
     if (explainerBundle) {
       try {
-        const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
-        preparedBundlePath = writePreparedBundle(stagingDirectory, explainerBundle);
+        preparedBundlePath = explainerRuntime.writePreparedBundle(stagingDirectory, explainerBundle);
         captureDeliveryStagingFile(preparedBundlePath, artifactIdentity(fs.readFileSync(preparedBundlePath)));
       } catch (error) {
         await reportDeliveryFailure({json,stage:'prepare',type,input:inputPath,output:outputPath,error:error.message,
@@ -604,31 +601,8 @@ async function commandDeliver(args, { prepare = false } = {}) {
       ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
     ];
     for (const warning of warnings) cliStderr().write(`archify: ${warning.message}\n`);
-    // An outdated installation adds a small local notice to the page before
-    // the artifact check, so the check, receipt hash, and provenance all bind
-    // the bytes that are delivered. Any failure leaves the page unchanged.
-    let updateNotice = null;
-    const noticeCandidatePath = `${candidatePath}.update-notice`;
-    try {
-      const { injectUpdateNotice, resolveUpdateNotice } = await import('../update-notice.mjs');
-      const notice = await resolveUpdateNotice({ optOut: noUpdateNotice });
-      if (notice) {
-        const injected = injectUpdateNotice(fs.readFileSync(candidatePath, 'utf8'), notice);
-        if (injected.embedded) {
-          fs.writeFileSync(noticeCandidatePath, injected.html, { flag: 'wx' });
-          fs.renameSync(noticeCandidatePath, candidatePath);
-          updateNotice = {
-            embedded: true,
-            installedVersion: notice.installedVersion,
-            availableVersion: notice.availableVersion,
-          };
-        }
-      }
-    } catch {
-      // The notice is optional; the rendered candidate is still checked below.
-      updateNotice = null;
-      try { fs.rmSync(noticeCandidatePath, { force: true }); } catch {}
-    }
+    // Check and hash the final candidate, including any optional notice.
+    const updateNotice = await capabilities.applyUpdateNotice?.(candidatePath, noUpdateNotice);
     try {
       const renderedCandidate = fs.readFileSync(candidatePath);
       if (preparedDeliveryTargets.artifact.mode !== null) {
@@ -763,7 +737,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     const engineeringProfile = engineeringProfileFromArtifact(artifact);
     const { composition } = result;
     const explainer = explainerBundle
-      ? (await import('../../explainer/prepare.mjs')).explainerDeliveryEvidence(explainerBundle)
+      ? explainerRuntime.explainerDeliveryEvidence(explainerBundle)
       : undefined;
     const receipt = {
       schemaVersion: 1,
@@ -876,10 +850,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     }
 
     try {
-      if (explainerBundle) {
-        const { assertPreparedDependencies } = await import('../../explainer/prepare.mjs');
-        assertPreparedDependencies(explainerBundle);
-      }
+      if (explainerBundle) explainerRuntime.assertPreparedDependencies(explainerBundle);
       const committed = commitDeliveryPair({
         htmlCandidate: candidatePath,
         htmlContent: receipt.artifact,
@@ -992,17 +963,7 @@ async function commandDeliver(args, { prepare = false } = {}) {
     }
 
     if (open) {
-      try {
-        const { openArtifact } = await import('../open-artifact.mjs');
-        receipt.open = openArtifact(outputPath);
-      } catch {
-        receipt.open = {
-          requested: true,
-          status: 'unsupported',
-          target: outputPath,
-          method: null,
-        };
-      }
+      receipt.open = await capabilities.openDeliveredArtifact(outputPath);
       if (receipt.open.status !== 'opened') {
         cliConsole().error(`Could not open the verified artifact (${receipt.open.status}). ${receipt.open.failure?.reason || 'Open it manually.'} Target: ${outputPath}`);
       }

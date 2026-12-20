@@ -674,7 +674,11 @@
       setPresenterMode(false);
       return;
     }
-    if (event.key === 'Tab') closeMenu(true);
+    if (event.key === 'Tab' && openControl) {
+      // Let native Tab or Shift+Tab choose the next stop before hiding the focused item.
+      openControl.panel.addEventListener('focusout', () => closeMenu(), { once: true });
+      return;
+    }
     const target = event.target instanceof Element ? event.target : document.activeElement;
     if (target?.isContentEditable || (target !== range && target?.closest('input,textarea,select'))) return;
     const canStep = !activeJob && !openControl && !target?.closest('[data-feedback-menu]');

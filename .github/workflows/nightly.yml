@@ -5,12 +5,16 @@ on:
     - cron: '0 19 * * *' # 03:00 in Beijing
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   verify-dev:
-    # Allow the called workflow's main-only Pages job at validation time.
-    # All verification jobs in ci.yml run with contents: read.
+    # Allow the called workflow's scope (actions: read) and main-only Pages job at validation time.
+    # All verification jobs in ci.yml run with read-only permissions.
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     uses: ./.github/workflows/ci.yml

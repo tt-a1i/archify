@@ -4,14 +4,13 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { captureCommand } from './cli.mjs';
-import { runTaskCli } from '../bin/task.mjs';
+import { parseTaskArgs, runTask, runTaskCli } from '../bin/task.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { buildChangeQuestion, captureChangeSide, captureChangeQuestion, changeEntryLanguage } from '../lib/change-question.mjs';
 import { extractFacts, loadConfig } from '../lib/analysis.mjs';
-import { parseTaskArgs } from '../bin/task.mjs';
 
 const cli = fileURLToPath(new URL('../../../bin/archify.mjs', import.meta.url));
 const source = 'export function selected(){return 1}\nexport function untouched(){return 3}\n';
@@ -74,6 +73,80 @@ test('a source added ahead of the first project preserves paired compiler settin
   assert.equal(brief.comparison.bindingAttribution, 'same-observed-settings');
   assert.equal(brief.sides.base.resolution.digest, brief.sides.head.resolution.digest);
   assert.ok(!brief.comparison.reasons.some(reason => reason.code === 'resolution-settings-differ'));
+});
+
+test('paired Kotlin questions compare all measured definition kinds and keep same-scope callers', t => {
+  const entry = 'Service.kt';
+  const sources = n => ({ [entry]: `package demo
+class Service {
+    init { check(${n} > 0) }
+    constructor(key: Int) { check(key > ${n}) }
+    val label = { ${n} }
+    fun helper() = ${n}
+    fun caller() = helper()
+}
+` });
+  const args = { ...setup(t, sources(1), sources(2)), entry };
+  const paired = capture(args);
+  const brief = buildChangeQuestion(paired);
+  assert.equal(brief.status, 'ready');
+  assert.equal(brief.language, 'kotlin');
+  assert.deepEqual(brief.definitionCoverage, { base: 'available', head: 'available' });
+  assert.deepEqual(brief.changedDefinitions.items.map(item => item.head.definition.kind),
+    ['KtClassInitializer', 'KtSecondaryConstructor', 'KtProperty', 'KtNamedFunction']);
+  const helper = brief.changedDefinitions.items.find(item => item.head.definition.name === 'helper');
+  for (const side of ['base', 'head']) {
+    assert.equal(brief.sides[side].resolution.options.build.model, 'kotlin-source-sets-v1');
+    assert.equal(helper[side].knownReferences.total, 1);
+    assert.equal(helper[side].knownReferences.items[0].navigation.location.line, 7);
+  }
+  for (const side of [paired.base, paired.head]) side.facts.repository.adapter = 'java-parser@3';
+  assert.throws(() => buildChangeQuestion(paired), e => e.diagnostics[0].code === 'task/capture-mismatch');
+});
+
+test('Kotlin UTF-8 BOMs preserve saved and paired question evidence', async t => {
+  const entry = 'Entry.kt';
+  const sources = value => ({ [entry]: `\ufefffun helper() = ${value}\nfun caller() = helper()\n` });
+  const args = { ...setup(t, sources(1), sources(2)), entry };
+  const { facts } = extractFacts(args.root, { language: 'kotlin' });
+  fs.writeFileSync(path.join(args.dir, 'raw-facts.json'), JSON.stringify(facts));
+  const savedArgs = [args.dir, '--root', args.root, '--question', args.question, '--entry', entry, '--function', 'caller', '--format', 'json'];
+  const saved = await runTask(savedArgs);
+  assert.equal(saved.exitCode, 0);
+  assert.deepEqual(JSON.parse(saved.body).calls.records[0].targetNavigation.location, { file: entry, name: 'helper', line: 1, column: 1 });
+
+  const paired = await runTask(taskArgs(args));
+  assert.equal(paired.exitCode, 0);
+  const brief = JSON.parse(paired.body);
+  assert.equal(brief.changedDefinitions.total, 1);
+  for (const side of ['base', 'head']) {
+    const helper = brief.changedDefinitions.items[0][side];
+    assert.equal(helper.definition.name, 'helper');
+    assert.equal(helper.knownReferences.items[0].navigation.status, 'valid');
+  }
+
+  fs.writeFileSync(path.join(args.root, entry), sources(3)[entry]);
+  const stale = await runTask(savedArgs);
+  assert.equal(stale.exitCode, 1);
+  assert.equal(JSON.parse(stale.body).entry.factsStatus, 'changed');
+});
+
+test('paired Kotlin questions report source-set marker changes without source edits', t => {
+  const entry = 'src/main/kotlin/Use.kt';
+  const files = {
+    [entry]: 'package p\nclass Use(val helper: Helper)\n',
+    'src/test/kotlin/Helper.kt': 'package p\nclass Helper\n',
+  };
+  const args = { ...setup(t, files, { ...files, 'build.gradle.kts': '' }), entry };
+  const brief = buildChangeQuestion(capture(args));
+  assert.equal(brief.fileChanges.total, 0);
+  assert.equal(brief.outgoingImports.base.items.find(item => item.fact.specifier === 'Helper').fact.resolved, true);
+  assert.equal(brief.outgoingImports.head.items.find(item => item.fact.specifier === 'Helper').fact.resolved, false);
+  assert.equal(brief.status, 'partial');
+  assert.ok(brief.comparison.reasons.some(reason => reason.code === 'resolution-settings-differ'));
+  assert.deepEqual(brief.comparison.resolutionChanges.optionChanges.items,
+    [{ option: 'buildMarkers', base: [], head: ['build.gradle.kts'] }]);
+  assert.equal(brief.comparison.resolutionChanges.inputChanges.total, 0);
 });
 
 test('Python BOM decoding preserves fresh paired definition bodies and known callers', t => {
@@ -455,7 +528,7 @@ test('non-TS duplicate slots and bounded outgoing imports keep uncertainty and o
 
 test('paired mode rejects unsupported suffixes and invalid entry paths before capture', async t => {
   const args = setup(t);
-  for (const entry of ['entry.pyi', 'Entry.kt', 'entry.txt', '../entry.py', '/tmp/entry.py', './entry.py', 'folder/../entry.java', 'folder\\entry.py']) {
+  for (const entry of ['entry.pyi', 'settings.gradle.kts', 'entry.txt', '../entry.py', '/tmp/entry.py', './entry.py', 'folder/../entry.java', 'folder\\entry.py']) {
     const r = await captureCommand(runTaskCli, taskArgs({ ...args, entry }, ['--json']));
     assert.equal(r.status, 2, entry + r.stderr);
     assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'task/entry-invalid', entry);

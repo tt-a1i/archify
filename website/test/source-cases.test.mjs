@@ -13,7 +13,7 @@ import { validateSourceCases } from '../scripts/publish-seo.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
 const output = path.join(website, cloudflare ? 'dist-cloudflare' : 'dist');
 const clone = value => structuredClone(value);
@@ -26,7 +26,7 @@ function rejects(records, pattern, root = docs) {
 }
 
 test('source-case publication accepts all real bilingual fixed-commit bindings', () => {
-  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner']);
+  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner', 'fastapi-dependency-injection', 'vllm-paged-attention-scheduler', 'ragflow-document-chunking-pipeline']);
   assert.deepEqual(sourceCases.map(item => item.repository.revision), [
     'a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1',
     'e392f3204db0445f1f4ad47448b04d8c8ad04c2a',
@@ -41,8 +41,11 @@ test('source-case publication accepts all real bilingual fixed-commit bindings',
     'f8e9e6cef585b4bb83029d717ac4bef47ddb2a28',
     '35ffa2f5c33482848418bda71b8e3585b93d2d6b',
     '41f5fe100f885aee7cf57b4b88292525d1e1739a',
+    '48f3584d8bf2326e26b5ccd4fc26156a49e6937b',
+    'cde8b75cbcdb2f8b434468b9b739845c24c6863a',
+    '99b71423cfb31fbd251592837c3c4bc8c7ff2cbb',
   ]);
-  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
   validateSourceCases(clone(sourceCases));
 });
 
@@ -116,7 +119,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 296);
+  assert.equal(sitemapUrls.length, 321);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;
@@ -145,11 +148,14 @@ test('all built source articles publish static evidence, reciprocal metadata, an
     assert.deepEqual(sectionLinks('answer'), [item.artifact, `${pageHref(item.page)}#evidence`, start]);
     assert.ok(sectionLinks('reuse').includes(start));
     const related = sectionLinks('related');
-    assert.equal(related.length, 5);
+    assert.equal(related.length, 12);
     assert.equal(sourceCases.filter(other => other !== item && related.includes(pageHref(other.page))).length, 2);
+    assert.ok(related.includes(pageHref('cases')));
     assert.ok(['cases/mco-runtime', 'cases/cache-miss-flow'].some(page => related.includes(pageHref(page))));
     assert.ok(['repository-evidence', 'pr-diff'].some(id => related.includes(`${pageHref('agent-diagrams')}#${id}`)));
-    assert.ok(related.includes(pageHref('compare')));
+    for (const pillar of ['benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'compare']) {
+      assert.ok(related.includes(pageHref(pillar)), `${file}: missing cross-link to ${pillar}`);
+    }
     for (const evidence of [...copy.evidence, ...copy.boundaries].flatMap(row => row.sources)) {
       assert.ok(hrefs.includes(githubPermalink(item.repository, evidence)), `${file}: missing exact permalink`);
     }
@@ -226,7 +232,7 @@ test('real Chrome: source articles stay static, responsive, selectable, and lang
       assert.equal(staticState.citation, expectedCitation);
       assert.equal(staticState.citationVisible, true);
       assert.equal(staticState.citationSelectable, true);
-      assert.equal(staticState.toc.length, 7);
+      assert.equal(staticState.toc.length, 8);
       assert.ok(staticState.toc.every(link => link.exists));
       assert.ok(staticState.overflow <= 0, `${item.slug}/${lang}/${width}: horizontal overflow ${staticState.overflow}px`);
       assert.equal(staticState.nav, lang === 'zh' ? '/ 源码专题' : '/ source case');

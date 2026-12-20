@@ -69,9 +69,9 @@ export function createRouteRefinements({
       bounds: frames,
       routingOptions: { ...initial.routingOptions, acceptsBypass, reservedSides },
       checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true,
-      checkLabels,
+      checkLabels, earlyReject: true,
     });
-    if (addsCrossings(measuredCrossingPairs(initial.routes), proposal.crossings)
+    if (!proposal || addsCrossings(measuredCrossingPairs(initial.routes), proposal.crossings)
         || proposal.next.routes.some(({ relation, points }) => reservedSides.has(relation) && points.length > 2)
         || !preservesEdgeBudgets(initial, proposal.next) || !proposal.isValid()) return finished;
     return proposal;

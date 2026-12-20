@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -3605,7 +3606,7 @@ const nodeFixFields = {
 };
 
 function showcaseCopy(dir, name, family, scene, edit, args = []) {
-  const original = path.join(__dirname, '..', 'docs', 'gallery', 'artifacts', `${scene}.${family}.html`);
+  const original = siteArtifact(`gallery/artifacts/${scene}.${family}.html`);
   const output = path.join(dir, `${name}.html`);
   if (edit) {
     const html = fs.readFileSync(original, 'utf8');

@@ -89,7 +89,7 @@ const renderDelta = (receipt) => renderArchitectureDeltaHtml({
   headSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   baseHtml: '<!doctype html><title>Before</title>',
   headHtml: '<!doctype html><title>After</title>',
-  artifactCss: '',
+  artifactCss: ':root{--archify-test:1}',
 });
 
 test('architecture compare classifies authored facts separately from geometry and presentation', () => {
@@ -801,6 +801,37 @@ test('compare CLI writes a deterministic three-state artifact and complete sidec
   assert.equal(receipt.completeness, 'complete');
   assert.equal(JSON.stringify(receipt).includes(tmp), false);
   assert.deepEqual(validateArchitectureDeltaHtml(firstHtml, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
+});
+
+test('compare --no-embed-snapshots omits srcdoc iframes and deduplicates artifact CSS', async () => {
+  const output = path.join(tmp, 'lightweight-delta.html');
+  const receiptPath = path.join(tmp, 'lightweight-delta.receipt.json');
+  const result = await runFast([
+    'compare',
+    'architecture',
+    baseFixture,
+    headFixture,
+    output,
+    '--receipt',
+    receiptPath,
+    '--no-embed-snapshots',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(output, 'utf8');
+  const receipt = JSON.parse(result.stdout);
+  assert.deepEqual(read(receiptPath), receipt);
+  assert.equal((html.match(/class="snapshot-frame"/g) || []).length, 0);
+  assert.doesNotMatch(html, /<iframe\b/i);
+  assert.doesNotMatch(html, /const exportCss = "/);
+  assert.match(html, /<style id="archify-artifact-styles">/);
+  assert.match(html, /document\.getElementById\('archify-artifact-styles'\)\?\.textContent/);
+  assert.equal(receipt.validation.checksPassed, receipt.validation.checkCount);
+  assert.deepEqual(validateArchitectureDeltaHtml(html, receipt, { embedSnapshots: false }), { ok: true, checksPassed: 10, checkCount: 10 });
+  assert.throws(
+    () => validateArchitectureDeltaHtml(html, receipt, { embedSnapshots: true }),
+    (error) => error instanceof ArchitectureDeltaError && error.code === 'delta/artifact-invalid',
+  );
 });
 
 test('compare cleanup preserves an unexpected claimant in private staging', () => {

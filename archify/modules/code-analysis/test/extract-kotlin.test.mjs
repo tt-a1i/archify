@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { parseSources } from '../extract/kotlin/parse.mjs';
 import { loadConfig, extractFacts, buildGraph, evaluateGraph } from '../lib/analysis.mjs';
+import { readInside } from '../lib/evidence.mjs';
 import { MODULE_ROOT } from './helpers.mjs';
 
 const config = () => ({ ...loadConfig(), include: ['**/*.kt'] });
@@ -33,6 +34,33 @@ test('kotlin: captured sources retain exact text, line positions, roles and excl
   const funDecl = parsed.units[0].declarations[0].members[0];
   assert.equal(funDecl.name, 'run');
   assert.equal(funDecl.declStart.startLine, 4);
+});
+
+test('kotlin: malformed UTF-8 keeps the same fallback text for capture and freshness', t => {
+  const bytes = Buffer.concat([Buffer.from('\ufefffun helper() = 1\n'), Buffer.from([0xff])]);
+  const root = fixture(t, { 'Bad.kt': bytes });
+  const parsed = parseSources(root, config());
+  assert.match(parsed.parse_errors[0].message, /UTF-8/);
+  assert.equal(parsed.units.length, 0);
+  assert.equal(parsed.files[0].sourceText, bytes.toString('utf8'));
+  assert.equal(readInside(root, 'Bad.kt').text, parsed.files[0].sourceText);
+});
+
+test('kotlin: capture compares sorted build marker paths without reading their contents', t => {
+  const root = fixture(t, {
+    'settings.gradle.kts': '', 'lib/build.gradle.kts': '', 'app/pom.xml': '', 'app/A.kt': 'class A',
+    'lib/settings.gradle': '', 'web/package.json': '{}',
+    'app/src/main/resources/data.xml': '', 'lib/dependency.pom': '', 'app/src/main/resources/archetype-resources/pom.xml': '',
+  });
+  const cfg = { ...config(), include: ['**/*'] };
+  const open = t.mock.method(fs, 'openSync');
+  let resolution;
+  const { facts } = extractFacts(root, { language: 'kotlin', config: cfg, onCapture: input => { resolution = input; } });
+  assert.deepEqual(facts.files.map(file => file.path), ['app/A.kt']);
+  const markers = ['app/pom.xml', 'lib/build.gradle.kts', 'lib/settings.gradle', 'settings.gradle.kts'];
+  assert.deepEqual(facts.packageMarkers, [...markers, 'web/package.json']);
+  assert.deepEqual(resolution.options.buildMarkers, markers);
+  assert.ok(!open.mock.calls.some(call => /\.(?:xml|pom|gradle(?:\.kts)?)$/.test(call.arguments[0])));
 });
 
 test('kotlin: a secondary top-level type resolves from a different source file', t => {

@@ -65,6 +65,21 @@ test('cli: help lists commands and diagram types', async () => {
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 
+test('cli: failed start removes only its own temporary output', () => {
+  const scratch = fs.mkdtempSync(path.join(tmp, 'start-'));
+  const env = { ...process.env, TMPDIR: scratch, TEMP: scratch, TMP: scratch };
+  const start = (...args) => run(['start', tmp, '--locale', 'invalid', ...args], { env });
+  const failed = start();
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /--locale/);
+  assert.deepEqual(fs.readdirSync(scratch), []);
+
+  const previous = path.join(scratch, 'previous.html');
+  fs.writeFileSync(previous, 'previous');
+  assert.equal(start('--out', scratch).status, 2);
+  assert.equal(fs.readFileSync(previous, 'utf8'), 'previous');
+});
+
 test('cli: sole subcommand --help returns canonical usage without operations', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cli-help-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -111,12 +126,15 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /\[ok\] Node\.js v\d+/);
   assert.match(result.stdout, /\[ok\] Core template/);
   assert.match(result.stdout, /\[ok\] Example renderer/);
+  assert.match(result.stdout, /\[ok\] MCP server/);
   assert.match(result.stdout, /\[ok\] Live preview runtime/);
   assert.match(result.stdout, /\[ok\] Visual-check runtime/);
   assert.match(result.stdout, /\[ok\] Atomic output safety runtime/);
   assert.match(result.stdout, /\[ok\] Sidecar path naming runtime/);
   assert.match(result.stdout, /\[ok\] Finalize runtime/);
   assert.match(result.stdout, /\[ok\] Scenario recipe guide/);
+  assert.match(result.stdout, /\[ok\] Shared diagram type registry/);
+  assert.match(result.stdout, /\[ok\] Draft guide dependencies \(10 native types\)/);
   assert.match(result.stdout, /\[ok\] Progressive authoring references/);
   assert.match(result.stdout, /\[ok\] Architecture compare runtime and proof fixtures/);
   assert.match(result.stdout, /\[ok\] Standalone schema validators/);
@@ -126,14 +144,33 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /Archify is ready\./);
 });
 
-test('cli: doctor detects a missing Story container runtime', () => {
-  const installedRoot = path.join(tmp, 'missing-story-container');
+test('cli: doctor counts missing shared, Explainer and Story runtime files exactly once', () => {
+  const installedRoot = path.join(tmp, 'missing-story-and-explainer-runtime');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'story/story-container.js'));
+  const filesIn = dir => fs.readdirSync(path.join(installedRoot, dir), { withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(dir, entry.name));
+  const files = [
+    ...filesIn('story'),
+    ...filesIn('shared'),
+    path.join('shared', 'vendor', 'html-parser.mjs'),
+    ...['check-html', 'native-output-check', 'svg-output', 'generated-architecture']
+      .map(name => path.join('renderers', 'shared', name + '.mjs')),
+    path.join('bin', 'cli', 'explainer-input.mjs'),
+    ...filesIn('explainer'),
+    path.join('explainer', 'vendor', 'pele', 'core.js'),
+    ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),
+  ];
+  assert.ok(files.includes(path.join('story', 'story-primitives.mjs')));
+  assert.ok(files.includes(path.join('explainer', 'vendor', 'pele', 'diagrams', 'pie.js')));
+  for (const file of files) fs.unlinkSync(path.join(installedRoot, file));
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[missing\] Story runtime and playback assets/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.match(result.stdout, /\[missing\] Shared artifact runtime/);
+  assert.match(result.stdout, /\[missing\] Standalone schema validators/);
+  assert.match(result.stdout, /\[missing\] Explainer runtime and reader assets/);
+  assert.match(result.stderr, new RegExp(`Archify is not ready: ${files.length} required files missing\\.`));
 });
 
 test('cli: doctor detects each missing visual-check runtime module exactly once', () => {
@@ -173,19 +210,24 @@ test('cli: doctor identifies an incomplete installation', () => {
   assert.match(result.stderr, /Archify is not ready: \d+ required files? missing\./);
 });
 
-test('cli: doctor detects a missing CLI dependency', () => {
+test('cli: doctor detects a missing CLI dependency or MCP server in an otherwise complete installation', () => {
   const installedRoot = path.join(tmp, 'missing-cli-dependency');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'bin/cli/staging.mjs'));
-  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
-    cwd: installedRoot,
-    encoding: 'utf8',
-  });
-
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /\[missing\] CLI command modules .*staging\.mjs/);
-  assert.match(result.stdout, /\[ok\] Core template/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  for (const [relative, diagnostic] of [
+    ['bin/cli/staging.mjs', /\[missing\] CLI command modules .*staging\.mjs/],
+    ['mcp/server.mjs', /\[missing\] MCP server/],
+  ]) {
+    const file = path.join(installedRoot, relative);
+    fs.renameSync(file, `${file}.saved`);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot, encoding: 'utf8',
+    });
+    fs.renameSync(`${file}.saved`, file);
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, diagnostic);
+    assert.match(result.stdout, /\[ok\] Core template/);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  }
 });
 
 test('cli: non-doctor commands report a clear reinstall hint when CLI modules are missing', () => {
@@ -218,6 +260,208 @@ test('cli: doctor rejects a corrupt standalone validator', () => {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[invalid\] Standalone schema validators/);
   assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
+});
+
+test('cli: doctor detects missing or invalid draft guide dependencies', () => {
+  const cases = [
+    {
+      name: 'missing draft-guide.mjs',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'bin/cli/draft-guide.mjs')),
+      stdout: /\[missing\] Draft guide runtime/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing authoring-defaults.md',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'references/authoring-defaults.md')),
+      stdout: /\[missing\] Draft guide authoring defaults/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing common.schema.json',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'schemas/common.schema.json')),
+      stdout: /\[missing\] Common schema definitions/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing architecture draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-auto.architecture.json')),
+      stdout: /\[missing\] Draft guide \(architecture:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing lifecycle draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/deployment-release.lifecycle.json')),
+      stdout: /\[missing\] Draft guide \(lifecycle:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'corrupt common.schema.json',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'schemas/common.schema.json'), '{not-json'),
+      stdout: /\[invalid\] Common schema definitions/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'missing section in authoring-defaults.md',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'references/authoring-defaults.md'), '# empty\n'),
+      stdout: /\[invalid\] Draft guide \(architecture: Missing authoring defaults/,
+      stderr: /10 runtime checks failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `draft-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor deduplicates missing shared files across checks', () => {
+  for (const relative of ['examples/agent-tool-call.workflow.json', 'schemas/workflow.schema.json']) {
+    const installedRoot = path.join(tmp, `dedup-${relative.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    fs.unlinkSync(path.join(installedRoot, relative));
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, /\[missing\] workflow renderer, schema, and example/, relative);
+    assert.match(result.stdout, /\[missing\] Draft guide \(workflow:/, relative);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./, relative);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, relative);
+  }
+});
+
+test('cli: doctor detects a missing non-primary EXAMPLE_TARGETS input', () => {
+  const installedRoot = path.join(tmp, 'missing-example-target-input');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'examples/subscription-billing.erd.json'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] Example renderer \(1 target input missing\)/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.doesNotMatch(result.stdout, /Archify is ready\./);
+});
+
+test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and registries', () => {
+  const cases = [
+    {
+      name: 'missing formatDraftGuide export',
+      mutate: (root) => {
+        const file = path.join(root, 'bin/cli/draft-guide.mjs');
+        fs.writeFileSync(file, 'export function draftGuide() { return { ok: true }; }\n');
+      },
+      stdout: /\[invalid\] Draft guide runtime/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object draft example',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'examples/web-app-auto.architecture.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(architecture: invalid architecture draft example/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object schema',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'schemas/erd.schema.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(erd: invalid erd schema structure/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'incomplete diagram-types registry',
+      mutate: (root) => {
+        fs.writeFileSync(
+          path.join(root, 'renderers/shared/diagram-types.mjs'),
+          "export const NATIVE_DIAGRAM_TYPES = ['architecture']; export const ALL_DIAGRAM_TYPES = ['architecture', 'explainer'];\n",
+        );
+      },
+      stdout: /\[invalid\] Shared diagram type registry/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = [];\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'syntax error in example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = ;\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'dropped bundled target in example-targets manifest',
+      mutate: (root) => {
+        const targetPath = path.join(root, 'scripts/example-targets.mjs');
+        const original = fs.readFileSync(targetPath, 'utf8');
+        const dropped = original.replace(/\s*\['erd', 'subscription-billing\.erd\.json', 'subscription-billing-rendered\.html'\],\r?\n/, '\n');
+        assert.notEqual(dropped, original);
+        fs.writeFileSync(targetPath, dropped);
+      },
+      stdout: /\[invalid\] Example renderer \(EXAMPLE_TARGETS missing expected outputs: subscription-billing-rendered\.html\)/,
+      stderr: /1 runtime check failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `corrupt-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor rejects an unreadable draft guide dependency', (t) => {
+  const installedRoot = path.join(tmp, 'draft-unreadable-defaults');
+  copyInstalledSkill(installedRoot);
+  const defaultsPath = path.join(installedRoot, 'references/authoring-defaults.md');
+  fs.chmodSync(defaultsPath, 0o000);
+  try {
+    let blockedByPermissions = false;
+    try {
+      fs.readFileSync(defaultsPath, 'utf8');
+    } catch {
+      blockedByPermissions = true;
+    }
+    if (!blockedByPermissions) {
+      t.skip('chmod 000 does not block readFileSync in this environment');
+      return;
+    }
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /\[invalid\] Draft guide authoring defaults/);
+    assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./);
+  } finally {
+    fs.chmodSync(defaultsPath, 0o600);
+  }
 });
 
 test('cli: examples renders from an installed skill', () => {
@@ -353,7 +597,9 @@ test('cli: guide returns repair steps, via semantics, and viewport checks as JSO
   assert.match(prompt, /1440×900.*1600×1000.*1920×1080.*2048×1320/);
   assert.match(prompt, /scrollWidth <= window\.innerWidth/);
   assert.match(prompt, /Reader-declared readable vertical page scroll/);
-  assert.match(prompt, /validate.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /finalize.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /standalone validate only for focused diagnosis/);
+  assert.doesNotMatch(prompt, /validate after (every|each) edit/i);
 });
 
 test('cli: guide prints localized repair advice, including an explicit language override', async () => {
@@ -367,7 +613,9 @@ test('cli: guide prints localized repair advice, including an explicit language 
     assert.match(result.stdout, /schema.*重叠.*方向.*交叉.*标签/s);
     assert.match(result.stdout, /\[start, \.\.\.via, end\]/);
     assert.match(result.stdout, /Reader 已达到投影文字下限并接受可读的页面纵向滚动/);
-    assert.match(result.stdout, /validate/);
+    assert.match(result.stdout, /finalize/);
+    assert.match(result.stdout, /仅在定向诊断时单独运行 validate/);
+    assert.doesNotMatch(result.stdout, /每次修改后(?:运行\s*)?validate/);
   }
 });
 
@@ -404,10 +652,10 @@ test('cli: demo rejects a mistyped option without creating an output directory',
   assert.deepEqual(fs.readdirSync(workingDirectory), []);
 });
 
-test('cli: render writes a diagram html file', () => {
+test('cli: render writes a diagram html file', async () => {
   const out = path.join(tmp, 'workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['render', 'workflow', input, out]);
+  const result = await runFast(['render', 'workflow', input, out]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
   assert.match(fs.readFileSync(out, 'utf8'), /Agent Tool Call Workflow/);
@@ -609,10 +857,10 @@ test('cli: visual-check keeps automated and perceptual claims separate on input 
   assert.doesNotMatch(result.stderr, /^visual-check failed:/m);
 });
 
-test('cli: deliver atomically writes a checked artifact and structured receipt', () => {
+test('cli: deliver atomically writes a checked artifact and structured receipt', async () => {
   const out = path.join(tmp, 'delivered-workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
+  const result = await runFast(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
@@ -729,7 +977,7 @@ test('cli: a missing optional opener module preserves verified delivery with a f
   assert.equal(receipt.artifact.sha256, sha256(out));
 });
 
-test('cli: deliver preserves the renderer default output contract', () => {
+test('cli: deliver preserves the renderer default output contract', async () => {
   const workingDirectory = path.join(tmp, 'delivery-default-output');
   fs.mkdirSync(workingDirectory, { recursive: true });
   const input = path.join(workingDirectory, 'source.architecture.json');
@@ -737,7 +985,7 @@ test('cli: deliver preserves the renderer default output contract', () => {
   source.meta.output = 'verified-default.html';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
+  const result = await runFast(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.output, path.join(fs.realpathSync(workingDirectory), 'verified-default.html'));
@@ -1113,12 +1361,12 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   });
 }
 
-test('cli: check reads a relative artifact named -h', () => {
+test('cli: check reads a relative artifact named -h', async () => {
   const artifact = path.join(tmp, '-h');
   const html = '<!doctype html><html><body><svg viewBox="0 0 240 154"></svg></body></html>';
   fs.writeFileSync(artifact, html);
 
-  const result = run(['check', '-h', '--json'], { cwd: tmp });
+  const result = await runFast(['check', '-h', '--json'], { cwd: tmp });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   const receipt = JSON.parse(result.stdout);
@@ -1127,10 +1375,10 @@ test('cli: check reads a relative artifact named -h', () => {
   assert.deepEqual(receipt.artifact, { sha256: sha256(artifact), bytes: Buffer.byteLength(html) });
 });
 
-test('cli: check reports an output-limit failure with a classified receipt', () => {
+test('cli: check reports an output-limit failure with a classified receipt', async () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'check-output-limit.html');
-  const rendered = run(['render', 'architecture', input, artifact]);
+  const rendered = await runFast(['render', 'architecture', input, artifact]);
   assert.equal(rendered.status, 0, rendered.stderr);
 
   const result = run(['check', artifact], {
@@ -1150,7 +1398,7 @@ test('cli: check reports an output-limit failure with a classified receipt', () 
 test('cli: checker output-limit errors remain failures when the child exits zero', async (t) => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'zero-exit-output-limit.html');
-  assert.equal(run(['render', 'architecture', input, artifact]).status, 0);
+  assert.equal((await runFast(['render', 'architecture', input, artifact])).status, 0);
   const checker = path.join(skillRoot, 'scripts/check-render-output.mjs');
   const preload = path.join(tmp, 'zero-exit-output-limit.cjs');
   const log = path.join(tmp, 'zero-exit-output-limit.log');
@@ -1238,15 +1486,15 @@ test('cli: visual-check input errors identify the artifact and preserve unowned 
   }
 });
 
-test('cli: failed visual provenance preflight preserves unowned stale evidence', () => {
+test('cli: failed visual provenance preflight preserves unowned stale evidence', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'visual-preflight-failure.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'visual-preflight-failure.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
-  assert.equal(run(['deliver', 'workflow', invalidInput, out, '--json']).status, 1);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', invalidInput, out, '--json'])).status, 1);
 
   const evidence = visualEvidencePaths(out);
   const staleReceipt = '{"sentinel":"stale receipt"}\n';
@@ -1290,4 +1538,33 @@ test('installed Skill copy excludes concurrent package-test markers and nested d
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }
+});
+
+test('cli: changes pins both commits, follows first-parent history and leaves dirty files alone', async () => {
+  const { fixture, git } = await import('./helpers/repository-evidence-fixture.mjs');
+  const { root, revision } = fixture();
+  const router = path.join(root, 'src/router.js');
+  const original = fs.readFileSync(router);
+  fs.writeFileSync(router, 'process.exit(0);');
+  git(root, 'commit', '-am', 'intermediate');
+  const intermediate = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, original);
+  git(root, 'commit', '-am', 'restore');
+  const head = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, 'import(dirty)');
+  const before = git(root, 'status', '--porcelain');
+  const args = ['changes', '--base', revision.slice(0, 10), '--head', head, '--json'];
+  const net = run(args, { cwd: root });
+  assert.equal(net.status, 0, net.stderr);
+  assert.equal(JSON.parse(net.stdout).claims.checksTouched, 'not_applicable');
+  const history = run([...args, '--first-parent'], { cwd: root });
+  assert.equal(history.status, 0, history.stderr);
+  const receipt = JSON.parse(history.stdout);
+  assert.deepEqual(receipt.pins, { base: revision, head });
+  assert.equal(receipt.checksTouched.gate, 'BLOCK');
+  assert.equal(receipt.checksTouched.items[0].location.commit, intermediate);
+  assert.equal(receipt.materiality.tier, 'T2_alert');
+  assert.equal(git(root, 'status', '--porcelain'), before);
+  assert.equal(fs.readFileSync(router, 'utf8'), 'import(dirty)');
+  assert.notEqual(run(['changes', '--base', 'HEAD'], { cwd: root }).status, 0);
 });

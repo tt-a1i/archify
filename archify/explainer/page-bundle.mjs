@@ -181,13 +181,31 @@ export const EXPLAINER_READER_WORDS = Object.freeze({
 });
 
 const readerJs = fs.readFileSync(new URL('./reader.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+export const EXPLAINER_READER_CHUNK_NAMES = Object.freeze(['export', 'viewer', 'walks', 'follow-ups', 'sources']);
+export const EXPLAINER_READER_CHUNKS = Object.freeze(
+  Object.fromEntries(
+    EXPLAINER_READER_CHUNK_NAMES.map(name => [
+      name,
+      fs.readFileSync(new URL(`./chunks/chunk-${name}.js`, import.meta.url), 'utf8').replace(/\r\n?/g, '\n'),
+    ]),
+  ),
+);
 const escapeScriptJson = value => JSON.stringify(value).replace(
   /[<>&\u2028\u2029]/g,
   character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
 );
-export const EXPLAINER_PACKAGED_READER_JS = `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
+const exportContractPrefix = () => `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
   omitSelector: EXPLAINER_EXPORT_OMIT_SELECTOR,
-})};\n${readerJs}`;
+})};`;
+export const EXPLAINER_CORE_READER_JS = readerJs;
+export function renderExplainerReaderScripts(chunkNames = EXPLAINER_READER_CHUNK_NAMES) {
+  const selected = [...new Set(chunkNames)].filter(name => Object.hasOwn(EXPLAINER_READER_CHUNKS, name));
+  const prefix = `${selected.includes('export') ? `${exportContractPrefix()}\n` : ''}const ARCHIFY_READER_CHUNKS=${escapeScriptJson(selected)};\n`;
+  const coreTag = `<script id="explainer-reader">${prefix}${readerJs}</script>`;
+  const chunkTags = selected.map(name => `<script data-explainer-chunk="${name}">${EXPLAINER_READER_CHUNKS[name]}</script>`);
+  return coreTag + chunkTags.join('');
+}
+export const EXPLAINER_PACKAGED_READER_JS = `${exportContractPrefix()}\nconst ARCHIFY_READER_CHUNKS=${escapeScriptJson(EXPLAINER_READER_CHUNK_NAMES)};\n${readerJs}\n${EXPLAINER_READER_CHUNK_NAMES.map(name => EXPLAINER_READER_CHUNKS[name]).join('')}`;
 
 export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 

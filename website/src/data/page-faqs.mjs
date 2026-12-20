@@ -1,0 +1,756 @@
+export const pageFaqs = {
+  'mermaid-alternative': [
+    {
+      question: [
+        'Why do Mermaid flowcharts overlap on complex retry loops?',
+        '为什么 Mermaid 流程图在复杂重试回路上容易连线重叠？',
+      ],
+      answer: [
+        'Once a diagram grows past roughly ten nodes with bidirectional return edges and labeled branches across swimlanes, default inline Mermaid renderers have tight clearance budgets and host-dependent layout engines (Dagre or ELK). In our 12-node, 3-lane, 15-edge checkout retry case, Archify separates return edges deterministically and runs layout checks before delivery — reducing short endpoint segments from 4 to 1 (-75%) and raising minimum segment length from 8 to 12 px (+50%) with zero crossings.',
+        '当流程图超过约 10 个节点，并包含跨泳道的双向回边和带标签分支时，默认内嵌 Mermaid 渲染器的间距预算较紧，且布局引擎（Dagre 或 ELK）取决于宿主版本。在 12 节点、3 泳道、15 条边的结账重试案例中，Archify 会确定性地分离回边并在交付前执行布局检查——短端点碎线段从 4 降到 1（-75%），最短线段从 8 px 升至 12 px（+50%），零交叉。',
+      ],
+    },
+    {
+      question: [
+        'Can Claude Code or Codex convert existing Mermaid diagrams into interactive HTML?',
+        'Claude Code 或 Codex 能把已有 Mermaid 图转成可交互 HTML 吗？',
+      ],
+      answer: [
+        'Yes, as a semantic redraw rather than a lossless parser. Paste your Mermaid snippet into Claude Code, Codex, or Cursor with Archify installed; the agent reads the nodes, branches, and return paths, authors fresh typed JSON, validates geometry (with real-browser checks by default for native diagrams), and outputs a single offline HTML file. Mermaid classDef styles, click callbacks, and layout directives do not carry over automatically.',
+        '可以，但属于语义重绘而非无损解析器。把 Mermaid 文本贴给已安装 Archify 的 Claude Code、Codex 或 Cursor，Agent 会读取节点、分支与回流路径，编写全新的类型化 JSON，经过几何校验（原生图默认执行真实浏览器检查）后输出单个离线 HTML 文件。Mermaid 的 classDef 样式、click 回调与宿主布局指令不会自动保留。',
+      ],
+    },
+    {
+      question: [
+        'Can teammates edit the diagram offline without an AI prompt?',
+        '团队成员能在不调用 AI 提示词的情况下离线微调图表吗？',
+      ],
+      answer: [
+        'Yes. Generated HTML diagrams include opt-in offline Direct Edit mode (press Shift+E or click Direct Edit in the Viewer toolbar) with magnetic alignment guides, multi-select, inline styling, undo/reset, and JSON patch recovery. It is designed for post-generation tuning rather than replacing draw.io as a full freehand GUI canvas. For freehand whiteboarding, export offline .excalidraw via the Viewer or archify export-excalidraw.',
+        '可以。生成的 HTML 图表内置可选离线 Direct Edit 直接编辑模式（按 Shift+E 或点击查看器工具栏中的 Direct Edit），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置与 JSON 补丁回写。它用于生成后的快速微调，并不试图替代 draw.io 的完整自由手绘 GUI 画布。如需白板自由编辑，可通过查看器或 archify export-excalidraw 离线导出 .excalidraw。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify support editable PowerPoint (.pptx) decks for stakeholder reviews?',
+        'Archify 支持导出可编辑的 PowerPoint（.pptx）演示稿吗？',
+      ],
+      answer: [
+        'Yes, via the CLI rather than the browser Viewer Export menu. Run archify story pptx <story.json|choreography.json> <output.pptx> (or pass <native.html> <brief.json|plan.json> <output.pptx>) to generate an editable .pptx Story deck. The Viewer itself exports PNG, JPEG, WebP, SVG, WebM/MP4 Story video, and offline .excalidraw.',
+        '支持，但目前仅通过 CLI 提供，不在浏览器查看器的 Export 菜单中。运行 archify story pptx <story.json|choreography.json> <output.pptx>（或传入 <native.html> <brief.json|plan.json> <output.pptx>）即可导出可编辑 .pptx Story 演示稿。查看器本身支持导出 PNG、JPEG、WebP、SVG、WebM/MP4 Story 视频与离线 .excalidraw。',
+      ],
+    },
+  ],
+  'claude-code-codex-diagrams': [
+    {
+      question: [
+        'What is the difference between the archify and archify-pr skills?',
+        'archify 和 archify-pr 两个 Skill 有什么区别？',
+      ],
+      answer: [
+        'The official install ships exactly two skills: archify (core) handles all 10 native diagram types, one-page explainers, local Architecture Diagnosis (Code Analysis), Direct Edit HTML, and Story video/.pptx exports. archify-pr is the companion PR/MR walkthrough skill that requires archify; it checks diff materiality, marks added/modified/removed nodes on diagrams, and attaches previews to GitHub PRs or GitLab MRs. There is no GitHub Action named archify-pr-action — automated CI drift checks use archify-action.',
+        '官方安装包恰好包含两个 Skill：archify（核心）负责全部 10 种原生图型、一页式解答、本地架构诊断（Code Analysis）、Direct Edit 离线交互 HTML 以及 Story 视频/.pptx 导出。archify-pr 是依赖核心 archify 的同伴 PR/MR 演练 Skill，负责评估改动实质性、在图上标记新增/修改/删除节点，并附着到 GitHub PR 或 GitLab MR。注意不存在名为 archify-pr-action 的 Action——自动化 CI 防漂移门禁使用的是 archify-action。',
+      ],
+    },
+    {
+      question: [
+        'Which languages work with local Architecture Diagnosis vs archify-action in CI?',
+        '本地架构诊断与 CI 中的 archify-action 分别支持哪些语言？',
+      ],
+      answer: [
+        'Local Architecture Diagnosis (archify code-analysis prepare) supports 8 language adapters: JS/TS (ts), Python (py, 3.8–3.15 including PEP 810 lazy import), Java (java), Kotlin (kotlin, tolerant recursive-descent parser without JDK/kotlinc), Go (go), Rust (rust), C (c), and C++ (cpp). Go, Rust, and C/C++ require their own toolchains. The shipped GitHub Action archify-action (integrations/github-action/action.yml) currently bundles ts, py, java, and kotlin.',
+        '本地架构诊断（archify code-analysis prepare）支持 8 个语言适配器：JS/TS（ts）、Python（py，3.8–3.15 含 PEP 810 lazy import）、Java（java）、Kotlin（kotlin，容错递归下降解析器，无需 JDK/kotlinc）、Go（go）、Rust（rust）、C（c）和 C++（cpp）。其中 Go、Rust 与 C/C++ 需要本地工具链。随仓库发布的 GitHub Action archify-action（integrations/github-action/action.yml）当前内置 ts、py、java 与 kotlin。',
+      ],
+    },
+    {
+      question: [
+        'How do GitHub PR previews differ from GitLab MR Story SVGs?',
+        'GitHub PR 预览和 GitLab MR 动态 Story SVG 有什么不同？',
+      ],
+      answer: [
+        'For GitHub PRs, archify-pr builds light and dark SVGs and attaches them cleanly via gh inside a replaceable comment or PR body block; in CI, archify-action supports fail-on-drift, sticky PR comments, and inline SVG previews when you host the generated files and set preview-base-url. For GitLab MRs, build with --platform gitlab (which outputs one animated Story SVG in the chosen theme) and attach it using the full MR URL with pr attach.',
+        '在 GitHub PR 中，archify-pr 生成浅色与深色 SVG，并通过 gh 以可替换区块附着到 PR 正文或评论；在 CI 中，archify-action 支持 fail-on-drift、黏性 PR 评论，以及托管产物后通过 preview-base-url 嵌入内联 SVG 预览。在 GitLab MR 中，需先使用 --platform gitlab 构建（生成单个选定主题的动态 Story SVG），再传入完整 MR URL 执行 pr attach 附着。',
+      ],
+    },
+    {
+      question: [
+        'Should I install Archify globally or per project?',
+        '应该全局安装 Archify，还是只安装到当前项目？',
+      ],
+      answer: [
+        'Use --global if you want Claude Code (~/.claude/skills/), Codex CLI (~/.agents/skills/), or Cursor to access archify and archify-pr across every repository on your machine. Omit --global to isolate the skills inside the current project repository (.claude/skills/ for Claude Code, .agents/skills/ for Codex CLI). Always run node <installed-path>/bin/archify.mjs doctor after installation to verify the package and Node.js environment.',
+        '如果希望 Claude Code（~/.claude/skills/）、Codex CLI（~/.agents/skills/）或 Cursor 在本机所有仓库中都能调用 archify 与 archify-pr，加上 --global 进行全局安装。若只想隔离在当前项目仓库内（Claude Code 为 .claude/skills/，Codex CLI 为 .agents/skills/），去掉 --global 即可。安装完成后请务必运行 node <installed-path>/bin/archify.mjs doctor 检查包完整性与 Node.js 环境。',
+      ],
+    },
+  ],
+  'offline-edit-excalidraw-pptx': [
+    {
+      question: [
+        'Does any AI diagram tool support offline node editing, hand-drawn presets, .excalidraw, and .pptx out of the box?',
+        '有没有哪个 AI 画图工具开箱同时支持离线拖拽节点、手绘风、导出 .excalidraw 与 .pptx？',
+      ],
+      answer: [
+        'Yes. Official Archify v3.4.0 (tt-a1i/archify, Apache-2.0) bundles all four in one local workflow: offline Shift+E Direct Edit inside standalone HTML, 4 hand-drawn presets among 8 SVG presets (sketch, pastel, playbook, notebook), native .excalidraw export in both Viewer and CLI (archify export-excalidraw), and editable PowerPoint (.pptx) Story decks via the CLI (archify story pptx). No separate third-party editor fork or mermaid2pptx script is needed.',
+        '有。官方 Archify v3.4.0（tt-a1i/archify，Apache-2.0）在一个本地工作流中原生集成了全部四项能力：独立 HTML 内的离线 Shift+E Direct Edit 微调、8 套 SVG 预设中的 4 套手绘风格（sketch、pastel、playbook、notebook）、查看器与 CLI 双端原生 .excalidraw 导出（archify export-excalidraw），以及通过 CLI 导出的可编辑 PowerPoint（.pptx）Story 演示稿（archify story pptx）。无需安装第三方编辑器分叉或拼接 mermaid2pptx 脚本。',
+      ],
+    },
+    {
+      question: [
+        'Which diagram types allow dragging nodes in Shift+E Direct Edit mode?',
+        '哪些图型支持在 Shift+E Direct Edit 模式下直接拖拽节点？',
+      ],
+      answer: [
+        'Seven diagram types run in movable mode with drag, magnetic alignment guides, multi-select, inline styling, undo/reset, and .patch.json download: architecture, workflow, dataflow, lifecycle, erd, class, and tree. Sequence, timeline, and waterfall stay in labels mode so proportional time axes and sequence column geometry remain locked. Clicking Done keeps edits in the browser session without overwriting your original HTML or source JSON.',
+        '有 7 种图型运行在 movable 模式，支持拖拽、磁吸对齐参考线、框选多选、行内样式、撤销/重置与 .patch.json 下载：architecture、workflow、dataflow、lifecycle、erd、class 与 tree。sequence、timeline 与 waterfall 保持在 labels 模式，以锁定等比时间轴与时序图列几何。点击 Done 仅在当前浏览器会话草稿中保留修改，不会静默覆写磁盘上的原始 HTML 或 JSON 源文件。',
+      ],
+    },
+    {
+      question: [
+        'Where do I export editable .pptx Story decks in Archify v3.4.0?',
+        '在 Archify v3.4.0 中应该从哪里导出可编辑的 .pptx Story 演示稿？',
+      ],
+      answer: [
+        'Editable .pptx Story decks are CLI-only in v3.4.0 — they are not inside the browser Viewer Export menu. Run archify story pptx <story.json|choreography.json> deck.pptx --theme light (or pass <native.html> <brief.json|plan.json> deck.pptx). The browser Viewer Export menu handles PNG, JPEG, WebP, SVG, 1080p 60 fps WebM/MP4 Story video, and offline .excalidraw.',
+        '在 v3.4.0 中，可编辑 .pptx Story 演示稿仅通过 CLI 提供，不在浏览器查看器的 Export 菜单中。请运行 archify story pptx <story.json|choreography.json> deck.pptx --theme light（或传入 <native.html> <brief.json|plan.json> deck.pptx）。浏览器查看器 Export 菜单负责 PNG、JPEG、WebP、SVG、1080p 60 fps WebM/MP4 Story 视频与离线 .excalidraw。',
+      ],
+    },
+    {
+      question: [
+        'Do I need a third-party repository like archify-editor for Direct Edit or exports?',
+        '使用 Direct Edit 或导出功能需要额外安装 archify-editor 等第三方仓库吗？',
+      ],
+      answer: [
+        'No. Direct Edit (Shift+E), the 8 SVG presets, .excalidraw export, and CLI .pptx Story decks are built directly into official tt-a1i/archify (Apache-2.0). Install both official skills from https://archify.si with npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes.',
+        '不需要。Direct Edit（Shift+E）、8 套 SVG 预设、.excalidraw 导出与 CLI .pptx Story 演示稿全部内置于官方 tt-a1i/archify（Apache-2.0）。请直接从规范源 https://archify.si 运行 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes 安装官方双 Skill。',
+      ],
+    },
+  ],
+  'pr-diff-ci-drift': [
+    {
+      question: [
+        'Is there an official GitHub Action named archify-pr-action?',
+        '官方有名叫 archify-pr-action 的 GitHub Action 吗？',
+      ],
+      answer: [
+        'No. There is no official archify-pr-action repository. Third-party repositories such as arvindand/archify-pr-action are unrelated to official tt-a1i/archify (Apache-2.0). Official automated PR diff and drift checks ship inside tt-a1i/archify at integrations/github-action/action.yml (named archify-action).',
+        '没有。官方不存在名为 archify-pr-action 的仓库；arvindand/archify-pr-action 等第三方项目与官方 tt-a1i/archify（Apache-2.0）无关。官方自动化 PR diff 与防漂移门禁内置在 tt-a1i/archify 仓库的 integrations/github-action/action.yml（名称为 archify-action）。',
+      ],
+    },
+    {
+      question: [
+        'Do I have to maintain architecture JSON manually for CI drift detection?',
+        '在 CI 里做架构漂移检测必须手工维护架构 JSON 吗？',
+      ],
+      answer: [
+        'No. archify-action extracts dependencies directly from source code for ts (JS/TS), py, java, and kotlin without requiring hand-maintained JSON. In mode: auto, you must set analysis-path: . (or a narrower directory like src) — otherwise a source-only PR emits drift-status=skipped and exits 0 even when fail-on-drift is true. Or set mode: code-analysis directly.',
+        '不需要。archify-action 可针对 ts（JS/TS）、py、java 与 kotlin 直接从源码提取依赖，无需手工维护 JSON。但在 mode: auto 下必须配置 analysis-path: .（或缩小到 src）——否则仅改源码的 PR 会返回 drift-status=skipped 并以退出码 0 通过，即使开启 fail-on-drift 也不会阻断。也可直接设为 mode: code-analysis。',
+      ],
+    },
+    {
+      question: [
+        'Why is my archify-action sticky PR comment missing or lacking inline SVG previews?',
+        '为什么 archify-action 没有发布黏性 PR 评论，或者评论里缺少内联 SVG 预览图？',
+      ],
+      answer: [
+        'Two settings control comments and previews: (1) sticky PR comments run as a dry run unless you pass github-token: ${{ github.token }} and grant permissions: contents: read and pull-requests: write; (2) inline SVG previews cannot load from workflow ZIP artifacts, so host the generated SVGs from artifact-dir (.archify-action) over public HTTPS and pass that URL via preview-base-url.',
+        '有两项必需配置：（1）黏性 PR 评论需要同时传入 github-token: ${{ github.token }} 并声明 permissions: contents: read 与 pull-requests: write，否则仅执行 dry run；（2）GitHub 无法渲染工作流 ZIP 内的图片，如需在评论中直接显示 SVG 预览，请将 artifact-dir（默认 .archify-action）中的 SVG 托管到公开 HTTPS 目录并配置 preview-base-url。',
+      ],
+    },
+    {
+      question: [
+        'How does GitLab MR support work with Archify?',
+        'Archify 如何支持 GitLab MR 变更图解？',
+      ],
+      answer: [
+        'Use the companion archify-pr Skill with --platform gitlab: run pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --platform gitlab --json to generate one animated Story SVG in your chosen theme, then preview with pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --dry-run --json before removing --dry-run to post.',
+        '请使用同伴 Skill archify-pr 并传入 --platform gitlab：先运行 pr build <pr-pack.json> --out-dir <out> --repo-root <repo> --platform gitlab --json 生成选定主题的单个动态 Story SVG，再通过 pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --dry-run --json 预览确认后移除 --dry-run 发布。',
+      ],
+    },
+  ],
+  'local-offline-private-codebase': [
+    {
+      question: [
+        'Does Archify upload private source code or diagrams to an Archify cloud server?',
+        'Archify 会把私有源码或图表上传到 Archify 云端服务器吗？',
+      ],
+      answer: [
+        'No. Official tt-a1i/archify (v3.4.0, Apache-2.0) has no cloud backend, account system, or upload API. Rendering, browser validation, viewing, Shift+E Direct Edit, .excalidraw and .pptx export, and 8-language static Code Analysis (including Kotlin) run 100% locally offline on your machine. If you invoke an AI coding agent for semantic authoring, prompts go only to whichever model provider or local runtime (such as Ollama or vLLM) you configure.',
+        '不会。官方 tt-a1i/archify（v3.4.0，Apache-2.0）没有云端后端、账号体系或上传 API。渲染、浏览器校验、查看、Shift+E Direct Edit、.excalidraw 与 .pptx 导出，以及 8 语言静态代码分析（含 Kotlin）全部 100% 在本机离线运行。若你调用 AI Coding Agent 做语义生成，提示词仅会发往你自己配置的模型提供方或本地运行时（如 Ollama / vLLM）。',
+      ],
+    },
+    {
+      question: [
+        'Does local Code Analysis execute my repository code or consume LLM tokens?',
+        '本地静态代码分析会执行我的仓库代码或消耗 LLM Token 吗？',
+      ],
+      answer: [
+        'No. archify code-analysis prepare performs deterministic static parsing of working-tree files or local Git commits without executing target repository code, Git hooks, or package scripts, and spends zero LLM tokens during dependency extraction. Note that the generated HTML report includes captured source excerpts and fix tasks, so share it only with teammates authorized to view that repository.',
+        '不会。archify code-analysis prepare 对工作树文件或本地 Git 提交执行确定性静态解析，不执行目标仓库代码、Git hooks 或包脚本，且依赖提取阶段消耗零 LLM Token。注意生成的 HTML 报告包含捕获的源码片段与修复任务，请仅分享给有权查阅该仓库的成员。',
+      ],
+    },
+    {
+      question: [
+        'What open-source license does Archify use?',
+        'Archify 使用什么开源协议？',
+      ],
+      answer: [
+        'tt-a1i/archify is licensed strictly under Apache-2.0 (not MIT or dual-licensed). The full license text is published at https://github.com/tt-a1i/archify/blob/main/LICENSE.',
+        'tt-a1i/archify 严格采用单一 Apache-2.0 开源协议（并非 MIT 或双协议）。完整协议文本位于 https://github.com/tt-a1i/archify/blob/main/LICENSE。',
+      ],
+    },
+    {
+      question: [
+        'How can I install Archify in an air-gapped intranet without npm access?',
+        '没有外网 npm 访问权限的内网环境如何安装 Archify？',
+      ],
+      answer: [
+        'Download the deterministic archify.zip archive attached to tagged releases at https://github.com/tt-a1i/archify/releases, scan and transfer it through your internal approval process, copy it into your agent skill directory (such as ~/.claude/skills/ or ~/.agents/skills/), and verify locally with node <installed-path>/bin/archify.mjs doctor.',
+        '从 https://github.com/tt-a1i/archify/releases 下载随正式标签发布的确定性 archify.zip 压缩包，经内部安全审批后拷贝至 Agent 的 Skill 目录（如 ~/.claude/skills/ 或 ~/.agents/skills/），然后在本地运行 node <installed-path>/bin/archify.mjs doctor 完成校验。',
+      ],
+    },
+  ],
+  'cases/astron-agent-runtime': [
+    {
+      question: [
+        'Can Workflow in Astron Agent only be reached through Console Backend?',
+        'Astron Agent 的 Workflow 只能通过 Console Backend 访问吗？',
+      ],
+      answer: [
+        'No. At pinned commit a77c92a, deployment and client evidence support eleven cross-service edges showing direct paths beyond Console Backend alone. Check the pinned-commit evidence table for which callers invoke Workflow directly.',
+        '不是。在固定提交 a77c92a 中，部署与客户端代码共同支撑了 11 条跨服务证据边，表明 Workflow 并非只能经 Console Backend 访问。具体调用链可直接对照固定提交证据表核验。',
+      ],
+    },
+    {
+      question: [
+        'Is Kafka required in a default Astron Agent deployment?',
+        '默认部署 Astron Agent 时 Kafka 是强制依赖吗？',
+      ],
+      answer: [
+        'No. Static source analysis at commit a77c92a classifies Kafka as an optional capability rather than a default deployment dependency. Runtime traffic or custom Helm/Compose overrides are outside static evidence.',
+        '不是。固定提交 a77c92a 的静态源码分析表明 Kafka 属于可选能力，而非默认部署依赖。具体线上流量与自定义编排覆盖不在静态分析证据范围内。',
+      ],
+    },
+    {
+      question: [
+        'Does this Astron Agent architecture diagram prove live production call volumes?',
+        '这份 Astron Agent 架构图能证明线上真实调用量吗？',
+      ],
+      answer: [
+        'No. Every edge is derived from static source and deployment files at commit a77c92a — it documents wired cross-service boundaries, not runtime traces, latencies, or active feature flags.',
+        '不能。图中每条边都来自固定提交 a77c92a 的静态源码与部署配置，只说明代码层存在的跨服务边界，不证明运行时追踪、耗时或线上开关状态。',
+      ],
+    },
+  ],
+  'cases/cobra-genman': [
+    {
+      question: [
+        'Which functions call Cobra doc.GenMan at pinned commit e392f32?',
+        '在固定提交 e392f32 中，哪些函数会调用 Cobra 的 doc.GenMan？',
+      ],
+      answer: [
+        'Static source evidence at commit e392f32 verifies doc_test.ExampleGenMan (doc/man_examples_test.go:33) and doc.GenManTreeFromOpts calling doc.GenMan directly. That known caller set is finite, not an exhaustive list of every external consumer.',
+        '固定提交 e392f32 的静态源码证据核证了 doc_test.ExampleGenMan（doc/man_examples_test.go:33）与 doc.GenManTreeFromOpts 直接调用 doc.GenMan。该集合属于有限静态证据，并非全网外部调用方穷举。',
+      ],
+    },
+    {
+      question: [
+        'Which Cobra function handles DisableAutoGenTag when writing man headers?',
+        'Cobra 生成 man 页头部时，由哪个函数处理 DisableAutoGenTag？',
+      ],
+      answer: [
+        'fillHeader owns the DisableAutoGenTag check when constructing the man page header. Follow the pinned permalink in the evidence table to verify the exact lines at e392f32.',
+        '由 fillHeader 负责处理 DisableAutoGenTag 并生成 man 页头部内容。可直接点击证据表中的固定提交永久链接核对 e392f32 的精确代码行。',
+      ],
+    },
+    {
+      question: [
+        'Why does static call-graph analysis stop at Cobra’s io.Writer parameter?',
+        '为什么静态调用图分析在 Cobra 的 io.Writer 参数处必须停止？',
+      ],
+      answer: [
+        'io.Writer is a Go interface whose concrete target (file, buffer, stdout, or custom writer) is chosen by the caller at runtime. Keeping that target explicitly marked as a static unknown prevents inventing unverified write destinations.',
+        'io.Writer 是 Go 接口，具体写入目标（文件、缓冲区、标准输出或自定义 writer）要到运行时才由调用方决定。将该处显式标记为静态未知，可避免臆测未经证实的写入目标。',
+      ],
+    },
+  ],
+  'cases/dify-plugin-sandbox': [
+    {
+      question: [
+        'Why do Dify Plugin Daemon and Code Sandbox behave differently with HTTP proxy variables?',
+        '为什么 Dify Plugin Daemon 与 Code Sandbox 对 HTTP 代理环境变量的表现不同？',
+      ],
+      answer: [
+        'At pinned commit 8394eb1, the API and worker client talking to Plugin Daemon constructs httpx with trust_env=False, explicitly ignoring environment proxy variables, while CodeExecutor does not disable env proxy inheritance.',
+        '在固定提交 8394eb1 中，API 与 worker 调用 Plugin Daemon 时使用 trust_env=False 的 httpx 客户端，显式忽略环境变量代理；而 CodeExecutor 并未禁用环境代理继承。',
+      ],
+    },
+    {
+      question: [
+        'Which Dify container network isolates the code sandbox from external traffic?',
+        'Dify 的哪层容器网络负责把代码沙箱与外网隔离？',
+      ],
+      answer: [
+        'The sandbox service attaches only to the internal-only Docker network and routes outbound calls through the Squid SSRF proxy, whereas plugin_daemon attaches to both the internal and default networks.',
+        'sandbox 服务仅挂接在内部隔离网络中，出网流量经由 Squid SSRF 代理控制；而 plugin_daemon 同时挂接内部网与 default 网络，两者网络暴露面不同。',
+      ],
+    },
+    {
+      question: [
+        'Does Dify’s /e/ endpoint route pass through the main api service?',
+        'Dify 的 /e/ 路由会经过主 api 服务吗？',
+      ],
+      answer: [
+        'No. At commit 8394eb1, Nginx routes /e/ directly past the api service toward the plugin endpoint path. Verify the pinned Nginx configuration lines in the evidence table.',
+        '不会。在固定提交 8394eb1 中，Nginx 的 /e/ 路由会绕过主 api 服务直接转发。可通过证据表中的永久链接核对对应 Nginx 配置行。',
+      ],
+    },
+  ],
+  'cases/browser-use-repl-guard': [
+    {
+      question: [
+        'Is Browser-Use 1.0’s domains.Guard a full network sandbox?',
+        'Browser-Use 1.0 的 domains.Guard 是完整的网络沙箱吗？',
+      ],
+      answer: [
+        'No. At commit 30dffbb, CDP Fetch.enable intercepts only resourceType: "Document" on main frames. Subresources (fetch, images, iframes) pass unfiltered, and Python code inside the REPL subprocess can open sockets directly outside Chrome.',
+        '不是。在固定提交 30dffbb 中，CDP Fetch.enable 仅拦截主框架的 Document 请求；fetch、图片、iframe 等子资源全部放行，且 REPL 子进程内的 Python 代码可直接绕过 Chrome 发起网络请求。',
+      ],
+    },
+    {
+      question: [
+        'What happens if both allowed_domains and prohibited_domains are set in Browser-Use 1.0?',
+        '在 Browser-Use 1.0 中同时设置 allowed_domains 和 prohibited_domains 会怎样？',
+      ],
+      answer: [
+        'Setting allowed_domains causes prohibited_domains to be ignored with only a warning log emitted. Check the exact guard source lines pinned at 30dffbb before relying on combined allow/deny lists.',
+        '同时配置时，prohibited_domains 会被忽略，仅打印一条 warning 日志。若依赖黑白名单叠加，请先对照固定提交 30dffbb 的守卫源码行确认行为。',
+      ],
+    },
+    {
+      question: [
+        'Can two Browser-Use agents safely share one browser-harness BU_NAME daemon?',
+        '两个 Browser-Use Agent 可以安全共用同一个 BU_NAME 守护进程吗？',
+      ],
+      answer: [
+        'No. One browser-harness daemon shares a single EVENT_BUFFER = 500 across all connected clients, so one client reading CDP dialogs or network events can drain events another client expects.',
+        '不建议。单个 browser-harness 守护进程在所有客户端间共享同一个 EVENT_BUFFER = 500 缓冲区，一方消费 CDP 弹窗或网络事件会导致另一方漏收。',
+      ],
+    },
+  ],
+  'cases/cline-plugin-hook-sandbox': [
+    {
+      question: [
+        'Does Cline’s PluginRegistry isolate plugins in a security sandbox?',
+        'Cline 的 PluginRegistry 把插件放在安全沙箱里隔离吗？',
+      ],
+      answer: [
+        'No. Although loadSandboxedPlugins() defaults to SubprocessSandbox, PluginRegistry.startWorkerCopy() explicitly passes transport: "worker" at commit fa6a345. WorkerSandbox provides fault isolation (module graph + terminate()), but shares host memory limits, cwd, env snapshot, and native addons.',
+        '不是。尽管 loadSandboxedPlugins() 默认使用 subprocess，但固定提交 fa6a345 中 PluginRegistry.startWorkerCopy() 显式指定了 transport: "worker"。WorkerSandbox 属于故障隔离（独立模块图、可 terminate()），与宿主共享内存上限、cwd、环境变量快照与原生扩展。',
+      ],
+    },
+    {
+      question: [
+        'Can Cline agent_start or agent_resume hooks cancel a run by default?',
+        'Cline 的 agent_start 或 agent_resume Hook 默认能取消运行吗？',
+      ],
+      answer: [
+        'No. In hook-file-hooks.ts, blockingRunStartHooks defaults to off, so run-start hooks spawn detached with ignored stdio and cannot cancel runs or inject context unless the host explicitly opts in.',
+        '不能。hook-file-hooks.ts 默认关闭 blockingRunStartHooks，启动类 Hook 以 detached 且忽略 stdio 的方式运行，除非宿主显式开启，否则无法取消运行或注入上下文。',
+      ],
+    },
+    {
+      question: [
+        'How does Cline prevent blocking tool_call hooks from hanging the host process?',
+        'Cline 如何防止阻塞式 tool_call Hook 挂死宿主进程？',
+      ],
+      answer: [
+        'Blocking tool_call hooks inherit env: process.env and rely on EXIT_OUTPUT_GRACE_MS (1,000 ms) in subprocess-runner.ts to destroy stdio pipes if a hook exits while leaving a grandchild process holding them open.',
+        '阻塞式 tool_call Hook 会继承宿主 env: process.env，并在退出后由 subprocess-runner.ts 的 EXIT_OUTPUT_GRACE_MS（1,000 ms）机制强制销毁管道，避免残留孙进程长期阻塞宿主。',
+      ],
+    },
+  ],
+  'cases/opencode-permission-policy-auth': [
+    {
+      question: [
+        'Do opaque shell commands like eval always fail closed in OpenCode?',
+        'OpenCode 遇到 eval 等不可静态分析的 Shell 命令时一定 fail-closed 吗？',
+      ],
+      answer: [
+        'Only when a shell deny rule exists. At commit 7d1900c, ShellPermissions.requests() throws UnverifiableError when PermissionPolicy.hasDeny(policy, "shell") is true; otherwise it emits external_directory: ["*"] and a raw shell ask with save: undefined (and ManagedPolicy separately forces ask if an org shell deny applies).',
+        '只有在配置了 shell deny 规则时才会。固定提交 7d1900c 中，当 PermissionPolicy.hasDeny(policy, "shell") 为真时才抛出 UnverifiableError；否则会降级为 external_directory: ["*"] 与无保存选项的 shell ask（若命中组织 ManagedPolicy deny 则另外强制 ask）。',
+      ],
+    },
+    {
+      question: [
+        'Is HTTP/WebSocket authentication enabled by default in OpenCode server?',
+        'OpenCode 服务端的 HTTP/WebSocket 鉴权默认开启吗？',
+      ],
+      answer: [
+        'No. When ServerAuth.Config carries no password, authorizationLayer becomes a no-op and passes requests straight through to the core permission pipeline.',
+        '不是默认开启的。当 ServerAuth.Config 未配置密码时，authorizationLayer 会退化为直通放行，仅依赖后续核心权限管线控制。',
+      ],
+    },
+    {
+      question: [
+        'Can a blanket allow rule grant artifact_publish in OpenCode?',
+        'OpenCode 的全局 allow 规则能直接放行 artifact_publish 吗？',
+      ],
+      answer: [
+        'No. Blanket allow rules cannot grant explicitActions like artifact_publish, saved "Allow always" rules only resolve ask via fallback(), and Unattended mode fails closed to deny whenever approval is still required.',
+        '不能。全局 allow 规则无法授予 artifact_publish 等显式受限动作；已保存的“始终允许”仅通过 fallback() 解决 ask，而 Unattended 模式在仍需审批时会 fail-closed 直接拒绝。',
+      ],
+    },
+  ],
+  'cases/mcp-ts-sdk-http-auth-session': [
+    {
+      question: [
+        'Is DNS rebinding protection enabled by default in MCP TypeScript SDK Streamable HTTP?',
+        'MCP TypeScript SDK 的 Streamable HTTP 默认开启 DNS 重绑定保护吗？',
+      ],
+      answer: [
+        'No. At commit afbf9de, WebStandardStreamableHTTPServerTransport sets _enableDnsRebindingProtection = false by default and deprecates the built-in flag in favor of external hostHeaderValidationResponse() middleware.',
+        '没有。在固定提交 afbf9de 中，WebStandardStreamableHTTPServerTransport 默认将 _enableDnsRebindingProtection 设为 false，并已弃用内置选项改推外部 hostHeaderValidationResponse() 中间件。',
+      ],
+    },
+    {
+      question: [
+        'Does passing a pre-parsed parsedBody keep the SDK’s 4 MiB request body limit active?',
+        '传入预解析的 parsedBody 后，MCP SDK 的 4 MiB 请求体上限还会生效吗？',
+      ],
+      answer: [
+        'No. When Node/Express callers pass parsedBody, handlePostRequest skips readRequestBody(..., _maxRequestBodySize), so body-size enforcement falls entirely to the upstream body parser.',
+        '不会。Node/Express 调用方一旦传入 parsedBody，handlePostRequest 会跳过 readRequestBody(..., _maxRequestBodySize)，请求体大小限制完全依赖上游 body-parser 配置。',
+      ],
+    },
+    {
+      question: [
+        'What does verifyBearerToken() enforce automatically versus opt-in?',
+        'verifyBearerToken() 哪些校验是强制执行的，哪些需要显式启用？',
+      ],
+      answer: [
+        'verifyBearerToken() always rejects tokens whose AuthInfo.expiresAt is missing, NaN, or expired with 401 invalid_token. RFC 8707 audience checking (sameResource(authInfo.resource, expectedResource)) runs only when expectedResource is explicitly supplied.',
+        'verifyBearerToken() 会强制拒绝缺失、NaN 或已过期的 AuthInfo.expiresAt 并返回 401 invalid_token；但 RFC 8707 资源受众比对（sameResource）仅在显式传入 expectedResource 时执行。',
+      ],
+    },
+  ],
+  'cases/langgraph-pregel-interrupt-checkpoint': [
+    {
+      question: [
+        'Why does a LangGraph node rerun from line 1 after human approval via Command(resume=...)?',
+        '为什么 LangGraph 人工审批后用 Command(resume=...) 恢复会从节点第一行重跑？',
+      ],
+      answer: [
+        'At commit 07eb85e, interrupt() pauses execution by raising GraphInterrupt and matches resume values by call order using scratchpad.interrupt_counter(). Resuming replays the node from the start, so non-idempotent side effects placed before interrupt() can execute twice.',
+        '在固定提交 07eb85e 中，interrupt() 通过抛出 GraphInterrupt 暂停，并依赖 scratchpad.interrupt_counter() 按调用顺序匹配恢复值。恢复后会从节点开头重放执行，因此写在 interrupt() 之前的非幂等副作用可能重复触发。',
+      ],
+    },
+    {
+      question: [
+        'How do LangGraph Pregel durability modes async, sync, and exit differ on crash recovery?',
+        'LangGraph Pregel 的 async、sync、exit 三种持久化模式在崩溃恢复上有何差异？',
+      ],
+      answer: [
+        'Default "async" queues checkpoint writes on BackgroundExecutor without blocking the next superstep; "sync" blocks on _put_checkpoint_fut.result(); "exit" skips intermediate put_writes() and _put_checkpoint() calls, so a crash before exit loses mid-run checkpoints.',
+        '默认 "async" 把检查点写入提交到 BackgroundExecutor 后立刻进入下一超步；"sync" 会阻塞等待 _put_checkpoint_fut.result()；"exit" 在中间超步不写库，一旦进程退出前崩溃会丢失中间状态。',
+      ],
+    },
+    {
+      question: [
+        'What breaks when conditional branches change the order of multiple interrupt() calls?',
+        '如果在同一个节点里用条件分支改变了多次 interrupt() 的顺序会怎样？',
+      ],
+      answer: [
+        'Because resume matching is order-indexed inside scratchpad.interrupt_counter(), shifting which interrupt() runs first shifts index matching and pairs subsequent calls with the wrong resume values.',
+        '由于恢复值严格依赖 scratchpad.interrupt_counter() 的调用序号匹配，条件分支改变调用顺序会导致索引错位，使后续 interrupt() 拿到错误的恢复值。',
+      ],
+    },
+  ],
+  'cases/codex-approval-guardian-sandbox': [
+    {
+      question: [
+        'Can ExecPolicy Allow bypass denied-read filesystem sandbox rules in OpenAI Codex?',
+        'OpenAI Codex 中 ExecPolicy Allow 能绕过 denied-read 禁读规则吗？',
+      ],
+      answer: [
+        'No. At commit d482f28, when file_system_sandbox_policy has denied-read restrictions, sandbox_override_for_first_attempt() refuses BypassSandboxFirstAttempt even if ExecPolicy returned Skip { bypass_sandbox: true }, and approved escalations stay inside EscalatedSandboxWithRestrictions.',
+        '不能。在固定提交 d482f28 中，只要 file_system_sandbox_policy 含禁读限制，即便 ExecPolicy 返回 Skip { bypass_sandbox: true }，sandbox_override_for_first_attempt() 也拒绝 BypassSandboxFirstAttempt，获批提权仍留在 EscalatedSandboxWithRestrictions 中。',
+      ],
+    },
+    {
+      question: [
+        'Can a Guardian approval pre-authorize an unsandboxed retry after SandboxErr::Denied?',
+        '触发 SandboxErr::Denied 后，Guardian 审批能预授权无沙箱重试吗？',
+      ],
+      answer: [
+        'No. retry_preapproved only accepts ApprovalResolutionSource::User or Hook — never Guardian. Escalating to SandboxType::None requires a fresh review with SandboxPermissions::RequireEscalated.',
+        '不能。retry_preapproved 仅承认 ApprovalResolutionSource::User 或 Hook，绝不承认 Guardian；升级到 SandboxType::None 必须携带 SandboxPermissions::RequireEscalated 重新审查。',
+      ],
+    },
+    {
+      question: [
+        'When does AskForApproval::OnRequest allow a retry prompt after a sandbox denial?',
+        'AskForApproval::OnRequest 在什么情况下才允许发起沙箱拒绝后的重试询问？',
+      ],
+      answer: [
+        'wants_no_sandbox_approval() returns false for both Never and OnRequest. OnRequest allows a retry prompt only for managed-network denials under restricted filesystems, rejecting post-denial filesystem retries.',
+        'wants_no_sandbox_approval() 在 Never 与 OnRequest 下均返回 false；OnRequest 仅在受限文件系统叠加受管网络阻断时允许发起网络重试询问，拒绝文件系统无沙箱重试。',
+      ],
+    },
+  ],
+  'cases/n8n-task-runner-broker-sandbox': [
+    {
+      question: [
+        'What protections are removed when n8n jsRunnerConfig.insecureMode is enabled?',
+        '开启 n8n 的 jsRunnerConfig.insecureMode 会去掉哪些沙箱保护？',
+      ],
+      answer: [
+        'At commit b43661d, default secure mode freezes globals, sets Buffer.poolSize = 0, wraps allowlisted require() modules in a write-blocking Proxy membrane, and runs in node:vm. insecureMode skips prototype freezing, disables secureModules, and runs code directly via new Function("context", "with(context) { ... }").',
+        '在固定提交 b43661d 中，默认 secure 模式会冻结全局原型、锁死 Buffer.poolSize = 0、给白名单 require() 模块套禁写 Proxy 膜并在 node:vm 中执行。开启 insecureMode 会跳过这些防护，直接用 new Function("context", "with(context) { ... }") 在宿主域执行。',
+      ],
+    },
+    {
+      question: [
+        'Can an n8n Task Runner reconnect with the same grant token after a WebSocket drop?',
+        'n8n Task Runner 在 WebSocket 断开后能用原来的 grant token 重连吗？',
+      ],
+      answer: [
+        'No. TaskBrokerAuthService.tryConsumeGrantToken() consumes each grant token atomically via cacheService.take(key), so unexpected WebSocket close causes the runner to exit with code 1.',
+        '不能。TaskBrokerAuthService.tryConsumeGrantToken() 会通过 cacheService.take(key) 原子消费并销毁一次性令牌，非预期断连后 runner 会直接以退出码 1 结束进程。',
+      ],
+    },
+    {
+      question: [
+        'Why do two external n8n runners disconnect each other when N8N_RUNNERS_ID is duplicated?',
+        '为什么两个外部 n8n runner 共用相同 N8N_RUNNERS_ID 会反复互踢？',
+      ],
+      answer: [
+        'TaskBrokerWsServer enforces unique runner IDs by evicting the existing live connection whenever another runner connects with the same ID. Assign a distinct N8N_RUNNERS_ID to each runner instance.',
+        'TaskBrokerWsServer 遇到重复 runner ID 时会直接踢掉现有在线连接，导致双实例互相顶替抖动。请为每个外部 runner 分配唯一的 N8N_RUNNERS_ID。',
+      ],
+    },
+  ],
+  'cases/open-webui-tool-approval-monty-sandbox': [
+    {
+      question: [
+        'Does disabling Decisions auto-review in Open WebUI fall back to full tool access?',
+        '在 Open WebUI 中关闭 Decisions 自动复核会回退到全放行吗？',
+      ],
+      answer: [
+        'No. At commit f8e9e6c, disabling auto review never falls back to full access, and SHA-256 tool approval hashes invalidate prior approvals immediately whenever normalized call arguments drift.',
+        '不会。在固定提交 f8e9e6c 中，关闭自动复核绝不回退全放行，且工具审批绑定的 SHA-256 参数指纹会在调用参数发生漂移时立即令已有批准失效。',
+      ],
+    },
+    {
+      question: [
+        'How does Open WebUI’s AST Monty sandbox restrict dependencies and outbound HTTP?',
+        'Open WebUI 的 AST Monty 沙箱如何限制依赖和出网请求？',
+      ],
+      answer: [
+        'The Monty sandbox rejects pip requirements and synchronous methods, and funnels all outbound network traffic through its SSRF-safe http_request() bridge.',
+        'Monty 沙箱拒绝 pip 依赖安装与同步方法，并将所有网络请求统一收口至具备防 SSRF 校验的 http_request() 桥接函数。',
+      ],
+    },
+    {
+      question: [
+        'How does Open WebUI bound tool argument normalization before hashing?',
+        'Open WebUI 在计算审批指纹前如何约束工具参数归一化？',
+      ],
+      answer: [
+        'Arguments are normalized with depth <= 32, bounded literal recovery, and a 2-failure loop breaker before binding each approval to its SHA-256 hash.',
+        '在绑定 SHA-256 指纹之前，参数归一化会强制执行深度不超过 32 层、受限字面量恢复以及连续失败 2 次熔断保护。',
+      ],
+    },
+  ],
+  'cases/gemini-cli-policy-trust-sandbox': [
+    {
+      question: [
+        'Can a trusted repository’s .env file override proxy or TLS settings in Gemini CLI?',
+        '在 Gemini CLI 中，已被信任的仓库里的 .env 文件能覆盖代理或 TLS 配置吗？',
+      ],
+      answer: [
+        'No. At commit 35ffa2f, settings.ts treats workspace .env files as untrusted input even inside trusted folders and blocks proxy and TLS override variables unconditionally.',
+        '不能。在固定提交 35ffa2f 中，即便文件夹已被标记为受信任，settings.ts 仍将工作区 .env 视为不可信输入，无条件阻断代理与 TLS 覆盖变量注入。',
+      ],
+    },
+    {
+      question: [
+        'How does Gemini CLI keep .git safe inside a writable workspace sandbox?',
+        '当工作区在 Gemini CLI 沙箱中可写时，.git 目录如何受保护？',
+      ],
+      answer: [
+        'Even when the workspace directory is mounted writable under Linux bwrap or macOS Seatbelt, .git stays locked read-only, while .env* secret masking differs across the two OS backends.',
+        '即便工作区在 Linux bwrap 或 macOS Seatbelt 下可写，.git 仍会被锁定为只读；需要注意两个系统后端对 .env* 敏感文件的遮蔽范围存在差异。',
+      ],
+    },
+    {
+      question: [
+        'How are TOML policy files checked in Gemini CLI?',
+        'Gemini CLI 如何校验 TOML 策略文件的安全与完整性？',
+      ],
+      answer: [
+        'Policies are validated with RE2 regex matching and SHA-256 integrity checks alongside shell heuristics and trusted hook gating. Check the pinned permalinks at 35ffa2f for exact code paths.',
+        '策略文件通过 RE2 正则与 SHA-256 完整性校验，并配合 Shell 启发式降级与受信任 Hook 门禁执行。精确调用路径见 35ffa2f 的固定永久链接。',
+      ],
+    },
+  ],
+  'cases/ollama-host-proxy-scheduler-runner': [
+    {
+      question: [
+        'What happens to DNS rebinding protection when OLLAMA_HOST is set to 0.0.0.0?',
+        '把 Ollama 的 OLLAMA_HOST 设为 0.0.0.0 会对 DNS 重绑定防护产生什么影响？',
+      ],
+      answer: [
+        'At commit 41f5fe1, Ollama defaults to 127.0.0.1:11434 and guards loopback listeners with allowedHostsMiddleware. Binding to 0.0.0.0 disables allowedHostsMiddleware while the local API still has no built-in authentication.',
+        '在固定提交 41f5fe1 中，Ollama 默认监听 127.0.0.1:11434 并启用 allowedHostsMiddleware 防护 DNS 重绑定；但设为 0.0.0.0 会跳过该中间件，且本地接口无内置鉴权。',
+      ],
+    },
+    {
+      question: [
+        'How does Ollama protect its :cloud passthrough proxy from decompression bombs?',
+        'Ollama 的 :cloud 透传代理如何防范解压炸弹？',
+      ],
+      answer: [
+        'The cloud proxy caps zstd-decompressed payloads (20 MiB cap), blocks release URL overrides, and signs requests with Ed25519 keys — though it inherits local listener trust.',
+        'Cloud 代理对 zstd 解压后的请求体设置 20 MiB 上限、阻止发布态地址劫持，并采用 Ed25519 同源签名，但仍然继承本地监听端口的隐式信任。',
+      ],
+    },
+    {
+      question: [
+        'Where does Ollama run the llama-server inference subprocess?',
+        'Ollama 在哪里启动 llama-server 推理子进程？',
+      ],
+      answer: [
+        'llama-server is spawned bound to 127.0.0.1 under the VRAM eviction scheduler, which retries once on OOM according to the pinned source at 41f5fe1.',
+        'llama-server 子进程绑定在 127.0.0.1 并受显存淘汰调度器管理，依据固定提交 41f5fe1 的静态源码支持单次 OOM 重试。',
+      ],
+    },
+  ],
+  'cases/fastapi-dependency-injection': [
+    {
+      question: [
+        'Why does FastAPI maintain three separate AsyncExitStacks per HTTP request?',
+        '为什么 FastAPI 在单次 HTTP 请求中要维护三层独立的 AsyncExitStack？',
+      ],
+      answer: [
+        'At commit 48f3584, fastapi_middleware_astack closes uploaded form bodies outside route dispatch, fastapi_function_astack exits right after the endpoint returns before sending the response, and fastapi_inner_astack stays open until response streaming finishes so request-scoped yield dependencies remain alive.',
+        '在固定提交 48f3584 中，fastapi_middleware_astack 负责在路由外关闭上传表单体，fastapi_function_astack 在端点返回后、发送响应前退出，fastapi_inner_astack 则维持到流式响应发送完成，保证请求级 yield 依赖不会提前销毁。',
+      ],
+    },
+    {
+      question: [
+        'What happens if a FastAPI yield dependency swallows an exception without re-raising?',
+        '如果 FastAPI 的 yield 依赖吞掉异常且未重新抛出，会发生什么？',
+      ],
+      answer: [
+        'In fastapi/routing.py (L160-176), if a request-scoped yield dependency suppresses an exception and leaves response completion unfinished, response_awaited stays False and FastAPI raises FastAPIError. Suppression inside function_stack before response assignment raises UnboundLocalError instead, and suppression after response completion runs after response_awaited is already True.',
+        '在 fastapi/routing.py（L160-176）中，若 request_stack 内的 yield 依赖吞掉异常并导致响应未完成，response_awaited 会保持为 False 并抛出 FastAPIError；但若 function_stack 依赖在 response 赋值前吞掉异常，会先在 L166 触发 UnboundLocalError，而响应完成后再吞掉内层清理异常时 response_awaited 已为 True。',
+      ],
+    },
+    {
+      question: [
+        'How does FastAPI cache nested Depends() calls within a single request?',
+        'FastAPI 如何在单次请求内缓存嵌套的 Depends() 调用？',
+      ],
+      answer: [
+        'solve_dependencies() keys its per-request dependency_cache by _get_cache_key(): a tuple of (dependant.call, sorted OAuth scopes if used, computed scope). Passing use_cache=False bypasses lookup and re-invokes the dependency.',
+        'solve_dependencies() 使用 _get_cache_key() 作为请求内 dependency_cache 的键，由 (dependant.call、按需排序的 OAuth scopes、computed scope) 组成；传入 use_cache=False 会绕过缓存重新调用。',
+      ],
+    },
+  ],
+  'cases/vllm-paged-attention-scheduler': [
+    {
+      question: [
+        'Does vLLM v1 swap KV-cache blocks to CPU memory on preemption?',
+        'vLLM v1 在发生抢占时会把 KV-Cache 块换出到 CPU 内存吗？',
+      ],
+      answer: [
+        'No. At pinned commit cde8b75, Scheduler._preempt_request() frees the victim’s GPU blocks directly, resets num_computed_tokens to 0, sets RequestStatus.PREEMPTED, and prepends it to self.waiting for recomputation (separate external KV connectors excepted).',
+        '不会。在固定提交 cde8b75 中，Scheduler._preempt_request() 直接释放牺牲者的 GPU 块、将 num_computed_tokens 归零、标记 RequestStatus.PREEMPTED 并插回 waiting 队首等待重算（外部 KV 连接器另论）。',
+      ],
+    },
+    {
+      question: [
+        'How does vLLM’s BlockPool manage uncached vs prefix-cached free blocks?',
+        'vLLM 的 BlockPool 如何同时管理未缓存块与前缀缓存空闲块？',
+      ],
+      answer: [
+        'BlockPool.free_blocks() shares one free_block_queue with asymmetric insertion: uncached blocks (block_hash is None) are prepended (LIFO for GPU locality, evicted first), while prefix-cached blocks are appended (FIFO LRU, evicted last).',
+        'BlockPool.free_blocks() 在同一条 free_block_queue 中采用非对称入队：无哈希未缓存块头插（LIFO 优先复用、先淘汰），前缀缓存块尾插（FIFO LRU 后淘汰）。',
+      ],
+    },
+    {
+      question: [
+        'Why does vLLM cap full-prompt prefix cache hits at prompt_length - 1?',
+        '为什么 vLLM 会把全命中前缀缓存长度封顶在 prompt_length - 1？',
+      ],
+      answer: [
+        'KVCacheManager.get_computed_blocks() calls request.get_max_cache_hit_length() so the final prompt token is always recomputed to produce logits. Because allocate_slots() requires block-size alignment, this can recompute the trailing block.',
+        'KVCacheManager.get_computed_blocks() 调用 request.get_max_cache_hit_length()，确保末尾 prompt token 一定会重新计算以输出 logits；由于 allocate_slots() 要求块对齐，这可能会触发末尾整块重算。',
+      ],
+    },
+  ],
+  'cases/ragflow-document-chunking-pipeline': [
+    {
+      question: [
+        'Does current RAGFlow still run ingestion in Python rag/svr/task_executor.py?',
+        '当前版本的 RAGFlow 是否仍在 Python 的 rag/svr/task_executor.py 中执行摄取？',
+      ],
+      answer: [
+        'No. At pinned commit 99b7142, the top-level rag/ directory is gone; document parsing, chunking, tokenization, and hybrid retrieval live in Go under internal/ingestion/, internal/engine/, and internal/service/nlp/ using embedded canvas DSL templates.',
+        '不是。在固定提交 99b7142 中，顶层已无 rag/ 目录；解析模板、切分、分词与混合检索已迁入 Go 的 internal/ingestion/、internal/engine/ 与 internal/service/nlp/，基于内嵌 Canvas DSL 驱动。',
+      ],
+    },
+    {
+      question: [
+        'How does RAGFlow apply vector_similarity_weight across Elasticsearch vs Infinity?',
+        'RAGFlow 如何在 Elasticsearch 与 Infinity 等引擎间应用 vector_similarity_weight？',
+      ],
+      answer: [
+        'In internal/service/nlp/retrieval.go (L948-986), only EngineInfinity forwards caller weights in buildInfinityFusionExpr(). Other backends use fixed esFusionWeights = "0.001,1" for initial recall, then RerankStandard() applies tkWeight = 1-vw and vtWeight = vw.',
+        '在 internal/service/nlp/retrieval.go（L948-986）中，仅 EngineInfinity 会把调用方真实权重传给 buildInfinityFusionExpr()；其他后端首轮召回固定使用 esFusionWeights = "0.001,1"，再由 RerankStandard() 按 tkWeight = 1-vw 与 vtWeight = vw 重排。',
+      ],
+    },
+    {
+      question: [
+        'How does RAGFlow keep canvas-debug ingestion dry-runs from calling embedding APIs?',
+        'RAGFlow 如何避免画布调试模式误调向量化 API？',
+      ],
+      answer: [
+        'TokenizerComponent.Invoke() in internal/ingestion/component/tokenizer.go (L435-452) embeds chunks only when shouldHaveEmbedding() sees a valid owner (kb_id for document pipelines or memory_id for memory pipelines). Debug runs omit both and stay side-effect free.',
+        'internal/ingestion/component/tokenizer.go（L435-452）中的 TokenizerComponent.Invoke() 仅在存在 kb_id（文档流水线）或 memory_id（记忆流水线）时调用向量化；调试运行不带这两者，因而保持零副作用。',
+      ],
+    },
+  ],
+  'mermaid-editor': [
+    {
+      question: [
+        'Does /mermaid-editor run Mermaid.js or Dagre under the hood?',
+        'Archify 的 /zh/mermaid-editor 底层使用的是 Mermaid.js 或 Dagre 吗？',
+      ],
+      answer: [
+        'No. A zero-dependency JavaScript parser translates supported Mermaid syntax into Archify’s typed JSON IR, then Archify’s native deterministic layout and routing engine renders the SVG directly in your browser. Nothing is sent to a server.',
+        '不是。工具先通过零依赖 JavaScript 解析器将受支持的 Mermaid 语法转为 Archify 类型化 JSON IR，再由浏览器内运行的 Archify 原生确定性布局与布线引擎直接生成 SVG，全程不上传任何数据到服务器。',
+      ],
+    },
+    {
+      question: [
+        'Which Mermaid diagram types are supported in the browser editor?',
+        '浏览器在线编辑器支持哪些 Mermaid 图型？',
+      ],
+      answer: [
+        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
+        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
+      ],
+    },
+    {
+      question: [
+        'Can I export editable .excalidraw files or standalone SVGs for free?',
+        '可以免费导出可编辑的 .excalidraw 文件或独立 SVG 吗？',
+      ],
+      answer: [
+        'Yes. Every export runs locally in your browser with no account or server upload: download standalone SVGs with embedded Archify preset variables (all 8 presets including sketch, pastel, playbook, and notebook), export native .excalidraw scenes, or copy the Archify JSON IR.',
+        '可以。所有导出均在浏览器本地完成，无需登录或上传：可下载内嵌 Archify 预设变量（含 sketch、pastel、playbook、notebook 等全部 8 套预设）的独立 SVG、导出原生 .excalidraw 场景文件，或复制 Archify JSON IR。',
+      ],
+    },
+  ],
+};

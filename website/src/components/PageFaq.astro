@@ -1,0 +1,19 @@
+---
+import { pageFaqs } from '../data/page-faqs.mjs';
+interface Props { page: keyof typeof pageFaqs; lang?: 'en' | 'zh' }
+const { page, lang = 'en' } = Astro.props;
+const index = lang === 'zh' ? 1 : 0;
+const items = pageFaqs[page] || [];
+---
+<span id="faq" class="section-anchor" aria-hidden="true"></span>
+<section class="page-faq" aria-labelledby="faq-heading">
+  <h2 id="faq-heading">{lang === 'zh' ? '常见问题' : 'Frequently asked questions'}</h2>
+  <div class="page-faq-list">
+    {items.map(item => (
+      <article class="page-faq-item">
+        <h3>{item.question[index]}</h3>
+        <p>{item.answer[index]}</p>
+      </article>
+    ))}
+  </div>
+</section>

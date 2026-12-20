@@ -1,0 +1,17 @@
+flowchart LR
+  docs["Source Docs"]
+  chunker["Text Chunker"]
+  embedder["Embedding Model"]
+  vectordb["Vector Store"]
+  query_api["Query API"]
+  retriever["Top-K Retriever"]
+  llm["LLM Generator"]
+  answer["Cited Answer"]
+  docs -->|raw text| chunker
+  chunker -->|chunks| embedder
+  embedder -->|vectors| vectordb
+  query_api -->|query text| embedder
+  query_api -->|query vector| retriever
+  vectordb -->|top-k matches| retriever
+  retriever -->|context pack| llm
+  llm -->|cited answer| answer

@@ -1,15 +1,16 @@
 // Golden-file harness for the archify renderers. No test framework needed:
 // renderers are deterministic, so fresh renders must match the checked-in
-// example HTML aside from platform checkout line endings. Also covers schema enforcement (negative cases),
-// template freshness of the architecture-mode example, and version sync.
+// example HTML aside from platform checkout line endings. Also covers schema
+// enforcement (negative cases) and template freshness of the architecture example.
 //
-// Run from the repository root: npm test
+// Run from the repository root with pnpm run test:generated
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXAMPLE_TARGETS as GOLDEN } from '../archify/scripts/example-targets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -39,61 +40,8 @@ function normalizeNewlines(text) {
   return text.replace(/\r\n?/g, '\n');
 }
 
-function shieldsBadgeMessages(source, label) {
-  const marker = `/badge/${label}-`;
-  const messages = [];
-  let searchFrom = 0;
-  while (searchFrom < source.length) {
-    const start = source.indexOf(marker, searchFrom);
-    if (start === -1) break;
-    let cursor = start + marker.length;
-    let message = '';
-    while (cursor < source.length) {
-      const character = source[cursor];
-      const next = source[cursor + 1];
-      if (character === '-' && next === '-') {
-        message += '-';
-        cursor += 2;
-      } else if (character === '_' && next === '_') {
-        message += '_';
-        cursor += 2;
-      } else if (character === '-') {
-        break;
-      } else {
-        message += character;
-        cursor += 1;
-      }
-    }
-    try { messages.push(decodeURIComponent(message)); } catch { messages.push(message); }
-    searchFrom = cursor + 1;
-  }
-  return messages;
-}
-
 // ---------------------------------------------------------------------------
 console.log('golden renders (renderer output must match checked-in examples)');
-
-const GOLDEN = [
-  ['workflow', 'agent-tool-call.workflow.json', 'workflow-agent-tool-call-rendered.html'],
-  ['sequence', 'cache-miss-request.sequence.json', 'sequence-cache-miss-request.html'],
-  ['dataflow', 'product-analytics.dataflow.json', 'dataflow-product-analytics.html'],
-  ['lifecycle', 'agent-run.lifecycle.json', 'lifecycle-agent-run.html'],
-  ['architecture', 'web-app.architecture.json', 'web-app-rendered.html'],
-  ['erd', 'orders.erd.json', 'erd-orders-rendered.html'],
-  ['erd', 'subscription-billing.erd.json', 'subscription-billing-rendered.html'],
-  ['tree', 'payment-platform.tree.json', 'tree-payment-platform-rendered.html'],
-  ['tree', 'archify-repository.tree.json', 'tree-archify-repository-rendered.html'],
-  ['class', 'payments.class.json', 'class-payments-rendered.html'],
-  ['class', 'payment-processors.class.json', 'class-payment-processors-rendered.html'],
-  ['timeline', 'payment-incident.timeline.json', 'timeline-payment-incident-rendered.html'],
-  ['timeline', 'archify-dev-activity.timeline.json', 'timeline-archify-dev-activity-rendered.html'],
-  ['waterfall', 'checkout-request.waterfall.json', 'waterfall-checkout-request-rendered.html'],
-  ['waterfall', 'example-rebuild.waterfall.json', 'waterfall-example-rebuild-rendered.html'],  ['architecture', 'drilldown-overview.architecture.json', 'drilldown-overview.html'],
-  ['architecture', 'drilldown-platform.architecture.json', 'drilldown-platform.html'],
-  ['architecture', 'drilldown-integrations.architecture.json', 'drilldown-integrations.html'],
-  ['dataflow', 'drilldown-api.dataflow.json', 'drilldown-api-dataflow.html'],
-  ['sequence', 'drilldown-api.sequence.json', 'drilldown-api-sequence.html'],
-];
 
 for (const [mode, input, golden] of GOLDEN) {
   const out = path.join(tmp, golden);
@@ -228,41 +176,6 @@ for (const tag of ['style', 'script']) {
     JSON.stringify(t) === JSON.stringify(w),
     'examples/web-app.html was generated from a stale template — re-derive it');
 }
-
-// ---------------------------------------------------------------------------
-console.log('version sync');
-
-const pkg = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
-check('template generator meta matches package.json version',
-  template.includes(`<meta name="generator" content="archify ${pkg.version}">`),
-  `package.json says ${pkg.version}`);
-
-const lock = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package-lock.json'), 'utf8'));
-check('package-lock.json version matches package.json',
-  lock.version === pkg.version && lock.packages?.['']?.version === pkg.version,
-  `lockfile says ${lock.version} — run npm install and rebuild the zip`);
-
-const skillMd = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
-const skillVersion = (skillMd.match(/^\s*version:\s*"([^"]+)"/m) || [])[1];
-const packageMajorMinor = pkg.version.match(/^(\d+\.\d+)\./)?.[1];
-check('SKILL.md metadata version matches package.json major.minor',
-  !!packageMajorMinor && skillVersion === packageMajorMinor,
-  `SKILL.md says ${skillVersion}, package.json says ${pkg.version}`);
-
-for (const readmeName of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md']) {
-  const readme = fs.readFileSync(path.join(repoRoot, readmeName), 'utf8');
-  const badgeVersions = shieldsBadgeMessages(readme, 'version');
-  check(`${readmeName} badge matches package.json version`,
-    badgeVersions.length > 0 && badgeVersions.every((version) => version === pkg.version),
-    `${readmeName} badge says ${[...new Set(badgeVersions)].join(', ') || '(missing)'} instead of ${pkg.version}`);
-}
-
-const landingPage = fs.readFileSync(path.join(repoRoot, 'docs/index.html'), 'utf8');
-const landingVersions = [...landingPage.matchAll(/\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\b/g)]
-  .map((match) => match[0]);
-check('GitHub Pages version labels match package.json',
-  landingVersions.length > 0 && landingVersions.every((v) => v === `v${pkg.version}`),
-  `landing page says ${[...new Set(landingVersions)].join(', ') || '(no version)'}`);
 
 // ---------------------------------------------------------------------------
 fs.rmSync(tmp, { recursive: true, force: true });

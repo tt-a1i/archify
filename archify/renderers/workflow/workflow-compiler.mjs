@@ -1,4 +1,5 @@
 import { rescueLayout } from './workflow-rescue.mjs';
+import { WORKFLOW_LABEL_EDGE_INDEX } from '../shared/layout-report.mjs';
 import {
   alignedExitColumns, foldedCardMeasure, laneChannels, laneGrid, stepMainPath, usesNativeGridRoutes, wrapLaneRanks,
 } from './lane-channels.mjs';
@@ -1036,10 +1037,12 @@ function compileWorkflowInternal({
         to: edge.to,
         points: pathCache.get(edge).points.map((point) => [...point]),
       })),
-      labels: workflow.edges.flatMap((edge) => {
+      labels: workflow.edges.flatMap((edge, edgeIndex) => {
         if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return [];
         const { lx: x, ly: y, width, height } = LABEL_RECT_CACHE.get(pathCache.get(edge));
-        return [{ edge: edge.id ?? null, label: edge.label, x, y, width, height }];
+        const labelEntry = { edge: edge.id ?? null, label: edge.label, x, y, width, height };
+        Object.defineProperty(labelEntry, WORKFLOW_LABEL_EDGE_INDEX, { value: edgeIndex, enumerable: false });
+        return [labelEntry];
       }),
       diagnostics,
     };
@@ -1277,7 +1280,7 @@ function compileWithRouteOrderFeedback(options) {
   }
   // One retry can separate two arrivals on the same face. Reserve the
   // remaining route-order search for the compact plan.
-  const retries = options.layoutFeedback?.cardProbe?.used ? 1 : MAX_ROUTE_ORDER_RETRIES;
+  const retries = (options.verifyingRepair || options.layoutFeedback?.cardProbe?.used) ? 1 : MAX_ROUTE_ORDER_RETRIES;
   let best = first;
   let current = first;
   for (let retry = 0; retry < retries && errorCount(best) > 0; retry += 1) {
@@ -1657,7 +1660,7 @@ function compileWithOptionalProbe(options, key, compile) {
   const first = withIsolatedDiagnosticRecording(() => compile({
     ...options, layoutFeedback: { ...options.layoutFeedback, [key]: probe },
   }), { diagnostics });
-  if (!first.ok && probe.used && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
+  if (!first.ok && probe.used && !options.verifyingRepair && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
     if (key === 'cardProbe' && !probe.labelOffset) return compile(options);
     const fallback = withDiagnosticRecordingSuppressed(() => compile({
       ...options, discoverFixes: false,
@@ -1758,7 +1761,7 @@ function compileWithAutomaticSizing(options) {
 
 function verifiesWorkflowRepair(candidate, result, options) {
   const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-    ...options, workflow: candidate, discoverFixes: false,
+    ...options, workflow: candidate, discoverFixes: false, verifyingRepair: true,
   }));
   const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg &&
     (svg => options.verifyRenderedSvg(svg, { complete: true, diagram: candidate })));
@@ -1995,10 +1998,10 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
 }
 
 export function compileWorkflow({
-  workflow, embedded = false, nativeOnly = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback,
+  workflow, nativeOnly = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback,
 } = {}) {
   const options = {
-    workflow, nativeOnly: embedded || nativeOnly, qualityProfile, sourceEvidence, verifyRenderedSvg,
+    workflow, nativeOnly, qualityProfile, sourceEvidence, verifyRenderedSvg,
     twoDimensional, layoutFeedback, fixResults: new Map(),
   };
   if (twoDimensional) {

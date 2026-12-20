@@ -1,3 +1,13 @@
+// Valid Kotlin sources drop the UTF-8 signature. For malformed input retain
+// the original replacement-decoded text, including any leading BOM, as evidence.
+export function decodeKotlinSource(buffer) {
+  try {
+    return { sourceText: new TextDecoder('utf-8', { fatal: true }).decode(buffer), valid: true };
+  } catch {
+    return { sourceText: buffer.toString('utf8'), valid: false };
+  }
+}
+
 // Decode a file the way the extractor did. Python files honour a PEP 263
 // coding declaration in their first two lines (tokenize.detect_encoding);
 // everything else is read as UTF-8. An encoding Node cannot decode falls back

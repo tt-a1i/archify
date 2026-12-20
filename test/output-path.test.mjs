@@ -310,6 +310,10 @@ test('deliver rechecks aliases immediately before committing a verified candidat
     path.join(skillRoot, 'renderers/shared/sidecar-path.mjs'),
     path.join(installedShared, 'sidecar-path.mjs'),
   );
+  fs.copyFileSync(
+    path.join(skillRoot, 'renderers/shared/diagram-types.mjs'),
+    path.join(installedShared, 'diagram-types.mjs'),
+  );
   fs.writeFileSync(path.join(installedRenderer, 'render-workflow.mjs'), `
 import fs from 'node:fs';
 const [, output] = process.argv.slice(2);
@@ -1028,6 +1032,10 @@ test('compare rechecks every target immediately before committing the artifact p
   fs.copyFileSync(
     path.join(skillRoot, 'renderers/shared/sidecar-path.mjs'),
     path.join(installedShared, 'sidecar-path.mjs'),
+  );
+  fs.copyFileSync(
+    path.join(skillRoot, 'renderers/shared/diagram-types.mjs'),
+    path.join(installedShared, 'diagram-types.mjs'),
   );
   fs.writeFileSync(path.join(installedRenderer, 'render-architecture.mjs'), `
 import fs from 'node:fs';

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
+import { compactCss, compactHtml, compactJs, generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marker = '/* ARCHIFY:READER_LAYOUT */';
@@ -14,6 +14,7 @@ const fontsMarker = '/* ARCHIFY:FONTS */';
 const analysisEntryMarker = '/* ARCHIFY:ANALYSIS_ENTRY_CSS */';
 const exportMarker = '/* ARCHIFY:EXPORT */';
 const cleanupMarker = '/* ARCHIFY:EXPORT_CLEANUP */';
+const excalidrawMarker = '/* ARCHIFY:EXCALIDRAW_SCENE */';
 const chromeMarker = '/* ARCHIFY:CHROME_LAYOUT */';
 const cameraMarker = '/* ARCHIFY:CAMERA */';
 const radarMarker = '/* ARCHIFY:RADAR */';
@@ -27,8 +28,9 @@ const routeMarker = '/* ARCHIFY:ROUTE_PROBE */';
 const focusMarker = '/* ARCHIFY:FOCUS */';
 const sketchMarker = '/* ARCHIFY:SKETCH_SURFACE */';
 const editMarker = '/* ARCHIFY:DIRECT_EDIT */';
-const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker, edit: editMarker };
-const scriptSlots = Object.values(fragments).filter(slot => ![cleanupMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
+const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, excalidraw: excalidrawMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker, edit: editMarker };
+const exportChildren = { cleanup: cleanupMarker, excalidraw: excalidrawMarker };
+const scriptSlots = Object.values(fragments).filter(slot => ![cleanupMarker, excalidrawMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
 const fragmentFiles = (f, name) => Array.isArray(f[name]) ? f[name] : [f[name]];
 
 function fixture(t) {
@@ -41,6 +43,7 @@ function fixture(t) {
   fs.mkdirSync(path.join(root, analysisClient), { recursive: true });
   fs.copyFileSync(path.join(repoRoot, analysisClient, 'entry.css'), path.join(root, analysisClient, 'entry.css'));
   fs.copyFileSync(path.join(repoRoot, 'archify/renderers/shared/path-semantics.mjs'), path.join(root, 'archify/renderers/shared/path-semantics.mjs'));
+  fs.copyFileSync(path.join(repoRoot, 'archify/renderers/shared/excalidraw-export.mjs'), path.join(root, 'archify/renderers/shared/excalidraw-export.mjs'));
   fs.cpSync(path.join(repoRoot, 'viewer'), path.join(root, 'viewer'), { recursive: true });
   const output = path.join(root, 'archify/assets/template.html');
   fs.copyFileSync(path.join(repoRoot, 'scripts/generate-viewer.mjs'), path.join(root, 'scripts/generate-viewer.mjs'));
@@ -59,6 +62,7 @@ function fixture(t) {
     export: path.join(root, 'viewer/export.js'),
     reader: path.join(root, 'viewer/reader-layout.js'),
     cleanup: path.join(root, 'viewer/export-cleanup.js'),
+    excalidraw: path.join(root, 'archify/renderers/shared/excalidraw-export.mjs'),
     chrome: path.join(root, 'viewer/viewer-chrome-layout.js'),
     camera: path.join(root, 'viewer/viewer-camera.js'),
     radar: path.join(root, 'viewer/semantic-radar.js'),
@@ -101,8 +105,8 @@ test('the generated Viewer declares color-scheme for the chosen theme', (t) => {
   assert.match(generated, /<meta name="color-scheme" content="dark light">/);
   // Bare color-scheme declarations (not prefers-color-scheme queries) must
   // sit in their own theme block, so native browser UI follows data-theme.
-  const darkBlock = generated.indexOf('[data-theme="dark"] {');
-  const lightBlock = generated.indexOf('[data-theme="light"] {');
+  const darkBlock = generated.search(/\[data-theme="dark"\]\s*\{/);
+  const lightBlock = generated.search(/\[data-theme="light"\]\s*\{/);
   const darkDecl = generated.search(/(?<!prefers-)color-scheme:\s*dark/);
   const lightDecl = generated.search(/(?<!prefers-)color-scheme:\s*light/);
   assert.ok(darkBlock !== -1, 'dark theme block exists');
@@ -153,14 +157,26 @@ test('editing any authoritative source requires explicit regeneration', (t) => {
   const inputs = [f.shell, ...Object.keys(fragments).flatMap((fragment) => fragmentFiles(f, fragment))];
   for (const input of inputs) {
     const previous = fs.readFileSync(f.output);
-    fs.appendFileSync(input, '\n/* source change */\n');
+    const isCss = input === f.fonts || input === f.analysisEntry || f.viewerCss.includes(input);
+    if (input === f.excalidraw) {
+      const src = fs.readFileSync(input, 'utf8');
+      fs.writeFileSync(input, src.replace('const sketch =', 'const sourceChange = 1;\n  const sketch ='));
+    } else if (input === f.shell) {
+      fs.appendFileSync(input, '\n<meta name="archify-source-change" content="1">\n');
+    } else if (input === f.fonts) {
+      fs.appendFileSync(input, '\n/* source change */\n');
+    } else if (isCss) {
+      fs.appendFileSync(input, '\n.archify-source-change{display:none}\n');
+    } else {
+      fs.appendFileSync(input, '\nvoid 0;\n');
+    }
     const stale = f.run('--check');
-    assert.equal(stale.status, 1);
+    assert.equal(stale.status, 1, path.relative(f.root, input));
     assert.match(stale.stderr, /stale.*generate:viewer/);
     assert.deepEqual(fs.readFileSync(f.output), previous);
     assert.equal(f.run().status, 0);
     assert.equal(f.run('--check').status, 0);
-    assert.notDeepEqual(fs.readFileSync(f.output), previous);
+    assert.notDeepEqual(fs.readFileSync(f.output), previous, path.relative(f.root, input));
   }
 });
 
@@ -189,7 +205,11 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
   fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${scriptSlots.join('\n')}\n</script>\n`);
   for (const fragment of Object.keys(fragments)) {
     for (const file of fragmentFiles(f, fragment)) {
-      fs.writeFileSync(file, `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n` : ''}`);
+      if (fragment === 'excalidraw') {
+        fs.writeFileSync(file, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene(svg) {\n  return svg;\n}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n');
+      } else {
+        fs.writeFileSync(file, `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
+      }
     }
   }
   generateViewer({ root: f.root });
@@ -213,15 +233,16 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
   }
   await rejectsWithoutOverwrite('missing shell', f.shell, () => fs.unlinkSync(f.shell), /ENOENT/);
   for (const [fragment, slot] of Object.entries(fragments)) {
-    const owner = fragment === 'cleanup' ? f.export : f.shell;
-    const expectedMarkerError = fragment === 'cleanup'
-      ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+    const isExportChild = fragment in exportChildren;
+    const owner = isExportChild ? f.export : f.shell;
+    const childError = isExportChild
+      ? new RegExp(`export\\.js must contain exactly one ${slot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker\\.`)
       : markerError(slot, 0);
     await rejectsWithoutOverwrite(`${fragment}: missing marker`, owner,
-      () => fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, '')), expectedMarkerError);
+      () => fs.writeFileSync(owner, fs.readFileSync(owner, 'utf8').replace(slot, '')), childError);
     await rejectsWithoutOverwrite(`${fragment}: duplicate marker`, owner,
-      () => fs.appendFileSync(owner, slot), fragment === 'cleanup'
-        ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+      () => fs.appendFileSync(owner, slot), isExportChild
+        ? childError
         : markerError(slot, 2));
     for (const file of fragmentFiles(f, fragment)) {
       const label = path.relative(f.root, file);
@@ -229,19 +250,85 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
       await rejectsWithoutOverwrite(`${label}: empty fragment`, file, () => fs.writeFileSync(file, ' \n'), /empty/);
       for (const [embedded, embeddedSlot] of Object.entries(fragments)) {
         const viewerRelative = path.relative(path.join(f.root, 'viewer'), file).split(path.sep).join('/');
-        const expected = fragment === 'export' && embedded === 'cleanup'
-          ? /export\.js must contain exactly one \/\* ARCHIFY:EXPORT_CLEANUP \*\/ marker\./
+        const expected = fragment === 'export' && embedded in exportChildren
+          ? new RegExp(`export\\.js must contain exactly one ${embeddedSlot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker\\.`)
           : new RegExp(`Unexpected ${embeddedSlot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} marker in ${viewerRelative.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`);
         await rejectsWithoutOverwrite(`${label}: ${embedded} marker`, file,
           () => fs.appendFileSync(file, embeddedSlot), expected);
       }
     }
   }
+  await rejectsWithoutOverwrite('excalidraw: missing start marker', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, 'export function excalidrawScene() {\n}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), /EXCALIDRAW_SCENE_START/);
+  await rejectsWithoutOverwrite('excalidraw: missing end marker', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() {\n}\n'), /EXCALIDRAW_SCENE_END/);
+  await rejectsWithoutOverwrite('excalidraw: duplicate start marker', f.excalidraw,
+    () => fs.appendFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\n'), /EXCALIDRAW_SCENE_START/);
+  await rejectsWithoutOverwrite('excalidraw: misordered markers', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_END\nexport function excalidrawScene() {\n}\n// ARCHIFY:EXCALIDRAW_SCENE_START\n'), /after/);
+  await rejectsWithoutOverwrite('excalidraw: non-declaration block', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nfunction other() {}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), /begin with export function excalidrawScene/);
+  await rejectsWithoutOverwrite('excalidraw: invalid generated script syntax', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() {\n  return 1;\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), SyntaxError);
+  await rejectsWithoutOverwrite('script validation: closing tag with trailing whitespace', f.shell,
+    () => fs.writeFileSync(f.shell, `${fs.readFileSync(f.shell, 'utf8')}\n<script>const broken = ;</script >\n`), SyntaxError);
+  await rejectsWithoutOverwrite('script validation: data-type="module" does not skip classic script validation', f.shell,
+    () => fs.writeFileSync(f.shell, `${fs.readFileSync(f.shell, 'utf8')}\n<script data-type="module">const broken = ;</script>\n`), SyntaxError);
 });
 
-test('assembly preserves literal replacement tokens, Unicode and source line endings', (t) => {
+test('classic script validation skips JSON data blocks and ES modules while validating classic scripts', (t) => {
   const f = fixture(t);
-  const reader = '// $& $\' $` $$ 中文 \u{1f5fa}\r\n(function () {})();\r\n';
+  fs.writeFileSync(f.shell, [
+    `<style>${fontsMarker}</style><style>${viewerCssMarker}</style><style>${analysisEntryMarker}</style>`,
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication"}</script>',
+    '<script type="module">export const ok = 1;</script>',
+    `<script data-type="module">\n${scriptSlots.join('\n')}\n</script >`,
+  ].join('\n'));
+  for (const fragment of Object.keys(fragments)) {
+    for (const file of fragmentFiles(f, fragment)) {
+      if (fragment === 'excalidraw') {
+        fs.writeFileSync(file, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() { return {}; }\n// ARCHIFY:EXCALIDRAW_SCENE_END\n');
+      } else {
+        fs.writeFileSync(file, `/* ${fragment} */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
+      }
+    }
+  }
+  generateViewer({ root: f.root });
+  assert.ok(fs.readFileSync(f.output, 'utf8').includes('application/ld+json'));
+});
+
+test('excalidrawScene extraction ignores commented fake declarations and preserves unindented nested braces', (t) => {
+  const f = fixture(t);
+  const realBody = 'function excalidrawScene(svg) {\n  if (svg) {\n    return svg;\n}\n  return null;\n}';
+  fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${scriptSlots.join('\n')}\n</script>\n`);
+  for (const fragment of Object.keys(fragments)) {
+    for (const file of fragmentFiles(f, fragment)) {
+      if (fragment === 'excalidraw') {
+        fs.writeFileSync(file, [
+          '// export function excalidrawScene() { return "fake"; }',
+          '/* export function excalidrawScene() {',
+          '} */',
+          '// ARCHIFY:EXCALIDRAW_SCENE_START',
+          `export ${realBody}`,
+          '// ARCHIFY:EXCALIDRAW_SCENE_END',
+          '',
+        ].join('\n'));
+      } else {
+        fs.writeFileSync(file, `/* ${fragment} */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
+      }
+    }
+  }
+  generateViewer({ root: f.root });
+  const generated = fs.readFileSync(f.output, 'utf8');
+  const expected = compactJs(realBody);
+  assert.ok(generated.includes(expected), 'unindented nested brace must remain intact inside extracted excalidrawScene');
+  assert.ok(!generated.includes('return "fake"') && !generated.includes('return"fake"'), 'commented fake declarations outside markers must be ignored');
+});
+
+test('assembly preserves literal replacement tokens, Unicode and verbatim font bytes', (t) => {
+  const f = fixture(t);
+  const literal = "$& $' $` $$ 中文 \u{1f5fa}";
+  const reader = `// ${literal}\r\n(function () { return "${literal}"; })();\r\n`;
   const css = '/* === TOKENS === */\r\n:root { --x: 1; }';
   const tokens = "/* $& $' $` $$ 中文 */\r\n";
   const fonts = tokens + '/* === FONT TOKENS === */\r\n@font-face { src: url(data:font/woff2;base64,AA==); }\r\n';
@@ -250,22 +337,92 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   f.viewerCss.forEach((file, index) => fs.writeFileSync(file, cssSources[index]));
   fs.writeFileSync(f.fonts, fonts);
   fs.writeFileSync(f.analysisEntry, css);
-  fs.writeFileSync(f.export, reader + cleanupMarker);
+  const excalidrawBody = `function excalidrawScene(svg) {\r\n  return "${literal}";\r\n}`;
+  fs.writeFileSync(f.export, reader + cleanupMarker + excalidrawMarker);
   fs.writeFileSync(f.cleanup, reader);
+  fs.writeFileSync(f.excalidraw, `// ARCHIFY:EXCALIDRAW_SCENE_START\r\nexport ${excalidrawBody}\r\n// ARCHIFY:EXCALIDRAW_SCENE_END\r\n`);
   for (const [name, slot] of Object.entries(fragments)) {
     if (scriptSlots.includes(slot) && slot !== exportMarker) fs.writeFileSync(f[name], reader);
   }
   const generated = f.run();
   assert.equal(generated.status, 0, generated.stderr);
-  // CSS fragments are concatenated in order, then each non-empty line gets a
-  // four-space reindent. The font source is injected verbatim, including CRLF.
-  const indentedCss = f.viewerCss.map((_, index) => `    ${tokens}\r\n    :root { --index: ${index}; }\r\n`).join('');
-  const indentedEntry = '    /* === TOKENS === */\r\n    :root { --x: 1; }';
-  assert.equal(
-    fs.readFileSync(f.output, 'utf8'),
-    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader.repeat(scriptSlots.length + 1)}</script>\n`,
-  );
+  const output = fs.readFileSync(f.output, 'utf8');
+  // The font source is injected verbatim, including comments and CRLF.
+  assert.ok(output.includes(`<style id="archify-fonts">\r\n${fonts}</style>`), 'fonts must remain verbatim');
+  // Non-font CSS is compacted with comments stripped and declarations preserved.
+  const expectedCss = f.viewerCss.map((_, index) => `:root{--index:${index}}`).join('');
+  assert.ok(output.includes(`<style>${expectedCss}</style>`), 'viewer CSS must compact cleanly');
+  assert.ok(output.includes('<style>:root{--x:1}</style>'), 'analysis entry CSS must compact cleanly');
+  // Literal replacement tokens and Unicode inside JS string literals survive intact.
+  const expectedJs = compactJs(reader.repeat(2) + excalidrawBody + reader.repeat(scriptSlots.length - 1));
+  assert.ok(output.includes(`<script>${expectedJs}</script>`), 'JS literals and Unicode must survive compaction');
   assert.equal(f.run('--check').status, 0);
+});
+
+test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
+  const js = [
+    'const re = /a\\/b[c/d]e/gi;',
+    'const div = (10 + 2) / 3;',
+    'if (re.test("x")) /ok/.test("ok");',
+    'const tpl = `a ${`b ${1 + 2}`} \\${c}`;',
+    'const ops = a + +b + (c - -d) + (e-- > f) + (g < !h) + (1 .toString());',
+    'const t = ok ? .5 : 1;',
+    'var ok = /x/ instanceof RegExp;',
+    'var of = 6; var n1 = of / 2;',
+    'var n2 = function() {} / 2;',
+    'var n3 = function named() {} / 2;',
+    'for (const v of /ab/g) {}',
+    'const x = /* multi\nline */ 1;',
+    'return /* comment */ re;',
+    '// trailing comment',
+  ].join('\n');
+  const outJs = compactJs(js);
+  assert.equal(outJs, [
+    'const re=/a\\/b[c/d]e/gi;',
+    'const div=(10+2)/3;',
+    'if(re.test("x"))/ok/.test("ok");',
+    'const tpl=`a ${`b ${1+2}`} \\${c}`;',
+    'const ops=a+ +b+(c- -d)+(e-- >f)+(g< !h)+(1 .toString());',
+    'const t=ok?.5:1;',
+    'var ok=/x/ instanceof RegExp;',
+    'var of=6;var n1=of/2;',
+    'var n2=function(){}/2;',
+    'var n3=function named(){}/2;',
+    'for(const v of/ab/g){}',
+    'const x=\n1;',
+    'return re;',
+  ].join('\n'));
+
+  const css = [
+    '/* leading comment */',
+    '@media (min-width: 10px) and (max-width: 20px) {',
+    '  .a :hover { width: calc(100% - 20px); background: url("data:image/svg+xml,a b"); }',
+    '}',
+    '.a /* note */ :hover { color: red; }',
+    '.u { background: url(a\\)/* c */b); }',
+    '.x/*sep*/.y { content: "/* keep */"; }',
+    '.m { color: red; }',
+  ].join('\n');
+  assert.equal(
+    compactCss(css),
+    '@media (min-width:10px) and (max-width:20px){.a :hover{width:calc(100% - 20px);background:url("data:image/svg+xml,a b")}}.a :hover{color:red}.u{background:url(a\\)/* c */b)}.x.y{content:"/* keep */"}.m{color:red}',
+  );
+
+  const html = [
+    '  <!-- drop me -->',
+    '      <!-- ARCHIFY:SVG_SLOT_START -->',
+    '    <!-- ARCHIFY:I18N_DATA -->',
+    '      <p class="subtitle">[Subtitle description]</p>',
+    '  <p>A<code>x</code>B</p>',
+    '  <p>A <code>x</code> B</p>',
+    '  <div title="first',
+    '      second">x</div>',
+    '  <pre>  keep   spaces  </pre>',
+  ].join('\n');
+  assert.equal(
+    compactHtml(html),
+    '      <!-- ARCHIFY:SVG_SLOT_START -->\n    <!-- ARCHIFY:I18N_DATA -->\n<p class="subtitle">[Subtitle description]</p>\n<p>A<code>x</code>B</p>\n<p>A <code>x</code> B</p>\n<div title="first\n      second">x</div>\n<pre>  keep   spaces  </pre>',
+  );
 });
 
 test('an invalid invocation cannot silently regenerate the template', (t) => {
@@ -277,20 +434,22 @@ test('an invalid invocation cannot silently regenerate the template', (t) => {
   assert.deepEqual(fs.readFileSync(f.output), previous);
 });
 
-for (const placement of ['additional shell slot', 'moved to shell']) {
-  test(`Cleanup ownership rejects ${placement} without overwriting output`, (t) => {
-    const f = fixture(t);
-    const previous = fs.readFileSync(f.output);
-    fs.appendFileSync(f.shell, cleanupMarker);
-    if (placement === 'moved to shell') {
-      fs.writeFileSync(f.export, fs.readFileSync(f.export, 'utf8').replace(cleanupMarker, ''));
-    }
-    for (const args of [[], ['--check']]) {
-      const result = f.run(...args);
-      assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stderr, /marker/);
-      assert.deepEqual(fs.readFileSync(f.output), previous);
-      assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['template.html']);
-    }
-  });
+for (const [name, childSlot] of [['Cleanup', cleanupMarker], ['Excalidraw', excalidrawMarker]]) {
+  for (const placement of ['additional shell slot', 'moved to shell']) {
+    test(`${name} ownership rejects ${placement} without overwriting output`, (t) => {
+      const f = fixture(t);
+      const previous = fs.readFileSync(f.output);
+      fs.appendFileSync(f.shell, childSlot);
+      if (placement === 'moved to shell') {
+        fs.writeFileSync(f.export, fs.readFileSync(f.export, 'utf8').replace(childSlot, ''));
+      }
+      for (const args of [[], ['--check']]) {
+        const result = f.run(...args);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, /marker/);
+        assert.deepEqual(fs.readFileSync(f.output), previous);
+        assert.deepEqual(fs.readdirSync(path.dirname(f.output)), ['template.html']);
+      }
+    });
+  }
 }

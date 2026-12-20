@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.6-dev.1">
+  <meta name="generator" content="archify 3.4.1-dev.1">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>[PROJECT NAME] Architecture Diagram</title>
   <script>
@@ -30,6 +30,7 @@
           theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-resolved', '1');
       } catch (_) {}
     })();
   </script>
@@ -678,10 +679,10 @@
 
   <!-- ARCHIFY:FEEDBACK_START -->
   <footer class="page-feedback no-print" aria-label="{{i18n:viewer.feedback.label}}">
-    <a class="page-feedback-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer">
+    <a class="page-feedback-brand" href="https://archify.si" target="_blank" rel="noopener noreferrer">
       <span class="page-feedback-mark" aria-hidden="true"></span>
       <span class="page-feedback-words">
-        <span class="page-feedback-name">Archify</span>
+        <span class="page-feedback-name">Archify <span class="page-feedback-domain">· archify.si</span></span>
         <span class="page-feedback-tagline">{{i18n:viewer.feedback.tagline}}</span>
       </span>
     </a>
@@ -1142,6 +1143,7 @@
 
       function apply(theme) {
         html.setAttribute('data-theme', theme);
+        html.setAttribute('data-theme-resolved', '1');
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
         syncSketchSurface();

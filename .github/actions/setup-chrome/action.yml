@@ -18,7 +18,7 @@ runs:
            [[ "$version" =~ ^Google\ Chrome\ ([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 120 )); then
           profile="$(mktemp -d)"
           trap 'rm -rf "$profile"' EXIT
-          if timeout 15 "$chrome" --headless=new --disable-gpu --user-data-dir="$profile" --dump-dom about:blank >/dev/null; then
+          if timeout -k 5 15 "$chrome" --headless=new --disable-gpu --user-data-dir="$profile" --dump-dom about:blank >/dev/null; then
             echo "Using $version"
             echo "path=$chrome" >> "$GITHUB_OUTPUT"
           fi

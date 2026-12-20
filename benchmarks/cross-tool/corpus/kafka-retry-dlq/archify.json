@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Kafka Retry Topics and DLQ",
+    "quality_profile": "standard",
+    "viewBox": [
+      1180,
+      620
+    ],
+    "output": "kafka-retry-dlq.html"
+  },
+  "stages": [
+    {
+      "label": "Producer"
+    },
+    {
+      "label": "Topic"
+    },
+    {
+      "label": "Consumer"
+    },
+    {
+      "label": "Retry Tiers"
+    },
+    {
+      "label": "DLQ & Store"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "producer",
+      "type": "backend",
+      "label": "Order Producer",
+      "sublabel": "checkout events",
+      "stage": 0,
+      "row": 1
+    },
+    {
+      "id": "main_topic",
+      "type": "messagebus",
+      "label": "orders.events",
+      "sublabel": "12 partitions",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "consumer",
+      "type": "backend",
+      "label": "Billing Consumer",
+      "sublabel": "idempotent group",
+      "stage": 2,
+      "row": 1
+    },
+    {
+      "id": "retry_5s",
+      "type": "messagebus",
+      "label": "orders.retry.5s",
+      "sublabel": "short delay",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "retry_1m",
+      "type": "messagebus",
+      "label": "orders.retry.1m",
+      "sublabel": "backoff tier",
+      "stage": 3,
+      "row": 2
+    },
+    {
+      "id": "dlq",
+      "type": "security",
+      "label": "orders.dlq",
+      "sublabel": "poison messages",
+      "stage": 4,
+      "row": 0
+    },
+    {
+      "id": "ops",
+      "type": "external",
+      "label": "On-Call Alert",
+      "sublabel": "SRE triage",
+      "stage": 4,
+      "row": 1
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Billing DB",
+      "sublabel": "ledger commit",
+      "stage": 4,
+      "row": 2
+    }
+  ],
+  "flows": [
+    {
+      "from": "producer",
+      "to": "main_topic",
+      "label": "publish event",
+      "variant": "emphasis"
+    },
+    {
+      "from": "main_topic",
+      "to": "consumer",
+      "label": "consume batch",
+      "variant": "emphasis"
+    },
+    {
+      "from": "consumer",
+      "to": "db",
+      "label": "commit charge",
+      "variant": "emphasis"
+    },
+    {
+      "from": "consumer",
+      "to": "retry_5s",
+      "label": "transient fail",
+      "variant": "dashed",
+      "labelDy": -18
+    },
+    {
+      "from": "retry_5s",
+      "to": "consumer",
+      "label": "requeue 5s",
+      "variant": "dashed",
+      "labelDy": 24
+    },
+    {
+      "from": "retry_5s",
+      "to": "retry_1m",
+      "label": "still failing",
+      "variant": "security",
+      "labelAt": [
+        745,
+        201
+      ]
+    },
+    {
+      "from": "retry_1m",
+      "to": "consumer",
+      "label": "requeue 1m",
+      "variant": "dashed"
+    },
+    {
+      "from": "retry_1m",
+      "to": "dlq",
+      "label": "max retries",
+      "variant": "security"
+    },
+    {
+      "from": "dlq",
+      "to": "ops",
+      "label": "page on-call",
+      "variant": "security",
+      "labelDx": 92,
+      "labelDy": 56
+    }
+  ]
+}
