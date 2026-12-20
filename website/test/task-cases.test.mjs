@@ -7,15 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
-import { galleryManifest, taskCases } from '../src/data/task-cases.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 import { canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { selectedArtifacts, validateTaskCases } from '../scripts/publish-seo.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
 const output = path.join(website, cloudflare ? 'dist-cloudflare' : 'dist');
+const galleryManifest = JSON.parse(fs.readFileSync(path.join(docs, 'gallery/manifest.json'), 'utf8'));
 const selected = selectedArtifacts(docs);
 const nodes = node => [node, ...(node.childNodes || []).flatMap(nodes)];
 const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;

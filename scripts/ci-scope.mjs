@@ -70,7 +70,7 @@ const storyPresentationFiles = new Set([
 const viewerInteraction = /^viewer\/(?:focus|intent-trace|node-finder|node-outline|route-probe|semantic-lens)\.js$/;
 const viewerWithoutMedia = new Set(['viewer/README.md', 'viewer/tree-branches.js']);
 const viewerMediaFixtures = new Set([
-  'docs/gallery/artifacts/production-deployment.architecture.html', 'examples/checkout-platform-delta.html',
+  'archify/examples/production-deployment.architecture.json', 'examples/checkout-platform-delta.html',
   'archify/examples/web-app.architecture.json', 'archify/examples/cache-miss-request.sequence.json',
   'archify/examples/product-analytics.dataflow.json', 'archify/examples/agent-run.lifecycle.json',
 ]);
@@ -115,6 +115,8 @@ export function classifyPaths(paths, onFullPath) {
   let sharedRenderChanged = false;
   let requireFull = false;
   for (const name of paths) {
+    if (name === dispatch || name === viewerTemplate || (name.startsWith('viewer/') && name !== 'viewer/README.md')
+        || /^archify\/(?:examples|renderers|explainer|locales)\/.*\.(?:mjs|js|json|css|html)$/.test(name)) plan.website = true;
     if (/^(docs|examples|archify\/examples)\/.*\.(html|svg)$/.test(name) && !name.startsWith('docs/assets/community/')) own('artifact');
     if (/^examples\/checkout-platform-delta\.(html|receipt\.json)$/.test(name)) own('delta');
     if (viewerMediaFixtures.has(name)) media.add('viewer');
@@ -181,9 +183,13 @@ export function classifyPaths(paths, onFullPath) {
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
       if (name === 'docs/mcp.md') own('mcp');
-      if (/^docs\/gallery\//.test(name)) own('site');
+      if (name === 'website/src/data/gallery-presentation.mjs') {
+        own('site');
+        media.add('viewer');
+      }
+      if (name === 'website/src/data/published-cases.mjs' || /^docs\/cases\/.*(?:\.json|\.archify\.md)$/.test(name)) own('artifact');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
-      if (name === 'docs/cases/explainer/p99-tail-latency.archify.md') own('explainer-privacy');
+      if (/^docs\/cases\/explainer\/.*\.archify\.md$/.test(name)) own('explainer-privacy');
       if (/^docs\/specs\/explainer\/examples\/(?:comparison|mechanism|diagram)\.md$/.test(name)) own('explainer-examples');
       if (name === 'docs/artifact-install-v2-measurement.md') own('start-metrics');
       continue;
@@ -268,7 +274,7 @@ export function classifyPaths(paths, onFullPath) {
         media.add('full');
       }
       own('viewer');
-      // Checked-in gallery, showcase, and checkout delta embed this CSS and template, not the README.
+      // Gallery, showcase, and checkout delta embed this CSS and template, not the README.
       if ((name.startsWith('viewer/') && name !== 'viewer/README.md') || name === viewerTemplate) own('viewer-artifacts');
       plan.generated = plan.browser = plan.package = true; continue;
     }
@@ -281,6 +287,9 @@ export function classifyPaths(paths, onFullPath) {
       if (name === 'archify/references/pr-review.md') own('pr');
       own('authoring'); plan.generated = plan.package = true;
       if (name.startsWith('archify/recipes/')) plan.website = true;
+      if (name.startsWith('archify/examples/') && name.endsWith('.json')) {
+        own('site');
+      }
       continue;
     }
     if (name === 'scripts/replay-corpus.mjs') { own('corpus-replay'); continue; }
@@ -347,6 +356,15 @@ export function classifyPaths(paths, onFullPath) {
       paths.every(atlasOnlyCompanion)) {
     plan.browserProfile = 'atlas';
   }
+  // Gallery fixtures used to arrive as HTML changes. Exercise their current
+  // browser consumer even when the only edit is a canonical example.
+  if (plan.owners.includes('site')) {
+    if (!plan.browser) plan.browserProfile = 'changed';
+    plan.browser = true;
+    if (plan.browserProfile === 'changed' && !plan.browserTests.includes('test/visual-check.test.mjs')) {
+      plan.browserTests.push('test/visual-check.test.mjs');
+    }
+  }
   if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'review-skill', 'readme-assets', 'dsh-docs', 'compatibility-gate', 'release-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
   // These inputs cannot change the public CLI or its compatibility smoke.
   // A change to the smoke itself must still exercise every supported runtime.
@@ -380,7 +398,8 @@ const windowsInputs = [
 const cloudflareInputs = [
   /(?:^|\/)cloudflare\//,
   /(?:^|\/)(?:[^/]*cloudflare[^/]*|wrangler\.[^/]+|_headers|_redirects|_routes\.json)$/,
-  /^website\/(?:astro\.config\.mjs|scripts\/(?:site-target|publish-seo)\.mjs|src\/(?:data\/(?:site-urls|localize-html)\.mjs|layouts\/SiteLayout\.astro|scripts\/site-language\.js)|test\/deployment-target\.test\.mjs)$/,
+  /^scripts\/build-gallery\.mjs$/,
+  /^website\/(?:astro\.config\.mjs|scripts\/(?:site-target|stage-public|publish-seo)\.mjs|src\/(?:data\/(?:site-urls|localize-html)\.mjs|layouts\/SiteLayout\.astro|scripts\/site-language\.js)|test\/deployment-target\.test\.mjs)$/,
   /^\.github\/workflows\/ci\.yml$/,
 ];
 

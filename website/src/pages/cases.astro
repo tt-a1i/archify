@@ -3,7 +3,9 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import css from '../styles/cases-hub.css?raw';
 import { sourceCases } from '../data/source-cases.mjs';
-import { taskCases, galleryManifest } from '../data/task-cases.mjs';
+import { taskCases } from '../data/task-cases.mjs';
+
+import { gallery as galleryManifest } from '../data/site';
 
 interface Props { lang?: 'en' | 'zh' }
 const { lang = 'en' } = Astro.props;

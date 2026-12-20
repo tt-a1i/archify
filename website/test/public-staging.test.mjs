@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { stagePublic } from '../scripts/stage-public.mjs';
+import { stagePublic, stageSite } from '../scripts/stage-public.mjs';
 
-test('public staging retains required downloads, site assets and published cases', t => {
+test('public staging retains required downloads, site assets and published cases', async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-public-assets-'));
   t.after(() => fs.rmSync(output, { recursive: true, force: true }));
-  stagePublic(fileURLToPath(new URL('../../', import.meta.url)), output);
+  await stageSite(fileURLToPath(new URL('../../', import.meta.url)), output);
   // Keep these public URLs independent of the staging predicate and case catalog.
   const required = [
     '.nojekyll', 'llms.txt', 'skill-updates/archify/stable.json', 'gallery/manifest.json',
@@ -22,6 +22,9 @@ test('public staging retains required downloads, site assets and published cases
     'assets/sponsors/yuzuapi-logo-light.svg', 'assets/sponsors/yuzuapi-logo-dark.svg',
     'cases/community/shanghai-citywalk.html', 'cases/mco-runtime.architecture.json',
     'cases/explainer/finalize-delivery.html', 'cases/explainer/finalize-delivery.archify.md',
+    'cases/life/leave-plan.workflow.html', 'cases/life/monthly-money.dataflow.html', 'cases/life/renting.sequence.html',
+    'cases/mermaid-migration.workflow.html', 'cases/explainer/tls-first-visit.html',
+    'cases/explainer/p99-tail-latency.html', 'cases/explainer/first-rental.html',
     'cases/life/job-search.lifecycle.html', 'cases/life/job-search.lifecycle.json',
     'cases/astron-agent-runtime.architecture.visual-check.html',
     'cases/astron-agent-runtime.architecture.visual-check.json',
@@ -165,6 +168,13 @@ test('public staging excludes internal and untracked files and rejects symlinks 
     git('add', 'website/public/cases/demo.html');
     assert.throws(() => stagePublic(root, output), /Duplicate public URL/);
     git('rm', '--cached', 'website/public/cases/demo.html');
+    for (const file of ['website/public/gallery/manifest.json', 'website/public/cases/life/renting.sequence.html',
+      'website/public/cases/life/renting.sequence.json', 'docs/gallery/artifacts/web-app.architecture.html']) {
+      write(file, 'shadow');
+      git('add', file);
+      assert.throws(() => stagePublic(root, output), /Duplicate public URL/);
+      git('rm', '--cached', file);
+    }
     write('website/public/index.html', 'shadow');
     git('add', 'website/public/index.html');
     assert.throws(() => stagePublic(root, output), /shadows an Astro page/);

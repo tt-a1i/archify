@@ -1,3 +1,5 @@
+import { fixtureRoot } from './helpers/site-artifacts.mjs';
+import { stageSite } from '../website/scripts/stage-public.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +20,7 @@ const artifactRoots = [
   'experiments',
 ];
 
-function trackedHtmlArtifacts() {
+function trackedHtmlArtifacts(generated) {
   const tracked = spawnSync('git', ['ls-files', '-z', '--', ...artifactRoots], {
     cwd: repoRoot,
     encoding: 'buffer',
@@ -26,7 +28,7 @@ function trackedHtmlArtifacts() {
   assert.equal(tracked.status, 0, tracked.stderr.toString());
   return tracked.stdout.toString()
     .split('\0')
-    .filter((entry) => entry.endsWith('.html'))
+    .filter((entry) => entry.endsWith('.html') && !generated.has(entry))
     .sort();
 }
 
@@ -49,14 +51,19 @@ test('artifact SVG extraction follows HTML quoting and preserves SVG document bo
   assert.doesNotThrow(() => parseXml(inheritedNamespace.direct[0]));
 });
 
-test('tracked browsable HTML embeds well-formed XML SVG', () => {
-  const artifacts = trackedHtmlArtifacts();
+test('tracked and staged HTML embed well-formed XML SVG', async () => {
+  const root = fixtureRoot();
+  await stageSite(repoRoot, root);
+  const generated = new Map(fs.readdirSync(root, { recursive: true })
+    .filter(file => file.endsWith('.html'))
+    .map(file => ['docs/' + file.split(path.sep).join('/'), path.join(root, file)]));
+  const artifacts = trackedHtmlArtifacts(generated);
   const checkoutArtifact = 'examples/checkout-platform-delta.html';
   assert.ok(artifacts.includes(checkoutArtifact), 'expected the tracked Checkout compare artifact');
   let checkoutSvgs;
 
-  for (const relative of artifacts) {
-    const html = fs.readFileSync(path.join(repoRoot, relative), 'utf8');
+  for (const relative of [...artifacts, ...generated.keys()]) {
+    const html = fs.readFileSync(generated.get(relative) ?? path.join(repoRoot, relative), 'utf8');
     const extracted = extractSvgs(html);
     if (relative === checkoutArtifact) checkoutSvgs = extracted;
     const svgs = [...extracted.direct, ...extracted.embedded];

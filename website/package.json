@@ -10,8 +10,9 @@
     "dev": "node scripts/stage-public.mjs && astro dev",
     "build": "node scripts/stage-public.mjs && astro build",
     "preview": "astro preview",
-    "check": "astro check",
-    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/stage-public.mjs && astro check",
+    "test": "pnpm run build && pnpm run test:built",
+    "test:built": "node --test test/*.test.mjs",
     "test:browser": "node scripts/run-browser-tests.mjs"
   },
   "dependencies": {

@@ -29,7 +29,7 @@ test('deployment publishes only the declared case metadata while retaining every
     const canonical = all.filter(node => attr(node, 'rel') === 'canonical');
     assert.deepEqual(canonical.map(node => attr(node, 'href')), [`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`], entry.artifact);
     assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
-    const original = fs.readFileSync(new URL(`../../docs/${entry.artifact}`, import.meta.url), 'utf8');
+    const original = fs.readFileSync(new URL(`../.public/${entry.artifact}`, import.meta.url), 'utf8');
     const expected = entry.documentDescription ? cleanDocumentDescriptionMeta(original) : original;
     assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), Buffer.from(expected));
     if (entry.input !== null) {
@@ -92,7 +92,7 @@ test('deployment preserves standalone proof outside its exact metadata block and
   assert.equal(published.split(SEO_BLOCK_END).length, 2);
   const start = published.indexOf(SEO_BLOCK_START), end = published.indexOf(SEO_BLOCK_END) + SEO_BLOCK_END.length;
   assert.ok(start > published.indexOf('<head>') && end < published.indexOf('</head>'));
-  const entry = JSON.parse(fs.readFileSync(new URL('../../docs/gallery/manifest.json', import.meta.url), 'utf8')).entries.find(entry => entry.artifact === file);
+  const entry = JSON.parse(fs.readFileSync(new URL('../.public/gallery/manifest.json', import.meta.url), 'utf8')).entries.find(entry => entry.artifact === file);
   const presentation = CASES.find(item => item.id === entry.id);
   const block = published.slice(start, end) + '\n';
   assert.equal(block, artifactMetadata(entry, presentation, { target }));
@@ -102,7 +102,7 @@ test('deployment preserves standalone proof outside its exact metadata block and
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(structured.attrs.length, 1);
   assert.equal(JSON.parse(structured.childNodes.map(node => node.value || '').join(''))['@type'], 'CreativeWork');
-  assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)));
+  assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), fs.readFileSync(new URL(`../.public/${file}`, import.meta.url)));
   assert.deepEqual(
     fs.readFileSync(new URL('skill-updates/archify/stable.json', output)),
     fs.readFileSync(new URL('../../docs/skill-updates/archify/stable.json', import.meta.url)),

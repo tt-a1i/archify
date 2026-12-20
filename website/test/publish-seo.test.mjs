@@ -11,7 +11,7 @@ import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { canonicalPath, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, cleanDocumentDescriptionMeta, SOCIAL_IMAGE, SEO_BLOCK_START, SEO_BLOCK_END, SEO_NAV_START, SEO_NAV_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
 
 test('published cases and Gallery sources use valid native diagram schemas', () => {
   // Only declared inputs are diagrams. The same directories also contain evidence receipts.

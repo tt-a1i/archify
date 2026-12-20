@@ -1,3 +1,5 @@
+import { fixtureRoot } from './helpers/site-artifacts.mjs';
+import { buildGallery } from '../scripts/build-gallery.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,8 +12,10 @@ function compare(html, name) {
   assert.deepEqual(inspect(true), inspect(false), name);
 }
 
-test('broad phase preserves fixture and generated crossing verdicts', () => {
-  for (const dir of ['fixtures', '../examples', '../docs/gallery']) {
+test('broad phase preserves fixture and generated crossing verdicts', async () => {
+  const gallery = await buildGallery(fixtureRoot());
+  for (const { artifact } of gallery.entries) compare(fs.readFileSync(path.join(fixtureRoot(), artifact), 'utf8'), artifact);
+  for (const dir of ['fixtures', '../examples']) {
     const root = fileURLToPath(new URL(dir, import.meta.url));
     for (const name of fs.readdirSync(root, { recursive: true })) {
       if (!/\.(svg|html)$/.test(name)) continue;

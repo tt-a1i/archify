@@ -19,7 +19,6 @@ Run the checks from `website/` in another terminal or after stopping the dev ser
 
 ```sh
 pnpm run check
-pnpm run build
 pnpm test
 pnpm run preview
 ```
@@ -31,23 +30,24 @@ TypeScript stays on the supported 6.x line because the Astro checker currently r
 - `src/pages/` renders the 26 routes in `sitePages` (`src/data/site-urls.mjs`) in both English and Chinese. Each language has eight main pages and 18 case articles. The homepages build as `index.html` and `zh.html`, with other Chinese routes under `zh/`. Contributor lists and cards have their own [route inventory](#contributor-cards).
 - `src/layouts/SiteLayout.astro` and `src/components/Navigation.astro`: shared document and navigation.
 - `src/components/Brand.astro`: the Archify logo in the shared navigation and homepage.
-- `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation and curated case metadata (while `scripts/build-gallery.mjs` imports only `CASES` to generate `docs/gallery/{artifacts,sources,manifest.json}`).
+- `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation and curated case metadata (while `scripts/build-gallery.mjs` imports only `CASES` to generate `.public/gallery/{artifacts,sources,manifest.json}`).
 - `src/data/site.ts`: version and content derived from the Skill package, canonical recipes and validated gallery manifest. Do not paste generated recipe JSON into pages.
 - `src/styles/` and `src/scripts/`: shared and page-specific CSS and browser scripts.
 - `public/` holds website-only static files. [`scripts/stage-public.mjs`](scripts/stage-public.mjs) copies Git-tracked files (including the repository-root `llms.txt`) into `.public/`, rejects symlinks and URL collisions, and stages Skill distribution separately. Add new static assets to Git before previewing them.
 
 The `isPublicDocsPath` allowlist in `stage-public.mjs` controls which tracked files ship from `docs/`. All paths below are relative to that directory.
 
-- `.nojekyll`, `skill-updates/archify/stable.json` and `gallery/manifest.json` (`llms.txt` is staged directly from the repository root).
-- `gallery/artifacts/*.html` and `gallery/sources/*.json`.
+- `.nojekyll`, `skill-updates/archify/stable.json` (`llms.txt` is staged directly from the repository root).
 - Only the explicit allowlist of website-referenced images and SVGs under `assets/` (top-level diagram/brand/social assets, `code-analysis-views/{atlas,atlas-3d}.png`, `explainer/*.webp`, `life/*.webp`, and active `sponsors/` logos). README banners, QR codes, payment images, and review evidence stay in Git without being staged to the public website.
 - Artifacts and available inputs listed in [`PUBLISHED_CASES`](src/data/published-cases.mjs), HTML files directly under `cases/`, and the Astron runtime visual-check JSON and light/dark PNGs at 1440×900 and 2048×1320.
 
-The legacy static HTML snapshots (`docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html`) and their page templates have been retired. The Astro project under `website/` is the single deployed website source; `scripts/build-gallery.mjs` maintains only `docs/gallery/{artifacts,sources,manifest.json}`.
+Staging generates `gallery/artifacts/*.html`, `gallery/sources/*.json` and the proof manifest from tracked Skill examples. Cases marked `render` in the inventory are built from staged inputs. Keep other case HTML in Git, including the finalize Explainer with frozen source excerpts.
+
+The legacy static HTML snapshots (`docs/index.html`, `docs/gallery.html`, `docs/guide.html`, `docs/start.html`) and their page templates have been retired. The Astro project under `website/` is the single deployed website source.
 
 ## Validation and publishing
 
-`pnpm test` checks the homepage proof, release labels, Astro anchors, gallery/start/guide DOM contracts, and privacy metrics. It verifies that allowlisted files retain their source bytes outside the exact SEO metadata block added to published HTML artifacts, and that excluded non-page files stay out of `dist/`.
+`pnpm test` builds the site and runs `pnpm run test:built`, which checks the homepage proof, release labels, Astro anchors, gallery/start/guide DOM contracts, and privacy metrics. It verifies that allowlisted files retain their source bytes outside the exact SEO metadata block added to published HTML artifacts, and that excluded non-page files stay out of `dist/`.
 
 The existing real Chrome integration suite can run against the built site, including its `/archify` deployment prefix:
 

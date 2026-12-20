@@ -19,10 +19,6 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-function normalize(text) {
-  return text.replace(/\r\n?/g, '\n');
-}
-
 function attr(node, name) {
   return node?.attrs?.find((entry) => entry.name === name)?.value;
 }
@@ -43,7 +39,8 @@ function mainSvgAnimation(html, id) {
   return attr(svgs[0], 'data-animation') || null;
 }
 
-test('generated proof gallery matches its sources, receipts, and checked-in artifacts', () => {
+test('generated proof gallery matches its sources, receipts, and subprocess output', () => {
+  fs.mkdirSync(generatedRoot);
   const output = execFileSync(process.execPath, [
     path.join(repoRoot, 'scripts', 'build-gallery.mjs'),
     generatedRoot,
@@ -82,8 +79,8 @@ test('generated proof gallery matches its sources, receipts, and checked-in arti
     .every((entry) => entry.engineeringProfile === null));
 
   for (const entry of manifest.entries) {
-    const artifact = path.join(generatedRoot, entry.artifact.replace(/^gallery\//, 'gallery/'));
-    const source = path.join(generatedRoot, entry.input.replace(/^gallery\//, 'gallery/'));
+    const artifact = path.join(generatedRoot, entry.artifact);
+    const source = path.join(generatedRoot, entry.input);
     assert.ok(fs.existsSync(artifact), `${entry.id}: artifact missing`);
     assert.ok(fs.existsSync(source), `${entry.id}: source missing`);
     const actualAnimation = mainSvgAnimation(fs.readFileSync(artifact, 'utf8'), entry.id);
@@ -101,6 +98,7 @@ test('generated proof gallery matches its sources, receipts, and checked-in arti
       assert.equal(entry.edgeCount, renderedRelationships, `${entry.id}: graph receipt must count rendered parent relationships`);
     }
     assert.equal(sha256(artifact), entry.artifactSha256, `${entry.id}: artifact digest drift`);
+    assert.deepEqual(fs.readFileSync(source), fs.readFileSync(path.join(skillRoot, 'examples', path.basename(source))));
     assert.equal(sha256(source), entry.sourceSha256, `${entry.id}: source digest drift`);
     assert.equal(entry.checks.length, 9);
     assert.ok(entry.checks.every((check) => check.ok), `${entry.id}: validation receipt not green`);
@@ -114,15 +112,20 @@ test('generated proof gallery matches its sources, receipts, and checked-in arti
     assert.equal(entry.composition.metrics.microSegmentCount, 0, `${entry.id}: micro segment remains`);
   }
 
+  const replay = path.join(tmp, 'subprocess');
+  fs.mkdirSync(replay);
+  execFileSync(process.execPath, [path.join(repoRoot, 'scripts', 'build-gallery.mjs'), replay], {
+    env: { ...process.env, ARCHIFY_CLI_SUBPROCESS: '1' },
+  });
   for (const relative of [
     'gallery/manifest.json',
     ...manifest.entries.flatMap((entry) => [entry.artifact, entry.input]),
   ]) {
     const fresh = path.join(generatedRoot, relative);
-    const checked = path.join(repoRoot, 'docs', relative);
-    assert.ok(fs.existsSync(checked), `${relative}: checked-in gallery output missing`);
-    assert.equal(normalize(fs.readFileSync(fresh, 'utf8')), normalize(fs.readFileSync(checked, 'utf8')),
-      `${relative}: checked-in gallery output is stale; run node scripts/build-gallery.mjs`);
+    const checked = path.join(replay, relative);
+    assert.ok(fs.existsSync(checked), `${relative}: subprocess output missing`);
+    assert.ok(fs.readFileSync(fresh).equals(fs.readFileSync(checked)),
+      `${relative}: inline and subprocess builds differ`);
   }
 });
 

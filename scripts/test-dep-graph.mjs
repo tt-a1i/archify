@@ -95,6 +95,8 @@ function inputs(name, source) {
     && (renderer || usesSafeCliHelper || (invokesArchifyCliOrRenderer
       && (!spawnsChildProcess || /\b(?:spawnSync|execFileSync|spawn|execFile)\(\s*(?:process\.execPath|['"]node['"])/.test(source))));
   const scopedRuntimeReads = {
+    'test/helpers/site-artifacts.mjs': { scopes: ['archify', 'docs/cases'], files: [] },
+    'scripts/build-gallery.mjs': { scopes: ['archify'], files: [] },
     'archify/renderers/shared/i18n.mjs': { scopes: ['archify/locales'], files: [] },
     'archify/renderers/shared/software-notices.mjs': {
       scopes: [],
@@ -505,11 +507,6 @@ function inputs(name, source) {
       const dirMatch = /^\s*['"`](archify|examples|docs|viewer|archify-pr)(?:\/|['"`])/.exec(skillJoin[2]);
       if (dirMatch) {
         scopes.add(dirMatch[1]);
-        continue;
-      }
-      if (/['"`]docs\/gallery\/sources\//.test(source) && /^\s*file\s*$/.test(skillJoin[2])
-        && !/['"`](?!docs\/gallery\/sources\/|\.\.\/)[\w.-]+\/[\w./-]+\.(?:json|html|svg|txt|md|ya?ml|mjs|js)['"`]/.test(source)) {
-        scopes.add('docs/gallery/sources');
         continue;
       }
     }

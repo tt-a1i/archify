@@ -461,7 +461,7 @@ Published artifacts must be reproducible from tracked content. Use a tracked-onl
 Review source and focused tests before regenerating artifacts. Regenerate only outputs whose authoritative inputs changed, from the final combined source:
 
 ```sh
-node scripts/build-gallery.mjs docs
+node scripts/build-gallery.mjs
 scripts/build-zip.sh /tmp/archify-contrib.zip
 ```
 
@@ -469,7 +469,7 @@ Canonical ZIP bytes require official Node 22 with bundled zlib `1.3.1-e00f703` (
 
 Keep `archify.zip` out of Git. Installation and discovery tests build temporary samples from tracked Skill files with the same stager and ZIP writer, or use `ARCHIFY_PACKAGE_ARCHIVE` to test a specific file. These tests check package content on supported runtimes. Only the canonical builder verifies release bytes. For installation tests on older Node versions, point `ARCHIFY_SKILLS_NODE` at Node 22.20+ for the external Skills CLI.
 
-Skill runtime, schema, renderer, and published Skill-instruction changes require checking ZIP reproducibility. Bundled example or Viewer changes normally require a Gallery rebuild.
+Skill runtime, schema, renderer, and published Skill-instruction changes require checking ZIP reproducibility. Website staging rebuilds the Gallery and cases marked `render` from source. Keep these outputs out of Git. Run `pnpm --dir website test` to build and verify the published site.
 
 List regenerated files and explain freshness when an affected output is left unchanged. Changes that do not affect generated outputs may omit that PR section. Resolve generated conflicts by rebuilding from combined source. Keep unrelated generated output out of the diff.
 

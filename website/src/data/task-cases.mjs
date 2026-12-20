@@ -1,15 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-
-let repositoryRoot = process.cwd();
-while (!fs.existsSync(path.join(repositoryRoot, 'docs/gallery/manifest.json'))) {
-  const parent = path.dirname(repositoryRoot);
-  if (parent === repositoryRoot) throw new Error('Cannot locate docs/gallery/manifest.json');
-  repositoryRoot = parent;
-}
-const docsRoot = path.join(repositoryRoot, 'docs');
-export const galleryManifest = JSON.parse(fs.readFileSync(path.join(docsRoot, 'gallery/manifest.json'), 'utf8'));
-
 export const taskCases = [
   {
     slug: 'cache-miss-flow',
@@ -156,9 +144,5 @@ export const taskCases = [
     },
   },
 ];
-
-export function galleryEntryFor(galleryId, manifest = galleryManifest) {
-  return manifest.entries.find(entry => entry.id === galleryId);
-}
 
 export const taskCasePages = taskCases.map(item => item.page);

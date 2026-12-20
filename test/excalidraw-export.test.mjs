@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -233,7 +234,7 @@ test('changed edges retain a mark without a label and never duplicate an SVG pre
 });
 
 test('the shared abort exit keeps its outlined frame behind the deployment states and routes', () => {
-  const html = fs.readFileSync(path.join(skillRoot, '../docs/gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
+  const html = fs.readFileSync(siteArtifact('gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
   const scene = svgToExcalidraw(html);
   const frame = ofType(scene, 'rectangle').find(el => el.strokeStyle === 'dashed');
   assert.ok(frame);
