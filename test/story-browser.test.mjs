@@ -201,7 +201,7 @@ test('a public story attaches once, follows native appearance and retains source
   await evaluate('document.querySelector("#btn-motion").click()');
   assert.equal(await evaluate('localStorage.getItem("archify-motion")'),'live','clicking from Story to Live saves the preference');
   await evaluate('new Promise(resolve=>requestAnimationFrame(resolve))',true);await evaluate('document.querySelector("#btn-motion").click()');
-  assert.equal(await evaluate('localStorage.getItem("archify-motion")'),null,'clicking Still clears the saved Live preference');
+  assert.equal(await evaluate('localStorage.getItem("archify-motion")'),'still','clicking Still stores explicit still preference');
   const reloaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.reload');await reloaded;
   assert.equal(await evaluate('Archify.motionGovernor.mode()'),'still','the reader selection survives reload');
   const longLoaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(longOutput).href});await longLoaded;
