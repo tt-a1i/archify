@@ -8,6 +8,15 @@ export const SUPPORTED_MERMAID_TYPES = Object.freeze([
   'stateDiagram-v2 / stateDiagram',
 ]);
 
+export const PARSER_LIMITS = Object.freeze({
+  maxSourceChars: 100_000,
+  maxNodes: 200,
+  maxEdges: 500,
+  maxFanoutProduct: 200,
+  maxSequenceMessages: 300,
+  maxStateTransitions: 300,
+});
+
 const UNSUPPORTED_HEADER_PATTERNS = [
   { re: /^erDiagram\b/i, name: 'erDiagram' },
   { re: /^classDiagram\b/i, name: 'classDiagram' },
@@ -133,6 +142,193 @@ function truncateText(text, max = 38, warnings = null) {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+function createReportTracker() {
+  return {
+    transformedDirections: [],
+    undirectedEdges: 0,
+    shortenedLabels: [],
+    omittedAnnotations: [],
+    unsupportedSyntax: [],
+    finalize(preserved) {
+      const isLossy = this.shortenedLabels.length > 0
+        || this.omittedAnnotations.length > 0
+        || this.unsupportedSyntax.length > 0
+        || this.undirectedEdges > 0;
+      return {
+        preserved: { ...preserved },
+        transformedDirections: this.transformedDirections,
+        undirectedEdges: this.undirectedEdges,
+        shortenedLabels: this.shortenedLabels,
+        omittedAnnotations: this.omittedAnnotations,
+        unsupportedSyntax: this.unsupportedSyntax,
+        isLossy,
+      };
+    },
+  };
+}
+
+function longestCommonPrefixLength(strings) {
+  if (!strings.length) return 0;
+  let len = strings[0].length;
+  for (let i = 1; i < strings.length; i += 1) {
+    const s = strings[i];
+    len = Math.min(len, s.length);
+    for (let j = 0; j < len; j += 1) {
+      if (s[j] !== strings[0][j]) {
+        len = j;
+        break;
+      }
+    }
+  }
+  return len;
+}
+
+function pickDisambiguatedLabel(original, commonPrefixLen, max) {
+  // Prefer preserving the divergent tail (e.g. "...authorized" vs "...rejected").
+  let tailStart = commonPrefixLen;
+  while (tailStart > 0 && /[\p{L}\p{N}]/u.test(original[tailStart - 1])) {
+    tailStart -= 1;
+  }
+  // If backing up to a word boundary makes the tail too long, fall back to exact divergence.
+  let tail = original.slice(tailStart).trim();
+  const maxTail = Math.max(6, max - 8);
+  if (tail.length > maxTail) {
+    tail = original.slice(commonPrefixLen).trim();
+  }
+  if (tail.length > maxTail) {
+    tail = tail.slice(0, maxTail).trimEnd();
+  }
+  const availPrefix = max - 1 - tail.length;
+  if (availPrefix >= 4 && tail.length > 0) {
+    let prefix = original.slice(0, availPrefix).trimEnd();
+    if (!prefix) prefix = original.slice(0, availPrefix);
+    const candidate = `${prefix}…${tail}`;
+    if (candidate.length <= max) return candidate;
+  }
+  // Fallback: keep end of string if prefix space is tight.
+  const endSlice = original.slice(-(max - 1)).trimStart();
+  return `…${endSlice}`;
+}
+
+function syncItemDetail(target, detailField = 'detail') {
+  if (!detailField) return;
+  const parts = [];
+  if (target._origLabels?.label) parts.push(target._origLabels.label);
+  if (target._origLabels?.sublabel && target._origLabels.sublabel !== target._origLabels.label) {
+    parts.push(target._origLabels.sublabel);
+  }
+  if (parts.length) target[detailField] = parts.join(' — ');
+  else delete target[detailField];
+}
+
+function applyTruncateWithDetail(target, field, rawText, max, { kind, id, warnings, report, detailField = 'detail' }) {
+  const clean = shortLabel(rawText, '');
+  if (target._origLabels && field in target._origLabels) {
+    delete target._origLabels[field];
+  }
+  if (!clean) {
+    target[field] = '';
+    syncItemDetail(target, detailField);
+    return '';
+  }
+  if (clean.length <= max) {
+    target[field] = clean;
+    syncItemDetail(target, detailField);
+    return clean;
+  }
+  const displayed = truncateText(clean, max, null);
+  target[field] = displayed;
+  if (!target._origLabels) target._origLabels = {};
+  target._origLabels[field] = clean;
+  syncItemDetail(target, detailField);
+  if (report) {
+    report.shortenedLabels.push({ kind, id, original: clean, displayed, disambiguated: false });
+  }
+  if (warnings) {
+    warnings.push(`Label "${clean.slice(0, 24)}…" (${clean.length} chars) was shortened to ${max} chars to fit native diagram geometry.`);
+  }
+  return displayed;
+}
+
+function disambiguateCollidingLabels(items, { field = 'label', max, kind, report, warnings, idField = 'id', detailField = 'detail' }) {
+  const groups = new Map();
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const displayed = item[field];
+    if (!displayed) continue;
+    const list = groups.get(displayed) || [];
+    list.push(item);
+    groups.set(displayed, list);
+  }
+
+  // Reserve all non-colliding display labels globally so rewriting one group
+  // never creates a new collision with another group or an untouched label.
+  const globalOwners = new Map(); // displayed -> original string that owns it
+  const collidingGroups = [];
+  for (const [displayed, group] of groups.entries()) {
+    const anyShortened = group.some((item) => item._origLabels?.[field]);
+    const originals = [...new Set(group.map((item) => item._origLabels?.[field] || item[field]))];
+    if (group.length >= 2 && anyShortened && originals.length >= 2) {
+      collidingGroups.push({ group, originals });
+    } else if (originals.length === 1) {
+      globalOwners.set(displayed, originals[0]);
+    }
+  }
+
+  for (const { group, originals } of collidingGroups) {
+    const lcp = longestCommonPrefixLength(originals);
+    const assigned = new Map();
+
+    for (const orig of originals) {
+      let candidate = orig.length <= max ? orig : pickDisambiguatedLabel(orig, lcp, max);
+      const owner = globalOwners.get(candidate);
+      if (owner && owner !== orig) {
+        let idx = 2;
+        while (idx < 999) {
+          const suffix = ` (${idx})`;
+          const base = candidate.slice(0, Math.max(1, max - suffix.length)).trimEnd();
+          const alt = `${base}${suffix}`;
+          const altOwner = globalOwners.get(alt);
+          if (!altOwner || altOwner === orig) {
+            candidate = alt;
+            break;
+          }
+          idx += 1;
+        }
+      }
+      globalOwners.set(candidate, orig);
+      assigned.set(orig, candidate);
+    }
+
+    const previewPairs = [];
+    for (const item of group) {
+      const orig = item._origLabels?.[field] || item[field];
+      const next = assigned.get(orig);
+      if (!next || next === item[field]) continue;
+      item[field] = next;
+      if (detailField && !item[detailField] && orig !== next) item[detailField] = orig;
+      const itemId = item[idField] || `${item.from || ''}-${item.to || ''}`;
+      if (report) {
+        const entry = report.shortenedLabels.find((r) => r.kind === kind && r.id === itemId && r.original === orig);
+        if (entry) {
+          entry.displayed = next;
+          entry.disambiguated = true;
+        } else {
+          report.shortenedLabels.push({ kind, id: itemId, original: orig, displayed: next, disambiguated: true });
+        }
+      }
+      previewPairs.push(`"${next}"`);
+    }
+    if (warnings && previewPairs.length) {
+      warnings.push(`Shortened ${kind} labels would have collided and were disambiguated as ${[...new Set(previewPairs)].join(', ')} (full text preserved in details & Conversion Report).`);
+    }
+  }
+
+  for (const item of items) {
+    if (item._origLabels) delete item._origLabels;
+  }
+}
+
 function fail(code, error, { line = null, detectedType = null, hint = null } = {}) {
   return {
     ok: false,
@@ -192,7 +388,7 @@ function parseNodeToken(rawToken) {
   if (!token) return null;
   // Strip trailing Mermaid class shorthand (:::className)
   const clean = token.replace(/:::[A-Za-z0-9_-]+$/, '').trim();
-  const idMatch = clean.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*([\s\S]*)$/);
+  const idMatch = clean.match(/^([\p{L}\p{N}_.-]+)\s*([\s\S]*)$/u);
   if (!idMatch) return null;
   const rawId = idMatch[1];
   const rest = idMatch[2].trim();
@@ -203,7 +399,7 @@ function parseNodeToken(rawToken) {
       return { rawId, label: unquote(shortLabel(inner, rawId)), shapeType: type };
     }
   }
-  return { rawId, label: null, shapeType: null };
+  return null;
 }
 
 function splitTopLevelAmp(str) {
@@ -232,7 +428,7 @@ function splitTopLevelAmp(str) {
       if (inAsym) inAsym = false;
       else depthBracket = Math.max(0, depthBracket - 1);
       current += ch;
-    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(str[i - 1] || '')) {
+    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_.]/u.test(str[i - 1] || '')) {
       inAsym = true;
       current += ch;
     } else if (ch === '(') { depthParen += 1; current += ch; }
@@ -303,10 +499,10 @@ function tokenizeFlowStatement(statement) {
   let start = 0;
 
   const arrowPatterns = [
-    // Pipe-labeled arrows: -->|label|, -.->|label|, ==>|label|
-    /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
-    // Plain arrows
-    /^(-->|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)/,
+    // Pipe-labeled arrows: -->|label|, --->|label|, -.->|label|, ==>|label|
+    /^(-{2,}>|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)\s*\|([^|]*)\|/,
+    // Plain arrows (including extended solid arrows like ---> and ---->)
+    /^(-{2,}>|---|-\.->|-\.-|==>|===|<-->|o--o|x--x)/,
   ];
 
   while (cursor < clean.length) {
@@ -327,7 +523,7 @@ function tokenizeFlowStatement(statement) {
       cursor += 1;
       continue;
     }
-    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(clean[cursor - 1] || '')) {
+    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_.]/u.test(clean[cursor - 1] || '')) {
       inAsym = true;
       cursor += 1;
       continue;
@@ -344,10 +540,15 @@ function tokenizeFlowStatement(statement) {
         for (let p = 0; p < arrowPatterns.length; p += 1) {
           const m = slice.match(arrowPatterns[p]);
           if (!m) continue;
-          // Require leading delimiter before plain '---' so hyphenated IDs aren't split.
-          const prev = cursor > 0 ? clean[cursor - 1] : ' ';
-          if (m[1] === '---' && !/[\s\])}]/.test(prev)) continue;
-          matched = { length: m[0].length, op: m[1], label: p === 0 ? unquote(m[2]) : '' };
+          const rawOp = m[1];
+          // Allow compact undirected links like C---D while avoiding longer dash runs (----) or arrows (--->).
+          if (rawOp === '---') {
+            const prev = cursor > 0 ? clean[cursor - 1] : '';
+            const next = clean[cursor + 3] || '';
+            if (prev === '-' || next === '-' || next === '>') continue;
+          }
+          const op = /^-{2,}>$/.test(rawOp) ? '-->' : rawOp;
+          matched = { length: m[0].length, op, label: p === 0 ? unquote(m[2]) : '' };
           break;
         }
       }
@@ -369,7 +570,7 @@ function tokenizeFlowStatement(statement) {
 
 function parseSubgraphHeader(text) {
   const rest = text.replace(/^subgraph\s+/i, '').trim();
-  const withBracket = rest.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*\[\s*([\s\S]+?)\s*\]$/);
+  const withBracket = rest.match(/^([\p{L}\p{N}_.-]+)\s*\[\s*([\s\S]+?)\s*\]$/u);
   if (withBracket) return { rawId: withBracket[1], label: unquote(withBracket[2]) };
   const quotedOnly = rest.match(/^"([^"]+)"$/) || rest.match(/^'([^']+)'$/);
   if (quotedOnly) return { rawId: quotedOnly[1], label: quotedOnly[1] };
@@ -494,7 +695,7 @@ function assignWorkflowColumns(nodes, edges, direction) {
   return backEdges;
 }
 
-function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {}) {
+function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSource = null } = {}) {
   const direction = (headerMatch[2] || 'LR').toUpperCase();
   const usedNodeIds = new Set();
   const usedLaneIds = new Set();
@@ -506,6 +707,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const rawLaneIds = new Set();
   const edges = [];
   const warnings = [];
+  const report = createReportTracker();
   let defaultLaneId = null;
 
   function ensureDefaultLane() {
@@ -519,28 +721,31 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   function ensureNode(parsed, preferredLane, { explicit = false } = {}) {
     if (!parsed) return null;
     if (!rawToNodeId.has(parsed.rawId)) {
+      if (nodeById.size >= PARSER_LIMITS.maxNodes) {
+        return { _budgetExceeded: true, kind: 'nodes', limit: PARSER_LIMITS.maxNodes };
+      }
       const id = sanitizeId(parsed.rawId, usedNodeIds, 'step');
       const laneId = preferredLane || ensureDefaultLane();
-      const label = truncateText(parsed.label || parsed.rawId, 34, warnings);
+      const rawLabel = parsed.label || parsed.rawId;
       const node = {
         id,
         lane: laneId,
         col: 0,
-        type: inferNodeType(parsed.rawId, label, parsed.shapeType),
-        label,
+        type: inferNodeType(parsed.rawId, rawLabel, parsed.shapeType),
+        label: '',
         _hasExplicitLabel: Boolean(parsed.label),
         _declaredExplicitly: Boolean(explicit || parsed.label),
         _declaredInLane: Boolean(preferredLane && (explicit || parsed.label)),
       };
+      applyTruncateWithDetail(node, 'label', rawLabel, 34, { kind: 'node', id, warnings, report });
       rawToNodeId.set(parsed.rawId, id);
       nodeById.set(id, node);
       return node;
     }
     const existing = nodeById.get(rawToNodeId.get(parsed.rawId));
     if (parsed.label && !existing._hasExplicitLabel) {
-      const label = truncateText(parsed.label, 34, warnings);
-      existing.label = label;
-      existing.type = inferNodeType(parsed.rawId, label, parsed.shapeType);
+      applyTruncateWithDetail(existing, 'label', parsed.label, 34, { kind: 'node', id: existing.id, warnings, report });
+      existing.type = inferNodeType(parsed.rawId, parsed.label, parsed.shapeType);
       existing._hasExplicitLabel = true;
     }
     if (preferredLane) {
@@ -561,9 +766,121 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const expandedStatements = [];
   const headerTrailing = splitTopLevelSemicolons(lines[0].text).slice(1);
   for (const part of headerTrailing) expandedStatements.push({ text: part, line: lines[0].line });
-  for (let i = 1; i < lines.length; i += 1) {
-    for (const part of splitTopLevelSemicolons(lines[i].text)) {
-      expandedStatements.push({ text: part, line: lines[i].line });
+
+  // Scan flowchart body from raw lines so:
+  // 1. accTitle:/accDescr: and accDescr { ... } are consumed as opaque text up to the first '}'
+  //    (never scanning lone quotes or balancing inner '{').
+  // 2. Multiline double-quoted labels preserve literal '%%' inside quotes while stripping real comments outside quotes.
+  // 3. Unclosed multiline quoted labels fail explicitly at the opening line even if input ends with ']'.
+  const bodyLines = rawSource != null
+    ? rawSource.replace(/^\uFEFF/, '').split(/\r?\n/).slice(lines[0].line).map((raw, idx) => ({
+      text: raw,
+      line: lines[0].line + idx + 1,
+    }))
+    : lines.slice(1);
+
+  for (let i = 0; i < bodyLines.length; i += 1) {
+    const startLine = bodyLines[i].line;
+    let raw = bodyLines[i].text;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+
+    // Handle accessibility annotations before any quote scanning or comment stripping.
+    if (/^accTitle\s*:/i.test(trimmed)) {
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      continue;
+    }
+    if (/^accDescr\s*:/i.test(trimmed)) {
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      continue;
+    }
+    const descrBlockMatch = trimmed.match(/^accDescr\s*\{([\s\S]*)$/i);
+    if (descrBlockMatch) {
+      let rest = descrBlockMatch[1];
+      let closeIdx = rest.indexOf('}');
+      while (closeIdx === -1 && i + 1 < bodyLines.length) {
+        i += 1;
+        rest = bodyLines[i].text;
+        closeIdx = rest.indexOf('}');
+      }
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      if (closeIdx !== -1) {
+        const trailing = stripInlineComment(rest.slice(closeIdx + 1)).trim();
+        if (trailing) {
+          for (const part of splitTopLevelSemicolons(trailing)) {
+            expandedStatements.push({ text: part, line: bodyLines[i].line });
+          }
+        }
+      }
+      continue;
+    }
+
+    // Quote-aware comment stripping & multiline double-quoted label assembly.
+    // Track paired single-quoted labels on a single line (preserving literal '%%' and '"')
+    // without misclassifying leading apostrophes (e.g. `'24 report`) as quote openers.
+    // Only unclosed double quotes continue across physical lines.
+    const hasSingleQuoteClose = (s, openIdx) => {
+      const prev = openIdx > 0 ? s[openIdx - 1] : '';
+      const inDelimitedLabel = /[\[\({|>]/.test(prev);
+      for (let k = openIdx + 1; k < s.length; k += 1) {
+        const c = s[k];
+        if (c === '\\' && k + 1 < s.length) {
+          k += 1;
+          continue;
+        }
+        if (c === "'") {
+          const next = s[k + 1] || '';
+          return !next || /[\s\])}|;]/.test(next) || s.startsWith('%%', k + 1);
+        }
+        // Only reject crossing arrows/shape openers when the apostrophe is NOT inside
+        // a delimited label (e.g. inline edge label `-- '24 report --> B[Customers' reports]`).
+        if (!inDelimitedLabel && (c === '[' || c === '(' || c === '{' || s.startsWith('-->', k) || s.startsWith('---', k) || s.startsWith('-.->', k) || s.startsWith('==>', k))) {
+          return false;
+        }
+      }
+      return false;
+    };
+    let assembled = '';
+    let quote = null;
+    let chunk = raw;
+    while (true) {
+      let out = '';
+      for (let j = 0; j < chunk.length; j += 1) {
+        const ch = chunk[j];
+        if (quote) {
+          out += ch;
+          if (ch === '\\' && j + 1 < chunk.length) {
+            j += 1;
+            out += chunk[j];
+          } else if (ch === quote) {
+            quote = null;
+          }
+        } else {
+          if (ch === '%' && chunk[j + 1] === '%') break;
+          if (isQuoteOpener(chunk, j) && (ch === '"' || hasSingleQuoteClose(chunk, j))) {
+            quote = ch;
+          }
+          out += ch;
+        }
+      }
+      const cleaned = out.trim();
+      if (cleaned) assembled = assembled ? `${assembled} ${cleaned}` : cleaned;
+      if (quote !== '"') break;
+      if (i + 1 >= bodyLines.length) {
+        return fail('UNSUPPORTED_SYNTAX', `Line ${startLine}: unterminated quoted label.`, {
+          line: startLine,
+          detectedType: 'flowchart',
+          hint: 'Close the double-quoted label with `"` before ending the diagram.',
+        });
+      }
+      i += 1;
+      chunk = bodyLines[i].text;
+    }
+
+    if (assembled) {
+      for (const part of splitTopLevelSemicolons(assembled)) {
+        expandedStatements.push({ text: part, line: startLine });
+      }
     }
   }
 
@@ -573,7 +890,9 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       rawLaneIds.add(sg.rawId);
       const laneId = sanitizeId(sg.rawId, usedLaneIds, 'lane');
       const isException = /(retry|fail|error|exception|fallback|recovery|dead|dlq|alert|reject|异常|重试|失败|兜底)/i.test(sg.label);
-      lanes.push({ id: laneId, label: truncateText(sg.label, 28, warnings), ...(isException ? { variant: 'exception' } : {}) });
+      const laneObj = { id: laneId, label: '', ...(isException ? { variant: 'exception' } : {}) };
+      applyTruncateWithDetail(laneObj, 'label', sg.label, 28, { kind: 'lane', id: laneId, warnings, report, detailField: null });
+      lanes.push(laneObj);
       laneStack.push(laneId);
       continue;
     }
@@ -589,11 +908,17 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       continue;
     }
     if (!hasArrow && /^(accTitle\s*:|accDescr\s*[:{])/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
       continue;
     }
     if (!hasArrow && /^(classDef|class|style|linkStyle|click)\s+/i.test(text)) {
+      const directive = text.split(/\s+/)[0];
       if (/^(classDef|style|linkStyle)\s+/i.test(text)) {
-        warnings.push(`Line ${line}: ignored styling directive ("${text.split(/\s+/)[0]}"); Archify applies deterministic presets.`);
+        report.omittedAnnotations.push({ line, kind: 'style', text: text.slice(0, 80) });
+        warnings.push(`Line ${line}: ignored styling directive ("${directive}"); Archify applies deterministic presets.`);
+      } else {
+        report.omittedAnnotations.push({ line, kind: 'interaction', text: text.slice(0, 80) });
+        warnings.push(`Line ${line}: ignored "${directive}" directive; browser preview does not execute Mermaid callbacks or classes.`);
       }
       continue;
     }
@@ -602,52 +927,135 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
 
     if (segments.length === 1 && segments[0].kind === 'nodes') {
       for (const part of splitTopLevelAmp(segments[0].raw)) {
-        ensureNode(parseNodeToken(part), activeLane, { explicit: true });
+        const parsed = parseNodeToken(part);
+        if (!parsed) {
+          return fail('UNSUPPORTED_SYNTAX', `Line ${line}: unsupported or malformed node declaration "${part.slice(0, 40)}".`, {
+            line,
+            detectedType: 'flowchart',
+            hint: 'Use standard Mermaid node shapes like A[Label], A(Label), A{Decision}, or A[(DB)].',
+          });
+        }
+        const node = ensureNode(parsed, activeLane, { explicit: true });
+        if (node?._budgetExceeded) {
+          return fail('TOPOLOGY_BUDGET_EXCEEDED', `Diagram exceeds the browser editor limit of ${node.limit} nodes.`, {
+            line,
+            detectedType: 'flowchart',
+            hint: 'Split the workflow into smaller focused diagrams or use the full Archify CLI.',
+          });
+        }
       }
       continue;
+    }
+
+    if (segments[0].kind === 'arrow') {
+      return fail('INCOMPLETE_EDGE', `Line ${line}: arrow "${segments[0].op}" is missing a source node.`, {
+        line,
+        detectedType: 'flowchart',
+        hint: 'Add a node before the arrow, e.g. "A --> B".',
+      });
     }
 
     let prevNodes = null;
     let pendingArrow = null;
     for (const seg of segments) {
       if (seg.kind === 'nodes') {
-        const currentNodes = splitTopLevelAmp(seg.raw)
-          .map((part) => {
-            const parsed = parseNodeToken(part);
-            if (parsed && rawLaneIds.has(parsed.rawId) && !parsed.label) {
-              warnings.push(`Line ${line}: edge references subgraph "${parsed.rawId}"; Archify workflows connect nodes directly rather than lane containers.`);
-            }
-            return ensureNode(parsed, activeLane, { explicit: Boolean(parsed?.label) });
-          })
-          .filter(Boolean);
+        const currentNodes = [];
+        for (const part of splitTopLevelAmp(seg.raw)) {
+          const parsed = parseNodeToken(part);
+          if (!parsed) {
+            return fail('INCOMPLETE_EDGE', `Line ${line}: unsupported or malformed node token "${part.slice(0, 40)}" in edge statement.`, {
+              line,
+              detectedType: 'flowchart',
+              hint: 'Use standard Mermaid node IDs and shapes like A[Label] --> B[Label].',
+            });
+          }
+          if (rawLaneIds.has(parsed.rawId) && !parsed.label) {
+            const msg = `Line ${line}: edge references subgraph "${parsed.rawId}"; Archify workflows connect nodes directly rather than lane containers.`;
+            report.omittedAnnotations.push({ line, kind: 'subgraph-edge', text: parsed.rawId });
+            warnings.push(msg);
+          }
+          const node = ensureNode(parsed, activeLane, { explicit: Boolean(parsed?.label) });
+          if (node?._budgetExceeded) {
+            return fail('TOPOLOGY_BUDGET_EXCEEDED', `Diagram exceeds the browser editor limit of ${node.limit} nodes.`, {
+              line,
+              detectedType: 'flowchart',
+              hint: 'Split the workflow into smaller focused diagrams or use the full Archify CLI.',
+            });
+          }
+          if (node) currentNodes.push(node);
+        }
+        if (seg.raw.trim() && !currentNodes.length) {
+          return fail(
+            'INCOMPLETE_EDGE',
+            pendingArrow
+              ? `Line ${line}: arrow "${pendingArrow.op}" is missing a valid target node.`
+              : `Line ${line}: could not parse source node "${seg.raw.trim().slice(0, 32)}" before arrow.`,
+            {
+              line,
+              detectedType: 'flowchart',
+              hint: pendingArrow
+                ? 'Remove the trailing arrow or specify a target node like "A --> B".'
+                : 'Use valid node identifiers before the arrow, e.g. "A --> B".',
+            },
+          );
+        }
         if (prevNodes && pendingArrow) {
+          if (prevNodes.length * currentNodes.length > PARSER_LIMITS.maxFanoutProduct) {
+            return fail('TOPOLOGY_BUDGET_EXCEEDED', `Line ${line}: fan-out edge expands to ${prevNodes.length * currentNodes.length} edges (limit: ${PARSER_LIMITS.maxFanoutProduct} per statement).`, {
+              line,
+              detectedType: 'flowchart',
+              hint: 'Reduce the number of "&"-chained nodes on a single edge statement.',
+            });
+          }
+          const isUndirected = pendingArrow.op === '---' || pendingArrow.op === '-.-' || pendingArrow.op === '===';
           for (const fromNode of prevNodes) {
             for (const toNode of currentNodes) {
+              if (edges.length >= PARSER_LIMITS.maxEdges) {
+                return fail('TOPOLOGY_BUDGET_EXCEEDED', `Diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxEdges} edges.`, {
+                  line,
+                  detectedType: 'flowchart',
+                  hint: 'Split the workflow into smaller focused diagrams or use the full Archify CLI.',
+                });
+              }
               const edgeId = sanitizeId(`${fromNode.id}_${toNode.id}`, usedEdgeIds, 'edge');
-              const label = truncateText(pendingArrow.label, 28, warnings);
               const isDashed = pendingArrow.op === '-.->' || pendingArrow.op === '-.-';
               const isStrong = pendingArrow.op === '==>' || pendingArrow.op === '===';
-              const isError = /(fail|error|deny|denied|reject|timeout|abort|invalid|失败|拒绝|超时|异常)/i.test(label);
+              const isError = /(fail|error|deny|denied|reject|timeout|abort|invalid|失败|拒绝|超时|异常)/i.test(pendingArrow.label || '');
               const variant = isError ? 'security' : isDashed ? 'dashed' : isStrong ? 'emphasis' : 'default';
-              edges.push({
+              const edgeObj = {
                 id: edgeId,
                 from: fromNode.id,
                 to: toNode.id,
-                ...(label ? { label } : {}),
                 variant,
                 ...(isError ? { role: 'error' } : {}),
-              });
+              };
+              const label = applyTruncateWithDetail(edgeObj, 'label', pendingArrow.label, 28, { kind: 'edge', id: edgeId, warnings, report });
+              if (!label) delete edgeObj.label;
+              edges.push(edgeObj);
+              if (isUndirected) report.undirectedEdges += 1;
               if (pendingArrow.op === '<-->' && fromNode.id !== toNode.id) {
+                if (edges.length >= PARSER_LIMITS.maxEdges) {
+                  return fail('TOPOLOGY_BUDGET_EXCEEDED', `Diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxEdges} edges.`, {
+                    line,
+                    detectedType: 'flowchart',
+                    hint: 'Split the workflow into smaller focused diagrams or use the full Archify CLI.',
+                  });
+                }
                 const revId = sanitizeId(`${toNode.id}_${fromNode.id}`, usedEdgeIds, 'edge');
-                edges.push({
+                const revEdge = {
                   id: revId,
                   from: toNode.id,
                   to: fromNode.id,
                   ...(label ? { label } : {}),
+                  ...(edgeObj.detail ? { detail: edgeObj.detail } : {}),
                   variant,
                   ...(isError ? { role: 'error' } : {}),
                   _isReverseEdge: true,
-                });
+                };
+                if (edgeObj._origLabels?.label) {
+                  revEdge._origLabels = { label: edgeObj._origLabels.label };
+                }
+                edges.push(revEdge);
               }
             }
           }
@@ -655,8 +1063,22 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
         prevNodes = currentNodes;
         pendingArrow = null;
       } else if (seg.kind === 'arrow') {
+        if (pendingArrow) {
+          return fail('INCOMPLETE_EDGE', `Line ${line}: consecutive arrows "${pendingArrow.op}" and "${seg.op}" have no node between them.`, {
+            line,
+            detectedType: 'flowchart',
+            hint: 'Place a node between chained arrows, e.g. "A --> B --> C".',
+          });
+        }
         pendingArrow = seg;
       }
+    }
+    if (pendingArrow) {
+      return fail('INCOMPLETE_EDGE', `Line ${line}: trailing arrow "${pendingArrow.op}" is missing a target node.`, {
+        line,
+        detectedType: 'flowchart',
+        hint: 'Add a target node after the arrow or remove the trailing arrow.',
+      });
     }
   }
 
@@ -682,9 +1104,19 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     }
   }
 
+  // Disambiguate distinct shortened labels so reviewers never see identical conditions/nodes.
+  disambiguateCollidingLabels(nodes, { field: 'label', max: 34, kind: 'node', report, warnings });
+  disambiguateCollidingLabels(edges, { field: 'label', max: 28, kind: 'edge', report, warnings });
+  // Workflow lanes forbid `detail` in schema (additionalProperties: false).
+  disambiguateCollidingLabels(lanes, { field: 'label', max: 28, kind: 'lane', report, warnings, detailField: null });
+
+  if (report.undirectedEdges > 0) {
+    warnings.push(`${report.undirectedEdges} undirected link${report.undirectedEdges === 1 ? '' : 's'} (--- / -.- / ===) rendered with directional workflow flow arrows.`);
+  }
+
   // Strip internal markers before emitting JSON IR.
-  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, ...rest }) => rest);
-  const cleanEdges = edges.map(({ _isReverseEdge, ...rest }) => rest);
+  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, _origLabels, ...rest }) => rest);
+  const cleanEdges = edges.map(({ _isReverseEdge, _origLabels, ...rest }) => rest);
 
   // Build deterministic mainPath strictly along real directed forward edges using O(V + E) DAG DP
   // so dense layered graphs never trigger exponential DFS blowup.
@@ -755,13 +1187,21 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const wantsReversed = direction === 'RL' || direction === 'BT';
   const useReversedColumns = wantsReversed && maxCol <= 5 && !hasReversedInversion;
   if (direction === 'TD' || direction === 'TB') {
-    warnings.push(`Direction "${direction}" is rendered left-to-right because Archify's native workflow renderer uses horizontal swimlanes.`);
+    const reason = `Direction "${direction}" is rendered left-to-right because Archify's native workflow renderer uses horizontal swimlanes.`;
+    report.transformedDirections.push({ from: direction, to: 'LR', reason });
+    warnings.push(reason);
   } else if (wantsReversed && hasReversedInversion) {
-    warnings.push(`Direction "${direction}" fell back to automatic left-to-right layout because same-lane slot packing could not preserve reversed column order.`);
+    const reason = `Direction "${direction}" fell back to automatic left-to-right layout because same-lane slot packing could not preserve reversed column order.`;
+    report.transformedDirections.push({ from: direction, to: 'LR', reason });
+    warnings.push(reason);
   } else if (wantsReversed && !useReversedColumns) {
-    warnings.push(`Direction "${direction}" exceeds the 6-column manual layout limit in Archify's native workflow renderer; rendered with automatic left-to-right layout.`);
+    const reason = `Direction "${direction}" exceeds the 6-column manual layout limit in Archify's native workflow renderer; rendered with automatic left-to-right layout.`;
+    report.transformedDirections.push({ from: direction, to: 'LR', reason });
+    warnings.push(reason);
   } else if (direction === 'BT') {
-    warnings.push('Direction "BT" is rendered right-to-left because Archify\'s native workflow renderer uses horizontal swimlanes.');
+    const reason = 'Direction "BT" is rendered right-to-left because Archify\'s native workflow renderer uses horizontal swimlanes.';
+    report.transformedDirections.push({ from: direction, to: 'RL', reason });
+    warnings.push(reason);
   }
 
   const workflow = {
@@ -781,6 +1221,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     edges: cleanEdges,
   };
 
+  const stats = { nodes: cleanNodes.length, edges: cleanEdges.length, lanes: workflow.lanes.length };
   return {
     ok: true,
     diagramType: 'workflow',
@@ -788,7 +1229,8 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     direction,
     diagram: workflow,
     warnings: [...new Set(warnings)],
-    stats: { nodes: cleanNodes.length, edges: cleanEdges.length, lanes: workflow.lanes.length },
+    stats,
+    report: report.finalize(stats),
   };
 }
 
@@ -814,6 +1256,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
   const participants = [];
   const messages = [];
   const warnings = [];
+  const report = createReportTracker();
   const segments = [];
   const segmentStack = [];
   const activeStarts = new Map();
@@ -844,8 +1287,9 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     if (!key) return null;
     if (!rawToId.has(key)) {
       const id = sanitizeId(key, usedIds, 'p');
-      const finalLabel = truncateText(unquote(label || key), 22, warnings);
-      const p = { id, type: inferParticipantType(key, finalLabel, isActor), label: finalLabel };
+      const rawLabel = unquote(label || key);
+      const p = { id, type: inferParticipantType(key, rawLabel, isActor), label: '' };
+      applyTruncateWithDetail(p, 'label', rawLabel, 22, { kind: 'participant', id, warnings, report });
       rawToId.set(key, id);
       participants.push(p);
       return id;
@@ -854,8 +1298,10 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     if (label) {
       const p = participants.find((item) => item.id === id);
       if (p) {
-        p.label = truncateText(unquote(label), 22, warnings);
-        p.type = inferParticipantType(key, p.label, isActor);
+        const rawLabel = unquote(label);
+        report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'participant' && r.id === id));
+        applyTruncateWithDetail(p, 'label', rawLabel, 22, { kind: 'participant', id, warnings, report });
+        p.type = inferParticipantType(key, rawLabel, isActor);
       }
     }
     return id;
@@ -870,24 +1316,39 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     // Check message syntax first so participants named like directives (e.g. titleService, loop-worker, style) still parse.
     const msgMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff.-]+?)\s*(-->>|->>|-->|->|-\)|--\)|-x|--x)([+-])?\s*([A-Za-z0-9_\u4e00-\u9fff.-]+)\s*:\s*(.*)$/);
     if (msgMatch) {
+      if (messages.length >= PARSER_LIMITS.maxSequenceMessages) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Sequence diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxSequenceMessages} messages.`, {
+          line,
+          detectedType: 'sequenceDiagram',
+          hint: 'Split the sequence into smaller focused interactions or use the full Archify CLI.',
+        });
+      }
       const fromId = ensureParticipant(msgMatch[1]);
       const op = msgMatch[2];
       const actMod = msgMatch[3];
       const toId = ensureParticipant(msgMatch[4]);
-      const label = truncateText(msgMatch[5], 38, warnings);
       if (!fromId || !toId) continue;
 
       const isReturn = op === '-->>' || op === '-->' || op === '--)' || op === '--x';
-      const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(label);
+      const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(msgMatch[5] || '');
       const variant = isError ? 'security' : isReturn ? 'return' : op === '->>' ? 'emphasis' : 'default';
 
-      messages.push({
+      const reportId = `${fromId}-${toId}-${messages.length + 1}`;
+      const msgObj = {
         from: fromId,
         to: toId,
         y,
-        ...(label ? { label } : {}),
         variant,
+        _reportId: reportId,
+      };
+      const label = applyTruncateWithDetail(msgObj, 'label', msgMatch[5], 38, {
+        kind: 'message',
+        id: reportId,
+        warnings,
+        report,
       });
+      if (!label) delete msgObj.label;
+      messages.push(msgObj);
 
       if (actMod === '+') pushActivation(toId, y - 6);
       else if (actMod === '-') popActivation(fromId, y + 6);
@@ -901,7 +1362,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
 
     const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
     if (titleMatch) {
-      diagramTitle = truncateText(titleMatch[1], 48, warnings);
+      const titleHolder = { label: '' };
+      diagramTitle = applyTruncateWithDetail(titleHolder, 'label', titleMatch[1], 48, {
+        kind: 'title',
+        id: 'title',
+        warnings,
+        report,
+        detailField: null,
+      });
       continue;
     }
     if (/^autonumber$/i.test(text)) continue;
@@ -915,7 +1383,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     const blockStart = text.match(/^(alt|opt|loop|par|critical|break|rect)(?:\s+(.*))?$/i);
     if (blockStart) {
       const kind = blockStart[1].toLowerCase();
-      const label = truncateText(blockStart[2] || kind.toUpperCase(), 32, warnings);
+      const labelHolder = { label: '' };
+      const label = applyTruncateWithDetail(labelHolder, 'label', blockStart[2] || kind.toUpperCase(), 32, {
+        kind: 'block',
+        id: `${kind}-${line}`,
+        warnings,
+        report,
+        detailField: null,
+      });
       // Stagger nested block headers so inner and outer segment labels never collide.
       if (segmentStack.length && segmentStack[segmentStack.length - 1].count === 0) {
         y += 28;
@@ -931,7 +1406,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
         current.startY = y - 10;
       }
       if (current) {
-        const sub = truncateText(blockMid[2] || blockMid[1].toUpperCase(), 32, warnings);
+        const labelHolder = { label: '' };
+        const sub = applyTruncateWithDetail(labelHolder, 'label', blockMid[2] || blockMid[1].toUpperCase(), 32, {
+          kind: 'block',
+          id: `${blockMid[1].toLowerCase()}-${line}`,
+          warnings,
+          report,
+          detailField: null,
+        });
         current.label = sub;
         current.count = 0;
       }
@@ -961,9 +1443,13 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     }
 
     if (/^note\s+(left of|right of|over)\b/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'note', text: text.slice(0, 80) });
       warnings.push(`Line ${line}: note annotation skipped in preview; full Archify supports rich cards and annotations.`);
       continue;
     }
+
+    report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized sequenceDiagram statement.' });
+    warnings.push(`Line ${line}: skipped unrecognized sequence statement "${text.slice(0, 36)}".`);
   }
 
   // Close all open stacked activations cleanly (LIFO order).
@@ -981,6 +1467,10 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       hint: 'Example: "Client->>API: POST /login"',
     });
   }
+
+  disambiguateCollidingLabels(participants, { field: 'label', max: 22, kind: 'participant', report, warnings });
+  disambiguateCollidingLabels(messages, { field: 'label', max: 38, kind: 'message', report, warnings, idField: '_reportId' });
+  const cleanMessages = messages.map(({ _reportId, ...rest }) => rest);
 
   // Guard against segment labels overlapping participant headers (y >= 164).
   const safeSegments = segments
@@ -1004,17 +1494,19 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
     },
     participants,
     ...(safeSegments.length ? { segments: safeSegments } : {}),
-    messages,
+    messages: cleanMessages,
     ...(activations.length ? { activations } : {}),
   };
 
+  const stats = { participants: participants.length, messages: messages.length, segments: safeSegments.length };
   return {
     ok: true,
     diagramType: 'sequence',
     sourceType: 'sequenceDiagram',
     diagram: sequence,
     warnings: [...new Set(warnings)],
-    stats: { participants: participants.length, messages: messages.length, segments: safeSegments.length },
+    stats,
+    report: report.finalize(stats),
   };
 }
 
@@ -1041,6 +1533,7 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
   const stateById = new Map();
   const transitions = [];
   const warnings = [];
+  const report = createReportTracker();
   let startEndpoint = null;
   let endEndpoint = null;
 
@@ -1049,12 +1542,13 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     if (!key) return null;
     if (!rawToId.has(key)) {
       const id = sanitizeId(key, usedIds, 'state');
-      const finalLabel = truncateText(unquote(label || key), 26, warnings);
+      const rawLabel = unquote(label || key);
       const state = {
         id,
-        type: inferStateType(key, finalLabel, flags),
-        label: finalLabel,
+        type: inferStateType(key, rawLabel, flags),
+        label: '',
       };
+      applyTruncateWithDetail(state, 'label', rawLabel, 26, { kind: 'state', id, warnings, report });
       rawToId.set(key, id);
       stateById.set(id, state);
       states.push(state);
@@ -1062,8 +1556,10 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     }
     const existing = stateById.get(rawToId.get(key));
     if (label) {
-      existing.label = truncateText(unquote(label), 26, warnings);
-      existing.type = inferStateType(key, existing.label, flags);
+      const rawLabel = unquote(label);
+      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'state' && r.id === existing.id));
+      applyTruncateWithDetail(existing, 'label', rawLabel, 26, { kind: 'state', id: existing.id, warnings, report });
+      existing.type = inferStateType(key, rawLabel, flags);
     }
     return existing;
   }
@@ -1071,8 +1567,16 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
   for (let i = 1; i < lines.length; i += 1) {
     const { text, line } = lines[i];
 
-    if (/^(direction|classDef|class|style|accTitle|accDescr)\b/i.test(text)) continue;
+    if (/^(direction|classDef|class|style|accTitle|accDescr)\b/i.test(text)) {
+      const directive = text.split(/\s+/)[0];
+      if (/^(classDef|style)\b/i.test(text)) {
+        report.omittedAnnotations.push({ line, kind: 'style', text: text.slice(0, 80) });
+        warnings.push(`Line ${line}: ignored styling directive ("${directive}"); Archify applies deterministic presets.`);
+      }
+      continue;
+    }
     if (/^note\s+(left of|right of)\b/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'note', text: text.slice(0, 80) });
       warnings.push(`Line ${line}: note annotation skipped in preview.`);
       continue;
     }
@@ -1089,15 +1593,23 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     const descMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*:\s*(.+)$/);
     if (descMatch) {
       const s = ensureState(descMatch[1]);
-      if (s && !s.sublabel) s.sublabel = truncateText(descMatch[2], 24, warnings);
+      if (s && !s.sublabel) {
+        applyTruncateWithDetail(s, 'sublabel', descMatch[2], 24, { kind: 'sublabel', id: s.id, warnings, report });
+      }
       continue;
     }
 
     const transMatch = text.match(/^(\[\*\]|[A-Za-z0-9_\u4e00-\u9fff-]+)\s*-->\s*(\[\*\]|[A-Za-z0-9_\u4e00-\u9fff-]+)(?:\s*:\s*(.*))?$/);
     if (transMatch) {
+      if (transitions.length >= PARSER_LIMITS.maxStateTransitions) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `State diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxStateTransitions} transitions.`, {
+          line,
+          detectedType: 'stateDiagram-v2',
+          hint: 'Split the state machine into smaller focused diagrams or use the full Archify CLI.',
+        });
+      }
       let fromRaw = transMatch[1];
       let toRaw = transMatch[2];
-      const label = truncateText(transMatch[3] || '', 26, warnings);
 
       let fromState;
       if (fromRaw === '[*]') {
@@ -1127,16 +1639,23 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
 
       if (!fromState || !toState) continue;
       const tid = sanitizeId(`${fromState.id}_${toState.id}`, usedTransIds, 'tr');
-      const isError = /(fail|error|cancel|reject|deny|expire|timeout|失败|取消|拒绝|过期|超时)/i.test(`${label} ${toState.label}`);
-      const isRetry = /(retry|reopen|reset|backoff|重试|恢复)/i.test(label);
-      transitions.push({
+      const rawTransLabel = transMatch[3] || '';
+      const isError = /(fail|error|cancel|reject|deny|expire|timeout|失败|取消|拒绝|过期|超时)/i.test(`${rawTransLabel} ${toState.label}`);
+      const isRetry = /(retry|reopen|reset|backoff|重试|恢复)/i.test(rawTransLabel);
+      const trObj = {
         id: tid,
         from: fromState.id,
         to: toState.id,
-        ...(label ? { label } : {}),
         ...(isError ? { variant: 'security' } : isRetry ? { variant: 'dashed' } : {}),
-      });
+      };
+      const label = applyTruncateWithDetail(trObj, 'label', rawTransLabel, 26, { kind: 'transition', id: tid, warnings, report });
+      if (!label) delete trObj.label;
+      transitions.push(trObj);
+      continue;
     }
+
+    report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized stateDiagram statement.' });
+    warnings.push(`Line ${line}: skipped unrecognized state statement "${text.slice(0, 36)}".`);
   }
 
   if (states.length < 2 || transitions.length === 0) {
@@ -1146,6 +1665,9 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
       hint: 'Example: "[*] --> Pending : create"',
     });
   }
+
+  disambiguateCollidingLabels(states, { field: 'label', max: 26, kind: 'state', report, warnings });
+  disambiguateCollidingLabels(transitions, { field: 'label', max: 26, kind: 'transition', report, warnings });
 
   // Ensure a clean start state exists if none was explicitly provided with [*].
   const incoming = new Set(transitions.map((t) => t.to));
@@ -1206,13 +1728,15 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
     transitions,
   };
 
+  const stats = { states: states.length, transitions: transitions.length };
   return {
     ok: true,
     diagramType: 'lifecycle',
     sourceType: 'stateDiagram-v2',
     diagram: lifecycle,
     warnings: [...new Set(warnings)],
-    stats: { states: states.length, transitions: transitions.length },
+    stats,
+    report: report.finalize(stats),
   };
 }
 
@@ -1221,7 +1745,13 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
 // ============================================================================
 
 export function parseMermaidToArchify(source, options = {}) {
-  const lines = preprocessLines(source);
+  const raw = String(source ?? '');
+  if (raw.length > PARSER_LIMITS.maxSourceChars) {
+    return fail('INPUT_TOO_LARGE', `Input exceeds the browser editor limit of ${PARSER_LIMITS.maxSourceChars.toLocaleString()} characters.`, {
+      hint: 'Split the diagram into smaller modules or use the full Archify CLI locally.',
+    });
+  }
+  const lines = preprocessLines(raw);
   if (!lines.length) {
     return fail('EMPTY_INPUT', 'Paste a Mermaid diagram to render it with Archify.', {
       hint: 'Supported right now in the browser: flowchart / graph, sequenceDiagram, and stateDiagram-v2.',
@@ -1232,7 +1762,7 @@ export function parseMermaidToArchify(source, options = {}) {
   const headerFirst = splitTopLevelSemicolons(header)[0] || header;
   const flowMatch = headerFirst.match(/^(flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?$/i);
   if (flowMatch) {
-    return parseFlowchart(lines, flowMatch, options);
+    return parseFlowchart(lines, flowMatch, { ...options, rawSource: raw });
   }
   if (/^sequenceDiagram\s*;?$/i.test(header)) {
     return parseSequence(lines, options);

@@ -2,6 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseMermaidToArchify } from '../lib/mermaid-to-archify.mjs';
 import { MERMAID_PRESETS } from '../lib/mermaid-presets.mjs';
 import {
+  ARCHIFY_EDITOR_URL,
+  buildReadmeMarkdown,
+  buildShareUrl,
+  decodeShareFragment,
+  encodeShareFragment,
+  slugifyTitle,
+} from '../lib/mermaid-share.mjs';
+import {
   ARCHIFY_PRESETS,
   ARCHIFY_STAGE_CSS,
   HAND_DRAWN_PRESETS,
@@ -22,6 +30,42 @@ interface SelectionInfo {
   outgoing: string[];
 }
 
+interface ShortenedLabelEntry {
+  kind: string;
+  id: string;
+  original: string;
+  displayed: string;
+  disambiguated?: boolean;
+}
+
+interface DirectionTransformEntry {
+  from: string;
+  to: string;
+  reason: string;
+}
+
+interface OmittedAnnotationEntry {
+  line: number;
+  kind: string;
+  text: string;
+}
+
+interface UnsupportedSyntaxEntry {
+  line: number;
+  text: string;
+  reason: string;
+}
+
+interface ConversionReport {
+  preserved: Record<string, number>;
+  transformedDirections: DirectionTransformEntry[];
+  undirectedEdges: number;
+  shortenedLabels: ShortenedLabelEntry[];
+  omittedAnnotations: OmittedAnnotationEntry[];
+  unsupportedSyntax: UnsupportedSyntaxEntry[];
+  isLossy: boolean;
+}
+
 interface ParsedOk {
   ok: true;
   diagramType: string;
@@ -29,6 +73,7 @@ interface ParsedOk {
   diagram: any;
   warnings: string[];
   stats: Record<string, number>;
+  report: ConversionReport;
 }
 
 interface ParsedErr {
@@ -63,9 +108,25 @@ const COPY = {
   en: {
     inputLabel: 'Mermaid Input',
     outputLabel: 'Archify Native SVG Preview',
+    titleLabel: 'Diagram title',
+    titlePlaceholder: 'Custom Mermaid Diagram',
+    customBadge: 'Custom',
+    unsavedConfirm: 'Discard your current edits and load this starter preset?',
+    lossyExportConfirm: (details: string) =>
+      `This conversion has lossy changes (${details}). Export anyway?`,
     themeDark: 'Dark',
     themeLight: 'Light',
     presetLabel: 'Preset',
+    copyLink: 'Copy editable link',
+    copiedLink: 'Copied editable link',
+    copyReadme: 'Copy README Markdown',
+    copiedReadme: 'Copied README Markdown',
+    sharePrivacy:
+      'Share links are opt-in: URL fragments (#v1:…) stay client-side and aren’t sent in HTTP requests, but anyone with the link can decode your diagram source (not encrypted).',
+    loadedShared: 'Loaded shared diagram from URL link',
+    shareErrorPrefix: 'Could not load shared link: ',
+    shareTooLargePrefix: 'Link unavailable: ',
+    dismiss: 'Dismiss',
     downloadSvg: 'Download SVG',
     exportExcalidraw: 'Export .excalidraw',
     copyJson: 'Copy Archify JSON',
@@ -74,6 +135,7 @@ const COPY = {
     downloadedSvg: 'Downloaded SVG',
     exportedExcalidraw: 'Exported .excalidraw',
     exportFailed: 'Export failed: ',
+    updating: 'Updating…',
     clickHint: 'Click any node to highlight upstream & downstream connections. Drag to pan, scroll or buttons to zoom.',
     clearSelection: 'Clear highlight',
     upstream: 'Upstream',
@@ -87,14 +149,42 @@ const COPY = {
     renderErrorTitle: 'Archify layout engine could not render this graph',
     supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2',
     statsPrefix: 'Rendered with native Archify',
-    warningsPrefix: 'Note:',
+    reportTitle: 'Conversion report',
+    reportClean: 'Clean conversion',
+    reportNotes: (n: number) => `${n} ${n === 1 ? 'note' : 'notes'}`,
+    reportPreserved: 'Preserved topology',
+    reportDirections: 'Transformed directions',
+    reportUndirected: (n: number) => `${n} undirected link${n === 1 ? '' : 's'} rendered with directional flow arrows`,
+    reportShortened: 'Shortened labels (full text saved in JSON detail)',
+    reportDisambiguated: 'disambiguated',
+    reportOmitted: 'Omitted annotations',
+    reportUnsupported: 'Unsupported syntax skipped',
+    reportWarnings: 'All conversion warnings',
+    benchmarkLinkLabel: 'Compare with curated showcase →',
+    fallbackLabel: 'Manual copy',
   },
   zh: {
     inputLabel: 'Mermaid 输入',
     outputLabel: 'Archify 原生 SVG 预览',
+    titleLabel: '图表标题',
+    titlePlaceholder: '自定义 Mermaid 图表',
+    customBadge: '自定义',
+    unsavedConfirm: '放弃当前编辑并载入所选示例吗？',
+    lossyExportConfirm: (details: string) =>
+      `当前转换存在信息精简或忽略项（${details}），确定继续导出吗？`,
     themeDark: '深色',
     themeLight: '浅色',
     presetLabel: '视觉预设',
+    copyLink: '复制可编辑链接',
+    copiedLink: '已复制可编辑链接',
+    copyReadme: '复制 README Markdown',
+    copiedReadme: '已复制 README Markdown',
+    sharePrivacy:
+      '分享链接为显式主动操作：URL 片段（#v1:…）仅在浏览器本地处理、不会随 HTTP 请求发送，但持有链接的任何人均可解码图源码（非加密）。',
+    loadedShared: '已从分享链接恢复图表',
+    shareErrorPrefix: '无法读取分享链接：',
+    shareTooLargePrefix: '无法生成分享链接：',
+    dismiss: '关闭',
     downloadSvg: '下载 SVG',
     exportExcalidraw: '导出 .excalidraw',
     copyJson: '复制 Archify JSON',
@@ -103,6 +193,7 @@ const COPY = {
     downloadedSvg: '已下载 SVG',
     exportedExcalidraw: '已导出 .excalidraw',
     exportFailed: '导出失败：',
+    updating: '更新中…',
     clickHint: '点击任意节点可高亮上下游连线；拖动平移，滚轮或按钮缩放。',
     clearSelection: '清除高亮',
     upstream: '上游',
@@ -116,7 +207,19 @@ const COPY = {
     renderErrorTitle: 'Archify 原生布局引擎未能渲染此图',
     supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2',
     statsPrefix: '已由原生 Archify 渲染',
-    warningsPrefix: '提示：',
+    reportTitle: '转换报告',
+    reportClean: '无损转换',
+    reportNotes: (n: number) => `${n} 条提示`,
+    reportPreserved: '保留拓扑统计',
+    reportDirections: '方向转换',
+    reportUndirected: (n: number) => `${n} 条无向连线已按工作流有向箭头渲染`,
+    reportShortened: '已精简标签（完整原文已写入 JSON detail 字段）',
+    reportDisambiguated: '已消歧',
+    reportOmitted: '已忽略注解/指令',
+    reportUnsupported: '已跳过不支持语法',
+    reportWarnings: '全部转换提示',
+    benchmarkLinkLabel: '查看精修 showcase 案例 →',
+    fallbackLabel: '手动复制',
   },
 };
 
@@ -178,10 +281,18 @@ function resolveNodeIdFromElement(target: EventTarget | null, svg: SVGSVGElement
   return null;
 }
 
+const RENDER_DEBOUNCE_MS = 180;
+
 export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }: Props) {
   const t = COPY[lang] || COPY.en;
-  const [activePresetId, setActivePresetId] = useState(MERMAID_PRESETS[0].id);
-  const [source, setSource] = useState(MERMAID_PRESETS[0].code);
+  const initialPreset = MERMAID_PRESETS[0];
+  const initialTitle = lang === 'zh' ? initialPreset.labelZh : initialPreset.labelEn;
+
+  const [activePresetId, setActivePresetId] = useState<string | null>(initialPreset.id);
+  const [docTitle, setDocTitle] = useState<string>(initialTitle);
+  const [isDirty, setIsDirty] = useState(false);
+  const [source, setSource] = useState(initialPreset.code);
+  const [debouncedSource, setDebouncedSource] = useState(initialPreset.code);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof document !== 'undefined') {
       return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
@@ -193,19 +304,24 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [copyFallbackJson, setCopyFallbackJson] = useState<string | null>(null);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const [copyFallbackText, setCopyFallbackText] = useState<string | null>(null);
+  const [copyFallbackLabel, setCopyFallbackLabel] = useState<string>(t.fallbackLabel);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const copyFallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const diagramGenRef = useRef(0);
+  const debounceRef = useRef<number | null>(null);
+  const userEditedRef = useRef(false);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false, startX: 0, startY: 0, origX: 0, origY: 0,
   });
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2200);
+    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
   }, []);
 
   // Inject Archify's authentic SVG & preset stylesheet once on mount.
@@ -219,6 +335,47 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     }
   }, []);
 
+  // Auto-hydrate shared diagram from URL fragment (#v1:...). Never throws on corrupt hash.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    if (!hash || !hash.startsWith('#v1:')) return;
+    let cancelled = false;
+    decodeShareFragment(hash).then((decoded) => {
+      if (cancelled || userEditedRef.current) return;
+      if (!decoded.ok) {
+        setShareNotice(`${t.shareErrorPrefix}${decoded.error}`);
+        return;
+      }
+      const { state } = decoded;
+      const exactPreset = MERMAID_PRESETS.find((p) => p.code === state.source);
+      setSource(state.source);
+      setDebouncedSource(state.source);
+      setActivePresetId(exactPreset ? exactPreset.id : null);
+      setDocTitle(
+        state.title
+          || (exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : t.titlePlaceholder),
+      );
+      setIsDirty(false);
+      if (state.theme === 'dark' || state.theme === 'light') {
+        setTheme(state.theme);
+      }
+      if (state.preset && ARCHIFY_PRESETS.includes(state.preset)) {
+        setVisualPreset(state.preset);
+      }
+      setSelectedId(null);
+      setShareNotice(null);
+      flashToast(t.loadedShared);
+    }).catch((err: any) => {
+      if (!cancelled) {
+        setShareNotice(`${t.shareErrorPrefix}${err?.message || String(err)}`);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, flashToast, t.loadedShared, t.shareErrorPrefix, t.titlePlaceholder]);
+
   // Sync with site navbar theme toggle.
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -229,13 +386,26 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     return () => window.removeEventListener('archify:themechange', handler);
   }, []);
 
+  // Debounce live typing so expensive layouts never stall keystrokes.
+  useEffect(() => {
+    if (source === debouncedSource) return;
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => {
+      setDebouncedSource(source);
+    }, RENDER_DEBOUNCE_MS);
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, [source, debouncedSource]);
+
+  const effectiveTitle = docTitle.trim() || t.titlePlaceholder;
+  const exportSlug = useMemo(() => slugifyTitle(effectiveTitle), [effectiveTitle]);
+
   // Parse Mermaid -> Archify IR -> Render with native Archify engine.
   const result: RenderState = useMemo(() => {
-    const presetMeta = MERMAID_PRESETS.find((p) => p.id === activePresetId);
-    const title = presetMeta ? (lang === 'zh' ? presetMeta.labelZh : presetMeta.labelEn) : 'Mermaid Diagram';
     let parsed: ParseResult;
     try {
-      parsed = parseMermaidToArchify(source, { title }) as ParseResult;
+      parsed = parseMermaidToArchify(debouncedSource, { title: effectiveTitle }) as ParseResult;
     } catch (err: any) {
       parsed = {
         ok: false,
@@ -269,7 +439,18 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
         error: err?.message || String(err),
       };
     }
-  }, [source, activePresetId, lang, visualPreset]);
+  }, [debouncedSource, effectiveTitle, lang, visualPreset, t.supportedNote]);
+
+  // Auto-open the Conversion Report whenever materially lossy changes occur.
+  useEffect(() => {
+    if (!result.ok) return;
+    const r = result.parsed.report;
+    const hasMaterialLoss = r.shortenedLabels.length > 0
+      || r.omittedAnnotations.length > 0
+      || r.unsupportedSyntax.length > 0
+      || r.undirectedEdges > 0;
+    if (hasMaterialLoss) setReportOpen(true);
+  }, [result]);
 
   const adjacency = useMemo(() => buildAdjacency(result.diagram), [result.diagram]);
 
@@ -355,29 +536,64 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
     return { id: selectedId, label: adjacency.labels.get(selectedId) || selectedId, incoming, outgoing };
   }, [selectedId, adjacency]);
 
+  const isRenderStale = source !== debouncedSource;
+
+  const confirmLossyExport = useCallback(() => {
+    if (!result.ok || isRenderStale) return false;
+    const r = result.parsed.report;
+    const parts: string[] = [];
+    if (r.shortenedLabels.length) {
+      parts.push(lang === 'zh' ? `${r.shortenedLabels.length} 个标签已精简` : `${r.shortenedLabels.length} shortened label(s)`);
+    }
+    if (r.undirectedEdges > 0) {
+      parts.push(lang === 'zh' ? `${r.undirectedEdges} 条无向连线转为有向箭头` : `${r.undirectedEdges} undirected link(s) converted to directional arrows`);
+    }
+    if (r.omittedAnnotations.length) {
+      parts.push(lang === 'zh' ? `${r.omittedAnnotations.length} 条注解已忽略` : `${r.omittedAnnotations.length} omitted annotation(s)`);
+    }
+    if (r.unsupportedSyntax.length) {
+      parts.push(lang === 'zh' ? `${r.unsupportedSyntax.length} 行语法已跳过` : `${r.unsupportedSyntax.length} skipped line(s)`);
+    }
+    if (!parts.length) return true;
+    return typeof window === 'undefined' ? true : window.confirm(t.lossyExportConfirm(parts.join(', ')));
+  }, [result, isRenderStale, lang, t]);
+
   const handleLoadPreset = (presetId: string) => {
     const p = MERMAID_PRESETS.find((item) => item.id === presetId);
     if (!p) return;
+    const nextTitle = lang === 'zh' ? p.labelZh : p.labelEn;
+    if (isDirty && (source !== p.code || docTitle !== nextTitle) && typeof window !== 'undefined' && !window.confirm(t.unsavedConfirm)) {
+      return;
+    }
+    userEditedRef.current = true;
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
     setActivePresetId(p.id);
+    setDocTitle(nextTitle);
+    setIsDirty(false);
     setSource(p.code);
+    setDebouncedSource(p.code);
     setSelectedId(null);
+    setReportOpen(false);
+    setShareNotice(null);
   };
 
   const handleDownloadSvg = () => {
+    if (!confirmLossyExport()) return;
     const svg = stageRef.current?.querySelector('svg');
     if (!svg) return;
     const standalone = buildStandaloneSvg(svg, { theme, preset: visualPreset });
-    triggerDownload(`archify-${activePresetId}.svg`, standalone, 'image/svg+xml;charset=utf-8');
+    triggerDownload(`archify-${exportSlug}.svg`, standalone, 'image/svg+xml;charset=utf-8');
     flashToast(t.downloadedSvg);
   };
 
   const handleExportExcalidraw = () => {
+    if (!confirmLossyExport()) return;
     const svg = stageRef.current?.querySelector('svg');
     if (!svg) return;
     try {
       const scene = exportDiagramToExcalidraw(svg, { theme, preset: visualPreset });
       triggerDownload(
-        `archify-${activePresetId}.excalidraw`,
+        `archify-${exportSlug}.excalidraw`,
         `${JSON.stringify(scene, null, 2)}\n`,
         'application/json;charset=utf-8',
       );
@@ -389,30 +605,28 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
 
   useEffect(() => {
     diagramGenRef.current += 1;
-    setCopyFallbackJson(null);
+    setCopyFallbackText(null);
   }, [result.diagram]);
 
   useEffect(() => {
-    if (copyFallbackJson && copyFallbackRef.current) {
+    if (copyFallbackText && copyFallbackRef.current) {
       copyFallbackRef.current.focus();
       copyFallbackRef.current.select();
     }
-  }, [copyFallbackJson]);
+  }, [copyFallbackText]);
 
-  const handleCopyJson = async () => {
-    if (!result.diagram) return;
+  const copyTextWithFallback = useCallback(async (text: string, successMsg: string, label: string, { staleOnDiagramChange = false } = {}) => {
     const gen = diagramGenRef.current;
-    const jsonText = JSON.stringify(result.diagram, null, 2);
     try {
-      await navigator.clipboard.writeText(jsonText);
-      if (diagramGenRef.current !== gen) return;
-      setCopyFallbackJson(null);
-      flashToast(t.copiedJson);
+      await navigator.clipboard.writeText(text);
+      if (staleOnDiagramChange && diagramGenRef.current !== gen) return;
+      setCopyFallbackText(null);
+      flashToast(successMsg);
     } catch {
-      if (diagramGenRef.current !== gen) return;
+      if (staleOnDiagramChange && diagramGenRef.current !== gen) return;
       let copied = false;
       const ta = document.createElement('textarea');
-      ta.value = jsonText;
+      ta.value = text;
       document.body.appendChild(ta);
       ta.select();
       try {
@@ -423,13 +637,58 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
         ta.remove();
       }
       if (copied) {
-        setCopyFallbackJson(null);
-        flashToast(t.copiedJson);
+        setCopyFallbackText(null);
+        flashToast(successMsg);
       } else {
-        setCopyFallbackJson(jsonText);
+        setCopyFallbackLabel(label);
+        setCopyFallbackText(text);
         flashToast(t.copyFailed);
       }
     }
+  }, [flashToast, t.copyFailed]);
+
+  const handleCopyJson = async () => {
+    if (!result.diagram || isRenderStale) return;
+    await copyTextWithFallback(JSON.stringify(result.diagram, null, 2), t.copiedJson, t.copyJson, { staleOnDiagramChange: true });
+  };
+
+  const buildCurrentShareFragment = useCallback(async () => {
+    const encoded = await encodeShareFragment({
+      v: 1,
+      source,
+      preset: visualPreset,
+      theme,
+      title: effectiveTitle,
+    });
+    if (!encoded.ok) {
+      setShareNotice(`${t.shareTooLargePrefix}${encoded.error}`);
+      return null;
+    }
+    setShareNotice(null);
+    return encoded.fragment;
+  }, [source, visualPreset, theme, effectiveTitle, t.shareTooLargePrefix]);
+
+  const handleCopyShareLink = async () => {
+    const fragment = await buildCurrentShareFragment();
+    if (!fragment) return;
+    const base = typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : (lang === 'zh' ? 'https://archify.si/zh/mermaid-editor' : ARCHIFY_EDITOR_URL);
+    const url = buildShareUrl(base, fragment);
+    await copyTextWithFallback(url, t.copiedLink, t.copyLink);
+  };
+
+  const handleCopyReadmeMarkdown = async () => {
+    const fragment = await buildCurrentShareFragment();
+    if (!fragment) return;
+    const canonicalBase = lang === 'zh' ? 'https://archify.si/zh/mermaid-editor' : ARCHIFY_EDITOR_URL;
+    const shareUrl = buildShareUrl(canonicalBase, fragment);
+    const md = buildReadmeMarkdown({
+      title: effectiveTitle,
+      shareUrl,
+      svgPath: `docs/archify-${exportSlug}.svg`,
+    });
+    await copyTextWithFallback(md, t.copiedReadme, t.copyReadme);
   };
 
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
@@ -467,7 +726,13 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
         .join(' · ')
     : '';
 
+  const reportNoteCount = result.ok
+    ? result.parsed.warnings.length
+    : 0;
+
+  const activePreset = activePresetId ? MERMAID_PRESETS.find((p) => p.id === activePresetId) : null;
   const startHref = startHrefProp || (lang === 'zh' ? '/zh/start' : '/start');
+  const benchmarkCaseHref = lang === 'zh' ? '/zh/cases/mermaid-migration.workflow.html' : '/cases/mermaid-migration.workflow.html';
 
   return (
     <div className="me-shell" data-editor-theme={theme}>
@@ -511,7 +776,23 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn"
-            disabled={!result.ok}
+            disabled={!source.trim()}
+            onClick={handleCopyShareLink}
+          >
+            {t.copyLink}
+          </button>
+          <button
+            type="button"
+            className="me-pill-btn"
+            disabled={!source.trim()}
+            onClick={handleCopyReadmeMarkdown}
+          >
+            {t.copyReadme}
+          </button>
+          <button
+            type="button"
+            className="me-pill-btn"
+            disabled={!result.ok || isRenderStale}
             onClick={handleCopyJson}
           >
             {t.copyJson}
@@ -519,7 +800,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn"
-            disabled={!result.ok}
+            disabled={!result.ok || isRenderStale}
             onClick={handleExportExcalidraw}
           >
             {t.exportExcalidraw}
@@ -527,7 +808,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
           <button
             type="button"
             className="me-pill-btn me-pill-btn--primary"
-            disabled={!result.ok}
+            disabled={!result.ok || isRenderStale}
             onClick={handleDownloadSvg}
           >
             {t.downloadSvg}
@@ -535,11 +816,49 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
         </div>
       </div>
 
+      <div className="me-share-bar">
+        <span>{t.sharePrivacy}</span>
+        {shareNotice && (
+          <span className="me-share-notice" role="status">
+            {shareNotice}{' '}
+            <button type="button" className="me-link-btn" onClick={() => setShareNotice(null)}>
+              {t.dismiss}
+            </button>
+          </span>
+        )}
+      </div>
+
       <div className="me-split">
         <div className="me-pane-left">
           <div className="me-pane-head">
             <span>{t.inputLabel}</span>
-            <span>{result.ok ? result.parsed.diagramType : result.phase === 'parse' ? result.parsed.detectedType || 'mermaid' : result.parsed.diagramType}</span>
+            <span>
+              {source !== debouncedSource ? `${t.updating} · ` : ''}
+              {result.ok ? result.parsed.diagramType : result.phase === 'parse' ? result.parsed.detectedType || 'mermaid' : result.parsed.diagramType}
+            </span>
+          </div>
+
+          <div className="me-doc-meta">
+            <label className="me-doc-title-label">
+              <span>{t.titleLabel}</span>
+              <input
+                type="text"
+                className="me-title-input"
+                value={docTitle}
+                maxLength={120}
+                placeholder={t.titlePlaceholder}
+                aria-label={t.titleLabel}
+                onChange={(ev) => {
+                  userEditedRef.current = true;
+                  setDocTitle(ev.target.value);
+                  setIsDirty(true);
+                }}
+              />
+            </label>
+            <span className="me-file-hint">
+              {!activePresetId ? <em className="me-custom-pill">{t.customBadge}</em> : null}
+              <code>archify-{exportSlug}.svg</code>
+            </span>
           </div>
 
           <div className="me-preset-strip" role="group" aria-label="Starter presets">
@@ -547,7 +866,7 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
               <button
                 key={preset.id}
                 type="button"
-                className="me-preset-chip"
+                className={`me-preset-chip${(preset as any).isBenchmark ? ' me-preset-chip--benchmark' : ''}`}
                 aria-pressed={activePresetId === preset.id}
                 onClick={() => handleLoadPreset(preset.id)}
               >
@@ -557,11 +876,24 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
             ))}
           </div>
 
+          {(activePreset as any)?.isBenchmark && (
+            <div className="me-benchmark-note">
+              <span>
+                {lang === 'zh' ? (activePreset as any).benchmarkNoteZh : (activePreset as any).benchmarkNoteEn}{' '}
+                <a href={benchmarkCaseHref}>{t.benchmarkLinkLabel}</a>
+              </span>
+            </div>
+          )}
+
           <textarea
             className="me-textarea"
             value={source}
             onChange={(ev) => {
-              setSource(ev.target.value);
+              const next = ev.target.value;
+              userEditedRef.current = true;
+              setSource(next);
+              setActivePresetId(null);
+              setIsDirty(true);
               setSelectedId(null);
             }}
             spellCheck={false}
@@ -585,24 +917,92 @@ export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }:
 
           <div className="me-status-bar">
             {result.ok ? (
-              <>
-                <span>{t.statsPrefix} ({result.parsed.diagramType}): {statsSummary}</span>
-                {result.parsed.warnings.length > 0 && (
-                  <div style={{ marginTop: '0.2rem', opacity: 0.85 }}>
-                    {t.warningsPrefix} {result.parsed.warnings[0]}
+              <details
+                className="me-report"
+                open={reportOpen}
+                onToggle={(ev) => setReportOpen((ev.currentTarget as HTMLDetailsElement).open)}
+              >
+                <summary className="me-report-summary">
+                  <span>{t.statsPrefix} ({result.parsed.diagramType}): {statsSummary}</span>
+                  <span className={`me-report-badge${result.parsed.report.isLossy ? ' me-report-badge--warn' : ''}`}>
+                    {t.reportTitle}: {reportNoteCount > 0 ? t.reportNotes(reportNoteCount) : t.reportClean}
+                  </span>
+                </summary>
+                <div className="me-report-body">
+                  <div className="me-report-row">
+                    <strong>{t.reportPreserved}:</strong> {statsSummary}
                   </div>
-                )}
-              </>
+                  {result.parsed.report.transformedDirections.length > 0 && (
+                    <div className="me-report-row">
+                      <strong>{t.reportDirections}:</strong>{' '}
+                      {result.parsed.report.transformedDirections.map((d) => `${d.from} → ${d.to}`).join(', ')}
+                    </div>
+                  )}
+                  {result.parsed.report.undirectedEdges > 0 && (
+                    <div className="me-report-row">
+                      {t.reportUndirected(result.parsed.report.undirectedEdges)}
+                    </div>
+                  )}
+                  {result.parsed.report.shortenedLabels.length > 0 && (
+                    <div className="me-report-section">
+                      <strong>{t.reportShortened} ({result.parsed.report.shortenedLabels.length}):</strong>
+                      <ul>
+                        {result.parsed.report.shortenedLabels.map((entry, idx) => (
+                          <li key={`${entry.kind}-${entry.id}-${idx}`}>
+                            <code>{entry.kind}</code>{' '}
+                            <span>"{entry.original}"</span> → <strong>"{entry.displayed}"</strong>
+                            {entry.disambiguated ? ` (${t.reportDisambiguated})` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {result.parsed.report.omittedAnnotations.length > 0 && (
+                    <div className="me-report-section">
+                      <strong>{t.reportOmitted} ({result.parsed.report.omittedAnnotations.length}):</strong>
+                      <ul>
+                        {result.parsed.report.omittedAnnotations.map((entry, idx) => (
+                          <li key={`${entry.line}-${entry.kind}-${idx}`}>
+                            Line {entry.line} (<code>{entry.kind}</code>): {entry.text}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {result.parsed.report.unsupportedSyntax.length > 0 && (
+                    <div className="me-report-section">
+                      <strong>{t.reportUnsupported} ({result.parsed.report.unsupportedSyntax.length}):</strong>
+                      <ul>
+                        {result.parsed.report.unsupportedSyntax.map((entry, idx) => (
+                          <li key={`${entry.line}-${idx}`}>
+                            Line {entry.line}: <code>{entry.text}</code> — {entry.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {result.parsed.warnings.length > 0 && (
+                    <div className="me-report-section">
+                      <strong>{t.reportWarnings} ({result.parsed.warnings.length}):</strong>
+                      <ul>
+                        {result.parsed.warnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </details>
             ) : (
               <span>{t.supportedNote}</span>
             )}
-            {copyFallbackJson && (
+            {copyFallbackText && (
               <textarea
                 ref={copyFallbackRef}
-                className="me-textarea"
+                className="me-textarea me-fallback-textarea"
                 readOnly
-                aria-label={t.copyJson}
-                value={copyFallbackJson}
+                aria-label={copyFallbackLabel}
+                value={copyFallbackText}
                 onFocus={(ev) => ev.currentTarget.select()}
               />
             )}

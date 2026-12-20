@@ -21,6 +21,7 @@ Security reviews fail on vague "100% private" claims. Here is the exact boundary
 | --- | --- | --- |
 | **Static Code Analysis (`code-analysis prepare`)** | **Yes — 100% local** | Zero LLM tokens, zero Archify cloud upload; does not execute target repo code, hooks, or package scripts. *(Note: first-time Rust helper build needs cached/network locked crates for `rust.offline`.)* |
 | **Diagram rendering & `finalize` browser check** | **Yes — 100% local** | Uses local Node.js + local Chrome/Chromium on your machine; outputs HTML + JSON to your folder. |
+| **Optional delivery update check** | **Opt-out for zero outbound** | Delivery may send a GET to the fixed stable manifest for an optional reminder (no version, project data, prompts, or IDs). Set `ARCHIFY_UPDATE_CHECK_DISABLED=1` to disable outbound checks and reminder-state writes. |
 | **Viewing, `Shift+E` Direct Edit, browser `.excalidraw` export** | **Yes — 100% local** | Opens from `file://` in any browser with zero external requests or accounts. |
 | **CLI `.excalidraw` & `.pptx` export (`archify export-excalidraw`, `archify story pptx`)** | **Yes — 100% local** | Runs offline via local Node.js CLI; `.pptx` Story decks are CLI-only (not inside the browser Viewer). |
 | **Optional AI authoring step (natural language → JSON)** | **Depends on your agent** | Uses whichever LLM provider you configure (local Ollama / vLLM / self-hosted endpoint, enterprise VPC, or Claude Code / Codex / Cursor). Archify never proxies or receives prompts. |
@@ -89,6 +90,16 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 node <installed-path>/bin/archify.mjs doctor
 ```
 
-For **air-gapped / intranet** machines without npm registry access: download the verified deterministic **`archify.zip`** archive from [`tt-a1i/archify` Releases](https://github.com/tt-a1i/archify/releases) (attached directly to tagged releases), verify it internally, copy it into your agent's skill directory (`~/.claude/skills/` or `~/.agents/skills/`), and run `node <installed-path>/bin/archify.mjs doctor`. Pair it with a local model runtime (such as Ollama or an internal vLLM gateway) inside your coding agent to keep prompts, source code, and generated HTML strictly inside your private network.
+For **air-gapped / intranet** machines without npm registry access: download the verified deterministic **`archify.zip`** archive from [`tt-a1i/archify` Releases](https://github.com/tt-a1i/archify/releases) (attached directly to tagged releases), verify it internally, copy it into your agent's skill directory (`~/.claude/skills/` or `~/.agents/skills/`), and run `node <installed-path>/bin/archify.mjs doctor`.
+
+For **strict zero-outbound environments**, disable the optional delivery update check and reminder-state writes (see [`README_EN.md`](https://github.com/tt-a1i/archify/blob/main/README_EN.md) and `archify/bin/finalize.mjs`):
+
+```bash
+export ARCHIFY_UPDATE_CHECK_DISABLED=1
+# Optional: also suppress offline update notices in delivered HTML
+export ARCHIFY_UPDATE_NOTICE_DISABLED=1
+```
+
+Pair it with a local model runtime (such as Ollama or an internal vLLM gateway) inside your coding agent to keep prompts, source code, and generated HTML strictly inside your private network.
 
 Next steps: explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html), configure CI checks in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html), or compare tools in [Compare](compare.html).

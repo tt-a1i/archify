@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseMermaidToArchify, SUPPORTED_MERMAID_TYPES } from '../src/lib/mermaid-to-archify.mjs';
+import { parseMermaidToArchify, PARSER_LIMITS, SUPPORTED_MERMAID_TYPES } from '../src/lib/mermaid-to-archify.mjs';
 import { MERMAID_PRESETS } from '../src/lib/mermaid-presets.mjs';
+import {
+  ARCHIFY_EDITOR_URL,
+  MAX_SHARE_FRAGMENT_CHARS,
+  MAX_SHARE_SOURCE_CHARS,
+  buildReadmeMarkdown,
+  buildShareUrl,
+  decodeShareFragment,
+  encodeShareFragment,
+  encodeShareFragmentSync,
+  slugifyTitle,
+} from '../src/lib/mermaid-share.mjs';
 import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
 import { renderSequence } from '../../archify/renderers/sequence/render-sequence.mjs';
 
@@ -13,8 +24,8 @@ test('supported Mermaid types list covers flowchart, sequence, and state diagram
   ]);
 });
 
-test('all three starter presets parse cleanly into valid Archify IR', () => {
-  assert.equal(MERMAID_PRESETS.length, 3);
+test('all four starter presets parse cleanly into valid Archify IR', () => {
+  assert.equal(MERMAID_PRESETS.length, 4);
   const byId = Object.fromEntries(MERMAID_PRESETS.map((p) => [p.id, p]));
 
   const checkout = parseMermaidToArchify(byId['checkout-retry'].code, { title: 'Checkout Retry' });
@@ -26,6 +37,18 @@ test('all three starter presets parse cleanly into valid Archify IR', () => {
   const workflowRendered = compileWorkflow({ workflow: checkout.diagram, qualityProfile: 'standard' });
   assert.equal(workflowRendered.ok, true, workflowRendered.error);
   assert.match(workflowRendered.svg, /<svg\b/);
+
+  const benchmark = parseMermaidToArchify(byId['benchmark-migration'].code, { title: 'Benchmark Reproduction' });
+  assert.equal(benchmark.ok, true);
+  assert.equal(benchmark.diagramType, 'workflow');
+  assert.equal(byId['benchmark-migration'].isBenchmark, true);
+  assert.equal(benchmark.stats.nodes, 12);
+  assert.equal(benchmark.stats.edges, 15);
+  assert.equal(benchmark.stats.lanes, 3);
+  assert.equal(benchmark.diagram.edges.filter((e) => e.label).length, 10);
+  const benchmarkRendered = compileWorkflow({ workflow: benchmark.diagram, qualityProfile: 'standard' });
+  assert.equal(benchmarkRendered.ok, true, benchmarkRendered.error);
+  assert.match(benchmarkRendered.svg, /<svg\b/);
 
   const oauth = parseMermaidToArchify(byId['oauth2-sequence'].code, { title: 'OAuth 2.0' });
   assert.equal(oauth.ok, true);
@@ -483,4 +506,351 @@ test('flowchart preserves literal apostrophes across chains and isolates synthet
   assert.ok(rlBidi.diagram.nodes.find((n) => n.id === 'A').col > rlBidi.diagram.nodes.find((n) => n.id === 'B').col);
   assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
   assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'B' && e.to === 'A'));
+});
+
+test('flowchart rejects trailing, leading, and consecutive incomplete arrows', () => {
+  const trailing = parseMermaidToArchify('flowchart LR\n  A --> B -->');
+  assert.equal(trailing.ok, false);
+  assert.equal(trailing.code, 'INCOMPLETE_EDGE');
+  assert.equal(trailing.line, 2);
+
+  const leading = parseMermaidToArchify('flowchart LR\n  --> B');
+  assert.equal(leading.ok, false);
+  assert.equal(leading.code, 'INCOMPLETE_EDGE');
+
+  const consecutive = parseMermaidToArchify('flowchart LR\n  A --> --> B');
+  assert.equal(consecutive.ok, false);
+  assert.equal(consecutive.code, 'INCOMPLETE_EDGE');
+
+  const unparsableSource = parseMermaidToArchify('flowchart LR\n  ? --> B');
+  assert.equal(unparsableSource.ok, false);
+  assert.equal(unparsableSource.code, 'INCOMPLETE_EDGE');
+  assert.equal(unparsableSource.line, 2);
+
+  // Valid Unicode identifiers (e.g. Katakana/Hangul/accented Latin) must parse cleanly.
+  const unicodeFlow = parseMermaidToArchify('flowchart LR\n  A --> B\n  ログイン --> C');
+  assert.equal(unicodeFlow.ok, true);
+  assert.equal(unicodeFlow.stats.edges, 2);
+  assert.equal(unicodeFlow.diagram.nodes.some((n) => n.label === 'ログイン'), true);
+
+  // Dotted Unicode IDs must stay distinct nodes rather than collapsing onto their prefix.
+  const dottedFlow = parseMermaidToArchify('flowchart LR\n  ログイン.api[Login API] --> ログイン.db[Login DB]');
+  assert.equal(dottedFlow.ok, true);
+  assert.equal(dottedFlow.stats.nodes, 2);
+  assert.equal(dottedFlow.stats.edges, 1);
+  assert.notEqual(dottedFlow.diagram.edges[0].from, dottedFlow.diagram.edges[0].to);
+  assert.deepEqual(
+    dottedFlow.diagram.nodes.map((n) => n.label),
+    ['Login API', 'Login DB'],
+  );
+  const dottedRendered = compileWorkflow({ workflow: dottedFlow.diagram, qualityProfile: 'standard' });
+  assert.equal(dottedRendered.ok, true, dottedRendered.error);
+
+  // Unsupported identifier suffix must fail instead of silently truncating to the prefix.
+  const badSuffix = parseMermaidToArchify('flowchart LR\n  A@bad --> B');
+  assert.equal(badSuffix.ok, false);
+  assert.equal(badSuffix.code, 'INCOMPLETE_EDGE');
+
+  // Grouped edges and standalone declarations with unsupported @{ ... } properties must fail instead of silently dropping nodes.
+  const groupedProps = parseMermaidToArchify('flowchart LR\n  A@{ shape: rect } & B --> C');
+  assert.equal(groupedProps.ok, false);
+  assert.equal(groupedProps.code, 'INCOMPLETE_EDGE');
+  assert.equal(groupedProps.line, 2);
+
+  const standaloneProps = parseMermaidToArchify('flowchart LR\n  A@{ shape: rect }\n  B --> C');
+  assert.equal(standaloneProps.ok, false);
+  assert.equal(standaloneProps.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(standaloneProps.line, 2);
+
+  // Extended solid arrows (--->, ---->) normalize cleanly to directed edges.
+  const longArrow = parseMermaidToArchify('flowchart LR\n  A --->|ready| B ----> C');
+  assert.equal(longArrow.ok, true);
+  assert.equal(longArrow.stats.nodes, 3);
+  assert.equal(longArrow.stats.edges, 2);
+  assert.equal(longArrow.diagram.edges[0].from, 'A');
+  assert.equal(longArrow.diagram.edges[0].to, 'B');
+  assert.equal(longArrow.diagram.edges[0].label, 'ready');
+  assert.equal(longArrow.diagram.edges[1].from, 'B');
+  assert.equal(longArrow.diagram.edges[1].to, 'C');
+
+  // Multiline accDescr { ... } blocks are consumed as one omitted annotation without blocking later edges.
+  const accDescrFlow = parseMermaidToArchify(`flowchart LR
+    accDescr {
+      Orders wait for approval.
+    }
+    A --> B`);
+  assert.equal(accDescrFlow.ok, true);
+  assert.equal(accDescrFlow.stats.edges, 1);
+  assert.equal(accDescrFlow.report.omittedAnnotations.length, 1);
+  assert.equal(accDescrFlow.report.omittedAnnotations[0].kind, 'accessibility');
+
+  // Multiline quoted Markdown node labels assemble cleanly while unterminated labels still fail.
+  const multilineLabel = parseMermaidToArchify('flowchart LR\n  A["`Order received\nAwait approval`"]\n  A --> B');
+  assert.equal(multilineLabel.ok, true);
+  assert.equal(multilineLabel.stats.edges, 1);
+  assert.match(multilineLabel.diagram.nodes.find((n) => n.id === 'A')?.label || '', /Order received/);
+  assert.match(multilineLabel.diagram.nodes.find((n) => n.id === 'A')?.label || '', /Await approval/);
+
+  const unterminated = parseMermaidToArchify('flowchart LR\n  A["unclosed label\n  A --> B');
+  assert.equal(unterminated.ok, false);
+  assert.equal(unterminated.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(unterminated.line, 2);
+
+  // Unclosed multiline label ending with ']' must still fail at opening line.
+  const unterminatedBracket = parseMermaidToArchify('flowchart LR\n  A["First line\nsecond line]');
+  assert.equal(unterminatedBracket.ok, false);
+  assert.equal(unterminatedBracket.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(unterminatedBracket.line, 2);
+
+  // Lone double quote and literal '{' inside accDescr must not swallow following edges.
+  const quotedAcc = parseMermaidToArchify('flowchart LR\n  A --> B\n  accDescr { The label contains a " character. }\n  B --> C');
+  assert.equal(quotedAcc.ok, true);
+  assert.equal(quotedAcc.stats.edges, 2);
+
+  const braceAcc = parseMermaidToArchify('flowchart LR\n  A --> B\n  accDescr {\n    Type { to open the menu.\n  }\n  B --> C');
+  assert.equal(braceAcc.ok, true);
+  assert.equal(braceAcc.stats.edges, 2);
+
+  // Literal '%%' inside multiline quoted label must survive while real comments outside quotes are stripped.
+  const pctLabel = parseMermaidToArchify('flowchart LR\n  A["Progress\n50%% complete\nRemaining"] %% real comment\n  A --> B');
+  assert.equal(pctLabel.ok, true);
+  assert.equal(pctLabel.diagram.nodes.find((n) => n.id === 'A')?.label, 'Progress 50%% complete Remaining');
+  assert.equal(pctLabel.stats.edges, 1);
+
+  // Single-quoted labels preserve literal '%%' and '"' without triggering comments or multiline mode.
+  const singleQuotePct = parseMermaidToArchify("flowchart LR\n  A['50%% complete'] --> B\n  C['Need \"character'] --> D\n  E['Rollout (50%% complete)'] --> F");
+  assert.equal(singleQuotePct.ok, true);
+  assert.equal(singleQuotePct.stats.edges, 3);
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'A')?.label, '50%% complete');
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'C')?.label, 'Need "character');
+  assert.equal(singleQuotePct.diagram.nodes.find((n) => n.id === 'E')?.label, 'Rollout (50%% complete)');
+
+  // Adjacent comment right after closing single quote on subgraph title must preserve '%%' inside title.
+  const sgComment = parseMermaidToArchify("flowchart LR\n  subgraph '50%% complete'%% notes\n    A --> B\n  end");
+  assert.equal(sgComment.ok, true);
+  assert.equal(sgComment.diagram.lanes[0].label, '50%% complete');
+
+  // Leading apostrophes in edge labels must not hide trailing comments or later multiline double-quoted labels.
+  const apoComment = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[Done] %% see [ticket]");
+  assert.equal(apoComment.ok, true);
+  assert.equal(apoComment.diagram.nodes.find((n) => n.id === 'B')?.label, 'Done');
+  const apoMultiline = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[\"First line\nSecond line\"]\n  B --> C");
+  assert.equal(apoMultiline.ok, true);
+  assert.equal(apoMultiline.stats.edges, 2);
+  assert.equal(apoMultiline.diagram.nodes.find((n) => n.id === 'B')?.label, 'First line Second line');
+});
+
+test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {
+  const parsed = parseMermaidToArchify('flowchart LR\n  A --> B --> C\n  C---D');
+  assert.equal(parsed.ok, true);
+  const nodeIds = parsed.diagram.nodes.map((n) => n.id);
+  assert.deepEqual(nodeIds.sort(), ['A', 'B', 'C', 'D']);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'D'));
+  assert.equal(parsed.report.undirectedEdges, 1);
+  assert.equal(parsed.report.isLossy, true);
+  assert.ok(parsed.warnings.some((w) => w.includes('undirected')));
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+});
+
+test('distinct long labels ending in authorized vs rejected are disambiguated and preserved in detail', () => {
+  const okLabel = 'allow the payment only when the risk check is authorized';
+  const denyLabel = 'allow the payment only when the risk check is rejected';
+  const parsed = parseMermaidToArchify(`flowchart LR
+    Risk -->|${okLabel}| Approved
+    Risk -->|${denyLabel}| Denied`);
+  assert.equal(parsed.ok, true);
+  const approvedEdge = parsed.diagram.edges.find((e) => e.to === 'Approved');
+  const deniedEdge = parsed.diagram.edges.find((e) => e.to === 'Denied');
+  assert.ok(approvedEdge && deniedEdge);
+  assert.notEqual(approvedEdge.label, deniedEdge.label, 'colliding truncated labels must be disambiguated');
+  assert.match(approvedEdge.label, /authorized/);
+  assert.match(deniedEdge.label, /rejected/);
+  assert.equal(approvedEdge.detail, okLabel);
+  assert.equal(deniedEdge.detail, denyLabel);
+  assert.equal(parsed.report.shortenedLabels.length, 2);
+  assert.ok(parsed.report.shortenedLabels.every((entry) => entry.disambiguated === true));
+  assert.equal(parsed.report.isLossy, true);
+  assert.ok(parsed.warnings.some((w) => w.includes('disambiguated')));
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+
+  // Also ensure distinct long node labels are never collapsed silently.
+  const longNodeA = 'process the incoming settlement batch when verification passes';
+  const longNodeB = 'process the incoming settlement batch when verification fails';
+  const nodeParsed = parseMermaidToArchify(`flowchart LR
+    A["${longNodeA}"] --> B["${longNodeB}"]`);
+  assert.equal(nodeParsed.ok, true);
+  const nA = nodeParsed.diagram.nodes.find((n) => n.id === 'A');
+  const nB = nodeParsed.diagram.nodes.find((n) => n.id === 'B');
+  assert.notEqual(nA.label, nB.label);
+  assert.equal(nA.detail, longNodeA);
+  assert.equal(nB.detail, longNodeB);
+
+  // Colliding swimlane labels must disambiguate WITHOUT adding schema-forbidden `detail` to lanes.
+  const laneParsed = parseMermaidToArchify(`flowchart LR
+    subgraph L1["Payments processing for verified transactions approved"]
+      A[Start]
+    end
+    subgraph L2["Payments processing for verified transactions declined"]
+      B[Stop]
+    end
+    A --> B`);
+  assert.equal(laneParsed.ok, true);
+  assert.notEqual(laneParsed.diagram.lanes[0].label, laneParsed.diagram.lanes[1].label);
+  assert.equal(laneParsed.diagram.lanes.every((l) => !('detail' in l)), true);
+  const laneRendered = compileWorkflow({ workflow: laneParsed.diagram, qualityProfile: 'standard' });
+  assert.equal(laneRendered.ok, true, laneRendered.error);
+
+  // Cross-group collisions (North/South x approved/rejected) must stay globally unique.
+  const crossLabels = [
+    'Request payment after North America manual verification is approved by the settlement team',
+    'Request payment after North America manual verification is rejected by the settlement team',
+    'Request payment after South America manual verification is approved by the settlement team',
+    'Request payment after South America manual verification is rejected by the settlement team',
+  ];
+  const crossParsed = parseMermaidToArchify(`flowchart LR
+    S -->|${crossLabels[0]}| T1
+    S -->|${crossLabels[1]}| T2
+    S -->|${crossLabels[2]}| T3
+    S -->|${crossLabels[3]}| T4`);
+  assert.equal(crossParsed.ok, true);
+  const crossDisplay = crossParsed.diagram.edges.map((e) => e.label);
+  assert.equal(new Set(crossDisplay).size, 4, `expected 4 distinct labels, got: ${JSON.stringify(crossDisplay)}`);
+  assert.deepEqual(
+    crossParsed.diagram.edges.map((e) => e.detail),
+    crossLabels,
+  );
+  const crossRendered = compileWorkflow({ workflow: crossParsed.diagram, qualityProfile: 'standard' });
+  assert.equal(crossRendered.ok, true, crossRendered.error);
+});
+
+test('stateDiagram alias does not erase shortened description detail', () => {
+  const longDesc = 'A long description for the payment state';
+  const parsed = parseMermaidToArchify(`stateDiagram-v2
+    A : ${longDesc}
+    state "Payment confirmation" as A
+    A --> B`);
+  assert.equal(parsed.ok, true);
+  const stateA = parsed.diagram.states.find((s) => s.id === 'A');
+  assert.ok(stateA);
+  assert.equal(stateA.label, 'Payment confirmation');
+  assert.equal(stateA.sublabel.endsWith('…'), true);
+  assert.equal(stateA.detail, longDesc);
+});
+
+test('sequenceDiagram disambiguation updates existing report entries without duplicating by y', () => {
+  const m1 = 'allow the payment transfer only when the compliance review is authorized';
+  const m2 = 'allow the payment transfer only when the compliance review is rejected';
+  const parsed = parseMermaidToArchify(`sequenceDiagram
+    A->>B: ${m1}
+    B-->>A: ${m2}`);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.diagram.messages.length, 2);
+  assert.notEqual(parsed.diagram.messages[0].label, parsed.diagram.messages[1].label);
+  assert.equal(parsed.diagram.messages.every((m) => !('_reportId' in m)), true);
+  assert.equal(parsed.report.shortenedLabels.length, 2);
+  assert.ok(parsed.report.shortenedLabels.every((r) => r.disambiguated === true));
+  assert.deepEqual(
+    parsed.report.shortenedLabels.map((r) => r.displayed),
+    parsed.diagram.messages.map((m) => m.label),
+  );
+});
+
+test('conversion report tracks preserved counts, transformed directions, and omitted annotations', () => {
+  const parsed = parseMermaidToArchify(`flowchart TD
+    A[Start] --> B[End]
+    classDef custom fill:#f00
+    click A callback`);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.report.preserved, { nodes: 2, edges: 1, lanes: 1 });
+  assert.equal(parsed.report.transformedDirections.length, 1);
+  assert.equal(parsed.report.transformedDirections[0].from, 'TD');
+  assert.equal(parsed.report.transformedDirections[0].to, 'LR');
+  assert.equal(parsed.report.omittedAnnotations.length, 2);
+  assert.equal(parsed.report.isLossy, true);
+});
+
+test('parser enforces source size and expanded-topology budgets cleanly', () => {
+  const oversized = `flowchart LR\n  A --> B\n${' '.repeat(PARSER_LIMITS.maxSourceChars)}`;
+  const sizeErr = parseMermaidToArchify(oversized);
+  assert.equal(sizeErr.ok, false);
+  assert.equal(sizeErr.code, 'INPUT_TOO_LARGE');
+
+  const lhs = Array.from({ length: 16 }, (_, i) => `L${i}`).join(' & ');
+  const rhs = Array.from({ length: 16 }, (_, i) => `R${i}`).join(' & ');
+  const fanoutErr = parseMermaidToArchify(`flowchart LR\n  ${lhs} --> ${rhs}`);
+  assert.equal(fanoutErr.ok, false);
+  assert.equal(fanoutErr.code, 'TOPOLOGY_BUDGET_EXCEEDED');
+});
+
+test('mermaid-share roundtrips state via #v1: fragments, handles CJK, and rejects corrupt/oversized input', async () => {
+  assert.equal(slugifyTitle('Checkout Retry v2!'), 'checkout-retry-v2');
+  assert.equal(slugifyTitle('纯中文标题'), 'mermaid-diagram');
+
+  const payload = {
+    v: 1,
+    source: 'flowchart LR\n  用户([浏览器]) -->|请求| 网关[API 网关]',
+    preset: 'sketch',
+    theme: 'light',
+    title: 'Checkout Flow',
+  };
+
+  const encoded = await encodeShareFragment(payload);
+  assert.equal(encoded.ok, true);
+  assert.match(encoded.fragment, /^#v1:[zu]\./);
+  assert.ok(encoded.fragment.length <= MAX_SHARE_FRAGMENT_CHARS);
+
+  const decoded = await decodeShareFragment(encoded.fragment);
+  assert.equal(decoded.ok, true);
+  assert.deepEqual(decoded.state, payload);
+
+  const syncEncoded = encodeShareFragmentSync(payload);
+  assert.equal(syncEncoded.ok, true);
+  assert.match(syncEncoded.fragment, /^#v1:u\./);
+  const syncDecoded = await decodeShareFragment(syncEncoded.fragment);
+  assert.equal(syncDecoded.ok, true);
+  assert.deepEqual(syncDecoded.state, payload);
+
+  const url = buildShareUrl(ARCHIFY_EDITOR_URL, encoded.fragment);
+  assert.ok(url.startsWith(`${ARCHIFY_EDITOR_URL}#v1:`));
+  const md = buildReadmeMarkdown({ title: 'Checkout [Prod]', shareUrl: url });
+  assert.equal(
+    md,
+    `[![Checkout \\[Prod\\]](docs/archify-checkout-prod.svg)](${url})\n\n[Edit this diagram in Archify](${url})`,
+  );
+
+  // Corrupt inputs must never throw.
+  for (const bad of ['', '#other', '#v1:', '#v1:u.!!!', '#v1:x.AAAA', '#v1:z.AAAA', '#v1:u.e30', '#v1:u.eyJ2IjoyLCJzb3VyY2UiOiJmbG93Y2hhcnQgTFIgQTotLT5CIn0']) {
+    const res = await decodeShareFragment(bad);
+    assert.equal(res.ok, false, `expected failure for ${bad}`);
+  }
+
+  // Oversized source rejected cleanly.
+  const tooBig = await encodeShareFragment({ v: 1, source: 'A'.repeat(MAX_SHARE_SOURCE_CHARS + 10) });
+  assert.equal(tooBig.ok, false);
+  assert.equal(tooBig.code, 'TOO_LARGE');
+
+  // Decompression bomb rejected before allocating beyond MAX_SHARE_DECODED_BYTES.
+  const hugeJson = JSON.stringify({ v: 1, source: 'flowchart LR\n  ' + 'A'.repeat(160_000) });
+  const cs = new CompressionStream('deflate-raw');
+  const writer = cs.writable.getWriter();
+  await writer.write(new TextEncoder().encode(hugeJson));
+  await writer.close();
+  const reader = cs.readable.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const merged = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+  const b64 = Buffer.from(merged).toString('base64url');
+  const bombRes = await decodeShareFragment(`#v1:z.${b64}`);
+  assert.equal(bombRes.ok, false);
+  assert.equal(bombRes.code, 'DECOMPRESSED_TOO_LARGE');
 });
