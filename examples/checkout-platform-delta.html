@@ -11511,21 +11511,51 @@ edge.metadata=edge.path.getAttribute(&#39;data-edge-label&#39;);
 }
 });
 }
+function lifecycleJunctionAttached(dot,bus){
+const x=Number(dot.getAttribute(&#39;cx&#39;)),y=Number(dot.getAttribute(&#39;cy&#39;));
+let left=false,right=false,stem=false;
+const near=(a,b)=&gt;Math.abs(a-b)&lt;0.01;
+for(const edge of bus){
+const points=edge.path.dataset.compositionPoints.split(&#39;;&#39;).map(pair=&gt;pair.split(&#39;,&#39;).map(Number));
+for(let i=1;i&lt;points.length;i++){
+const[ax,ay]=points[i-1],[bx,by]=points[i];
+if(near(ay,y)&amp;&amp;near(by,y)&amp;&amp;Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
+left||=Math.min(ax,bx)&lt;x-0.01;
+right||=Math.max(ax,bx)&gt;x+0.01;
+}
+if(near(ax,x)&amp;&amp;near(bx,x)&amp;&amp;!near(ay,by)&amp;&amp;
+Math.min(ay,by)&lt;=y+0.01&amp;&amp;Math.max(ay,by)&gt;=y-0.01)stem=true;
+}
+if(left&amp;&amp;right&amp;&amp;stem)return true;
+}
+return false;
+}
 function indexJunctions(){
 const byKey=new Map();
-edges.forEach(edge=&gt;edge.parts.forEach(part=&gt;{
+const buses=new Map();
+edges.forEach(edge=&gt;{
+edge.parts.forEach(part=&gt;{
 if(part.dataset.edgeKey!=null)byKey.set(part.dataset.edgeKey,edge);
-}));
+});
+const bus=edge.path?.dataset.compositionJunction;
+if(bus&amp;&amp;edge.points.length){
+if(!buses.has(bus))buses.set(bus,[]);
+buses.get(bus).push(edge);
+}
+});
 svg.querySelectorAll(&#39;circle[data-junction-keys]&#39;).forEach(dot=&gt;{
 const members=dot.dataset.junctionKeys.split(&#39; &#39;).map(key=&gt;byKey.get(key)).filter(Boolean);
-if(members.length)junctions.push({dot,members,visibility:dot.getAttribute(&#39;visibility&#39;)});
+if(!members.length)return;
+const bus=dot.hasAttribute(&#39;data-lifecycle-junction&#39;)&amp;&amp;buses.get(members[0].path?.dataset.compositionJunction);
+junctions.push({dot,members,bus,visibility:dot.getAttribute(&#39;visibility&#39;)});
 });
 }
 function syncJunctions(){
-for(const{dot,members,visibility}of junctions){
-const moved=members.some(edge=&gt;endpoint(edge.from)!==origin||endpoint(edge.to)!==origin
-||(edge.frame&amp;&amp;edge.frame.offset!==origin));
-restore(dot,&#39;visibility&#39;,moved?&#39;hidden&#39;:visibility);
+const moved=edge=&gt;endpoint(edge.from)!==origin||endpoint(edge.to)!==origin||
+(edge.frame&amp;&amp;edge.frame.offset!==origin);
+for(const{dot,members,bus,visibility}of junctions){
+const detached=bus?bus.some(moved)&amp;&amp;!lifecycleJunctionAttached(dot,bus):members.some(moved);
+restore(dot,&#39;visibility&#39;,detached?&#39;hidden&#39;:visibility);
 }
 }
 function syncComposites(routes){
@@ -24941,21 +24971,51 @@ edge.metadata=edge.path.getAttribute(&#39;data-edge-label&#39;);
 }
 });
 }
+function lifecycleJunctionAttached(dot,bus){
+const x=Number(dot.getAttribute(&#39;cx&#39;)),y=Number(dot.getAttribute(&#39;cy&#39;));
+let left=false,right=false,stem=false;
+const near=(a,b)=&gt;Math.abs(a-b)&lt;0.01;
+for(const edge of bus){
+const points=edge.path.dataset.compositionPoints.split(&#39;;&#39;).map(pair=&gt;pair.split(&#39;,&#39;).map(Number));
+for(let i=1;i&lt;points.length;i++){
+const[ax,ay]=points[i-1],[bx,by]=points[i];
+if(near(ay,y)&amp;&amp;near(by,y)&amp;&amp;Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
+left||=Math.min(ax,bx)&lt;x-0.01;
+right||=Math.max(ax,bx)&gt;x+0.01;
+}
+if(near(ax,x)&amp;&amp;near(bx,x)&amp;&amp;!near(ay,by)&amp;&amp;
+Math.min(ay,by)&lt;=y+0.01&amp;&amp;Math.max(ay,by)&gt;=y-0.01)stem=true;
+}
+if(left&amp;&amp;right&amp;&amp;stem)return true;
+}
+return false;
+}
 function indexJunctions(){
 const byKey=new Map();
-edges.forEach(edge=&gt;edge.parts.forEach(part=&gt;{
+const buses=new Map();
+edges.forEach(edge=&gt;{
+edge.parts.forEach(part=&gt;{
 if(part.dataset.edgeKey!=null)byKey.set(part.dataset.edgeKey,edge);
-}));
+});
+const bus=edge.path?.dataset.compositionJunction;
+if(bus&amp;&amp;edge.points.length){
+if(!buses.has(bus))buses.set(bus,[]);
+buses.get(bus).push(edge);
+}
+});
 svg.querySelectorAll(&#39;circle[data-junction-keys]&#39;).forEach(dot=&gt;{
 const members=dot.dataset.junctionKeys.split(&#39; &#39;).map(key=&gt;byKey.get(key)).filter(Boolean);
-if(members.length)junctions.push({dot,members,visibility:dot.getAttribute(&#39;visibility&#39;)});
+if(!members.length)return;
+const bus=dot.hasAttribute(&#39;data-lifecycle-junction&#39;)&amp;&amp;buses.get(members[0].path?.dataset.compositionJunction);
+junctions.push({dot,members,bus,visibility:dot.getAttribute(&#39;visibility&#39;)});
 });
 }
 function syncJunctions(){
-for(const{dot,members,visibility}of junctions){
-const moved=members.some(edge=&gt;endpoint(edge.from)!==origin||endpoint(edge.to)!==origin
-||(edge.frame&amp;&amp;edge.frame.offset!==origin));
-restore(dot,&#39;visibility&#39;,moved?&#39;hidden&#39;:visibility);
+const moved=edge=&gt;endpoint(edge.from)!==origin||endpoint(edge.to)!==origin||
+(edge.frame&amp;&amp;edge.frame.offset!==origin);
+for(const{dot,members,bus,visibility}of junctions){
+const detached=bus?bus.some(moved)&amp;&amp;!lifecycleJunctionAttached(dot,bus):members.some(moved);
+restore(dot,&#39;visibility&#39;,detached?&#39;hidden&#39;:visibility);
 }
 }
 function syncComposites(routes){

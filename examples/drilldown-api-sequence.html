@@ -11419,21 +11419,51 @@ edge.metadata=edge.path.getAttribute('data-edge-label');
 }
 });
 }
+function lifecycleJunctionAttached(dot,bus){
+const x=Number(dot.getAttribute('cx')),y=Number(dot.getAttribute('cy'));
+let left=false,right=false,stem=false;
+const near=(a,b)=>Math.abs(a-b)<0.01;
+for(const edge of bus){
+const points=edge.path.dataset.compositionPoints.split(';').map(pair=>pair.split(',').map(Number));
+for(let i=1;i<points.length;i++){
+const[ax,ay]=points[i-1],[bx,by]=points[i];
+if(near(ay,y)&&near(by,y)&&Math.min(ax,bx)<=x+0.01&&Math.max(ax,bx)>=x-0.01){
+left||=Math.min(ax,bx)<x-0.01;
+right||=Math.max(ax,bx)>x+0.01;
+}
+if(near(ax,x)&&near(bx,x)&&!near(ay,by)&&
+Math.min(ay,by)<=y+0.01&&Math.max(ay,by)>=y-0.01)stem=true;
+}
+if(left&&right&&stem)return true;
+}
+return false;
+}
 function indexJunctions(){
 const byKey=new Map();
-edges.forEach(edge=>edge.parts.forEach(part=>{
+const buses=new Map();
+edges.forEach(edge=>{
+edge.parts.forEach(part=>{
 if(part.dataset.edgeKey!=null)byKey.set(part.dataset.edgeKey,edge);
-}));
+});
+const bus=edge.path?.dataset.compositionJunction;
+if(bus&&edge.points.length){
+if(!buses.has(bus))buses.set(bus,[]);
+buses.get(bus).push(edge);
+}
+});
 svg.querySelectorAll('circle[data-junction-keys]').forEach(dot=>{
 const members=dot.dataset.junctionKeys.split(' ').map(key=>byKey.get(key)).filter(Boolean);
-if(members.length)junctions.push({dot,members,visibility:dot.getAttribute('visibility')});
+if(!members.length)return;
+const bus=dot.hasAttribute('data-lifecycle-junction')&&buses.get(members[0].path?.dataset.compositionJunction);
+junctions.push({dot,members,bus,visibility:dot.getAttribute('visibility')});
 });
 }
 function syncJunctions(){
-for(const{dot,members,visibility}of junctions){
-const moved=members.some(edge=>endpoint(edge.from)!==origin||endpoint(edge.to)!==origin
-||(edge.frame&&edge.frame.offset!==origin));
-restore(dot,'visibility',moved?'hidden':visibility);
+const moved=edge=>endpoint(edge.from)!==origin||endpoint(edge.to)!==origin||
+(edge.frame&&edge.frame.offset!==origin);
+for(const{dot,members,bus,visibility}of junctions){
+const detached=bus?bus.some(moved)&&!lifecycleJunctionAttached(dot,bus):members.some(moved);
+restore(dot,'visibility',detached?'hidden':visibility);
 }
 }
 function syncComposites(routes){
