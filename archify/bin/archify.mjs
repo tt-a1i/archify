@@ -79,7 +79,7 @@ async function commandDoctor() {
   const requiredFiles = [
     ['Core template', 'assets/template.html'],
     ['Shared artifact runtime',
-      'shared/markdown.mjs', 'shared/diagram-markup.mjs', 'shared/vendor/html-parser.mjs',
+      'shared/markdown.mjs', 'shared/diagram-markup.mjs', 'shared/github-artifacts.mjs', 'shared/vendor/html-parser.mjs',
       'renderers/shared/svg-output.mjs', 'renderers/shared/check-html.mjs', 'renderers/shared/native-output-check.mjs'],
     ['MCP server', 'mcp/server.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],

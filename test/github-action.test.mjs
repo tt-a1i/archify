@@ -663,7 +663,8 @@ test('PR Artifacts publisher enforces gating, SHA-256 integrity, mixed filtering
     assert.equal(outcome.published[0].path, 'delta-2.html');
   }
 
-  // 4. comment-pr: 'false' with publish-pr-artifacts: 'auto' still reuses the same-repo gate.
+  // 4. comment-pr: 'false' with publish-pr-artifacts: 'auto' still reuses the same-repo gate,
+  //    and degrades gracefully instead of aborting when target validation fails.
   {
     const beforeCount = requests.length;
     const env = { ...baseEnv(), INPUT_COMMENT_PR: 'false' };
@@ -671,6 +672,13 @@ test('PR Artifacts publisher enforces gating, SHA-256 integrity, mixed filtering
     const outcome = await publishDeltaArtifacts(config, baseEvent(), env, makeReport(), root, null, { fetchImpl, logger: makeLogger() });
     assert.equal(outcome.published.length, 1);
     assert.equal(requests.length - beforeCount, 1);
+
+    const invalidApiLogger = makeLogger();
+    const invalidApiEnv = { ...baseEnv(), INPUT_COMMENT_PR: 'false', GITHUB_API_URL: 'http://insecure.example/api/v3' };
+    const degraded = await publishDeltaArtifacts(inputs([], invalidApiEnv), baseEvent(), invalidApiEnv, makeReport(), root, null, { fetchImpl, logger: invalidApiLogger });
+    assert.deepEqual(degraded.published, []);
+    assert.equal(degraded.target, null);
+    assert.ok(invalidApiLogger.warnings.some(line => /target validation failed/.test(line)));
   }
 
   // 5. All gating, SHA-256 integrity, symlink, and zero-source boundaries issue zero HTTP requests.

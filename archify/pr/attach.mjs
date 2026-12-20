@@ -939,10 +939,7 @@ export async function attachPrPack({
       const matchesOwned = currentBody === lastSentBody
         || currentBody === lastObservedBody
         || matchesExpectedAttachmentBody(currentBody, lastSentBody, stagedUploads);
-      if (phase !== 'final-write' && !matchesOwned) {
-        return { restored: false, status: null, reason: 'concurrent-edit', stderr: 'Skipped rollback because the PR body changed concurrently.' };
-      }
-      if (phase === 'final-write' && !matchesOwned && error?.code !== 'pr-attach/write-failed') {
+      if (!matchesOwned) {
         return { restored: false, status: null, reason: 'concurrent-edit', stderr: 'Skipped rollback because the PR body changed concurrently.' };
       }
       const result = gh({ args: ['pr', 'edit', String(parsed.number), ...githubRepoArgs, '--body-file', '-'], input: originalBody });
@@ -954,13 +951,13 @@ export async function attachPrPack({
       if (uploads.length) {
         if (hasArtifactPlan) verifyTargetUnchanged(originalBody);
         phase = 'upload';
+        stagedUploads = uploads;
         await upload('edit', (block) => {
           modified = true;
           lastSentBody = replacePackBlock(originalBody, block);
           lastObservedBody = lastSentBody;
           return lastSentBody;
         });
-        stagedUploads = uploads;
         expectedBody = lastSentBody;
         steps.push({ step: 1, action: 'upload', attachments: uploads.length, reused: activeAttachments.length - uploads.length });
         phase = 'map';
@@ -1029,15 +1026,33 @@ export async function attachPrPack({
   // with PR Artifacts disabled/unavailable/degraded and as parity for GitLab.
   let tempCommentId = null;
   let tempCommentModifiedByHuman = false;
+  let sentCommentBlock = '';
+  let mappedTempCommentBody = null;
+  const isOwnedTempComment = (body) => {
+    if (mappedTempCommentBody !== null && body === mappedTempCommentBody) return true;
+    return Boolean(sentCommentBlock) && (body === sentCommentBlock || matchesExpectedAttachmentBody(body, sentCommentBlock, uploads));
+  };
   const rollback = () => {
     if (tempCommentId === null || tempCommentModifiedByHuman) return null;
+    const checkRes = gh({ args: ghApiArgs('GET', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`) });
+    if (checkRes.status !== 0) {
+      return { deletedComment: null, status: checkRes.status, reason: 'rollback-check-failed', stderr: (checkRes.stderr || '').trim() || 'Could not re-read temporary comment before rollback.' };
+    }
+    let currentBody;
+    try {
+      currentBody = String(JSON.parse(checkRes.stdout).body ?? '');
+    } catch {
+      return { deletedComment: null, status: null, reason: 'rollback-check-failed', stderr: 'gh api GET comment returned invalid JSON before rollback.' };
+    }
+    if (!isOwnedTempComment(currentBody)) {
+      return { deletedComment: null, status: null, reason: 'concurrent-edit', stderr: 'Skipped deleting temporary comment because it changed concurrently.' };
+    }
     const result = gh({ args: ghApiArgs('DELETE', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`) });
     return { deletedComment: result.status === 0 ? tempCommentId : null, status: result.status, stderr: (result.stderr || '').trim() };
   };
   try {
     let urls = reusedUrls;
     let createdUrl = '';
-    let sentCommentBlock = '';
     if (uploads.length) {
       verifyTargetUnchanged(originalStickyBody, { checkNewSticky: !sticky });
       await upload('comment', (block) => {
@@ -1058,6 +1073,7 @@ export async function attachPrPack({
           supportedFixes: ['inspect the pull request comments and retry'],
         });
       }
+      mappedTempCommentBody = String(uploaded.body ?? '');
       urls = { ...reusedUrls, ...uploadedAssetUrls(uploaded.body, uploads) };
     } else {
       steps.push({ step: 1, action: 'skipped', reason: 'assets-unchanged', reused: activeAttachments.length });
@@ -1068,7 +1084,12 @@ export async function attachPrPack({
     if (sticky) {
       const finalBody = replacePackBlock(originalStickyBody, finalBlock);
       ghApi('PATCH', `repos/${resolvedRepo}/issues/comments/${stickyId}`, { body: finalBody });
-      if (tempCommentId !== null) ghApi('DELETE', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`);
+      if (tempCommentId !== null) {
+        const latestTemp = parseGhJson(ghApi('GET', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`), 'write', 'gh api GET comment');
+        if (isOwnedTempComment(String(latestTemp.body ?? ''))) {
+          ghApi('DELETE', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`);
+        }
+      }
       tempCommentId = null;
       finalComment = { id: stickyId, url: sticky.url, bodySha256: sha256(finalBody) };
     } else {
@@ -1077,6 +1098,13 @@ export async function attachPrPack({
         tempCommentId = commentId({ url: createdUrl });
         if (tempCommentId === null) fail('pr-attach/comment-id-unresolved', 'write', 'gh pr comment did not return a comment URL.', { supportedFixes: ['inspect the pull request comments before retrying'] });
       } else {
+        const latestTemp = parseGhJson(ghApi('GET', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`), 'write', 'gh api GET comment');
+        if (!isOwnedTempComment(String(latestTemp.body ?? ''))) {
+          tempCommentModifiedByHuman = true;
+          fail('pr-attach/concurrent-edit', 'write', 'The temporary upload comment changed before final write; aborting to avoid overwriting edits.', {
+            supportedFixes: ['inspect the pull request comments and retry'],
+          });
+        }
         ghApi('PATCH', `repos/${resolvedRepo}/issues/comments/${tempCommentId}`, { body: finalBlock });
       }
       finalComment = { id: tempCommentId, url: createdUrl, bodySha256: sha256(finalBlock) };

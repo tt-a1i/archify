@@ -126,7 +126,16 @@ export async function publishDeltaArtifacts(
 
   // Reuse commentTarget() to enforce same-repo non-fork pull_request gating
   // (never pull_request_target, Dependabot, or forks).
-  const artifactTarget = existingTarget ?? commentTarget({ ...config, comment: true }, event, env);
+  let artifactTarget = existingTarget;
+  if (!artifactTarget) {
+    try {
+      artifactTarget = commentTarget({ ...config, comment: true }, event, env);
+    } catch (error) {
+      if (config.comment) throw error;
+      logger.warn(`archify-action: skipped PR artifact publication because target validation failed: ${error?.message || String(error)}`);
+      return { published: [], target: null, verifiedFiles, rejectedFiles };
+    }
+  }
   if (!artifactTarget) {
     return { published: [], target: null, verifiedFiles, rejectedFiles };
   }
