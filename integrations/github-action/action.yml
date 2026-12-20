@@ -38,6 +38,9 @@ inputs:
   comment-id:
     description: Stable identifier for this report. Use different IDs for independent jobs.
     default: architecture
+  publish-pr-artifacts:
+    description: 'Publish lightweight zero-source Delta HTML to GitHub PR Artifacts: auto, true, or false.'
+    default: 'auto'
   fail-on-drift:
     description: Fail after reporting diagram regressions, new warnings or errors, or undeclared dependencies.
     default: 'false'
@@ -69,6 +72,12 @@ outputs:
   drift-status:
     description: 'clean, drift, skipped, or error.'
     value: ${{ steps.archify.outputs.drift-status }}
+  pr-artifacts-published:
+    description: 'true if at least one Delta HTML was published to GitHub PR Artifacts, otherwise false.'
+    value: ${{ steps.archify.outputs.pr-artifacts-published }}
+  pr-artifact-urls:
+    description: JSON array of published GitHub PR Artifact URLs.
+    value: ${{ steps.archify.outputs.pr-artifact-urls }}
 
 runs:
   using: composite
@@ -89,6 +98,7 @@ runs:
         INPUT_PREVIEW_BASE_URL: ${{ inputs.preview-base-url }}
         INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
         INPUT_COMMENT_ID: ${{ inputs.comment-id }}
+        INPUT_PUBLISH_PR_ARTIFACTS: ${{ inputs.publish-pr-artifacts }}
         INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
         INPUT_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}

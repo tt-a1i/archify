@@ -1296,15 +1296,42 @@
       toastEl.setAttribute('role', 'status');
       document.body.appendChild(toastEl);
       var toastTimer = null;
+      var toastFrame = null;
 
-      function toast(msg) {
+      function toast(msg, isError) {
+        if (toastFrame !== null) {
+          cancelAnimationFrame(toastFrame);
+          toastFrame = null;
+        }
+        clearTimeout(toastTimer);
+        toastTimer = null;
+        toastEl.setAttribute('role', isError ? 'alert' : 'status');
+        if (isError) {
+          toastEl.setAttribute('data-tone', 'error');
+          toastEl.style.maxWidth = 'min(32rem, calc(100vw - 2rem))';
+          toastEl.style.whiteSpace = 'normal';
+          toastEl.style.borderColor = 'var(--security-stroke, #fb7185)';
+        } else {
+          toastEl.removeAttribute('data-tone');
+          toastEl.style.maxWidth = '';
+          toastEl.style.whiteSpace = '';
+          toastEl.style.borderColor = '';
+        }
         toastEl.textContent = '';
-        requestAnimationFrame(function () {
+        toastEl.classList.remove('show');
+        toastFrame = requestAnimationFrame(function () {
+          toastFrame = null;
           toastEl.textContent = msg;
           toastEl.classList.add('show');
+          toastTimer = setTimeout(function () {
+            toastTimer = null;
+            toastEl.classList.remove('show');
+          }, isError ? 4500 : 1500);
         });
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1500);
+      }
+
+      function toastError(msg) {
+        toast(msg, true);
       }
 
       function open(focusLast) {
@@ -1424,7 +1451,7 @@
             toast(viewerText('viewer.export.webmUnavailable'));
             return;
           }
-          alert(viewerText('viewer.export.failed', { message: message }));
+          toastError(viewerText('viewer.export.failed', { message: message }));
         });
       }
 
@@ -1446,7 +1473,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.routeFailed', { message: message }));
+          toastError(viewerText('viewer.export.routeFailed', { message: message }));
         });
       }
 
@@ -1470,7 +1497,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.reachFailed', { message: message }));
+          toastError(viewerText('viewer.export.reachFailed', { message: message }));
         });
       }
 
@@ -1535,7 +1562,7 @@
         close(true);
         clearExportReceipt();
         if (!canCopyImage()) {
-          alert(viewerText('viewer.export.clipboardUnsupported.short'));
+          toastError(viewerText('viewer.export.clipboardUnsupported.short'));
           return;
         }
         var blobPromise = rasterize('png');
@@ -1543,7 +1570,7 @@
           toast(viewerText('viewer.export.copiedPng'));
         }).catch(function (err) {
           console.error(err);
-          alert(viewerText('viewer.export.copyFailed', {
+          toastError(viewerText('viewer.export.copyFailed', {
             message: exportMessage(err)
           }));
         });

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { FULL_SHA_RE, hasRepositoryEvidence, runGit, verifyRepositorySourceAnchors } from '../renderers/shared/repository-evidence.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { PrPackError, failPrPack as fail, packDiagnostic } from './errors.mjs';
-import { resolveStorySteps, validatePrStory } from './story-svg.mjs';
+import { resolveStorySteps, validatePrStory } from './story-model.mjs';
 
 export { PrPackError, packDiagnostic };
 export const PACK_PLATFORMS = ['github', 'gitlab', 'generic'];

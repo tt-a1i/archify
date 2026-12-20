@@ -36,7 +36,7 @@ then `ask` and `body`. Ignore examples in code blocks and HTML comments.
 ### Personal rule discovery
 
 `--global-rules <path>` selects one personal file. Otherwise use the host
-detected from process markers or selected by `ARCHIFY_AGENT=codex|claude|cursor|devin`.
+detected from process markers or selected by `ARCHIFY_AGENT=codex|claude|cursor|devin|gemini|antigravity`.
 Home comes from `HOME`, then `USERPROFILE`, then the operating system.
 
 | Host | Personal rules |
@@ -45,8 +45,13 @@ Home comes from `HOME`, then `USERPROFILE`, then the operating system.
 | Claude Code | `$CLAUDE_CONFIG_DIR/CLAUDE.md` (default `~/.claude/CLAUDE.md`) |
 | Cursor | `~/.cursor/AGENTS.md` |
 | Devin | `$XDG_CONFIG_HOME/devin/AGENTS.md` (default `~/.config/devin/AGENTS.md`) |
+| Gemini CLI | `$GEMINI_CLI_HOME/.gemini/GEMINI.md` (default `~/.gemini/GEMINI.md`) |
+| Antigravity | `~/.gemini/GEMINI.md` |
 
-- A matching host rule wins. With no directive or no identified host,
+- A matching host rule wins. `GEMINI_CLI_HOME` only locates the Gemini rules
+  file and never activates host detection on its own; `GEMINI_CLI` and
+  `ANTIGRAVITY_AGENT` require truthy values (directory env vars never grant
+  `proactive` consent). With no directive or no identified host,
   preflight checks other locations. `on-demand` wins, otherwise fallback
   rules resolve to `ask`. For the selected mode, keep one shared explicit
   target, use `body` with source `global-conflict` for conflicting targets,
@@ -239,13 +244,46 @@ dry run or confirm the body target before writing. GitLab supports only
 
 ```sh
 node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --json
+# Force PR Artifacts attempt or disable them explicitly on GitHub:
+node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --pr-artifacts --json
+node bin/archify.mjs pr attach <pr-number-or-url> --manifest <out>/pr-pack.receipt.json --target "$target" --no-pr-artifacts --json
 node bin/archify.mjs pr attach <gitlab-mr-url> --manifest <out>/pr-pack.receipt.json --json
 ```
 
+On GitHub, `pr attach` defaults to auto `--pr-artifacts` mode (disable with
+`--no-pr-artifacts`, or pass `--pr-artifacts` explicitly). When built
+`views/<id>.html` files exist with unique, verified `htmlIntegrity` digests
+(regular non-symlink, non-hardlinked files inside `views/` bound to their own
+structured view slot, with bytes, digest, and payload scope derived from the
+same rendered HTML) and a GitHub token is resolved (`ARCHIFY_GITHUB_TOKEN`,
+`GH_TOKEN`, `GITHUB_TOKEN`, or `ARCHIFY_GH`/`gh auth token`), it publishes
+interactive HTML via GitHub PR Artifacts (`archify-walkthrough` for the logical
+primary view and `archify-pr-<viewId>` for sub-views), keyed to the PR head SHA.
+Stale (`--allow-stale`) and unpinned (missing `headSha`) builds skip PR
+Artifacts to avoid misattributing an old or unpinned pack. When a non-primary
+`collapsed: true` sub-view publishes successfully (or a story provides the
+overview), its duplicate light/dark `user-attachments` SVGs are skipped and
+replaced inside its validated structured view slot with a validated interactive
+Artifact link (noting that account-level PR Artifacts Preview may need to be
+enabled); if no story exists, the logical primary view always keeps its 0-click
+`<picture>` entry. Missing tokens, batch timeouts, or degradable failures
+(`403`/`404`/`429`/rate-limit/`5xx`/timeout/size limit) fail open to the
+existing `user-attachments` path and short-circuit remaining views on
+`403`/`404`/`429`, while non-degradable conflicts (such as HTTP `409` or
+immutable Artifact type mismatch) emit a clear diagnostic and fall back without
+breaking attachment. Before every final PR body or comment write (including
+degraded fallback paths), `attach` re-reads the target and head revision to
+abort on concurrent edits or newly created sticky comments without overwriting
+human changes, skips rollback if the target changed concurrently, and lists
+any already-published live Artifact URLs on failure (in both JSON and plain
+text).
+
 On refresh, `attach` reuses unchanged asset URLs from the selected block's
-metadata. GitHub uploads changed SVGs with `gh … --attach`, fills in
-`user-attachments` URLs and PR diff links, then updates the marked
-`<!-- archify-pr-pack:start/end -->` block in the body or sticky comment.
+metadata (`v: 1`, untouched by PR Artifacts; GitHub updates the authenticated
+caller's Artifact by `name` and associates it with `commit_oid`). GitHub uploads
+remaining changed SVGs with `gh … --attach`, fills in `user-attachments` URLs
+and PR diff links, then updates the marked `<!-- archify-pr-pack:start/end -->`
+block in the body or sticky comment.
 GitLab checks the MR head and any pinned merge base, uploads changed SVGs to
 the target project, then rechecks revisions and notes before creating or
 updating the signed-in user's Archify comment.

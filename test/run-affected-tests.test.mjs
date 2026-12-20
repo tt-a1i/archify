@@ -106,6 +106,7 @@ test('source changes select their cross-cutting consumers without unrelated suit
     ['archify/renderers/shared/generated-architecture.mjs', ['action-mirror-bundle', 'generate-validators']],
     ['archify/renderers/shared/generated-validators.mjs', ['action-mirror-bundle', 'generate-validators']],
     ['archify/renderers/shared/svg-bake.mjs', ['github-action', 'excalidraw-export']],
+    ['archify/shared/github-artifacts.mjs', ['github-artifacts', 'github-action', 'action-mirror-bundle']],
     ['archify/renderers/dataflow/dataflow-layout.mjs', ['endpoint-side-repair', 'vertical-extent-repair']],
     ['CONTRIBUTING.md', ['ci-scope', 'run-affected-tests']],
     ['README_KO.md', ['release-identity', 'docs-contract']],

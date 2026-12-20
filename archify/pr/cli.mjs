@@ -40,6 +40,10 @@ function formatFailure(error) {
     lines.push(`  [${entry.code}] ${entry.message}`);
     for (const fix of entry.supportedFixes || []) lines.push(`    fix: ${fix}`);
   }
+  const liveArtifacts = error.publishedArtifacts || error.rollback?.liveArtifacts || [];
+  for (const artifact of liveArtifacts) {
+    lines.push(`  live artifact ${artifact.name} -> ${artifact.htmlUrl}`);
+  }
   return lines.join('\n');
 }
 
@@ -119,11 +123,16 @@ export async function commandPr(args, { rejectCliArgument, usage }) {
       }
       return;
     }
-    const options = parseOptions(rest, { flags: ['--json', '--dry-run', '--allow-stale'], values: ['--manifest', '--target', '--repo'] }, subcommand, rejectCliArgument);
+    const options = parseOptions(rest, { flags: ['--json', '--dry-run', '--allow-stale', '--pr-artifacts', '--no-pr-artifacts'], values: ['--manifest', '--target', '--repo'] }, subcommand, rejectCliArgument);
     const [pullRequest] = options.positional;
     if (!pullRequest || options.positional.length !== 1) rejectCliArgument(`pr attach expects <pr-number-or-url> --manifest <build-receipt.json>.\n\n${usage()}`, { code: 'cli/invalid-arguments', subject: { command: 'pr attach' } });
     if (!options.values['--manifest']) rejectCliArgument('pr attach requires --manifest <build-receipt.json>.', { code: 'cli/missing-option-value', subject: { command: 'pr attach', option: '--manifest' }, supportedFixes: ['pass --manifest with the pr-pack.receipt.json from archify pr build'] });
+    if (options.flags['--pr-artifacts'] && options.flags['--no-pr-artifacts']) {
+      rejectCliArgument('pr attach cannot combine --pr-artifacts and --no-pr-artifacts.', { code: 'cli/invalid-arguments', subject: { command: 'pr attach' }, supportedFixes: ['pass at most one of --pr-artifacts or --no-pr-artifacts'] });
+    }
+    const prArtifacts = options.flags['--no-pr-artifacts'] ? 'off' : options.flags['--pr-artifacts'] ? 'on' : 'auto';
     input = path.resolve(options.values['--manifest']);
+    const ghBin = process.env.ARCHIFY_GH || 'gh';
     const receipt = await attachPrPack({
       pullRequest,
       receipt: options.values['--manifest'],
@@ -131,12 +140,17 @@ export async function commandPr(args, { rejectCliArgument, usage }) {
       repo: options.values['--repo'],
       dryRun: Boolean(options.flags['--dry-run']),
       allowStale: Boolean(options.flags['--allow-stale']),
-      gh: createGhExecutor({ binary: process.env.ARCHIFY_GH || 'gh' }),
+      prArtifacts,
+      ghBin,
+      gh: createGhExecutor({ binary: ghBin }),
     });
     if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
     else {
       cliConsole().log(`archify pr attach${receipt.dryRun ? ' (dry-run)' : ''}: ${receipt.pullRequest.url || `#${receipt.pullRequest.number}`} target=${receipt.target}`);
       for (const [file, url] of Object.entries(receipt.assets)) cliConsole().log(`${file} -> ${url || '(not uploaded)'}`);
+      for (const planned of receipt.prArtifacts?.planned || []) cliConsole().log(`plan artifact ${planned.name} (${planned.bytes} B, ${planned.payloadScope})`);
+      for (const artifact of receipt.prArtifacts?.published || []) cliConsole().log(`artifact ${artifact.name} -> ${artifact.htmlUrl}`);
+      for (const entry of receipt.prArtifacts?.diagnostics || []) cliConsole().error(`warning [${entry.reason}] ${entry.name || 'pr-artifacts'}: ${entry.diagnostic}`);
     }
   } catch (error) {
     if (!(error instanceof PrPackError)) throw error;

@@ -30,6 +30,7 @@
           theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-resolved', '1');
       } catch (_) {}
     })();
   </script>
@@ -1142,6 +1143,7 @@
 
       function apply(theme) {
         html.setAttribute('data-theme', theme);
+        html.setAttribute('data-theme-resolved', '1');
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
         syncSketchSurface();
