@@ -852,10 +852,9 @@ function mountEditor(root) {
       source,
       preset: visualPreset,
       theme,
+      title: getEffectiveTitle(),
+      ...(hasCustomTitle ? { titleOverride: true } : {}),
     };
-    if (hasCustomTitle) {
-      payload.title = getEffectiveTitle();
-    }
     const encoded = await encodeShareFragment(payload);
     if (!encoded.ok) {
       shareNotice = `${t.shareTooLargePrefix}${encoded.error}`;
@@ -1016,11 +1015,15 @@ function mountEditor(root) {
       textarea.value = source;
       activePresetId = exactPreset ? exactPreset.id : null;
       const presetTitle = exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : null;
-      const isPresetFallbackTitle = Boolean(
-        exactPreset && state.title && (state.title === exactPreset.labelEn || state.title === exactPreset.labelZh),
-      );
       docTitle = state.title || presetTitle || t.titlePlaceholder;
-      hasCustomTitle = Boolean(state.title && !isPresetFallbackTitle);
+      if (typeof state.titleOverride === 'boolean') {
+        hasCustomTitle = state.titleOverride;
+      } else {
+        const isPresetFallbackTitle = Boolean(
+          exactPreset && state.title && (state.title === exactPreset.labelEn || state.title === exactPreset.labelZh),
+        );
+        hasCustomTitle = Boolean(state.title && !isPresetFallbackTitle);
+      }
       titleInput.value = docTitle;
       isDirty = false;
       if (state.theme === 'dark' || state.theme === 'light') {

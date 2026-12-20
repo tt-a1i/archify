@@ -18,7 +18,7 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
 /**
- * @typedef {{ v: 1; source: string; preset?: string; theme?: 'dark' | 'light'; title?: string }} ShareState
+ * @typedef {{ v: 1; source: string; preset?: string; theme?: 'dark' | 'light'; title?: string; titleOverride?: boolean }} ShareState
  * @typedef {{ ok: true; state: ShareState } | { ok: false; code: string; error: string }} DecodeShareResult
  * @typedef {{ ok: true; fragment: string; encoding: 'z' | 'u'; length: number } | { ok: false; code: string; error: string; length?: number; limit?: number }} EncodeShareResult
  */
@@ -105,6 +105,9 @@ function sanitizeShareState(input) {
     const trimmed = input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SHARE_TITLE_CHARS);
     if (trimmed) state.title = trimmed;
   }
+  if (input.titleOverride === true) {
+    state.titleOverride = true;
+  }
   return { ok: true, state };
 }
 
@@ -130,6 +133,9 @@ function normalizeOutgoingPayload(raw) {
   if (typeof raw?.title === 'string') {
     const title = raw.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SHARE_TITLE_CHARS);
     if (title) payload.title = title;
+  }
+  if (raw?.titleOverride === true) {
+    payload.titleOverride = true;
   }
   return { ok: true, payload };
 }

@@ -449,16 +449,16 @@ function splitTopLevelAmp(str) {
 // Linear-time scanner for inline labeled arrows: -- label -->, -. label .->, == label ==>
 // Avoids regex backtracking on quoted chains and ignores apostrophes inside contractions (don't/can't).
 function hasClosingInlineSingleQuote(slice, openIdx, closeTokens) {
+  const isYearShorthand = /^'\d{2}s?(?=\s|$)/.test(slice.slice(openIdx));
   let sawArrowClose = false;
+  let sawChainedOpener = false;
   for (let k = openIdx + 1; k < slice.length; k += 1) {
     const c = slice[k];
     if (c === '\\' && k + 1 < slice.length) { k += 1; continue; }
     if (!sawArrowClose && closeTokens.some((tok) => slice.startsWith(tok, k))) {
       sawArrowClose = true;
     } else if (sawArrowClose && /\s(?:--|-\.|==)\s/.test(slice.slice(k, k + 5))) {
-      // Crossing a closing arrow into another inline arrow (`'24 --> B -- peers' --> C`)
-      // means the leading apostrophe is literal text, not a single-quoted label opener.
-      return false;
+      sawChainedOpener = true;
     }
     if (c === "'") {
       const prev = slice[k - 1] || '';
@@ -467,7 +467,12 @@ function hasClosingInlineSingleQuote(slice, openIdx, closeTokens) {
       if (/[\p{L}\p{N}]/u.test(prev) && /[\p{L}\p{N}]/u.test(next)) continue;
       let p = k + 1;
       while (p < slice.length && /\s/.test(slice[p])) p += 1;
-      if (p > k + 1 && closeTokens.some((tok) => slice.startsWith(tok, p))) return true;
+      if (p > k + 1 && closeTokens.some((tok) => slice.startsWith(tok, p))) {
+        // Year shorthand crossing a closing arrow into another inline opener
+        // (`'24 --> B -- match peers' --> C`) is literal text, not a quoted label.
+        if (isYearShorthand && sawChainedOpener) return false;
+        return true;
+      }
       return false;
     }
   }
@@ -500,7 +505,7 @@ function scanInlineArrow(slice) {
       quote = '"';
       continue;
     }
-    if (ch === "'" && i === opPrefix && hasClosingInlineSingleQuote(slice, i, closeTokens)) {
+    if (ch === "'" && (i === opPrefix || /[\s]/.test(slice[i - 1])) && hasClosingInlineSingleQuote(slice, i, closeTokens)) {
       quote = "'";
       continue;
     }

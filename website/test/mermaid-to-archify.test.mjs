@@ -898,6 +898,18 @@ test('flowchart preserves single-quoted inline labels containing literal arrows 
   assert.equal(leadingYearAndPossessive.stats.edges, 2);
   assert.equal(leadingYearAndPossessive.diagram.edges[0].label, "'24");
   assert.equal(leadingYearAndPossessive.diagram.edges[1].label, "match peers'");
+
+  const quotedWithArrowAndOpener = parseMermaidToArchify("flowchart LR\n  A -- 'A --> B -- retry' --> C");
+  assert.equal(quotedWithArrowAndOpener.ok, true);
+  assert.equal(quotedWithArrowAndOpener.stats.nodes, 2);
+  assert.equal(quotedWithArrowAndOpener.stats.edges, 1);
+  assert.equal(quotedWithArrowAndOpener.diagram.edges[0].label, 'A --> B -- retry');
+
+  const prefixedQuotedArrow = parseMermaidToArchify("flowchart LR\n  A -- replay 'queued --> sent' --> B");
+  assert.equal(prefixedQuotedArrow.ok, true);
+  assert.equal(prefixedQuotedArrow.stats.nodes, 2);
+  assert.equal(prefixedQuotedArrow.stats.edges, 1);
+  assert.equal(prefixedQuotedArrow.diagram.edges[0].label, "replay 'queued --> sent'");
 });
 
 test('sequence honors titleOverride while keeping source title by default', () => {
@@ -909,4 +921,29 @@ test('sequence honors titleOverride while keeping source title by default', () =
   const overrideRes = parseMermaidToArchify(source, { title: 'Customer login', titleOverride: true });
   assert.equal(overrideRes.ok, true);
   assert.equal(overrideRes.diagram.meta.title, 'Customer login');
+});
+
+test('mermaid-share preserves optional titleOverride boolean', async () => {
+  const withoutOverride = await encodeShareFragment({
+    v: 1,
+    source: 'sequenceDiagram\n  title Auth\n  Client->>API: POST /login',
+    title: 'OAuth 2.0 Sequence',
+  });
+  assert.equal(withoutOverride.ok, true);
+  const decodedWithout = await decodeShareFragment(withoutOverride.fragment);
+  assert.equal(decodedWithout.ok, true);
+  assert.equal(decodedWithout.state.title, 'OAuth 2.0 Sequence');
+  assert.equal(decodedWithout.state.titleOverride, undefined);
+
+  const withOverride = await encodeShareFragment({
+    v: 1,
+    source: 'sequenceDiagram\n  title Auth\n  Client->>API: POST /login',
+    title: 'Customer login',
+    titleOverride: true,
+  });
+  assert.equal(withOverride.ok, true);
+  const decodedWith = await decodeShareFragment(withOverride.fragment);
+  assert.equal(decodedWith.ok, true);
+  assert.equal(decodedWith.state.title, 'Customer login');
+  assert.equal(decodedWith.state.titleOverride, true);
 });
