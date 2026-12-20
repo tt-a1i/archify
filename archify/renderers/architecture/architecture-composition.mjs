@@ -527,6 +527,7 @@ export function createArchitectureComposition({
     const protectedEndpoints = new Map(whollyInferred ? routes
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
+    if (fixedScene?.deferLabels) return { routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads };
     const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));

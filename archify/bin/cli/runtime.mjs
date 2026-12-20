@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -160,21 +160,104 @@ function rendererPath(type) {
 // is 1 MiB, which is below what a dense diagram's checker receipt reaches.
 const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 
-function runNode(args, options = {}) {
-  const result = spawnSync(process.execPath, args, {
+// Keep the event loop responsive to the caller's shutdown signal while a
+// renderer runs. A detached POSIX group belongs to this invocation only.
+const shutdownSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+function killTree(child, signal) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
+    const killed = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore', windowsHide: true, timeout: 5000,
+    });
+    if (killed.status !== 0) child.kill('SIGKILL');
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') child.kill(signal);
+  }
+}
+
+function childConfig(options) {
+  return {
     cwd: options.cwd || cliCwd(),
-    encoding: 'utf8',
     stdio: options.stdio || 'inherit',
     maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
-    env: options.env ? { ...cliEnv(), ...options.env } : cliEnv(),
-  });
-  // spawnSync can report a system failure after a child has exited zero. A
-  // truncated renderer or checker result is never a successful invocation.
+    env: mergeStageEnv(cliEnv(), options.env),
+  };
+}
+
+// A truncated receipt cannot be successful even if the child exited zero.
+function checkedResult(result) {
   if (result.error && result.status === 0) {
     result.archifyRawStatus = result.status;
     result.status = 1;
   }
   return result;
+}
+
+// The Action mirror consumes this result synchronously, as do wrappers
+// that intercept spawnSync. Ordinary CLI invocations use runNodeStage.
+function runNode(args, options = {}) {
+  return checkedResult(spawnSync(process.execPath, args, {
+    ...childConfig(options), encoding: 'utf8', timeout: options.timeout,
+  }));
+}
+
+export async function runNodeStage(args, options = {}) {
+  const { signal = cliContext()?.signal, timeout = cliContext()?.timeout } = options;
+  const failure = code => Object.assign(new Error(`spawn ${process.execPath} ${code}`), { code });
+  if (signal?.aborted) return { status: 1, error: failure('ABORT_ERR'), stdout: '', stderr: '' };
+
+  if (spawnSync.name !== 'spawnSync') return runNode(args, { ...options, timeout });
+  const config = childConfig(options);
+  const child = spawn(process.execPath, args, { ...config, detached: process.platform !== 'win32' });
+  const output = { stdout: [], stderr: [] };
+  let error;
+  let escalation;
+  let shutdown;
+  const forceStop = () => killTree(child, 'SIGKILL');
+  function stop(code) {
+    if (error) return;
+    error = failure(code);
+    killTree(child, 'SIGTERM');
+    if (process.platform !== 'win32') escalation = setTimeout(forceStop, 500);
+  }
+  const abort = () => stop('ABORT_ERR');
+  const interrupt = name => {
+    shutdown ??= name;
+    abort();
+  };
+  const timer = timeout > 0 ? setTimeout(() => stop('ETIMEDOUT'), timeout) : undefined;
+  signal?.addEventListener('abort', abort, { once: true });
+  for (const name of shutdownSignals) process.on(name, interrupt);
+  process.on('exit', forceStop);
+
+  let bytes = 0;
+  child.stdin?.end();
+  for (const name of ['stdout', 'stderr']) {
+    child[name]?.on('data', chunk => {
+      if (error) return;
+      bytes += chunk.length;
+      output[name].push(chunk);
+      if (bytes > config.maxBuffer) stop('ENOBUFS');
+    });
+  }
+  child.on('error', cause => { error ??= cause; });
+  const result = await new Promise(resolve => child.once('close', (status, signal) => resolve({ status, signal })));
+  clearTimeout(timer);
+  clearTimeout(escalation);
+  // The leader can exit on TERM while a grandchild with closed pipes ignores it.
+  if (escalation) forceStop();
+  signal?.removeEventListener('abort', abort);
+  for (const name of shutdownSignals) process.off(name, interrupt);
+  process.off('exit', forceStop);
+  if (shutdown && !process.listenerCount(shutdown)) process.kill(process.pid, shutdown);
+  if (error) result.error = error;
+  for (const name of ['stdout', 'stderr']) result[name] = Buffer.concat(output[name]).toString('utf8');
+  return checkedResult(result);
 }
 
 function mergeStageEnv(base, overrides) {
@@ -193,23 +276,24 @@ export async function runArtifactStage(args, options = {}) {
   const env = mergeStageEnv(cliEnv(), options.env);
   const cwd = options.cwd || cliCwd();
   // An imported CLI may be hosted by a wrapper that intercepts child processes.
-  if (cliContext()?.subprocess || spawnSync.name !== 'spawnSync'
+  if (options.signal || options.timeout || cliContext()?.signal || cliContext()?.timeout
+      || cliContext()?.subprocess || spawnSync.name !== 'spawnSync'
       || (options.maxBuffer !== undefined && options.maxBuffer !== DEFAULT_MAX_BUFFER)) {
-    return runNode(args, options);
+    return runNodeStage(args, options);
   }
   let stages;
   try {
     stages = await import('../../renderers/shared/artifact-stages.mjs');
   } catch (error) {
     if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-    return runNode(args, options);
+    return runNodeStage(args, options);
   }
-  if (!stages.canInlineStage(args[0], env)) return runNode(args, options);
+  if (!stages.canInlineStage(args[0], env)) return runNodeStage(args, options);
   const piped = options.stdio === 'pipe';
   const result = await stages.runInlineStage(args, {
     env, cwd, maxBuffer: piped ? options.maxBuffer ?? DEFAULT_MAX_BUFFER : undefined,
   });
-  if (!result) return runNode(args, options);
+  if (!result) return runNodeStage(args, options);
   if (!piped) {
     if (result.stderr) cliStderr().write(result.stderr);
     if (result.stdout) cliStdout().write(result.stdout);
