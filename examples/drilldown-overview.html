@@ -2124,13 +2124,13 @@ if(rule.type!==1)return;
 var sel=rule.selectorText||'';
 if(/(^|,)\s*(svg|:root|\[data-theme|\[data-preset|\.c-|\.t-|\.a-|\.m-|\.sk-)/.test(sel)){
 out.push(rule.cssText);
-}else if(opts.figure&&sel.indexOf('.diagram-container > svg')!==-1){
+}else if(opts.figure&&/\.diagram-container\s*>\s*svg/.test(sel)){
 var scoped=sel.split(',').map(function(part){
-var at=part.indexOf('.diagram-container > svg');
-if(at===-1)return null;
-var prefix=part.slice(0,at).trim();
+var match=/\.diagram-container\s*>\s*svg/.exec(part);
+if(!match)return null;
+var prefix=part.slice(0,match.index).trim();
 try{if(prefix&&!document.documentElement.matches(prefix))return null;}catch(_){return null;}
-return'svg'+part.slice(at+'.diagram-container > svg'.length);
+return'svg'+part.slice(match.index+match[0].length);
 }).filter(Boolean);
 if(scoped.length)out.push(scoped.join(', ')+' { '+rule.style.cssText+' }');
 }

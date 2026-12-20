@@ -277,7 +277,7 @@ test('variable substitution honours nested fallbacks and color-mix compiles to f
   assert.equal(compileColorMix('1px solid color-mix(in srgb, #ff0000, #0000ff)'), '1px solid #800080');
 });
 
-test('stylesheet collection rescopes canvas selectors, keeps per-type classes and resolves variables', () => {
+test('stylesheet collection rescopes canvas selectors, keeps per-type classes and resolves variables', async () => {
   const rules = parseStylesheet(`
     :root, [data-theme="dark"] { --bg: #000; --stroke: color-mix(in srgb, #fff 50%, transparent); }
     [data-theme="light"] { --bg: #fff; }
@@ -296,6 +296,13 @@ test('stylesheet collection rescopes canvas selectors, keeps per-type classes an
   assert.doesNotMatch(collected, /:hover|cursor|transition/, 'interaction-only declarations are dropped');
   assert.match(collected, /svg \.t-label \{ font-weight: 600; \}/);
   assert.doesNotMatch(collected, /display: none/, 'media-scoped rules are skipped');
+
+  // Verify the compacted generated template itself preserves Classic light node preset styles.
+  const templateSvg = bakeSvg(extractCanonicalSvg(await renderHtml('architecture')), {
+    theme: 'light', preset: 'classic', diagramType: 'architecture', styles,
+  });
+  assert.match(templateSvg, /svg\[data-preset="classic"\]\[data-theme="light"\] \[data-node-id\]\s*>\s*rect:not\(\.c-mask\)/);
+  assert.match(templateSvg, /filter:\s*drop-shadow\(/);
 });
 
 test('--animate-flow adds a finite, freezing pulse only for sequence and dataflow without touching the viewBox', async () => {

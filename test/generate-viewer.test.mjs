@@ -367,6 +367,11 @@ test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
     'const tpl = `a ${`b ${1 + 2}`} \\${c}`;',
     'const ops = a + +b + (c - -d) + (e-- > f) + (g < !h) + (1 .toString());',
     'const t = ok ? .5 : 1;',
+    'var ok = /x/ instanceof RegExp;',
+    'var of = 6; var n1 = of / 2;',
+    'var n2 = function() {} / 2;',
+    'var n3 = function named() {} / 2;',
+    'for (const v of /ab/g) {}',
     'const x = /* multi\nline */ 1;',
     'return /* comment */ re;',
     '// trailing comment',
@@ -379,6 +384,11 @@ test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
     'const tpl=`a ${`b ${1+2}`} \\${c}`;',
     'const ops=a+ +b+(c- -d)+(e-- >f)+(g< !h)+(1 .toString());',
     'const t=ok?.5:1;',
+    'var ok=/x/ instanceof RegExp;',
+    'var of=6;var n1=of/2;',
+    'var n2=function(){}/2;',
+    'var n3=function named(){}/2;',
+    'for(const v of/ab/g){}',
     'const x=\n1;',
     'return re;',
   ].join('\n'));
@@ -388,12 +398,14 @@ test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
     '@media (min-width: 10px) and (max-width: 20px) {',
     '  .a :hover { width: calc(100% - 20px); background: url("data:image/svg+xml,a b"); }',
     '}',
+    '.a /* note */ :hover { color: red; }',
+    '.u { background: url(a\\)/* c */b); }',
     '.x/*sep*/.y { content: "/* keep */"; }',
     '.m { color: red; }',
   ].join('\n');
   assert.equal(
     compactCss(css),
-    '@media (min-width:10px) and (max-width:20px){.a :hover{width:calc(100% - 20px);background:url("data:image/svg+xml,a b")}}.x.y{content:"/* keep */"}.m{color:red}',
+    '@media (min-width:10px) and (max-width:20px){.a :hover{width:calc(100% - 20px);background:url("data:image/svg+xml,a b")}}.a :hover{color:red}.u{background:url(a\\)/* c */b)}.x.y{content:"/* keep */"}.m{color:red}',
   );
 
   const html = [
@@ -401,11 +413,15 @@ test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
     '      <!-- ARCHIFY:SVG_SLOT_START -->',
     '    <!-- ARCHIFY:I18N_DATA -->',
     '      <p class="subtitle">[Subtitle description]</p>',
+    '  <p>A<code>x</code>B</p>',
+    '  <p>A <code>x</code> B</p>',
+    '  <div title="first',
+    '      second">x</div>',
     '  <pre>  keep   spaces  </pre>',
   ].join('\n');
   assert.equal(
     compactHtml(html),
-    '      <!-- ARCHIFY:SVG_SLOT_START -->\n    <!-- ARCHIFY:I18N_DATA -->\n<p class="subtitle">[Subtitle description]</p>\n<pre>  keep   spaces  </pre>\n',
+    '      <!-- ARCHIFY:SVG_SLOT_START -->\n    <!-- ARCHIFY:I18N_DATA -->\n<p class="subtitle">[Subtitle description]</p>\n<p>A<code>x</code>B</p>\n<p>A <code>x</code> B</p>\n<div title="first\n      second">x</div>\n<pre>  keep   spaces  </pre>',
   );
 });
 

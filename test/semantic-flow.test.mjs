@@ -36,8 +36,8 @@ test('all typed renderers inherit one selection-triggered Semantic Flow signal',
   for (const [mode, example] of Object.entries(CASES)) {
     const html = render(mode, example);
     assert.match(html, /function renderFlowOverlay\(entries\)/, mode);
-    assert.match(html, /var MAX_LENS_FLOW_EDGES = 24/, mode);
-    assert.match(html, /setAttribute\('class', 'semantic-lens-flow'\)/, mode);
+    assert.match(html, /var MAX_LENS_FLOW_EDGES\s*=\s*24/, mode);
+    assert.match(html, /setAttribute\('class',\s*'semantic-lens-flow'\)/, mode);
     assert.match(html, /data-semantic-lens-overlay/, mode);
     assert.doesNotMatch(canonicalSvg(html), /semantic-lens-flow|semantic-lens-overlay|data-lens-flow/, mode);
   }
@@ -45,17 +45,17 @@ test('all typed renderers inherit one selection-triggered Semantic Flow signal',
 
 test('Semantic Flow clones only exact matched authored geometry and preserves direction', () => {
   const html = render('architecture', CASES.architecture);
-  assert.match(html, /var matchedFlow = \[\]/);
-  assert.match(html, /direction = fromKind === selectedKinds\[0\] \? 'forward' : 'reverse'/);
-  assert.match(html, /fromKind === selectedKinds\[0\] && toKind !== selectedKinds\[0\] \? 'out'/);
-  assert.match(html, /toKind === selectedKinds\[0\] && fromKind !== selectedKinds\[0\] \? 'in'/);
-  assert.match(html, /matchedFlow\.push\(\{ edge: edge, direction: direction \}\)/);
+  assert.match(html, /var matchedFlow\s*=\s*\[\]/);
+  assert.match(html, /direction\s*=\s*fromKind\s*===\s*selectedKinds\[0\]\s*\?\s*'forward'\s*:\s*'reverse'/);
+  assert.match(html, /fromKind\s*===\s*selectedKinds\[0\]\s*&&\s*toKind\s*!==\s*selectedKinds\[0\]\s*\?\s*'out'/);
+  assert.match(html, /toKind\s*===\s*selectedKinds\[0\]\s*&&\s*fromKind\s*!==\s*selectedKinds\[0\]\s*\?\s*'in'/);
+  assert.match(html, /matchedFlow\.push\(\{\s*edge:\s*edge,\s*direction:\s*direction\s*\}\)/);
   assert.match(html, /clone\.removeAttribute\('marker-end'\)/);
   assert.match(html, /clone\.removeAttribute\('data-edge-key'\)/);
-  assert.match(html, /clone\.setAttribute\('pathLength', '1'\)/);
-  assert.match(html, /wrapper\.setAttribute\('transform', entry\.edge\.members\[0\]\.getAttribute\('transform'\)\)/);
-  assert.match(html, /svg\.setAttribute\('data-lens-flow-count', String\(entries\.length\)\)/);
-  assert.match(html, /svg\.insertBefore\(overlay, firstNode\)/);
+  assert.match(html, /clone\.setAttribute\('pathLength',\s*'1'\)/);
+  assert.match(html, /wrapper\.setAttribute\('transform',\s*entry\.edge\.members\[0\]\.getAttribute\('transform'\)\)/);
+  assert.match(html, /svg\.setAttribute\('data-lens-flow-count',\s*String\(entries\.length\)\)/);
+  assert.match(html, /svg\.insertBefore\(overlay,\s*firstNode\)/);
 });
 
 test('Semantic Flow has preset identities and motion-safe density boundaries', () => {
@@ -66,12 +66,12 @@ test('Semantic Flow has preset identities and motion-safe density boundaries', (
   assert.match(html, /svg\[data-preset="signal-flow"\] \.semantic-lens-flow/);
   assert.match(html, /svg\[data-preset="blueprint"\] \.semantic-lens-flow/);
   assert.match(html, /@keyframes archify-semantic-lens-flow/);
-  assert.match(html, /animation: archify-semantic-lens-flow 1\.35s linear 1 both/);
-  assert.match(html, /entries\.length > MAX_LENS_FLOW_EDGES/);
-  assert.match(html, /data-lens-flow-density', 'quiet'/);
+  assert.match(html, /animation:\s*archify-semantic-lens-flow 1\.35s linear 1 both/);
+  assert.match(html, /entries\.length\s*>\s*MAX_LENS_FLOW_EDGES/);
+  assert.match(html, /data-lens-flow-density',\s*'quiet'/);
   assert.match(html, /html\[data-embed="true"\] \.semantic-lens-overlay/);
-  assert.match(html, /@media print \{[\s\S]+\.semantic-lens-overlay \{ display: none !important; \}/);
-  assert.match(html, /@media \(prefers-reduced-motion: reduce\)[\s\S]+\.semantic-lens-flow \{[\s\S]+animation: none !important/);
+  assert.match(html, /@media print\s*\{[\s\S]+\.semantic-lens-overlay\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+  assert.match(html, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]+\.semantic-lens-flow\s*\{[\s\S]+animation:\s*none\s*!important/);
 });
 
 test('Semantic Flow cleanup and exports remain canonical', () => {

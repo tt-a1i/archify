@@ -123,6 +123,7 @@ export function compactCss(source) {
   let i = 0;
   const n = source.length;
   let pendingSpace = false;
+  let hadWhitespace = false;
   let hadComment = false;
   const push = (str) => {
     if (!str) return;
@@ -134,6 +135,7 @@ export function compactCss(source) {
     if (c === '"' || c === "'") {
       if (pendingSpace && lastChar && !'({};,:>'.includes(lastChar)) push(' ');
       pendingSpace = false;
+      hadWhitespace = false;
       hadComment = false;
       const start = i;
       const quote = c;
@@ -162,13 +164,17 @@ export function compactCss(source) {
     }
     if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f') {
       while (i < n && (source[i] === ' ' || source[i] === '\t' || source[i] === '\n' || source[i] === '\r' || source[i] === '\f')) i += 1;
-      if (lastChar) pendingSpace = true;
+      if (lastChar) {
+        pendingSpace = true;
+        hadWhitespace = true;
+      }
       continue;
     }
     // Preserve url(...) contents verbatim (handles unquoted paths and embedded data URIs).
     if ((c === 'u' || c === 'U') && /^url\(/i.test(source.slice(i, i + 4)) && (i === 0 || !/[A-Za-z0-9_-]/.test(source[i - 1]))) {
       if (pendingSpace && lastChar && !'({};,:>'.includes(lastChar)) push(' ');
       pendingSpace = false;
+      hadWhitespace = false;
       hadComment = false;
       const start = i;
       i += 4;
@@ -188,6 +194,10 @@ export function compactCss(source) {
           }
           continue;
         }
+        if (ch === '\\' && i + 1 < n) {
+          i += 2;
+          continue;
+        }
         i += 1;
         if (ch === ')') break;
       }
@@ -200,11 +210,12 @@ export function compactCss(source) {
       // after ')' before identifiers (breaks ') and'), or around math '+'/'-'.
       const dropBefore = '{};,)>'.includes(c);
       const dropAfter = '{};,:(>'.includes(lastChar);
-      const keep = hadComment
-        ? cssWordChar.test(lastChar) && cssWordChar.test(c)
-        : !dropBefore && !dropAfter;
+      const keep = hadWhitespace
+        ? !dropBefore && !dropAfter
+        : hadComment && cssWordChar.test(lastChar) && cssWordChar.test(c);
       if (keep && lastChar && !' \n'.includes(lastChar)) push(' ');
       pendingSpace = false;
+      hadWhitespace = false;
       hadComment = false;
     }
     if (c === '}' && lastChar === ';') {
@@ -233,10 +244,11 @@ const jsIdStart = /[\p{ID_Start}$_\\]/u;
 const jsIdContinue = /[\p{ID_Continue}$\u200C\u200D\\]/u;
 const jsExprKeywords = new Set([
   'return', 'throw', 'case', 'delete', 'void', 'typeof',
-  'yield', 'await', 'in', 'instanceof', 'new', 'of', 'do', 'else', 'export', 'default',
+  'yield', 'await', 'in', 'instanceof', 'new', 'do', 'else', 'export', 'default',
 ]);
 const jsCondKeywords = new Set(['if', 'while', 'for', 'with']);
 const jsBlockKeywords = new Set(['if', 'else', 'do', 'while', 'for', 'with', 'try', 'catch', 'finally', 'switch']);
+const jsStmtStartTokens = new Set(['', ';', '{', '}', 'do', 'else', 'try', 'finally', 'export', 'default']);
 const jsPunctuators = [
   '>>>=', '===', '!==', '>>>', '<<=', '>>=', '**=', '&&=', '||=', '??=', '...',
   '<=', '>=', '==', '!=', '<<', '>>', '**', '++', '--', '&&', '||', '??',
@@ -276,6 +288,9 @@ export function compactJs(source) {
   let prevIsWord = false;
   let prevWasRegex = false;
   let exprAllowed = true;
+  let pendingFnExpr = false;
+  let lastParenWasFnExpr = false;
+  let stmtStart = true;
   const parenStack = [];
   const braceStack = [];
 
@@ -286,7 +301,7 @@ export function compactJs(source) {
       prevOnLine = '';
     }
     pendingNewline = false;
-    if (lineHasToken && jsNeedsSpace(prevOnLine, text)) out += ' ';
+    if (lineHasToken && (jsNeedsSpace(prevOnLine, text) || (prevWasRegex && isWord))) out += ' ';
     out += text;
     lineHasToken = true;
     prevOnLine = text;
@@ -409,12 +424,19 @@ export function compactJs(source) {
     while (i < n && jsIdContinue.test(source[i])) i += 1;
     const word = source.slice(start, i);
     const isProperty = prevToken === '.' || prevToken === '?.';
+    const inForHeader = parenStack.some((frame) => frame.isFor);
+    if (!isProperty && word === 'function') {
+      // `function` in non-statement position is a function expression whose `{}` body allows `/` as division.
+      pendingFnExpr = !stmtStart && !jsStmtStartTokens.has(prevToken);
+    }
     emit(word, true);
-    if (!isProperty && jsExprKeywords.has(word)) {
+    if (!isProperty && (jsExprKeywords.has(word) || (word === 'of' && inForHeader))) {
       exprAllowed = true;
     } else {
       exprAllowed = false;
     }
+    stmtStart = !isProperty && (word === 'else' || word === 'do' || word === 'try' || word === 'finally');
+    lastParenWasFnExpr = false;
   }
 
   while (i < n) {
@@ -475,32 +497,43 @@ export function compactJs(source) {
     }
     if (c === '(') {
       const isCond = prevIsWord && jsCondKeywords.has(prevToken) && prevPrevToken !== '.' && prevPrevToken !== '?.';
-      parenStack.push({ isCond });
+      const isFor = isCond && prevToken === 'for';
+      const isFnParen = (prevToken === 'function' || (prevIsWord && prevPrevToken === 'function')) && pendingFnExpr;
+      if (isFnParen) pendingFnExpr = false;
+      parenStack.push({ isCond, isFor, isFnExpr: isFnParen });
       i += 1;
       emit('(');
       exprAllowed = true;
+      stmtStart = false;
+      lastParenWasFnExpr = false;
       continue;
     }
     if (c === ')') {
       const frame = parenStack.pop();
       i += 1;
       emit(')');
+      lastParenWasFnExpr = Boolean(frame && frame.isFnExpr);
       exprAllowed = Boolean(frame && frame.isCond);
+      stmtStart = Boolean(frame && frame.isCond);
       continue;
     }
     if (c === '{') {
-      const isBlock = prevToken === ''
+      const isBlock = !lastParenWasFnExpr && (
+        prevToken === ''
         || prevToken === ';'
         || prevToken === '{'
         || prevToken === '}'
         || prevToken === '=>'
         || (prevToken === ')' && parenStack.length === 0)
-        || (prevIsWord && jsBlockKeywords.has(prevToken) && prevPrevToken !== '.' && prevPrevToken !== '?.');
-      // Refined: `function() {}` or `class {}` as expression vs declaration.
+        || (prevIsWord && jsBlockKeywords.has(prevToken) && prevPrevToken !== '.' && prevPrevToken !== '?.')
+      );
+      lastParenWasFnExpr = false;
+      pendingFnExpr = false;
       braceStack.push({ kind: isBlock ? 'block' : 'expr' });
       i += 1;
       emit('{');
       exprAllowed = true;
+      stmtStart = isBlock;
       continue;
     }
     if (c === '}') {
@@ -512,6 +545,8 @@ export function compactJs(source) {
       i += 1;
       emit('}');
       exprAllowed = Boolean(frame && frame.kind === 'block');
+      stmtStart = Boolean(frame && frame.kind === 'block');
+      lastParenWasFnExpr = false;
       continue;
     }
     let matched = c;
@@ -530,6 +565,8 @@ export function compactJs(source) {
     } else {
       exprAllowed = true;
     }
+    stmtStart = matched === ';';
+    lastParenWasFnExpr = false;
   }
   return out;
 }
@@ -563,7 +600,28 @@ function compactHtmlChunk(chunk) {
   const stripped = parts.join('');
   const lines = stripped.split(/\r?\n/);
   const kept = [];
+  let inTag = false;
+  let attrQuote = null;
   for (const line of lines) {
+    const startedInQuote = attrQuote !== null;
+    // Track quote state across lines inside start tags so multiline attribute
+    // values keep exact internal whitespace and blank lines.
+    for (let j = 0; j < line.length; j += 1) {
+      const ch = line[j];
+      if (attrQuote) {
+        if (ch === attrQuote) attrQuote = null;
+      } else if (inTag) {
+        if (ch === '"' || ch === "'") attrQuote = ch;
+        else if (ch === '>') inTag = false;
+      } else if (ch === '<' && line[j + 1] !== '!' && line[j + 1] !== '/') {
+        inTag = true;
+      }
+    }
+    if (startedInQuote) {
+      // Continuation of a multiline quoted attribute value: preserve verbatim.
+      kept[kept.length - 1] += '\n' + (attrQuote !== null ? line : line.replace(/[ \t]+$/, ''));
+      continue;
+    }
     if (!line.trim()) continue;
     // Preserve exact leading indentation on ARCHIFY sentinel lines so
     // applyTemplate slot regexes continue to match unchanged.
@@ -576,7 +634,7 @@ function compactHtmlChunk(chunk) {
       kept.push(line.trim());
       continue;
     }
-    kept.push(line.trim());
+    kept.push(attrQuote !== null ? line.replace(/^[ \t]+/, '') : line.trim());
   }
   return kept.join('\n');
 }
@@ -585,14 +643,28 @@ export function compactHtml(html) {
   let out = '';
   let lastIndex = 0;
   for (const match of html.matchAll(rawHtmlTagRe)) {
-    const chunk = compactHtmlChunk(html.slice(lastIndex, match.index));
-    if (chunk) out += (out && !out.endsWith('\n') ? '\n' : '') + chunk + '\n';
+    const rawChunk = html.slice(lastIndex, match.index);
+    const chunk = compactHtmlChunk(rawChunk);
+    if (rawChunk && !chunk && out && /[\t \r\n]/.test(rawChunk) && match[1].toLowerCase() === 'code') {
+      out += rawChunk.includes('\n') ? '\n' : ' ';
+    } else if (chunk) {
+      const trailingWs = rawChunk.match(/[ \t\r\n]+$/)?.[0] || '';
+      const leadingWs = rawChunk.match(/^[ \t\r\n]+/)?.[0] || '';
+      const joinBefore = out && leadingWs ? (leadingWs.includes('\n') ? '\n' : ' ') : '';
+      const joinAfter = trailingWs ? (trailingWs.includes('\n') ? '\n' : ' ') : '';
+      out += joinBefore + chunk + joinAfter;
+    }
     out += match[0];
     lastIndex = match.index + match[0].length;
   }
-  const tail = compactHtmlChunk(html.slice(lastIndex));
-  if (tail) out += (out && !out.endsWith('\n') ? '\n' : '') + tail;
-  return out + '\n';
+  const rawTail = html.slice(lastIndex);
+  const tail = compactHtmlChunk(rawTail);
+  if (tail) {
+    const leadingWs = rawTail.match(/^[ \t\r\n]+/)?.[0] || '';
+    const joinBefore = out && leadingWs ? (leadingWs.includes('\n') ? '\n' : ' ') : '';
+    out += joinBefore + tail;
+  }
+  return out + (/\r?\n\s*$/.test(html) ? '\n' : '');
 }
 
 function compactClassicScripts(html) {
