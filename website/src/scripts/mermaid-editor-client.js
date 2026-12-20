@@ -1,12 +1,23 @@
 import { parseMermaidToArchify } from '../lib/mermaid-to-archify.mjs';
 import { MERMAID_PRESETS } from '../lib/mermaid-presets.mjs';
 import {
+  ARCHIFY_EDITOR_URL,
+  buildReadmeMarkdown,
+  buildShareUrl,
+  decodeShareFragment,
+  encodeShareFragment,
+  slugifyTitle,
+} from '../lib/mermaid-share.mjs';
+import {
   ARCHIFY_PRESETS,
   ARCHIFY_STAGE_CSS,
+  HAND_DRAWN_PRESETS,
   buildStandaloneSvg,
   exportDiagramToExcalidraw,
   renderArchifyDiagram,
 } from '../lib/archify-browser-engine.mjs';
+
+const RENDER_DEBOUNCE_MS = 180;
 
 const PRESET_LABELS = {
   classic: { en: 'classic', zh: 'classic 经典' },
@@ -23,9 +34,25 @@ const COPY = {
   en: {
     inputLabel: 'Mermaid Input',
     outputLabel: 'Archify Native SVG Preview',
+    titleLabel: 'Diagram title',
+    titlePlaceholder: 'Custom Mermaid Diagram',
+    customBadge: 'Custom',
+    unsavedConfirm: 'Discard your current edits and load this starter preset?',
+    lossyExportConfirm: (details) =>
+      `This conversion has lossy changes (${details}). Export anyway?`,
     themeDark: 'Dark',
     themeLight: 'Light',
     presetLabel: 'Preset',
+    copyLink: 'Copy editable link',
+    copiedLink: 'Copied editable link',
+    copyReadme: 'Copy README Markdown',
+    copiedReadme: 'Copied README Markdown',
+    sharePrivacy:
+      'Share links are opt-in: URL fragments (#v1:…) stay client-side and aren’t sent in HTTP requests, but anyone with the link can decode your diagram source (not encrypted).',
+    loadedShared: 'Loaded shared diagram from URL link',
+    shareErrorPrefix: 'Could not load shared link: ',
+    shareTooLargePrefix: 'Link unavailable: ',
+    dismiss: 'Dismiss',
     downloadSvg: 'Download SVG',
     exportExcalidraw: 'Export .excalidraw',
     copyJson: 'Copy Archify JSON',
@@ -34,6 +61,7 @@ const COPY = {
     downloadedSvg: 'Downloaded SVG',
     exportedExcalidraw: 'Exported .excalidraw',
     exportFailed: 'Export failed: ',
+    updating: 'Updating…',
     clickHint: 'Click any node to highlight upstream & downstream connections. Drag to pan, scroll or buttons to zoom.',
     clearSelection: 'Clear highlight',
     upstream: 'Upstream',
@@ -47,14 +75,42 @@ const COPY = {
     renderErrorTitle: 'Archify layout engine could not render this graph',
     supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2',
     statsPrefix: 'Rendered with native Archify',
-    warningsPrefix: 'Note:',
+    reportTitle: 'Conversion report',
+    reportClean: 'Clean conversion',
+    reportNotes: (n) => `${n} ${n === 1 ? 'note' : 'notes'}`,
+    reportPreserved: 'Preserved topology',
+    reportDirections: 'Transformed directions',
+    reportUndirected: (n) => `${n} undirected link${n === 1 ? '' : 's'} rendered with directional flow arrows`,
+    reportShortened: 'Shortened labels (full text saved in JSON detail)',
+    reportDisambiguated: 'disambiguated',
+    reportOmitted: 'Omitted annotations',
+    reportUnsupported: 'Unsupported syntax skipped',
+    reportWarnings: 'All conversion warnings',
+    benchmarkLinkLabel: 'Compare with curated showcase →',
+    fallbackLabel: 'Manual copy',
   },
   zh: {
     inputLabel: 'Mermaid 输入',
     outputLabel: 'Archify 原生 SVG 预览',
+    titleLabel: '图表标题',
+    titlePlaceholder: '自定义 Mermaid 图表',
+    customBadge: '自定义',
+    unsavedConfirm: '放弃当前编辑并载入所选示例吗？',
+    lossyExportConfirm: (details) =>
+      `当前转换存在信息精简或忽略项（${details}），确定继续导出吗？`,
     themeDark: '深色',
     themeLight: '浅色',
     presetLabel: '视觉预设',
+    copyLink: '复制可编辑链接',
+    copiedLink: '已复制可编辑链接',
+    copyReadme: '复制 README Markdown',
+    copiedReadme: '已复制 README Markdown',
+    sharePrivacy:
+      '分享链接为显式主动操作：URL 片段（#v1:…）仅在浏览器本地处理、不会随 HTTP 请求发送，但持有链接的任何人均可解码图源码（非加密）。',
+    loadedShared: '已从分享链接恢复图表',
+    shareErrorPrefix: '无法读取分享链接：',
+    shareTooLargePrefix: '无法生成分享链接：',
+    dismiss: '关闭',
     downloadSvg: '下载 SVG',
     exportExcalidraw: '导出 .excalidraw',
     copyJson: '复制 Archify JSON',
@@ -63,6 +119,7 @@ const COPY = {
     downloadedSvg: '已下载 SVG',
     exportedExcalidraw: '已导出 .excalidraw',
     exportFailed: '导出失败：',
+    updating: '更新中…',
     clickHint: '点击任意节点可高亮上下游连线；拖动平移，滚轮或按钮缩放。',
     clearSelection: '清除高亮',
     upstream: '上游',
@@ -76,7 +133,19 @@ const COPY = {
     renderErrorTitle: 'Archify 原生布局引擎未能渲染此图',
     supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2',
     statsPrefix: '已由原生 Archify 渲染',
-    warningsPrefix: '提示：',
+    reportTitle: '转换报告',
+    reportClean: '无损转换',
+    reportNotes: (n) => `${n} 条提示`,
+    reportPreserved: '保留拓扑统计',
+    reportDirections: '方向转换',
+    reportUndirected: (n) => `${n} 条无向连线已按工作流有向箭头渲染`,
+    reportShortened: '已精简标签（完整原文已写入 JSON detail 字段）',
+    reportDisambiguated: '已消歧',
+    reportOmitted: '已忽略注解/指令',
+    reportUnsupported: '已跳过不支持语法',
+    reportWarnings: '全部转换提示',
+    benchmarkLinkLabel: '查看精修 showcase 案例 →',
+    fallbackLabel: '手动复制',
   },
 };
 
@@ -89,6 +158,7 @@ function el(tag, attrs = {}, children = []) {
     else if (k === 'disabled') node.disabled = Boolean(v);
     else if (k === 'value') node.value = String(v);
     else if (k === 'checked') node.checked = Boolean(v);
+    else if (k === 'open') node.open = Boolean(v);
     else node.setAttribute(k, v === true ? 'true' : String(v));
   }
   for (const child of children) {
@@ -96,6 +166,16 @@ function el(tag, attrs = {}, children = []) {
     node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
   }
   return node;
+}
+
+function parseTrustedSvgElement(svgMarkup) {
+  if (typeof svgMarkup !== 'string' || !svgMarkup.trim()) return null;
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgMarkup, 'image/svg+xml');
+  if (doc.querySelector('parsererror')) return null;
+  const root = doc.documentElement;
+  if (!root || root.tagName.toLowerCase() !== 'svg') return null;
+  return document.importNode(root, true);
 }
 
 function triggerDownload(filename, content, mime) {
@@ -151,9 +231,15 @@ function resolveNodeIdFromElement(target, svg) {
   return null;
 }
 
+function formatStatsSummary(stats) {
+  if (!stats) return '';
+  return Object.entries(stats).map(([k, v]) => `${v} ${k}`).join(' · ');
+}
+
 function mountEditor(root) {
   const lang = root.getAttribute('data-lang') === 'zh' ? 'zh' : 'en';
-  const startHref = root.getAttribute('data-start-href') || (lang === 'zh' ? '/zh/start' : '/start');
+  const startHref = root.getAttribute('data-start-href') || (lang === 'zh' ? 'zh/start.html' : 'start.html');
+  const benchmarkCaseHref = root.getAttribute('data-benchmark-href') || 'cases/mermaid-migration.workflow.html';
   const t = COPY[lang];
 
   const styleId = 'archify-editor-stage-styles';
@@ -164,8 +250,13 @@ function mountEditor(root) {
     document.head.appendChild(style);
   }
 
-  let activePresetId = MERMAID_PRESETS[0].id;
-  let source = MERMAID_PRESETS[0].code;
+  const initialPreset = MERMAID_PRESETS[0];
+  let activePresetId = initialPreset.id;
+  let docTitle = lang === 'zh' ? initialPreset.labelZh : initialPreset.labelEn;
+  let isDirty = false;
+  let source = initialPreset.code;
+  let debouncedSource = initialPreset.code;
+  let debouncedTitle = docTitle.trim() || t.titlePlaceholder;
   let theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   let visualPreset = 'signal-flow';
   let zoom = 1;
@@ -174,17 +265,35 @@ function mountEditor(root) {
   let result = null;
   let adjacency = { labels: new Map(), incoming: new Map(), outgoing: new Map() };
   let toastTimer = null;
+  let toastMessage = null;
+  let shareNotice = null;
+  let copyFallbackText = null;
+  let copyFallbackLabel = t.fallbackLabel;
+  let reportOpen = false;
   let lastFitKey = null;
+  let debounceTimer = null;
+  let diagramGen = 0;
+  let userEdited = false;
+  let lastDiagramRef = null;
   const drag = { active: false, startX: 0, startY: 0, origX: 0, origY: 0 };
+
+  const getEffectiveTitle = () => docTitle.trim() || t.titlePlaceholder;
+  const getExportSlug = () => slugifyTitle(getEffectiveTitle());
+  const isRenderStale = () => source !== debouncedSource || getEffectiveTitle() !== debouncedTitle;
 
   const shell = el('div', { className: 'me-shell', 'data-editor-theme': theme });
   const btnDark = el('button', { type: 'button', className: 'me-pill-btn', text: t.themeDark });
   const btnLight = el('button', { type: 'button', className: 'me-pill-btn', text: t.themeLight });
   const presetSelect = el('select', { className: 'me-select', 'aria-label': t.presetLabel }, ARCHIFY_PRESETS.map((p) => (
-    el('option', { value: p, text: PRESET_LABELS[p]?.[lang] || p })
+    el('option', {
+      value: p,
+      text: `${PRESET_LABELS[p]?.[lang] || p}${HAND_DRAWN_PRESETS.includes(p) && !PRESET_LABELS[p] ? ' (sketch)' : ''}`,
+    })
   )));
   presetSelect.value = visualPreset;
 
+  const btnCopyLink = el('button', { type: 'button', className: 'me-pill-btn', text: t.copyLink });
+  const btnCopyReadme = el('button', { type: 'button', className: 'me-pill-btn', text: t.copyReadme });
   const btnCopy = el('button', { type: 'button', className: 'me-pill-btn', text: t.copyJson });
   const btnExcalidraw = el('button', { type: 'button', className: 'me-pill-btn', text: t.exportExcalidraw });
   const btnSvg = el('button', { type: 'button', className: 'me-pill-btn me-pill-btn--primary', text: t.downloadSvg });
@@ -195,24 +304,49 @@ function mountEditor(root) {
       btnLight,
       el('label', { className: 'me-badge', style: 'gap:0.45rem' }, [el('span', { text: t.presetLabel }), presetSelect]),
     ]),
-    el('div', { className: 'me-toolbar-group' }, [btnCopy, btnExcalidraw, btnSvg]),
+    el('div', { className: 'me-toolbar-group' }, [btnCopyLink, btnCopyReadme, btnCopy, btnExcalidraw, btnSvg]),
+  ]);
+
+  const shareNoticeWrap = el('span', { className: 'me-share-notice', role: 'status', hidden: 'hidden' });
+  const shareBar = el('div', { className: 'me-share-bar' }, [
+    el('span', { text: t.sharePrivacy }),
+    shareNoticeWrap,
   ]);
 
   const inputTypeSpan = el('span');
+
+  const titleInput = el('input', {
+    type: 'text',
+    className: 'me-title-input',
+    maxlength: '120',
+    placeholder: t.titlePlaceholder,
+    'aria-label': t.titleLabel,
+  });
+  titleInput.value = docTitle;
+
+  const customPill = el('em', { className: 'me-custom-pill', text: t.customBadge, hidden: 'hidden' });
+  const fileHintCode = el('code', { text: `archify-${getExportSlug()}.svg` });
+  const docMeta = el('div', { className: 'me-doc-meta' }, [
+    el('label', { className: 'me-doc-title-label' }, [
+      el('span', { text: t.titleLabel }),
+      titleInput,
+    ]),
+    el('span', { className: 'me-file-hint' }, [customPill, fileHintCode]),
+  ]);
+
   const presetButtons = MERMAID_PRESETS.map((p) => {
-    const btn = el('button', { type: 'button', className: 'me-preset-chip' }, [
+    const btn = el('button', {
+      type: 'button',
+      className: `me-preset-chip${p.isBenchmark ? ' me-preset-chip--benchmark' : ''}`,
+    }, [
       el('strong', { text: lang === 'zh' ? p.labelZh : p.labelEn }),
       el('span', { text: lang === 'zh' ? p.descZh : p.descEn }),
     ]);
-    btn.addEventListener('click', () => {
-      activePresetId = p.id;
-      source = p.code;
-      textarea.value = source;
-      selectedId = null;
-      recomputeAndRender();
-    });
+    btn.addEventListener('click', () => handleLoadPreset(p.id));
     return { id: p.id, btn };
   });
+
+  const benchmarkNote = el('div', { className: 'me-benchmark-note', hidden: 'hidden' });
 
   const textarea = el('textarea', {
     className: 'me-textarea',
@@ -243,7 +377,9 @@ function mountEditor(root) {
   const split = el('div', { className: 'me-split' }, [
     el('div', { className: 'me-pane-left' }, [
       el('div', { className: 'me-pane-head' }, [el('span', { text: t.inputLabel }), inputTypeSpan]),
+      docMeta,
       el('div', { className: 'me-preset-strip', role: 'group', 'aria-label': 'Starter presets' }, presetButtons.map((x) => x.btn)),
+      benchmarkNote,
       textarea,
       errorBox,
       statusBar,
@@ -260,14 +396,175 @@ function mountEditor(root) {
     el('a', { href: startHref, text: t.ctaLink }),
   ]);
 
-  shell.append(toolbar, split, cta);
+  shell.append(toolbar, shareBar, split, cta);
   root.replaceChildren(shell);
 
   function flashToast(msg) {
+    toastMessage = msg;
     toastEl.textContent = msg;
     toastEl.hidden = false;
     if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => { toastEl.hidden = true; }, 2200);
+    toastTimer = window.setTimeout(() => {
+      if (toastMessage === msg) {
+        toastMessage = null;
+        toastEl.hidden = true;
+      }
+    }, 2400);
+  }
+
+  function renderShareNotice() {
+    shareNoticeWrap.replaceChildren();
+    if (!shareNotice) {
+      shareNoticeWrap.hidden = true;
+      return;
+    }
+    const dismissBtn = el('button', { type: 'button', className: 'me-link-btn', text: t.dismiss });
+    dismissBtn.addEventListener('click', () => {
+      shareNotice = null;
+      renderShareNotice();
+    });
+    shareNoticeWrap.append(shareNotice, ' ', dismissBtn);
+    shareNoticeWrap.hidden = false;
+  }
+
+  function updateMetaUI() {
+    presetButtons.forEach(({ id, btn }) => btn.setAttribute('aria-pressed', String(activePresetId === id)));
+    customPill.hidden = Boolean(activePresetId);
+    fileHintCode.textContent = `archify-${getExportSlug()}.svg`;
+
+    const activePreset = activePresetId ? MERMAID_PRESETS.find((p) => p.id === activePresetId) : null;
+    benchmarkNote.replaceChildren();
+    if (activePreset?.isBenchmark) {
+      const noteText = lang === 'zh' ? activePreset.benchmarkNoteZh : activePreset.benchmarkNoteEn;
+      benchmarkNote.append(
+        el('span', {}, [
+          noteText,
+          ' ',
+          el('a', { href: benchmarkCaseHref, text: t.benchmarkLinkLabel }),
+        ]),
+      );
+      benchmarkNote.hidden = false;
+    } else {
+      benchmarkNote.hidden = true;
+    }
+
+    const stale = isRenderStale();
+    btnCopyLink.disabled = !source.trim();
+    btnCopyReadme.disabled = !source.trim();
+    const disableExport = !result?.ok || stale;
+    btnCopy.disabled = disableExport;
+    btnExcalidraw.disabled = disableExport;
+    btnSvg.disabled = disableExport;
+
+    const detected = result
+      ? (result.ok
+        ? result.parsed.diagramType
+        : result.phase === 'parse'
+          ? result.parsed.detectedType || 'mermaid'
+          : result.parsed.diagramType)
+      : 'mermaid';
+    inputTypeSpan.textContent = stale ? `${t.updating} · ${detected}` : detected;
+  }
+
+  function renderStatusBar() {
+    statusBar.replaceChildren();
+    if (result?.ok) {
+      const statsSummary = formatStatsSummary(result.parsed.stats);
+      const report = result.parsed.report;
+      const reportNoteCount = result.parsed.warnings?.length || 0;
+      const summary = el('summary', { className: 'me-report-summary' }, [
+        el('span', { text: `${t.statsPrefix} (${result.parsed.diagramType}): ${statsSummary}` }),
+        el('span', {
+          className: `me-report-badge${report?.isLossy ? ' me-report-badge--warn' : ''}`,
+          text: `${t.reportTitle}: ${reportNoteCount > 0 ? t.reportNotes(reportNoteCount) : t.reportClean}`,
+        }),
+      ]);
+
+      const body = el('div', { className: 'me-report-body' }, [
+        el('div', { className: 'me-report-row' }, [
+          el('strong', { text: `${t.reportPreserved}:` }),
+          ` ${statsSummary}`,
+        ]),
+      ]);
+
+      if (report?.transformedDirections?.length) {
+        body.appendChild(el('div', { className: 'me-report-row' }, [
+          el('strong', { text: `${t.reportDirections}:` }),
+          ` ${report.transformedDirections.map((d) => `${d.from} → ${d.to}`).join(', ')}`,
+        ]));
+      }
+      if (report?.undirectedEdges > 0) {
+        body.appendChild(el('div', { className: 'me-report-row', text: t.reportUndirected(report.undirectedEdges) }));
+      }
+      if (report?.shortenedLabels?.length) {
+        body.appendChild(el('div', { className: 'me-report-section' }, [
+          el('strong', { text: `${t.reportShortened} (${report.shortenedLabels.length}):` }),
+          el('ul', {}, report.shortenedLabels.map((entry) => (
+            el('li', {}, [
+              el('code', { text: entry.kind }),
+              ' ',
+              el('span', { text: `"${entry.original}"` }),
+              ' → ',
+              el('strong', { text: `"${entry.displayed}"` }),
+              entry.disambiguated ? ` (${t.reportDisambiguated})` : '',
+            ])
+          ))),
+        ]));
+      }
+      if (report?.omittedAnnotations?.length) {
+        body.appendChild(el('div', { className: 'me-report-section' }, [
+          el('strong', { text: `${t.reportOmitted} (${report.omittedAnnotations.length}):` }),
+          el('ul', {}, report.omittedAnnotations.map((entry) => (
+            el('li', {}, [
+              `Line ${entry.line} (`,
+              el('code', { text: entry.kind }),
+              `): ${entry.text}`,
+            ])
+          ))),
+        ]));
+      }
+      if (report?.unsupportedSyntax?.length) {
+        body.appendChild(el('div', { className: 'me-report-section' }, [
+          el('strong', { text: `${t.reportUnsupported} (${report.unsupportedSyntax.length}):` }),
+          el('ul', {}, report.unsupportedSyntax.map((entry) => (
+            el('li', {}, [
+              `Line ${entry.line}: `,
+              el('code', { text: entry.text }),
+              ` — ${entry.reason}`,
+            ])
+          ))),
+        ]));
+      }
+      if (result.parsed.warnings?.length) {
+        body.appendChild(el('div', { className: 'me-report-section' }, [
+          el('strong', { text: `${t.reportWarnings} (${result.parsed.warnings.length}):` }),
+          el('ul', {}, result.parsed.warnings.map((w) => el('li', { text: w }))),
+        ]));
+      }
+
+      const details = el('details', { className: 'me-report', open: reportOpen }, [summary, body]);
+      details.addEventListener('toggle', () => {
+        reportOpen = details.open;
+      });
+      statusBar.appendChild(details);
+    } else {
+      statusBar.appendChild(el('span', { text: t.supportedNote }));
+    }
+
+    if (copyFallbackText !== null) {
+      const fb = el('textarea', {
+        className: 'me-textarea me-fallback-textarea',
+        readonly: 'readonly',
+        'aria-label': copyFallbackLabel,
+      });
+      fb.value = copyFallbackText;
+      fb.addEventListener('focus', () => fb.select());
+      statusBar.appendChild(fb);
+      window.requestAnimationFrame(() => {
+        fb.focus();
+        fb.select();
+      });
+    }
   }
 
   function applyTransform() {
@@ -349,15 +646,23 @@ function mountEditor(root) {
   }
 
   function recomputeAndRender() {
-    presetButtons.forEach(({ id, btn }) => btn.setAttribute('aria-pressed', String(activePresetId === id)));
-    const presetMeta = MERMAID_PRESETS.find((p) => p.id === activePresetId);
-    const title = presetMeta ? (lang === 'zh' ? presetMeta.labelZh : presetMeta.labelEn) : 'Mermaid Diagram';
+    debouncedSource = source;
+    debouncedTitle = getEffectiveTitle();
+
     let parsed;
     try {
-      parsed = parseMermaidToArchify(source, { title });
+      parsed = parseMermaidToArchify(debouncedSource, { title: debouncedTitle });
     } catch (err) {
-      parsed = { ok: false, code: 'PARSE_EXCEPTION', error: err?.message || String(err), line: null, detectedType: 'mermaid', hint: t.supportedNote };
+      parsed = {
+        ok: false,
+        code: 'PARSE_EXCEPTION',
+        error: err?.message || String(err),
+        line: null,
+        detectedType: 'mermaid',
+        hint: t.supportedNote,
+      };
     }
+
     if (!parsed.ok) {
       result = { ok: false, phase: 'parse', parsed, svg: '', error: parsed.error, diagram: null };
     } else {
@@ -369,37 +674,51 @@ function mountEditor(root) {
       }
     }
 
-    adjacency = buildAdjacency(result.diagram);
-    btnCopy.disabled = !result.ok;
-    btnExcalidraw.disabled = !result.ok;
-    btnSvg.disabled = !result.ok;
-    inputTypeSpan.textContent = result.ok
-      ? result.parsed.diagramType
-      : result.phase === 'parse'
-        ? result.parsed.detectedType || 'mermaid'
-        : result.parsed.diagramType;
+    if (result.diagram !== lastDiagramRef) {
+      lastDiagramRef = result.diagram;
+      diagramGen += 1;
+      copyFallbackText = null;
+    }
 
+    if (result.ok && result.parsed.report) {
+      const r = result.parsed.report;
+      const hasMaterialLoss = r.shortenedLabels.length > 0
+        || r.omittedAnnotations.length > 0
+        || r.unsupportedSyntax.length > 0
+        || r.undirectedEdges > 0;
+      if (hasMaterialLoss) reportOpen = true;
+    }
+
+    adjacency = buildAdjacency(result.diagram);
     errorBox.replaceChildren();
-    statusBar.replaceChildren();
     stage.replaceChildren();
 
     if (result.ok) {
       errorBox.hidden = true;
-      const statsSummary = result.parsed.stats
-        ? Object.entries(result.parsed.stats).map(([k, v]) => `${v} ${k}`).join(' · ')
-        : '';
-      statusBar.append(el('span', { text: `${t.statsPrefix} (${result.parsed.diagramType}): ${statsSummary}` }));
-      if (result.parsed.warnings?.length) {
-        statusBar.append(el('div', { style: 'margin-top:0.2rem;opacity:0.85', text: `${t.warningsPrefix} ${result.parsed.warnings[0]}` }));
-      }
-      const wrap = el('div', { className: 'me-stage-transform' });
-      wrap.innerHTML = result.svg;
-      stage.appendChild(wrap);
-      applyTransform();
-      const fitKey = `${activePresetId}:${result.parsed.diagramType}`;
-      if (fitKey !== lastFitKey) {
-        lastFitKey = fitKey;
-        window.requestAnimationFrame(fitToView);
+      const svgEl = parseTrustedSvgElement(result.svg);
+      if (svgEl) {
+        const wrap = el('div', { className: 'me-stage-transform' }, [svgEl]);
+        stage.appendChild(wrap);
+        applyTransform();
+        const fitKey = `${activePresetId ?? 'custom'}:${result.parsed.diagramType}`;
+        if (fitKey !== lastFitKey) {
+          lastFitKey = fitKey;
+          window.requestAnimationFrame(fitToView);
+        }
+      } else {
+        result = {
+          ok: false,
+          phase: 'render',
+          parsed: result.parsed,
+          svg: '',
+          diagram: result.diagram,
+          error: 'Rendered SVG could not be parsed safely.',
+        };
+        errorBox.hidden = false;
+        errorBox.append(el('strong', { text: t.renderErrorTitle }), el('div', { text: result.error }));
+        errorBox.append(el('div', { className: 'me-error-hint', text: t.supportedNote }));
+        stage.appendChild(el('div', { style: 'padding:2rem;text-align:center;opacity:0.65;font-size:0.88rem', text: result.error }));
+        lastFitKey = null;
       }
     } else {
       errorBox.hidden = false;
@@ -411,35 +730,189 @@ function mountEditor(root) {
         errorBox.append(el('div', { className: 'me-error-hint', text: result.parsed.hint }));
       }
       errorBox.append(el('div', { className: 'me-error-hint', text: t.supportedNote }));
-      statusBar.append(el('span', { text: t.supportedNote }));
       stage.appendChild(el('div', { style: 'padding:2rem;text-align:center;opacity:0.65;font-size:0.88rem', text: result.error }));
       lastFitKey = null;
     }
 
+    updateMetaUI();
+    renderStatusBar();
     updateThemeAndSelection();
+  }
+
+  function scheduleRender() {
+    updateMetaUI();
+    if (debounceTimer) window.clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(() => {
+      debounceTimer = null;
+      recomputeAndRender();
+    }, RENDER_DEBOUNCE_MS);
+  }
+
+  function confirmLossyExport() {
+    if (!result?.ok || isRenderStale()) return false;
+    const r = result.parsed.report;
+    const parts = [];
+    if (r?.shortenedLabels?.length) {
+      parts.push(lang === 'zh' ? `${r.shortenedLabels.length} 个标签已精简` : `${r.shortenedLabels.length} shortened label(s)`);
+    }
+    if (r?.undirectedEdges > 0) {
+      parts.push(lang === 'zh' ? `${r.undirectedEdges} 条无向连线转为有向箭头` : `${r.undirectedEdges} undirected link(s) converted to directional arrows`);
+    }
+    if (r?.omittedAnnotations?.length) {
+      parts.push(lang === 'zh' ? `${r.omittedAnnotations.length} 条注解已忽略` : `${r.omittedAnnotations.length} omitted annotation(s)`);
+    }
+    if (r?.unsupportedSyntax?.length) {
+      parts.push(lang === 'zh' ? `${r.unsupportedSyntax.length} 行语法已跳过` : `${r.unsupportedSyntax.length} skipped line(s)`);
+    }
+    if (!parts.length) return true;
+    return window.confirm(t.lossyExportConfirm(parts.join(', ')));
+  }
+
+  function handleLoadPreset(presetId) {
+    const p = MERMAID_PRESETS.find((item) => item.id === presetId);
+    if (!p) return;
+    const nextTitle = lang === 'zh' ? p.labelZh : p.labelEn;
+    if (isDirty && (source !== p.code || docTitle !== nextTitle) && !window.confirm(t.unsavedConfirm)) {
+      return;
+    }
+    userEdited = true;
+    if (debounceTimer) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    activePresetId = p.id;
+    docTitle = nextTitle;
+    titleInput.value = docTitle;
+    isDirty = false;
+    source = p.code;
+    textarea.value = source;
+    selectedId = null;
+    reportOpen = false;
+    shareNotice = null;
+    lastFitKey = null;
+    renderShareNotice();
+    recomputeAndRender();
+  }
+
+  async function copyTextWithFallback(text, successMsg, label, { staleOnDiagramChange = false } = {}) {
+    const gen = diagramGen;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (staleOnDiagramChange && diagramGen !== gen) return;
+      copyFallbackText = null;
+      renderStatusBar();
+      flashToast(successMsg);
+    } catch {
+      if (staleOnDiagramChange && diagramGen !== gen) return;
+      let copied = false;
+      const ta = el('textarea', { 'aria-hidden': 'true' });
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        ta.remove();
+      }
+      if (copied) {
+        copyFallbackText = null;
+        renderStatusBar();
+        flashToast(successMsg);
+      } else {
+        copyFallbackLabel = label;
+        copyFallbackText = text;
+        renderStatusBar();
+        flashToast(t.copyFailed);
+      }
+    }
+  }
+
+  async function buildCurrentShareFragment() {
+    const encoded = await encodeShareFragment({
+      v: 1,
+      source,
+      preset: visualPreset,
+      theme,
+      title: getEffectiveTitle(),
+    });
+    if (!encoded.ok) {
+      shareNotice = `${t.shareTooLargePrefix}${encoded.error}`;
+      renderShareNotice();
+      return null;
+    }
+    shareNotice = null;
+    renderShareNotice();
+    return encoded.fragment;
   }
 
   btnDark.addEventListener('click', () => { theme = 'dark'; updateThemeAndSelection(); });
   btnLight.addEventListener('click', () => { theme = 'light'; updateThemeAndSelection(); });
-  presetSelect.addEventListener('change', (ev) => { visualPreset = ev.target.value; recomputeAndRender(); });
-  textarea.addEventListener('input', (ev) => { source = ev.target.value; selectedId = null; recomputeAndRender(); });
+  presetSelect.addEventListener('change', (ev) => {
+    visualPreset = ev.target.value;
+    if (debounceTimer) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    recomputeAndRender();
+  });
+  titleInput.addEventListener('input', (ev) => {
+    userEdited = true;
+    docTitle = ev.target.value;
+    isDirty = true;
+    scheduleRender();
+  });
+  textarea.addEventListener('input', (ev) => {
+    userEdited = true;
+    source = ev.target.value;
+    activePresetId = null;
+    isDirty = true;
+    selectedId = null;
+    scheduleRender();
+  });
   btnZoomOut.addEventListener('click', () => { zoom = Number(Math.max(0.25, zoom - 0.15).toFixed(2)); applyTransform(); });
   btnZoomIn.addEventListener('click', () => { zoom = Number(Math.min(2.5, zoom + 0.15).toFixed(2)); applyTransform(); });
   btnFit.addEventListener('click', fitToView);
 
+  btnCopyLink.addEventListener('click', async () => {
+    const fragment = await buildCurrentShareFragment();
+    if (!fragment) return;
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const url = buildShareUrl(base, fragment);
+    await copyTextWithFallback(url, t.copiedLink, t.copyLink);
+  });
+
+  btnCopyReadme.addEventListener('click', async () => {
+    const fragment = await buildCurrentShareFragment();
+    if (!fragment) return;
+    const canonicalBase = lang === 'zh' ? 'https://archify.si/zh/mermaid-editor' : ARCHIFY_EDITOR_URL;
+    const shareUrl = buildShareUrl(canonicalBase, fragment);
+    const md = buildReadmeMarkdown({
+      title: getEffectiveTitle(),
+      shareUrl,
+      svgPath: `docs/archify-${getExportSlug()}.svg`,
+    });
+    await copyTextWithFallback(md, t.copiedReadme, t.copyReadme);
+  });
+
   btnSvg.addEventListener('click', () => {
+    if (!confirmLossyExport()) return;
     const svg = stage.querySelector('svg');
     if (!svg) return;
-    triggerDownload(`archify-${activePresetId}.svg`, buildStandaloneSvg(svg, { theme, preset: visualPreset }), 'image/svg+xml;charset=utf-8');
+    triggerDownload(`archify-${getExportSlug()}.svg`, buildStandaloneSvg(svg, { theme, preset: visualPreset }), 'image/svg+xml;charset=utf-8');
     flashToast(t.downloadedSvg);
   });
 
   btnExcalidraw.addEventListener('click', () => {
+    if (!confirmLossyExport()) return;
     const svg = stage.querySelector('svg');
     if (!svg) return;
     try {
       const scene = exportDiagramToExcalidraw(svg, { theme, preset: visualPreset });
-      triggerDownload(`archify-${activePresetId}.excalidraw`, `${JSON.stringify(scene, null, 2)}\n`, 'application/json;charset=utf-8');
+      triggerDownload(`archify-${getExportSlug()}.excalidraw`, `${JSON.stringify(scene, null, 2)}\n`, 'application/json;charset=utf-8');
       flashToast(t.exportedExcalidraw);
     } catch (err) {
       flashToast(`${t.exportFailed}${err?.message || String(err)}`);
@@ -447,20 +920,8 @@ function mountEditor(root) {
   });
 
   btnCopy.addEventListener('click', async () => {
-    if (!result?.diagram) return;
-    const jsonText = JSON.stringify(result.diagram, null, 2);
-    try {
-      await navigator.clipboard.writeText(jsonText);
-      flashToast(t.copiedJson);
-    } catch {
-      const ta = el('textarea', { className: 'me-textarea', readonly: 'readonly', 'aria-label': t.copyJson });
-      ta.value = jsonText;
-      statusBar.appendChild(ta);
-      ta.select();
-      const copied = document.execCommand('copy');
-      if (copied) ta.remove();
-      flashToast(copied ? t.copiedJson : t.copyFailed);
-    }
+    if (!result?.diagram || isRenderStale()) return;
+    await copyTextWithFallback(JSON.stringify(result.diagram, null, 2), t.copiedJson, t.copyJson, { staleOnDiagramChange: true });
   });
 
   viewport.addEventListener('pointerdown', (ev) => {
@@ -516,7 +977,53 @@ function mountEditor(root) {
     }
   });
 
+  // Initial render.
+  renderShareNotice();
   recomputeAndRender();
+
+  // Auto-hydrate shared diagram from URL fragment (#v1:...). Never throws on corrupt hash.
+  const hash = window.location.hash;
+  if (hash && hash.startsWith('#v1:')) {
+    decodeShareFragment(hash).then((decoded) => {
+      if (userEdited) return;
+      if (!decoded.ok) {
+        shareNotice = `${t.shareErrorPrefix}${decoded.error}`;
+        renderShareNotice();
+        return;
+      }
+      const { state } = decoded;
+      const exactPreset = MERMAID_PRESETS.find((p) => p.code === state.source);
+      source = state.source;
+      textarea.value = source;
+      activePresetId = exactPreset ? exactPreset.id : null;
+      docTitle = state.title
+        || (exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : t.titlePlaceholder);
+      titleInput.value = docTitle;
+      isDirty = false;
+      if (state.theme === 'dark' || state.theme === 'light') {
+        theme = state.theme;
+      }
+      if (state.preset && ARCHIFY_PRESETS.includes(state.preset)) {
+        visualPreset = state.preset;
+        presetSelect.value = visualPreset;
+      }
+      selectedId = null;
+      reportOpen = false;
+      shareNotice = null;
+      lastFitKey = null;
+      renderShareNotice();
+      if (debounceTimer) {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      recomputeAndRender();
+      flashToast(t.loadedShared);
+    }).catch((err) => {
+      if (userEdited) return;
+      shareNotice = `${t.shareErrorPrefix}${err?.message || String(err)}`;
+      renderShareNotice();
+    });
+  }
 }
 
 document.querySelectorAll('[data-mermaid-editor-mount]').forEach(mountEditor);

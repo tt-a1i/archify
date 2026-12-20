@@ -8,16 +8,108 @@
 
 ## 官方 PR / MR 双通道协作方式
 
-- **自动化 CI 门禁（GitHub Actions `archify-action`）：** 在每次 `pull_request` 上确定性运行（支持 `mode: auto`、`compare` 或 `code-analysis`），产出独立 `delta.html`（`Before / Delta / After` 三态对比）、浅/深色 SVG 预览、`receipt.json`、黏性 PR 评论与可选 `fail-on-drift` 阻断门禁。
+- **自动化 CI 门禁（GitHub Actions `archify-action`）：** 在每次 `pull_request` 上确定性运行（支持 `mode: code-analysis`、`compare` 或 `auto`）。纯源码 `code-analysis` 产出建议型 `comment.md` 与 `receipt.json`（没有受跟踪的 JSON 图时**不会**生成可视化图表）。当仓库存在受跟踪的 `*.architecture.json`（或显式传入 `base-diagram` / `head-diagram`）时，`compare` 与 `auto` 会额外产出独立 `delta.html`（`Before / Delta / After` 三态对比）与浅/深色 SVG，并支持可选 `fail-on-drift` 门禁。
 - **交互式变更演练（`archify-pr` Skill，覆盖 GitHub 与 GitLab）：** 通过 `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes` 随核心 `archify` 一并安装。在三点 diff 上标出 `added` / `modified` / `removed` 并保留一跳上下文，**绝不**输出 `SAFE`、`LOW RISK` 或 `MERGEABLE` 结论。
 
 真实 PR 四方实测案例可阅读 [Git 架构评审对比（`tt-a1i/pr-lens-demo#5`）](cases/git-architecture-review.html)。
 
 <span id="github-action" class="section-anchor" aria-hidden="true"></span>
 
-## 可直接复制的 `archify-action` 工作流 YAML
+## 三套如实区分的 `archify-action` 快速上手
 
-保存到 `.github/workflows/architecture-drift.yml`（生产环境建议将 `@main` 固定为已审阅的完整 commit SHA）：
+请根据仓库是否已维护 `*.architecture.json` 选择对应配置（保存到 `.github/workflows/architecture-drift.yml`，生产环境建议将 `@main` 固定为已审阅的完整 commit SHA）。**纯源码运行在没有受跟踪 JSON 图表时不会生成 `delta.html` 或 SVG 图片。**
+
+### 1. 纯源码漂移分析（最低摩擦，建议模式）
+
+适用于尚未维护任何 `*.architecture.json` 的仓库：直接从源码提取依赖与复杂度变化，仅输出 `comment.md` + `receipt.json`（**无可视化图表**）：
+
+```yaml
+name: Source architecture drift (advisory)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: archify
+        uses: tt-a1i/archify/integrations/github-action@main
+        with:
+          mode: code-analysis
+          analysis-path: .
+          language: ts            # 当前内置：ts、py、java 或 kotlin
+          fail-on-drift: 'false'  # 建议先观测，稳定后再改为 'true'
+          comment-pr: 'true'
+          comment-id: architecture-source
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-source-report
+          path: .archify-action/
+          include-hidden-files: true
+```
+
+### 2. 架构图对比（产出可视化 `delta.html` 与浅/深色 SVG）
+
+适用于仓库已提交受跟踪架构图（如 `docs/architecture.architecture.json`）的场景。`mode: compare` 下**不要**设置 `analysis-path`：
+
+```yaml
+name: Architecture comparison (visual delta + SVGs)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: archify
+        uses: tt-a1i/archify/integrations/github-action@main
+        with:
+          mode: compare
+          diagram-path: docs/architecture.architecture.json
+          preset: classic         # 支持全部 8 套 SVG 预设
+          theme: both             # light、dark 或 both
+          fail-on-drift: 'false'  # 可选严格门禁
+          comment-pr: 'true'
+          comment-id: architecture-diagram
+          github-token: ${{ github.token }}
+          # preview-base-url: https://your-hosted-previews.example/archify/
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-compare
+          path: .archify-action/
+          include-hidden-files: true
+```
+
+产出 `delta.html`（`Before / Delta / After`）、浅/深色 head SVG、`comment.md` 与 `receipt.json`。
+
+### 3. 联合校验（源码分析 + 受跟踪 JSON，可选严格门禁）
+
+在 `mode: auto` 下同时启用两类检查：源码漂移产出 `comment.md` 与 `receipt.json`；受跟踪 `*.architecture.json` 变更时额外产出 `delta.html` 与浅/深色 SVG：
 
 ```yaml
 name: Architecture diff & drift guard
@@ -48,10 +140,11 @@ jobs:
         with:
           mode: auto              # auto、compare 或 code-analysis
           analysis-path: .        # auto 模式下启用源码检测必需（若改为 mode: compare 必须移除此行）
+          diagram-path: docs/architecture.architecture.json # 留空则自动发现变更的 *.architecture.json
           language: ts            # 当前内置：ts、py、java 或 kotlin
           preset: classic         # 支持全部 8 套 SVG 预设
           theme: both             # light、dark 或 both
-          fail-on-drift: 'true'   # 出现回归、新增告警/错误或未声明依赖时失败
+          fail-on-drift: 'true'   # 可选：出现回归、新增告警/错误或未声明依赖时失败
           comment-pr: 'true'      # 按 comment-id 维护黏性 PR 评论
           comment-id: architecture
           github-token: ${{ github.token }} # 留空则为 dry run（不发布评论）
@@ -109,7 +202,7 @@ node <archify-pr-root>/bin/archify-pr.mjs pr attach <gitlab-mr-url> \
 
 | 工具 | 免手工 JSON 源码漂移检测 | GitHub PR 输出 | GitLab MR 支持 | 离线三态 HTML | 与官方 Archify 关系 |
 | --- | --- | --- | --- | --- | --- |
-| **`archify-action` + `archify-pr`（`tt-a1i/archify`）** | 支持——CI 内置 `ts`、`py`、`java`、`kotlin`（本地 8 语言） | 黏性评论、`fail-on-drift`、浅/深 SVG（`preview-base-url`） | 支持——`pr build --platform gitlab` 动态 Story SVG | 支持——`delta.html`（`Before / Delta / After`） | **官方内置（`Apache-2.0`）** |
+| **`archify-action` + `archify-pr`（`tt-a1i/archify`）** | 支持——CI 内置 `ts`、`py`、`java`、`kotlin`（本地 8 语言） | 黏性评论 + `receipt.json`；存在受跟踪 JSON 时生成 `delta.html` 与 SVG（`preview-base-url`） | 支持——`pr build --platform gitlab` 动态 Story SVG | 支持——`delta.html`（有受跟踪 JSON 时产出） | **官方内置（`Apache-2.0`）** |
 | **`arvindand/archify-pr-action`** | 独立第三方仓库 | 第三方 GitHub Action | 不适用 | 不适用 | **非官方 Archify** |
 | **PR Lens / ArchiLens** | 自动化 PR 分析 | PR 摘要/图解 | 视工具而定 | 视工具而定 | 独立工具 |
 | **Eraserbot（Eraser.io）** | 云端 SaaS PR 机器人 | 托管评论与链接 | 视托管集成 | 仅云端托管 | 闭源 SaaS |

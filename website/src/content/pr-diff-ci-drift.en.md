@@ -8,16 +8,108 @@
 
 ## How the two official PR/MR paths work together
 
-- **Automated CI (`archify-action` on GitHub Actions):** Runs deterministically on every `pull_request` using `mode: auto`, `compare`, or `code-analysis`. Produces a standalone `delta.html` (`Before / Delta / After`), Camo-checked light/dark head SVGs, `receipt.json`, a sticky PR comment, and an optional `fail-on-drift` gate.
+- **Automated CI (`archify-action` on GitHub Actions):** Runs deterministically on every `pull_request` using `mode: code-analysis`, `compare`, or `auto`. Source-only `code-analysis` produces an advisory `comment.md` + `receipt.json` (no visual diagram without tracked JSON). When tracked `*.architecture.json` files (or explicit `base-diagram`/`head-diagram` pairs) are present, `compare` and `auto` also generate standalone `delta.html` (`Before / Delta / After`) and Camo-checked light/dark head SVGs, with an optional `fail-on-drift` gate.
 - **Interactive walkthrough (`archify-pr` Skill for GitHub & GitLab):** Installed alongside core `archify` from `https://archify.si` (`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`). Marks `added`, `modified`, and `removed` components across a three-dot diff with one hop of context. Never emits `SAFE`, `LOW RISK`, or `MERGEABLE` verdicts.
 
 For a real four-tool side-by-side review of one pinned pull request (`tt-a1i/pr-lens-demo#5`), read the [Git architecture review case](cases/git-architecture-review.html).
 
 <span id="github-action" class="section-anchor" aria-hidden="true"></span>
 
-## Copy-pasteable `archify-action` workflow YAML
+## Three honest `archify-action` quick starts
 
-Save this to `.github/workflows/architecture-drift.yml` (pin `@main` to a reviewed full commit SHA in production):
+Choose the configuration matching what your repository already tracks (save to `.github/workflows/architecture-drift.yml`, and pin `@main` to a reviewed full commit SHA in production). Source-only runs do **not** generate visual `delta.html` or SVGs unless a tracked `*.architecture.json` pair exists.
+
+### 1. Source-only drift analysis (lowest friction, advisory)
+
+Use this when you do **not** track any `*.architecture.json` file yet. It extracts dependency and complexity changes directly from source code and posts `comment.md` + `receipt.json` only (**no visual diagram is produced**):
+
+```yaml
+name: Source architecture drift (advisory)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: archify
+        uses: tt-a1i/archify/integrations/github-action@main
+        with:
+          mode: code-analysis
+          analysis-path: .
+          language: ts            # bundled: ts, py, java, or kotlin
+          fail-on-drift: 'false'  # advisory first; set 'true' when ready
+          comment-pr: 'true'
+          comment-id: architecture-source
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-source-report
+          path: .archify-action/
+          include-hidden-files: true
+```
+
+### 2. Architecture comparison (visual `delta.html` + light/dark SVGs)
+
+Use this when your repository already commits a tracked architecture diagram (e.g. `docs/architecture.architecture.json`). Do **not** set `analysis-path` in `mode: compare`:
+
+```yaml
+name: Architecture comparison (visual delta + SVGs)
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  archify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: archify
+        uses: tt-a1i/archify/integrations/github-action@main
+        with:
+          mode: compare
+          diagram-path: docs/architecture.architecture.json
+          preset: classic         # any of the 8 SVG presets
+          theme: both             # light, dark, or both
+          fail-on-drift: 'false'  # optional strict gate
+          comment-pr: 'true'
+          comment-id: architecture-diagram
+          github-token: ${{ github.token }}
+          # preview-base-url: https://your-hosted-previews.example/archify/
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.archify.outputs.receipt-json != ''
+        with:
+          name: architecture-compare
+          path: .archify-action/
+          include-hidden-files: true
+```
+
+Outputs `delta.html` (`Before / Delta / After`), Camo-checked light/dark head SVGs, `comment.md`, and `receipt.json`.
+
+### 3. Combined verification (source analysis + tracked JSON, optional strict gate)
+
+Run both checks together in `mode: auto`. Source drift produces `comment.md` + `receipt.json`; tracked `*.architecture.json` changes additionally produce `delta.html` and light/dark SVGs:
 
 ```yaml
 name: Architecture diff & drift guard
@@ -48,10 +140,11 @@ jobs:
         with:
           mode: auto              # auto, compare, or code-analysis
           analysis-path: .        # REQUIRED for source checks in mode: auto (remove this line if using mode: compare)
+          diagram-path: docs/architecture.architecture.json # omit to auto-discover changed *.architecture.json files
           language: ts            # bundled: ts, py, java, or kotlin
           preset: classic         # any of the 8 SVG presets
           theme: both             # light, dark, or both
-          fail-on-drift: 'true'   # fail on regressions, new warnings/errors, or undeclared deps
+          fail-on-drift: 'true'   # optional: fail on regressions, new warnings/errors, or undeclared deps
           comment-pr: 'true'      # sticky comment keyed by comment-id
           comment-id: architecture
           github-token: ${{ github.token }} # omit for a dry run (no comment posted)
@@ -109,7 +202,7 @@ Remove `--dry-run` only after reviewing the target MR block or comment preview. 
 
 | Tool | Source-only drift (no manual JSON) | GitHub PR output | GitLab MR support | Offline HTML delta | Relationship to Archify |
 | --- | --- | --- | --- | --- | --- |
-| **`archify-action` + `archify-pr` (`tt-a1i/archify`)** | Yes — `ts`, `py`, `java`, `kotlin` in CI (8 langs locally) | Sticky comment, `fail-on-drift`, light/dark SVGs (`preview-base-url`) | Yes — `pr build --platform gitlab` animated Story SVG | Yes — `delta.html` (`Before / Delta / After`) | **Official (`Apache-2.0`)** |
+| **`archify-action` + `archify-pr` (`tt-a1i/archify`)** | Yes — `ts`, `py`, `java`, `kotlin` in CI (8 langs locally) | Sticky comment + `receipt.json`; `delta.html` & SVGs when tracked JSON exists (`preview-base-url`) | Yes — `pr build --platform gitlab` animated Story SVG | Yes — `delta.html` (`Before / Delta / After`, with tracked JSON) | **Official (`Apache-2.0`)** |
 | **`arvindand/archify-pr-action`** | Separate third-party repo | Third-party GitHub Action | N/A | N/A | **Not official Archify** |
 | **PR Lens / ArchiLens** | Automated PR analysis | PR summary / visuals | Varies by tool | Tool-specific | Independent tools |
 | **Eraserbot (Eraser.io)** | Cloud SaaS PR bot | Hosted comments & links | Check hosted integrations | Cloud-hosted only | Proprietary SaaS |

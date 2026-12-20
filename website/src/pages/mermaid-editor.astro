@@ -12,6 +12,7 @@ import { siteTarget } from '../../scripts/site-target.mjs';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
 const startHref = localPagePath('start', lang, siteTarget().name === 'cloudflare');
+const benchmarkCaseHref = 'cases/mermaid-migration.workflow.html';
 ---
 <SiteLayout page="mermaid-editor" lang={lang} css={agentCss + '\n' + editorCss}>
   <div class="grid-bg" aria-hidden="true"></div>
@@ -34,7 +35,7 @@ const startHref = localPagePath('start', lang, siteTarget().name === 'cloudflare
       </div>
     </header>
 
-    <div data-mermaid-editor-mount data-lang={lang} data-start-href={startHref}>
+    <div data-mermaid-editor-mount data-lang={lang} data-start-href={startHref} data-benchmark-href={benchmarkCaseHref}>
       <div class="me-skeleton">
         {lang === 'zh' ? '正在加载 Archify 原生浏览器渲染引擎…' : 'Loading native Archify browser renderer…'}
       </div>
