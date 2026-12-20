@@ -38,6 +38,7 @@ jobs:
       scope: ${{ steps.classify.outputs.scope }}
       codeAnalysis: ${{ steps.classify.outputs.codeAnalysis }}
       compatibility: ${{ steps.classify.outputs.compatibility }}
+      caseAdmission: ${{ steps.classify.outputs.caseAdmission }}
       website: ${{ steps.classify.outputs.website }}
       generated: ${{ steps.classify.outputs.generated }}
       browser: ${{ steps.classify.outputs.browser }}
@@ -59,7 +60,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
       - name: Fetch PR comparison base
-        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -110,6 +111,36 @@ jobs:
         env:
           CI_TEST_OWNERS: ${{ steps.classify.outputs.owners }}
           CI_CHANGED_TESTS: ${{ steps.classify.outputs.changedTests }}
+
+  case-admission:
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.caseAdmission != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .admission-base
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '22.23.5'
+      - name: Verify changed cases against pinned GitHub objects
+        env:
+          CASES: ${{ needs.scope.outputs.caseAdmission }}
+        run: |
+          mapfile -t cases < <(jq -r '.[]' <<< "$CASES")
+          if [[ -f .admission-base/scripts/case-evidence.mjs ]]; then
+            node .admission-base/scripts/case-evidence.mjs --admit --cases-dir docs/cases "${cases[@]}"
+          else
+            node scripts/case-evidence.mjs --admit "${cases[@]}"
+          fi
 
   full-regression:
     needs: scope
@@ -352,7 +383,7 @@ jobs:
 
   canonical-test:
     name: test (22)
-    needs: [scope, full-regression]
+    needs: [scope, full-regression, case-admission]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -378,6 +409,16 @@ jobs:
         run: |
           case "$CI_SCOPE:$CI_CODE_ANALYSIS:$REGRESSION_RESULT" in
             full:false:success|core:true:success|core:false:skipped|docs:false:skipped) ;;
+            *) exit 1 ;;
+          esac
+      - name: Require changed case admission
+        env:
+          CASE_ADMISSION: ${{ needs.scope.outputs.caseAdmission }}
+          CASE_ADMISSION_RESULT: ${{ needs.case-admission.result }}
+        shell: bash
+        run: |
+          case "$CASE_ADMISSION:$CASE_ADMISSION_RESULT" in
+            '[]':skipped|'["'*'"]':success) ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

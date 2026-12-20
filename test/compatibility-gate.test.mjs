@@ -43,7 +43,7 @@ test('all maintained Node check names remain and publication uses exhaustive ver
     assert.equal(ci.jobs[id].strategy, undefined, `${id} must keep a single stable check name`);
   }
   assert.equal(canonical.name, 'test (22)');
-  assert.deepEqual(canonical.needs, ['scope', 'full-regression']);
+  assert.deepEqual(canonical.needs, ['scope', 'full-regression', 'case-admission']);
   const packages = ci.jobs['package-smoke'];
   assert.equal(packages.strategy.matrix.os,
     `\${{ fromJSON(needs.scope.outputs.nativePackage == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}`);
@@ -184,7 +184,10 @@ test('non-dev PRs, main pushes, full-ci, manual, nightly and release events forc
   for (const [name, job] of Object.entries(ci.jobs)) {
     if (name === 'scope' || name.startsWith('deploy-')) continue;
     for (const step of job.steps.filter(step => step.uses?.startsWith('actions/checkout@'))) {
-      assert.equal(step.with.ref, '${{ needs.scope.outputs.sha }}', name);
+      const expected = name === 'case-admission' && step.with?.path === '.admission-base'
+        ? '${{ github.event.pull_request.base.sha }}'
+        : '${{ needs.scope.outputs.sha }}';
+      assert.equal(step.with.ref, expected, name);
     }
   }
   for (const trigger of [

@@ -57,6 +57,9 @@ test('tracked and staged HTML embed well-formed XML SVG', async () => {
   const generated = new Map(fs.readdirSync(root, { recursive: true })
     .filter(file => file.endsWith('.html'))
     .map(file => ['docs/' + file.split(path.sep).join('/'), path.join(root, file)]));
+  for (const name of fs.readdirSync(path.join(repoRoot, 'docs/cases')).filter(name => name.endsWith('.architecture.json'))) {
+    assert(generated.has('docs/cases/' + name.replace(/\.json$/, '.html')), name);
+  }
   const artifacts = trackedHtmlArtifacts(generated);
   const checkoutArtifact = 'examples/checkout-platform-delta.html';
   assert.ok(artifacts.includes(checkoutArtifact), 'expected the tracked Checkout compare artifact');

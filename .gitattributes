@@ -1,7 +1,8 @@
 # Generated diagram artifacts and built documentation surfaces.
 # Keep source templates and the hand-authored landing page visible to Linguist.
 /examples/*.html linguist-generated=true
-/docs/cases/*.html linguist-generated=true
+/docs/cases/*.architecture.evidence.json linguist-generated=true
+/docs/cases/*.architecture.visual-check.html linguist-generated=true
 /docs/cases/explainer/finalize-delivery.html linguist-generated=true
 /experiments/**/*.html linguist-generated=true
 

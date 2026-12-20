@@ -153,7 +153,7 @@ export function validateTaskCases(records, selected, {
   }
 }
 
-export function validateSourceCases(records, { root = fileURLToPath(new URL('../../docs/', import.meta.url)) } = {}) {
+export function validateSourceCases(records, { root = fileURLToPath(new URL('../.public/', import.meta.url)) } = {}) {
   const slugs = new Set(['mco-runtime', 'git-architecture-review', ...taskCases.map(item => item.slug)]);
   const pages = new Set(['cases/mco-runtime', 'cases/git-architecture-review', ...taskCases.map(item => item.page)]);
   const permalinkPattern = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/[^#\s]+#L\d+(?:-L\d+)?$/;

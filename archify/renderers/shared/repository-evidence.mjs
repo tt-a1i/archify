@@ -279,6 +279,18 @@ export function hasRepositoryEvidence(diagramType, diagram) {
   return Boolean(NODE_COLLECTIONS[diagramType] && (diagram?.meta?.repository || evidenceEntries(diagramType, diagram).length));
 }
 
+export function commentOnlyWarning(at, nodeSubject, source, revision) {
+  const span = source.endLine && source.endLine !== source.line ? `${source.line}-${source.endLine}` : `${source.line}`;
+  return {
+    code: 'repository-evidence/comment-only-citation',
+    severity: 'warning',
+    message: `${at} cites only comments or blank lines (${source.path}:${span}); cite executable code or a live call site for behavior claims.`,
+    subject: { surface: 'repository-evidence', path: at, ...nodeSubject },
+    evidence: { sourcePath: source.path, line: source.line, ...(source.endLine ? { endLine: source.endLine } : {}), revision },
+    supportedFixes: ['expand or move the cited range to include executable code or the live call site'],
+  };
+}
+
 export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { warnings, gitEnv } = {}) {
   const collection = NODE_COLLECTIONS[diagramType];
   const entries = evidenceEntries(diagramType, diagram);
@@ -532,15 +544,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
             });
           }
           if (warnings && index.commentOnly(source.line, requestedLine)) {
-            const span = source.endLine && source.endLine !== source.line ? `${source.line}-${source.endLine}` : `${source.line}`;
-            warnings.push({
-              code: 'repository-evidence/comment-only-citation',
-              severity: 'warning',
-              message: `${at} cites only comments or blank lines (${source.path}:${span}); cite executable code or a live call site for behavior claims.`,
-              subject: { surface: 'repository-evidence', path: at, ...nodeSubject },
-              evidence: { sourcePath: source.path, line: source.line, ...(source.endLine ? { endLine: source.endLine } : {}), revision },
-              supportedFixes: ['expand or move the cited range to include executable code or the live call site'],
-            });
+            warnings.push(commentOnlyWarning(at, nodeSubject, source, revision));
           }
           if (symbols.size) {
             const excerpt = index.lines.slice(source.line - 1, requestedLine).join('\n');

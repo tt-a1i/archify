@@ -46,6 +46,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/mco-runtime.architecture.html',
+    render: 'architecture',
     input: 'cases/mco-runtime.architecture.json',
     title: 'MCO Runtime Architecture',
     description: 'Explore the MCO runtime architecture at pinned revision 9f1a1cf: entry points, provider invocation, streamed answers and artifacts. This is an authored source-backed diagram, not an execution trace.',
@@ -53,6 +54,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/cobra-genman.architecture.html',
+    render: 'architecture',
     input: 'cases/cobra-genman.architecture.json',
     title: 'Cobra GenMan: static call graph and writer boundary',
     description: "Explore Cobra's GenMan static call graph at pinned revision e392f32: verified callers, fillHeader ownership of DisableAutoGenTag, and the unknown io.Writer boundary.",
@@ -60,6 +62,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/dify-plugin-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/dify-plugin-sandbox.architecture.json',
     title: 'Dify Plugin Daemon, Sandbox, and SSRF Proxy Boundaries',
     description: "Explore Dify's Nginx /e/ route, plugin_daemon trust_env=False client, sandbox network isolation, and dual Squid SSRF proxies at pinned commit 8394eb1.",
@@ -67,6 +70,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/browser-use-repl-guard.architecture.html',
+    render: 'architecture',
     input: 'cases/browser-use-repl-guard.architecture.json',
     title: 'Browser-Use 1.0: Python REPL, Harness Daemon & Domain Guard',
     description: "Explore Browser-Use 1.0's Python REPL subprocess, shared browser-harness event buffer, and main-frame-only CDP domain guard at pinned commit 30dffbb.",
@@ -74,6 +78,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/cline-plugin-hook-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/cline-plugin-hook-sandbox.architecture.json',
     title: 'Cline SDK & CLI: Plugin Worker Sandbox, Hook Runner & Tool Policy',
     description: "Explore Cline's PluginRegistry worker transport, WorkerSandbox non-security boundary, detached run-start hooks, and CLI tool policies at pinned commit fa6a345.",
@@ -81,6 +86,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/opencode-permission-policy-auth.architecture.html',
+    render: 'architecture',
     input: 'cases/opencode-permission-policy-auth.architecture.json',
     title: 'OpenCode: Server Auth, Shell Scanner & Permission Policy',
     description: "Explore OpenCode's optional server auth, deny-gated opaque shell scanner, org ManagedPolicy, and permission lattice at pinned commit 7d1900c.",
@@ -88,6 +94,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/mcp-ts-sdk-http-auth-session.architecture.html',
+    render: 'architecture',
     input: 'cases/mcp-ts-sdk-http-auth-session.architecture.json',
     title: 'MCP TypeScript SDK: Streamable HTTP, OAuth & Session Guards',
     description: "Explore the MCP TypeScript SDK's Streamable HTTP transport, opt-in Host header guard, Bearer expiresAt checks, and EventStore replay at afbf9de.",
@@ -95,6 +102,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/langgraph-pregel-interrupt-checkpoint.architecture.html',
+    render: 'architecture',
     input: 'cases/langgraph-pregel-interrupt-checkpoint.architecture.json',
     title: 'LangGraph 1.3: Pregel Durability, Interrupt & Checkpoint Map',
     description: "Explore LangGraph 1.3's Pregel durability modes (async, sync, exit), order-indexed interrupt() replay, and selective commit() at pinned commit 07eb85e.",
@@ -102,6 +110,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/codex-approval-guardian-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/codex-approval-guardian-sandbox.architecture.json',
     title: 'OpenAI Codex: Approval, Guardian & Sandbox Boundary Map',
     description: "Explore OpenAI Codex's approval hooks, human-once locks, Guardian review scope, denied-read sandbox guards, and OS backend selection at d482f28.",
@@ -109,6 +118,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/n8n-task-runner-broker-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/n8n-task-runner-broker-sandbox.architecture.json',
     title: 'n8n Task Runner: Broker Auth, WS Liveness & JS Sandbox Map',
     description: "Explore n8n Task Runner's single-use grant tokens, duplicate ID eviction, 80% shutdown drain cap, JS VM hardening, and require() Proxy membrane at b43661d.",
@@ -116,6 +126,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/open-webui-tool-approval-monty-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/open-webui-tool-approval-monty-sandbox.architecture.json',
     title: 'Open WebUI: Tool Approval, Decisions Review & Monty Sandbox',
     description: "Explore Open WebUI's SHA-256 tool approval hashes, 5s Decisions review, agent_session JWTs, AST-only Monty sandbox, and SSRF-safe HTTP bridge at f8e9e6c.",
@@ -123,6 +134,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/gemini-cli-policy-trust-sandbox.architecture.html',
+    render: 'architecture',
     input: 'cases/gemini-cli-policy-trust-sandbox.architecture.json',
     title: 'Gemini CLI: Workspace Trust, Policy Engine & OS Sandbox',
     description: "Explore Gemini CLI's workspace .env proxy/TLS isolation, RE2 TOML policy SHA-256 integrity, shell heuristics, trusted hooks, and bwrap/Seatbelt sandbox at 35ffa2f.",
@@ -130,6 +142,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/ollama-host-proxy-scheduler-runner.architecture.html',
+    render: 'architecture',
     input: 'cases/ollama-host-proxy-scheduler-runner.architecture.json',
     title: 'Ollama: Host Guard, Cloud Proxy, Scheduler & llama-server',
     description: "Explore Ollama's loopback-only Host guard, zstd-capped :cloud passthrough, Ed25519 realm verification, VRAM eviction scheduler, and 127.0.0.1 llama-server at 41f5fe1.",
@@ -172,6 +185,7 @@ export const PUBLISHED_CASES = [
   },
   {
     artifact: 'cases/astron-agent-runtime.architecture.html',
+    render: 'architecture',
     input: 'cases/astron-agent-runtime.architecture.json',
     title: 'Astron Agent 运行时架构',
     description: '想了解 Astron Agent 如何组织运行时职责？打开固定提交 a77c92a 对应的 Archify 交互架构图，查看入口层、核心服务、状态存储和模块调用边界。点击组件聚焦其职责，沿连线查看上下游，再对照结构化源文件与固定版本代码。图中关系依据该提交的静态源码整理，非运行时 trace。',

@@ -1,7 +1,8 @@
 import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { prepareDiagramBrandMarks } from '../shared/brand-marks.mjs';
+import { validateDiagramInput, diagramTemplate, loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
@@ -148,6 +149,19 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
+  return renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode });
+}
+
+// Internal callers supply verified data in memory. File-based entry points
+// always use loadDiagramWithBrandMarks, including repository verification.
+export async function renderPreparedArchitecture(arch, sourceEvidence, cwd) {
+  validateDiagramInput('architecture', arch, cwd);
+  await prepareDiagramBrandMarks('architecture', arch);
+  const template = diagramTemplate(fileURLToPath(new URL('../../', import.meta.url)));
+  return renderPrepared({ arch, template, sourceEvidence, layoutJsonMode: false });
+}
+
+function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode }) {
   const artifact = { diagram: arch, template, diagramType: 'architecture', meta: arch.meta, cards: arch.cards, sourceEvidence };
   const choice = chooseArchitecture(artifact);
   const compiled = choice?.plan ?? compileArchitecture(arch);
@@ -173,6 +187,7 @@ export async function renderFile() {
     if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(), null, 2) + '\n');
   } else {
     const svg = choice?.svg ?? validate();
+    if (!runtime) return renderDiagramHtml({ ...artifact, svg });
     writeDiagram({ ...artifact, warnings: sourceWarnings, outPath, svg, layoutReport: buildLayoutReport });
   }
 }

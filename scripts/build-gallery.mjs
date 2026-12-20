@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { NODE_COLLECTIONS } from '../archify/renderers/shared/node-collections.mjs';
 import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-semantics.mjs';
 import { CASES } from '../website/src/data/gallery-presentation.mjs';
+import { validateCase } from './case-evidence.mjs';
+import { renderPreparedArchitecture } from '../archify/renderers/architecture/render-architecture.mjs';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
 import { canInlineStage, checkerPath } from '../archify/renderers/shared/artifact-stages.mjs';
 import { containedBy, sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
@@ -19,13 +22,19 @@ const skillRoot = path.join(repoRoot, 'archify');
 
 export const renderedCases = PUBLISHED_CASES.filter(entry => entry.render);
 
-async function render(type, input, output) {
+async function render(type, input, output, snapshot) {
   if (fs.existsSync(output)) throw new Error(`Duplicate public URL: ${output}`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^ARCHIFY_/i.test(key) || key === 'ARCHIFY_CLI_SUBPROCESS'));
-  // The CLI runner guards inline execution and falls back to a child process.
-  const result = await runCli(['render', type, input, output], { capture: true, cwd: repoRoot, env });
-  if (result.status !== 0) throw new Error(`${input}: ${result.stderr || result.stdout}`);
+  if (snapshot) {
+    const diagram = validateCase(fs.readFileSync(input), snapshot);
+    const html = await withRendererContext({ env, stderr: process.stderr, cwd: () => repoRoot },
+      () => renderPreparedArchitecture(diagram, snapshot.evidence, repoRoot));
+    fs.writeFileSync(output, html, { flag: 'wx' });
+  } else {
+    const result = await runCli(['render', type, input, output], { capture: true, cwd: repoRoot, env });
+    if (result.status !== 0) throw new Error(`${input}: ${result.stderr || result.stdout}`);
+  }
   const bytes = fs.readFileSync(output);
   const validation = canInlineStage(checkerPath, env)
     ? (await import('../archify/scripts/check-render-output.mjs')).checkRenderOutputHtml(bytes.toString('utf8'), { file: output })
@@ -48,9 +57,10 @@ function assertNoSymlinkSegments(base, segments, message) {
   }
 }
 
-export async function buildCases(root) {
+export async function buildCases(root, repo = repoRoot, entries = renderedCases, { tracked } = {}) {
   assertDestination(root);
-  for (const { input, artifact, render: type } of renderedCases) {
+  let trackedFiles = tracked;
+  for (const { input, artifact, render: type } of entries) {
     for (const file of [input, artifact]) {
       if (!/^cases\/(?:[\w-]+\/)*[\w-][\w.-]+$/.test(file)) throw new Error(`Invalid case path: ${file}`);
     }
@@ -60,7 +70,21 @@ export async function buildCases(root) {
       throw new Error(`Expected a staged input beside its output without symlinks: ${input}`);
     }
     assertNoSymlinkSegments(root, input.split('/'), `Expected a staged input beside its output without symlinks: ${input}`);
-    await render(type, source, output);
+    let snapshot;
+    if (type === 'architecture') {
+      const file = 'docs/' + input.replace(/\.json$/, '.evidence.json');
+      if (trackedFiles === undefined) {
+        trackedFiles = new Set(execFileSync('git', ['ls-files', '-z', '--', 'docs/cases/'],
+          { cwd: repo, encoding: 'utf8' }).split('\0'));
+      }
+      if (trackedFiles !== null && !trackedFiles.has(file)) {
+        throw new Error(`Expected tracked case evidence: ${file}`);
+      }
+      assertNoSymlinkSegments(repo, file.split('/'), `Refusing case evidence symlink: ${file}`);
+      snapshot = JSON.parse(fs.readFileSync(path.join(repo, file)));
+      if (!snapshot) throw new Error(`Missing evidence: ${file}`);
+    }
+    await render(type, source, output, snapshot);
   }
 }
 
@@ -140,10 +164,17 @@ export async function buildGallery(outputRoot) {
 }
 
 if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const parent = path.join(repoRoot, 'out');
-  if (!process.argv[2]) fs.mkdirSync(parent, { recursive: true });
-  const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(parent, 'site-'));
-  const manifest = await buildGallery(output);
-  console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
-  console.log(path.join(output, 'gallery/manifest.json'));
+  if (process.argv[2] === '--case') {
+    const [, , , target, dest] = process.argv;
+    const entry = new Map(renderedCases.map(item => [item.artifact, item])).get(target);
+    if (!entry || !dest) throw new Error(`Usage: build-gallery.mjs --case <artifact> <outputRoot>`);
+    await buildCases(path.resolve(dest), repoRoot, [entry]);
+  } else {
+    const parent = path.join(repoRoot, 'out');
+    if (!process.argv[2]) fs.mkdirSync(parent, { recursive: true });
+    const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(parent, 'site-'));
+    const manifest = await buildGallery(output);
+    console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
+    console.log(path.join(output, 'gallery/manifest.json'));
+  }
 }
