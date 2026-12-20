@@ -21,6 +21,7 @@
 | --- | --- | --- |
 | **静态代码分析（`code-analysis prepare`）** | **是——100% 本地** | 零 LLM Token、零 Archify 云端上传；不执行目标代码、Git hooks 或包脚本。*（注：首次编译 Rust 辅助解析器需预置缓存依赖以配合 `rust.offline`。）* |
 | **渲染与 `finalize` 浏览器校验** | **是——100% 本地** | 仅调用本地 Node.js 与本地 Chrome/Chromium，HTML 与 JSON 输出到本地目录。 |
+| **可选交付版本更新检查** | **可关闭实现零外联** | 交付时可能向固定稳定清单发起可选 GET 提醒（不含版本、项目数据、提示词或设备 ID）。设置 `ARCHIFY_UPDATE_CHECK_DISABLED=1` 即可彻底禁用联网检查与提醒状态写入。 |
 | **查看、`Shift+E` 微调与浏览器导出 `.excalidraw`** | **是——100% 本地** | 直接以 `file://` 打开，零外部请求、零账号。 |
 | **CLI 导出 `.excalidraw` 与 `.pptx`（`archify export-excalidraw`、`archify story pptx`）** | **是——100% 本地** | 通过本地 Node.js CLI 离线运行；`.pptx` Story 演示稿仅限 CLI（不在浏览器 Viewer 菜单内）。 |
 | **可选 AI 语义生成（自然语言/需求 → JSON）** | **取决于你配置的 Agent** | 使用你选择的模型提供方（本地 Ollama / vLLM / 内网端点，或企业版 Claude Code / Codex / Cursor）。Archify 不代理、不接收任何提示词。 |
@@ -89,6 +90,16 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 node <installed-path>/bin/archify.mjs doctor
 ```
 
-**完全隔离 / 内网环境**（无法访问 npm registry）：请从 [`tt-a1i/archify` Releases](https://github.com/tt-a1i/archify/releases) 下载随正式标签附带的确定性 **`archify.zip`** 压缩包，经内部安全扫描后复制到 Agent 的 Skill 目录（如 `~/.claude/skills/` 或 `~/.agents/skills/`），再运行 `node <installed-path>/bin/archify.mjs doctor`。在 Coding Agent 中搭配本地模型（如 Ollama 或内网 vLLM 网关），即可让提示词、源码与生成 HTML 全程留在内网边界之内。
+**完全隔离 / 内网环境**（无法访问 npm registry）：请从 [`tt-a1i/archify` Releases](https://github.com/tt-a1i/archify/releases) 下载随正式标签附带的确定性 **`archify.zip`** 压缩包，经内部安全扫描后复制到 Agent 的 Skill 目录（如 `~/.claude/skills/` 或 `~/.agents/skills/`），再运行 `node <installed-path>/bin/archify.mjs doctor`。
+
+在**严格零外联 / 气隙环境**中，请显式关闭可选的交付更新检查与提醒状态写入（参考 [`README_EN.md`](https://github.com/tt-a1i/archify/blob/main/README_EN.md) 与 `archify/bin/finalize.mjs`）：
+
+```bash
+export ARCHIFY_UPDATE_CHECK_DISABLED=1
+# 可选：同时隐藏已交付 HTML 中的离线更新提示条
+export ARCHIFY_UPDATE_NOTICE_DISABLED=1
+```
+
+在 Coding Agent 中搭配本地模型（如 Ollama 或内网 vLLM 网关），即可让提示词、源码与生成 HTML 全程留在内网边界之内。
 
 延伸阅读：[离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)、[PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)，以及 [全部工具对比](compare.html)。

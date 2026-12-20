@@ -1,5 +1,6 @@
-// Three real-world starter presets for /mermaid-editor & /zh/mermaid-editor.
-// Zero fabricated metrics; Checkout Retry mirrors a realistic 12-node retry loop.
+// Four real-world starter presets for /mermaid-editor & /zh/mermaid-editor.
+// Zero fabricated metrics; benchmark-migration reproduces the exact 12-node,
+// 3-lane, 15-edge input published on /mermaid-alternative and docs/cases/mermaid-migration.workflow.json.
 
 export const MERMAID_PRESETS = [
   {
@@ -32,6 +33,51 @@ export const MERMAID_PRESETS = [
     REV --> INV
     DLQ --> ALR[Alert Ops]
   end`,
+  },
+  {
+    id: 'benchmark-migration',
+    diagramType: 'workflow',
+    isBenchmark: true,
+    labelEn: 'Benchmark Reproduction (15 Edges)',
+    labelZh: '已发布基准复现（15 边）',
+    descEn: 'Exact 12-node, 3-lane, 15-edge published input',
+    descZh: '复现 12 节点 · 3 泳道 · 15 边基准输入',
+    benchmarkNoteEn: 'Reproduces the exact original Mermaid input from /mermaid-alternative (automatic browser conversion, standard profile). Compare with the curated showcase redraw in docs/cases/mermaid-migration.workflow.html.',
+    benchmarkNoteZh: '精确复现 /mermaid-alternative 的原始 Mermaid 输入（浏览器自动转换 · standard 档位）。手工精修的 showcase 案例见 docs/cases/mermaid-migration.workflow.html。',
+    code: `flowchart LR
+  subgraph Review
+    proof[Collect proof]
+    review{Manual review}
+    deny[Record denial]
+    cancel[Cancel order]
+  end
+  subgraph Checkout
+    submit[Submit order]
+    risk{Risk screen}
+    pay[Request payment]
+    ship[Release order]
+  end
+  subgraph Payments
+    wait[Back off]
+    result{Bank response}
+    fail[Log failure]
+    receipt[Issue receipt]
+  end
+  submit --> risk
+  risk -->|Clear| pay
+  pay --> result
+  result -->|Paid| receipt
+  receipt --> ship
+  risk -->|Escalate| review
+  review -->|Approve| pay
+  review -->|Reject| deny
+  deny --> cancel
+  review -->|Incomplete| proof
+  proof -->|Resubmit| review
+  result -->|Retryable| wait
+  wait -->|Retry| pay
+  result -->|Final| fail
+  fail --> cancel`,
   },
   {
     id: 'oauth2-sequence',
