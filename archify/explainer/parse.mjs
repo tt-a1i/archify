@@ -216,7 +216,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         }
       }
       const allowed = {
-        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','feedback_links','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
+        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','feedback_links','allow_relative_links','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
         prose:['id','text'],list:['id','ordered'],callout:['id','level','title','text'],facts:['id'],metric:['id','label','value','limit','unit','note','typical'],steps:['id'],diagram:['id','source','spec','title','changes'],code:['id','source','language'],diff:['id','caption'],image:['id','path','alt','caption'],comparison:['id','columns','label'],chart:['id','title','type','data','x','y','unit','orientation','series']
       }[type];
       if (!allowed) { fail(at+1,'directive',`Unsupported component @${type}.`,'@facts\n| key | value |'); return; }
@@ -243,6 +243,13 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
           }
           document.meta.feedback_links = a.feedback_links === 'true';
           map('/meta/feedback_links', document.meta.feedback_links, location);
+        }
+        if (a.allow_relative_links !== undefined) {
+          if (a.allow_relative_links !== 'false' && a.allow_relative_links !== 'true') {
+            fail(at+1,type,'allow_relative_links must be true or false.','@meta allow_relative_links=true');
+          }
+          document.meta.allow_relative_links = a.allow_relative_links === 'true';
+          map('/meta/allow_relative_links', document.meta.allow_relative_links, location);
         }
         if (a.repo_url || a.repo_revision) {
           document.meta.repository = {

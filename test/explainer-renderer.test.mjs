@@ -89,7 +89,58 @@ test('renderer: canonical input, draft hash, child bytes and prepared bundle sur
   assert.equal(manifest.documentSha256,sha(JSON.stringify(input)));
   assert.equal(manifest.children['native-diagram'].sha256,sha(nativeHtml));
   assert.equal(manifest.children['native-diagram'].bytes,Buffer.byteLength(nativeHtml));
-  assert.equal(all(tree,node=>node.tagName === 'script' && !attr(node,'type')).length,1,'input must not create executable scripts');
+  const scripts = all(tree,node=>node.tagName === 'script' && !attr(node,'type'));
+  assert.ok(scripts.length >= 1,'expected core reader script');
+  for (const script of scripts) {
+    const id = attr(script,'id');
+    const chunk = attr(script,'data-explainer-chunk');
+    assert.ok(id === 'explainer-reader' || ['export','viewer','walks','follow-ups','sources'].includes(chunk),
+      `input must not create unexpected executable scripts (got id=${id}, chunk=${chunk})`);
+  }
+  assert.ok(scripts.filter(script=>attr(script,'id') === 'explainer-reader').length === 1,'expected exactly one core reader script');
+});
+
+test('renderer: core reader stays slim and injects feature chunks only on demand',()=>{
+  const proseDoc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'prose-only', title: 'Simple note', locale: 'en' },
+    answer: { summary: 'Just prose.' },
+    panels: [{ id: 'p1', title: 'Details', blocks: [{ id: 'b1', type: 'prose', text: 'No diagrams, no sources.' }] }],
+    sources: [],
+  };
+  const proseHtml = renderExplainer(proseDoc);
+  const proseTree = parse(proseHtml);
+  const proseCore = text(all(proseTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(proseCore) <= 35_000, `expected core <= 35,000 B, got ${Buffer.byteLength(proseCore)}`);
+  const proseChunks = all(proseTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(proseChunks,['export','follow-ups']);
+
+  const bareHtml = renderExplainer(proseDoc, { features: { export: false, followUps: false } });
+  const bareTree = parse(bareHtml);
+  const bareChunks = all(bareTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(bareChunks,[]);
+  const bareCore = text(all(bareTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(bareCore) <= 30_000, `expected bare core <= 30,000 B, got ${Buffer.byteLength(bareCore)}`);
+  assert.equal(all(bareTree,n=>attr(n,'data-export-image')!==undefined).length,0);
+  assert.equal(all(bareTree,n=>attr(n,'class')?.includes('ask-button')).length,0);
+});
+
+test('renderer: allow_relative_links emits same-tab local-page-link anchors for prose and sources',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'bundle-index', title: 'Bundle', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Read [State](./resources/state.html#top) and [Guide](docs/guide.md).' },
+    panels: [{ id: 'p1', title: 'Links', blocks: [{ id: 'b1', type: 'prose', text: 'See [Diagram](assets/arch.svg).' }] }],
+    sources: [{ id: 's1', title: 'Subpage', url: './resources/state.html' }],
+  };
+  const html = renderExplainer(doc);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html#top">State<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="docs\/guide\.md">Guide<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="assets\/arch\.svg">Diagram<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html">Subpage<\/a>/);
+  assert.doesNotMatch(html,/href="\.\/resources\/state\.html[^"]*"[^>]*target="_blank"/);
 });
 
 test('renderer: resources fail closed and native previews preserve identity without leaking styles',()=>{

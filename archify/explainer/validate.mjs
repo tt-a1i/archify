@@ -2,7 +2,7 @@ import { explainer as validateGenerated } from '../renderers/shared/generated-va
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
 import { NODE_COLLECTIONS } from '../renderers/shared/node-collections.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
-import { parseInline } from './inline.mjs';
+import { isSafeRelativeLink, parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { compileExplainerChart } from './charts.mjs';
@@ -46,7 +46,15 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     });
     if (malformed.length) return { ok: false, diagnostics: malformed };
   }
-  if(!validateGenerated(document)) {
+  const allowRelativeLinksRaw = document?.meta?.allow_relative_links;
+  const hasAllowRelativeLinks = document && typeof document === 'object' && document.meta && typeof document.meta === 'object' && Object.hasOwn(document.meta, 'allow_relative_links');
+  let docForSchema = document;
+  if (hasAllowRelativeLinks) {
+    const { allow_relative_links: _, ...restMeta } = document.meta;
+    docForSchema = { ...document, meta: restMeta };
+  }
+  const allowRelativeLinks = allowRelativeLinksRaw === true;
+  if(!validateGenerated(docForSchema)) {
     const seen=new Set();
     for(const error of validateGenerated.errors||[]) {
       if(error.keyword==='if')continue;
@@ -72,6 +80,13 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
       else example=component==='panel'?'## Why does this happen? {#reasoning}\nA direct explanation.':component==='source'?'@source facts example title="Stated facts"':`@${component} id=example`;
       fail(`schema-${error.keyword}`,pointer||'/',component,reason,example);
     }
+    if (hasAllowRelativeLinks && typeof allowRelativeLinksRaw !== 'boolean') {
+      fail('schema-type','/meta/allow_relative_links','document','/meta/allow_relative_links must be boolean','allow_relative_links=true');
+    }
+    return {ok:false,diagnostics};
+  }
+  if (hasAllowRelativeLinks && typeof allowRelativeLinksRaw !== 'boolean') {
+    fail('schema-type','/meta/allow_relative_links','document','/meta/allow_relative_links must be boolean','allow_relative_links=true');
     return {ok:false,diagnostics};
   }
   const targets=new Map([['answer',{pointer:'/answer',component:'answer'}]]), sourceIds=new Map(), diagrams=new Map(), invalidNative=new Set();
@@ -138,7 +153,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
   function text(value,pointer,component,panelId) {
     if(typeof value!=='string')return;
     const where=location(pointer,component,panelId);
-    const parsed=parseInline(value,{...where,input:inputPath});diagnostics.push(...parsed.diagnostics.map(entry=>({...entry,subject:{...entry.subject,path:pointer}})));
+    const parsed=parseInline(value,{...where,input:inputPath,allowRelativeLinks});diagnostics.push(...parsed.diagnostics.map(entry=>({...entry,subject:{...entry.subject,path:pointer}})));
     const prose=tokens=>tokens.map(token=>token.type==='code'?'':token.children?prose(token.children):token.type==='link'?token.label:token.value||'').join('');
     if(component!=='source')entries.push({text:prose(parsed.tokens),raw:value,pointer,line:where.line,component,...(panelId?{panelId}:{})});
     for(const ref of parsed.references) {
@@ -154,7 +169,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
   for(const [si,source]of document.sources.entries()) {
     const pointer=`/sources/${si}`;text(source.title,`${pointer}/title`,'source');
     if(source.lines&&source.lines[1]<source.lines[0])fail('source-lines',`${pointer}/lines`,'source','The repository line range must be ordered.','lines=10:20');
-    if(source.url) {let url;try{url=new URL(source.url);}catch{}if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||/[\u0000-\u0020\u007f]/u.test(source.url))fail('source-url',`${pointer}/url`,'source','Source URLs must be credential-free HTTP(S) links.','url=https://example.com/docs');}
+    if(source.url) {let url;try{url=new URL(source.url);}catch{}const safeWeb=url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&!/[\u0000-\u0020\u007f]/u.test(source.url);const safeLocal=allowRelativeLinks&&isSafeRelativeLink(source.url);if(!safeWeb&&!safeLocal)fail('source-url',`${pointer}/url`,'source',allowRelativeLinks?'Source URLs must be credential-free HTTP(S) links or safe relative .html/.md/.svg paths.':'Source URLs must be credential-free HTTP(S) links.',allowRelativeLinks?'url=./subpage.html':'url=https://example.com/docs');}
   }
   for(const [pi,panel]of document.panels.entries()) {
     const pp=`/panels/${pi}`;text(panel.title,`${pp}/title`,'panel',panel.id);
