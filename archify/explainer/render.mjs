@@ -146,19 +146,23 @@ export function renderExplainer(document, options = {}) {
     return `<section class="panel span${item.span}${figures.length ? ' diagram-panel' : ''}" id="${escape(panel.id)}" data-row="${rowIndex}" data-span-min="${item.min}"${item.explicit ? ` data-span-fixed="${item.span}"` : ''}${measure} data-title="${escape(panelTitle)}"><header class="panel-head"><a class="panel-id" href="#${escape(panel.id)}" aria-label="${escape(panelTitle)}">${index+1}</a><h2>${panelHeading}</h2>${askButton}</header>${body}</section>`;
   })).join('');
   for(const source of document.sources)if(!citations.has(source.id))citations.set(source.id,citations.size+1);
-  const sourceList=[...citations].map(([id,number])=>{
-    const source=sources[id] || document.sources.find(source=>source.id===id);
-    const location=source?.path ? `<code>${escape(source.path)}${source.lines?':'+escape(source.lines.join('–')):''}${source.revision?' @ '+escape(source.revision):''}</code>` : '';
-    const title=source?.url ? (allowRelativeLinks && isSafeRelativeLink(source.url) ? `<a class="local-page-link" href="${escape(source.url)}">${escape(source.title)}</a>` : `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.title)}</a>`) : escape(source?.title || id);
-    return `<li id="source-${escape(id)}" value="${number}">${title}${location}</li>`;
-  }).join('');
-  for (const [id,diagram] of Object.entries(diagrams)) { if (diagram.sha256 && diagram.sha256 !== hash(diagram.html)) throw new Error(`Native child hash mismatch: ${id}`); if (diagram.bytes !== undefined && diagram.bytes !== Buffer.byteLength(diagram.html)) throw new Error(`Native child byte count mismatch: ${id}`); }
-  const children = Object.fromEntries(Object.entries(diagrams).map(([id,diagram]) => [id,{diagramType:diagram.diagramType,html:diagram.html,sha256:diagram.sha256 || hash(diagram.html),bytes:diagram.bytes ?? Buffer.byteLength(diagram.html),semantic:diagram.semantic,checks:portableChecks(diagram.checks),composition:diagram.composition,specSha256:diagram.specSha256}]));
   // What a reader can check, stated next to the maker's mark.
   const excerptRevisions = new Set(Object.values(sources)
     .filter(source => source?.path && typeof source.text === 'string' && source.revision)
     .map(source => String(source.revision).toLowerCase()));
   const pinned = excerptRevisions.size === 1 ? excerptRevisions.values().next().value : undefined;
+  const sourceList=[...citations].map(([id,number])=>{
+    const source=sources[id] || document.sources.find(source=>source.id===id);
+    const rev = source?.revision ? String(source.revision) : '';
+    const revDisplay = !source?.url ? rev : rev.slice(0, 7);
+    const revSuffix = rev && (!pinned || rev.toLowerCase() !== pinned) ? ` @ ${escape(revDisplay)}` : '';
+    const revTitle = rev ? ` title="${escape(rev)}"` : '';
+    const location=source?.path ? `<code${revTitle}>${escape(source.path)}${source.lines?':'+escape(source.lines.join('–')):''}${revSuffix}</code>` : '';
+    const title=source?.url ? (allowRelativeLinks && isSafeRelativeLink(source.url) ? `<a class="local-page-link" href="${escape(source.url)}">${escape(source.title)}</a>` : `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.title)}</a>`) : escape(source?.title || id);
+    return `<li id="source-${escape(id)}" value="${number}">${title}${location}</li>`;
+  }).join('');
+  for (const [id,diagram] of Object.entries(diagrams)) { if (diagram.sha256 && diagram.sha256 !== hash(diagram.html)) throw new Error(`Native child hash mismatch: ${id}`); if (diagram.bytes !== undefined && diagram.bytes !== Buffer.byteLength(diagram.html)) throw new Error(`Native child byte count mismatch: ${id}`); }
+  const children = Object.fromEntries(Object.entries(diagrams).map(([id,diagram]) => [id,{diagramType:diagram.diagramType,html:diagram.html,sha256:diagram.sha256 || hash(diagram.html),bytes:diagram.bytes ?? Buffer.byteLength(diagram.html),semantic:diagram.semantic,checks:portableChecks(diagram.checks),composition:diagram.composition,specSha256:diagram.specSha256}]));
   const facts = [formatFacts.panels(document.panels.length),Object.keys(diagrams).length && formatFacts.diagrams(Object.keys(diagrams).length),citations.size && formatFacts.sources(citations.size),pinned && formatFacts.pinned(String(pinned).slice(0,7))].filter(Boolean);
   const hasFeedback = document.meta.feedback_links !== false;
   const starHtml = hasFeedback ? `<span class="colophon-star-wrap"><a class="colophon-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${words.feedback.starLabel}" aria-describedby="colophon-star-tip"><span class="colophon-gh" aria-hidden="true"></span><span class="colophon-star-prompt">${words.feedback.starPrompt}</span><span class="colophon-star-pill"><span class="colophon-star-icon" aria-hidden="true"></span><span>${words.feedback.star}</span><span class="colophon-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="colophon-star-tip" id="colophon-star-tip" role="tooltip"><strong>${words.feedback.starTitle}</strong><span>${words.feedback.starBody}</span></span></span>` : '';
