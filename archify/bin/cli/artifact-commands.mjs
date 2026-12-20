@@ -26,7 +26,7 @@ import {
   reportArtifactFailure,
   rejectCliArgument,
   runArtifactStage,
-  runNode,
+  runNodeStage,
   setCliExitCode,
   skillRoot,
   specificationLocaleDiagnostics,
@@ -92,7 +92,7 @@ async function commandPatch(rawArgs, cliPath) {
     const { rebindPreparedBundle } = await import('../../explainer/prepare.mjs');
     prepared.bundle=rebindPreparedBundle({...prepared.bundle,inputPath:input},{sourceText:prepared.bundle.sourceText,document:prepared.bundle.document,sourceMap:prepared.bundle.sourceMap,format:prepared.bundle.format,diagnostics:prepared.bundle.diagnostics});
     const preparedFile=writePreparedBundle(temporary.path,prepared.bundle);
-    const delivery=runNode([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
+    const delivery=await runNodeStage([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
     let receipt;
     try {receipt=JSON.parse(delivery.stdout);} catch {throw new Error('Patch delivery did not return a structured receipt.');}
 // The delivered page stamps the trimmed revision onto its manifest. When the

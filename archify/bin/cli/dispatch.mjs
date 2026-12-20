@@ -14,7 +14,7 @@ import {
   fail,
   rejectCliArgument,
   reportArtifactArgumentFailure,
-  runNode,
+  runNodeStage,
   usage,
   withCliContext,
 } from './runtime.mjs';
@@ -60,6 +60,8 @@ function makeContext(argv, context, capture) {
     cwd: context.cwd || process.cwd(),
     exitCode: 0,
     subprocess: context.subprocess,
+    signal: context.signal,
+    timeout: context.timeout,
     console: context.console || console,
   };
   for (const name of Object.keys(state.env)) {
@@ -137,7 +139,7 @@ async function executeCommand(command, args) {
         output.error(`archify code-analysis commands: prepare, serve, check, task, verify-change, drift, verify-drift, import-review.\n${usage()}`);
         throw new CliExit(1);
       }
-      const result = runNode([path.join(skillRoot, 'modules', 'code-analysis', 'bin', commands[args[0]]), ...args.slice(1)]);
+      const result = await runNodeStage([path.join(skillRoot, 'modules', 'code-analysis', 'bin', commands[args[0]]), ...args.slice(1)]);
       if (result.error) throw result.error;
       throw new CliExit(result.status ?? 1);
     }
@@ -206,7 +208,7 @@ async function executeCommand(command, args) {
       await commandBrands(args);
       return;
     case 'examples':
-      commandExamples(args);
+      await commandExamples(args);
       return;
     case 'doctor': {
       const unknown = args.find((arg) => arg.startsWith('--'));
@@ -231,7 +233,9 @@ async function executeCommand(command, args) {
 }
 
 function operationFor(command, args, context) {
-  return { kind: 'operation', execute: () => runCli([command, ...args], { env: { ...context.env }, cwd: context.cwd }) };
+  return { kind: 'operation', execute: () => runCli([command, ...args], {
+    env: { ...context.env }, cwd: context.cwd, signal: context.signal, timeout: context.timeout,
+  }) };
 }
 
 async function dispatchPrepared(command, args, context) {
@@ -267,7 +271,7 @@ async function dispatchPrepared(command, args, context) {
       if (await commandValidate([...args, '--layout-json'], { command: 'inspect', prepare: true })) return operationFor(command, args, context);
       return;
     case 'examples':
-      if (commandExamples(args, { prepare: true })) return operationFor(command, args, context);
+      if (await commandExamples(args, { prepare: true })) return operationFor(command, args, context);
       return;
     case 'doctor': {
       const unknown = args.find((arg) => arg.startsWith('--'));
