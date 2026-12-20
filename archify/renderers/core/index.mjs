@@ -1,5 +1,5 @@
 // Pure browser-safe Archify core entry point.
-// Boundary contract (enforced by test/pure-core-boundary.test.mjs):
+// Boundary contract (enforced by test/renderer-import-pure-core.test.mjs):
 // - Zero node:* imports (static or dynamic)
 // - Zero process.* globals
 // - Never statically binds archify/assets/template.html or generated-validators.mjs
@@ -20,6 +20,7 @@ export {
   plainObject,
   recordDiagnostic,
   rendererFailure,
+  resetDiagnosticRecording,
   throwDiagnosticError,
   throwDiagnosticProblems,
   withAsyncDiagnosticSuppression,

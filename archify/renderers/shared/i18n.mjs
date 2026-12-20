@@ -46,7 +46,8 @@ export function parseManifest(data, defaultLocale = DEFAULT_LOCALE) {
     if (byKey.has(key)) throw new Error(`Archify locale manifest lists ${locale} more than once`);
     byKey.set(key, { locale, file });
   }
-  if (byKey.get(defaultLocale)?.locale !== defaultLocale) {
+  const normalizedDefault = defaultLocale.toLowerCase();
+  if (byKey.get(normalizedDefault)?.locale.toLowerCase() !== normalizedDefault) {
     throw new Error(`Archify locale manifest must enroll the ${defaultLocale} source catalog`);
   }
   return byKey;
@@ -88,12 +89,17 @@ export function createI18n({
   defaultLocale = DEFAULT_LOCALE,
   getContext = rendererContext,
 } = {}) {
+  const normalizedDefaultLocale = defaultLocale.toLowerCase();
   const readCatalog = normalizeCatalogLoader(catalogLoader);
   const manifestInput = manifestData ?? readCatalog('manifest.json', null);
-  const MANIFEST = manifestInput instanceof Map ? manifestInput : parseManifest(manifestInput, defaultLocale);
+  const MANIFEST = manifestInput instanceof Map ? manifestInput : parseManifest(manifestInput, normalizedDefaultLocale);
   const SUPPORTED_LOCALES = Object.freeze([...MANIFEST.values()].map(({ locale }) => locale));
 
-  const EN = Object.freeze(readCatalog(MANIFEST.get(defaultLocale).file, defaultLocale));
+  const defaultEntry = MANIFEST.get(normalizedDefaultLocale);
+  if (!defaultEntry) {
+    throw new Error(`Archify locale manifest must enroll the ${defaultLocale} source catalog`);
+  }
+  const EN = Object.freeze(readCatalog(defaultEntry.file, defaultEntry.locale));
   for (const [key, message] of Object.entries(EN)) {
     if (typeof message !== 'string' || message.length === 0) {
       throw new Error(`Archify source message ${JSON.stringify(key)} must be a non-empty string`);
@@ -225,9 +231,21 @@ export function createI18n({
   // Per-document catalogs installed by registerLocale(). Tags are
   // case-insensitive, so the key is lowercased: renderers may pass the authored
   // meta.locale (zh-cn) or its resolved tag (zh-CN) and reach the same document
-  // catalog. They never mutate a bundled catalog.
+  // catalog. Keep each createI18n instance isolated so two instances sharing a
+  // renderer context cannot leak registered catalogs into each other.
   const defaultCatalogs = new Map();
-  const documentCatalogs = () => getContext?.()?.catalogs ?? defaultCatalogs;
+  const instanceCatalogsKey = Symbol('archify.i18nCatalogs');
+  const documentCatalogs = () => {
+    const context = getContext?.();
+    if (!context) return defaultCatalogs;
+    if (getContext === rendererContext && context.catalogs instanceof Map) {
+      return context.catalogs;
+    }
+    if (!context[instanceCatalogsKey]) {
+      context[instanceCatalogsKey] = new Map();
+    }
+    return context[instanceCatalogsKey];
+  };
 
   function documentKey(locale) {
     return typeof locale === 'string' ? locale.toLowerCase() : locale;
@@ -382,7 +400,7 @@ export function createI18n({
   };
 }
 
-const defaultI18n = createI18n({ catalogLoader: (file) => readLocaleData(file) });
+const defaultI18n = createI18n({ catalogLoader: (file) => readLocaleData(file), getContext: rendererContext });
 
 export const {
   SUPPORTED_LOCALES,

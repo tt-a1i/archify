@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -166,6 +166,83 @@ test('architecture preserves default v1 --layout-json and emits native archify-l
     ),
     /Invalid ARCHIFY_LAYOUT_FORMAT value "legacy"/,
   );
+  assert.throws(
+    () => withRendererContext(
+      { env: { ARCHIFY_LAYOUT_FORMAT: '' } },
+      () => compiled.buildLayoutReport(),
+    ),
+    /Invalid ARCHIFY_LAYOUT_FORMAT value ""/,
+  );
+
+  // Direct renderer CLI supports --layout-format=v2 and --layout-format v2 without treating the flag as outPath.
+  const archRenderer = path.join(ROOT, 'archify/renderers/architecture/render-architecture.mjs');
+  for (const flagArgs of [['--layout-format=v2'], ['--layout-format', 'v2']]) {
+    const directOut = execFileSync(process.execPath, [archRenderer, archPath, '--layout-json', ...flagArgs], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(directOut);
+    assertValidLayoutV2(parsed, 'architecture');
+    assert.equal(parsed.ok, true);
+  }
+
+  // Rejected layout keeps contract: archify-layout/v2 and ok: false when requested.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-layout-v2-reject-'));
+  try {
+    const badArch = {
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Overlap', output: 'overlap.html', viewBox: [320, 240] },
+      components: [
+        { id: 'a', type: 'backend', label: 'A', pos: [40, 40], size: [120, 60] },
+        { id: 'b', type: 'backend', label: 'B', pos: [60, 50], size: [120, 60] },
+      ],
+      connections: [],
+    };
+    const badPath = path.join(tmpDir, 'bad.architecture.json');
+    fs.writeFileSync(badPath, JSON.stringify(badArch));
+    const rejected = spawnSync(process.execPath, [archRenderer, badPath, '--layout-json', '--layout-format=v2'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(rejected.status, 1);
+    const rejectedReport = JSON.parse(rejected.stdout);
+    assert.equal(rejectedReport.contract, 'archify-layout/v2');
+    assert.equal(rejectedReport.ok, false);
+    assert.ok(Array.isArray(rejectedReport.diagnostics) && rejectedReport.diagnostics.length > 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('architecture v2 preserves fractional node coords and deduplicates duplicate/null edge IDs', () => {
+  const arch = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Fractional', output: 'frac.html', viewBox: [420, 240] },
+    components: [
+      { id: 'a', type: 'service', label: 'A', pos: [40.5, 60.25], width: 120, height: 60 },
+      { id: 'b', type: 'service', label: 'B', pos: [240.75, 60.25], width: 120, height: 60 },
+    ],
+    connections: [
+      { id: 'dup', from: 'a', to: 'b', label: 'first' },
+      { id: 'dup', from: 'a', to: 'b', label: 'second' },
+      { id: null, from: 'a', to: 'b', label: 'third' },
+      { id: null, from: 'a', to: 'b', label: 'fourth' },
+    ],
+  };
+  const v2 = compileArchitecture(arch).buildLayoutReport({ format: 'v2' });
+  assertValidLayoutV2(v2, 'architecture');
+  assert.equal(v2.nodes[0].x, 40.5);
+  assert.equal(v2.nodes[0].y, 60.25);
+  assert.equal(v2.nodes[1].x, 240.75);
+  const edgeIds = v2.edges.map((edge) => edge.id);
+  assert.equal(new Set(edgeIds).size, edgeIds.length, `expected unique edge IDs, got ${JSON.stringify(edgeIds)}`);
+  assert.deepEqual(edgeIds, ['dup', 'dup#1', 'a->b', 'a->b#1']);
+  assert.equal(v2.edges[0].external_id, 'dup');
+  assert.equal(v2.edges[1].external_id, 'dup');
+  assert.equal(v2.edges[2].external_id, 'a->b');
+  assert.equal(v2.edges[3].external_id, 'a->b#1');
 });
 
 test('dataflow, workflow, and lifecycle preserve v1 --layout-json and normalize to archify-layout/v2', () => {
@@ -196,11 +273,61 @@ test('dataflow, workflow, and lifecycle preserve v1 --layout-json and normalize 
     const svg = renderSvg(type, file);
     const v2FromSvg = layoutReportV2FromSvg(svg, type);
     assertValidLayoutV2(v2FromSvg, type);
+    if (type === 'workflow') {
+      // Workflow receipt labels store text-anchor [lx, ly]; converted label_rect must match the SVG rect origin.
+      const receiptLabelEdge = v2FromReport.edges.find((e) => e.id === 'approval-check');
+      const svgLabelEdge = v2FromSvg.edges.find((e) => e.id === 'approval-check');
+      assert.ok(receiptLabelEdge?.label_rect && svgLabelEdge?.label_rect);
+      assert.equal(receiptLabelEdge.label_rect.x, svgLabelEdge.label_rect.x);
+      assert.equal(receiptLabelEdge.label_rect.y, svgLabelEdge.label_rect.y);
+      assert.equal(receiptLabelEdge.label_rect.width, svgLabelEdge.label_rect.width);
+      assert.equal(receiptLabelEdge.label_rect.height, svgLabelEdge.label_rect.height);
+    }
     if (expectGroups) {
       assert.ok(v2FromSvg.groups.length > 0, `expected ${type} SVG structural-frame groups`);
     }
     assert.ok(v2FromSvg.edges.some((e) => e.label_rect), `expected ${type} SVG edge label_rect`);
   }
+});
+
+test('workflow un-ided labels and parallel SVG edges map accurately without stealing sibling labels', () => {
+  const wf = layoutReportToV2({
+    ok: true,
+    diagram_type: 'workflow',
+    contract: 'readable-v2',
+    viewBox: [600, 300],
+    nodes: [
+      { id: 'a', lane: 'main', col: 0, x: 40, y: 60, width: 100, height: 50 },
+      { id: 'b', lane: 'main', col: 1, x: 240, y: 60, width: 100, height: 50 },
+    ],
+    edges: [
+      { id: null, from: 'a', to: 'b', points: [[140, 80], [240, 80]] },
+      { id: null, from: 'a', to: 'b', points: [[140, 140], [240, 140]] },
+    ],
+    labels: [
+      { edge: null, label: 'top', x: 190, y: 80, width: 40, height: 14 },
+      { edge: null, label: 'bottom', x: 190, y: 140, width: 52, height: 14 },
+    ],
+    diagnostics: [],
+  });
+  assertValidLayoutV2(wf, 'workflow');
+  assert.deepEqual(wf.edges.map((e) => e.id), ['a->b', 'a->b#1']);
+  assert.equal(wf.edges[0].label, 'top');
+  assert.deepEqual(wf.edges[0].label_rect, { x: 170, y: 70, width: 40, height: 14, anchor: [190, 80] });
+  assert.equal(wf.edges[1].label, 'bottom');
+  assert.deepEqual(wf.edges[1].label_rect, { x: 164, y: 130, width: 52, height: 14, anchor: [190, 140] });
+
+  const svg = `<svg viewBox="0 0 400 200">
+    <g data-node-id="a" data-node-label="A"><rect x="20" y="60" width="80" height="40"/></g>
+    <g data-node-id="b" data-node-label="B"><rect x="220" y="60" width="80" height="40"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-edge-key="0" data-composition-points="100,70;220,70"/>
+    <path data-edge-from="a" data-edge-to="b" data-edge-key="1" data-edge-label="second" data-composition-points="100,90;220,90"/>
+    <g data-edge-from="a" data-edge-to="b" data-edge-label="second"><rect x="130" y="80" width="60" height="14"/><text x="160" y="90">second</text></g>
+  </svg>`;
+  const fromSvg = layoutReportV2FromSvg(svg, 'dataflow');
+  assertValidLayoutV2(fromSvg, 'dataflow');
+  assert.equal(fromSvg.edges[0].label_rect, undefined, 'unlabeled sibling edge must not steal labeled edge rect');
+  assert.deepEqual(fromSvg.edges[1].label_rect, { x: 130, y: 80, width: 60, height: 14, anchor: [160, 90] });
 });
 
 test('layoutReportToV2 is idempotent and preserves explicit external_id values', () => {

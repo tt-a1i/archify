@@ -99,8 +99,9 @@ export function createArchitectureOutput({
       label: c.label,
       ...(c.sublabel !== undefined ? { sublabel: c.sublabel } : {}),
       ...(c.tag !== undefined ? { tag: c.tag } : {}),
-      x: Math.round(c.x),
-      y: Math.round(c.y),
+      // Preserve exact finite geometry so fractional node borders align with edge points.
+      x: c.x,
+      y: c.y,
       width: c.width,
       height: c.height,
       ...(Number.isInteger(c.row) ? { row: c.row } : {}),
@@ -115,17 +116,17 @@ export function createArchitectureOutput({
         external_id: String(b.external_id ?? b.externalId ?? id),
         kind: b.kind || 'boundary',
         label: b.label,
-        x: Math.round(b.x),
-        y: Math.round(b.y),
-        width: Math.round(b.width),
-        height: Math.round(b.height),
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
         member_ids: asArray(b.wraps).map(String),
         ...(b.title ? {
           title_rect: {
-            x: Math.round(b.title.x),
-            y: Math.round(b.title.y),
-            width: Math.round(b.title.width),
-            height: Math.round(b.title.height),
+            x: b.title.x,
+            y: b.title.y,
+            width: b.title.width,
+            height: b.title.height,
           },
         } : {}),
       };
@@ -136,13 +137,19 @@ export function createArchitectureOutput({
       .map((conn) => {
         const routed = pathFor(conn);
         const box = connectionLabelBox(conn);
-        const baseId = String(conn.id ?? `${conn.from}->${conn.to}`);
+        const hasAuthoredId = conn.id !== undefined && conn.id !== null && conn.id !== '';
+        const baseId = hasAuthoredId ? String(conn.id) : `${conn.from}->${conn.to}`;
         const seen = edgeIdCounts.get(baseId) ?? 0;
         edgeIdCounts.set(baseId, seen + 1);
-        const id = conn.id !== undefined ? baseId : (seen === 0 ? baseId : `${baseId}#${seen}`);
+        const id = seen === 0 ? baseId : `${baseId}#${seen}`;
+        const hasExternalId = conn.external_id !== undefined && conn.external_id !== null && conn.external_id !== '';
+        const hasLegacyExternalId = conn.externalId !== undefined && conn.externalId !== null && conn.externalId !== '';
+        const external_id = hasExternalId
+          ? String(conn.external_id)
+          : (hasLegacyExternalId ? String(conn.externalId) : (hasAuthoredId ? baseId : id));
         return {
           id,
-          external_id: String(conn.external_id ?? conn.externalId ?? id),
+          external_id,
           from: conn.from,
           to: conn.to,
           variant: conn.variant ?? 'default',
@@ -151,11 +158,11 @@ export function createArchitectureOutput({
           points: routed.points.map(([x, y]) => [x, y]),
           ...(box ? {
             label_rect: {
-              x: Math.round(box.x),
-              y: Math.round(box.y),
-              width: Math.round(box.width),
+              x: box.x,
+              y: box.y,
+              width: box.width,
               height: box.height,
-              anchor: [Math.round(box.lx), Math.round(box.ly)],
+              anchor: [box.lx, box.ly],
             },
           } : {}),
           ...(conn.change ? { change: conn.change } : {}),
@@ -179,9 +186,10 @@ export function createArchitectureOutput({
     const optionFormat = options?.format !== undefined
       ? normalizeLayoutFormat(options.format, 'options.format')
       : undefined;
-    const argvFormat = parseLayoutFormatArg(rendererContext()?.argv);
+    const runtimeArgv = (rendererContext() ?? (typeof process !== 'undefined' ? process : undefined))?.argv;
+    const argvFormat = parseLayoutFormatArg(runtimeArgv);
     const rawEnvFormat = rendererEnv()?.ARCHIFY_LAYOUT_FORMAT;
-    const envFormat = rawEnvFormat !== undefined && rawEnvFormat !== ''
+    const envFormat = rawEnvFormat !== undefined
       ? normalizeLayoutFormat(rawEnvFormat, 'ARCHIFY_LAYOUT_FORMAT')
       : undefined;
     const requestedFormat = optionFormat ?? argvFormat ?? envFormat ?? 'v1';

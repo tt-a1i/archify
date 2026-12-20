@@ -148,7 +148,14 @@ export function createDiagnosticsRuntime({
 
   const currentRecording = () => (
     getIsolated ? getIsolated() : isolatedStack[isolatedStack.length - 1]
-  ) ?? defaultRecording;
+  ) ?? getContext?.()?.diagnostics ?? defaultRecording;
+
+  function resetDiagnosticRecording() {
+    const active = currentRecording();
+    active.entries.length = 0;
+    active.keys.clear();
+    active.byMessage.clear();
+  }
 
   const suppressedAsync = () => (isAsyncSuppressed ? Boolean(isAsyncSuppressed()) : asyncSuppressionDepth > 0);
 
@@ -170,7 +177,7 @@ export function createDiagnosticsRuntime({
       const result = callback();
       if (result && typeof result.then === 'function') {
         pendingAsync = true;
-        return result.finally(cleanup);
+        return Promise.resolve(result).finally(cleanup);
       }
       return result;
     } finally {
@@ -298,6 +305,7 @@ export function createDiagnosticsRuntime({
 
   return {
     recordDiagnostic,
+    resetDiagnosticRecording,
     withAsyncDiagnosticSuppression,
     withDiagnosticRecordingSuppressed,
     withIsolatedDiagnosticRecording,
@@ -311,6 +319,7 @@ const defaultRuntime = createDiagnosticsRuntime();
 
 export const {
   recordDiagnostic,
+  resetDiagnosticRecording,
   withAsyncDiagnosticSuppression,
   withDiagnosticRecordingSuppressed,
   withIsolatedDiagnosticRecording,

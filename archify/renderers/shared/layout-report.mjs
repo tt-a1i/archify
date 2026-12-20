@@ -100,18 +100,51 @@ function asFiniteNumber(value) {
   return Number.isFinite(num) ? num : undefined;
 }
 
-function normalizeLabelRect(rect) {
+function normalizeLabelRect(rect, { anchorOrigin = false } = {}) {
   if (!rect || typeof rect !== 'object') return undefined;
   const x = asFiniteNumber(rect.x);
   const y = asFiniteNumber(rect.y);
   const width = asFiniteNumber(rect.width);
   const height = asFiniteNumber(rect.height);
   if ([x, y, width, height].some((v) => v === undefined)) return undefined;
+  if (anchorOrigin) {
+    // Workflow receipts publish text-anchor [lx, ly] in x/y rather than top-left box coords.
+    // Match workflow-layout.mjs (EDGE_LABEL_ASCENT=10, EDGE_LABEL_HEIGHT=14) and wrapped-lines.mjs.
+    return {
+      x: x - width / 2,
+      y: y - 10 - (height - 14) / 2,
+      width,
+      height,
+      anchor: [x, y],
+    };
+  }
   const rawAnchor = Array.isArray(rect.anchor)
     ? rect.anchor
     : (Array.isArray(rect.labelAt) ? rect.labelAt : [x + width / 2, y + height / 2]);
   const anchor = [asFiniteNumber(rawAnchor[0]) ?? x + width / 2, asFiniteNumber(rawAnchor[1]) ?? y + height / 2];
   return { x, y, width, height, anchor };
+}
+
+function pointToSegmentDistance(px, py, [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function distanceToPolyline(anchor, points) {
+  if (!Array.isArray(anchor) || anchor.length < 2 || !Array.isArray(points) || points.length === 0) {
+    return Infinity;
+  }
+  if (points.length === 1) return Math.hypot(anchor[0] - points[0][0], anchor[1] - points[0][1]);
+  let best = Infinity;
+  for (let i = 1; i < points.length; i += 1) {
+    const dist = pointToSegmentDistance(anchor[0], anchor[1], points[i - 1], points[i]);
+    if (dist < best) best = dist;
+  }
+  return best;
 }
 
 function normalizePoints(points) {
@@ -148,8 +181,35 @@ function extractSvgGroups(svg, nodes) {
   return groups;
 }
 
+function pushQueued(map, key, entry) {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+  list.push(entry);
+}
+
+function takeQueuedLabel(map, key, expectedText) {
+  const list = map.get(key);
+  if (!list?.length) return undefined;
+  if (expectedText !== undefined) {
+    const matchIndex = list.findIndex((entry) => !entry.used && entry.text === expectedText);
+    if (matchIndex >= 0) {
+      list[matchIndex].used = true;
+      return list[matchIndex];
+    }
+    return undefined;
+  }
+  const next = list.find((entry) => !entry.used);
+  if (!next) return undefined;
+  next.used = true;
+  return next;
+}
+
 function extractSvgEdgeLabels(svg) {
-  const byKey = new Map();
+  const byId = new Map();
+  const byPair = new Map();
   const labelGroupPattern = /<g\b([^>]*\bdata-edge-from="[^"]*"[^>]*)>([\s\S]*?)<\/g>/gi;
   for (const match of svg.matchAll(labelGroupPattern)) {
     const attrs = tagAttributes(match[1]);
@@ -169,13 +229,18 @@ function extractSvgEdgeLabels(svg) {
     const ay = asFiniteNumber(textAttrs.y) ?? y + height / 2;
     const from = decodeEntities(attrs['data-edge-from']);
     const to = decodeEntities(attrs['data-edge-to']);
-    const id = attrs['data-edge-id'] ? decodeEntities(attrs['data-edge-id']) : `${from}~${to}`;
-    const labelRect = { x, y, width, height, anchor: [ax, ay] };
-    if (!byKey.has(id)) byKey.set(id, labelRect);
-    const pairKey = `${from}~${to}`;
-    if (!byKey.has(pairKey)) byKey.set(pairKey, labelRect);
+    const rawText = attrs['data-edge-label'] !== undefined ? decodeEntities(attrs['data-edge-label']) : undefined;
+    const entry = { rect: { x, y, width, height, anchor: [ax, ay] }, text: rawText, used: false };
+    if (attrs['data-edge-id']) {
+      pushQueued(byId, decodeEntities(attrs['data-edge-id']), entry);
+    }
+    pushQueued(byPair, `${from}~${to}`, entry);
   }
-  return byKey;
+  return { byId, byPair };
+}
+
+function nonEmptyString(value) {
+  return value !== undefined && value !== null && value !== '' ? String(value) : undefined;
 }
 
 export function layoutReportToV2(report, {
@@ -220,7 +285,7 @@ export function layoutReportToV2(report, {
     : (Array.isArray(source.components) ? source.components : []);
   const nodes = rawNodes.map((node, index) => {
     const id = String(node.id ?? `node-${index}`);
-    const external_id = String(node.external_id ?? node.externalId ?? id);
+    const external_id = nonEmptyString(node.external_id) ?? nonEmptyString(node.externalId) ?? id;
     const kind = String(node.kind ?? node.type ?? (node.lane ? 'lane-node' : 'node'));
     const label = String(node.label ?? id);
     return {
@@ -250,7 +315,7 @@ export function layoutReportToV2(report, {
   const groups = rawGroups.map((group, index) => {
     const kind = String(group.kind ?? 'group');
     const id = String(group.id ?? `${kind}-${index}`);
-    const external_id = String(group.external_id ?? group.externalId ?? id);
+    const external_id = nonEmptyString(group.external_id) ?? nonEmptyString(group.externalId) ?? id;
     const label = String(group.label ?? id);
     const member_ids = Array.isArray(group.member_ids)
       ? group.member_ids.map(String)
@@ -270,43 +335,94 @@ export function layoutReportToV2(report, {
     };
   });
 
+  const isWorkflowReceipt = source.contract === 'readable-v2';
   const labels = Array.isArray(source.labels) ? source.labels : [];
   const labelByEdgeId = new Map();
   const labelByPointKey = new Map();
+  const unIdedLabels = [];
   for (const rect of labels) {
-    const normalized = normalizeLabelRect(rect);
+    const anchorOrigin = isWorkflowReceipt
+      || (Object.hasOwn(rect, 'edge') && !Array.isArray(rect.labelAt) && !Array.isArray(rect.anchor));
+    const normalized = normalizeLabelRect(rect, { anchorOrigin });
     if (!normalized) continue;
     const text = rect.text ?? rect.label;
-    if (rect.edge) labelByEdgeId.set(String(rect.edge), { rect: normalized, text });
+    const edgeId = nonEmptyString(rect.edge);
+    const entry = { rect: normalized, text, used: false };
+    if (edgeId) {
+      pushQueued(labelByEdgeId, edgeId, entry);
+    } else if (Object.hasOwn(rect, 'edge') || anchorOrigin) {
+      unIdedLabels.push(entry);
+    }
     if (Array.isArray(rect.labelAt) && rect.labelAt.length >= 2) {
       const key = `${Math.round(rect.labelAt[0])},${Math.round(rect.labelAt[1])}`;
-      if (!labelByPointKey.has(key)) labelByPointKey.set(key, { rect: normalized, text });
+      pushQueued(labelByPointKey, key, entry);
     }
   }
 
   const rawEdges = Array.isArray(source.edges)
     ? source.edges
     : (Array.isArray(source.connections) ? source.connections : []);
+  const preparedEdges = rawEdges.map((edge, index) => ({
+    edge,
+    index,
+    from: String(edge.from),
+    to: String(edge.to),
+    points: normalizePoints(edge.points),
+    authoredId: nonEmptyString(edge.id),
+    matchedLabel: undefined,
+  }));
+
+  // Match explicit edge IDs and exact anchor points first.
   const edgeIdCounts = new Map();
-  const edges = rawEdges.map((edge) => {
-    const from = String(edge.from);
-    const to = String(edge.to);
-    const baseId = String(edge.id ?? `${from}->${to}`);
+  for (const item of preparedEdges) {
+    const { edge, from, to, authoredId } = item;
+    const baseId = authoredId ?? `${from}->${to}`;
     const seen = edgeIdCounts.get(baseId) ?? 0;
     edgeIdCounts.set(baseId, seen + 1);
-    const id = edge.id !== undefined ? baseId : (seen === 0 ? baseId : `${baseId}#${seen}`);
-    const external_id = String(edge.external_id ?? edge.externalId ?? id);
-    const matchedById = edge.id !== undefined ? labelByEdgeId.get(String(edge.id)) : undefined;
-    const pointKey = Array.isArray(edge.labelAt) && edge.labelAt.length >= 2
-      ? `${Math.round(edge.labelAt[0])},${Math.round(edge.labelAt[1])}`
-      : null;
-    const matchedByPoint = pointKey ? labelByPointKey.get(pointKey) : undefined;
+    item.baseId = baseId;
+    item.id = seen === 0 ? baseId : `${baseId}#${seen}`;
+    item.external_id = nonEmptyString(edge.external_id)
+      ?? nonEmptyString(edge.externalId)
+      ?? authoredId
+      ?? item.id;
+    const expectedText = edge.label !== undefined && edge.label !== null ? String(edge.label) : undefined;
+    if (authoredId) {
+      item.matchedLabel = takeQueuedLabel(labelByEdgeId, authoredId, expectedText)
+        ?? takeQueuedLabel(labelByEdgeId, authoredId);
+    }
+    if (!item.matchedLabel && Array.isArray(edge.labelAt) && edge.labelAt.length >= 2) {
+      const key = `${Math.round(edge.labelAt[0])},${Math.round(edge.labelAt[1])}`;
+      item.matchedLabel = takeQueuedLabel(labelByPointKey, key, expectedText)
+        ?? takeQueuedLabel(labelByPointKey, key);
+    }
+  }
+
+  // Match remaining un-ided workflow labels to the closest un-ided edge polyline.
+  const remainingUnIdedEdges = preparedEdges.filter((item) => !item.authoredId && !item.matchedLabel);
+  for (const labelEntry of unIdedLabels) {
+    if (labelEntry.used) continue;
+    let bestItem = null;
+    let bestDist = Infinity;
+    for (const item of remainingUnIdedEdges) {
+      if (item.matchedLabel) continue;
+      const dist = distanceToPolyline(labelEntry.rect.anchor, item.points);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestItem = item;
+      }
+    }
+    if (bestItem) {
+      labelEntry.used = true;
+      bestItem.matchedLabel = labelEntry;
+    }
+  }
+
+  const edges = preparedEdges.map((item) => {
+    const { edge, id, external_id, from, to, points, matchedLabel } = item;
     const label = edge.label !== undefined && edge.label !== null
       ? String(edge.label)
-      : (matchedById?.text !== undefined ? String(matchedById.text) : undefined);
-    const label_rect = normalizeLabelRect(edge.label_rect)
-      ?? matchedById?.rect
-      ?? matchedByPoint?.rect;
+      : (matchedLabel?.text !== undefined ? String(matchedLabel.text) : undefined);
+    const label_rect = normalizeLabelRect(edge.label_rect) ?? matchedLabel?.rect;
     return {
       id,
       external_id,
@@ -314,7 +430,7 @@ export function layoutReportToV2(report, {
       to,
       variant: String(edge.variant ?? 'default'),
       ...(label !== undefined ? { label } : {}),
-      points: normalizePoints(edge.points),
+      points,
       ...(label_rect ? { label_rect } : {}),
       ...(edge.change ? { change: edge.change } : {}),
       ...(edge.meta_edge ? { meta_edge: edge.meta_edge } : {}),
@@ -339,10 +455,14 @@ export function layoutReportToV2(report, {
 export function layoutReportV2FromSvg(svg, diagramType, options = {}) {
   const base = layoutReportFromSvg(svg, diagramType);
   const groups = extractSvgGroups(svg, base.nodes);
-  const labelMap = extractSvgEdgeLabels(svg);
+  const { byId, byPair } = extractSvgEdgeLabels(svg);
   const edges = base.edges.map((edge) => {
-    const label_rect = labelMap.get(edge.id) ?? labelMap.get(`${edge.from}~${edge.to}`);
-    return label_rect ? { ...edge, label_rect } : edge;
+    const expectedText = edge.label !== undefined && edge.label !== null ? String(edge.label) : undefined;
+    const edgeId = nonEmptyString(edge.id);
+    const match = (edgeId ? (takeQueuedLabel(byId, edgeId, expectedText) ?? takeQueuedLabel(byId, edgeId)) : undefined)
+      ?? (expectedText !== undefined ? takeQueuedLabel(byPair, `${edge.from}~${edge.to}`, expectedText) : undefined)
+      ?? (expectedText === undefined ? undefined : takeQueuedLabel(byPair, `${edge.from}~${edge.to}`));
+    return match?.rect ? { ...edge, label_rect: match.rect } : edge;
   });
   return layoutReportToV2({ ...base, groups, edges }, { ...options, diagramType });
 }

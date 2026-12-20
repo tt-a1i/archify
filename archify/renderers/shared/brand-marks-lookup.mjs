@@ -116,14 +116,22 @@ export function brandLabelFitWidth(node, width) {
   return brandMarkFor(node) ? Math.max(1, width - brandLabelReservePx) : width;
 }
 
-// Conservative ASCII/code-point estimate for pure browser callers that do not
-// supply utils.mjs#textUnits (which includes full East Asian Width ranges).
+// Match utils.mjs#textUnits (Unicode East Asian Width + VS16 emoji sequence handling)
+// without importing utils.mjs (which pulls i18n/fs/url).
+const FULLWIDTH_RE = /[\u1100-\u115F\u231A-\u231B\u2329-\u232A\u23E9-\u23EC\u23F0\u23F3\u25FD-\u25FE\u2614-\u2615\u2630-\u2637\u2648-\u2653\u267F\u268A-\u268F\u2693\u26A1\u26AA-\u26AB\u26BD-\u26BE\u26C4-\u26C5\u26CE\u26D4\u26EA\u26F2-\u26F3\u26F5\u26FA\u26FD\u2705\u270A-\u270B\u2728\u274C\u274E\u2753-\u2755\u2757\u2795-\u2797\u27B0\u27BF\u2B1B-\u2B1C\u2B50\u2B55\u2E80-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1AFFF}\u{1B000}-\u{1B2FF}\u{1F000}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
+const VARIATION_SELECTOR_FIRST = 0xfe00;
+const VARIATION_SELECTOR_LAST = 0xfe0f;
+const VARIATION_SELECTOR_EMOJI = 0xfe0f;
+
 function basicTextUnits(text) {
+  const chars = Array.from(String(text ?? ''));
   let units = 0;
-  for (const ch of String(text ?? '')) {
-    const cp = ch.codePointAt(0);
-    if (cp >= 0xfe00 && cp <= 0xfe0f) continue;
-    units += cp > 0x7ff ? 2 : 1;
+  for (let i = 0; i < chars.length; i += 1) {
+    const codePoint = chars[i].codePointAt(0);
+    if (codePoint >= VARIATION_SELECTOR_FIRST && codePoint <= VARIATION_SELECTOR_LAST) continue;
+    const next = i + 1 < chars.length ? chars[i + 1].codePointAt(0) : -1;
+    if (next === VARIATION_SELECTOR_EMOJI) units += 2;
+    else units += FULLWIDTH_RE.test(chars[i]) ? 2 : 1;
   }
   return units;
 }
