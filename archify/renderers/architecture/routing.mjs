@@ -889,7 +889,9 @@ export function createRouter(components, connections = [], {
           }
           if (gridMetrics.status === 'obstacle-budget-exceeded' || gridMetrics.status === 'node-budget-exceeded') {
             // If reserved label rectangles contributed to the over-budget obstacle set,
-            // defer permanent exhaustion so the label-free retry pass can still rescue the route.
+            // defer permanent exhaustion so the label-free retry pass can still search
+            // within budget. Any component-only subset over budget guarantees the full
+            // unclipped component set is also over budget.
             if (state.honourReservedLabels && obstacles.some(rect => rect.id == null)) {
               labelBlockedFallback.add(conn);
               return fallback;

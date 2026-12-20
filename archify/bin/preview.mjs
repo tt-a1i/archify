@@ -793,7 +793,8 @@ export async function startPreview(options) {
     let stderr = '';
     child = spawn(process.execPath, args, {
       cwd: options.cwd || process.cwd(),
-      env: process.env,
+      // preview.mjs owns the detached POSIX process group and signals -child.pid.
+      env: process.platform === 'win32' ? process.env : { ...process.env, ARCHIFY_SUPERVISED_PROCESS_GROUP: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
     });

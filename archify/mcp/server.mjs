@@ -451,7 +451,13 @@ async function terminateCliTree(child) {
 
 async function runArchifyCli(args, { cwd, env, timeoutMs }) {
   const child = spawn(process.execPath, [cliPath, ...args], {
-    cwd, env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd,
+    // Signal to runtime.mjs that this supervisor owns the POSIX process group and
+    // kills -child.pid atomically on timeout or shutdown.
+    env: process.platform === 'win32' ? env : { ...env, ARCHIFY_SUPERVISED_PROCESS_GROUP: '1' },
+    detached: process.platform !== 'win32',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   let failure;
   let termination;

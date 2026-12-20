@@ -143,3 +143,42 @@ test('reserved labels pushing a corridor over obstacle budget still allow the la
   assert.equal(metrics.gridBudgetExhaustedCount, 0,
     'label-free retry should rescue without permanently exhausting grid');
 });
+
+test('reserved labels triggering node-budget-exceeded still allow the label-free retry and pass validation', () => {
+  const components = [
+    { id: 'src', label: 'Source', type: 'backend', pos: [40, 200], size: [80, 60] },
+    { id: 'dst', label: 'Target', type: 'backend', pos: [500, 200], size: [80, 60] },
+    { id: 'wall', label: 'Wall', type: 'backend', pos: [255, 160], size: [80, 140] },
+  ];
+  for (let i = 0; i < 47; i += 1) {
+    components.push({
+      id: 'g' + i, label: 'G' + i, type: 'backend',
+      pos: [700 + i * 61, 1000 + i * 57], size: [40, 40],
+    });
+  }
+  for (let i = 0; i < 6; i += 1) {
+    components.push({ id: 'la' + i, label: 'A' + i, type: 'backend', pos: [40 + i * 19, 420 + i * 71], size: [50, 30] });
+    components.push({ id: 'lb' + i, label: 'B' + i, type: 'backend', pos: [220 + i * 23, 420 + i * 71], size: [50, 30] });
+  }
+  const connections = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: 'lbl' + i, from: 'la' + i, to: 'lb' + i, label: 'call-' + i,
+    })),
+    { id: 'blocked', from: 'src', to: 'dst', fromSide: 'right', toSide: 'left' },
+  ];
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Node Budget Retry', quality_profile: 'standard' },
+    layout: { mode: 'manual' },
+    components, connections,
+  };
+  const plan = compileArchitecture(diagram);
+  plan.validateArchitecture();
+
+  const router = createArchitectureRouter(plan.composition.boxes, connections);
+  const attempts = router.routingMetrics().gridAttempts.filter(attempt => attempt.relationship === 'blocked');
+  assert.equal(attempts[0]?.status, 'node-budget-exceeded');
+  assert.equal(attempts[1]?.status, 'routed');
+  assert.equal(attempts[1]?.accepted, true);
+  assert.equal(router.routingMetrics().gridBudgetExhaustedCount, 0);
+});
