@@ -1,0 +1,21 @@
+@startuml
+title CI/CD Release Delivery
+left to right direction
+rectangle "Pull Request" as pr
+rectangle "Unit & Lint CI" as ci
+rectangle "Container Build" as build
+rectangle "Security Scan" as scan
+rectangle "Staging Deploy" as stage
+rectangle "Smoke Tests" as smoke
+rectangle "Canary Rollout" as canary
+rectangle "Production Live" as prod
+pr --> ci : trigger checks
+ci --> build : tests pass
+build --> scan : image tag
+scan --> stage : clean scan
+stage --> smoke : run probes
+smoke --> canary : probes green
+canary --> prod : SLO healthy
+canary --> stage : rollback
+scan --> pr : block CVE
+@enduml

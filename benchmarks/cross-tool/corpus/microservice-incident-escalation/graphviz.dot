@@ -1,0 +1,23 @@
+digraph microservice_incident_escalation {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  api_gw [label="API Gateway"];
+  checkout [label="Checkout Service"];
+  metrics [label="Prometheus"];
+  alertmgr [label="Alertmanager"];
+  pager [label="PagerDuty"];
+  runbook [label="Runbook Engine"];
+  slack [label="Incident Slack"];
+  status [label="Status Page"];
+  api_gw -> checkout [label="gRPC order"];
+  checkout -> metrics [label="export 5xx", style=dashed];
+  metrics -> alertmgr [label="SLO breach"];
+  alertmgr -> pager [label="sev1 page"];
+  alertmgr -> slack [label="open thread"];
+  pager -> runbook [label="trigger checks"];
+  runbook -> checkout [label="health probe", style=dashed];
+  runbook -> slack [label="post diagnostics"];
+  slack -> status [label="update incident"];
+  pager -> slack [label="ack status", style=dashed];
+}

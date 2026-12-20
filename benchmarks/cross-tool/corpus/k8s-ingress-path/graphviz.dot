@@ -1,0 +1,19 @@
+digraph k8s_ingress_path {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  browser [label="Browser Client"];
+  dns [label="Cloud DNS"];
+  lb [label="Load Balancer"];
+  ingress [label="NGINX Ingress"];
+  svc [label="ClusterIP Service"];
+  pod [label="App Pod"];
+  pg [label="PostgreSQL"];
+  browser -> dns [label="resolve host"];
+  browser -> lb [label="HTTPS 443"];
+  lb -> ingress [label="forward TLS"];
+  ingress -> svc [label="route /api"];
+  svc -> pod [label="kube-proxy"];
+  pod -> pg [label="SQL query"];
+  pg -> pod [label="result rows", style=dashed];
+}
