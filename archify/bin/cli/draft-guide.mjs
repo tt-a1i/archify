@@ -16,6 +16,10 @@ const examples = {
   waterfall: 'checkout-request',
 };
 
+export const DRAFT_EXAMPLE_PATHS = Object.freeze(
+  Object.entries(examples).map(([type, name]) => `examples/${name}.${type}.json`),
+);
+
 // The mode schema already contains its local $defs. Follow fragment references
 // in their own document and include only reachable common definitions.
 function commonDefinitions({ $defs: local = {}, ...root }, common) {

@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { DRAFT_EXAMPLE_PATHS } from '../archify/bin/cli/draft-guide.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../archify/renderers/shared/diagram-types.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npmPackager = path.join(repoRoot, 'scripts', 'build-npm-packages.mjs');
@@ -60,7 +62,8 @@ function assertCleanPackageContents(pkgDir, label, { allowCliExtras = false } = 
     /\.DS_Store$/,
   ];
   if (!allowCliExtras) {
-    forbiddenPatterns.push(/(^|\/)(?:docs|examples)\//);
+    forbiddenPatterns.push(/(^|\/)docs\//);
+    forbiddenPatterns.push(/\/examples\//);
   } else {
     forbiddenPatterns.push(/^docs\//);
     forbiddenPatterns.push(/^examples\/.*\.html$/);
@@ -69,7 +72,14 @@ function assertCleanPackageContents(pkgDir, label, { allowCliExtras = false } = 
     const matches = files.filter((rel) => forbidden.test(rel));
     assert.deepEqual(matches, [], `${label} contains forbidden files matching ${forbidden}`);
   }
-  if (allowCliExtras) {
+  const exampleFiles = files.filter((rel) => rel.startsWith('examples/'));
+  if (!allowCliExtras) {
+    assert.deepEqual(
+      exampleFiles,
+      [...DRAFT_EXAMPLE_PATHS].sort(),
+      `${label} must include only the draft template examples required by archify_get_template`,
+    );
+  } else {
     assert.ok(files.includes('examples/web-app.architecture.json'), `${label} must include examples/web-app.architecture.json`);
     assert.ok(
       files.includes('modules/code-analysis/docs/FUNCTION-ANALYSIS.md'),
@@ -234,7 +244,7 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
     }
   }
 
-  // Execute real stdio JSON-RPC initialize + tools/list on the staged @tt-a1i/archify-mcp binary.
+  // Execute real stdio JSON-RPC initialize + tools/list + archify_get_template on the staged @tt-a1i/archify-mcp binary.
   const mcpInput = [
     JSON.stringify({
       jsonrpc: '2.0',
@@ -247,6 +257,12 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
       },
     }),
     JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+    ...NATIVE_DIAGRAM_TYPES.map((type, idx) => JSON.stringify({
+      jsonrpc: '2.0',
+      id: 10 + idx,
+      method: 'tools/call',
+      params: { name: 'archify_get_template', arguments: { type, detail: 'minimal' } },
+    })),
   ].join('\n') + '\n';
 
   const mcpRun = spawnSync(process.execPath, [path.join(mcpDir, mcpManifest.bin['archify-mcp'])], {
@@ -260,13 +276,13 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
   assert.equal(mcpRun.status, 0, `${mcpRun.stdout}\n${mcpRun.stderr}`);
 
   const responses = mcpRun.stdout.trim().split('\n').map((line) => JSON.parse(line));
-  assert.equal(responses.length, 2);
-  assert.equal(responses[0].id, 1);
-  assert.equal(responses[0].result.serverInfo.name, 'archify-mcp');
-  assert.equal(responses[0].result.serverInfo.version, sourcePkg.version);
-  assert.equal(responses[1].id, 2);
-  const toolNames = responses[1].result.tools.map((tool) => tool.name);
+  assert.equal(responses.length, 2 + NATIVE_DIAGRAM_TYPES.length);
+  const byId = new Map(responses.map((r) => [r.id, r]));
+  assert.equal(byId.get(1)?.result.serverInfo.name, 'archify-mcp');
+  assert.equal(byId.get(1)?.result.serverInfo.version, sourcePkg.version);
+  const toolNames = byId.get(2).result.tools.map((tool) => tool.name);
   for (const expectedTool of [
+    'archify_get_template',
     'archify_validate',
     'archify_render',
     'archify_export_excalidraw',
@@ -275,6 +291,16 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
     'archify_compare',
   ]) {
     assert.ok(toolNames.includes(expectedTool), `MCP binary missing tool: ${expectedTool}`);
+  }
+  for (let i = 0; i < NATIVE_DIAGRAM_TYPES.length; i += 1) {
+    const type = NATIVE_DIAGRAM_TYPES[i];
+    const resp = byId.get(10 + i);
+    assert.ok(resp, `Missing JSON-RPC response for archify_get_template(${type})`);
+    assert.notEqual(resp.result?.isError, true, `archify_get_template(${type}) failed: ${JSON.stringify(resp)}`);
+    const payload = JSON.parse(resp.result.content[0].text);
+    assert.equal(payload.ok, true, `archify_get_template(${type}) returned ok!=true`);
+    assert.equal(payload.type, type);
+    assert.ok(payload.template && typeof payload.template === 'object', `archify_get_template(${type}) missing template`);
   }
 
   // Second run into a separate temp directory must produce byte-identical packages.

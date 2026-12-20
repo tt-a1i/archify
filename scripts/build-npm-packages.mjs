@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DRAFT_EXAMPLE_PATHS } from '../archify/bin/cli/draft-guide.mjs';
 import { sameEntry, sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 import { parseSemver } from '../archify/scripts/update-contract.mjs';
 import { assertThirdPartyNotices } from './third-party-notices-contract.mjs';
@@ -44,7 +45,10 @@ const EXCLUDED_SEGMENTS = new Set([
   'website',
 ]);
 
-// Runtime-only packages (MCP) exclude bundled CLI example specs and code-analysis docs.
+const DRAFT_EXAMPLE_SET = new Set(DRAFT_EXAMPLE_PATHS);
+
+// Runtime-only packages (MCP) exclude bundled CLI demo specs (other than the 10 native
+// draft template specimens required by `archify_get_template`) and code-analysis docs.
 // The CLI package keeps tracked JSON inputs under examples/ (required by doctor, demo, examples,
 // and guide --draft) and modules/code-analysis/docs/ (returned by `code-analysis task --question`,
 // linked from SKILL.md / delivery-contract.md, and closed over internal doc links).
@@ -78,6 +82,7 @@ const REQUIRED_RUNTIME_FILES = Object.freeze([
   'archify/renderers/shared/sidecar-path.mjs',
   'archify/modules/code-analysis/package.json',
   'archify/modules/code-analysis/vendor/LICENSES.txt',
+  ...DRAFT_EXAMPLE_PATHS.map((rel) => `archify/${rel}`),
 ]);
 
 const MCP_BIN_SHIM = `#!/usr/bin/env node
@@ -168,6 +173,7 @@ function classifyEntry(entry) {
     }
   }
   if (parts[0] === 'examples') {
+    if (DRAFT_EXAMPLE_SET.has(inside)) return 'shared';
     return inside.endsWith('.json') ? 'cli-only' : 'exclude';
   }
   if (parts[0] === 'modules' && parts[1] === 'code-analysis' && parts[2] === 'docs') {
@@ -384,6 +390,7 @@ args = ["-y", "@tt-a1i/archify-mcp"]
 
 ## Exposed Tools
 
+- \`archify_get_template\` — Return a valid starting JSON specimen, text budgets, and authoring tips
 - \`archify_validate\` — Validate diagram JSON against schemas and layout checks
 - \`archify_render\` — Render standalone interactive HTML (and optional SVG for native types)
 - \`archify_export_excalidraw\` — Export diagram JSON or HTML to editable \`.excalidraw\`
