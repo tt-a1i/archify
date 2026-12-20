@@ -16,7 +16,7 @@ import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../renderers/shared/dia
 import { canonicalFuturePath, OutputPathError, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { sameEntry, sameParent, sidecarNamespaceComponentKey } from '../renderers/shared/path-semantics.mjs';
 import { BAKE_PRESETS, BAKE_THEMES } from '../renderers/shared/svg-bake.mjs';
-import { publishStorySvgOutputs, writeStoryOutput } from '../story/output.mjs';
+import { publishStorySvgOutputs, writeStoryOutput } from '../renderers/shared/svg-output.mjs';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(moduleDir, '..');

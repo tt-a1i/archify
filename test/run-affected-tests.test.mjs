@@ -82,6 +82,8 @@ test('MCP, discovery files and GitHub Action packaging select their focused cont
     ['scripts/build-action-mirror.mjs', action],
     ['integrations/github-action/action.yml', action],
     ['integrations/github-action/MARKETPLACE.md', action],
+    ['integrations/github-action/mirror/check-html.mjs', action],
+    ['integrations/github-action/mirror/adapters.mjs', action],
   ]) {
     assert.deepEqual(affected(source), suites.map(name => `test/${name}.test.mjs`), source);
   }
@@ -97,6 +99,12 @@ test('source changes select their cross-cutting consumers without unrelated suit
     ['archify/renderers/architecture/layered-routing.mjs',
       ['architecture-layers', 'architecture-layers-frames', 'architecture-layers-routing']],
     ['archify/modules/code-analysis/bin/serve.mjs', ['start', 'github-action']],
+    ['archify/modules/code-analysis/bin/analysis-session.mjs', ['github-action', 'action-mirror-bundle']],
+    ['archify/modules/code-analysis/overlay/client/atlas.js', ['action-mirror-bundle']],
+    ['archify/renderers/architecture/render-architecture.mjs', ['action-mirror-bundle']],
+    ['archify/schemas/architecture.schema.json', ['action-mirror-bundle', 'generate-validators']],
+    ['archify/renderers/shared/generated-architecture.mjs', ['action-mirror-bundle', 'generate-validators']],
+    ['archify/renderers/shared/generated-validators.mjs', ['action-mirror-bundle', 'generate-validators']],
     ['archify/renderers/shared/svg-bake.mjs', ['github-action', 'excalidraw-export']],
     ['archify/renderers/dataflow/dataflow-layout.mjs', ['endpoint-side-repair', 'vertical-extent-repair']],
     ['CONTRIBUTING.md', ['ci-scope', 'run-affected-tests']],

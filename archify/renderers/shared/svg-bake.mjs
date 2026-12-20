@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSiblingHtmlHref } from './svg-semantics.mjs';
 import { softwareNotices } from './software-notices.mjs';
-import { parse } from '../../story/vendor/html-parser.mjs';
+import { parse } from '../../shared/vendor/html-parser.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const templatePath = path.join(skillRoot, 'assets', 'template.html');

@@ -1,5 +1,7 @@
-import { createHash } from 'node:crypto';
+import { escapeAttr, escapeHtml, renderImage, sha256 } from '../shared/markdown.mjs';
 import { renderPackMetadata } from './metadata.mjs';
+
+export { escapeHtml, renderImage, sha256, themedPicture } from '../shared/markdown.mjs';
 
 export const PACK_START = '<!-- archify-pr-pack:start -->';
 export const PR_URL_PLACEHOLDER = '{{archify:pr-url}}';
@@ -7,24 +9,8 @@ export const PACK_END = '<!-- archify-pr-pack:end -->';
 export const RISK_VERDICTS = ['SAFE', 'LOW RISK', 'MERGEABLE', 'NO IMPACT', 'VERIFIED PR'];
 const CHANGE_GLYPH = { added: '+ added', modified: '~ modified', removed: '− removed', unchanged: '· unchanged' };
 
-export function sha256(text) {
-  return createHash('sha256').update(text).digest('hex');
-}
-
 export function assetPlaceholder(assetId) {
   return `{{archify:asset:${assetId}}}`;
-}
-
-export function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(value) {
-  return escapeHtml(value).replace(/\r?\n/g, ' ');
 }
 
 // Risk verdicts are never produced by Archify; refuse to repeat authored ones.
@@ -45,18 +31,6 @@ export function assertNoRiskVerdict(text, subject) {
     error.verdict = verdict;
     throw error;
   }
-}
-
-// GitHub renders a stray underline below the image unless <a>, <picture>
-// and </picture></a> stay on one line.
-export function themedPicture({ light, dark, alt }) {
-  return `<a href="${escapeAttr(light)}"><picture><source media="(prefers-color-scheme: dark)" srcset="${escapeAttr(dark)}"><img alt="${escapeAttr(alt)}" src="${escapeAttr(light)}"></picture></a>`;
-}
-
-export function renderImage({ platform, light, dark, alt }) {
-  if (platform === 'github' && light && dark) return themedPicture({ light, dark, alt });
-  const single = light || dark;
-  return `![${alt.replace(/[\[\]]/g, ' ')}](${single})`;
 }
 
 function renderStats(stats) {

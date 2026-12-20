@@ -144,7 +144,7 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /Archify is ready\./);
 });
 
-test('cli: doctor counts every missing Explainer and Story runtime file exactly once', () => {
+test('cli: doctor counts missing shared, Explainer and Story runtime files exactly once', () => {
   const installedRoot = path.join(tmp, 'missing-story-and-explainer-runtime');
   copyInstalledSkill(installedRoot);
   const filesIn = dir => fs.readdirSync(path.join(installedRoot, dir), { withFileTypes: true })
@@ -152,7 +152,11 @@ test('cli: doctor counts every missing Explainer and Story runtime file exactly 
     .map(entry => path.join(dir, entry.name));
   const files = [
     ...filesIn('story'),
-    path.join('story', 'vendor', 'html-parser.mjs'),
+    ...filesIn('shared'),
+    path.join('shared', 'vendor', 'html-parser.mjs'),
+    ...['check-html', 'native-output-check', 'svg-output', 'generated-architecture']
+      .map(name => path.join('renderers', 'shared', name + '.mjs')),
+    path.join('bin', 'cli', 'explainer-input.mjs'),
     ...filesIn('explainer'),
     path.join('explainer', 'vendor', 'pele', 'core.js'),
     ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),
@@ -163,6 +167,8 @@ test('cli: doctor counts every missing Explainer and Story runtime file exactly 
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[missing\] Story runtime and playback assets/);
+  assert.match(result.stdout, /\[missing\] Shared artifact runtime/);
+  assert.match(result.stdout, /\[missing\] Standalone schema validators/);
   assert.match(result.stdout, /\[missing\] Explainer runtime and reader assets/);
   assert.match(result.stderr, new RegExp(`Archify is not ready: ${files.length} required files missing\\.`));
 });

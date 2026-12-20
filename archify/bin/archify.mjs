@@ -78,6 +78,9 @@ async function commandDoctor() {
 
   const requiredFiles = [
     ['Core template', 'assets/template.html'],
+    ['Shared artifact runtime',
+      'shared/markdown.mjs', 'shared/diagram-markup.mjs', 'shared/vendor/html-parser.mjs',
+      'renderers/shared/svg-output.mjs', 'renderers/shared/check-html.mjs', 'renderers/shared/native-output-check.mjs'],
     ['MCP server', 'mcp/server.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],
     ['Visual-check runtime',
@@ -223,15 +226,13 @@ async function commandDoctor() {
     }
   }
 
-  const validators = path.join(skillRoot, 'renderers/shared/generated-validators.mjs');
-  const validatorsExist = fs.existsSync(validators);
+  const validators = 'renderers/shared/generated-validators.mjs';
+  const missingValidators = countMissingFiles([validators, 'renderers/shared/generated-architecture.mjs']);
   let validatorModule = null;
   let validatorsValid = false;
-  if (!validatorsExist) {
-    recordMissingPath(validators);
-  } else {
+  if (!missingValidators) {
     try {
-      const module = await import(`${pathToFileURL(validators).href}?doctor=${Date.now()}`);
+      const module = await import(`${pathToFileURL(path.join(skillRoot, validators)).href}?doctor=${Date.now()}`);
       validatorsValid = Object.keys(examples).every((type) => typeof module[type] === 'function');
       if (validatorsValid) validatorModule = module;
     } catch {
@@ -241,9 +242,9 @@ async function commandDoctor() {
   checks.push({
     label: 'Standalone schema validators',
     ok: validatorsValid,
-    missing: validatorsExist ? 0 : 1,
-    invalid: validatorsExist && !validatorsValid ? 1 : 0,
-    failureLabel: validatorsExist ? 'invalid' : 'missing',
+    missing: missingValidators,
+    invalid: !missingValidators && !validatorsValid ? 1 : 0,
+    failureLabel: missingValidators ? 'missing' : 'invalid',
   });
 
   for (const [type, example] of Object.entries(examples)) {
@@ -363,10 +364,13 @@ async function commandDoctor() {
   }
 
   const explainerRuntime = ['parse.mjs', 'validate.mjs', 'inline.mjs', 'sources.mjs', 'writing.mjs', 'diagrams.mjs', 'diagram-worker.mjs', 'prepare.mjs', 'patch.mjs', 'diff.mjs', 'revision.mjs', 'layout.mjs', 'render.mjs', 'check.mjs', 'browser-check.mjs', 'charts.mjs', 'chart-series.mjs', 'page-bundle.mjs', 'vendor/pele/core.js', 'vendor/pele/diagrams/pie.js', 'vendor/pele/diagrams/xychart.js', 'vendor/pele/diagrams/quadrantChart.js', 'vendor/pele/diagrams/sankey.js', 'vendor/pele/diagrams/radar.js', 'vendor/pele/diagrams/venn.js', 'reader.css', 'image.css', 'reader.js'];
-  const missingExplainerRuntime = countMissingFiles(explainerRuntime.map((file) => path.join('explainer', file)));
+  const missingExplainerRuntime = countMissingFiles([
+    'bin/cli/explainer-input.mjs',
+    ...explainerRuntime.map((file) => path.join('explainer', file)),
+  ]);
   checks.push({label:'Explainer runtime and reader assets',ok:missingExplainerRuntime===0,missing:missingExplainerRuntime});
 
-  const storyRuntime = ['cli.mjs','tool.mjs','output.mjs','svg-bake.mjs','component-stage.mjs','choreography-plan.mjs','story-primitives.mjs','story-svg.mjs','code-highlight.mjs','story-pptx.mjs','story-stage-html.mjs','story-stage-runtime.js','story-plan.mjs','story.js','story.css','story-audio.js','story-container.js','story-export.js','story-attachment.mjs','story-attachment.js','story-attachment.css','messages.json','scope-field.js','brand.svg','native-motion.js','vendor/html-parser.mjs'];
+  const storyRuntime = ['cli.mjs','tool.mjs','output.mjs','svg-bake.mjs','component-stage.mjs','choreography-plan.mjs','story-primitives.mjs','story-svg.mjs','code-highlight.mjs','story-pptx.mjs','story-stage-html.mjs','story-stage-runtime.js','story-plan.mjs','story.js','story.css','story-audio.js','story-container.js','story-export.js','story-attachment.mjs','story-attachment.js','story-attachment.css','messages.json','scope-field.js','brand.svg','native-motion.js'];
   const missingStoryRuntime = countMissingFiles(storyRuntime.map((file) => path.join('story', file)));
   checks.push({label:'Story runtime and playback assets',ok:missingStoryRuntime===0,missing:missingStoryRuntime});
 

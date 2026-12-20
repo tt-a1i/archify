@@ -437,7 +437,7 @@ test('export-svg omits only generator metadata when meta.feedback_links is false
 });
 
 test('export-svg preserves drilldown nodes without exporting their HTML navigation', async () => {
-  const { parse: parseSvg } = await import('../archify/story/vendor/html-parser.mjs');
+  const { parse: parseSvg } = await import('../archify/shared/vendor/html-parser.mjs');
   const name = 'drilldown-integrations.architecture.json';
   const input = path.join(skillRoot, 'examples', name);
   const canonical = extractCanonicalSvg(await renderHtml('architecture', name));

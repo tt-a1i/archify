@@ -24,7 +24,10 @@ const REQUIRED_INPUTS = new Set([
   'archify/scripts/update-contract.mjs',
   'archify/skill-release.json',
 ]);
+// Older release trees (including pinned DSH sources) predate some splits.
+// Require these files only when the staged runtime references them.
 const RUNTIME_DEPENDENCIES = Object.freeze([
+  'archify/renderers/shared/generated-architecture.mjs',
   'archify/renderers/shared/atomic-output.mjs',
   'archify/renderers/shared/output-path.mjs',
   'archify/renderers/shared/path-semantics.mjs',

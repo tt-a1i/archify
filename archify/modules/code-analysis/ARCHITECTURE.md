@@ -16,6 +16,8 @@ node bin/archify.mjs start "/path/to/project" --ir architecture.json
 
 Without `--ir`, opening the URL starts the standalone workbench and Atlas.
 `prepare` runs the same analysis once, writes a portable report and exits.
+Both commands use `bin/analysis-session.mjs` to deliver the optional diagram,
+run the worker and publish the result. Only `bin/serve.mjs` starts an HTTP server.
 With `--pr` or `--base` and `--head`, the workbench compares two pinned
 Git snapshots. See [commit review](docs/USAGE.md#offline-review-of-two-local-commits).
 
@@ -149,6 +151,7 @@ Source references with line numbers show a nine-line context window and highligh
 - `lib/`: the data stages (extract → graph → evaluate), config merging, intermediate-data checks, review (`review.mjs`: baseline, run comparison and comparability), AI tasks (`task.mjs`: task model and Markdown rendering) and evidence checks (`evidence.mjs`: captured source against the working tree).
 - `bin/check.mjs`: headless analysis for terminals and CI; `bin/task.mjs`: AI task export and evidence check; `bin/analyze-run.mjs`: one analysis run in a child process for the server.
 - `overlay/`: mapping and browser presentation; `overlay/page.mjs` is the whole analysis for one delivered page; `overlay/client/` holds the browser scripts and styles as plain files, inlined at build time by `overlay/client-assets.mjs`. `overlay/` builds on `lib/`, never the reverse.
+- `overlay/atlas.mjs` projects analysis results into the Atlas data. `overlay/atlas-view.mjs` combines the shared `atlas-2d.mjs` view with the 3D client for authored diagrams. The standalone GitHub Action selects the 2D view for every run.
 - `schemas/`: raw-facts, module-graph, findings, baseline, and AI task contracts, with their validator (`validate.mjs`) and the cross-reference invariants a JSON schema cannot express (`semantics.mjs`), imported through `schemas/index.mjs`.
 - `test/`: regression tests, small source fixtures, and expected extraction results.
 - `docs/`: usage and technical documentation.

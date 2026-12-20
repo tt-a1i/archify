@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
-import { publishStorySvgOutputs } from '../../story/output.mjs';
+import { publishStorySvgOutputs } from './svg-output.mjs';
 import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, hasFeedbackFooter, loadViewerStyles } from './svg-bake.mjs';
 

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sha256 } from '../../archify/pr/markdown.mjs';
+import { sha256 } from '../../archify/shared/markdown.mjs';
 import { publishOutputAtomically } from '../../archify/renderers/shared/cli.mjs';
 import { createOwnedTempDirectory } from '../../archify/renderers/shared/owned-temp-directory.mjs';
 import { ActionError, inputs, readEvent, workspacePath } from './lib/inputs.mjs';

@@ -30,7 +30,7 @@ const modes = Object.keys(rendererBrowser);
 const rendererPath = new RegExp(`^archify/(?:renderers/(${modes.join('|')})/|schemas/(${modes.join('|')})\\.schema\\.json$)`);
 const dispatch = 'archify/bin/cli/dispatch.mjs';
 const maintenance = 'archify/bin/cli/maintenance-commands.mjs';
-const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
+const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|generated-architecture|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
 // Review export and PR pack code renders through the Viewer styles and ships in the package.
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
 const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;
@@ -57,6 +57,7 @@ const packagedDocs = new Set([
 const actionMirrorInputs = new Set([
   'scripts/build-action-mirror.mjs', 'integrations/github-action/action.yml', 'integrations/github-action/MARKETPLACE.md',
 ]);
+const isActionMirrorInput = name => actionMirrorInputs.has(name) || /^integrations\/github-action\/mirror\/[^/]+\.mjs$/.test(name);
 const gates = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
 const storyPresentationFiles = new Set([
   'component-stage.mjs', 'story-primitives.mjs', 'story-svg.mjs', 'story-pptx.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
@@ -139,7 +140,7 @@ export function classifyPaths(paths, onFullPath) {
     if (/^README(?:_EN|_ZH|_JA|_KO)?\.md$/.test(name)) { own('readme'); continue; }
     if (name === 'CHANGELOG.md') { own('changelog'); continue; }
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
-    if (actionMirrorInputs.has(name)) { own('github-action'); continue; }
+    if (isActionMirrorInput(name)) { own('github-action'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
     if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
     if (name.startsWith('.agents/skills/archify-tuning/')) {
@@ -245,6 +246,7 @@ export function classifyPaths(paths, onFullPath) {
         media.add('full'); // Trace timing and link markup reach both Viewer and Story exports.
       }
       if (name === 'archify/renderers/shared/diagram-semantics.mjs') own('diagram-semantics');
+      if (/\/generated-(?:architecture|validators)\.mjs$/.test(name)) own('schema');
       sharedRenderChanged = true;
       own('renderer'); plan.generated = plan.browser = plan.package = true; continue;
     }
@@ -349,7 +351,7 @@ export function classifyPaths(paths, onFullPath) {
     name === 'test/core-smoke.test.mjs' ||
     !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) ||
       /^(website\/|docs\/|journal\/(?:geo-|research-[^/]+\.md$)|tools\/contributor-cards\/|\.agents\/skills\/archify-tuning\/|\.github\/ISSUE_TEMPLATE\/|community\/)/.test(name) ||
-      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) ||
+      name === 'llms.txt' || name === 'server.json' || isActionMirrorInput(name) ||
       name === 'integrations/github-action/README.md' || packagedDocs.has(name) || /^[^/]+\.md$/.test(name))));
   return plan;
 }
@@ -368,7 +370,7 @@ const windowsInputs = [
   /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
   /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
   /^archify\/modules\/code-analysis\/(?:extract\/(?:java|kotlin)\/|bin\/task\.|lib\/task(?:-command)?\.|test\/(?:java-|task-command))/,
-  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|scripts\/check-update\.mjs)/,
+  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|explainer-input|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|renderers\/shared\/svg-output\.mjs|scripts\/check-update\.mjs)/,
   /(?:^|[-/])(?:windows|shell)(?:[-./]|$)|\.(?:cmd|ps1|bat|sh|java)$/,
   javaBindingBenchmark,
 ];

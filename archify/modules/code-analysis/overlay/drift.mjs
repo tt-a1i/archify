@@ -1,5 +1,4 @@
-import { clientAsset } from './client-assets.mjs';
-import { scriptSafeJson } from './inject.mjs';
+import { clientAsset, scriptSafeJson } from './client-assets.mjs';
 import { fail } from '../core/index.mjs';
 import { driftTask } from '../lib/drift-verification.mjs';
 

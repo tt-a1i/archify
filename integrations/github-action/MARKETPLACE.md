@@ -9,7 +9,9 @@ GitHub Marketplace requires `action.yml` at the repository root. The builder wri
 - The Action runs `auto`, `compare` and `code-analysis` with Git, Bash and Node.js 20 or 22. All parsers ship in the mirror. No npm install or Archify checkout is needed on the runner.
 - A private CLI runs Architecture comparison, SVG export and Code Analysis `prepare`. When JavaScript or TypeScript analysis includes a diagram, `prepare` also runs `deliver architecture` for the component drift check. The temporary analysis view uses only 2D assets.
 - Source analysis and other-language counts cover `ts` (JavaScript and TypeScript), `py` (Python), `java` and `kotlin`. The Action rejects `go`, `rust`, `c` and `cpp`. Their extractors are excluded entirely.
-- The builder places the shared Markdown, HTML parsing, diagram checking and SVG publication helpers under `archify/shared/` and adjusts their imports in the generated files. The HTML parser licenses are in `archify/shared/vendor/`. The mirror omits the general CLI dispatcher, MCP server, Explainer, Story, PR pack, other diagram renderers, Atlas 3D and Three.js.
+- The Action and the full Skill use the same Markdown, HTML parsing, native diagram checking and SVG publication modules under `archify/shared/` and `archify/renderers/shared/`. The Action selects the Architecture validator and rejects Explainer HTML. The HTML parser licenses are in `archify/shared/vendor/`. The mirror omits the general CLI dispatcher, MCP server, Explainer, Story, PR pack, other diagram renderers, Atlas 3D and Three.js.
+
+The builder copies runtime modules byte for byte. For a different entry point or a narrower feature set, `MIRROR_MODULES` in `scripts/build-action-mirror.mjs` selects complete files from `integrations/github-action/mirror/`. Their relative imports resolve at the installed paths in the mirror. Keep lazy subprocess entry points and runtime assets in the builder's explicit inventory.
 
 ## 3-minute launch checklist
 

@@ -2,7 +2,7 @@ import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {parse} from './vendor/html-parser.mjs';
+import {parse} from '../shared/vendor/html-parser.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 export function attachStory(nativeHtml,storyHtml){

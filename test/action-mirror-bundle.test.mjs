@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import { isBuiltin } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import ts from '../archify/modules/code-analysis/vendor/typescript.cjs';
+import { architecture } from '../archify/renderers/shared/generated-validators.mjs';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -56,6 +57,28 @@ function listFilesWithHashes(root) {
   };
   walk(root);
   return entries;
+}
+
+function assertRuntimeBytes(entries) {
+  // Keep the exceptions independent of the builder. Every other file,
+  // including lazy imports and vendored assets, must match its source.
+  const metadata = new Set(['action.yml', 'README.md', 'archify/package.json', 'archify/modules/code-analysis/package.json']);
+  const variants = new Map([
+    ['archify/bin/archify.mjs', 'archify.mjs'],
+    ['archify/modules/code-analysis/extract/index.mjs', 'adapters.mjs'],
+    ['archify/modules/code-analysis/lib/external.mjs', 'external.mjs'],
+    ['archify/modules/code-analysis/overlay/atlas-view.mjs', 'atlas-view.mjs'],
+    ['archify/renderers/shared/check-html.mjs', 'check-html.mjs'],
+    ['archify/renderers/shared/generated-validators.mjs', 'generated-validators.mjs'],
+  ]);
+  for (const [rel, digest] of entries) {
+    if (metadata.has(rel)) continue;
+    const source = variants.has(rel) ? path.join('integrations/github-action/mirror', variants.get(rel)) : rel;
+    const bytes = fs.readFileSync(path.join(repoRoot, source));
+    assert.equal(digest, createHash('sha256').update(bytes).digest('hex'), rel);
+    variants.delete(rel);
+  }
+  assert.deepEqual([...variants.keys()], [], 'missing Action modules');
 }
 
 function initGitWorkspace(t) {
@@ -129,7 +152,7 @@ function runMirrorAction(mirrorDir, workspaceDir, env = {}, args = [], expectedS
   return { ...result, values, receipt, markdown: fs.readFileSync(summary, 'utf8').trimEnd() };
 }
 
-test('action mirror is deterministic, minimal, and has valid Marketplace root metadata', t => {
+test('action mirror is deterministic, minimal, and has valid Marketplace root metadata', async t => {
   const mirrorA = makeTempDir(t, 'archify-mirror-a-');
   const mirrorB = makeTempDir(t, 'archify-mirror-b-');
 
@@ -140,6 +163,7 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   assert.equal(summaryA.totalBytes, summaryB.totalBytes);
   const entries = listFilesWithHashes(mirrorA);
   assert.deepEqual(entries, listFilesWithHashes(mirrorB));
+  assertRuntimeBytes(entries);
   assert.equal(summaryA.fileCount, entries.length);
   assert.equal(summaryA.totalBytes, entries.reduce((sum, [, , size]) => sum + size, 0));
 
@@ -148,9 +172,12 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
     /(^|\/)(?:website|docs|examples|references|test|viewer|\.github|node_modules)\//,
     /pnpm-lock\.yaml$/, /\.ts$/,
     /^archify\/(?:mcp|explainer|story|pr)\//,
-    /^archify\/bin\/cli\/dispatch\.mjs$/,
+    /^archify\/bin\/cli\/(?:dispatch|artifact-commands|delivery-capabilities|explainer-input)\.mjs$/,
+    /^archify\/bin\/(?:open-artifact|update-notice)\.mjs$/,
+    /^archify\/renderers\/shared\/excalidraw-/,
     /^archify\/renderers\/(?!architecture\/|shared\/)/,
-    /\/(?:three\.min\.js|atlas3d\.[^/]+)$/,
+    /^archify\/modules\/code-analysis\/(?:import\/|bin\/serve\.mjs$|overlay\/vendor\/)/,
+    /\/atlas3d\.[^/]+$/,
     /^archify\/modules\/code-analysis\/extract\/(?:go|rust|c|cpp)\//,
   ]) {
     assert.deepEqual(files.filter(file => forbidden.test(file)), [], `Unexpected bundled files matching ${forbidden}`);
@@ -190,11 +217,11 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   const mainEntry = path.join(mirrorA, ...match[1].split('/'));
   assert.ok(fs.existsSync(mainEntry) && fs.statSync(mainEntry).isFile(), `Missing entrypoint: ${match[1]}`);
 
-  // Only the shared Markdown helper moves out of the PR pack.
-  for (const rel of ['run.mjs', 'lib/engines.mjs', 'lib/github.mjs', 'lib/inputs.mjs', 'lib/report.mjs', 'lib/snapshots.mjs']) {
-    const source = fs.readFileSync(path.join(repoRoot, 'integrations', 'github-action', rel), 'utf8');
-    const mirrored = fs.readFileSync(path.join(mirrorA, 'integrations', 'github-action', rel), 'utf8');
-    assert.equal(mirrored, source.replace('archify/pr/markdown.mjs', 'archify/shared/markdown.mjs'), rel);
+  // Both stages require the reviewed checker entrypoint before importing it.
+  const stages = await import(pathToFileURL(path.join(mirrorA, 'archify/renderers/shared/artifact-stages.mjs')));
+  const renderer = path.join(mirrorA, 'archify/renderers/architecture/render-architecture.mjs');
+  for (const stage of [stages.checkerPath, renderer]) {
+    assert.ok(stages.canInlineStage(stage, {}), stage);
   }
 
   // Required Marketplace README & license compliance files.
@@ -203,7 +230,7 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   assert.ok(readme.includes('https://github.com/tt-a1i/archify'));
   for (const legal of [
     'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'archify/assets/JetBrainsMono-OFL.txt',
-    'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
+    'archify/shared/vendor/README.md', 'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
     'archify/modules/code-analysis/vendor/LICENSES.txt', 'archify/modules/code-analysis/extract/py/upstream/LICENSE.txt',
   ]) {
     assert.ok(fs.existsSync(path.join(mirrorA, ...legal.split('/'))), `Missing ${legal}`);
@@ -214,6 +241,56 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   const failResult = spawnSync(process.execPath, [packager, '--out', mirrorA], { encoding: 'utf8', env: baseEnv });
   assert.notEqual(failResult.status, 0);
   assert.match(failResult.stderr, /must be empty/);
+});
+
+test('the mirror preserves Architecture validation and rejects unavailable capabilities', async t => {
+  const mirror = makeTempDir(t, 'archify-mirror-runtime-');
+  buildMirror(mirror);
+  const load = rel => import(pathToFileURL(path.join(mirror, 'archify', rel)));
+  const validators = await load('renderers/shared/generated-validators.mjs');
+  assert.deepEqual(Object.keys(validators), ['architecture']);
+  const validate = validators.architecture;
+  assert.equal(validate.length, architecture.length);
+  assert.deepEqual(validate.evaluated, architecture.evaluated);
+  const valid = JSON.parse(fixture('head'));
+  const nested = structuredClone(valid);
+  delete nested.components[0].id;
+  const nonPortable = structuredClone(valid);
+  nonPortable.meta.output = 'é'.repeat(128) + '.html';
+  const context = { instancePath: '/payload' };
+  for (const [document, keyword] of [[valid, null], [nested, 'required'], [nonPortable, 'portablePath'], [valid, null]]) {
+    assert.equal(validate(document, context), architecture(document, context));
+    assert.deepEqual(validate.errors, architecture.errors);
+    if (keyword) assert.ok(validate.errors.some(error => error.keyword === keyword));
+    else assert.equal(validate.errors, null, 'successful validation clears previous diagnostics');
+  }
+
+  const { checkRenderOutputHtml } = await load('scripts/check-render-output.mjs');
+  assert.throws(() => checkRenderOutputHtml('<html data-archify-artifact="explainer">'), /Explainer HTML is unsupported/);
+  const workspace = makeTempDir(t, 'archify-mirror-capabilities-');
+  const cli = (...args) => spawnSync(process.execPath, [path.join(mirror, 'archify/bin/archify.mjs'), ...args], {
+    cwd: workspace, encoding: 'utf8', timeout: 30_000, env: baseEnv,
+  });
+  for (const args of [['deliver', 'explainer'], ['export-excalidraw', 'architecture'], ['code-analysis', 'serve']]) {
+    const result = cli(...args);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /archify-action:/);
+  }
+  const open = cli('deliver', 'architecture', 'input.json', 'out.html', '--open', '--json');
+  assert.equal(open.status, 2, open.stderr);
+  assert.equal(JSON.parse(open.stdout).diagnostics[0].subject.option, '--open');
+  assert.deepEqual(fs.readdirSync(workspace), []);
+
+  fs.writeFileSync(path.join(workspace, 'index.ts'), 'export const id = 1;\n');
+  const { extractFacts, buildGraph, evaluateGraph } = await load('modules/code-analysis/lib/analysis.mjs');
+  const { facts, config } = extractFacts(workspace, { language: 'ts' });
+  const graph = buildGraph(facts, config);
+  assert.throws(() => evaluateGraph(graph, { ...config, external: {} }, facts, { root: workspace }),
+    error => error.diagnostics?.[0]?.code === 'external/unsupported');
+  const { buildOverlay } = await load('modules/code-analysis/overlay/inject.mjs');
+  const { html } = buildOverlay({ ir: valid, graph, facts, html: '<div class="toolbar"></div><svg data-node-id="a"></svg>' });
+  assert.ok(html.includes('id="bauify-atlas-script"'));
+  assert.ok(!html.includes('id="bauify-three"') && !html.includes('id="bauify-atlas3d-script"'));
 });
 
 test('isolated mirror compares architecture diagrams and analyzes all four Action languages', t => {
@@ -334,7 +411,9 @@ test('packager skips untracked files and rejects symlinks and missing runtime de
     stdio: 'pipe',
     env: baseEnv,
   });
-  execFileSync('git', ['-C', cloneDir, 'checkout', '--quiet', 'HEAD'], {
+  // Exercise the staged layout during a move, even before the first commit.
+  const tree = execFileSync('git', ['write-tree'], { cwd: repoRoot, encoding: 'utf8', env: baseEnv }).trim();
+  execFileSync('git', ['-C', cloneDir, 'read-tree', '--reset', '-u', tree], {
     stdio: 'pipe',
     env: baseEnv,
   });
@@ -378,6 +457,8 @@ test('packager skips untracked files and rejects symlinks and missing runtime de
     'archify/modules/code-analysis/extract/kotlin/parse.mjs',
     'archify/modules/code-analysis/schemas/raw-facts.schema.json',
     'archify/locales/zh-CN.json',
+    'archify/renderers/shared/generated-architecture.mjs',
+    'integrations/github-action/mirror/check-html.mjs',
   ]) {
     const source = path.join(cloneDir, rel);
     fs.renameSync(source, source + '.hidden');

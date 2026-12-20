@@ -246,9 +246,10 @@ that need the same cross-platform acceptance boundary should use that wrapper.
 
 At development time, `scripts/generate-validators.mjs` compiles the ten native
 diagrams, Explainer, Story choreography and PR pack schemas with ajv's draft 2020-12 standalone generator using `strict: true` and
-`allErrors: true`. The generated `renderers/shared/generated-validators.mjs`
-is committed and shipped with the skill, so runtime validation has no npm or
-network dependency. `renderers/shared/validator.mjs` applies the matching
+`allErrors: true`. The Skill ships both generated modules in `renderers/shared/`.
+`generated-validators.mjs` re-exports Architecture from `generated-architecture.mjs`
+so the standalone Action can ship that validator alone. Neither runtime needs
+npm or a network connection. `renderers/shared/validator.mjs` applies the matching
 standalone validator before the renderer's own layout checks.
 The shared loader rejects duplicate authored relationship IDs
 (`relationship/duplicate-id`) and missing IDs on payload-bearing messages

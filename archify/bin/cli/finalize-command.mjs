@@ -8,7 +8,6 @@ import {
   extractRepoRootArgs,
   fail,
   formatDiagnostics,
-  prepareExplainerInput,
   rendererPath,
   rejectCliArgument,
   setCliExitCode,
@@ -127,11 +126,11 @@ async function commandFinalize(rawArgs, cliPath) {
   let explainerTemporary;
   try {
     const prepareCandidate = type === 'explainer' ? async (bytes, inputPath) => {
+      const { prepareExplainerInput, writePreparedBundle } = await import('./explainer-input.mjs');
       const preparedExplainer = await prepareExplainerInput(bytes, inputPath, {
         repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode,
       });
       const { createOwnedTempDirectory } = await import('../../renderers/shared/owned-temp-directory.mjs');
-      const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
       explainerTemporary = createOwnedTempDirectory('archify-explainer-finalize-');
       const preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
       return { preparedExplainer, env: { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } };
