@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { validateCase, verifyCase } from '../scripts/case-evidence.mjs';
 import { buildCases, renderedCases } from '../scripts/build-gallery.mjs';
 import { fixture } from './helpers/repository-evidence-fixture.mjs';
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { runFast } from './helpers/cli.mjs';
 
 test('published architecture inventory and offline snapshots agree in both directions', () => {
@@ -55,6 +57,21 @@ test('snapshots bind exact bytes and verified citations but confer no CLI trust'
   fs.mkdirSync(path.join(root, 'cases'));
   fs.copyFileSync(input, path.join(root, entry.input));
   fs.mkdirSync(path.join(root, 'docs/cases'), { recursive: true });
-  await assert.rejects(buildCases(root, root, [entry]), /ENOENT.*evidence.json/);
+  await assert.rejects(buildCases(root, root, [entry], { tracked: null }), /ENOENT.*evidence.json/);
   assert(!fs.existsSync(path.join(root, entry.artifact)));
+
+  // Verify isolated gitEnv bypasses global url.*.insteadOf rewrites during admission.
+  const badGitConfig = path.join(root, 'rewrite.gitconfig');
+  fs.writeFileSync(badGitConfig, '[url "https://mirror.invalid/"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = https://github.com/\n');
+  assert.throws(() => verifyCase(bytes, root, { gitEnv: { ...process.env, GIT_CONFIG_GLOBAL: badGitConfig } }), /origin/i);
+  const isolated = verifyCase(bytes, root, {
+    gitEnv: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull },
+  });
+  assert.deepEqual(isolated, snapshot);
+});
+
+test('siteArtifact renders published architecture cases through buildCases', () => {
+  const htmlPath = siteArtifact('cases/mco-runtime.architecture.html');
+  assert.ok(fs.existsSync(htmlPath));
+  assert.match(fs.readFileSync(htmlPath, 'utf8'), /MCO Runtime Architecture/);
 });

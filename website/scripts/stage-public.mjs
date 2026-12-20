@@ -83,12 +83,13 @@ export function stagePublic(repo, target) {
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.copyFileSync(source, output);
   }
+  return new Set(files);
 }
 
 export async function stageSite(repo, target) {
-  stagePublic(repo, target);
+  const tracked = stagePublic(repo, target);
   await buildGallery(target);
-  await buildCases(target, repo);
+  await buildCases(target, repo, renderedCases, { tracked });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

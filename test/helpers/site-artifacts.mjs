@@ -35,6 +35,10 @@ export function siteArtifact(relative) {
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const input = item ? path.join(path.dirname(output), path.basename(item.input)) : stageCaseInput(entry);
   if (item) fs.copyFileSync(path.join(repo, 'archify/examples', item.input), input);
-  execFileSync(process.execPath, [path.join(repo, 'archify/bin/archify.mjs'), 'render', item?.type ?? entry.render, input, output]);
+  if (entry?.render === 'architecture') {
+    execFileSync(process.execPath, [path.join(repo, 'scripts/build-gallery.mjs'), '--case', entry.artifact, fixtureRoot()]);
+  } else {
+    execFileSync(process.execPath, [path.join(repo, 'archify/bin/archify.mjs'), 'render', item?.type ?? entry.render, input, output]);
+  }
   return output;
 }

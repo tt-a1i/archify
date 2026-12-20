@@ -1570,6 +1570,10 @@ test('upstream admission is limited to changed architecture pairs on PRs', () =>
   assert.deepEqual(changedCases(context, () => unrelated.join('\0')), []);
   assert.deepEqual(changedCases({ ...context, event: 'push' }, git), []);
   assert.equal(workflow.jobs['case-admission'].if, "github.event_name == 'pull_request' && needs.scope.outputs.caseAdmission != '[]'");
+  const baseCheckout = workflow.jobs['case-admission'].steps.find(step => step.with?.path === '.admission-base');
+  assert.equal(baseCheckout?.with?.ref, '${{ github.event.pull_request.base.sha }}');
+  const admitStep = workflow.jobs['case-admission'].steps.find(step => step.name === 'Verify changed cases against pinned GitHub objects');
+  assert.match(admitStep.run, /node \.admission-base\/scripts\/case-evidence\.mjs --admit --cases-dir docs\/cases/);
   assert.ok(workflow.jobs['canonical-test'].needs.includes('case-admission'));
   const admissionGate = workflow.jobs['canonical-test'].steps.find(step => step.name === 'Require changed case admission');
   assert.ok(admissionGate);

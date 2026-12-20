@@ -140,7 +140,10 @@ test('staged MCO case matches verified CLI delivery byte for byte', needsPinnedM
       '--repo-root',
       pinnedMcoRoot,
       '--json',
-    ], { encoding: 'utf8' });
+    ], {
+      encoding: 'utf8',
+      env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ARCHIFY_UPDATE_NOTICE_DISABLED: '1' },
+    });
     assert.equal(delivered.status, 0, `${delivered.stdout}\n${delivered.stderr}`);
     assert.equal(JSON.parse(delivered.stdout).ok, true);
     assert.equal(

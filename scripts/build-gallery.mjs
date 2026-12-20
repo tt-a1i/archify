@@ -57,8 +57,9 @@ function assertNoSymlinkSegments(base, segments, message) {
   }
 }
 
-export async function buildCases(root, repo = repoRoot, entries = renderedCases) {
+export async function buildCases(root, repo = repoRoot, entries = renderedCases, { tracked } = {}) {
   assertDestination(root);
+  let trackedFiles = tracked;
   for (const { input, artifact, render: type } of entries) {
     for (const file of [input, artifact]) {
       if (!/^cases\/(?:[\w-]+\/)*[\w-][\w.-]+$/.test(file)) throw new Error(`Invalid case path: ${file}`);
@@ -72,6 +73,13 @@ export async function buildCases(root, repo = repoRoot, entries = renderedCases)
     let snapshot;
     if (type === 'architecture') {
       const file = 'docs/' + input.replace(/\.json$/, '.evidence.json');
+      if (trackedFiles === undefined) {
+        trackedFiles = new Set(execFileSync('git', ['ls-files', '-z', '--', 'docs/cases/'],
+          { cwd: repo, encoding: 'utf8' }).split('\0'));
+      }
+      if (trackedFiles !== null && !trackedFiles.has(file)) {
+        throw new Error(`Expected tracked case evidence: ${file}`);
+      }
       assertNoSymlinkSegments(repo, file.split('/'), `Refusing case evidence symlink: ${file}`);
       snapshot = JSON.parse(fs.readFileSync(path.join(repo, file)));
       if (!snapshot) throw new Error(`Missing evidence: ${file}`);
@@ -156,10 +164,17 @@ export async function buildGallery(outputRoot) {
 }
 
 if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const parent = path.join(repoRoot, 'out');
-  if (!process.argv[2]) fs.mkdirSync(parent, { recursive: true });
-  const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(parent, 'site-'));
-  const manifest = await buildGallery(output);
-  console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
-  console.log(path.join(output, 'gallery/manifest.json'));
+  if (process.argv[2] === '--case') {
+    const [, , , target, dest] = process.argv;
+    const entry = new Map(renderedCases.map(item => [item.artifact, item])).get(target);
+    if (!entry || !dest) throw new Error(`Usage: build-gallery.mjs --case <artifact> <outputRoot>`);
+    await buildCases(path.resolve(dest), repoRoot, [entry]);
+  } else {
+    const parent = path.join(repoRoot, 'out');
+    if (!process.argv[2]) fs.mkdirSync(parent, { recursive: true });
+    const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(parent, 'site-'));
+    const manifest = await buildGallery(output);
+    console.log(`gallery ${manifest.entryCount} artifacts / ${manifest.checkCount} checks`);
+    console.log(path.join(output, 'gallery/manifest.json'));
+  }
 }

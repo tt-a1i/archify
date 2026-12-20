@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { stagePublic, stageSite } from '../scripts/stage-public.mjs';
+import { buildCases, renderedCases } from '../../scripts/build-gallery.mjs';
 
 test('public staging retains required downloads, site assets and published cases', async t => {
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-public-assets-'));
@@ -185,4 +186,30 @@ test('public staging excludes internal and untracked files and rejects symlinks 
     fs.symlinkSync(path.join(root, 'outside'), specs, 'junction');
     assert.throws(() => stagePublic(root, output), /symlink/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('site staging rejects a valid but untracked architecture evidence snapshot', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-untracked-evidence-'));
+  const output = path.join(root, 'out');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  git('init');
+  const write = (file, content) => {
+    const dest = path.join(root, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content);
+  };
+  write('docs/cases/mco-runtime.architecture.json', fs.readFileSync(path.join(repo, 'docs/cases/mco-runtime.architecture.json')));
+  git('add', 'docs/cases/mco-runtime.architecture.json');
+  // Valid snapshot exists on disk, but is NOT tracked in Git index.
+  write('docs/cases/mco-runtime.architecture.evidence.json', fs.readFileSync(path.join(repo, 'docs/cases/mco-runtime.architecture.evidence.json')));
+  const tracked = stagePublic(root, output);
+  const mco = renderedCases.find(entry => entry.artifact === 'cases/mco-runtime.architecture.html');
+  await assert.rejects(() => buildCases(output, root, [mco], { tracked }), /Expected tracked case evidence: docs\/cases\/mco-runtime\.architecture\.evidence\.json/);
+  await assert.rejects(() => buildCases(output, root, [mco]), /Expected tracked case evidence: docs\/cases\/mco-runtime\.architecture\.evidence\.json/);
+  git('add', 'docs/cases/mco-runtime.architecture.evidence.json');
+  const trackedAfter = stagePublic(root, output);
+  await buildCases(output, root, [mco], { tracked: trackedAfter });
+  assert.equal(fs.existsSync(path.join(output, mco.artifact)), true);
 });
