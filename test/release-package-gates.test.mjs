@@ -796,25 +796,57 @@ test('built archives contain the embedded notifier runtime', () => {
 
 test('archive build excludes untracked files and external symlinks from the live working tree', () => {
   const marker = `.package-negative-${process.pid}-${Date.now()}`;
-  const untracked = path.join(repoRoot, 'archify', `${marker}.txt`);
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-negative-repo-'));
+  const untracked = path.join(fixture, 'archify', `${marker}.txt`);
   const externalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-external-'));
   const externalTarget = path.join(externalRoot, 'secret.txt');
-  const externalLink = path.join(repoRoot, 'archify', `${marker}.link`);
+  const externalLink = path.join(fixture, 'archify', `${marker}.link`);
   const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-negative-'));
   const archive = path.join(outputRoot, 'archify.zip');
 
   try {
+    // Isolate untracked/symlink mutations from the live checkout so concurrent shard tests
+    // staging repoRoot/archify/ never observe directory mtime/ctime changes mid-read.
+    const tracked = execFileSync(
+      'git',
+      ['ls-files', '-z', '--', 'archify/', 'scripts/', 'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
+      { cwd: repoRoot, encoding: 'utf8' },
+    ).split('\0').filter(Boolean);
+    for (const relative of tracked) {
+      const source = path.join(repoRoot, relative);
+      const dest = path.join(fixture, relative);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(source, dest);
+    }
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: fixture, encoding: 'utf8' }).status, 0);
+    assert.equal(
+      spawnSync('git', ['add', '--', 'archify', 'scripts', 'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md'], {
+        cwd: fixture,
+        encoding: 'utf8',
+      }).status,
+      0,
+    );
+
     fs.writeFileSync(untracked, 'must not ship\n');
     fs.writeFileSync(externalTarget, 'external content must not ship\n');
     fs.symlinkSync(externalTarget, externalLink, 'file');
 
-    buildSample(archive);
+    if (canonicalZipRuntime) {
+      const build = spawnBash([path.join(fixture, 'scripts', 'build-zip.sh'), archive], {
+        cwd: fixture,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: nodePath },
+      });
+      assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
+    } else {
+      buildTestArchive(fixture, archive);
+    }
 
-    const listing = listZipEntries(archive).join('\n');
-    assert.doesNotMatch(listing, new RegExp(marker), 'untracked files and symlinks must not enter the archive');
+    const entries = listZipEntries(archive);
+    assert.ok(entries.includes('archify/SKILL.md'), 'expected canonical Skill files in the built archive');
+    assert.doesNotMatch(entries.join('\n'), new RegExp(marker), 'untracked files and symlinks must not enter the archive');
   } finally {
-    fs.rmSync(untracked, { force: true });
-    fs.rmSync(externalLink, { force: true });
+    fs.rmSync(fixture, { recursive: true, force: true });
     fs.rmSync(externalRoot, { recursive: true, force: true });
     fs.rmSync(outputRoot, { recursive: true, force: true });
   }
