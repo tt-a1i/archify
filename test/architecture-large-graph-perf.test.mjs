@@ -35,10 +35,60 @@ test('80 cards plus a reserved label still allow an obstacle-free detour', () =>
   }
 });
 
-test('a locally over-budget edge stays bounded by the shared grid search cap', () => {
+test('a locally over-budget edge does not consume the shared grid search cap', () => {
   const { metrics } = detour(true);
-  assert.ok(metrics.gridSearchCount >= 1);
-  assert.ok(metrics.gridSearchCount <= metrics.maximumGridSearchCount);
+  assert.equal(metrics.gridSearchCount, 0);
+  assert.equal(metrics.gridBudgetExhaustedCount, 0);
+  assert.ok(metrics.gridAttempts.some(attempt => attempt.status === 'obstacle-budget-exceeded'));
+});
+
+test('oversized corridors do not starve a later routable blocked connection', () => {
+  // Dense 9x9 cluster gives 81 tiny cards inside a tight bounding box.
+  // Earlier short connections across rows/columns trigger >64 oversized corridor
+  // rejections (>80 obstacles each) without ever entering the A* grid.
+  const boxes = new Map();
+  function add(id, x, y, width = 8, height = 8) {
+    boxes.set(id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 });
+  }
+  for (let row = 0; row < 9; row += 1) {
+    for (let col = 0; col < 9; col += 1) {
+      add(`d${row}_${col}`, 100 + col * 18, 100 + row * 18);
+    }
+  }
+  const crowdedLinks = [];
+  for (let row = 0; row < 9; row += 1) {
+    for (let startCol = 0; startCol < 3; startCol += 1) {
+      crowdedLinks.push({
+        id: `crowd_${row}_${startCol}`,
+        from: `d${row}_${startCol}`,
+        to: `d${row}_${startCol + 6}`,
+        fromSide: 'right',
+        toSide: 'left',
+      });
+    }
+  }
+  // Sparse blocked connection far from the dense cluster so its local corridor fits <= 80.
+  add('lateSrc', 1400, 1400, 80, 60);
+  add('lateDst', 1900, 1400, 80, 60);
+  add('lateWall', 1640, 1340, 80, 180);
+  const lateLink = {
+    id: 'lateBlocked', from: 'lateSrc', to: 'lateDst', fromSide: 'right', toSide: 'left',
+  };
+  const router = createArchitectureRouter(boxes, [...crowdedLinks, lateLink], {
+    automaticPlacement: true,
+  });
+  const points = router.pathFor(lateLink).points;
+  const metrics = router.routingMetrics();
+  const oversized = metrics.gridAttempts.filter(attempt => (
+    attempt.relationship.startsWith('crowd_') && attempt.status === 'obstacle-budget-exceeded'
+  ));
+  assert.ok(oversized.length >= metrics.maximumGridSearchCount,
+    `expected >=${metrics.maximumGridSearchCount} oversized rejections, got ${oversized.length}`);
+  const lateAttempts = metrics.gridAttempts.filter(attempt => attempt.relationship === 'lateBlocked');
+  assert.ok(lateAttempts.some(attempt => attempt.status === 'routed' && attempt.accepted),
+    `expected lateBlocked to still get a search slot and route cleanly, saw ${JSON.stringify(lateAttempts)}`);
+  assert.equal(metrics.gridBudgetExhaustedCount, 0);
+  assert.ok(!polylineSegments(points).some(segment => segmentIntersectsRect(segment, boxes.get('lateWall'), 2)));
 });
 
 test('default-mode 32-node architecture retries with a shorter stub after 24px hits node budget', () => {

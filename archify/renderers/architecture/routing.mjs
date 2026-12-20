@@ -803,6 +803,18 @@ export function createRouter(components, connections = [], {
         // a sprawling perimeter detour. Cheap candidates above still prefer a
         // genuinely crossing-free path whenever one is available.
         for (const { strict, avoidedSegments, gap, obstacles } of gridSearches(conn, start, end, resolvedRoutes)) {
+          if (obstacles.length > gridObstacleLimit) {
+            planningMetrics.gridAttempts.push({
+              relationship: conn.id || `${conn.from}->${conn.to}`,
+              fromSide,
+              toSide,
+              inputAvoidedSegmentCount: avoidedSegments.length,
+              status: 'obstacle-budget-exceeded',
+              obstacleCount: obstacles.length,
+              accepted: false,
+            });
+            continue;
+          }
           if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
             planningMetrics.gridBudgetExhaustedCount += 1;
             planningMetrics.conflictFallbackCount += 1;
