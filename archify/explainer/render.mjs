@@ -75,10 +75,10 @@ export function renderExplainer(document, options = {}) {
     const source = String(item.text ?? '');
     const context = inlineContext(panelId, blockId);
     const parsed = parseInline(source, context);
-    if (parsed.diagnostics.length || !hasAnchorToken(parsed.tokens)) return nativeLink(item.target, renderInline(source, context));
+    if (parsed.diagnostics.length || !hasAnchorToken(parsed.tokens)) return nativeLink(item.target, renderInline(source, context), { stepTarget: true });
     // Never nest <a> elements inside the viewer jump link and keep authored sentence order intact:
     // render the step text normally, then place the explicit diagram target link beside it.
-    return `${renderInline(source, context)} ${nativeLink(item.target, escape(diagramTargetLabel(item.target)))}`;
+    return `${renderInline(source, context)} ${nativeLink(item.target, escape(diagramTargetLabel(item.target)), { stepTarget: true })}`;
   };
   function unavailable(block, message) {
     const panelIndex = document.panels.findIndex(panel => panel.blocks.includes(block));
@@ -86,9 +86,9 @@ export function renderExplainer(document, options = {}) {
     const diagnostic = {code:'explainer/render-resource',severity:'error',message,subject:{component:block.type,path:pointer,input:sourcePath,...sourceMap[pointer]},evidence:{reason:message,example:'Prepare Git excerpts and native diagrams before rendering.'},supportedFixes:[]};
     throw Object.assign(new Error(message), {code:diagnostic.code,diagnostics:[diagnostic],archifyDiagnostics:[diagnostic]});
   }
-  const nativeLink = (target, text) => {
+  const nativeLink = (target, text, { stepTarget = false } = {}) => {
     const nativeHash = target.node ? `focus=${encodeURIComponent(target.node)}` : target.route ? `route=${encodeURIComponent(target.route[0])}~${encodeURIComponent(target.route[1])}` : '';
-    return `<a class="diagram-link" href="#${escape(target.diagram)}" data-diagram-link="${escape(target.diagram)}" data-diagram-hash="${escape(nativeHash)}"${target.edges ? ` data-diagram-edges="${escape(JSON.stringify(target.edges))}"` : ''}>${text}<span aria-hidden="true"> ↗</span></a>`;
+    return `<a class="diagram-link" href="#${escape(target.diagram)}" data-diagram-link="${escape(target.diagram)}" data-diagram-hash="${escape(nativeHash)}"${stepTarget ? ' data-step-target="true"' : ''}${target.edges ? ` data-diagram-edges="${escape(JSON.stringify(target.edges))}"` : ''}>${text}<span aria-hidden="true"> ↗</span></a>`;
   };
   function blockHtml(block, panelId) {
     const i = text => inline(text,panelId,block.id);

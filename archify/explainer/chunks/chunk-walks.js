@@ -44,7 +44,8 @@ window.__archifyRegisterChunk('walks', ctx => {
         steps.forEach((step,i)=>step.classList.toggle('walk-current',i === index));
         all('.diagram-preview').forEach(preview=>ctx.spotlight(preview));
         if (index < 0) return;
-        const {preview,nodes,edges} = ctx.targetOf(steps[index].querySelector('[data-diagram-link]'));
+        const link = steps[index].querySelector('.diagram-link[data-step-target]') || steps[index].querySelector('[data-diagram-link]');
+        const {preview,nodes,edges} = ctx.targetOf(link);
         ctx.spotlight(preview,nodes,edges);
         const box = preview?.getBoundingClientRect();
         if (box && (box.bottom < 0 || box.top > innerHeight)) preview.scrollIntoView({block:'nearest',behavior:'smooth'});

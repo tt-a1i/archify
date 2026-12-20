@@ -403,3 +403,36 @@ test('renderer: inline reader keeps parsing after a Live Server style injection 
   assert.ok(injectedReader,'the reader script survives the injection');
   assert.doesNotThrow(()=>new Script(injectedReader.text),'a reload script injected before the first closing body tag must not cut the reader script short');
 });
+
+test('renderer: walkthrough step with both inline diagram link and explicit target prefers data-step-target',()=>{
+  const input=fixture();
+  const base=resources();
+  base.preparedDiagrams.diagrams['native-diagram'].semantic.nodes.push({id:'db',label:'DB'});
+  input.panels[0].blocks.push({
+    id:'walk-step-target',
+    type:'steps',
+    items:[
+      {
+        text:'After checking [DB](node:native-diagram.db), start the API.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+      {
+        text:'Verify health.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+    ],
+  });
+  const html=renderExplainer(input,base);
+  const tree=parse(html);
+  const items=all(find(tree,'walk-step-target'),node=>node.tagName==='li');
+  assert.equal(items.length,2);
+  const firstLinks=all(items[0],node=>node.tagName==='a');
+  assert.equal(firstLinks.length,2,'inline prose link and explicit step target link stay adjacent siblings');
+  assert.equal(attr(firstLinks[0],'data-diagram-hash'),'focus=db');
+  assert.equal(attr(firstLinks[0],'data-step-target'),undefined);
+  assert.equal(attr(firstLinks[1],'data-diagram-hash'),'focus=api');
+  assert.equal(attr(firstLinks[1],'data-step-target'),'true');
+  assert.match(text(items[0]),/After checking DB.*, start the API\./);
+  assert.equal(attr(all(items[1],node=>node.tagName==='a')[0],'data-step-target'),'true');
+  assert.match(html,/\.diagram-link\[data-step-target\]/);
+});
