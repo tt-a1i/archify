@@ -37,15 +37,17 @@ window.__archifyRegisterChunk('walks', ctx => {
     return control;
   }
   function setupWalks() {
+    const stepLink = item => item.querySelector('.diagram-link[data-step-target]') || item.querySelector('[data-diagram-link]');
+    const walked = new Set();
     all('ol.steps').forEach(list=>{
-      const steps = all(':scope>li',list).filter(item=>item.querySelector('[data-diagram-link]'));
+      const steps = all(':scope>li',list).map(step=>({step,link:stepLink(step)})).filter(entry=>entry.link);
       if (steps.length < 2) return;
+      steps.forEach(({link})=>{ if (link.dataset.diagramLink) walked.add(link.dataset.diagramLink); });
       list.before(addWalk(words.walk,steps,index=>{
-        steps.forEach((step,i)=>step.classList.toggle('walk-current',i === index));
+        steps.forEach(({step},i)=>step.classList.toggle('walk-current',i === index));
         all('.diagram-preview').forEach(preview=>ctx.spotlight(preview));
         if (index < 0) return;
-        const link = steps[index].querySelector('.diagram-link[data-step-target]') || steps[index].querySelector('[data-diagram-link]');
-        const {preview,nodes,edges} = ctx.targetOf(link);
+        const {preview,nodes,edges} = ctx.targetOf(steps[index].link);
         ctx.spotlight(preview,nodes,edges);
         const box = preview?.getBoundingClientRect();
         if (box && (box.bottom < 0 || box.top > innerHeight)) preview.scrollIntoView({block:'nearest',behavior:'smooth'});
@@ -53,7 +55,6 @@ window.__archifyRegisterChunk('walks', ctx => {
     });
     // A workflow no step list walks through can be walked node by node, in the order it was written,
     // each node lit with the edges that lead into it.
-    const walked = new Set(all('ol.steps [data-diagram-link]').map(link=>link.dataset.diagramLink));
     all('.block-diagram').forEach(block=>{
       const diagram = diagrams[block.id], flow = diagram?.diagramType === 'workflow';
       if (flow ? walked.has(block.id) : diagram?.diagramType !== 'sequence') return;
