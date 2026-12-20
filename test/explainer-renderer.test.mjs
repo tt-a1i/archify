@@ -171,7 +171,7 @@ test('renderer: architecture steps with inline diagram links load walks chunk wi
 
   const nestedDoc = structuredClone(doc);
   nestedDoc.panels[0].blocks[1].items = [
-    { id: 's1', text: 'Check API [Read guide](guide.html)', target: { diagram: 'native-diagram', node: 'api' } },
+    { id: 's1', text: 'If [maintenance mode](guide.html) is off, start the API.', target: { diagram: 'native-diagram', node: 'api' } },
     { id: 's2', text: '[Only guide](guide.html)', target: { diagram: 'native-diagram', node: 'db' } },
     { id: 's3', text: 'Open [Docs](https://example.com)', target: { diagram: 'native-diagram', node: 'api' } },
   ];
@@ -182,6 +182,8 @@ test('renderer: architecture steps with inline diagram links load walks chunk wi
     assert.equal(all(link, child => child !== link && child.tagName === 'a').length, 0, 'diagram-link must not contain nested <a>');
     assert.ok(text(link).replace(/↗/g, '').trim().length > 0, 'diagram-link must retain a non-empty label');
   }
+  const s1Heading = text(all(find(nestedTree, 's1'), n => n.tagName === 'b')[0]);
+  assert.ok(s1Heading.startsWith('If maintenance mode is off, start the API.'), `authored sentence order must be preserved, got: ${s1Heading}`);
   const guideLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'class') === 'local-page-link' && attr(n, 'href') === 'guide.html');
   assert.equal(guideLinks.length, 2, 'inline local-page links must remain intact as siblings');
   assert.equal(all(nestedTree, n => n.tagName === 'a' && attr(n, 'href') === 'https://example.com').length, 1);

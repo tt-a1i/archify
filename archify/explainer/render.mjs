@@ -63,56 +63,22 @@ export function renderExplainer(document, options = {}) {
   const inlineContext = (panelId, blockId) => ({document,sources,diagrams,panelId,blockId,footnotes,citations,allowRelativeLinks});
   const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), inlineContext(panelId, blockId));
   const hasAnchorToken = tokens => (tokens || []).some(token => token.type === 'link' || hasAnchorToken(token.children));
+  const diagramTargetLabel = target => {
+    const diagram = diagrams[target.diagram];
+    const nodeLabel = id => diagram?.semantic?.nodes?.find(node => node.id === id)?.label || id;
+    if (target.node) return nodeLabel(target.node);
+    if (Array.isArray(target.route) && target.route.length === 2) return `${nodeLabel(target.route[0])} → ${nodeLabel(target.route[1])}`;
+    return diagram?.spec?.meta?.title || target.diagram;
+  };
   const renderStepHeading = (item, panelId, blockId) => {
     if (!item.target) return inline(item.text, panelId, blockId);
     const source = String(item.text ?? '');
     const context = inlineContext(panelId, blockId);
     const parsed = parseInline(source, context);
     if (parsed.diagnostics.length || !hasAnchorToken(parsed.tokens)) return nativeLink(item.target, renderInline(source, context));
-    // Never nest <a> elements inside the viewer jump link: keep step text as the
-    // diagram-link label and emit inline anchors/citations as adjacent siblings.
-    const siblingParts = [];
-    const renderNode = tokens => tokens.map(token => {
-      if (token.type === 'text') return escape(token.value);
-      if (token.type === 'code') return `<code>${escape(token.value)}</code>`;
-      if (token.type === 'strong' || token.type === 'em') {
-        const inner = renderNode(token.children);
-        return inner ? `<${token.type}>${inner}</${token.type}>` : '';
-      }
-      const ref = token.reference, label = escape(token.label);
-      if (ref.kind === 'source') {
-        if (!citations.has(ref.id)) citations.set(ref.id, citations.size + 1);
-        siblingParts.push(`<sup class="cite"><a href="#source-${escape(ref.id)}">${citations.get(ref.id)}</a></sup>`);
-        return label;
-      }
-      if (ref.kind === 'typical') {
-        const index = footnotes.length + 1, id = `explainer-typical-${index}`;
-        footnotes.push({id, index, text: ref.text, label: token.label});
-        siblingParts.push(`<span class="typical" title="${escape(ref.text)}"><sup><a href="#${id}" role="doc-noteref" class="typical-ref">[${index}]</a></sup></span>`);
-        return label;
-      }
-      if (ref.kind === 'web') {
-        siblingParts.push(`<a href="${escape(ref.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
-        return '';
-      }
-      if (ref.kind === 'local-page') {
-        siblingParts.push(`<a class="local-page-link" href="${escape(ref.url)}">${label}</a>`);
-        return '';
-      }
-      if (ref.kind === 'block') {
-        siblingParts.push(`<a href="#${escape(ref.id)}" data-block-ref="${escape(ref.id)}">${label}</a>`);
-        return '';
-      }
-      if (ref.kind === 'node' || ref.kind === 'route') {
-        const hash = ref.kind === 'node' ? `focus=${encodeURIComponent(ref.node)}` : `route=${encodeURIComponent(ref.from)}~${encodeURIComponent(ref.to)}`;
-        siblingParts.push(`<a class="diagram-link" href="#${escape(ref.diagram)}" data-diagram-link="${escape(ref.diagram)}" data-diagram-hash="${escape(hash)}">${label}</a>`);
-        return '';
-      }
-      return label;
-    }).join('');
-    const rendered = renderNode(parsed.tokens).trim();
-    const labelHtml = rendered || escape(plain(parsed.tokens).trim() || item.target.diagram);
-    return `${nativeLink(item.target, labelHtml)}${siblingParts.length ? ` ${siblingParts.join(' ')}` : ''}`;
+    // Never nest <a> elements inside the viewer jump link and keep authored sentence order intact:
+    // render the step text normally, then place the explicit diagram target link beside it.
+    return `${renderInline(source, context)} ${nativeLink(item.target, escape(diagramTargetLabel(item.target)))}`;
   };
   function unavailable(block, message) {
     const panelIndex = document.panels.findIndex(panel => panel.blocks.includes(block));

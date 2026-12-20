@@ -273,9 +273,10 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     repository = Object.freeze({ ...verified.repository });
     for (const { entry, index } of repositorySources) {
       const reference = verified.nodes[entry.id][0];
+      const resolvedUrl = reference.href || entry.url;
       const result = { id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }),
         revision: repository.revision, path: reference.path, lines: Object.freeze([...entry.lines]),
-        ...(reference.href ? { url: reference.href } : {}) };
+        ...(resolvedUrl ? { url: resolvedUrl } : {}) };
       if (codeIds.has(entry.id)) {
         const object = `${repository.revision}:${entry.path}`;
         const bytes = readPinnedBytes(object, index);
@@ -311,8 +312,9 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
       const excerpt = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
       const frozen = freezeExcerpt(object, entry.lines, excerpt);
+        const resolvedUrl = reference.href || entry.url;
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
-          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: excerpt, sha256: frozen.sha256, bytes: frozen.bytes });
+          lines: Object.freeze([...entry.lines]), ...(resolvedUrl ? { url: resolvedUrl } : {}), text: excerpt, sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));
         repository ||= Object.freeze({ ...verified.repository });
       } catch {}
