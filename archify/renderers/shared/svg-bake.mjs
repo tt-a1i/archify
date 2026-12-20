@@ -21,7 +21,7 @@ export function svgMetadata(escapedNotices, feedbackLinks) {
 
 const FONT_FALLBACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
 const SVG_RULE_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-|\.sk-)/;
-const CANVAS_SCOPE = '.diagram-container > svg';
+const CANVAS_SCOPE_RE = /\.diagram-container\s*>\s*svg/;
 const INTERACTIVE_PSEUDO_RE = /:(hover|focus|focus-visible|focus-within|active)\b/;
 const DROPPED_PROPERTY_RE = /^(transition|animation|cursor|will-change|pointer-events)(-|$)/;
 const ROOT_SVG_LAYOUT_PROPERTIES = new Set(['width', 'min-width', 'max-width', 'display', 'transform-origin', 'height']);
@@ -362,17 +362,18 @@ function compileSingleMix(inner) {
 
 function rescopeSelectorPart(part, root, switchable) {
   if (INTERACTIVE_PSEUDO_RE.test(part)) return null;
-  const canvasIndex = part.indexOf(CANVAS_SCOPE);
-  if (canvasIndex !== -1) {
-    const prefix = part.slice(0, canvasIndex).trim();
+  const canvasMatch = CANVAS_SCOPE_RE.exec(part);
+  if (canvasMatch) {
+    const prefix = part.slice(0, canvasMatch.index).trim();
+    const suffix = part.slice(canvasMatch.index + canvasMatch[0].length);
     if (switchable) {
       // Viewer canvas paint rules use theme/preset on html. Match those same
       // attributes on the embedded SVG so the rules survive image serialization.
       if (prefix && !/^html(?:\[data-(?:preset|theme)="[^"]+"\])+$/.test(prefix)) return null;
-      return `svg${prefix.slice(4)}${part.slice(canvasIndex + CANVAS_SCOPE.length)}`;
+      return `svg${prefix.slice(4)}${suffix}`;
     }
     if (prefix && !compoundMatchesRoot(prefix, root)) return null;
-    return `svg[data-preset="${root.preset}"][data-theme="${root.theme}"]${part.slice(canvasIndex + CANVAS_SCOPE.length)}`;
+    return `svg[data-preset="${root.preset}"][data-theme="${root.theme}"]${suffix}`;
   }
   if (!SVG_RULE_RE.test(part)) return null;
   if (!switchable && part.startsWith('svg')) {

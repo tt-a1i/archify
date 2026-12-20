@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
+import { compactCss, compactHtml, compactJs, generateViewer, viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marker = '/* ARCHIFY:READER_LAYOUT */';
@@ -105,8 +105,8 @@ test('the generated Viewer declares color-scheme for the chosen theme', (t) => {
   assert.match(generated, /<meta name="color-scheme" content="dark light">/);
   // Bare color-scheme declarations (not prefers-color-scheme queries) must
   // sit in their own theme block, so native browser UI follows data-theme.
-  const darkBlock = generated.indexOf('[data-theme="dark"] {');
-  const lightBlock = generated.indexOf('[data-theme="light"] {');
+  const darkBlock = generated.search(/\[data-theme="dark"\]\s*\{/);
+  const lightBlock = generated.search(/\[data-theme="light"\]\s*\{/);
   const darkDecl = generated.search(/(?<!prefers-)color-scheme:\s*dark/);
   const lightDecl = generated.search(/(?<!prefers-)color-scheme:\s*light/);
   assert.ok(darkBlock !== -1, 'dark theme block exists');
@@ -157,22 +157,26 @@ test('editing any authoritative source requires explicit regeneration', (t) => {
   const inputs = [f.shell, ...Object.keys(fragments).flatMap((fragment) => fragmentFiles(f, fragment))];
   for (const input of inputs) {
     const previous = fs.readFileSync(f.output);
-    const addition = input === f.excalidraw
-      ? null
-      : '\n/* source change */\n';
-    if (addition) {
-      fs.appendFileSync(input, addition);
-    } else {
+    const isCss = input === f.fonts || input === f.analysisEntry || f.viewerCss.includes(input);
+    if (input === f.excalidraw) {
       const src = fs.readFileSync(input, 'utf8');
-      fs.writeFileSync(input, src.replace('const sketch =', '/* source change */\n  const sketch ='));
+      fs.writeFileSync(input, src.replace('const sketch =', 'const sourceChange = 1;\n  const sketch ='));
+    } else if (input === f.shell) {
+      fs.appendFileSync(input, '\n<meta name="archify-source-change" content="1">\n');
+    } else if (input === f.fonts) {
+      fs.appendFileSync(input, '\n/* source change */\n');
+    } else if (isCss) {
+      fs.appendFileSync(input, '\n.archify-source-change{display:none}\n');
+    } else {
+      fs.appendFileSync(input, '\nvoid 0;\n');
     }
     const stale = f.run('--check');
-    assert.equal(stale.status, 1);
+    assert.equal(stale.status, 1, path.relative(f.root, input));
     assert.match(stale.stderr, /stale.*generate:viewer/);
     assert.deepEqual(fs.readFileSync(f.output), previous);
     assert.equal(f.run().status, 0);
     assert.equal(f.run('--check').status, 0);
-    assert.notDeepEqual(fs.readFileSync(f.output), previous);
+    assert.notDeepEqual(fs.readFileSync(f.output), previous, path.relative(f.root, input));
   }
 });
 
@@ -316,14 +320,15 @@ test('excalidrawScene extraction ignores commented fake declarations and preserv
   }
   generateViewer({ root: f.root });
   const generated = fs.readFileSync(f.output, 'utf8');
-  const expected = realBody.split('\n').map(line => `      ${line}`).join('\n');
+  const expected = compactJs(realBody);
   assert.ok(generated.includes(expected), 'unindented nested brace must remain intact inside extracted excalidrawScene');
-  assert.ok(!generated.includes('return "fake"'), 'commented fake declarations outside markers must be ignored');
+  assert.ok(!generated.includes('return "fake"') && !generated.includes('return"fake"'), 'commented fake declarations outside markers must be ignored');
 });
 
-test('assembly preserves literal replacement tokens, Unicode and source line endings', (t) => {
+test('assembly preserves literal replacement tokens, Unicode and verbatim font bytes', (t) => {
   const f = fixture(t);
-  const reader = '// $& $\' $` $$ 中文 \u{1f5fa}\r\n(function () {})();\r\n';
+  const literal = "$& $' $` $$ 中文 \u{1f5fa}";
+  const reader = `// ${literal}\r\n(function () { return "${literal}"; })();\r\n`;
   const css = '/* === TOKENS === */\r\n:root { --x: 1; }';
   const tokens = "/* $& $' $` $$ 中文 */\r\n";
   const fonts = tokens + '/* === FONT TOKENS === */\r\n@font-face { src: url(data:font/woff2;base64,AA==); }\r\n';
@@ -332,7 +337,7 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   f.viewerCss.forEach((file, index) => fs.writeFileSync(file, cssSources[index]));
   fs.writeFileSync(f.fonts, fonts);
   fs.writeFileSync(f.analysisEntry, css);
-  const excalidrawBody = "function excalidrawScene(svg) {\r\n  // $& $' $` $$ 中文\r\n}";
+  const excalidrawBody = `function excalidrawScene(svg) {\r\n  return "${literal}";\r\n}`;
   fs.writeFileSync(f.export, reader + cleanupMarker + excalidrawMarker);
   fs.writeFileSync(f.cleanup, reader);
   fs.writeFileSync(f.excalidraw, `// ARCHIFY:EXCALIDRAW_SCENE_START\r\nexport ${excalidrawBody}\r\n// ARCHIFY:EXCALIDRAW_SCENE_END\r\n`);
@@ -341,16 +346,83 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   }
   const generated = f.run();
   assert.equal(generated.status, 0, generated.stderr);
-  // CSS fragments are concatenated in order, then each non-empty line gets a
-  // four-space reindent. The font source is injected verbatim, including CRLF.
-  const indentedCss = f.viewerCss.map((_, index) => `    ${tokens}\r\n    :root { --index: ${index}; }\r\n`).join('');
-  const indentedEntry = '    /* === TOKENS === */\r\n    :root { --x: 1; }';
-  const indentedExcalidraw = excalidrawBody.split('\n').map(line => `      ${line}`).join('\n');
-  assert.equal(
-    fs.readFileSync(f.output, 'utf8'),
-    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader.repeat(2)}${indentedExcalidraw}${reader.repeat(scriptSlots.length - 1)}</script>\n`,
-  );
+  const output = fs.readFileSync(f.output, 'utf8');
+  // The font source is injected verbatim, including comments and CRLF.
+  assert.ok(output.includes(`<style id="archify-fonts">\r\n${fonts}</style>`), 'fonts must remain verbatim');
+  // Non-font CSS is compacted with comments stripped and declarations preserved.
+  const expectedCss = f.viewerCss.map((_, index) => `:root{--index:${index}}`).join('');
+  assert.ok(output.includes(`<style>${expectedCss}</style>`), 'viewer CSS must compact cleanly');
+  assert.ok(output.includes('<style>:root{--x:1}</style>'), 'analysis entry CSS must compact cleanly');
+  // Literal replacement tokens and Unicode inside JS string literals survive intact.
+  const expectedJs = compactJs(reader.repeat(2) + excalidrawBody + reader.repeat(scriptSlots.length - 1));
+  assert.ok(output.includes(`<script>${expectedJs}</script>`), 'JS literals and Unicode must survive compaction');
   assert.equal(f.run('--check').status, 0);
+});
+
+test('compactors preserve tricky JS, CSS, and HTML semantics', () => {
+  const js = [
+    'const re = /a\\/b[c/d]e/gi;',
+    'const div = (10 + 2) / 3;',
+    'if (re.test("x")) /ok/.test("ok");',
+    'const tpl = `a ${`b ${1 + 2}`} \\${c}`;',
+    'const ops = a + +b + (c - -d) + (e-- > f) + (g < !h) + (1 .toString());',
+    'const t = ok ? .5 : 1;',
+    'var ok = /x/ instanceof RegExp;',
+    'var of = 6; var n1 = of / 2;',
+    'var n2 = function() {} / 2;',
+    'var n3 = function named() {} / 2;',
+    'for (const v of /ab/g) {}',
+    'const x = /* multi\nline */ 1;',
+    'return /* comment */ re;',
+    '// trailing comment',
+  ].join('\n');
+  const outJs = compactJs(js);
+  assert.equal(outJs, [
+    'const re=/a\\/b[c/d]e/gi;',
+    'const div=(10+2)/3;',
+    'if(re.test("x"))/ok/.test("ok");',
+    'const tpl=`a ${`b ${1+2}`} \\${c}`;',
+    'const ops=a+ +b+(c- -d)+(e-- >f)+(g< !h)+(1 .toString());',
+    'const t=ok?.5:1;',
+    'var ok=/x/ instanceof RegExp;',
+    'var of=6;var n1=of/2;',
+    'var n2=function(){}/2;',
+    'var n3=function named(){}/2;',
+    'for(const v of/ab/g){}',
+    'const x=\n1;',
+    'return re;',
+  ].join('\n'));
+
+  const css = [
+    '/* leading comment */',
+    '@media (min-width: 10px) and (max-width: 20px) {',
+    '  .a :hover { width: calc(100% - 20px); background: url("data:image/svg+xml,a b"); }',
+    '}',
+    '.a /* note */ :hover { color: red; }',
+    '.u { background: url(a\\)/* c */b); }',
+    '.x/*sep*/.y { content: "/* keep */"; }',
+    '.m { color: red; }',
+  ].join('\n');
+  assert.equal(
+    compactCss(css),
+    '@media (min-width:10px) and (max-width:20px){.a :hover{width:calc(100% - 20px);background:url("data:image/svg+xml,a b")}}.a :hover{color:red}.u{background:url(a\\)/* c */b)}.x.y{content:"/* keep */"}.m{color:red}',
+  );
+
+  const html = [
+    '  <!-- drop me -->',
+    '      <!-- ARCHIFY:SVG_SLOT_START -->',
+    '    <!-- ARCHIFY:I18N_DATA -->',
+    '      <p class="subtitle">[Subtitle description]</p>',
+    '  <p>A<code>x</code>B</p>',
+    '  <p>A <code>x</code> B</p>',
+    '  <div title="first',
+    '      second">x</div>',
+    '  <pre>  keep   spaces  </pre>',
+  ].join('\n');
+  assert.equal(
+    compactHtml(html),
+    '      <!-- ARCHIFY:SVG_SLOT_START -->\n    <!-- ARCHIFY:I18N_DATA -->\n<p class="subtitle">[Subtitle description]</p>\n<p>A<code>x</code>B</p>\n<p>A <code>x</code> B</p>\n<div title="first\n      second">x</div>\n<pre>  keep   spaces  </pre>',
+  );
 });
 
 test('an invalid invocation cannot silently regenerate the template', (t) => {

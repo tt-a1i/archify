@@ -828,7 +828,7 @@ test('viewer exposes brand identity to Passport and Finder with sources in the F
   assert.match(template, /id="focus-brand" data-passport="brand" hidden/);
   assert.match(template, /node\.getAttribute\('data-node-brand'\)/);
   assert.doesNotMatch(template, /Archify\.sourceEvidence\.installBeacons\(\)|classList\.add\('source-evidence-beacon'\)/);
-  assert.match(template, /sourceSearch \+ ' ' \+ text\)\.toLowerCase\(\) \+ ' ' \+ brand\.toLowerCase\(\)/);
+  assert.match(template, /sourceSearch\s*\+\s*' '\s*\+\s*text\)\.toLowerCase\(\)\s*\+\s*' '\s*\+\s*brand\.toLowerCase\(\)/);
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

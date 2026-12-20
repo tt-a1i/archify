@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { run, sha256, skillRoot, tmp } from './helpers/cli.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
+import { compactJs } from '../scripts/generate-viewer.mjs';
 import { excalidrawScene, svgToExcalidraw } from '../archify/renderers/shared/excalidraw-export.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
@@ -19,7 +20,7 @@ test('the standalone Viewer bundles the same converter as the installed CLI', ()
     'viewer/export.js must inject excalidrawScene through its marker rather than copying it manually.',
   );
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
-  const bundled = String(excalidrawScene).replace(/^(.+)$/gm, '      $1');
+  const bundled = compactJs(String(excalidrawScene));
   assert.ok(template.includes(bundled), 'Regenerate archify/assets/template.html after editing excalidrawScene.');
 });
 
