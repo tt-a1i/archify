@@ -161,12 +161,10 @@ function rendererPath(type) {
 const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 
 // Keep the event loop responsive to the caller's shutdown signal while a
-// renderer runs. A detached POSIX group belongs to this invocation only.
+// renderer runs. Stages stay in the CLI's POSIX process group so job-control
+// signals (e.g. `kill -KILL %1`) and supervisors (MCP, preview) reap the whole
+// tree atomically, while catchable signals/timeouts reap tracked descendants.
 const shutdownSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-
-// Explicit opt-in for callers (e.g. MCP server, preview) that place this CLI
-// in its own POSIX process group and guarantee killing -cli.pid on shutdown.
-const SUPERVISED_PROCESS_GROUP_ENV = 'ARCHIFY_SUPERVISED_PROCESS_GROUP';
 
 function collectDescendants(rootPid, target = new Set()) {
   if (!rootPid || process.platform === 'win32') return target;
@@ -200,7 +198,7 @@ function signalPid(pid, signal) {
   try { process.kill(pid, signal); } catch {}
 }
 
-function killTree(child, signal, detachedGroup = process.platform !== 'win32', trackedPids = null) {
+function killTree(child, signal, trackedPids = null) {
   if (!child.pid) return;
   if (process.platform === 'win32') {
     const killed = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
@@ -209,22 +207,14 @@ function killTree(child, signal, detachedGroup = process.platform !== 'win32', t
     if (killed.status !== 0) child.kill('SIGKILL');
     return;
   }
-  if (!detachedGroup) {
-    const pids = trackedPids || new Set();
-    const childAlive = child.exitCode === null && child.signalCode === null;
-    if (childAlive) collectDescendants(child.pid, pids);
-    // Signal leaves before parents so a dying stage cannot reparent grandchildren
-    // out of the snapshot before they receive the signal.
-    for (const pid of [...pids].reverse()) {
-      if (pid === child.pid && !childAlive) continue;
-      signalPid(pid, signal);
-    }
-    return;
-  }
-  try {
-    process.kill(-child.pid, signal);
-  } catch (error) {
-    if (error.code !== 'ESRCH') child.kill(signal);
+  const pids = trackedPids || new Set();
+  const childAlive = child.exitCode === null && child.signalCode === null;
+  if (childAlive) collectDescendants(child.pid, pids);
+  // Signal leaves before parents so a dying stage cannot reparent grandchildren
+  // out of the snapshot before they receive the signal.
+  for (const pid of [...pids].reverse()) {
+    if (pid === child.pid && !childAlive) continue;
+    signalPid(pid, signal);
   }
 }
 
@@ -261,24 +251,20 @@ export async function runNodeStage(args, options = {}) {
 
   if (spawnSync.name !== 'spawnSync') return runNode(args, { ...options, timeout });
   const config = childConfig(options);
-  // Only join the caller's POSIX process group when a supervisor explicitly opts in
-  // (and commits to killing -cli.pid). Ordinary launches—even when this CLI leads
-  // its own process group in a job-control shell—isolate each stage in its own
-  // process group so PID-targeted SIGTERM reaps nested workers (e.g. Go analyzer).
-  const sharedProcessGroup = options.sharedProcessGroup
-    ?? (cliEnv()[SUPERVISED_PROCESS_GROUP_ENV] === '1');
-  const detachedGroup = process.platform !== 'win32' && !sharedProcessGroup;
-  const trackedPids = detachedGroup ? null : new Set();
-  const child = spawn(process.execPath, args, { ...config, detached: detachedGroup });
+  // Keep stages inside the caller's POSIX process group so job-control kills
+  // (`kill -KILL %1`) and supervisors (MCP, preview) reach the whole tree, while
+  // trackedPids ensures catchable signals and timeouts also reap grandchildren.
+  const trackedPids = process.platform === 'win32' ? null : new Set();
+  const child = spawn(process.execPath, args, { ...config, detached: false });
   const output = { stdout: [], stderr: [] };
   let error;
   let escalation;
   let shutdown;
-  const forceStop = () => killTree(child, 'SIGKILL', detachedGroup, trackedPids);
+  const forceStop = () => killTree(child, 'SIGKILL', trackedPids);
   function stop(code) {
     if (error) return;
     error = failure(code);
-    killTree(child, 'SIGTERM', detachedGroup, trackedPids);
+    killTree(child, 'SIGTERM', trackedPids);
     if (process.platform !== 'win32') escalation = setTimeout(forceStop, 500);
   }
   const abort = () => stop('ABORT_ERR');

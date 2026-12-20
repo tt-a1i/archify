@@ -86,6 +86,7 @@ test('PID-targeted SIGTERM to a group-leading CLI reaps grandchild workers', { s
   const ready = path.join(dir, 'ready');
   const runtime = new URL('../archify/bin/cli/runtime.mjs', import.meta.url);
   const grandchild = `
+    process.on('SIGTERM', () => {});
     require('node:fs').writeFileSync(process.argv[1], process.ppid + ' ' + process.pid);
     setTimeout(() => {}, 15000);
   `;
@@ -95,7 +96,7 @@ test('PID-targeted SIGTERM to a group-leading CLI reaps grandchild workers', { s
     setTimeout(() => {}, 15000);
   `;
   // Launch with detached: true to simulate a job-control shell where the CLI leads its
-  // own process group, WITHOUT opting into ARCHIFY_SUPERVISED_PROCESS_GROUP.
+  // own process group, with no special supervisor environment variable.
   const parent = spawn(process.execPath, ['--input-type=module', '-e', `
     import { runNodeStage } from ${JSON.stringify(runtime)};
     await runNodeStage(['-e', ${JSON.stringify(stage)}, process.argv[1]]);
@@ -113,14 +114,14 @@ test('PID-targeted SIGTERM to a group-leading CLI reaps grandchild workers', { s
   const [stagePid, grandchildPid] = fs.readFileSync(ready, 'utf8').trim().split(' ').map(Number);
   pids.push(stagePid, grandchildPid);
   assert.ok(stagePid > 1 && grandchildPid > 1);
-  // Signal ONLY parent.pid (not -parent.pid).
+  // Signal ONLY parent.pid (not -parent.pid); tracked descendant reaping must still kill the grandchild.
   process.kill(parent.pid, 'SIGTERM');
   assert.deepEqual(await exited, [null, 'SIGTERM']);
   await waitFor(() => !alive(stagePid) && !alive(grandchildPid));
 });
 
-test('explicit supervisor shared-group mode keeps workers in parent group and reaps descendants on shutdown', { skip: process.platform === 'win32' }, async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-supervised-'));
+test('group-wide SIGKILL to a group-leading CLI kills stage and grandchildren immediately', { skip: process.platform === 'win32' }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-jobkill-'));
   const ready = path.join(dir, 'ready');
   const runtime = new URL('../archify/bin/cli/runtime.mjs', import.meta.url);
   const grandchild = `
@@ -133,46 +134,26 @@ test('explicit supervisor shared-group mode keeps workers in parent group and re
       ['-e', ${JSON.stringify(grandchild)}, process.argv[1]], { stdio: 'ignore' });
     setTimeout(() => {}, 15000);
   `;
-  // 1) Group-wide termination by a supervisor (like MCP server).
-  const supervised = spawn(process.execPath, ['--input-type=module', '-e', `
+  // Simulates interactive shell job control (`Ctrl+Z` then `kill -KILL %1`) as well
+  // as MCP/preview supervisor group kills, without any supervisor opt-in env var.
+  const parent = spawn(process.execPath, ['--input-type=module', '-e', `
     import { runNodeStage } from ${JSON.stringify(runtime)};
     await runNodeStage(['-e', ${JSON.stringify(stage)}, process.argv[1]]);
-  `, ready], {
-    detached: true,
-    stdio: 'ignore',
-    env: { ...process.env, ARCHIFY_SUPERVISED_PROCESS_GROUP: '1' },
-  });
+  `, ready], { detached: true, stdio: 'ignore' });
   const pids = [];
   t.after(() => {
     for (const pid of pids) if (pid > 1 && alive(pid)) process.kill(pid, 'SIGKILL');
-    if (supervised.pid && alive(supervised.pid)) {
-      try { process.kill(-supervised.pid, 'SIGKILL'); } catch {}
+    if (parent.pid && alive(parent.pid)) {
+      try { process.kill(-parent.pid, 'SIGKILL'); } catch {}
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const supervisedExited = once(supervised, 'exit');
+  const exited = once(parent, 'exit');
   await waitFor(() => fs.existsSync(ready) && fs.statSync(ready).size > 0);
   const [stagePid, grandchildPid] = fs.readFileSync(ready, 'utf8').trim().split(' ').map(Number);
   pids.push(stagePid, grandchildPid);
-  process.kill(-supervised.pid, 'SIGKILL');
-  assert.deepEqual(await supervisedExited, [null, 'SIGKILL']);
+  assert.ok(stagePid > 1 && grandchildPid > 1);
+  process.kill(-parent.pid, 'SIGKILL');
+  assert.deepEqual(await exited, [null, 'SIGKILL']);
   await waitFor(() => !alive(stagePid) && !alive(grandchildPid));
-
-  // 2) PID-targeted SIGTERM in shared-group mode still cleans up TERM-resistant grandchildren.
-  const ready2 = path.join(dir, 'ready2');
-  const direct = spawn(process.execPath, ['--input-type=module', '-e', `
-    import { runNodeStage } from ${JSON.stringify(runtime)};
-    await runNodeStage(['-e', ${JSON.stringify(stage)}, process.argv[1]]);
-  `, ready2], {
-    detached: true,
-    stdio: 'ignore',
-    env: { ...process.env, ARCHIFY_SUPERVISED_PROCESS_GROUP: '1' },
-  });
-  const directExited = once(direct, 'exit');
-  await waitFor(() => fs.existsSync(ready2) && fs.statSync(ready2).size > 0);
-  const [stagePid2, grandchildPid2] = fs.readFileSync(ready2, 'utf8').trim().split(' ').map(Number);
-  pids.push(stagePid2, grandchildPid2);
-  process.kill(direct.pid, 'SIGTERM');
-  assert.deepEqual(await directExited, [null, 'SIGTERM']);
-  await waitFor(() => !alive(stagePid2) && !alive(grandchildPid2));
 });
