@@ -30,6 +30,7 @@
           theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-resolved', '1');
       } catch (_) {}
     })();
   </script>
@@ -981,6 +982,72 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --sketch-edge-width: 1.95px;
     }
 
+    /* ==========================================================
+       NO-JS LIGHT SYSTEM FALLBACK — keeps static previews (e.g.
+       sandboxed viewers before scripts run) legible on light OS
+       themes. The inline <head> script and Archify.theme.apply
+       stamp data-theme-resolved="1" immediately, so explicit
+       dark/light selection and every preset work identically.
+       ========================================================== */
+    @media (prefers-color-scheme: light) {
+      html:not([data-theme-resolved])[data-theme="dark"] {
+        color-scheme: light;
+        --bg: #f4f5f7;
+        --grid: #e9edf2;
+        --canvas-dot: #e2e7ec;
+        --text: #111827;
+        --text-muted: #5b6474;
+        --text-dim: #9aa3b2;
+        --text-faint: #6b7280;
+        --text-heading: color-mix(in srgb, var(--text-muted) 70%, var(--text));
+
+        --panel: #ffffff;
+        --panel-border: #e5e7eb;
+        --lane-fill: rgba(248, 250, 252, 0.65);
+        --lane-stroke: #cbd5e1;
+
+        --arrow: #64748b;
+        --arrow-emphasis: #059669;
+        --arrow-security: #b43b57;
+        --arrow-dashed: #6d4fc2;
+        --edge-label: var(--text-muted);
+
+        --mask: #ffffff;
+        --sigil-fill-mix: 11%;
+        --sigil-stroke-mix: 88%;
+
+        --frontend-fill: rgba(34, 211, 238, 0.15);
+        --frontend-stroke: #0891b2;
+        --reader-accent: #077f9c;
+        --backend-fill: rgba(52, 211, 153, 0.18);
+        --backend-stroke: #059669;
+        --database-fill: rgba(167, 139, 250, 0.2);
+        --database-stroke: #7c3aed;
+        --cloud-fill: rgba(251, 191, 36, 0.18);
+        --cloud-stroke: #d97706;
+        --security-fill: rgba(251, 113, 133, 0.15);
+        --security-stroke: #e11d48;
+        --messagebus-fill: rgba(251, 146, 60, 0.15);
+        --messagebus-stroke: #ea580c;
+        --external-fill: rgba(148, 163, 184, 0.18);
+        --external-stroke: #64748b;
+
+        --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+        --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+        --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+        --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+        --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+        --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+        --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
+
+        --toolbar-bg: rgba(255, 255, 255, 0.92);
+        --toolbar-border: #cbd5e1;
+        --toolbar-text: #334155;
+        --toolbar-hover: #ffffff;
+        --toolbar-menu-bg: #ffffff;
+      }
+    }
+
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
     body {
@@ -1005,6 +1072,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       background-image:
         radial-gradient(circle at 18% -8%, rgba(6, 182, 212, 0.12), transparent 34rem),
         radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.08), transparent 30rem);
+    }
+    @media (prefers-color-scheme: light) {
+      html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] body {
+        background-image:
+          radial-gradient(circle at 18% -8%, rgba(6, 182, 212, 0.12), transparent 34rem),
+          radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.08), transparent 30rem);
+      }
     }
     html[data-preset="blueprint"] body {
       background-image:
@@ -1304,6 +1378,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(237, 246, 250, 0.94));
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 24px 60px rgba(45, 78, 99, 0.12);
     }
+    @media (prefers-color-scheme: light) {
+      html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(237, 246, 250, 0.94));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 24px 60px rgba(45, 78, 99, 0.12);
+      }
+    }
     html[data-preset="blueprint"] .diagram-container {
       border-color: var(--panel-border);
       border-radius: 0.35rem;
@@ -1379,6 +1459,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       background-color: var(--panel);
       background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
       background-size: 20px 20px;
+    }
+    @media (prefers-color-scheme: light) {
+      html[data-preset="sketch"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+        background-image: none;
+      }
+      html:is([data-preset="pastel"], [data-preset="playbook"]):not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+        background-color: var(--panel);
+        background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
+        background-size: 20px 20px;
+      }
     }
     html[data-preset="notebook"] .diagram-container {
       background-color: var(--panel);
@@ -3401,6 +3491,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     html[data-preset="signal-flow"][data-theme="light"] .card {
       background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(237, 246, 250, 0.9));
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 12px 32px rgba(45, 78, 99, 0.08);
+    }
+    @media (prefers-color-scheme: light) {
+      html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] .card {
+        background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(237, 246, 250, 0.9));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 12px 32px rgba(45, 78, 99, 0.08);
+      }
     }
 
     /* Preserve the one-screen guarantee on ordinary laptop displays. The
@@ -5799,6 +5895,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     html[data-preset="classic"] .diagram-container > svg .c-lane-wash { fill: color-mix(in srgb, var(--text) 2.6%, transparent); }
     html[data-preset="classic"] .diagram-container > svg .c-lane-rule { stroke: var(--panel-border); opacity: 1; }
     html[data-preset="classic"][data-theme="dark"] .diagram-container > svg .c-lane-rule { stroke: rgba(148, 163, 184, 0.16); }
+    @media (prefers-color-scheme: light) {
+      html[data-preset="classic"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container > svg [data-node-id] > rect:not(.c-mask) {
+        --ambient-node-base-filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.045)) drop-shadow(0 6px 14px rgba(15, 23, 42, 0.055));
+        filter: var(--ambient-node-base-filter);
+      }
+      html[data-preset="classic"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container > svg .c-lane-rule { stroke: var(--panel-border); }
+    }
     html[data-preset="classic"] .diagram-container > svg [data-node-id] {
       transition: opacity 0.18s ease, fill-opacity 0.18s ease, stroke-opacity 0.18s ease,
                   filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
@@ -9230,6 +9333,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
       function apply(theme) {
         html.setAttribute('data-theme', theme);
+        html.setAttribute('data-theme-resolved', '1');
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
         syncSketchSurface();
@@ -11189,15 +11293,42 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       toastEl.setAttribute('role', 'status');
       document.body.appendChild(toastEl);
       var toastTimer = null;
+      var toastFrame = null;
 
-      function toast(msg) {
+      function toast(msg, isError) {
+        if (toastFrame !== null) {
+          cancelAnimationFrame(toastFrame);
+          toastFrame = null;
+        }
+        clearTimeout(toastTimer);
+        toastTimer = null;
+        toastEl.setAttribute('role', isError ? 'alert' : 'status');
+        if (isError) {
+          toastEl.setAttribute('data-tone', 'error');
+          toastEl.style.maxWidth = 'min(32rem, calc(100vw - 2rem))';
+          toastEl.style.whiteSpace = 'normal';
+          toastEl.style.borderColor = 'var(--security-stroke, #fb7185)';
+        } else {
+          toastEl.removeAttribute('data-tone');
+          toastEl.style.maxWidth = '';
+          toastEl.style.whiteSpace = '';
+          toastEl.style.borderColor = '';
+        }
         toastEl.textContent = '';
-        requestAnimationFrame(function () {
+        toastEl.classList.remove('show');
+        toastFrame = requestAnimationFrame(function () {
+          toastFrame = null;
           toastEl.textContent = msg;
           toastEl.classList.add('show');
+          toastTimer = setTimeout(function () {
+            toastTimer = null;
+            toastEl.classList.remove('show');
+          }, isError ? 4500 : 1500);
         });
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1500);
+      }
+
+      function toastError(msg) {
+        toast(msg, true);
       }
 
       function open(focusLast) {
@@ -11317,7 +11448,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             toast(viewerText('viewer.export.webmUnavailable'));
             return;
           }
-          alert(viewerText('viewer.export.failed', { message: message }));
+          toastError(viewerText('viewer.export.failed', { message: message }));
         });
       }
 
@@ -11339,7 +11470,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.routeFailed', { message: message }));
+          toastError(viewerText('viewer.export.routeFailed', { message: message }));
         });
       }
 
@@ -11363,7 +11494,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.reachFailed', { message: message }));
+          toastError(viewerText('viewer.export.reachFailed', { message: message }));
         });
       }
 
@@ -11428,7 +11559,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         close(true);
         clearExportReceipt();
         if (!canCopyImage()) {
-          alert(viewerText('viewer.export.clipboardUnsupported.short'));
+          toastError(viewerText('viewer.export.clipboardUnsupported.short'));
           return;
         }
         var blobPromise = rasterize('png');
@@ -11436,7 +11567,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           toast(viewerText('viewer.export.copiedPng'));
         }).catch(function (err) {
           console.error(err);
-          alert(viewerText('viewer.export.copyFailed', {
+          toastError(viewerText('viewer.export.copyFailed', {
             message: exportMessage(err)
           }));
         });

@@ -27,6 +27,12 @@ html[data-preset="signal-flow"][data-theme="light"] .card {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(237, 246, 250, 0.9));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 12px 32px rgba(45, 78, 99, 0.08);
 }
+@media (prefers-color-scheme: light) {
+  html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] .card {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(237, 246, 250, 0.9));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 12px 32px rgba(45, 78, 99, 0.08);
+  }
+}
 
 /* Preserve the one-screen guarantee on ordinary laptop displays. The
    high-screen expansion above must not trade a fuller canvas for page

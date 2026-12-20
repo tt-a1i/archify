@@ -710,6 +710,10 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
     pullRequest: '7',
     receipt: receipt.receipt,
     repo: 'acme/checkout',
+    prArtifacts: 'off',
+    env: {},
+    execGhToken: () => { throw new Error('unexpected gh auth token'); },
+    fetchImpl: () => { throw new Error('unexpected network fetch'); },
     gh: mockGh,
   });
   assert.equal(attachReceipt.attachments.length, 4);
@@ -1181,4 +1185,903 @@ test('pr validate and build verify change and story anchors against pinned head 
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(JSON.parse(result.stdout).diagnostics[0].code, /^schema\//);
   }
+});
+
+test('story-model decouples manifest and build from frozen story-svg while preserving re-exports', async () => {
+  const manifestSrc = fs.readFileSync(path.resolve('archify/pr/manifest.mjs'), 'utf8');
+  const buildSrc = fs.readFileSync(path.resolve('archify/pr/build.mjs'), 'utf8');
+
+  // Verify actual module specifiers rather than comments, formatting, or import ordering.
+  const specifiers = (source) => [...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  assert.ok(!specifiers(manifestSrc).includes('./story-svg.mjs'), 'manifest must not depend on story-svg');
+  assert.ok(specifiers(manifestSrc).includes('./story-model.mjs'), 'manifest must use story-model');
+  assert.ok(specifiers(buildSrc).includes('./story-model.mjs'), 'build must use story-model for shared helpers');
+
+  const storyModel = await import('../archify/pr/story-model.mjs');
+  const storySvg = await import('../archify/pr/story-svg.mjs');
+  assert.equal(storySvg.resolveStorySteps, storyModel.resolveStorySteps);
+  assert.equal(storySvg.upgradeSvgNodeBadges, storyModel.upgradeSvgNodeBadges);
+  assert.equal(storySvg.validatePrStory, storyModel.validatePrStory);
+});
+
+test('preflight detects gemini and antigravity only from active session markers, never directory vars', async () => {
+  const { resolvePrPolicy } = await import('../archify/pr/preflight.mjs');
+  const root = scratch();
+  const home = scratch();
+  const geminiHome = scratch();
+  const appData = scratch();
+  const defaultFile = path.join(home, '.gemini', 'GEMINI.md');
+  const customGeminiFile = path.join(geminiHome, '.gemini', 'GEMINI.md');
+  const claudeFile = path.join(home, '.claude', 'CLAUDE.md');
+  fs.mkdirSync(path.dirname(defaultFile), { recursive: true });
+  fs.mkdirSync(path.dirname(customGeminiFile), { recursive: true });
+  fs.mkdirSync(path.dirname(claudeFile), { recursive: true });
+  fs.writeFileSync(defaultFile, '[archify pr: proactive, target=comment]\n');
+  fs.writeFileSync(customGeminiFile, '[archify pr: proactive, target=body]\n');
+  fs.writeFileSync(claudeFile, '[archify pr: on-demand, target=body]\n');
+
+  // Directory-only or falsy markers must never activate proactive consent.
+  assert.equal(resolvePrPolicy({ repoRoot: root, env: { HOME: home, GEMINI_CLI_HOME: geminiHome } }).mode, 'on-demand');
+  assert.equal(resolvePrPolicy({ repoRoot: root, env: { HOME: home, GEMINI_CLI: '0' } }).mode, 'on-demand');
+  assert.equal(resolvePrPolicy({ repoRoot: root, env: { HOME: home, GEMINI_CLI: 'false' } }).mode, 'on-demand');
+  assert.equal(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ANTIGRAVITY_APP_DATA_DIR: appData } }).mode, 'on-demand');
+  assert.equal(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ANTIGRAVITY_AGENT: '0' } }).mode, 'on-demand');
+
+  // Explicit host or active truthy session markers select the matching rules file.
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ARCHIFY_AGENT: 'gemini' } }), { mode: 'proactive', target: 'comment', source: defaultFile });
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, GEMINI_CLI: '1' } }), { mode: 'proactive', target: 'comment', source: defaultFile });
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, GEMINI_CLI: '1', GEMINI_CLI_HOME: geminiHome } }), { mode: 'proactive', target: 'body', source: customGeminiFile });
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ARCHIFY_AGENT: 'antigravity' } }), { mode: 'proactive', target: 'comment', source: defaultFile });
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ANTIGRAVITY_AGENT: '1' } }), { mode: 'proactive', target: 'comment', source: defaultFile });
+  assert.deepEqual(resolvePrPolicy({ repoRoot: root, env: { HOME: home, ANTIGRAVITY_CONVERSATION_ID: 'conv-123' } }), { mode: 'proactive', target: 'comment', source: defaultFile });
+});
+
+function prArtifactsReceiptFixture({
+  views = [
+    { id: 'overview', title: 'Overview', type: 'architecture', collapsed: false, storyOnly: false, theme: 'both' },
+    { id: 'schema', title: 'Schema', type: 'erd', collapsed: true, storyOnly: false, theme: 'both' },
+  ],
+  includeHtmlIntegrity = true,
+  withPayloads = false,
+} = {}) {
+  const dir = scratch();
+  const viewsDir = path.join(dir, 'views');
+  fs.mkdirSync(viewsDir);
+  const headSha = 'd'.repeat(40);
+  const baseSha = 'e'.repeat(40);
+  const pack = {
+    manifest: {
+      title: 'PR Artifacts surgery',
+      summary: 'Publishes interactive views and skips collapsed image uploads.',
+      repository: 'acme/checkout',
+    },
+    platform: 'github',
+    baseSha,
+    headSha,
+    changeTableLimit: 20,
+    views,
+  };
+  const assets = [];
+  const placeholderMap = {};
+  const receiptViews = [];
+  for (const view of pack.views) {
+    const htmlPath = path.join(viewsDir, `${view.id}.html`);
+    const htmlText = `<!doctype html><title>${view.title}</title><button id="btn-theme"></button><button id="btn-export"></button><div id="diagram-guide"></div><svg></svg>${withPayloads ? '<script id="archify-payloads-data">{}</script>' : ''}`;
+    fs.writeFileSync(htmlPath, htmlText);
+    const htmlBuf = Buffer.from(htmlText, 'utf8');
+    for (const theme of ['light', 'dark']) {
+      const svgPath = path.join(viewsDir, `${view.id}-${theme}.svg`);
+      const body = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>${view.id}-${theme}</text></svg>`;
+      fs.writeFileSync(svgPath, body);
+      const id = `${view.id}-${theme}`;
+      placeholderMap[id] = `{{archify:asset:${id}}}`;
+      assets.push({
+        id, view: view.id, theme, path: svgPath,
+        bytes: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex'),
+        placeholder: placeholderMap[id],
+      });
+    }
+    receiptViews.push({
+      ...view,
+      html: htmlPath,
+      ...(includeHtmlIntegrity ? {
+        htmlIntegrity: {
+          relativePath: `views/${view.id}.html`,
+          bytes: htmlBuf.length,
+          sha256: createHash('sha256').update(htmlBuf).digest('hex'),
+          format: 'archify-viewer-html',
+          payloads: withPayloads,
+        },
+      } : {}),
+    });
+  }
+  const markdown = renderPackMarkdown(pack, placeholderMap);
+  const markdownPath = path.join(dir, 'pr-pack.md');
+  fs.writeFileSync(markdownPath, `${markdown}\n`);
+  const receipt = {
+    schemaVersion: 1, ok: true, command: 'pr build', kind: 'pr-pack-receipt',
+    platform: 'github', repository: 'acme/checkout',
+    revisions: { baseSha, headSha, verified: true },
+    markdown: { path: markdownPath, sha256: createHash('sha256').update(markdown).digest('hex') },
+    assets, views: receiptViews,
+  };
+  const receiptPath = path.join(dir, 'pr-pack.receipt.json');
+  fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+  return { dir, receiptPath, headSha, assets };
+}
+
+function scriptedGhForArtifacts({ headRefOid, onEdit, onView }) {
+  const state = { body: 'Original PR body.', headRefOid, calls: [] };
+  const gh = ({ args, input }) => {
+    state.calls.push({ args: [...args], input });
+    const key = args.slice(0, 2).join(' ');
+    if (args[0] === '--version') return { status: 0, stdout: 'gh version 2.99.0\n', stderr: '' };
+    if (key === 'auth status') return { status: 0, stdout: 'Logged in\n', stderr: '' };
+    if (key === 'pr view') {
+      if (onView) onView(state);
+      const fields = args[args.indexOf('--json') + 1].split(',');
+      const full = { number: 42, url: 'https://github.com/acme/checkout/pull/42', body: state.body, comments: [], headRefOid: state.headRefOid };
+      return { status: 0, stdout: JSON.stringify(Object.fromEntries(fields.map((f) => [f, full[f]]))), stderr: '' };
+    }
+    if (key === 'pr edit') {
+      if (onEdit) {
+        const res = onEdit(args, input, state);
+        if (res) return res;
+      }
+      state.body = args.includes('--attach')
+        ? input.replace(/!\[([^\]]+)\]\((<[^>]*>|[^)]+)\)/g, (_, token) => `![${token}](https://github.com/user-attachments/assets/${token.replace(/[^a-z0-9]/gi, '')})`)
+        : input;
+      return { status: 0, stdout: 'https://github.com/acme/checkout/pull/42\n', stderr: '' };
+    }
+    return { status: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` };
+  };
+  return { gh, state };
+}
+
+const noNetworkFetch = () => { throw new Error('unexpected global fetch'); };
+
+test('attach publishes GitHub PR Artifacts, discloses dry-run plan, skips collapsed sub-view uploads, and keeps metadata v1 intact', async () => {
+  const { readPackMetadata } = await import('../archify/pr/metadata.mjs');
+  const { receiptPath, headSha } = prArtifactsReceiptFixture({ withPayloads: true });
+  const { gh: dryGh } = scriptedGhForArtifacts({ headRefOid: headSha });
+  const dry = await attachPrPack({
+    pullRequest: 'https://github.com/acme/checkout/pull/42',
+    receipt: receiptPath,
+    dryRun: true,
+    env: {},
+    fetchImpl: noNetworkFetch,
+    execGhToken: () => { throw new Error('dry-run must not resolve token'); },
+    gh: dryGh,
+  });
+  assert.equal(dry.prArtifacts.planned.length, 2);
+  assert.deepEqual(dry.prArtifacts.planned.map((p) => p.name), ['archify-walkthrough', 'archify-pr-schema']);
+  assert.ok(dry.prArtifacts.planned.every((p) => p.payloadScope === 'includes-payloads' && p.bytes > 0));
+
+  const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+  const publishedCalls = [];
+  const result = await attachPrPack({
+    pullRequest: 'https://github.com/acme/checkout/pull/42',
+    receipt: receiptPath,
+    token: 'ghp_testtoken123456',
+    env: {},
+    execGhToken: () => '',
+    fetchImpl: noNetworkFetch,
+    publishPrArtifact: async (args) => {
+      publishedCalls.push(args);
+      const number = publishedCalls.length;
+      return { ok: true, status: 201, name: args.name, id: 100 + number, number, htmlUrl: `https://github.com/acme/checkout/pull/42/artifacts/${number}` };
+    },
+    gh,
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(publishedCalls.map((c) => c.name), ['archify-walkthrough', 'archify-pr-schema']);
+  assert.ok(publishedCalls.every((c) => c.commitOid === headSha));
+
+  const upload = state.calls.find((call) => call.args.includes('--attach'));
+  assert.ok(upload, 'primary overview still uploads to user-attachments');
+  const attachedFiles = upload.args.filter((_, idx) => upload.args[idx - 1] === '--attach').map((f) => path.basename(f));
+  assert.deepEqual(attachedFiles, ['overview-light.svg', 'overview-dark.svg']);
+  assert.deepEqual(result.prArtifacts.skippedAssets, ['schema-light', 'schema-dark']);
+
+  assert.match(state.body, /https:\/\/github\.com\/acme\/checkout\/pull\/42\/artifacts\/1/);
+  assert.match(state.body, /https:\/\/github\.com\/acme\/checkout\/pull\/42\/artifacts\/2/);
+  assert.match(state.body, /PR Artifacts Preview may not be enabled/);
+  assert.doesNotMatch(state.body, /\{\{archify:asset:/);
+  assert.doesNotMatch(state.body, /archify-view-slot/);
+  assert.equal(findRiskVerdict(state.body), null);
+  assert.doesNotMatch(state.body, /ghp_testtoken123456/);
+
+  const meta = readPackMetadata(state.body);
+  assert.equal(meta.v, 1);
+  assert.equal(Object.keys(meta.assets).length, 2);
+  assert.ok(Object.keys(meta.assets).every((k) => k.startsWith('overview-')));
+});
+
+test('attach blocks tampered/symlink/outside HTML, preserves fallback for legacy receipts, and enforces collision/stale/overview rules', async (t) => {
+  // Tampered HTML digest fails closed before any upload.
+  {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture();
+    fs.writeFileSync(path.join(dir, 'views', 'schema.html'), '<!doctype html><title>tampered</title>');
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      env: {},
+      fetchImpl: noNetworkFetch,
+      execGhToken: () => '',
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // Symlink HTML escaping pack directory fails closed.
+  if (process.platform !== 'win32') {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture();
+    const outside = path.join(scratch(), 'secret.html');
+    const htmlContent = fs.readFileSync(path.join(dir, 'views', 'schema.html'));
+    fs.writeFileSync(outside, htmlContent);
+    fs.unlinkSync(path.join(dir, 'views', 'schema.html'));
+    fs.symlinkSync(outside, path.join(dir, 'views', 'schema.html'));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      env: {},
+      fetchImpl: noNetworkFetch,
+      execGhToken: () => '',
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // Older receipt without htmlIntegrity skips HTML publication and keeps static SVGs.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture({ includeHtmlIntegrity: false });
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    let called = false;
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { called = true; return { ok: true }; },
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(called, false);
+    assert.equal(result.prArtifacts.degraded[0].reason, 'html-integrity-missing');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // Stale --allow-stale pack skips PR Artifacts instead of misattributing to new head SHA.
+  {
+    const { receiptPath } = prArtifactsReceiptFixture();
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: 'f'.repeat(40) });
+    let called = false;
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      allowStale: true,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { called = true; return { ok: true }; },
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(called, false);
+    assert.equal(result.prArtifacts.degraded[0].reason, 'stale-pack');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // Single-view collapsed pack with no story keeps its static <picture> overview.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture({
+      views: [{ id: 'only', title: 'Only View', type: 'architecture', collapsed: true, storyOnly: false, theme: 'both' }],
+    });
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 10, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' }),
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.prArtifacts.skippedAssets, []);
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 2);
+    assert.match(state.body, /<picture>/);
+    assert.match(state.body, /artifacts\/1/);
+  }
+});
+
+test('attach detects concurrent edits, reports live artifacts on failure, and blocks reserved placeholders / verdict view IDs', async () => {
+  // Concurrent human edit during artifact PUT aborts body write and reports live artifact URLs.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    let edited = false;
+    const { gh, state } = scriptedGhForArtifacts({
+      headRefOid: headSha,
+      onView: (s) => {
+        if (edited) s.body = 'Human edited this PR body meanwhile.';
+      },
+    });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => {
+        edited = true;
+        return { ok: true, status: 201, name, id: 20, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' };
+      },
+      gh,
+    }), (error) => {
+      assert.equal(error.code, 'pr-attach/concurrent-edit');
+      assert.equal(error.rollback.artifactsRetained, true);
+      assert.equal(error.rollback.liveArtifacts.length, 2);
+      return true;
+    });
+    assert.equal(state.body, 'Human edited this PR body meanwhile.');
+  }
+
+  // Authored placeholder token is rejected before emitting broken Markdown.
+  assert.throws(() => renderPackMarkdown({
+    manifest: { title: 'Bad {{archify:asset:overview-light}}' },
+    views: [{ id: 'overview', title: 'Overview', type: 'architecture', collapsed: false, theme: 'both' }],
+    platform: 'github',
+  }, { 'overview-light': '{{archify:asset:overview-light}}', 'overview-dark': '{{archify:asset:overview-dark}}' }), { code: 'pr-pack/reserved-placeholder' });
+
+  // Verdict-bearing view ID is blocked from being published as visible artifact name text.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture({
+      views: [
+        { id: 'overview', title: 'Overview', type: 'architecture', collapsed: false, storyOnly: false, theme: 'both' },
+        { id: 'low_risk', title: 'Schema', type: 'erd', collapsed: true, storyOnly: false, theme: 'both' },
+      ],
+    });
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-pack/risk-verdict' });
+  }
+});
+
+test('attach degrades PR Artifacts to user-attachments on 403/404/429, missing token, type-conflict, and --no-pr-artifacts', async () => {
+  const { receiptPath, headSha } = prArtifactsReceiptFixture();
+
+  // 403/404/429 short-circuit remaining views and fall back to uploading all 4 SVGs.
+  for (const status of [403, 404, 429]) {
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    let calls = 0;
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => {
+        calls += 1;
+        return {
+          ok: false, status, name, degradable: true, stopBatch: status === 429,
+          retryAfterSeconds: status === 429 ? 12 : null,
+          reason: `http-${status}`, diagnostic: `HTTP ${status}`,
+        };
+      },
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(calls, 1, `HTTP ${status} should short-circuit remaining views`);
+    const upload = state.calls.find((call) => call.args.includes('--attach'));
+    assert.equal(upload.args.filter((arg) => arg === '--attach').length, 4);
+    assert.deepEqual(result.prArtifacts.skippedAssets, []);
+  }
+
+  // Missing token degrades cleanly without calling publishPrArtifact or reading ambient env.
+  {
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    let called = false;
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: '',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { called = true; return { ok: true }; },
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(called, false);
+    assert.equal(result.prArtifacts.degraded[0].reason, 'missing-token');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // Non-degradable conflict surfaces a clear diagnostic and falls back safely.
+  {
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({
+        ok: false, status: 422, name, degradable: false, reason: 'type-conflict', diagnostic: 'Artifact type is immutable.',
+      }),
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.prArtifacts.diagnostics.length, 2);
+    assert.equal(result.prArtifacts.diagnostics[0].reason, 'type-conflict');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // Untrusted htmlUrl from publisher is rejected and falls back cleanly.
+  {
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 1, number: 1, htmlUrl: 'https://evil.example/pull/42/artifacts/1' }),
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.doesNotMatch(state.body, /evil\.example/);
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // Explicit --no-pr-artifacts disables artifact publishing; conflicting flags exit 2.
+  {
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    let called = false;
+    const result = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      prArtifacts: 'off',
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { called = true; return { ok: true }; },
+      gh,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(called, false);
+    assert.equal(result.prArtifacts, undefined);
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+  const conflictCli = await runFast(['pr', 'attach', '42', '--manifest', receiptPath, '--pr-artifacts', '--no-pr-artifacts', '--json']);
+  assert.equal(conflictCli.status, 2);
+});
+
+test('attach closes round-2 HTML binding, slot impersonation, concurrency, ghBin, and stale/unpinned gaps', async () => {
+  // 1. Shared HTML file across two views fails closed before any PUT.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    receipt.views[1].html = receipt.views[0].html;
+    receipt.views[1].htmlIntegrity = { ...receipt.views[0].htmlIntegrity };
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // 2. Payload indicator mismatch against verified HTML bytes fails closed.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture({ withPayloads: true });
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    receipt.views[0].htmlIntegrity.payloads = false;
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // 3. View with htmlIntegrity lacking a structured Markdown slot fails closed.
+  {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    const mdPath = path.join(dir, 'pr-pack.md');
+    const stripped = fs.readFileSync(mdPath, 'utf8')
+      .replace(/<!-- \/?archify-view-slot:schema -->\n?/g, '')
+      .replace(/\n$/, '');
+    fs.writeFileSync(mdPath, `${stripped}\n`);
+    receipt.markdown.sha256 = createHash('sha256').update(stripped).digest('hex');
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/missing-view-slot' });
+  }
+
+  // 4. Authored slot marker impersonation & changes[].kind placeholder rejected before upload.
+  assert.throws(() => renderPackMarkdown({
+    manifest: { title: 'Clean', summary: 'Spoof <!-- archify-view-slot:schema -->' },
+    views: [{ id: 'schema', title: 'Schema', type: 'erd', collapsed: true, theme: 'both' }],
+    platform: 'github',
+  }, { 'schema-light': '{{archify:asset:schema-light}}', 'schema-dark': '{{archify:asset:schema-dark}}' }), { code: 'pr-pack/reserved-placeholder' });
+
+  assert.throws(() => renderPackMarkdown({
+    manifest: { title: 'Clean', changes: [{ subject: 'x', kind: '{{archify:asset:schema-light}}', change: 'modified' }] },
+    views: [{ id: 'schema', title: 'Schema', type: 'erd', collapsed: true, theme: 'both' }],
+    platform: 'github',
+  }, { 'schema-light': '{{archify:asset:schema-light}}', 'schema-dark': '{{archify:asset:schema-dark}}' }), { code: 'pr-pack/reserved-placeholder' });
+
+  // 5. Concurrent edit during HTTP 403 fallback AND rollback safety (human edit preserved).
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    let degradedOnce = false;
+    const { gh, state } = scriptedGhForArtifacts({
+      headRefOid: headSha,
+      onView: (s) => {
+        if (degradedOnce) s.body = 'Human edit during 403 fallback.';
+      },
+    });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => {
+        degradedOnce = true;
+        return { ok: false, status: 403, name, degradable: true, stopBatch: true, reason: 'http-403', diagnostic: 'HTTP 403' };
+      },
+      gh,
+    }), { code: 'pr-attach/concurrent-edit' });
+    assert.equal(state.body, 'Human edit during 403 fallback.');
+  }
+
+  // 6. Concurrent edit between SVG upload and final write aborts and skips rollback overwrite.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    let uploadedOnce = false;
+    const { gh, state } = scriptedGhForArtifacts({
+      headRefOid: headSha,
+      onEdit: (args) => {
+        if (args.includes('--attach')) uploadedOnce = true;
+        return null;
+      },
+      onView: (s) => {
+        if (uploadedOnce && s.calls.filter((c) => c.args.slice(0, 2).join(' ') === 'pr view').length === 4) {
+          s.body = 'Human edit between SVG upload and final write.';
+        }
+      },
+    });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 1, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' }),
+      gh,
+    }), (error) => {
+      assert.equal(error.code, 'pr-attach/concurrent-edit');
+      assert.equal(error.rollback.restored, false);
+      assert.equal(error.rollback.artifactsRetained, true);
+      assert.equal(error.rollback.liveArtifacts.length, 2);
+      return true;
+    });
+    assert.equal(state.body, 'Human edit between SVG upload and final write.');
+  }
+
+  // 7. Malformed JSON during comment verification wraps SyntaxError and preserves liveArtifacts.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    const state = { comments: [] };
+    let viewCount = 0;
+    const gh = ({ args }) => {
+      const key = args.slice(0, 2).join(' ');
+      if (args[0] === '--version') return { status: 0, stdout: 'gh version 2.99.0\n', stderr: '' };
+      if (key === 'auth status') return { status: 0, stdout: 'Logged in\n', stderr: '' };
+      if (key === 'pr view') {
+        viewCount += 1;
+        if (viewCount === 1) {
+          return { status: 0, stdout: JSON.stringify({ number: 42, url: 'https://github.com/acme/checkout/pull/42', body: '', comments: state.comments, headRefOid: headSha }), stderr: '' };
+        }
+        return { status: 0, stdout: '{not-valid-json', stderr: '' };
+      }
+      return { status: 0, stdout: 'https://github.com/acme/checkout/pull/42#issuecomment-999\n', stderr: '' };
+    };
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      target: 'comment',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 1, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' }),
+      gh,
+    }), (error) => {
+      assert.equal(error.code, 'pr-attach/pr-unreadable');
+      assert.equal(error.publishedArtifacts.length, 2);
+      assert.equal(error.rollback.artifactsRetained, true);
+      return true;
+    });
+  }
+
+  // 8. ARCHIFY_GH / ghBin is passed through and GH_TOKEN takes precedence over GITHUB_TOKEN.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    const seen = [];
+    await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      ghBin: '/custom/bin/gh-wrapper',
+      env: { GH_TOKEN: 'gh_preferred', GITHUB_TOKEN: 'github_fallback' },
+      execGhToken: (bin) => { seen.push(bin); return 'cli_tok'; },
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async (args) => {
+        seen.push(args.token);
+        return { ok: true, status: 201, name: args.name, id: 1, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' };
+      },
+      gh,
+    });
+    assert.deepEqual(seen, ['gh_preferred', 'gh_preferred']);
+  }
+
+  // 9. Stale pack with missing HTML skips integrity preflight; unpinned receipt skips PR Artifacts.
+  {
+    const { dir, receiptPath } = prArtifactsReceiptFixture();
+    fs.unlinkSync(path.join(dir, 'views', 'schema.html'));
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: 'f'.repeat(40) });
+    const res = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      allowStale: true,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { throw new Error('must not publish stale'); },
+      gh,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.prArtifacts.degraded[0].reason, 'stale-pack');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    delete receipt.revisions.headSha;
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh, state } = scriptedGhForArtifacts({ headRefOid: headSha });
+    const res = await attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async () => { throw new Error('must not publish unpinned'); },
+      gh,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.prArtifacts.degraded[0].reason, 'unpinned-receipt');
+    assert.equal(state.calls.find((c) => c.args.includes('--attach')).args.filter((a) => a === '--attach').length, 4);
+  }
+
+  // 10. Plain-text --dry-run CLI discloses planned HTML artifacts.
+  {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture({ withPayloads: true });
+    const fakeGh = path.join(dir, 'fake-gh.mjs');
+    fs.writeFileSync(fakeGh, `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('gh version 2.99.0');
+else if (args[0] === 'auth') console.log('Logged in');
+else if (args[0] === 'pr' && args[1] === 'view') console.log(JSON.stringify({ number: 42, url: 'https://github.com/acme/checkout/pull/42', body: '', comments: [], headRefOid: '${headSha}' }));
+`, { mode: 0o755 });
+    const plain = await runFast(['pr', 'attach', '42', '--repo', 'acme/checkout', '--manifest', receiptPath, '--dry-run'], { env: { ...process.env, ARCHIFY_GH: fakeGh } });
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+    assert.match(plain.stdout, /plan artifact archify-walkthrough \(\d+ B, includes-payloads\)/);
+    assert.match(plain.stdout, /plan artifact archify-pr-schema \(\d+ B, includes-payloads\)/);
+  }
+});
+
+test('attach enforces canonical view HTML binding, attribute-level payload detection, pack anchors, and safe ownership rollback', async () => {
+  // 1. Single-quoted id='archify-payloads-data' must be detected as includes-payloads (mismatch rejected).
+  {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    const htmlPath = path.join(dir, 'views', 'overview.html');
+    const htmlText = `<!doctype html><button id="btn-theme"></button><button id="btn-export"></button><div id="diagram-guide"></div><svg></svg><script id='archify-payloads-data'>{}</script>`;
+    const htmlBuf = Buffer.from(htmlText, 'utf8');
+    fs.writeFileSync(htmlPath, htmlBuf);
+    receipt.views[0].htmlIntegrity = {
+      relativePath: 'views/overview.html',
+      bytes: htmlBuf.length,
+      sha256: createHash('sha256').update(htmlBuf).digest('hex'),
+      format: 'archify-viewer-html',
+      payloads: false,
+    };
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // 2. Unrelated HTML page with only <svg> is rejected as non-Viewer HTML.
+  {
+    const { dir, receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    const htmlPath = path.join(dir, 'views', 'overview.html');
+    const fakeBuf = Buffer.from('<!doctype html><html><body><svg></svg><p>unrelated</p></body></html>', 'utf8');
+    fs.writeFileSync(htmlPath, fakeBuf);
+    receipt.views[0].htmlIntegrity = {
+      relativePath: 'views/overview.html',
+      bytes: fakeBuf.length,
+      sha256: createHash('sha256').update(fakeBuf).digest('hex'),
+      format: 'archify-viewer-html',
+      payloads: false,
+    };
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // 3. Swapping htmlIntegrity records between two views is rejected by canonical path binding.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    const tmpIntegrity = receipt.views[0].htmlIntegrity;
+    receipt.views[0].htmlIntegrity = receipt.views[1].htmlIntegrity;
+    receipt.views[1].htmlIntegrity = tmpIntegrity;
+    receipt.views[0].html = path.join(path.dirname(receiptPath), receipt.views[0].htmlIntegrity.relativePath);
+    receipt.views[1].html = path.join(path.dirname(receiptPath), receipt.views[1].htmlIntegrity.relativePath);
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+    const { gh } = scriptedGhForArtifacts({ headRefOid: headSha });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      gh,
+    }), { code: 'pr-attach/html-integrity-failed' });
+  }
+
+  // 4. Transient mapping read failure after `gh pr edit --attach` safely rolls back rewritten URLs to originalBody.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    let viewCalls = 0;
+    const state = { body: 'Original PR body.', headRefOid: headSha, calls: [] };
+    const gh = ({ args, input }) => {
+      state.calls.push({ args: [...args], input });
+      const key = args.slice(0, 2).join(' ');
+      if (args[0] === '--version') return { status: 0, stdout: 'gh version 2.99.0\n', stderr: '' };
+      if (key === 'auth status') return { status: 0, stdout: 'Logged in\n', stderr: '' };
+      if (key === 'pr view') {
+        viewCalls += 1;
+        // 1=preflight, 2=pre-upload check, 3=map read (transiently invalid JSON), 4=rollback check (sees rewritten upload)
+        if (viewCalls === 3) return { status: 0, stdout: '{transient-bad-json', stderr: '' };
+        const fields = args[args.indexOf('--json') + 1].split(',');
+        const full = { number: 42, url: 'https://github.com/acme/checkout/pull/42', body: state.body, comments: [], headRefOid: state.headRefOid };
+        return { status: 0, stdout: JSON.stringify(Object.fromEntries(fields.map((f) => [f, full[f]]))), stderr: '' };
+      }
+      if (key === 'pr edit') {
+        state.body = args.includes('--attach')
+          ? input.replace(/!\[([^\]]+)\]\((<[^>]*>|[^)]+)\)/g, (_, token) => `![${token}](https://github.com/user-attachments/assets/${token.replace(/[^a-z0-9]/gi, '')})`)
+          : input;
+        return { status: 0, stdout: 'https://github.com/acme/checkout/pull/42\n', stderr: '' };
+      }
+      return { status: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` };
+    };
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 1, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' }),
+      gh,
+    }), (error) => {
+      assert.equal(error.code, 'pr-attach/pr-unreadable');
+      assert.equal(error.rollback.restored, true);
+      assert.equal(error.rollback.artifactsRetained, true);
+      return true;
+    });
+    assert.equal(state.body, 'Original PR body.');
+  }
+
+  // 5. Human edit AFTER SVG upload and BEFORE first mapping read aborts and skips rollback.
+  {
+    const { receiptPath, headSha } = prArtifactsReceiptFixture();
+    let uploadedOnce = false;
+    const { gh, state } = scriptedGhForArtifacts({
+      headRefOid: headSha,
+      onEdit: (args) => {
+        if (args.includes('--attach')) uploadedOnce = true;
+        return null;
+      },
+      onView: (s) => {
+        if (uploadedOnce) s.body = 'Human edited before mapping read.';
+      },
+    });
+    await assert.rejects(attachPrPack({
+      pullRequest: 'https://github.com/acme/checkout/pull/42',
+      receipt: receiptPath,
+      token: 'ghp_testtoken123456',
+      env: {},
+      execGhToken: () => '',
+      fetchImpl: noNetworkFetch,
+      publishPrArtifact: async ({ name }) => ({ ok: true, status: 201, name, id: 1, number: 1, htmlUrl: 'https://github.com/acme/checkout/pull/42/artifacts/1' }),
+      gh,
+    }), (error) => {
+      assert.equal(error.code, 'pr-attach/concurrent-edit');
+      assert.equal(error.rollback.restored, false);
+      assert.equal(error.rollback.reason, 'concurrent-edit');
+      return true;
+    });
+    assert.equal(state.body, 'Human edited before mapping read.');
+  }
+
+  // 6. Authored summary forging <!-- archify-pr-pack:end --> anchor is rejected.
+  assert.throws(() => renderPackMarkdown({
+    manifest: { title: 'Clean', summary: 'Spoof <!-- archify-pr-pack:end -->' },
+    views: [{ id: 'overview', title: 'Overview', type: 'architecture', collapsed: false, theme: 'both' }],
+    platform: 'github',
+  }, { 'overview-light': '{{archify:asset:overview-light}}', 'overview-dark': '{{archify:asset:overview-dark}}' }), { code: 'pr-pack/reserved-placeholder' });
 });

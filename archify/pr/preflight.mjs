@@ -125,6 +125,12 @@ function readPolicy(file, repository) {
   return { mode: repository && match[1] === 'proactive' ? 'ask' : match[1], ...(match[2] ? { target: match[2] } : {}), source: file };
 }
 
+const isTruthyEnv = (value) => {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized !== '' && normalized !== '0' && normalized !== 'false' && normalized !== 'no' && normalized !== 'off';
+};
+
 function personalPolicy(root, { globalRulesFile, env }) {
   if (globalRulesFile === false) return null;
   function read(file) {
@@ -143,6 +149,9 @@ function personalPolicy(root, { globalRulesFile, env }) {
     claude: path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'CLAUDE.md'),
     cursor: path.join(home, '.cursor', 'AGENTS.md'),
     devin: path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'devin', 'AGENTS.md'),
+    // GEMINI_CLI_HOME only locates configuration; never treat it as an active session marker.
+    gemini: path.join(env.GEMINI_CLI_HOME ? path.join(env.GEMINI_CLI_HOME, '.gemini') : path.join(home, '.gemini'), 'GEMINI.md'),
+    antigravity: path.join(home, '.gemini', 'GEMINI.md'),
   };
   const explicitHost = env.ARCHIFY_AGENT?.toLowerCase();
   const detected = [
@@ -150,6 +159,8 @@ function personalPolicy(root, { globalRulesFile, env }) {
     ...(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT ? ['claude'] : []),
     ...(env.CURSOR_AGENT || env.CURSOR_TRACE_ID || env.TERM_PROGRAM?.toLowerCase() === 'cursor' ? ['cursor'] : []),
     ...(env.DEVIN_SESSION_ID || env.DEVIN_AGENT || env.DEVIN ? ['devin'] : []),
+    ...(isTruthyEnv(env.GEMINI_CLI) ? ['gemini'] : []),
+    ...(isTruthyEnv(env.ANTIGRAVITY_AGENT) || Boolean(env.ANTIGRAVITY_CONVERSATION_ID?.trim()) || env.TERM_PROGRAM?.toLowerCase() === 'antigravity' ? ['antigravity'] : []),
   ];
   const host = Object.hasOwn(files, explicitHost) ? explicitHost : detected.length === 1 ? detected[0] : null;
   const own = host ? read(files[host]) : null;

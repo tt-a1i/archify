@@ -20,6 +20,12 @@ html[data-preset="signal-flow"][data-theme="light"] .diagram-container {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(237, 246, 250, 0.94));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 24px 60px rgba(45, 78, 99, 0.12);
 }
+@media (prefers-color-scheme: light) {
+  html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(237, 246, 250, 0.94));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 24px 60px rgba(45, 78, 99, 0.12);
+  }
+}
 html[data-preset="blueprint"] .diagram-container {
   border-color: var(--panel-border);
   border-radius: 0.35rem;
@@ -95,6 +101,16 @@ html:is([data-preset="pastel"], [data-preset="playbook"])[data-theme="light"] .d
   background-color: var(--panel);
   background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
   background-size: 20px 20px;
+}
+@media (prefers-color-scheme: light) {
+  html[data-preset="sketch"]:not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+    background-image: none;
+  }
+  html:is([data-preset="pastel"], [data-preset="playbook"]):not([data-theme-resolved])[data-theme="dark"] .diagram-container {
+    background-color: var(--panel);
+    background-image: radial-gradient(rgba(100, 116, 139, 0.16) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
 }
 html[data-preset="notebook"] .diagram-container {
   background-color: var(--panel);

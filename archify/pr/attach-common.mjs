@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { PrPackError, packDiagnostic } from './manifest.mjs';
-import { PR_URL_PLACEHOLDER, fillAssets } from './markdown.mjs';
+import { PR_URL_PLACEHOLDER, fillAssets, stripViewSlotMarkers } from './markdown.mjs';
 import { readPackMetadata, setPackMetadata } from './metadata.mjs';
 
 export function fail(code, stage, message, options = {}) {
@@ -73,11 +73,20 @@ export function preparePublication({ body, attachments, markdown, receipt, url, 
     return !url;
   });
   const resolvedMarkdown = markdown.replaceAll(PR_URL_PLACEHOLDER, url);
-  const finalMarkdown = (urls) => setPackMetadata(fillAssets(resolvedMarkdown, urls).markdown, {
-    baseSha: receipt.revisions?.baseSha ?? null,
-    headSha: receipt.revisions?.headSha ?? null,
-    assets: Object.fromEntries(attachments.map((asset) => [`${asset.id}:${asset.hash}`, urls[asset.id]])),
-  });
+  const finalMarkdown = (urls) => {
+    const filled = fillAssets(stripViewSlotMarkers(resolvedMarkdown), urls);
+    if (filled.missing.length) {
+      fail('pr-attach/unresolved-placeholder', 'write', `Unresolved asset placeholder(s) remain before publishing: ${filled.missing.join(', ')}.`, {
+        evidence: { missing: filled.missing },
+        supportedFixes: ['rebuild the pack with archify pr build and ensure no authored text contains {{archify:asset:...}}'],
+      });
+    }
+    return setPackMetadata(filled.markdown, {
+      baseSha: receipt.revisions?.baseSha ?? null,
+      headSha: receipt.revisions?.headSha ?? null,
+      assets: Object.fromEntries(attachments.map((asset) => [`${asset.id}:${asset.hash}`, urls[asset.id]])),
+    });
+  };
 
   return { uploads, reusedUrls, finalMarkdown };
 }

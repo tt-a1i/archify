@@ -287,7 +287,8 @@ For production workflows, pin a reviewed full commit SHA instead of a floating t
 | \`theme\` | \`both\` | \`light\`, \`dark\`, or \`both\` |
 | \`fail-on-drift\` | \`false\` | Fail after reporting regressions or undeclared dependencies |
 | \`comment-pr\` | \`true\` | Create or update a sticky PR comment |
-| \`github-token\` | unset | Pass \`\${{ github.token }}\` for same-repo PR comments |
+| \`publish-pr-artifacts\` | \`auto\` | Publish lightweight zero-source Delta HTML to GitHub PR Artifacts on same-repo PRs with changes (\`auto\`, \`true\`, or \`false\`; fail-open) |
+| \`github-token\` | unset | Pass \`\${{ github.token }}\` for same-repo PR comments and PR Artifacts |
 
 Full documentation: [https://archify.si/pr-diff-ci-drift](https://archify.si/pr-diff-ci-drift) · [https://github.com/tt-a1i/archify](https://github.com/tt-a1i/archify)
 
