@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CORE_ENTRY = path.join(ROOT, 'archify/renderers/core/index.mjs');
+const DATAFLOW_LAYOUT = path.join(ROOT, 'archify/renderers/dataflow/dataflow-layout.mjs');
+const BRAND_MARKS_LOOKUP = path.join(ROOT, 'archify/renderers/shared/brand-marks-lookup.mjs');
+
+const IMPORT_RE = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+const FORBIDDEN_SPECIFIERS = ['template.html', 'generated-validators.mjs'];
+const PROCESS_GLOBAL_RE = /\bprocess\.(env|argv|cwd|exit|platform|stdout|stderr)\b/;
+
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function traceTransitiveGraph(entryPath) {
+  const visited = new Set();
+  const nodeImports = [];
+  const forbiddenImports = [];
+  const processGlobals = [];
+  const queue = [path.resolve(entryPath)];
+
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (visited.has(file)) continue;
+    visited.add(file);
+
+    const source = fs.readFileSync(file, 'utf8');
+    const code = stripComments(source);
+    const rel = path.relative(ROOT, file);
+
+    for (const match of code.matchAll(IMPORT_RE)) {
+      const specifier = match[1] || match[2];
+      if (!specifier) continue;
+      if (specifier.startsWith('node:')) {
+        nodeImports.push({ file: rel, specifier });
+        continue;
+      }
+      if (FORBIDDEN_SPECIFIERS.some((blocked) => specifier.includes(blocked))) {
+        forbiddenImports.push({ file: rel, specifier });
+        continue;
+      }
+      if (specifier.startsWith('.')) {
+        const target = path.resolve(path.dirname(file), specifier);
+        if (FORBIDDEN_SPECIFIERS.some((blocked) => target.includes(blocked))) {
+          forbiddenImports.push({ file: rel, specifier });
+          continue;
+        }
+        if (fs.existsSync(target) && target.endsWith('.mjs')) {
+          queue.push(target);
+        }
+      }
+    }
+
+    const procMatch = PROCESS_GLOBAL_RE.exec(code);
+    if (procMatch) {
+      processGlobals.push({ file: rel, token: procMatch[0] });
+    }
+    if (code.includes('template.html') || code.includes('generated-validators.mjs')) {
+      forbiddenImports.push({ file: rel, specifier: 'inline-reference' });
+    }
+  }
+
+  return { files: [...visited].map((f) => path.relative(ROOT, f)).sort(), nodeImports, forbiddenImports, processGlobals };
+}
+
+test('pure core entry has zero transitive node:*, process.*, template.html, or generated-validators dependencies', () => {
+  const graph = traceTransitiveGraph(CORE_ENTRY);
+  assert.ok(graph.files.length >= 10, `expected core graph to include shared modules, saw ${graph.files.length}`);
+  assert.deepEqual(graph.nodeImports, [], `unexpected node:* imports: ${JSON.stringify(graph.nodeImports)}`);
+  assert.deepEqual(graph.processGlobals, [], `unexpected process.* globals: ${JSON.stringify(graph.processGlobals)}`);
+  assert.deepEqual(graph.forbiddenImports, [], `unexpected forbidden references: ${JSON.stringify(graph.forbiddenImports)}`);
+});
+
+test('brand-marks-lookup and dataflow-layout drop their direct Node dependencies', () => {
+  const lookupGraph = traceTransitiveGraph(BRAND_MARKS_LOOKUP);
+  assert.deepEqual(lookupGraph.nodeImports, []);
+  assert.deepEqual(lookupGraph.processGlobals, []);
+
+  const dataflowSource = stripComments(fs.readFileSync(DATAFLOW_LAYOUT, 'utf8'));
+  assert.equal(/\bnode:async_hooks\b/.test(dataflowSource), false, 'dataflow-layout must not import node:async_hooks');
+  assert.equal(/\bAsyncLocalStorage\b/.test(dataflowSource), false, 'dataflow-layout must not use AsyncLocalStorage');
+});
+
+test('pure core exports execute without Node globals', async () => {
+  const core = await import(CORE_ENTRY);
+
+  // renderer-context-core stack isolation
+  assert.equal(core.rendererContext(), undefined);
+  assert.deepEqual(core.rendererEnv(), {});
+  core.withRendererContext({ env: { ARCHIFY_QUALITY_PROFILE: 'fast' }, tag: 'outer' }, () => {
+    assert.equal(core.rendererEnv().ARCHIFY_QUALITY_PROFILE, 'fast');
+    core.withRendererContext({ env: { archify_quality_profile: 'showcase' }, tag: 'inner' }, () => {
+      assert.equal(core.rendererEnv().ARCHIFY_QUALITY_PROFILE, 'showcase');
+    }, { caseInsensitive: true });
+    assert.equal(core.rendererContext().tag, 'outer');
+  });
+  assert.equal(core.rendererContext(), undefined);
+
+  // diagnostics-core isolated recording and formatting
+  const captured = [];
+  core.withIsolatedDiagnosticRecording(() => {
+    core.recordDiagnostic({
+      code: 'layout/test',
+      severity: 'warning',
+      message: 'sample diagnostic',
+      subject: { id: 'api' },
+      supportedFixes: ['widen the node'],
+    });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].code, 'layout/test');
+  }, { capture: true, diagnostics: captured });
+  assert.match(core.formatDiagnostics('Failed', captured), /\[layout\/test\] sample diagnostic/);
+
+  // brand-marks-lookup offline lookup and SVG render
+  const mark = core.findBrandMark('postgres');
+  assert.ok(mark, 'expected built-in postgres brand mark');
+  const node = { id: 'db', label: 'Postgres' };
+  core.attachBrandMark(node, { ...mark, kind: 'preset', status: 'preset', sourceUrl: mark.provenance.source });
+  assert.equal(core.brandMarkFor(node).id, mark.id);
+  assert.match(core.renderBrandMark(node, { x: 8, y: 8 }), /data-brand-mark="/);
+  assert.equal(core.brandLabelFitWidth(node, 160), 112);
+
+  // i18n createI18n supports injected catalogLoader without touching fs
+  const { createI18n } = await import('../archify/renderers/shared/i18n.mjs');
+  const custom = createI18n({
+    manifest: { catalogs: [{ locale: 'en', file: 'en.json' }, { locale: 'fr', file: 'fr.json' }] },
+    catalogLoader: {
+      en: { 'ui.greeting': 'Hello {name}' },
+      fr: { 'ui.greeting': 'Bonjour {name}' },
+    },
+    getContext: () => core.rendererContext(),
+  });
+  assert.equal(custom.translateMessage('en', 'ui.greeting', { name: 'Archify' }), 'Hello Archify');
+  assert.equal(custom.translateMessage('fr', 'ui.greeting', { name: 'Archify' }), 'Bonjour Archify');
+  assert.deepEqual(custom.SUPPORTED_LOCALES, ['en', 'fr']);
+
+  // Node default i18n loader stays intact
+  const defaultI18n = await import('../archify/renderers/shared/i18n.mjs');
+  assert.ok(defaultI18n.SUPPORTED_LOCALES.includes('en'));
+  assert.ok(defaultI18n.SUPPORTED_LOCALES.includes('zh-CN'));
+  assert.ok(defaultI18n.catalogKeys().length > 20);
+});

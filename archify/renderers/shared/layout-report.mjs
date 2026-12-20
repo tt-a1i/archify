@@ -70,6 +70,276 @@ function decodeEntities(value) {
 // whose geometry lives in a render closure rather than a layout model: every
 // node reports the box of its first drawn rect, every edge the points its route
 // publishes for composition checks.
+export const LAYOUT_V2_CONTRACT = 'archify-layout/v2';
+
+export function parseLayoutFormatArg(argv = []) {
+  if (!Array.isArray(argv)) return undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--layout-format') {
+      const value = argv[i + 1];
+      return value === 'v1' || value === 'v2' ? value : undefined;
+    }
+    if (typeof arg === 'string' && arg.startsWith('--layout-format=')) {
+      const value = arg.slice('--layout-format='.length);
+      return value === 'v1' || value === 'v2' ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
+function asFiniteNumber(value) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function normalizeLabelRect(rect) {
+  if (!rect || typeof rect !== 'object') return undefined;
+  const x = asFiniteNumber(rect.x);
+  const y = asFiniteNumber(rect.y);
+  const width = asFiniteNumber(rect.width);
+  const height = asFiniteNumber(rect.height);
+  if ([x, y, width, height].some((v) => v === undefined)) return undefined;
+  const rawAnchor = Array.isArray(rect.anchor)
+    ? rect.anchor
+    : (Array.isArray(rect.labelAt) ? rect.labelAt : [x + width / 2, y + height / 2]);
+  const anchor = [asFiniteNumber(rawAnchor[0]) ?? x + width / 2, asFiniteNumber(rawAnchor[1]) ?? y + height / 2];
+  return { x, y, width, height, anchor };
+}
+
+function normalizePoints(points) {
+  if (!Array.isArray(points)) return [];
+  return points
+    .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+    .map(([x, y]) => [Number(x), Number(y)]);
+}
+
+function extractSvgGroups(svg, nodes) {
+  const groups = [];
+  const rectPattern = /<rect\b([^>]*\bdata-graph-role="structural-frame"[^>]*)>/gi;
+  for (const match of svg.matchAll(rectPattern)) {
+    const attrs = tagAttributes(match[1]);
+    const x = asFiniteNumber(attrs.x);
+    const y = asFiniteNumber(attrs.y);
+    const width = asFiniteNumber(attrs.width);
+    const height = asFiniteNumber(attrs.height);
+    if ([x, y, width, height].some((v) => v === undefined)) continue;
+    const rawId = attrs['data-composition-frame-id'] ?? `group-${groups.length}`;
+    const id = decodeEntities(rawId);
+    const kind = decodeEntities(attrs['data-composition-frame-kind'] || 'group');
+    const label = decodeEntities(attrs['data-composition-frame-label'] || id);
+    const member_ids = nodes
+      .filter((node) => (
+        Number.isFinite(node.x) && Number.isFinite(node.y)
+        && Number.isFinite(node.width) && Number.isFinite(node.height)
+        && node.x + node.width / 2 >= x && node.x + node.width / 2 <= x + width
+        && node.y + node.height / 2 >= y && node.y + node.height / 2 <= y + height
+      ))
+      .map((node) => node.id);
+    groups.push({ id, external_id: id, kind, label, x, y, width, height, member_ids });
+  }
+  return groups;
+}
+
+function extractSvgEdgeLabels(svg) {
+  const byKey = new Map();
+  const labelGroupPattern = /<g\b([^>]*\bdata-edge-from="[^"]*"[^>]*)>([\s\S]*?)<\/g>/gi;
+  for (const match of svg.matchAll(labelGroupPattern)) {
+    const attrs = tagAttributes(match[1]);
+    const body = match[2];
+    if (/\bdata-composition-points=/.test(body)) continue;
+    const rectMatch = body.match(/<rect\b([^>]*)>/i);
+    if (!rectMatch) continue;
+    const rect = tagAttributes(rectMatch[1]);
+    const x = asFiniteNumber(rect.x);
+    const y = asFiniteNumber(rect.y);
+    const width = asFiniteNumber(rect.width);
+    const height = asFiniteNumber(rect.height);
+    if ([x, y, width, height].some((v) => v === undefined)) continue;
+    const textMatch = body.match(/<text\b([^>]*)>/i);
+    const textAttrs = textMatch ? tagAttributes(textMatch[1]) : {};
+    const ax = asFiniteNumber(textAttrs.x) ?? x + width / 2;
+    const ay = asFiniteNumber(textAttrs.y) ?? y + height / 2;
+    const from = decodeEntities(attrs['data-edge-from']);
+    const to = decodeEntities(attrs['data-edge-to']);
+    const id = attrs['data-edge-id'] ? decodeEntities(attrs['data-edge-id']) : `${from}~${to}`;
+    const labelRect = { x, y, width, height, anchor: [ax, ay] };
+    if (!byKey.has(id)) byKey.set(id, labelRect);
+    const pairKey = `${from}~${to}`;
+    if (!byKey.has(pairKey)) byKey.set(pairKey, labelRect);
+  }
+  return byKey;
+}
+
+export function layoutReportToV2(report, {
+  diagramType,
+  qualityProfile,
+  diagnostics,
+  ok,
+} = {}) {
+  if (report?.contract === LAYOUT_V2_CONTRACT) {
+    return report;
+  }
+  const source = report && typeof report === 'object' ? report : {};
+  const resolvedType = diagramType ?? source.diagram_type ?? 'unknown';
+  const resolvedOk = ok ?? (source.ok !== false);
+  const resolvedQuality = qualityProfile ?? source.quality_profile ?? 'standard';
+  const rawViewBox = Array.isArray(source.viewBox) && source.viewBox.length >= 2
+    ? [Number(source.viewBox[0]), Number(source.viewBox[1])]
+    : null;
+
+  const rawLayout = source.layout && typeof source.layout === 'object' ? source.layout : {};
+  const mode = rawLayout.mode === 'grid' || rawLayout.mode === 'free' ? rawLayout.mode : 'auto';
+  const layout_meta = {
+    mode,
+    ...(rawLayout.cols !== undefined ? {
+      grid: {
+        cols: rawLayout.cols,
+        ...(rawLayout.cellW !== undefined ? { cellW: rawLayout.cellW } : {}),
+        ...(rawLayout.cellH !== undefined ? { cellH: rawLayout.cellH } : {}),
+        ...(rawLayout.gapX !== undefined ? { gapX: rawLayout.gapX } : {}),
+        ...(rawLayout.gapY !== undefined ? { gapY: rawLayout.gapY } : {}),
+      },
+    } : {}),
+    ...(source.layout_meta?.grid ? { grid: source.layout_meta.grid } : {}),
+    ...(source.layout_meta?.aggregated !== undefined ? { aggregated: Boolean(source.layout_meta.aggregated) } : {}),
+    ...(source.layout_meta?.original_counts ? { original_counts: source.layout_meta.original_counts } : {}),
+    ...(source.layout_meta?.omitted_low_weight_edges !== undefined
+      ? { omitted_low_weight_edges: source.layout_meta.omitted_low_weight_edges } : {}),
+  };
+
+  const rawNodes = Array.isArray(source.nodes)
+    ? source.nodes
+    : (Array.isArray(source.components) ? source.components : []);
+  const nodes = rawNodes.map((node, index) => {
+    const id = String(node.id ?? `node-${index}`);
+    const external_id = String(node.external_id ?? node.externalId ?? id);
+    const kind = String(node.kind ?? node.type ?? (node.lane ? 'lane-node' : 'node'));
+    const label = String(node.label ?? id);
+    return {
+      id,
+      external_id,
+      kind,
+      label,
+      ...(node.sublabel !== undefined ? { sublabel: node.sublabel } : {}),
+      ...(node.tag !== undefined ? { tag: node.tag } : {}),
+      ...(Number.isFinite(Number(node.x)) ? { x: Number(node.x) } : {}),
+      ...(Number.isFinite(Number(node.y)) ? { y: Number(node.y) } : {}),
+      ...(Number.isFinite(Number(node.width)) ? { width: Number(node.width) } : {}),
+      ...(Number.isFinite(Number(node.height)) ? { height: Number(node.height) } : {}),
+      ...(Number.isInteger(node.row) ? { row: node.row } : {}),
+      ...(Number.isInteger(node.col) ? { col: node.col } : {}),
+      ...(node.change ? { change: node.change } : {}),
+      ...(node.evidence_state ? { evidence_state: node.evidence_state } : {}),
+      ...(Array.isArray(node.sources) ? { sources: node.sources } : {}),
+      ...(node.aggregate ? { aggregate: node.aggregate } : {}),
+    };
+  });
+
+  const rawGroups = Array.isArray(source.groups)
+    ? source.groups
+    : (Array.isArray(source.boundaries) ? source.boundaries
+      : (Array.isArray(source.lanes) ? source.lanes : []));
+  const groups = rawGroups.map((group, index) => {
+    const kind = String(group.kind ?? 'group');
+    const id = String(group.id ?? `${kind}-${index}`);
+    const external_id = String(group.external_id ?? group.externalId ?? id);
+    const label = String(group.label ?? id);
+    const member_ids = Array.isArray(group.member_ids)
+      ? group.member_ids.map(String)
+      : (Array.isArray(group.wraps) ? group.wraps.map(String) : []);
+    const title_rect = group.title_rect ? normalizeLabelRect(group.title_rect) : undefined;
+    return {
+      id,
+      external_id,
+      kind,
+      label,
+      ...(Number.isFinite(Number(group.x)) ? { x: Number(group.x) } : {}),
+      ...(Number.isFinite(Number(group.y)) ? { y: Number(group.y) } : {}),
+      ...(Number.isFinite(Number(group.width)) ? { width: Number(group.width) } : {}),
+      ...(Number.isFinite(Number(group.height)) ? { height: Number(group.height) } : {}),
+      member_ids,
+      ...(title_rect ? { title_rect } : {}),
+    };
+  });
+
+  const labels = Array.isArray(source.labels) ? source.labels : [];
+  const labelByEdgeId = new Map();
+  const labelByPointKey = new Map();
+  for (const rect of labels) {
+    const normalized = normalizeLabelRect(rect);
+    if (!normalized) continue;
+    const text = rect.text ?? rect.label;
+    if (rect.edge) labelByEdgeId.set(String(rect.edge), { rect: normalized, text });
+    if (Array.isArray(rect.labelAt) && rect.labelAt.length >= 2) {
+      const key = `${Math.round(rect.labelAt[0])},${Math.round(rect.labelAt[1])}`;
+      if (!labelByPointKey.has(key)) labelByPointKey.set(key, { rect: normalized, text });
+    }
+  }
+
+  const rawEdges = Array.isArray(source.edges)
+    ? source.edges
+    : (Array.isArray(source.connections) ? source.connections : []);
+  const edgeIdCounts = new Map();
+  const edges = rawEdges.map((edge) => {
+    const from = String(edge.from);
+    const to = String(edge.to);
+    const baseId = String(edge.id ?? `${from}->${to}`);
+    const seen = edgeIdCounts.get(baseId) ?? 0;
+    edgeIdCounts.set(baseId, seen + 1);
+    const id = edge.id !== undefined ? baseId : (seen === 0 ? baseId : `${baseId}#${seen}`);
+    const external_id = String(edge.external_id ?? edge.externalId ?? id);
+    const matchedById = edge.id !== undefined ? labelByEdgeId.get(String(edge.id)) : undefined;
+    const pointKey = Array.isArray(edge.labelAt) && edge.labelAt.length >= 2
+      ? `${Math.round(edge.labelAt[0])},${Math.round(edge.labelAt[1])}`
+      : null;
+    const matchedByPoint = pointKey ? labelByPointKey.get(pointKey) : undefined;
+    const label = edge.label !== undefined && edge.label !== null
+      ? String(edge.label)
+      : (matchedById?.text !== undefined ? String(matchedById.text) : undefined);
+    const label_rect = normalizeLabelRect(edge.label_rect)
+      ?? matchedById?.rect
+      ?? matchedByPoint?.rect;
+    return {
+      id,
+      external_id,
+      from,
+      to,
+      variant: String(edge.variant ?? 'default'),
+      ...(label !== undefined ? { label } : {}),
+      points: normalizePoints(edge.points),
+      ...(label_rect ? { label_rect } : {}),
+      ...(edge.change ? { change: edge.change } : {}),
+      ...(edge.meta_edge ? { meta_edge: edge.meta_edge } : {}),
+    };
+  });
+
+  const resolvedDiagnostics = diagnostics ?? (Array.isArray(source.diagnostics) ? source.diagnostics : []);
+  return {
+    contract: LAYOUT_V2_CONTRACT,
+    ok: resolvedOk,
+    diagram_type: resolvedType,
+    quality_profile: resolvedQuality,
+    ...(rawViewBox ? { viewBox: rawViewBox } : { viewBox: null }),
+    layout_meta,
+    nodes,
+    groups,
+    edges,
+    diagnostics: resolvedDiagnostics,
+  };
+}
+
+export function layoutReportV2FromSvg(svg, diagramType, options = {}) {
+  const base = layoutReportFromSvg(svg, diagramType);
+  const groups = extractSvgGroups(svg, base.nodes);
+  const labelMap = extractSvgEdgeLabels(svg);
+  const edges = base.edges.map((edge) => {
+    const label_rect = labelMap.get(edge.id) ?? labelMap.get(`${edge.from}~${edge.to}`);
+    return label_rect ? { ...edge, label_rect } : edge;
+  });
+  return layoutReportToV2({ ...base, groups, edges }, { ...options, diagramType });
+}
+
 export function layoutReportFromSvg(svg, diagramType) {
   const viewBoxMatch = svg.match(/<svg[^>]*\sviewBox="([^"]*)"/);
   const viewBox = viewBoxMatch ? viewBoxMatch[1].trim().split(/\s+/).map(Number).slice(2) : null;
