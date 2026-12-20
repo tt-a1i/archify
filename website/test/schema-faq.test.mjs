@@ -62,6 +62,7 @@ test('every page graph binds the software entity, public source, and license wit
       assert.match(article.dateModified, /^\d{4}-\d{2}-\d{2}$/);
       if (page === 'cases/ollama-host-proxy-scheduler-runner') assert.equal(article.datePublished, '2026-12-11');
       if (page === 'cases/gemini-cli-policy-trust-sandbox') assert.equal(article.datePublished, '2026-12-10');
+      if (['cases/fastapi-dependency-injection', 'cases/vllm-paged-attention-scheduler', 'cases/ragflow-document-chunking-pipeline'].includes(page)) assert.equal(article.datePublished, '2026-12-19');
     }
     const webApp = nodeOf(schema, 'WebApplication');
     assert.equal(Boolean(webApp), page === 'mermaid-editor', `${page}: WebApplication scope`);
@@ -77,8 +78,8 @@ test('every page graph binds the software entity, public source, and license wit
       const itemList = nodeOf(schema, 'ItemList');
       assert.ok(collection, `${page}/${lang}: CollectionPage`);
       assert.ok(itemList, `${page}/${lang}: ItemList`);
-      assert.equal(itemList.numberOfItems, 18);
-      assert.equal(itemList.itemListElement.length, 18);
+      assert.equal(itemList.numberOfItems, 21);
+      assert.equal(itemList.itemListElement.length, 21);
     }
     assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index' || Boolean(pageFaqs[page]), `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
