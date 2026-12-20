@@ -847,13 +847,16 @@ function mountEditor(root) {
   }
 
   async function buildCurrentShareFragment() {
-    const encoded = await encodeShareFragment({
+    const payload = {
       v: 1,
       source,
       preset: visualPreset,
       theme,
-      title: getEffectiveTitle(),
-    });
+    };
+    if (hasCustomTitle) {
+      payload.title = getEffectiveTitle();
+    }
+    const encoded = await encodeShareFragment(payload);
     if (!encoded.ok) {
       shareNotice = `${t.shareTooLargePrefix}${encoded.error}`;
       renderShareNotice();
@@ -1012,9 +1015,12 @@ function mountEditor(root) {
       source = state.source;
       textarea.value = source;
       activePresetId = exactPreset ? exactPreset.id : null;
-      docTitle = state.title
-        || (exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : t.titlePlaceholder);
-      hasCustomTitle = Boolean(state.title);
+      const presetTitle = exactPreset ? (lang === 'zh' ? exactPreset.labelZh : exactPreset.labelEn) : null;
+      const isPresetFallbackTitle = Boolean(
+        exactPreset && state.title && (state.title === exactPreset.labelEn || state.title === exactPreset.labelZh),
+      );
+      docTitle = state.title || presetTitle || t.titlePlaceholder;
+      hasCustomTitle = Boolean(state.title && !isPresetFallbackTitle);
       titleInput.value = docTitle;
       isDirty = false;
       if (state.theme === 'dark' || state.theme === 'light') {

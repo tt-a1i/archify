@@ -880,6 +880,24 @@ test('flowchart preserves single-quoted inline labels containing literal arrows 
   assert.equal(withEscaped.ok, true);
   assert.equal(withEscaped.stats.edges, 1);
   assert.equal(withEscaped.diagram.edges[0].label, "it's --> ok");
+
+  const yearAndPossessiveChain = parseMermaidToArchify("flowchart LR\n  A -- Q4 '24 --> B -- match peers' --> C");
+  assert.equal(yearAndPossessiveChain.ok, true);
+  assert.equal(yearAndPossessiveChain.stats.nodes, 3);
+  assert.equal(yearAndPossessiveChain.stats.edges, 2);
+  assert.equal(yearAndPossessiveChain.diagram.edges[0].from, 'A');
+  assert.equal(yearAndPossessiveChain.diagram.edges[0].to, 'B');
+  assert.equal(yearAndPossessiveChain.diagram.edges[0].label, "Q4 '24");
+  assert.equal(yearAndPossessiveChain.diagram.edges[1].from, 'B');
+  assert.equal(yearAndPossessiveChain.diagram.edges[1].to, 'C');
+  assert.equal(yearAndPossessiveChain.diagram.edges[1].label, "match peers'");
+
+  const leadingYearAndPossessive = parseMermaidToArchify("flowchart LR\n  A -- '24 --> B -- match peers' --> C");
+  assert.equal(leadingYearAndPossessive.ok, true);
+  assert.equal(leadingYearAndPossessive.stats.nodes, 3);
+  assert.equal(leadingYearAndPossessive.stats.edges, 2);
+  assert.equal(leadingYearAndPossessive.diagram.edges[0].label, "'24");
+  assert.equal(leadingYearAndPossessive.diagram.edges[1].label, "match peers'");
 });
 
 test('sequence honors titleOverride while keeping source title by default', () => {

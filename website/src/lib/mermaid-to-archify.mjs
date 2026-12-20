@@ -449,10 +449,18 @@ function splitTopLevelAmp(str) {
 // Linear-time scanner for inline labeled arrows: -- label -->, -. label .->, == label ==>
 // Avoids regex backtracking on quoted chains and ignores apostrophes inside contractions (don't/can't).
 function hasClosingInlineSingleQuote(slice, openIdx, closeTokens) {
+  let sawArrowClose = false;
   for (let k = openIdx + 1; k < slice.length; k += 1) {
     const c = slice[k];
     if (c === '\\' && k + 1 < slice.length) { k += 1; continue; }
-    if (c === "'" ) {
+    if (!sawArrowClose && closeTokens.some((tok) => slice.startsWith(tok, k))) {
+      sawArrowClose = true;
+    } else if (sawArrowClose && /\s(?:--|-\.|==)\s/.test(slice.slice(k, k + 5))) {
+      // Crossing a closing arrow into another inline arrow (`'24 --> B -- peers' --> C`)
+      // means the leading apostrophe is literal text, not a single-quoted label opener.
+      return false;
+    }
+    if (c === "'") {
       const prev = slice[k - 1] || '';
       const next = slice[k + 1] || '';
       // Skip word-internal contractions like `it's` or `don't`.
@@ -492,7 +500,7 @@ function scanInlineArrow(slice) {
       quote = '"';
       continue;
     }
-    if (ch === "'" && (i === opPrefix || /[\s]/.test(slice[i - 1])) && hasClosingInlineSingleQuote(slice, i, closeTokens)) {
+    if (ch === "'" && i === opPrefix && hasClosingInlineSingleQuote(slice, i, closeTokens)) {
       quote = "'";
       continue;
     }
