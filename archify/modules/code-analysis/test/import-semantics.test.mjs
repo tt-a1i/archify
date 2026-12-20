@@ -245,6 +245,38 @@ print(importlib.import_module('${module}').work)`);
   }
 });
 
+test('Python sibling lookup finds a package whose initializer include leaves out', (t) => {
+  const files = {
+    'scripts/helpers/__init__.py': '', 'scripts/helpers/io.py': '', 'scripts/helpers/net.py': '',
+    'scripts/c.py': 'from helpers import io\nimport helpers.net\n',
+    // An omitted sub/ package still shadows sub.py, under a package and under a namespace.
+    'pkg/__init__.py': '', 'pkg/sub/__init__.py': '', 'pkg/sub.py': '',
+    'ns/sub/__init__.py': '', 'ns/sub.py': '', 'main.py': 'from pkg import sub\nfrom ns import sub\n',
+  };
+  const { root } = analyze(t, files);
+  const omitted = ['scripts/helpers/__init__.py', 'pkg/sub/__init__.py', 'ns/sub/__init__.py'];
+  const include = Object.keys(files).filter((file) => !omitted.includes(file));
+  const { facts } = extractFacts(root, { language: 'py', config: { ...config, include } });
+  assert.deepEqual(facts.imports.filter((edge) => !edge.implicit).map((edge) => [edge.from, edge.to]), [
+    ['main.py', 'pkg/__init__.py'], ['main.py', undefined],
+    ['scripts/c.py', 'scripts/helpers/io.py'], ['scripts/c.py', 'scripts/helpers/net.py'],
+  ]);
+  assert.equal(facts.unresolved.external, 0);
+});
+
+test('Python relative imports count a root or src/ initializer that include leaves out', (t) => {
+  for (const [initializer, files, expected] of [
+    ['__init__.py', { 'ns/a.py': 'from .y import v\n', 'src/ns/y.py': 'v = 1\n' }, null],
+    ['__init__.py', { 'src/top.py': 'v = 1\n', 'src/ns/a.py': 'from ..top import v\n' }, 'src/top.py'],
+    ['src/__init__.py', { 'src/top.py': 'v = 1\n', 'src/ns/a.py': 'from ..top import v\n' }, 'src/top.py'],
+  ]) {
+    const { root } = analyze(t, { ...files, [initializer]: '' });
+    const { facts } = extractFacts(root, { language: 'py', config: { ...config, include: Object.keys(files) } });
+    assert.deepEqual(facts.imports.map((edge) => edge.to ?? null), [expected], initializer);
+    assert.equal(facts.unresolved.outside, 0, initializer);
+  }
+});
+
 test('Python sibling lookup keeps root, package, standard library and own-name imports as they were', (t) => {
   for (const [label, files, expected] of [
     ['the root wins over a sibling', { 'b.py': '', 'scripts/b.py': '', 'scripts/a.py': 'import b\n' }, 'b.py'],

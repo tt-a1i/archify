@@ -171,9 +171,9 @@ function resolveDeclaredImport(found, fromFile, fileSet, directories, markers, p
   if (level > 0) {
     const dirs = fromFile.split('/').slice(0, -1);
     // src/ is a search root, not a package, unless it has an initializer.
-    const rootPackage = fileSet.has('__init__.py');
+    const rootPackage = markers.has('__init__.py');
     const depth = dirs.length + (rootPackage ? 1 : 0)
-      - (!rootPackage && dirs[0] === 'src' && !fileSet.has('src/__init__.py') ? 1 : 0);
+      - (!rootPackage && dirs[0] === 'src' && !markers.has('src/__init__.py') ? 1 : 0);
     if (level > depth) return [{ specifier, names, reason: 'outside' }];
     base = parentDir(path.posix.dirname(fromFile), level - 1);
     if (base === undefined) return [{ specifier, names, reason: 'outside' }];
@@ -228,9 +228,10 @@ function absoluteSearchDirs(module, fromFile, fileSet, directories, markers, pac
   const dir = parentDir(path.posix.dirname(fromFile), 0);
   if (!dir || STDLIB.has(head) || packageDirs.has(dir)
     || resolveDotted(head, ROOT_DIRS, fileSet, directories, markers)) return ROOT_DIRS;
-  const sibling = resolveDotted(head, [dir], fileSet, directories, markers)?.file;
-  // `redis.py` importing redis means the library, not itself.
-  return sibling && sibling !== fromFile ? [dir] : ROOT_DIRS;
+  const sibling = `${dir}/${head}`;
+  // A package counts even when include leaves out its initializer. `redis.py`
+  // importing redis means the library, not itself.
+  return packageFile(sibling, markers) || (fileSet.has(`${sibling}.py`) && `${sibling}.py` !== fromFile) ? [dir] : ROOT_DIRS;
 }
 
 function inRegularPackage(dir, fileSet) {
@@ -279,7 +280,7 @@ function packageDirectories(records, fileSet, directories, markers) {
 // An analyzed package root has no known external import name; keep its lexical
 // relative paths, as for regular packages and shadowed source directories.
 function relativeSearchDirs(base, fileSet, directories, markers) {
-  if (!base || fileSet.has('__init__.py') || packageFile(base, fileSet)) return [base];
+  if (!base || markers.has('__init__.py') || packageFile(base, fileSet)) return [base];
   const parts = base.split('/');
   if (parts[0] === 'src' && !markers.has('src/__init__.py')) parts.shift();
   if (!parts.length) return [base];
