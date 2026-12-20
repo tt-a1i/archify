@@ -50,6 +50,7 @@ export {
 
 export {
   LAYOUT_V2_CONTRACT,
+  WORKFLOW_LABEL_EDGE_INDEX,
   boundaryBox,
   componentBox,
   connectionPath,

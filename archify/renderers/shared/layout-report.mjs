@@ -71,6 +71,7 @@ function decodeEntities(value) {
 // node reports the box of its first drawn rect, every edge the points its route
 // publishes for composition checks.
 export const LAYOUT_V2_CONTRACT = 'archify-layout/v2';
+export const WORKFLOW_LABEL_EDGE_INDEX = Symbol.for('archify.workflowLabelEdgeIndex');
 
 export function normalizeLayoutFormat(value, source = '--layout-format') {
   if (value === 'v1' || value === 'v2') return value;
@@ -319,14 +320,17 @@ export function layoutReportToV2(report, {
   const labelByEdgeId = new Map();
   const labelByPointKey = new Map();
   for (const rect of labels) {
+    const hasSymbolOwner = Number.isInteger(rect[WORKFLOW_LABEL_EDGE_INDEX]);
     const anchorOrigin = isWorkflowReceipt
-      || ((Object.hasOwn(rect, 'edge') || Object.hasOwn(rect, 'edgeIndex'))
+      || ((Object.hasOwn(rect, 'edge') || Object.hasOwn(rect, 'edgeIndex') || hasSymbolOwner)
         && !Array.isArray(rect.labelAt) && !Array.isArray(rect.anchor));
     const normalized = normalizeLabelRect(rect, { anchorOrigin });
     if (!normalized) continue;
     const text = rect.text ?? rect.label;
     const edgeId = nonEmptyString(rect.edge);
-    const rawEdgeIndex = rect.edgeIndex ?? rect.edge_index;
+    const rawEdgeIndex = hasSymbolOwner
+      ? rect[WORKFLOW_LABEL_EDGE_INDEX]
+      : (rect.edgeIndex ?? rect.edge_index);
     const entry = { rect: normalized, text, used: false };
     if (Number.isInteger(rawEdgeIndex) && rawEdgeIndex >= 0 && !labelByEdgeIndex.has(rawEdgeIndex)) {
       labelByEdgeIndex.set(rawEdgeIndex, entry);

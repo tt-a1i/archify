@@ -1,4 +1,5 @@
 import { rescueLayout } from './workflow-rescue.mjs';
+import { WORKFLOW_LABEL_EDGE_INDEX } from '../shared/layout-report.mjs';
 import {
   alignedExitColumns, foldedCardMeasure, laneChannels, laneGrid, stepMainPath, usesNativeGridRoutes, wrapLaneRanks,
 } from './lane-channels.mjs';
@@ -1039,7 +1040,9 @@ function compileWorkflowInternal({
       labels: workflow.edges.flatMap((edge, edgeIndex) => {
         if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return [];
         const { lx: x, ly: y, width, height } = LABEL_RECT_CACHE.get(pathCache.get(edge));
-        return [{ edge: edge.id ?? null, edgeIndex, label: edge.label, x, y, width, height }];
+        const labelEntry = { edge: edge.id ?? null, label: edge.label, x, y, width, height };
+        Object.defineProperty(labelEntry, WORKFLOW_LABEL_EDGE_INDEX, { value: edgeIndex, enumerable: false });
+        return [labelEntry];
       }),
       diagnostics,
     };

@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import {
   LAYOUT_V2_CONTRACT,
+  WORKFLOW_LABEL_EDGE_INDEX,
   layoutReportToV2,
   layoutReportV2FromSvg,
   parseLayoutFormatArg,
 } from '../archify/renderers/shared/layout-report.mjs';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -356,6 +358,40 @@ test('workflow un-ided labels match by exact edgeIndex without distance guessing
   });
   assert.equal(wfUnowned.edges[0].label_rect, undefined);
   assert.equal(wfUnowned.edges[1].label_rect, undefined);
+
+  // Live compileWorkflow receipt carries non-enumerable WORKFLOW_LABEL_EDGE_INDEX so v1 JSON
+  // and deepStrictEqual stay untouched while layoutReportToV2 preserves exact edge ownership.
+  const liveWorkflow = {
+    schema_version: 1,
+    diagram_type: 'workflow',
+    meta: { title: 'Pinned v1 ownership', output: 'pinned.html', viewBox: [700, 400] },
+    lanes: [
+      { id: 'top', label: 'Top' },
+      { id: 'bottom', label: 'Bottom' },
+    ],
+    nodes: [
+      { id: 'a', label: 'A', type: 'frontend', lane: 'top', col: 0 },
+      { id: 'b', label: 'B', type: 'backend', lane: 'top', col: 1 },
+      { id: 'c', label: 'C', type: 'frontend', lane: 'bottom', col: 0 },
+      { id: 'd', label: 'D', type: 'backend', lane: 'bottom', col: 1 },
+    ],
+    edges: [
+      { from: 'a', to: 'b', label: 'pinned-ab', labelAt: [194, 182] },
+      { from: 'c', to: 'd' },
+    ],
+  };
+  const liveCompiled = compileWorkflow({ workflow: liveWorkflow });
+  assert.equal(liveCompiled.receipt.contract, 'fixed-v1');
+  assert.equal(liveCompiled.receipt.labels.length, 1);
+  assert.equal(liveCompiled.receipt.labels[0][WORKFLOW_LABEL_EDGE_INDEX], 0);
+  assert.equal(Object.hasOwn(JSON.parse(JSON.stringify(liveCompiled.receipt.labels[0])), 'edgeIndex'), false);
+  assert.deepEqual(Object.keys(liveCompiled.receipt.labels[0]), ['edge', 'label', 'x', 'y', 'width', 'height']);
+  const liveV2 = layoutReportToV2({ ok: liveCompiled.ok, diagram_type: 'workflow', ...liveCompiled.receipt });
+  assertValidLayoutV2(liveV2, 'workflow');
+  assert.equal(liveV2.edges[0].label, 'pinned-ab');
+  assert.deepEqual(liveV2.edges[0].label_rect?.anchor, [194, 182]);
+  assert.equal(liveV2.edges[1].label, undefined);
+  assert.equal(liveV2.edges[1].label_rect, undefined);
 
   const svg = `<svg viewBox="0 0 400 200">
     <g data-node-id="a" data-node-label="A"><rect x="20" y="60" width="80" height="40"/></g>
