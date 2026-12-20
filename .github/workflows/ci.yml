@@ -849,7 +849,7 @@ jobs:
             archify-website-astro-v1-${{ runner.os }}-
       - name: Typecheck and build website
         if: matrix.shard == 'checks'
-        run: pnpm run check && pnpm run build && pnpm test
+        run: pnpm run check && pnpm exec astro build && pnpm run test:built
         working-directory: website
       - name: Build Pages for the browser shard
         if: matrix.target == 'pages' && matrix.shard != 'checks'

@@ -27,7 +27,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'viewer/focus.js', 'archify/pr/attach.mjs', 'archify/SKILL.md', 'archify/explainer/reader.js',
     'archify/modules/code-analysis/bin/serve.mjs', 'archify/modules/code-analysis/overlay/client/atlas.js',
     'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', '.agents/skills/archify-review/SKILL.md',
-    'docs/gallery/manifest.json', 'examples/checkout-platform-delta.html', 'llms.txt', 'docs/assets/community/qq.svg',
+    'website/src/data/gallery-presentation.mjs', 'examples/checkout-platform-delta.html', 'llms.txt', 'docs/assets/community/qq.svg',
     'docs/cases/explainer/p99-tail-latency.archify.md', 'docs/specs/explainer/examples/diagram.md',
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
     'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', '.claude-plugin/plugin.json',

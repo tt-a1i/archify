@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // Strings are exact suite names without the .test.mjs suffix.
 // test/run-affected-tests.test.mjs accounts for full-only and dedicated CI suites.
 const shared = [
+  'gallery', 'generated-artifact-xml',
   /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
   'automatic-label-slots', 'crossing-broad-phase', 'joint-repairs', 'return-link', 'path-boundary-contract',
 ];
@@ -58,12 +59,13 @@ const testsByOwner = {
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
     'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
-  'viewer-artifacts': ['gallery', 'readme-showcase', 'architecture-delta'],
+  'viewer-artifacts': ['gallery', 'generated-artifact-xml', 'readme-showcase', 'architecture-delta'],
   atlas: ['code-analysis', 'action-mirror-bundle'],
   'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', ...githubAction, 'start'],
   authoring: [/^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/,
     'adaptive-reader-layout', 'plugin-manifest'],
-  site: ['gallery', 'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
+  site: ['gallery', 'readme-showcase', 'crossing-broad-phase', 'excalidraw-export', 'story-pptx',
+    'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
   artifact: ['generated-artifact-xml'],
   delta: ['architecture-delta'],
   pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, ...githubAction, 'excalidraw-export', 'return-link'],
@@ -82,7 +84,7 @@ const testsByOwner = {
   'review-skill': ['skill-metadata', 'skill-installation'],
   'release-docs': ['release-docs-contract'],
   'compatibility-gate': ['compatibility-gate', 'ci-scope', 'run-affected-tests', 'browser-gate', 'ffmpeg-diagnostics'],
-  'explainer-privacy': ['explainer-privacy-trim'],
+  'explainer-privacy': ['explainer-privacy-trim', 'explainer-check'],
   'explainer-examples': ['explainer-layout'],
   'start-metrics': [],
   'svg-semantics': ['drilldown-navigation', 'settled-flow'],

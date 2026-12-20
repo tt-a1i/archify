@@ -216,9 +216,9 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
 });
 
 test('Viewer CSS and template changes select embedded artifact freshness without a full regression', () => {
-  const freshness = ['test/gallery.test.mjs', 'test/readme-showcase.test.mjs', 'test/architecture-delta.test.mjs'];
+  const freshness = ['test/generated-artifact-xml.test.mjs', 'test/gallery.test.mjs', 'test/readme-showcase.test.mjs', 'test/architecture-delta.test.mjs'];
   const available = [...freshness,
-    'test/generated-artifact-xml.test.mjs', 'test/readme-support.test.mjs', 'test/cursor-onboarding.test.mjs',
+    'test/readme-support.test.mjs', 'test/cursor-onboarding.test.mjs',
     'test/llms-txt.test.mjs', 'test/workflow-compiler.test.mjs'];
   for (const name of ['viewer/css/07-focus.css', 'viewer/template.source.html', 'archify/assets/template.html', 'viewer/tree-branches.js']) {
     const plan = classifyPaths([name]);
@@ -245,7 +245,7 @@ test('media fixtures and Story inputs select the check that reads them', () => {
     ['archify/renderers/shared/svg-bake.mjs', 'story'],
     ['archify/schemas/story-choreography.schema.json', 'story'],
     ['examples/checkout-platform-delta.html', 'viewer'],
-    ['docs/gallery/artifacts/production-deployment.architecture.html', 'viewer'],
+    ['archify/examples/production-deployment.architecture.json', 'viewer'],
     ['archify/examples/agent-tool-call.workflow.json', 'full'],
     ['archify/examples/checkout-request.waterfall.json', 'story'],
   ]) {
@@ -341,12 +341,13 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
   assert.deepEqual(classifyPaths(['archify/explainer/reader.js']).browserTests, [browser, embeds]);
   assert.equal(plan.browserProfile, 'changed');
   assert.ok(plan.browser && plan.package);
-  for (const gate of ['generated', 'webm', 'windows', 'manifest', 'website']) assert.equal(plan[gate], false, gate);
+  assert.ok(plan.website);
+  for (const gate of ['generated', 'webm', 'windows', 'manifest']) assert.equal(plan[gate], false, gate);
   const available = [browser, embeds, 'test/explainer-renderer.test.mjs', 'test/explainer-cli.test.mjs',
     'test/explainer-input-publication.test.mjs', 'test/repository-evidence-replacement.test.mjs'];
   assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available),
     ['test/explainer-cli.test.mjs', 'test/explainer-input-publication.test.mjs', 'test/explainer-renderer.test.mjs']);
-  assert.equal(classifyPaths([...files, 'docs/cases/explainer/first-rental.html']).website, true);
+  assert.equal(classifyPaths([...files, 'docs/cases/explainer/first-rental.archify.md']).website, true);
   const fullPaths = [];
   const sources = classifyPaths([...files, 'archify/explainer/sources.mjs'], file => fullPaths.push(file));
   assert.equal(sources.scope, 'full');
@@ -673,9 +674,22 @@ test('checked artifacts retain XML integrity and compare artifact regression cov
   assert.ok(selectAffectedTests(delta.owners, [], available).includes('test/architecture-delta.test.mjs'));
 });
 
+test('site artifact inputs trigger website builds and generated SVG checks', () => {
+  for (const file of ['archify/examples/production-deployment.architecture.json', 'archify/assets/template.html',
+    'viewer/focus.js', 'archify/renderers/workflow/render-workflow.mjs', 'docs/cases/life/renting.sequence.json',
+    'docs/cases/explainer/tls-first-visit.archify.md', 'website/src/data/published-cases.mjs']) {
+    const plan = classifyPaths([file]);
+    assert.ok(plan.website, file);
+    const suite = 'test/generated-artifact-xml.test.mjs';
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [suite]), [suite], file);
+  }
+});
+
 test('generated site outputs retain proof and handoff consumer checks', () => {
   const available = ['test/gallery.test.mjs', 'test/generated-artifact-xml.test.mjs'];
-  const plan = classifyPaths(['docs/gallery/manifest.json']);
+  const plan = classifyPaths(['website/src/data/gallery-presentation.mjs']);
+  assert.deepEqual(plan.browserTests, ['test/visual-check.test.mjs']);
+  assert.deepEqual(classifyPaths(['archify/examples/agent-run.lifecycle.json']).browserTests, plan.browserTests);
   assert.equal(plan.scope, 'core');
   assert.equal(plan.website, true);
   assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice().sort());
@@ -1296,7 +1310,8 @@ test('CLI dispatch covers command families and maintenance stays local to its co
   for (const command of ['dispatch', 'maintenance-commands']) {
     const plan = devPr(`archify/bin/cli/${command}.mjs`);
     assert.equal(plan.scope, 'core');
-    assert.ok(plan.compatibility && plan.package && !plan.website);
+    assert.ok(plan.compatibility && plan.package);
+    assert.equal(plan.website, command === 'dispatch');
     const selected = selectAffectedTests(plan.owners, [], inventory);
     for (const name of ['cli', 'cli-delivery', 'cli-validation', 'cli-runner', 'guide', 'brand-marks', 'workflow-migration']) {
       assert.ok(selected.includes(`test/${name}.test.mjs`), name);

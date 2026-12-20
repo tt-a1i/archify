@@ -555,3 +555,16 @@ test('static renderer tests narrow archify invalidation while general cli helper
   assert.notEqual(computeTestFingerprint(archTest, { root }), archBeforeHelper);
   assert.notEqual(computeTestFingerprint(renderFixtureTest, { root }), fixtureBeforeHelper);
 });
+
+test('site fixture consumers follow the gallery builder, templates and canonical examples', () => {
+  const gallery = 'test/gallery.test.mjs';
+  const xml = 'test/generated-artifact-xml.test.mjs';
+  const slides = 'test/story-pptx.test.mjs';
+  const suites = [gallery, xml, slides];
+  for (const file of ['archify/assets/template.html', 'archify/examples/agent-run.lifecycle.json',
+    'website/src/data/gallery-presentation.mjs']) {
+    assert.deepEqual(selectTestsByDepGraph([file], suites), { mode: 'selected', files: suites }, file);
+  }
+  assert.deepEqual(selectTestsByDepGraph(['scripts/build-gallery.mjs'], suites),
+    { mode: 'selected', files: [gallery, xml] });
+});

@@ -27,5 +27,5 @@ Do **not** escalate to Severe when:
 
 ## Generated artifacts and tests
 
-- **Ignore pure generated diff noise:** do not report style or repetitive findings on checked-in generated files (`examples/*-rendered.html`, `docs/gallery/artifacts/*.html`, `archify/assets/template.html`, `archify/renderers/shared/generated-validators.mjs`). Review their authored sources (`viewer/`, `archify/schemas/`, `archify/renderers/`, `scripts/`) and rely on CI freshness gates.
+- **Ignore pure generated diff noise:** do not report style or repetitive findings on checked-in generated files (`examples/*-rendered.html`, `archify/assets/template.html`, `archify/renderers/shared/generated-validators.mjs`). Review their authored sources (`viewer/`, `archify/schemas/`, `archify/renderers/`, `scripts/`) and rely on CI freshness gates.
 - **Proportionate tests:** recommend new tests only for a concrete uncovered risk at the cheapest effective layer (unit/contract over browser when possible). Do not demand duplicate coverage when an existing suite already protects the invariant.

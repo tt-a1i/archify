@@ -7,7 +7,7 @@ import { canonicalOrigin, canonicalUrl, canonicalPath, sitePages } from '../src/
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { contributorRoutes, validateContributors } from '../src/data/contributor-card.mjs';
-import { taskCases, galleryManifest } from '../src/data/task-cases.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
 import { articleDates } from '../src/data/site-metadata.mjs';
 
@@ -106,7 +106,10 @@ export function selectedArtifacts(root) {
   });
 }
 
-export function validateTaskCases(records, selected, { root = fileURLToPath(new URL('../../docs/', import.meta.url)), manifest = galleryManifest } = {}) {
+export function validateTaskCases(records, selected, {
+  root = fileURLToPath(new URL('../.public/', import.meta.url)),
+  manifest = JSON.parse(fs.readFileSync(new URL('../.public/gallery/manifest.json', import.meta.url), 'utf8')),
+} = {}) {
   const slugs = new Set();
   const pages = new Set();
   for (const item of records) {

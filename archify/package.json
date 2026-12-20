@@ -20,7 +20,7 @@
     "generate:validators": "node scripts/generate-validators.mjs",
     "check:validators": "node scripts/generate-validators.mjs --check",
     "check:release-identity": "node ../scripts/check-release-identity.mjs",
-    "build:gallery": "node ../scripts/build-gallery.mjs ../docs",
+    "build:gallery": "node ../scripts/build-gallery.mjs",
     "build:readme-showcase": "node ../scripts/build-readme-showcase.mjs",
     "test:webm": "npm --prefix .. run test:webm",
     "test:browser": "npm --prefix .. run test:browser",

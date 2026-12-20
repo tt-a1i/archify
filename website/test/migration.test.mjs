@@ -111,7 +111,7 @@ test('homepage version labels and footer translations match the Skill package id
 });
 
 test('gallery.html cards, create links, engineering receipts, and community CTA match the gallery manifest', () => {
-  const manifest = JSON.parse(read(docs, 'gallery/manifest.json'));
+  const manifest = JSON.parse(read(root, '.public/gallery/manifest.json'));
   const dom = parse(read(dist, 'gallery.html'));
   const cards = elements(dom, 'article').filter((node) => (attr(node, 'class') || '').split(/\s+/).includes('showcase-card'));
   assert.equal(cards.length, manifest.entries.length);
@@ -142,7 +142,7 @@ test('gallery.html cards, create links, engineering receipts, and community CTA 
 });
 
 test('start.html embeds bilingual prompts and chooser controls for every gallery diagram type', () => {
-  const manifest = JSON.parse(read(docs, 'gallery/manifest.json'));
+  const manifest = JSON.parse(read(root, '.public/gallery/manifest.json'));
   const galleryTypes = [...new Set(manifest.entries.map((entry) => entry.type))];
   const dom = parse(read(dist, 'start.html'));
   const dataNode = byId(dom, 'start-data');
@@ -353,7 +353,7 @@ test('guide search preserves recipe IDs and matches whitespace-separated signals
 });
 
 test('all existing non-page public URLs retain exact bytes outside the declared artifact metadata block', () => {
-  const manifest = JSON.parse(read(docs, 'gallery/manifest.json'));
+  const manifest = JSON.parse(read(root, '.public/gallery/manifest.json'));
   const selected = new Map(CASES.map(presentation => {
     const entry = manifest.entries.find(item => item.id === presentation.id);
     assert.ok(entry, presentation.id);
@@ -388,11 +388,20 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     }
     return Buffer.from(stripPublishedArtifactMetadata(html), 'utf8');
   }
+  for (const file of ['gallery/manifest.json', ...manifest.entries.map(entry => entry.input)]) {
+    assert.deepEqual(fs.readFileSync(path.join(dist, file)), fs.readFileSync(path.join(root, '.public', file)), file);
+  }
+  for (const file of selected.keys()) {
+    const raw = fs.readFileSync(path.join(root, '.public', file));
+    assert.deepEqual(publishedBytes(file), selected.get(file).entry.documentDescription
+      ? Buffer.from(cleanDocumentDescriptionMeta(raw.toString())) : raw, file);
+  }
   const tracked = execFileSync('git', ['ls-files', '-z', '--', 'docs/'], {
     cwd: path.resolve(root, '..'), encoding: 'utf8',
   });
   for (const source of tracked.split('\0').filter(Boolean)) {
     const file = source.slice('docs/'.length);
+    if (!fs.existsSync(path.join(docs, file)) && (selected.has(file) || file.startsWith('gallery/'))) continue;
     if (pages.includes(file)) continue; // Astro renders these URLs from its own sources.
     if (isPublicDocsPath(file)) {
       const expectedRaw = fs.readFileSync(path.join(docs, file));

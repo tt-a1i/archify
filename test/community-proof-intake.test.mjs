@@ -116,7 +116,7 @@ test('contributor and pull-request guides keep proof changes reproducible and st
     '.github/ISSUE_TEMPLATE/showcase.yml',
     '.github/ISSUE_TEMPLATE/bug-report.yml',
     'pnpm test',
-    'node scripts/build-gallery.mjs docs',
+    'node scripts/build-gallery.mjs',
     'Do not include secrets',
     'Agent-first',
     'diagnostics[]',

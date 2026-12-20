@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -1717,7 +1718,7 @@ try {
   let viewerError = null;
   try {
     await verifyResolvedLegendContract(legendOutputs);
-    await verifySemanticPassportDismissal(path.resolve(skillRoot, '../docs/gallery/artifacts/production-deployment.architecture.html'));
+    await verifySemanticPassportDismissal(siteArtifact('gallery/artifacts/production-deployment.architecture.html'));
     await captureRouteShareCard(routeOutputs.architecture, 'architecture-route', 'users', 'api', { journeyInvariance: true });
     await captureRouteShareCard(routeOutputs.workflow, 'workflow-route', 'user', 'approval');
     await captureRouteShareCard(routeOutputs.sequence, 'sequence-route', 'web', 'db');

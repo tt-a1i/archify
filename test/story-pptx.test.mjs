@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -377,8 +378,9 @@ test('slide topology follows entrances, connections and removals across shots', 
 });
 
 function exampleSlides(name, family) {
-  const file = family ? `../docs/gallery/artifacts/${name}.${family}.html` : `../examples/${name}-rendered.html`;
-  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL(file, import.meta.url)));
+  const file = family ? siteArtifact(`gallery/artifacts/${name}.${family}.html`)
+    : fileURLToPath(new URL(`../examples/${name}-rendered.html`, import.meta.url));
+  const { canonical, type, facts } = readStoryView(file);
   const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
   const plan = { shots: [{ headline: 'Overview' }] };
   return [main, facts].map(part => checkDeck(buildStoryPptx({ plan, parts: { main: part } }), 1)[0].slide);

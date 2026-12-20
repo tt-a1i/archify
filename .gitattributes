@@ -2,8 +2,7 @@
 # Keep source templates and the hand-authored landing page visible to Linguist.
 /examples/*.html linguist-generated=true
 /docs/cases/*.html linguist-generated=true
-/docs/cases/life/*.html linguist-generated=true
-/docs/gallery/artifacts/*.html linguist-generated=true
+/docs/cases/explainer/finalize-delivery.html linguist-generated=true
 /experiments/**/*.html linguist-generated=true
 
 # Deterministic build outputs committed for zero-install and release verification.

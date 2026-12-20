@@ -22,7 +22,7 @@ test('repository language metadata separates generated artifacts from implementa
     'examples/web-app-rendered.html',
     'examples/web-app.html',
     'docs/cases/mco-runtime.architecture.html',
-    'docs/gallery/artifacts/web-app.architecture.html',
+    'docs/cases/explainer/finalize-delivery.html',
     'experiments/mco-showcase/mco-runtime.html',
     'archify/renderers/shared/generated-brand-marks.mjs',
     'archify/renderers/shared/generated-architecture.mjs',
