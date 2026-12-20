@@ -164,13 +164,27 @@ const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 // renderer runs. A detached POSIX group belongs to this invocation only.
 const shutdownSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
-function killTree(child, signal) {
+function isOwnProcessGroupLeader() {
+  if (process.platform === 'win32') return false;
+  try {
+    process.kill(-process.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function killTree(child, signal, detachedGroup = process.platform !== 'win32') {
   if (!child.pid) return;
   if (process.platform === 'win32') {
     const killed = spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
       stdio: 'ignore', windowsHide: true, timeout: 5000,
     });
     if (killed.status !== 0) child.kill('SIGKILL');
+    return;
+  }
+  if (!detachedGroup) {
+    try { child.kill(signal); } catch {}
     return;
   }
   try {
@@ -213,16 +227,20 @@ export async function runNodeStage(args, options = {}) {
 
   if (spawnSync.name !== 'spawnSync') return runNode(args, { ...options, timeout });
   const config = childConfig(options);
-  const child = spawn(process.execPath, args, { ...config, detached: process.platform !== 'win32' });
+  // If a supervisor (e.g. MCP server) already placed this CLI in its own POSIX
+  // process group, keep stage children inside that group so supervisor SIGKILL
+  // to -cli.pid reaps nested workers atomically.
+  const detachedGroup = process.platform !== 'win32' && !isOwnProcessGroupLeader();
+  const child = spawn(process.execPath, args, { ...config, detached: detachedGroup });
   const output = { stdout: [], stderr: [] };
   let error;
   let escalation;
   let shutdown;
-  const forceStop = () => killTree(child, 'SIGKILL');
+  const forceStop = () => killTree(child, 'SIGKILL', detachedGroup);
   function stop(code) {
     if (error) return;
     error = failure(code);
-    killTree(child, 'SIGTERM');
+    killTree(child, 'SIGTERM', detachedGroup);
     if (process.platform !== 'win32') escalation = setTimeout(forceStop, 500);
   }
   const abort = () => stop('ABORT_ERR');

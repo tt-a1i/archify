@@ -348,6 +348,10 @@ export function createRouter(components, connections = [], {
   }
 
   const fastFallback = new Set();
+  const labelBlockedFallback = new Set();
+  function gridBlocked(conn) {
+    return fastFallback.has(conn) || (state.honourReservedLabels && labelBlockedFallback.has(conn));
+  }
   function exhaustGrid(conn, reason) {
     fastFallback.add(conn);
     planningMetrics.gridBudgetExhaustedCount += 1;
@@ -804,7 +808,7 @@ export function createRouter(components, connections = [], {
         // Alternative endpoint pairs are cheap probes, not another grid-search
         // budget. A legal short bridge often beats the first grid detour.
         const fallback = sideSafe[0] || sideAware[0] || horizontalFirst;
-        if (!state.allowGridSearch || fastFallback.has(conn)) return fallback;
+        if (!state.allowGridSearch || gridBlocked(conn)) return fallback;
         if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
           exhaustGrid(conn, 'search-budget-exceeded');
           return fallback;
@@ -884,6 +888,12 @@ export function createRouter(components, connections = [], {
             return searched.points.slice(1, -1);
           }
           if (gridMetrics.status === 'obstacle-budget-exceeded' || gridMetrics.status === 'node-budget-exceeded') {
+            // If reserved label rectangles contributed to the over-budget obstacle set,
+            // defer permanent exhaustion so the label-free retry pass can still rescue the route.
+            if (state.honourReservedLabels && obstacles.some(rect => rect.id == null)) {
+              labelBlockedFallback.add(conn);
+              return fallback;
+            }
             exhaustGrid(conn, gridMetrics.status);
             return fallback;
           }

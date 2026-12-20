@@ -105,3 +105,41 @@ test('fast planning preserves authored routes, label anchors and validation', ()
   const blocked = compileArchitecture(diagram, { qualityProfile: 'fast', discoverFixes: false });
   assert.throws(() => blocked.validateArchitecture(), /edge-through-node/);
 });
+
+test('reserved labels pushing a corridor over obstacle budget still allow the label-free retry', () => {
+  const boxes = new Map();
+  function add(id, x, y, width = 80, height = 60) {
+    boxes.set(id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 });
+  }
+  add('source', 40, 200);
+  add('target', 500, 200);
+  add('wall', 255, 90, 80, 250);
+  // 70 tiny components + source + target + wall + la + lb = 75 components (<= 80).
+  // 10 parallel labeled edges on la->lb stay unobstructed and contribute reserved labels
+  // inside the corridor, pushing the label-honouring obstacle set above gridObstacleLimit (80).
+  for (let i = 0; i < 70; ++i) {
+    const x = 140 + (i % 10) * 10;
+    const y = 300 + Math.floor(i / 10) * 10;
+    add('c' + i, x, y, 4, 4);
+  }
+  add('la', 140, 400, 40, 24);
+  add('lb', 380, 400, 40, 24);
+  const labelConnections = Array.from({ length: 10 }, (_, i) => ({
+    id: 'lbl' + i, from: 'la', to: 'lb', label: 'lbl' + i,
+  }));
+  const link = { from: 'source', to: 'target', fromSide: 'right', toSide: 'left' };
+  const router = createArchitectureRouter(boxes, [...labelConnections, link], {
+    automaticPlacement: true,
+  });
+  const points = router.pathFor(link).points;
+  const metrics = router.routingMetrics();
+  const linkAttempts = metrics.gridAttempts.filter(attempt => attempt.relationship === 'source->target');
+  assert.ok(linkAttempts.some(attempt => attempt.status === 'obstacle-budget-exceeded'),
+    `expected initial label-honouring pass to hit obstacle budget, saw ${JSON.stringify(linkAttempts.map(a => a.status))}`);
+  assert.ok(linkAttempts.some(attempt => attempt.accepted),
+    'expected label-free retry to find an accepted obstacle-free route');
+  assert.ok(!polylineSegments(points).some(segment => segmentIntersectsRect(segment, boxes.get('wall'), 2)),
+    'route must clear wall via label-free retry');
+  assert.equal(metrics.gridBudgetExhaustedCount, 0,
+    'label-free retry should rescue without permanently exhausting grid');
+});
