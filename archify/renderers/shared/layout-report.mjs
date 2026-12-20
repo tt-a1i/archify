@@ -125,28 +125,6 @@ function normalizeLabelRect(rect, { anchorOrigin = false } = {}) {
   return { x, y, width, height, anchor };
 }
 
-function pointToSegmentDistance(px, py, [ax, ay], [bx, by]) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - ax, py - ay);
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-function distanceToPolyline(anchor, points) {
-  if (!Array.isArray(anchor) || anchor.length < 2 || !Array.isArray(points) || points.length === 0) {
-    return Infinity;
-  }
-  if (points.length === 1) return Math.hypot(anchor[0] - points[0][0], anchor[1] - points[0][1]);
-  let best = Infinity;
-  for (let i = 1; i < points.length; i += 1) {
-    const dist = pointToSegmentDistance(anchor[0], anchor[1], points[i - 1], points[i]);
-    if (dist < best) best = dist;
-  }
-  return best;
-}
-
 function normalizePoints(points) {
   if (!Array.isArray(points)) return [];
   return points
@@ -337,21 +315,24 @@ export function layoutReportToV2(report, {
 
   const isWorkflowReceipt = source.contract === 'readable-v2';
   const labels = Array.isArray(source.labels) ? source.labels : [];
+  const labelByEdgeIndex = new Map();
   const labelByEdgeId = new Map();
   const labelByPointKey = new Map();
-  const unIdedLabels = [];
   for (const rect of labels) {
     const anchorOrigin = isWorkflowReceipt
-      || (Object.hasOwn(rect, 'edge') && !Array.isArray(rect.labelAt) && !Array.isArray(rect.anchor));
+      || ((Object.hasOwn(rect, 'edge') || Object.hasOwn(rect, 'edgeIndex'))
+        && !Array.isArray(rect.labelAt) && !Array.isArray(rect.anchor));
     const normalized = normalizeLabelRect(rect, { anchorOrigin });
     if (!normalized) continue;
     const text = rect.text ?? rect.label;
     const edgeId = nonEmptyString(rect.edge);
+    const rawEdgeIndex = rect.edgeIndex ?? rect.edge_index;
     const entry = { rect: normalized, text, used: false };
+    if (Number.isInteger(rawEdgeIndex) && rawEdgeIndex >= 0 && !labelByEdgeIndex.has(rawEdgeIndex)) {
+      labelByEdgeIndex.set(rawEdgeIndex, entry);
+    }
     if (edgeId) {
       pushQueued(labelByEdgeId, edgeId, entry);
-    } else if (Object.hasOwn(rect, 'edge') || anchorOrigin) {
-      unIdedLabels.push(entry);
     }
     if (Array.isArray(rect.labelAt) && rect.labelAt.length >= 2) {
       const key = `${Math.round(rect.labelAt[0])},${Math.round(rect.labelAt[1])}`;
@@ -372,10 +353,11 @@ export function layoutReportToV2(report, {
     matchedLabel: undefined,
   }));
 
-  // Match explicit edge IDs and exact anchor points first.
+  // Match exact edgeIndex first, then explicit edge IDs, then exact anchor points.
+  // Never guess-attach un-ided labels lacking edgeIndex by polyline distance.
   const edgeIdCounts = new Map();
   for (const item of preparedEdges) {
-    const { edge, from, to, authoredId } = item;
+    const { edge, index, from, to, authoredId } = item;
     const baseId = authoredId ?? `${from}->${to}`;
     const seen = edgeIdCounts.get(baseId) ?? 0;
     edgeIdCounts.set(baseId, seen + 1);
@@ -386,7 +368,12 @@ export function layoutReportToV2(report, {
       ?? authoredId
       ?? item.id;
     const expectedText = edge.label !== undefined && edge.label !== null ? String(edge.label) : undefined;
-    if (authoredId) {
+    const indexedLabel = labelByEdgeIndex.get(index);
+    if (indexedLabel && !indexedLabel.used) {
+      indexedLabel.used = true;
+      item.matchedLabel = indexedLabel;
+    }
+    if (!item.matchedLabel && authoredId) {
       item.matchedLabel = takeQueuedLabel(labelByEdgeId, authoredId, expectedText)
         ?? takeQueuedLabel(labelByEdgeId, authoredId);
     }
@@ -394,26 +381,6 @@ export function layoutReportToV2(report, {
       const key = `${Math.round(edge.labelAt[0])},${Math.round(edge.labelAt[1])}`;
       item.matchedLabel = takeQueuedLabel(labelByPointKey, key, expectedText)
         ?? takeQueuedLabel(labelByPointKey, key);
-    }
-  }
-
-  // Match remaining un-ided workflow labels to the closest un-ided edge polyline.
-  const remainingUnIdedEdges = preparedEdges.filter((item) => !item.authoredId && !item.matchedLabel);
-  for (const labelEntry of unIdedLabels) {
-    if (labelEntry.used) continue;
-    let bestItem = null;
-    let bestDist = Infinity;
-    for (const item of remainingUnIdedEdges) {
-      if (item.matchedLabel) continue;
-      const dist = distanceToPolyline(labelEntry.rect.anchor, item.points);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestItem = item;
-      }
-    }
-    if (bestItem) {
-      labelEntry.used = true;
-      bestItem.matchedLabel = labelEntry;
     }
   }
 

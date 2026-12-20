@@ -1036,10 +1036,10 @@ function compileWorkflowInternal({
         to: edge.to,
         points: pathCache.get(edge).points.map((point) => [...point]),
       })),
-      labels: workflow.edges.flatMap((edge) => {
+      labels: workflow.edges.flatMap((edge, edgeIndex) => {
         if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return [];
         const { lx: x, ly: y, width, height } = LABEL_RECT_CACHE.get(pathCache.get(edge));
-        return [{ edge: edge.id ?? null, label: edge.label, x, y, width, height }];
+        return [{ edge: edge.id ?? null, edgeIndex, label: edge.label, x, y, width, height }];
       }),
       diagnostics,
     };

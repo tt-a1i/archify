@@ -213,6 +213,19 @@ test('architecture preserves default v1 --layout-json and emits native archify-l
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+
+  // Direct CLI with ARCHIFY_DIAGNOSTIC_FORMAT=json emits a JSON diagnostic envelope on invalid --layout-format.
+  const invalidFlag = spawnSync(
+    process.execPath,
+    [archRenderer, archPath, '--layout-json', '--layout-format=bad'],
+    { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json' } },
+  );
+  assert.equal(invalidFlag.status, 1);
+  const envelope = JSON.parse(invalidFlag.stderr);
+  assert.equal(envelope.ok, false);
+  assert.equal(envelope.source, 'renderer');
+  assert.ok(Array.isArray(envelope.diagnostics) && envelope.diagnostics.length > 0);
+  assert.match(envelope.diagnostics[0].message, /Invalid --layout-format value "bad"/);
 });
 
 test('architecture v2 preserves fractional node coords and deduplicates duplicate/null edge IDs', () => {
@@ -290,32 +303,59 @@ test('dataflow, workflow, and lifecycle preserve v1 --layout-json and normalize 
   }
 });
 
-test('workflow un-ided labels and parallel SVG edges map accurately without stealing sibling labels', () => {
+test('workflow un-ided labels match by exact edgeIndex without distance guessing, and parallel SVG edges stay isolated', () => {
   const wf = layoutReportToV2({
     ok: true,
     diagram_type: 'workflow',
     contract: 'readable-v2',
     viewBox: [600, 300],
     nodes: [
-      { id: 'a', lane: 'main', col: 0, x: 40, y: 60, width: 100, height: 50 },
-      { id: 'b', lane: 'main', col: 1, x: 240, y: 60, width: 100, height: 50 },
+      { id: 'a', lane: 'main', col: 0, x: 40, y: 94, width: 100, height: 50 },
+      { id: 'b', lane: 'main', col: 1, x: 240, y: 94, width: 100, height: 50 },
+      { id: 'c', lane: 'main', col: 0, x: 40, y: 218, width: 100, height: 50 },
+      { id: 'd', lane: 'main', col: 1, x: 240, y: 218, width: 100, height: 50 },
     ],
     edges: [
-      { id: null, from: 'a', to: 'b', points: [[140, 80], [240, 80]] },
-      { id: null, from: 'a', to: 'b', points: [[140, 140], [240, 140]] },
+      { id: null, from: 'a', to: 'b', points: [[140, 119], [240, 119]] },
+      { id: null, from: 'c', to: 'd', points: [[140, 243], [240, 243]] },
     ],
+    // Pinned label at [194, 182] is 61px from c->d (y=243) and 63px from a->b (y=119).
+    // Exact edgeIndex=0 must attach it to a->b, never c->d.
     labels: [
-      { edge: null, label: 'top', x: 190, y: 80, width: 40, height: 14 },
-      { edge: null, label: 'bottom', x: 190, y: 140, width: 52, height: 14 },
+      { edge: null, edgeIndex: 0, label: 'pinned-ab', x: 194, y: 182, width: 64, height: 14 },
     ],
     diagnostics: [],
   });
   assertValidLayoutV2(wf, 'workflow');
-  assert.deepEqual(wf.edges.map((e) => e.id), ['a->b', 'a->b#1']);
-  assert.equal(wf.edges[0].label, 'top');
-  assert.deepEqual(wf.edges[0].label_rect, { x: 170, y: 70, width: 40, height: 14, anchor: [190, 80] });
-  assert.equal(wf.edges[1].label, 'bottom');
-  assert.deepEqual(wf.edges[1].label_rect, { x: 164, y: 130, width: 52, height: 14, anchor: [190, 140] });
+  assert.deepEqual(wf.edges.map((e) => e.id), ['a->b', 'c->d']);
+  assert.equal(wf.edges[0].label, 'pinned-ab');
+  assert.deepEqual(wf.edges[0].label_rect, { x: 162, y: 172, width: 64, height: 14, anchor: [194, 182] });
+  assert.equal(wf.edges[1].label, undefined);
+  assert.equal(wf.edges[1].label_rect, undefined);
+
+  // Legacy/external receipt lacking both edge ID and edgeIndex must NOT guess-attach by proximity.
+  const wfUnowned = layoutReportToV2({
+    ok: true,
+    diagram_type: 'workflow',
+    contract: 'readable-v2',
+    viewBox: [600, 300],
+    nodes: [
+      { id: 'a', lane: 'main', col: 0, x: 40, y: 94, width: 100, height: 50 },
+      { id: 'b', lane: 'main', col: 1, x: 240, y: 94, width: 100, height: 50 },
+      { id: 'c', lane: 'main', col: 0, x: 40, y: 218, width: 100, height: 50 },
+      { id: 'd', lane: 'main', col: 1, x: 240, y: 218, width: 100, height: 50 },
+    ],
+    edges: [
+      { id: null, from: 'a', to: 'b', points: [[140, 119], [240, 119]] },
+      { id: null, from: 'c', to: 'd', points: [[140, 243], [240, 243]] },
+    ],
+    labels: [
+      { edge: null, label: 'pinned-ab', x: 194, y: 182, width: 64, height: 14 },
+    ],
+    diagnostics: [],
+  });
+  assert.equal(wfUnowned.edges[0].label_rect, undefined);
+  assert.equal(wfUnowned.edges[1].label_rect, undefined);
 
   const svg = `<svg viewBox="0 0 400 200">
     <g data-node-id="a" data-node-label="A"><rect x="20" y="60" width="80" height="40"/></g>

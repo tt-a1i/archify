@@ -588,9 +588,15 @@ test('fixed-v1 preserves baseline geometry and content through presentation chan
   const result = compileSuccessfully(workflow);
   assert.equal(result.receipt.contract, 'fixed-v1');
   assert.equal(
-    sha256(JSON.stringify({ ...result.receipt, diagnostics: [] })),
+    sha256(JSON.stringify({
+      ...result.receipt,
+      diagnostics: [],
+      // Exclude the additive edgeIndex ownership field so the frozen v1 geometry hash stays intact.
+      labels: result.receipt.labels.map(({ edgeIndex, ...label }) => label),
+    })),
     'fa7fe055050cbd43adbb2c56fd5bf6e69b9ae0e66808c4eb6528cb4fb94d8cac',
   );
+  assert.ok(result.receipt.labels.every((label) => Number.isInteger(label.edgeIndex) && label.edgeIndex >= 0));
 });
 
 test('fixed-v1 compiler preserves the exact 700x400 compatibility geometry', () => {
@@ -617,7 +623,7 @@ test('fixed-v1 keeps a pinned long caption on its authored single line', () => {
   workflow.edges = [{ id: 'deploy', from: 'node_0', to: 'node_1', label, labelAt: [300, 87] }];
   const { receipt, svg } = compileSuccessfully(workflow, 'standard');
   const width = label.length * 4.8 + 10;
-  assert.deepEqual(receipt.labels, [{ edge: 'deploy', label, x: 300, y: 87, width, height: 14 }]);
+  assert.deepEqual(receipt.labels, [{ edge: 'deploy', edgeIndex: 0, label, x: 300, y: 87, width, height: 14 }]);
   assert.deepEqual(edgeLabelRect(svg, 'deploy'), { x: 300 - width / 2, y: 77, width, height: 14 });
   assert.ok(svg.includes('>' + label + '</text>'));
   assert.doesNotMatch(svg, /data-pill-multiline/);

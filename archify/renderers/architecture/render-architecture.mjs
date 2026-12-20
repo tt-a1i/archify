@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareDiagramBrandMarks } from '../shared/brand-marks.mjs';
 import { validateDiagramInput, diagramTemplate, loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
-import { rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { installRendererDiagnosticBoundary, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
@@ -153,6 +153,7 @@ function stripLayoutFormatArgs(argv) {
 }
 
 export async function renderFile() {
+  if (!rendererContext()) installRendererDiagnosticBoundary();
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const layoutJsonMode = runtime.argv.includes('--layout-json');
@@ -165,7 +166,7 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
-  return renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode });
+  return renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode, layoutFormat });
 }
 
 // Internal callers supply verified data in memory. File-based entry points
@@ -177,7 +178,7 @@ export async function renderPreparedArchitecture(arch, sourceEvidence, cwd) {
   return renderPrepared({ arch, template, sourceEvidence, layoutJsonMode: false });
 }
 
-function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode }) {
+function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPath, runtime, layoutJsonMode, layoutFormat }) {
   const artifact = { diagram: arch, template, diagramType: 'architecture', meta: arch.meta, cards: arch.cards, sourceEvidence };
   const choice = chooseArchitecture(artifact);
   const compiled = choice?.plan ?? compileArchitecture(arch);
