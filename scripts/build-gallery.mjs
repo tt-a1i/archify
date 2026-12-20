@@ -10,6 +10,7 @@ import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-se
 import { CASES } from '../website/src/data/gallery-presentation.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
 import { canInlineStage, checkerPath } from '../archify/renderers/shared/artifact-stages.mjs';
+import { containedBy, sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
 import { PUBLISHED_CASES } from '../website/src/data/published-cases.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,16 +35,17 @@ async function render(type, input, output) {
 }
 
 function assertDestination(root) {
-  const docs = fs.realpathSync(path.join(repoRoot, 'docs'));
-  const resolved = path.resolve(root);
-  let probe = resolved;
-  while (!fs.existsSync(probe)) {
-    const parent = path.dirname(probe);
-    if (parent === probe) break;
-    probe = parent;
+  if (containedBy(path.join(repoRoot, 'docs'), path.resolve(root)).status !== 'different') {
+    throw new Error('Use a fresh output directory outside docs');
   }
-  const real = path.join(fs.realpathSync(probe), path.relative(probe, resolved));
-  if (real === docs || real.startsWith(docs + path.sep)) throw new Error('Use a fresh output directory outside docs');
+}
+
+function assertNoSymlinkSegments(base, segments, message) {
+  let current = base;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    if (fs.lstatSync(current).isSymbolicLink()) throw new Error(message);
+  }
 }
 
 export async function buildCases(root) {
@@ -54,10 +56,10 @@ export async function buildCases(root) {
     }
     const source = path.join(root, input);
     const output = path.join(root, artifact);
-    if (path.dirname(input) !== path.dirname(artifact)
-        || fs.realpathSync(source) !== path.join(fs.realpathSync(root), input)) {
+    if (path.posix.dirname(input) !== path.posix.dirname(artifact)) {
       throw new Error(`Expected a staged input beside its output without symlinks: ${input}`);
     }
+    assertNoSymlinkSegments(root, input.split('/'), `Expected a staged input beside its output without symlinks: ${input}`);
     await render(type, source, output);
   }
 }
@@ -72,7 +74,6 @@ export async function buildGallery(outputRoot) {
   const gallery = path.join(outputRoot, 'gallery');
   const tracked = new Set(execFileSync('git', ['ls-files', '-z', '--', 'archify/examples/'],
     { cwd: repoRoot, encoding: 'utf8' }).split('\0'));
-  const realSkillRoot = fs.realpathSync(skillRoot);
   const artifactsRoot = path.join(gallery, 'artifacts');
   const sourcesRoot = path.join(gallery, 'sources');
   const packageJson = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
@@ -84,9 +85,10 @@ export async function buildGallery(outputRoot) {
   for (const item of CASES) {
     if (![item.input, item.output].every(name => /^[\w.-]+$/.test(name) && !name.startsWith('.'))) throw new Error('Invalid gallery filename');
     const inputPath = path.join(skillRoot, 'examples', item.input);
-    if (!tracked.has(`archify/examples/${item.input}`) || fs.realpathSync(inputPath) !== path.join(realSkillRoot, 'examples', item.input)) {
+    if (!tracked.has(`archify/examples/${item.input}`)) {
       throw new Error(`Expected a tracked gallery example without symlinks: ${item.input}`);
     }
+    assertNoSymlinkSegments(repoRoot, ['archify', 'examples', item.input], `Expected a tracked gallery example without symlinks: ${item.input}`);
     const sourceBuffer = fs.readFileSync(inputPath);
     const source = JSON.parse(sourceBuffer.toString('utf8'));
     const artifactPath = path.join(artifactsRoot, item.output);
@@ -137,7 +139,7 @@ export async function buildGallery(outputRoot) {
   return manifest;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
   const parent = path.join(repoRoot, 'out');
   if (!process.argv[2]) fs.mkdirSync(parent, { recursive: true });
   const output = process.argv[2] ? path.resolve(process.argv[2]) : fs.mkdtempSync(path.join(parent, 'site-'));
