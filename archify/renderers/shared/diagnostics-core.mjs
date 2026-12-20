@@ -164,14 +164,24 @@ export function createDiagnosticsRuntime({
     if (!byMessage.has(normalized.message)) byMessage.set(normalized.message, normalized);
   }
 
+  function runWithCleanup(callback, cleanup) {
+    let pendingAsync = false;
+    try {
+      const result = callback();
+      if (result && typeof result.then === 'function') {
+        pendingAsync = true;
+        return result.finally(cleanup);
+      }
+      return result;
+    } finally {
+      if (!pendingAsync) cleanup();
+    }
+  }
+
   function withAsyncDiagnosticSuppression(callback) {
     if (runSuppressedAsync) return runSuppressedAsync(callback);
     asyncSuppressionDepth += 1;
-    try {
-      return callback();
-    } finally {
-      asyncSuppressionDepth -= 1;
-    }
+    return runWithCleanup(callback, () => { asyncSuppressionDepth -= 1; });
   }
 
   function withDiagnosticRecordingSuppressed(callback) {
@@ -194,11 +204,10 @@ export function createDiagnosticsRuntime({
     };
     if (runIsolated) return runIsolated(recording, callback);
     isolatedStack.push(recording);
-    try {
-      return callback();
-    } finally {
-      isolatedStack.pop();
-    }
+    return runWithCleanup(callback, () => {
+      const idx = isolatedStack.lastIndexOf(recording);
+      if (idx >= 0) isolatedStack.splice(idx, 1);
+    });
   }
 
   function throwDiagnosticError(message, diagnostics) {

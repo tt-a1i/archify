@@ -145,7 +145,27 @@ test('architecture preserves default v1 --layout-json and emits native archify-l
   assert.equal(parseLayoutFormatArg(['--layout-format', 'v2']), 'v2');
   assert.equal(parseLayoutFormatArg(['--layout-format=v2']), 'v2');
   assert.equal(parseLayoutFormatArg(['--layout-format', 'v1']), 'v1');
-  assert.equal(parseLayoutFormatArg(['--layout-format', 'unknown']), undefined);
+  assert.equal(parseLayoutFormatArg([]), undefined);
+  assert.throws(() => parseLayoutFormatArg(['--layout-format', 'unknown']), /Invalid --layout-format value "unknown"/);
+  assert.throws(() => parseLayoutFormatArg(['--layout-format=v3']), /Invalid --layout-format value "v3"/);
+  assert.throws(() => parseLayoutFormatArg(['--layout-format=']), /Invalid --layout-format value ""/);
+  assert.throws(() => parseLayoutFormatArg(['--layout-format']), /Missing value for --layout-format/);
+
+  assert.throws(() => compiled.buildLayoutReport({ format: 'v3' }), /Invalid options\.format value "v3"/);
+  assert.throws(
+    () => withRendererContext(
+      { argv: ['node', 'render-architecture.mjs', '--layout-format', 'bogus'], env: { ARCHIFY_LAYOUT_FORMAT: 'v2' } },
+      () => compiled.buildLayoutReport(),
+    ),
+    /Invalid --layout-format value "bogus"/,
+  );
+  assert.throws(
+    () => withRendererContext(
+      { env: { ARCHIFY_LAYOUT_FORMAT: 'legacy' } },
+      () => compiled.buildLayoutReport(),
+    ),
+    /Invalid ARCHIFY_LAYOUT_FORMAT value "legacy"/,
+  );
 });
 
 test('dataflow, workflow, and lifecycle preserve v1 --layout-json and normalize to archify-layout/v2', () => {

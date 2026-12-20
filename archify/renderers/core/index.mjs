@@ -56,6 +56,7 @@ export {
   layoutReportFromSvg,
   layoutReportToV2,
   layoutReportV2FromSvg,
+  normalizeLayoutFormat,
   parseLayoutFormatArg,
 } from '../shared/layout-report.mjs';
 

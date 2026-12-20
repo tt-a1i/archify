@@ -23,7 +23,7 @@ import {
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
 import {
-  componentBox, boundaryBox, connectionPath, LAYOUT_V2_CONTRACT, parseLayoutFormatArg,
+  componentBox, boundaryBox, connectionPath, LAYOUT_V2_CONTRACT, normalizeLayoutFormat, parseLayoutFormatArg,
 } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
@@ -176,9 +176,15 @@ export function createArchitectureOutput({
   }
 
   function buildLayoutReport(options = {}) {
-    const requestedFormat = options?.format
-      ?? parseLayoutFormatArg(rendererContext()?.argv)
-      ?? rendererEnv()?.ARCHIFY_LAYOUT_FORMAT;
+    const optionFormat = options?.format !== undefined
+      ? normalizeLayoutFormat(options.format, 'options.format')
+      : undefined;
+    const argvFormat = parseLayoutFormatArg(rendererContext()?.argv);
+    const rawEnvFormat = rendererEnv()?.ARCHIFY_LAYOUT_FORMAT;
+    const envFormat = rawEnvFormat !== undefined && rawEnvFormat !== ''
+      ? normalizeLayoutFormat(rawEnvFormat, 'ARCHIFY_LAYOUT_FORMAT')
+      : undefined;
+    const requestedFormat = optionFormat ?? argvFormat ?? envFormat ?? 'v1';
     if (requestedFormat === 'v2') {
       return buildLayoutReportV2(options);
     }

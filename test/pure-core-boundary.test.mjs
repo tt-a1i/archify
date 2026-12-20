@@ -118,6 +118,31 @@ test('pure core exports execute without Node globals', async () => {
   }, { capture: true, diagnostics: captured });
   assert.match(core.formatDiagnostics('Failed', captured), /\[layout\/test\] sample diagnostic/);
 
+  // diagnostics-core async suppression persists across await and restores after settle/throw
+  const asyncCaptured = [];
+  await core.withIsolatedDiagnosticRecording(async () => {
+    await core.withAsyncDiagnosticSuppression(async () => {
+      core.recordDiagnostic({ code: 'suppressed/before-await', message: 'hidden before' });
+      await Promise.resolve();
+      core.recordDiagnostic({ code: 'suppressed/after-await', message: 'hidden after' });
+    });
+    core.recordDiagnostic({ code: 'recorded/after-suppression', message: 'visible' });
+  }, { capture: true, diagnostics: asyncCaptured });
+  assert.deepEqual(asyncCaptured.map((entry) => entry.code), ['recorded/after-suppression']);
+
+  const rejectedCaptured = [];
+  await assert.rejects(
+    core.withIsolatedDiagnosticRecording(() => core.withAsyncDiagnosticSuppression(async () => {
+      await Promise.resolve();
+      throw new Error('async boom');
+    }), { capture: true, diagnostics: rejectedCaptured }),
+    /async boom/,
+  );
+  core.withIsolatedDiagnosticRecording(() => {
+    core.recordDiagnostic({ code: 'recorded/after-reject', message: 'still recording' });
+  }, { capture: true, diagnostics: rejectedCaptured });
+  assert.deepEqual(rejectedCaptured.map((entry) => entry.code), ['recorded/after-reject']);
+
   // brand-marks-lookup offline lookup and SVG render
   const mark = core.findBrandMark('postgres');
   assert.ok(mark, 'expected built-in postgres brand mark');

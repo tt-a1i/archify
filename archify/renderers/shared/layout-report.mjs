@@ -72,20 +72,27 @@ function decodeEntities(value) {
 // publishes for composition checks.
 export const LAYOUT_V2_CONTRACT = 'archify-layout/v2';
 
+export function normalizeLayoutFormat(value, source = '--layout-format') {
+  if (value === 'v1' || value === 'v2') return value;
+  throw new Error(`Invalid ${source} value ${JSON.stringify(value)} (expected "v1" or "v2").`);
+}
+
 export function parseLayoutFormatArg(argv = []) {
   if (!Array.isArray(argv)) return undefined;
+  let resolved;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--layout-format') {
-      const value = argv[i + 1];
-      return value === 'v1' || value === 'v2' ? value : undefined;
-    }
-    if (typeof arg === 'string' && arg.startsWith('--layout-format=')) {
-      const value = arg.slice('--layout-format='.length);
-      return value === 'v1' || value === 'v2' ? value : undefined;
+      if (i + 1 >= argv.length) {
+        throw new Error('Missing value for --layout-format (expected "v1" or "v2").');
+      }
+      resolved = normalizeLayoutFormat(argv[i + 1], '--layout-format');
+      i += 1;
+    } else if (typeof arg === 'string' && arg.startsWith('--layout-format=')) {
+      resolved = normalizeLayoutFormat(arg.slice('--layout-format='.length), '--layout-format');
     }
   }
-  return undefined;
+  return resolved;
 }
 
 function asFiniteNumber(value) {
