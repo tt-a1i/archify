@@ -8294,11 +8294,11 @@ drag=null;
 return;
 }
 if(drag||state.scale<=1||event.button!==0||event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens'))return;
+var isTouch=event.pointerType==='touch';
 var interactiveTarget=!!event.target.closest('[data-node-id], [data-relationship-hit-key]');
-var touchInteractive=interactiveTarget&&event.pointerType==='touch'
-&&!document.documentElement.hasAttribute('data-direct-edit');
-if(interactiveTarget&&!touchInteractive&&!document.documentElement.hasAttribute('data-edit-pan'))return;
-if(!touchInteractive){
+var directEdit=document.documentElement.hasAttribute('data-direct-edit');
+if(interactiveTarget&&(!isTouch||directEdit)&&!document.documentElement.hasAttribute('data-edit-pan'))return;
+if(!isTouch){
 interruptCamera();
 container.classList.add('is-panning');
 try{container.setPointerCapture(event.pointerId);}catch(_){}
@@ -8310,7 +8310,7 @@ startX:event.clientX,
 startY:event.clientY,
 lastX:event.clientX,
 lastY:event.clientY,
-active:!touchInteractive,
+active:!isTouch,
 moved:false
 };
 });

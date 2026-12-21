@@ -629,21 +629,6 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
       await touch('touchEnd', []);
       assert.equal(await run('Archify.focus.active()'), tapNode.id, 'tapping a node while zoomed still focuses it');
 
-      // Two-finger pinch yields cleanly to browser pinch-zoom without drifting camera pan or sticking is-panning.
-      await run('Archify.focus.clear(); Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
-      await stable();
-      const beforePinch = await run('Archify.view.state()');
-      await touch('touchStart', [{ x: 150, y: 300, id: 1 }, { x: 210, y: 300, id: 2 }]);
-      for (let i = 1; i <= 6; i++) {
-        await touch('touchMove', [{ x: 150 - i * 10, y: 300, id: 1 }, { x: 210 + i * 10, y: 300, id: 2 }]);
-      }
-      await touch('touchEnd', []);
-      const afterPinch = await run(`({ state: Archify.view.state(), vvScale: window.visualViewport.scale, isPanning: document.querySelector('.diagram-container').classList.contains('is-panning') })`);
-      assert.ok(afterPinch.vvScale > 1.05, `two-finger pinch-zoom remains active when zoomed: ${JSON.stringify(afterPinch)}`);
-      assert.equal(afterPinch.isPanning, false, 'two-finger pinch does not leave container stuck in is-panning');
-      assert.equal(afterPinch.state.x, beforePinch.x, 'two-finger pinch does not drift camera x');
-      assert.equal(afterPinch.state.y, beforePinch.y, 'two-finger pinch does not drift camera y');
-
       // Tall zoomed diagram forwards clamped vertical overflow to page scrolling instead of trapping the reader.
       const tallLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
       await send('Page.navigate', { url: pathToFileURL(files.longSequence).href + '?theme=dark' });
@@ -677,6 +662,48 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
       assert.equal(presentAfter.cancels, 0);
       assert.ok(Math.abs((presentAfter.state.x - presentBefore.x) - (-120)) <= 1);
       assert.ok(Math.abs((presentAfter.state.y - presentBefore.y) - (-60)) <= 1);
+
+      // Tablet semantic framing (>720px): staggered two-finger pinch on blank canvas preserves browser pinch-zoom and full semantic camera state.
+      await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 760, deviceScaleFactor: 2, mobile: true });
+      const tabletLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(files.architecture).href + '?theme=dark' });
+      await tabletLoaded;
+      await stable();
+      await run(`Archify.view.reveal(['api'], { instant: true })`);
+      await stable();
+      const beforePinch = await run(`({ state: Archify.view.state(), touchAction: getComputedStyle(document.querySelector('.diagram-container')).touchAction })`);
+      assert.equal(beforePinch.state.mode, 'semantic', 'tablet reveal enters semantic camera mode');
+      assert.ok(beforePinch.state.scale > 1, `tablet semantic reveal zooms above 100%: ${JSON.stringify(beforePinch)}`);
+      assert.equal(beforePinch.touchAction, 'pinch-zoom');
+      const pinchPoints = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const r = c.getBoundingClientRect();
+        const isBlank = (x, y) => {
+          const el = document.elementFromPoint(x, y);
+          return !!(el && c.contains(el) && !el.closest('[data-node-id], [data-relationship-hit-key], .diagram-nav, button'));
+        };
+        for (let y = r.top + 40; y < r.bottom - 80; y += 14) {
+          for (let x = r.left + 80; x < r.right - 140; x += 14) {
+            if (isBlank(x, y) && isBlank(x + 60, y)) return { p1: { x, y }, p2: { x: x + 60, y } };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(pinchPoints, 'tablet semantic diagram exposes two blank canvas points for pinch-zoom');
+      await touch('touchStart', [{ ...pinchPoints.p1, id: 1 }]);
+      await touch('touchMove', [{ x: pinchPoints.p1.x - 2, y: pinchPoints.p1.y, id: 1 }]);
+      await touch('touchStart', [{ x: pinchPoints.p1.x - 2, y: pinchPoints.p1.y, id: 1 }, { ...pinchPoints.p2, id: 2 }]);
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', [
+          { x: pinchPoints.p1.x - 2 - i * 10, y: pinchPoints.p1.y, id: 1 },
+          { x: pinchPoints.p2.x + i * 10, y: pinchPoints.p2.y, id: 2 },
+        ]);
+      }
+      await touch('touchEnd', []);
+      const afterPinch = await run(`({ state: Archify.view.state(), vvScale: window.visualViewport.scale, isPanning: document.querySelector('.diagram-container').classList.contains('is-panning') })`);
+      assert.ok(afterPinch.vvScale > 1.05, `two-finger pinch-zoom remains active when zoomed: ${JSON.stringify(afterPinch)}`);
+      assert.equal(afterPinch.isPanning, false, 'two-finger pinch does not leave container stuck in is-panning');
+      assert.deepEqual(afterPinch.state, beforePinch.state, 'two-finger pinch preserves full semantic camera state');
     } finally {
       await send('Emulation.setTouchEmulationEnabled', { enabled: false });
       await viewport(1440, 900);
