@@ -45,6 +45,9 @@ test('PR options reuse native grammar and reject ambiguous sources',()=>{
   assert.equal(parseArgs(['repo','--out','out','--pr','42']).options['--pr'],'42');
   assert.throws(()=>parseArgs(['repo','--out','out','--repository','a/b']),/requires --pr/);
   assert.throws(()=>parseArgs(['repo','--out','out','--scope','src']),/--scope requires --pr or --base with --head\. For a working tree, narrow the analysis with include patterns in a --config file instead\./);
+  assert.equal(parseArgs(['repo','--out','out','--pr','42','--scope','src']).options['--scope'],'src');
+  assert.equal(parseArgs(['repo','--out','out','--base','a','--head','b','--scope','src']).options['--scope'],'src');
+  assert.throws(()=>parseArgs(['repo','--out','out','--repository','a/b']),error=>!error.message.includes('include patterns'));
   assert.throws(() => parseArgs(['repo', '--out', 'out', '--base', '123']), /provided together/);
   assert.throws(() => parseArgs(['repo', '--out', 'out', '--base', '123', '--head', '456', '--pr', '42']), /either/);
   assert.deepEqual(parsePullRequest('https://github.com/a/b/pull/42'),{repository:'a/b',number:42,url:'https://github.com/a/b/pull/42'});
