@@ -420,6 +420,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // profiles from accumulating Windows Security Event 4625 failures and
     // tripping local account lockout (Event 4740) across repeated headless runs.
     '--disable-features=AutofillAiWalletPrivatePasses',
+    // Keep Chromium off the Linux desktop keyring (Secret Service/KWallet): a
+    // locked keyring shows an unlock prompt even for headless runs, and the
+    // temporary profile stores no secrets.
+    '--password-store=basic',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
