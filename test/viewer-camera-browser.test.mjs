@@ -505,7 +505,7 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
       assert.equal(await run(`getComputedStyle(document.querySelector('.diagram-container')).touchAction`), 'auto');
       await run('Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
       await stable();
-      assert.equal(await run(`getComputedStyle(document.querySelector('.diagram-container')).touchAction`), 'none');
+      assert.equal(await run(`getComputedStyle(document.querySelector('.diagram-container')).touchAction`), 'pinch-zoom');
       const before = await run(`(() => {
         window.touchCancels = 0; window.touchMoves = 0;
         const c = document.querySelector('.diagram-container');
@@ -541,6 +541,108 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
       assert.equal(farLeft.cancels, 0);
       assert.equal(farLeft.state.x, 0);
       assert.equal(farLeft.scrollLeft, 0, 'wide zoomed diagram returns to left edge');
+
+      // Swiping from a visible node pans the camera without focusing it, while tapping still focuses it.
+      const nodeHit = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (const node of c.querySelectorAll('[data-node-id]')) {
+          const r = node.getBoundingClientRect();
+          const x = Math.round((Math.max(r.left, cr.left + 12) + Math.min(r.right, cr.right - 12)) / 2);
+          const y = Math.round((Math.max(r.top, cr.top + 12) + Math.min(r.bottom, cr.bottom - 72)) / 2);
+          if (x > cr.left + 8 && x < cr.right - 8 && y > cr.top + 8 && y < cr.bottom - 72) {
+            const el = document.elementFromPoint(x, y);
+            if (el && el.closest('[data-node-id]') === node) return { id: node.getAttribute('data-node-id'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(nodeHit, 'zoomed diagram has a visible node hit target');
+      const beforeNodeSwipe = await run('Archify.view.state()');
+      await dragTouch(nodeHit, -90, -40, 10);
+      const afterNodeSwipe = await run(`({ state: Archify.view.state(), focus: Archify.focus.active(), cancels: window.touchCancels })`);
+      assert.equal(afterNodeSwipe.cancels, 0);
+      assert.equal(afterNodeSwipe.focus, null, 'swiping from a node does not accidentally focus it');
+      assert.ok(afterNodeSwipe.state.x < beforeNodeSwipe.x - 60, `node-start touch swipe pans camera: ${JSON.stringify({ beforeNodeSwipe, afterNodeSwipe })}`);
+      await run('new Promise(r => setTimeout(r, 100))', true);
+
+      // Swiping from a visible relationship hit target also pans without opening relationship inspection.
+      const relHit = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (let y = cr.top + 20; y < cr.bottom - 72; y += 8) {
+          for (let x = cr.left + 20; x < cr.right - 20; x += 8) {
+            const el = document.elementFromPoint(x, y);
+            const hit = el && el.closest('[data-relationship-hit-key]');
+            if (hit) return { key: hit.getAttribute('data-relationship-hit-key'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(relHit, 'zoomed diagram has a visible relationship hit target');
+      const beforeRelSwipe = await run('Archify.view.state()');
+      await dragTouch(relHit, -80, -30, 10);
+      const afterRelSwipe = await run(`({ state: Archify.view.state(), chipHidden: document.getElementById('focus-chip').hidden, cancels: window.touchCancels })`);
+      assert.equal(afterRelSwipe.cancels, 0);
+      assert.equal(afterRelSwipe.chipHidden, true, 'swiping from a relationship does not open focus/relationship chip');
+      assert.ok(afterRelSwipe.state.x < beforeRelSwipe.x - 50, `relationship-start touch swipe pans camera: ${JSON.stringify({ beforeRelSwipe, afterRelSwipe })}`);
+      // Let synthetic fast-swipe fling settle before issuing an independent tap.
+      await run('new Promise(r => setTimeout(r, 350))', true);
+
+      // A short tap on a visible relationship still inspects it normally when zoomed.
+      const tapRel = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (let y = cr.top + 20; y < cr.bottom - 72; y += 8) {
+          for (let x = cr.left + 20; x < cr.right - 20; x += 8) {
+            const el = document.elementFromPoint(x, y);
+            const hit = el && el.closest('[data-relationship-hit-key]');
+            if (hit) return { key: hit.getAttribute('data-relationship-hit-key'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(tapRel, 'zoomed diagram has a tappable relationship');
+      await touch('touchStart', [{ x: tapRel.x, y: tapRel.y, id: 1 }]);
+      await touch('touchEnd', []);
+      assert.equal(await run(`document.getElementById('focus-chip').hidden`), false, 'tapping a relationship while zoomed still opens inspection');
+      await run('Archify.focus.clear(); Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+
+      // A short tap on a visible node still focuses it normally when zoomed.
+      const tapNode = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (const node of c.querySelectorAll('[data-node-id]')) {
+          const r = node.getBoundingClientRect();
+          const x = Math.round((Math.max(r.left, cr.left + 12) + Math.min(r.right, cr.right - 12)) / 2);
+          const y = Math.round((Math.max(r.top, cr.top + 12) + Math.min(r.bottom, cr.bottom - 72)) / 2);
+          if (x > cr.left + 8 && x < cr.right - 8 && y > cr.top + 8 && y < cr.bottom - 72) {
+            const el = document.elementFromPoint(x, y);
+            if (el && el.closest('[data-node-id]') === node) return { id: node.getAttribute('data-node-id'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(tapNode, 'zoomed diagram has a tappable node');
+      await touch('touchStart', [{ x: tapNode.x, y: tapNode.y, id: 1 }]);
+      await touch('touchEnd', []);
+      assert.equal(await run('Archify.focus.active()'), tapNode.id, 'tapping a node while zoomed still focuses it');
+
+      // Two-finger pinch yields cleanly to browser pinch-zoom without drifting camera pan or sticking is-panning.
+      await run('Archify.focus.clear(); Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+      const beforePinch = await run('Archify.view.state()');
+      await touch('touchStart', [{ x: 150, y: 300, id: 1 }, { x: 210, y: 300, id: 2 }]);
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', [{ x: 150 - i * 10, y: 300, id: 1 }, { x: 210 + i * 10, y: 300, id: 2 }]);
+      }
+      await touch('touchEnd', []);
+      const afterPinch = await run(`({ state: Archify.view.state(), vvScale: window.visualViewport.scale, isPanning: document.querySelector('.diagram-container').classList.contains('is-panning') })`);
+      assert.ok(afterPinch.vvScale > 1.05, `two-finger pinch-zoom remains active when zoomed: ${JSON.stringify(afterPinch)}`);
+      assert.equal(afterPinch.isPanning, false, 'two-finger pinch does not leave container stuck in is-panning');
+      assert.equal(afterPinch.state.x, beforePinch.x, 'two-finger pinch does not drift camera x');
+      assert.equal(afterPinch.state.y, beforePinch.y, 'two-finger pinch does not drift camera y');
 
       // Tall zoomed diagram forwards clamped vertical overflow to page scrolling instead of trapping the reader.
       const tallLoaded = browser.cdp.waitFor('Page.loadEventFired', session);

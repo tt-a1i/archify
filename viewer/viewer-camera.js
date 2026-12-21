@@ -563,9 +563,12 @@
       function onPointerEnd(event) {
         if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
         var moved = drag.moved;
+        var wasActive = drag.active;
         drag = null;
-        container.classList.remove('is-panning');
-        try { container.releasePointerCapture(event.pointerId); } catch (_) {}
+        if (wasActive) {
+          container.classList.remove('is-panning');
+          try { container.releasePointerCapture(event.pointerId); } catch (_) {}
+        }
         if (moved) {
           container.setAttribute('data-just-panned', 'true');
           setTimeout(function () { container.removeAttribute('data-just-panned'); }, 80);
@@ -576,22 +579,45 @@
       outBtn.addEventListener('click', function () { zoom(state.scale - 0.25); });
       resetBtn.addEventListener('click', reset);
       container.addEventListener('pointerdown', function (event) {
+        if (drag && event.pointerType === 'touch' && drag.pointerType === 'touch' && event.pointerId !== drag.pointerId) {
+          if (drag.active) {
+            container.classList.remove('is-panning');
+            try { container.releasePointerCapture(drag.pointerId); } catch (_) {}
+          }
+          drag = null;
+          return;
+        }
         if (drag || state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens')) return;
-        if (event.target.closest('[data-node-id], [data-relationship-hit-key]') && !document.documentElement.hasAttribute('data-edit-pan')) return;
-        interruptCamera();
+        var interactiveTarget = !!event.target.closest('[data-node-id], [data-relationship-hit-key]');
+        var touchInteractive = interactiveTarget && event.pointerType === 'touch'
+          && !document.documentElement.hasAttribute('data-direct-edit');
+        if (interactiveTarget && !touchInteractive && !document.documentElement.hasAttribute('data-edit-pan')) return;
+        if (!touchInteractive) {
+          interruptCamera();
+          container.classList.add('is-panning');
+          try { container.setPointerCapture(event.pointerId); } catch (_) {}
+        }
         drag = {
           pointerId: event.pointerId,
+          pointerType: event.pointerType,
           startX: event.clientX,
           startY: event.clientY,
           lastX: event.clientX,
           lastY: event.clientY,
+          active: !touchInteractive,
           moved: false
         };
-        container.classList.add('is-panning');
-        try { container.setPointerCapture(event.pointerId); } catch (_) {}
       });
       container.addEventListener('pointermove', function (event) {
         if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
+        if (!drag.active) {
+          if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) <= 6) return;
+          drag.active = true;
+          drag.moved = true;
+          interruptCamera();
+          container.classList.add('is-panning');
+          try { container.setPointerCapture(event.pointerId); } catch (_) {}
+        }
         var stepX = event.clientX - drag.lastX;
         var stepY = event.clientY - drag.lastY;
         drag.lastX = event.clientX;
@@ -622,6 +648,8 @@
       });
       container.addEventListener('pointerup', onPointerEnd);
       container.addEventListener('pointercancel', onPointerEnd);
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
       container.addEventListener('scroll', onScroll, { passive: true });
       window.addEventListener('resize', function () {
         if (resizeFrame) cancelAnimationFrame(resizeFrame);
