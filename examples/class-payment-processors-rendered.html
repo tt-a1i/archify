@@ -7901,16 +7901,22 @@ window.addEventListener('scroll',scheduleLift,{passive:true});
 window.addEventListener('load',schedule,{once:true});
 window.addEventListener('beforeprint',schedule);
 window.addEventListener('afterprint',reprobe);
-if(document.fonts&&document.fonts.ready)document.fonts.ready.then(reprobe).catch(function(){});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(schedule).catch(function(){});
 if(typeof ResizeObserver==='function'){
 var resizeObserver=new ResizeObserver(schedule);
 [toolbar,header,nav,svg,legend].forEach(function(element){if(element)resizeObserver.observe(element);});
 new ResizeObserver(scheduleLift).observe(container);
 }
 if(typeof MutationObserver==='function'){
+var lastPreset=html.getAttribute('data-preset');
 var contentObserver=new MutationObserver(function(records){
+var currentPreset=html.getAttribute('data-preset');
+var presetChanged=currentPreset!==lastPreset;
+lastPreset=currentPreset;
 var viewerModeChanged=records.some(function(record){
-return record.target===html&&record.attributeName!=='data-theme';
+if(record.target!==html||record.attributeName==='data-theme')return false;
+if(record.attributeName==='data-preset')return presetChanged;
+return true;
 });
 if(viewerModeChanged)reprobe();
 else schedule();
