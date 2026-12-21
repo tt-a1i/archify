@@ -86,7 +86,7 @@ test('preflight: preserves renamed paths, tabs/newlines, and binary file counts'
 test('preflight: deterministic classification and materiality thresholds', () => {
   const expected = {
     'docs/guide.md': 'docs', 'README.md': 'docs', 'pnpm-lock.yaml': 'lockfile', 'Cargo.lock': 'lockfile',
-    '.github/workflows/test.yml': 'config', 'package.json': 'config', 'vite.config.ts': 'config',
+    '.github/workflows/test.yml': 'ci-gate', 'package.json': 'config', 'vite.config.ts': 'config',
     'test/foo.test.mjs': 'test', 'src/foo.spec.ts': 'test', 'schemas/pack.json': 'schema',
     'protocol.proto': 'schema', 'src/server.ts': 'code',
   };
@@ -249,4 +249,43 @@ test('preflight: fallback targets resolve within the winning mode after proactiv
   fs.writeFileSync(codex, '[archify pr: ask]\n');
   fs.writeFileSync(claude, '[archify pr: proactive]\n');
   assert.deepEqual(resolve(), { mode: 'ask', target: 'comment', source: codex });
+});
+
+test('preflight tiers separate release identity, documentation and generated noise from core changes', () => {
+  const cases = [
+    ['archify/schemas/README.md', 'docs', 'T0_silent'],
+    ['docs/specs/explainer/a.schema.json', 'docs', 'T0_silent'],
+    ['docs/skill-updates/archify/stable.json', 'release-identity', 'T2_alert'],
+    ['examples/demo.html', 'generated', 'T0_silent'],
+    ['docs/gallery/artifacts/a.html', 'generated', 'T0_silent'],
+    ['website/src/pages/index.astro', 'site-content', 'T0_silent'],
+    ['website/src/lib/archify-shims/fs.js', 'site-core-coupling', 'T1_folded'],
+    ['experiments/bench.js', 'experimental', 'T0_silent'],
+    ['scripts/ci-scope.mjs', 'ci-gate', 'T1_folded'],
+    ['tests/test_x.py', 'test', 'T1_folded'],
+    ['archify/mcp/server.mjs', 'code', 'T2_alert'],
+  ];
+  for (const [path, category, tier] of cases) {
+    assert.equal(classifyPrFile(path), category, path);
+    assert.equal(assessPrMateriality([{ path, category }], { additions: 1, deletions: 0 }).tier, tier, path);
+  }
+});
+
+test('preflight exempts diagrams only and ignores directives inside examples', t => {
+  const root = repository(t);
+  const base = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(root, 'schema.sql'), 'create table items(id int);');
+  commit(root);
+  const assess = prBody => preflightPrPack({ repoRoot: root, base, ...isolated, prBody });
+  const exempt = 'pr-diagram: exempt — all docs updated';
+  assert.equal(assess('<!--\n' + exempt + '\n-->\n~~~\n' + exempt + '\n~~~').materiality.tier, 'T2_alert');
+  assert.equal(assess('pr-diagram: exempt').materiality.exempt.invalidReason, 'missing-reason');
+  assert.equal(assess(exempt).materiality.tier, 'T0_silent');
+  fs.writeFileSync(path.join(root, 'source.js'), 'process.exit(0);');
+  git(root, 'commit', '-am', exempt);
+  const audited = assess();
+  assert.equal(audited.materiality.exempt.source, 'commit');
+  assert.equal(audited.materiality.tier, 'T2_alert');
+  assert.equal(audited.materiality.checksGate, 'BLOCK');
+  assert.equal(audited.materiality.shouldOffer, true);
 });

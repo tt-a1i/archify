@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from '../../story/vendor/html-parser.mjs';
-import { writeStoryOutput } from '../../story/output.mjs';
+import { parse } from '../../shared/vendor/html-parser.mjs';
+import { writeStoryOutput } from './svg-output.mjs';
 import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
@@ -57,6 +57,7 @@ export function svgToExcalidraw(source, options) {
 
 // Keep this function self-contained for the standalone Viewer. The DOM subset
 // used here is also provided by Archify's bundled HTML parser.
+// ARCHIFY:EXCALIDRAW_SCENE_START
 export function excalidrawScene(svg, { preset, style, variable }) {
   const sketch = preset === 'sketch' || style === 'sketch';
   const roughness = sketch || ['pastel', 'playbook', 'notebook'].includes(preset) ? 1 : 0;
@@ -267,6 +268,8 @@ export function excalidrawScene(svg, { preset, style, variable }) {
     const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
     const id = 'node-' + attr(group, 'data-node-id');
     const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+    const detail = attr(group, 'data-node-detail');
+    if (detail) card.customData = { detail };
     const labels = parts.filter(el => el.tagName === 'text');
     const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
     const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
@@ -278,7 +281,7 @@ export function excalidrawScene(svg, { preset, style, variable }) {
     // and duration. The full timing description stays on the bar.
     if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
       card.groupIds = ['row-' + id];
-      card.customData = { sublabel };
+      card.customData = { ...card.customData, sublabel };
       const row = box(parts.find(el => has(el, 'wf-row')));
       const x = finite(attr(heading, 'x')) - 6;
       const cell = add('rectangle', 'operation-' + id, {
@@ -400,6 +403,7 @@ export function excalidrawScene(svg, { preset, style, variable }) {
       startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
     });
     const label = labels[0];
+    if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
     const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
     for (const extra of labels.slice(1)) {
       // The classification moves with the Dataflow label. Use its semantic
@@ -509,6 +513,7 @@ export function excalidrawScene(svg, { preset, style, variable }) {
     appState: { viewBackgroundColor: color('bg', '#ffffff'), gridSize: null }, files: {},
   };
 }
+// ARCHIFY:EXCALIDRAW_SCENE_END
 
 function diagramType(svg) {
   const attrs = new Map(svg.attrs.map(a => [a.name, a.value]));

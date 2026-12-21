@@ -1,0 +1,31 @@
+digraph cicd_release_delivery {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  subgraph cluster_source {
+    label="Source & CI";
+    pr [label="Pull Request"];
+    ci [label="Unit & Lint CI"];
+  }
+  subgraph cluster_staging {
+    label="Build & Verify";
+    build [label="Container Build"];
+    scan [label="Security Scan"];
+    stage [label="Staging Deploy"];
+  }
+  subgraph cluster_prod {
+    label="Production Rollout";
+    smoke [label="Smoke Tests"];
+    canary [label="Canary Rollout"];
+    prod [label="Production Live"];
+  }
+  pr -> ci [label="trigger checks"];
+  ci -> build [label="tests pass"];
+  build -> scan [label="image tag"];
+  scan -> stage [label="clean scan"];
+  stage -> smoke [label="run probes"];
+  smoke -> canary [label="probes green"];
+  canary -> prod [label="SLO healthy"];
+  canary -> stage [label="rollback"];
+  scan -> pr [label="block CVE"];
+}

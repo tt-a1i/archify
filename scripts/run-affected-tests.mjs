@@ -8,50 +8,110 @@ import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventor
 import { classifyPaths } from './ci-scope.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const mode = /^(architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall)-/;
-// A few broad ownership families, not a source-to-test dependency graph.
-const shared = /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/;
-const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/;
-const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
-const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
-const semanticsTests = {
-  'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
-  'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
-    'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
-  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs',
-    'release-package-gates.test.mjs'],
+
+// Keep prefix families and their differently named consumers in one registry.
+// Strings are exact suite names without the .test.mjs suffix.
+// test/run-affected-tests.test.mjs accounts for full-only and dedicated CI suites.
+const shared = [
+  'gallery', 'generated-artifact-xml',
+  /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
+  'automatic-label-slots', 'crossing-broad-phase', 'joint-repairs', 'return-link', 'path-boundary-contract',
+];
+// These cross-mode suites have different fixture inventories.
+const fiveModeChecks = ['degraded', 'preset-tryon', 'repair-receipt'];
+const translationChecks = ['layout-json-pipe', 'new-type-translations'];
+const modeChecks = {
+  architecture: [...fiveModeChecks, 'grid', 'endpoint-side-repair', 'feedback-links', 'action-mirror-bundle'],
+  workflow: [...fiveModeChecks, 'renderer-atomic-write'],
+  sequence: fiveModeChecks,
+  dataflow: [...fiveModeChecks, 'endpoint-side-repair', 'vertical-extent-repair'],
+  lifecycle: fiveModeChecks,
+  erd: ['layout-json-pipe'],
+  class: translationChecks,
+  tree: translationChecks,
+  timeline: translationChecks,
+  waterfall: translationChecks,
 };
+const renderers = Object.fromEntries(Object.entries(modeChecks).map(([mode, checks]) =>
+  [mode, [new RegExp(`^${mode}-`), ...shared, ...checks]]));
+const maintenance = [/^(cli(?:-|$)|guide$|brand-|workflow-migration)/];
+const githubAction = ['github-action', 'action-mirror-bundle', 'path-boundary-contract'];
+const delivery = [
+  /^(delivery-|finalize(?:-|$)|preview(?:-|$)|visual-check$|artifact-receipt|render-output|output-path$)/,
+  'atomic-output-recovery', 'candidate-replacement', 'chrome-pipe-transport', 'meta-output-contract',
+  'native-output-path', 'open-artifact', 'path-boundary-contract', 'path-semantics', 'portable-path',
+  'repair-receipt', 'sidecar-path-length', 'temp-cleanup', 'validate-next-action',
+  'update-contract', 'update-notice', 'update-notifier',
+];
+const evidence = [
+  'draft-recall', 'repository-commit-object', 'repository-directory-evidence', 'repository-dispatch',
+  'repository-evidence', 'repository-evidence-fixture-cleanup', 'repository-evidence-partial-clone',
+  'repository-evidence-replacement', 'repository-evidence-types', 'repository-markdown-lines',
+];
+const testsByOwner = {
+  ...renderers,
+  renderer: [...new Set(Object.values(renderers).flat()), 'adaptive-reader-layout', 'repository-evidence-types'],
+  maintenance,
+  mcp: ['mcp-server'],
+  'github-action': githubAction,
+  'npm-homebrew': ['npm-homebrew-bundle'],
+  cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
+    'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
+  viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
+    'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
+    'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
+  'viewer-artifacts': ['gallery', 'generated-artifact-xml', 'readme-showcase', 'architecture-delta'],
+  atlas: ['code-analysis', 'action-mirror-bundle'],
+  'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', ...githubAction, 'start'],
+  authoring: [/^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/,
+    'adaptive-reader-layout', 'plugin-manifest'],
+  site: ['gallery', 'readme-showcase', 'crossing-broad-phase', 'excalidraw-export', 'story-pptx',
+    'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
+  artifact: ['generated-artifact-xml', 'case-evidence', 'real-repository-proof'],
+  delta: ['architecture-delta'],
+  pr: ['checks-touched', /^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, 'github-artifacts', ...githubAction, 'excalidraw-export', 'return-link'],
+  schema: [/^(generate-validators|base-input-|v1-|workflow-migration|schema-)/, 'degraded', 'meta-output-contract',
+    'new-type-translations', 'repair-receipt', 'return-link', 'feedback-links'],
+  readme: ['readme-showcase', 'readme-support', 'cursor-onboarding', 'llms-txt', 'skill-metadata', 'preview-contract',
+    'community-proof-intake', 'real-repository-proof', 'release-identity', 'docs-contract'],
+  llms: ['llms-txt'],
+  'release-identity': ['release-identity'],
+  explainer: [/^explainer-/, 'feedback-links'],
+  changelog: ['release-identity'],
+  'dsh-docs': [],
+  policy: ['community-proof-intake'],
+  'readme-assets': ['readme-showcase'],
+  'corpus-replay': ['replay-corpus'],
+  'cross-tool-benchmark': ['cross-tool-benchmark'],
+  'review-skill': ['skill-metadata', 'skill-installation'],
+  'release-docs': ['release-docs-contract'],
+  'compatibility-gate': ['compatibility-gate', 'ci-scope', 'run-affected-tests', 'browser-gate', 'ffmpeg-diagnostics'],
+  'explainer-privacy': ['explainer-privacy-trim', 'explainer-check'],
+  'explainer-examples': ['explainer-layout'],
+  'start-metrics': [],
+  'svg-semantics': ['drilldown-navigation', 'settled-flow'],
+  'diagram-semantics': ['explainer-validation', 'passport-explanation', 'relationship-permalink',
+    'reference-bundle-repairs', 'repository-evidence-types'],
+  'package-archive': ['package-archive', 'skill-installation', 'cursor-onboarding', 'release-package-gates',
+    'clean-skill-staging', 'stable-update-manifest'],
+  'plugin-manifest': ['plugin-manifest'],
+};
+
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['cli', 'maintenance', 'code-analysis', 'renderer', 'viewer', 'viewer-artifacts', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
-  if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
+  if (owners.some(owner => typeof owner !== 'string' || !Object.hasOwn(testsByOwner, owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
+  // An added suite always selects itself. Also verify that future source edits
+  // will select it, even when this change does not touch the selector.
+  const checkInventory = changed.some(file =>
+    file !== 'test/browser-gate.test.mjs' && !browserTestFiles.includes(path.basename(file)));
   return available.filter(file => {
-    const name = path.basename(file);
-    return changed.includes(file) || owners.some(owner =>
-      semanticsTests[owner] ? semanticsTests[owner].includes(name)
-        : owner === 'maintenance' ? maintenance.test(name)
-        : owner === 'cli' ? maintenance.test(name) || dispatch.test(name)
-        : owner === 'renderer' ? mode.test(name) || shared.test(name)
-        : owner === 'viewer' ? viewer.test(name)
-          : owner === 'viewer-artifacts' ? ['gallery.test.mjs', 'readme-showcase.test.mjs', 'architecture-delta.test.mjs'].includes(name)
-          : owner === 'atlas' ? name === 'code-analysis.test.mjs'
-          : owner === 'code-analysis' ? /^code-analysis.*\.test\.mjs$/.test(name) || name === 'finalize.test.mjs' || name === 'repository-directory-evidence.test.mjs'
-          : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery|start-page)/.test(name)
-            : owner === 'site' ? /^(gallery|guide-page|start-page|generated-artifact-xml)\.test\.mjs$/.test(name)
-            : owner === 'artifact' ? name === 'generated-artifact-xml.test.mjs'
-            : owner === 'delta' ? name === 'architecture-delta.test.mjs'
-            : owner === 'pr' ? /^(pr-|svg-bake|svg-export-|change-marks|export-svg)/.test(name)
-            : owner === 'schema' ? /^(generate-validators|base-input-|v1-|workflow-migration)/.test(name)
-            : owner === 'readme' ? /^(readme-showcase|readme-support|cursor-onboarding|llms-txt|skill-metadata|preview-contract|community-proof-intake|real-repository-proof)\.test\.mjs$/.test(name)
-            : owner === 'llms' ? name === 'llms-txt.test.mjs'
-            : owner === 'explainer' ? name.startsWith('explainer-') && !browserTestFiles.includes(name)
-            : owner === 'changelog' || owner === 'dsh-docs' ? false
-            : owner === 'policy' ? name === 'community-proof-intake.test.mjs'
-            : owner === 'readme-assets' ? name === 'readme-showcase.test.mjs'
-            : owner === 'corpus-replay' ? name === 'replay-corpus.test.mjs'
-              : name.startsWith(`${owner}-`) || shared.test(name)
-                || (owner === 'architecture' && name === 'grid.test.mjs'));
+    if (changed.includes(file) || (checkInventory && file === 'test/run-affected-tests.test.mjs')) return true;
+    const name = path.basename(file, '.test.mjs');
+    return owners.some(owner => {
+      if (owner === 'explainer' && browserTestFiles.includes(path.basename(file))) return false;
+      return testsByOwner[owner].some(rule => typeof rule === 'string' ? rule === name : rule.test(name));
+    });
   }).sort();
 }
 
@@ -165,7 +225,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     if (result.error) throw result.error;
     if (result.signal || result.status !== 0) process.exit(result.status || 1);
   };
-  if (owners.some(owner => ['readme', 'changelog'].includes(owner))) run(['scripts/check-release-identity.mjs']);
+  if (owners.some(owner => ['readme', 'changelog', 'plugin-manifest', 'release-identity'].includes(owner))) run(['scripts/check-release-identity.mjs']);
   if (owners.includes('readme')) {
     // This consumer reads the README directly; the other cases need an Astro build.
     run(['--test', '--test-name-pattern=README entry points', 'website/test/agent-diagrams.test.mjs']);
@@ -184,6 +244,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...plan.codeAnalysisTests]);
   }
   if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
+  if (owners.includes('start-metrics')) run(['--test', 'website/test/start-metrics.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;

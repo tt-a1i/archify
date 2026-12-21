@@ -420,6 +420,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // profiles from accumulating Windows Security Event 4625 failures and
     // tripping local account lockout (Event 4740) across repeated headless runs.
     '--disable-features=AutofillAiWalletPrivatePasses',
+    // Keep Chromium off the Linux desktop keyring (Secret Service/KWallet): a
+    // locked keyring shows an unlock prompt even for headless runs, and the
+    // temporary profile stores no secrets.
+    '--password-store=basic',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
@@ -458,7 +462,10 @@ function isTransportEnd(error) {
   return ['read pipe', 'write pipe', 'process exit'].includes(error?.transportStage);
 }
 
-export async function stopChromeProcess(child, cdp, timeoutMs) {
+const CHROME_SHUTDOWN_TIMEOUT_MS = 1500;
+const CHROME_KILL_TIMEOUT_MS = 5000;
+
+export async function stopChromeProcess(child, cdp, timeoutMs, killTimeoutMs = timeoutMs) {
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   if (exited()) return true;
 
@@ -472,10 +479,10 @@ export async function stopChromeProcess(child, cdp, timeoutMs) {
     child.once('exit', onExit);
     child.once('close', onExit);
   });
-  const waitForExit = async (attempt) => {
+  const waitForExit = async (attempt, waitMs = timeoutMs) => {
     let timer;
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, timeoutMs, false);
+      timer = setTimeout(resolve, waitMs, false);
     });
     try {
       return await Promise.race([exit, timeout, attempt()]);
@@ -487,14 +494,19 @@ export async function stopChromeProcess(child, cdp, timeoutMs) {
     if (cdp && await waitForExit(() => cdp.send('Browser.close', {}, undefined, timeoutMs).then(
       () => exit,
       (error) => isTransportEnd(error) && error.writeCompleted ? exit : false,
-    ))) return true;
+    ), timeoutMs)) return true;
 
-    for (const signal of ['SIGTERM', 'SIGKILL']) {
+    for (const [signal, waitMs] of [['SIGTERM', timeoutMs], ['SIGKILL', killTimeoutMs]]) {
       if (ended || exited()) return true;
       if (await waitForExit(() => {
-        child.kill(signal);
+        try {
+          child.kill(signal);
+        } catch (error) {
+          if (error?.code === 'ESRCH') return true;
+          throw error;
+        }
         return exit;
-      })) return true;
+      }, waitMs)) return true;
     }
     return ended || exited();
   } finally {
@@ -537,7 +549,10 @@ export class ChromeVisualBrowser {
       getuid = typeof process.getuid === 'function' ? () => process.getuid() : null,
       spawnImpl = spawn,
       startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
-      shutdownTimeoutMs = 1500,
+      shutdownTimeoutMs = CHROME_SHUTDOWN_TIMEOUT_MS,
+      killTimeoutMs = options.shutdownTimeoutMs !== undefined
+        ? shutdownTimeoutMs
+        : CHROME_KILL_TIMEOUT_MS,
     } = options;
     assertDesktopBrowserLaunchAllowed(chromePath, { platform, env });
     const endpoint = options.desktop ? process.env.ARCHIFY_CHROME_DESKTOP_DAEMON : process.env.ARCHIFY_CHROME_DAEMON;
@@ -545,6 +560,7 @@ export class ChromeVisualBrowser {
       && !options.isolatedProcess && !('spawnImpl' in options) && !('env' in options) && !('userDataDir' in options)
       && (!env.ARCHIFY_CHROME || sameEntry(env.ARCHIFY_CHROME, chromePath).status === 'match');
     this.shutdownTimeoutMs = shutdownTimeoutMs;
+    this.killTimeoutMs = killTimeoutMs;
     this.startupTimeoutMs = startupTimeoutMs;
     this.stderr = '';
     if (shared) {
@@ -612,21 +628,22 @@ export class ChromeVisualBrowser {
     await this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
     target ??= await this.#createTarget();
     this.targetId = target.targetId;
-    const attached = await this.cdp.send('Target.attachToTarget', {
-      targetId: target.targetId,
-      flatten: true,
-    });
-    await this.cdp.send('Page.enable', {}, attached.sessionId);
-    await this.cdp.send('Runtime.enable', {}, attached.sessionId);
-    return attached.sessionId;
+    return this.#attachPage(target.targetId);
+  }
+
+  async #attachPage(targetId) {
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await this.cdp.send('Page.enable', {}, sessionId);
+    await this.cdp.send('Runtime.enable', {}, sessionId);
+    return sessionId;
   }
 
   get browserContextId() {
     return this.cdp.browserContextId;
   }
 
-  #createTarget() {
-    const params = { url: 'about:blank' };
+  #createTarget(options) {
+    const params = { url: 'about:blank', ...options };
     if (this.browserContextId) params.browserContextId = this.browserContextId;
     return this.cdp.send('Target.createTarget', params);
   }
@@ -635,18 +652,36 @@ export class ChromeVisualBrowser {
     await this.sessionPromise;
     const previousTarget = this.targetId;
     const created = await this.#createTarget();
-    const attached = await this.cdp.send('Target.attachToTarget', { targetId: created.targetId, flatten: true });
-    await this.cdp.send('Page.enable', {}, attached.sessionId);
-    await this.cdp.send('Runtime.enable', {}, attached.sessionId);
+    const sessionId = await this.#attachPage(created.targetId);
     this.targetId = created.targetId;
-    this.sessionPromise = Promise.resolve(attached.sessionId);
+    this.sessionPromise = Promise.resolve(sessionId);
     if (previousTarget) await this.cdp.send('Target.closeTarget', { targetId: previousTarget });
     await this.cdp.send('Target.activateTarget', { targetId: this.targetId });
-    await this.cdp.send('Page.bringToFront', {}, attached.sessionId);
+    await this.cdp.send('Page.bringToFront', {}, sessionId);
   }
 
-  async inspect({ artifactPath, width, height, theme, screenshotPath, writeScreenshot }) {
-    const sessionId = await this.sessionPromise;
+  async secondInspector() {
+    // The shared test browser already serves multiple concurrent clients.
+    if (this.cdp instanceof DaemonCdp) return;
+    // Wait for the primary session's download policy before adding a page.
+    // Separate windows keep both layout stability checks receiving frames.
+    const primary = await this.sessionPromise;
+    let target;
+    try {
+      target = await this.#createTarget({ newWindow: true, background: true });
+      if (!target?.targetId || target.targetId === this.targetId) return;
+      const session = await this.#attachPage(target.targetId);
+      if (!session || session === primary) throw new Error('No independent page session.');
+      return options => this.inspect(options, session);
+    } catch {
+      // A second window is optional. The owned process closes both pages.
+      // Once inspection starts, a failed probe always fails the gate.
+      if (target?.targetId) await this.cdp.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
+    }
+  }
+
+  async inspect({ artifactPath, width, height, theme, screenshotPath, writeScreenshot }, session = this.sessionPromise) {
+    const sessionId = await session;
     await this.cdp.send('Emulation.setDeviceMetricsOverride', {
       width,
       height,
@@ -976,7 +1011,7 @@ export class ChromeVisualBrowser {
     let stopped;
     let failure;
     try {
-      stopped = await stopChromeProcess(this.child, this.cdp, this.shutdownTimeoutMs);
+      stopped = await stopChromeProcess(this.child, this.cdp, this.shutdownTimeoutMs, this.killTimeoutMs);
     } catch (error) {
       failure = error;
     } finally {

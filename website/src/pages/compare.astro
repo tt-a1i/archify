@@ -3,7 +3,6 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/compare.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/compare.zh.md';
-import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 const { lang = 'en' } = Astro.props;
@@ -12,7 +11,7 @@ const sectionIds = ['answer', 'matrix', 'boundaries', 'workflows', 'limits'];
 const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
 ---
-<SiteLayout page="compare" lang={lang} head={head} css={css}>
+<SiteLayout page="compare" lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="compare" />
   <main class="agent-guide">
@@ -28,5 +27,5 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
       <article class="article-body"><Content /></article>
     </div>
   </main>
-  <footer class="article-footer"><a href="agent-diagrams.html">{lang === 'zh' ? '阅读 Agent 画图指南 →' : 'Read the agent diagramming guide →'}</a><a href="guide.html">{lang === 'zh' ? '选择图表配方 →' : 'Choose a diagram recipe →'}</a><a href="start.html">{lang === 'zh' ? '开始安装 →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="cases.html">{lang === 'zh' ? '全部 21 个案例 →' : 'All 21 cases →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="benchmark.html">{lang === 'zh' ? '查看可复现基准测试 →' : 'View reproducible benchmark →'}</a><a href="start.html">{lang === 'zh' ? '开始安装 →' : 'Install Archify →'}</a></footer>
 </SiteLayout>

@@ -1,9 +1,12 @@
+import { identifierLines, lineSpans } from '../shared/wrapped-lines.mjs';
+import { reflowTimeline } from './reflow.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
+import { markerTone, portMarkerId } from '../shared/connector-style.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -30,12 +33,12 @@ const participantTextFit = {
 
 let defaultTemplate;
 
-function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
+function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
   let exceedsTimelineHeight = false;
   const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
     { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
-    { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '3,5' },
+    { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '4,4' },
     { kind: 'security', className: 'a-security', marker: 'arrowhead-security' },
     { kind: 'dashed', className: 'a-dashed', marker: 'arrowhead-dashed' },
     { kind: 'default', className: 'a-default', marker: 'arrowhead' },
@@ -82,17 +85,36 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
   const messageLabelHeight = readableMessages ? 18 : 16;
-  const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
+  // Keep short messages narrow. For a long identifier reserve up to
+  // 320 source pixels per line at the showcase advance, over three rows.
+  const wrappedMessages = new Map();
+  function messageLines({ label }) {
+    if (!wrap) return [label];
+    if (!wrappedMessages.has(label)) {
+      const units = Math.min(Math.floor(320 / messageUnitWidth), Math.max(24, Math.ceil(textUnits(label) / 3)));
+      wrappedMessages.set(label, identifierLines(label, units));
+    }
+    return wrappedMessages.get(label);
+  }
+  const extraHeight = m => (messageLines(m).length - 1) * 16;
+  const messageLabelWidth = (message) => Math.max(34, Math.max(...messageLines(message).map(textUnits)) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
   const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
   const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+  const columnGutter = 16;
+  const rowWidth = width => 80 + participantCount * width + (participantCount - 1) * columnGutter;
+  // Start 12px past the arrow and leave 6px beyond a 5px activation bar.
+  const NOTE_ARROW_INSET = 7;
+  const NOTE_TEXT_INSET = 12;
+  const NOTE_LIFELINE_CLEARANCE = 11;
+  const detailSize = 10;
 
   const spreadParticipantWidth = (canvasWidth) => Math.max(86,
     Math.min(190, Math.round((canvasWidth - 124) / participantCount) - 24));
   function spreadColumnGeometry(canvasWidth, width = spreadParticipantWidth(canvasWidth)) {
-    const span = participantCount * width + (participantCount - 1) * 16;
+    const span = participantCount * width + (participantCount - 1) * columnGutter;
     const margin = Math.max(40, Math.min(62, canvasWidth - 40 - span));
     return { width, margin, gap: participantCount > 1
-      ? Math.max(width + 16, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
+      ? Math.max(width + columnGutter, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
   }
 
   const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
@@ -136,8 +158,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       if (participantCount <= 3) {
         for (const candidate of [560, 640, 720, 800, 920]) {
           const box = spreadParticipantWidth(candidate);
-          const span = participantCount * box + (participantCount - 1) * 16;
-          if (participantsFit(box) && candidate - 80 >= span && timelineLabelsFit(candidate, labels)) return candidate;
+          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) return candidate;
         }
       }
     } else {
@@ -159,17 +180,55 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         && participantsFit(geometry.width, sublabelMinimumAt(candidate))
         && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
     }
+    // Some rows cannot fit even minimum-size cards at the usual 7px
+    // sublabel budget. Grow the type with the canvas, keeping secondary
+    // text below the 11px heading size. Notes still need the original
+    // budget because they may use 7px text in a narrow lifeline gap.
+    if (readableAutomaticSublabel && rowWidth(86) > readableCanvasWidth
+      && !asArray(sequence.messages).some(message => message.note)) {
+      const limit = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * 10 / MIN_PROJECTED_NODE_TEXT_PX);
+      for (let width = 86; rowWidth(width) <= limit; width += 1) {
+        const candidate = rowWidth(width);
+        const minimum = sublabelMinimumAt(candidate);
+        if (participantsFit(width, minimum)
+          && participantList.every(p => fittedNodeFontSize(p.label, brandLabelFitWidth(p, width), 11, 8) >= minimum
+            && !brandTopRailProblem(p, width, 8, 'Participant'))
+          && timelineLabelsFit(candidate, labels, spreadColumnGeometry(candidate, width))) return candidate;
+      }
+    }
     return participantWidth;
   }
-  const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
+  function wrappedCanvasWidth() {
+    // Reserve the widest wrapped row, not a constant card size. Include
+    // the brand rail and both pixels reserved by spreadGeometry below.
+    const required = participantList.map(node => Math.max(
+      8 + Math.ceil(textUnits(node.label) / 3) * 7.8 + 190 - brandLabelFitWidth(node, 190),
+      8 + Math.ceil(textUnits(node.sublabel) / 4) * 6.5));
+    // Reflow can increase the note font. Keep short notes on one line
+    // when the space between lifelines can grow within the same budget.
+    for (const { note } of asArray(sequence.messages)) {
+      if (!note) continue;
+      const gap = noteTextWidth(note, detailSize) + NOTE_ARROW_INSET + NOTE_TEXT_INSET + NOTE_LIFELINE_CLEARANCE;
+      const width = Math.ceil(gap - columnGutter);
+      if (width <= 190 && rowWidth(width) + 2 <= 1320) required.push(width);
+    }
+    const target = Math.min(190, Math.ceil(Math.max(150, ...required)));
+    return Math.max(920, rowWidth(86) + 2, Math.min(1320, rowWidth(target) + 2));
+  }
+  const automaticWidth = sequence.meta?.viewBox ? null : wrap ? wrappedCanvasWidth() : automaticCanvasWidth();
 
   // Notes wrap inside the final column gaps; their wrapped height feeds the
   // automatic height. Authored canvases and fixed columns keep their geometry.
   const canvasWidth = sequence.meta?.viewBox?.[0] ?? automaticWidth;
   const readableSublabelMinimum = sublabelMinimumAt(canvasWidth);
-  const readableSublabelPreferred = Math.max(participantTextFit.sublabelPreferred, readableSublabelMinimum);
+  // Use the Reader's target size in the card when it fits. Otherwise the
+  // Reader would enlarge the entire timeline just to lift a small subtitle.
+  const readableSublabelPreferred = Math.max(readableSublabelMinimum,
+    readableAutomaticSublabel ? detailSize : participantTextFit.sublabelPreferred);
 
   function participantSpreadGeometry(canvasWidth) {
+    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * columnGutter) / participantCount));
+    if (readableAutomaticSublabel && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
     const nominal = spreadColumnGeometry(canvasWidth);
     // Preserve every already-fitting row and all authored/fixed geometry. Only
     // a failed primary label opens this bounded use of spare horizontal room.
@@ -180,13 +239,14 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       participant.sublabel ? minimumNodeTextWidth(participant.sublabel, sublabelMinimumAt(canvasWidth))
         + nominal.width - availableNodeTextWidth(nominal.width) : 0,
     ))));
-    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
     if (required > capacity || participantList.some((participant) => brandTopRailProblem(participant, required, 8, 'Participant'))) return nominal;
     return spreadColumnGeometry(canvasWidth, required);
   }
 
   const preferredSideMargin = 62;
-  const spreadGeometry = participantSpreadGeometry(canvasWidth);
+  const spreadGeometry = wrap ? spreadColumnGeometry(canvasWidth,
+    Math.min(190, Math.floor((canvasWidth - 82 - (participantCount - 1) * columnGutter) / participantCount)))
+    : participantSpreadGeometry(canvasWidth);
   const participantW = columnFit === 'spread' ? spreadGeometry.width : 86;
   // Narrow feasible frames can reduce the left margin, while ordinary frames
   // keep 62px. Compute card width first so this does not change its sizing rule.
@@ -213,16 +273,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // messages it cleared at 7px in showcase. Otherwise all notes stay at 7px.
   const NOTE_FONT_SIZE = 8.5;
   const NOTE_FALLBACK_FONT_SIZE = 7;
-  // The line advance and first baseline keep their original values, so a note's
-  // vertical footprint (message.y + 22 per line set) never changes with its size.
+  // Preserve the usual baseline and leading for any note that already fits.
   const NOTE_LINE_HEIGHT = NOTE_FALLBACK_FONT_SIZE + 4;
   const NOTE_BASELINE_OFFSET = 18;
-  // The first line keeps its original position: 12px past the arrow start,
-  // which sits 7px from the lifeline.
-  const NOTE_ARROW_INSET = 7;
-  const NOTE_TEXT_INSET = 12;
-  // Activation bars reach 5px past a lifeline; keep 6px of air beyond them.
-  const NOTE_LIFELINE_CLEARANCE = 11;
   // Spread columns share one computed gap, but subtracting floating-point column
   // centres can differ in the last digits; such gaps still count as equal.
   const NOTE_GAP_TOLERANCE = 0.5;
@@ -330,9 +383,12 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return noteTextWidth(text, fontSize) <= maxWidth ? [text] : wrapNoteText(text, maxWidth, fontSize);
   }
 
-  function measureNote(message, geometry, fontSize) {
+  function measureNote(message, geometry, fontSize, compact = false) {
     const lines = noteLines(message.note, geometry.maxWidth, fontSize);
-    const baseline = message.y + NOTE_BASELINE_OFFSET;
+    const baseline = message.y + (compact ? Math.ceil(fontSize * 1.2) + 4 : NOTE_BASELINE_OFFSET);
+    // Chrome's fallback fonts can occupy nearly 12px at 8.5px. Reclaim
+    // outer padding, never the space between the lines.
+    const lineHeight = compact || wrap ? Math.ceil(fontSize * 1.5) : NOTE_LINE_HEIGHT;
     return {
       x: geometry.x,
       baseline,
@@ -341,8 +397,22 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       width: Math.max(...lines.map((line) => noteTextWidth(line, fontSize))),
       // Include fallback-font ascent in the same bounds used for title clearance.
       top: baseline - fontSize * 1.2,
-      bottom: message.y + 22 + (lines.length - 1) * NOTE_LINE_HEIGHT,
+      compact, lineHeight,
+      bottom: baseline + 4 + (lines.length - 1) * lineHeight,
     };
+  }
+
+  // A short last line can finish beside the next caption. Only a reflowed
+  // note needs a per-line test. Use the same ascent, descent and clearance
+  // as for its original enclosing rectangle.
+  function noteHits(message, note, rect) {
+    if (!rectsOverlap(noteRect(message, note), rect, 2)) return false;
+    if (!note.compact) return true;
+    return note.lines.some((line, i) => rectsOverlap({
+      x: note.x, y: note.top + i * note.lineHeight,
+      width: noteTextWidth(line, note.fontSize),
+      height: note.bottom - note.top - (note.lines.length - 1) * note.lineHeight,
+    }, rect, 2));
   }
 
   function noteObstacles(message, note = noteRect(message)) {
@@ -392,12 +462,39 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return NOTE_FONT_SIZE;
   }
 
-  const noteFontSize = selectNoteFontSize();
+  const noteFontSize = wrap ? detailSize : selectNoteFontSize();
+  const participantLines = new Map(participantList.map(node => {
+    const width = brandLabelFitWidth(node, participantW);
+    const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
+    const detail = wrap ? identifierLines(node.sublabel, Math.floor((participantW - 8) / 6.5), 4) : [node.sublabel];
+    return [node.id, { title, detail }];
+  }));
+  const participantHeight = wrap ? Math.max(60, ...[...participantLines.values()].map(
+    p => 36 + p.title.length * 18 + p.detail.length * 16)) : 60;
+  if (reflow) {
+    sequence = reflowTimeline(sequence, 82 + participantHeight + (sequence.segments?.length ? 28 : 0), message => {
+      const gap = noteGeometry(message);
+      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, noteFontSize).bottom - message.y : 6 };
+    });
+  }
 
   function noteLayout(message) {
     if (noteLayouts.has(message)) return noteLayouts.get(message);
     const geometry = noteGeometry(message);
-    const result = geometry ? measureNote(message, geometry, noteFontSize) : null;
+    let result = geometry ? measureNote(message, geometry, noteFontSize) : null;
+    // Only reposition a multiline note that reaches a later arrow or caption.
+    // The spare left inset gives the text the same lifeline clearance on both
+    // sides. Keep its font, its own gap and every authored timeline position.
+    if (result && readableMessages && result.lines.length > 1) {
+      const crowded = note => asArray(sequence.messages).some(other => other.y > message.y && other.y < note.bottom + 22
+        && noteObstacles(other, null).some(([, box]) => box && noteHits(message, note, box)));
+      if (crowded(result)) {
+        const extra = NOTE_ARROW_INSET + NOTE_TEXT_INSET - NOTE_LIFELINE_CLEARANCE;
+        const expanded = { x: geometry.x - extra, maxWidth: geometry.maxWidth + extra };
+        const compact = measureNote(message, expanded, noteFontSize, true);
+        if (!crowded(compact)) result = compact;
+      }
+    }
     noteLayouts.set(message, result);
     return result;
   }
@@ -423,7 +520,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // A renderer-sized canvas grows to keep the legend clear of late messages and
   // shrinks when the timeline is short. Keep a readable minimum band (lifelineTop
   // 142 + 120px timeline + 65px footer = 327); honor authored canvases below.
-  const SEQUENCE_MIN_AUTO_HEIGHT = 327;
+  const SEQUENCE_MIN_AUTO_HEIGHT = 267 + participantHeight;
   // Timeline clearance is independent of legend visibility. Messages need 18px
   // before the lifeline bottom; notes, activations and frames need their footer.
   const timelineRequiredHeight = Math.max(contentBottom + 65,
@@ -440,11 +537,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     participantW,
     // Center one/two-line text blocks while clearing the corner sigil/brand marks.
     // Literal labels retain their fitted font size and full authored wording.
-    participantH: 60,
+    participantH: participantHeight,
     participantLabelY: 29,
     participantSingleLabelY: 34,
-    participantSublabelY: 43,
-    lifelineTop: 142,
+    participantSublabelY: readableAutomaticSublabel ? 45 : 43,
+    lifelineTop: 82 + participantHeight,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
     leftX,
@@ -511,9 +608,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       relationIndex,
       label: message.label,
       x: geometry.center - width / 2,
-      y: message.y - 20,
+      y: message.y - 20 - extraHeight(message),
       width,
-      height: messageLabelHeight,
+      height: messageLabelHeight + extraHeight(message),
     };
   }
 
@@ -575,6 +672,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const behindHeaders = label => layout.topY + layout.participantH - label.y > label.height / 2;
   const mostlyInFrame = (label, frame) =>
     Math.min(label.y + label.height, frame.to) - Math.max(label.y, frame.from) > label.height / 2;
+  function activationRect(activation) {
+    const participant = participants.get(activation.participant);
+    return participant && {
+      x: participant.cx - 5, y: activation.from, width: 10, height: activation.to - activation.from,
+    };
+  }
+  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
   const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
 
   function nominalSegmentLabel(segment) {
@@ -603,16 +707,25 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return placeInsideSegment(segment, placement, titleObstacles(scene, sourceSegment, nominalSegmentLabel));
   }
 
-  function placeInsideSegment(segment, fallback, obstacles, scene = null) {
-    const blocked = [];
+  function* interiorTitleSlots(segment, fallback) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const inside = { ...fallback.label, y: segment.from + 4 + attempt * 22 };
       if (inside.y + inside.height > segment.to - 2) break;
-      if (behindHeaders(inside)) continue;
-      const candidate = segmentLabelPlacement(segment, inside);
+      if (!behindHeaders(inside)) yield segmentLabelPlacement(segment, inside);
+    }
+  }
+
+  function placeInsideSegment(segment, fallback, obstacles, scene = null) {
+    const blocked = [];
+    for (const candidate of interiorTitleSlots(segment, fallback)) {
       if (!obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
       if (scene) blocked.push(candidate);
     }
+    if (!blocked.length) return fallback;
+    const safeTitle = (frame, placement) =>
+      !activationBars.some(rect => segmentLabelOverlaps(placement, rect, 2))
+      && !scene.frames.some(child => child.from > frame.from && child.to < frame.to
+        && mostlyInFrame(placement.label, child));
     // Exhaust free slots first. Only move an overlapping phase's interior
     // title if both placements fit with every other reservation intact.
     for (const candidate of blocked) {
@@ -626,10 +739,20 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const reserved = segmentLabelBox(other, scene);
       const remaining = titleObstacles(scene, other,
         frame => frame === segment ? candidate : segmentLabelBox(frame, scene));
-      const moved = placeInsideSegment(other, reserved, remaining);
-      if (moved === reserved) continue;
-      scene.placements.set(other, moved);
-      return candidate;
+      const slots = [...interiorTitleSlots(other, reserved)].filter(slot =>
+        !remaining.some(rect => segmentLabelOverlaps(slot, rect, 2)));
+      if (!slots.length) continue;
+      const moved = slots.find(slot => safeTitle(other, slot));
+      if (moved && safeTitle(segment, candidate)) {
+        scene.placements.set(other, moved);
+        return candidate;
+      }
+      // If the swap would hide a bar or misidentify a phase, share the
+      // strip horizontally without displacing the other title.
+      if (safeTitle(other, reserved)) {
+        const shifted = clearHorizontalSlot(segment, candidate.label, obstacles);
+        if (shifted && safeTitle(segment, shifted)) return shifted;
+      }
     }
     return fallback;
   }
@@ -669,18 +792,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const placement = segmentLabelPlacement(segment, candidate);
     if (!obstacles.some(rect => segmentLabelOverlaps(placement, rect, 2))) return placement;
 
-    // Only this blocked header-clear strip gains a horizontal fallback. Keep
-    // successful legacy placements intact, including their activation policy.
-    const fallbackObstacles = [
-      ...obstacles,
-      ...asArray(sequence.activations).flatMap((activation) => {
-        const participant = participants.get(activation.participant);
-        return participant ? [{
-          x: participant.cx - 5, y: activation.from,
-          width: 10, height: activation.to - activation.from,
-        }] : [];
-      }),
-    ];
+    return clearHorizontalSlot(segment, candidate, obstacles) ?? legacy;
+  }
+
+  function clearHorizontalSlot(segment, candidate, obstacles) {
+    const fallbackObstacles = [...obstacles, ...activationBars];
     // Every free interval on this strip starts at the left frame inset or just
     // beyond an obstacle. Scan those finite boundaries instead of pixel steps.
     const boundaries = [...new Set([
@@ -695,7 +811,6 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const shifted = segmentLabelPlacement(segment, { ...candidate, x });
       if (!fallbackObstacles.some(rect => segmentLabelOverlaps(shifted, rect, 2))) return shifted;
     }
-    return legacy;
   }
 
   // Whether moving one message to `y` keeps it readable: inside the timeline,
@@ -766,8 +881,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       // A border inside the reserved padding may still clear the rendered text.
       // Match collectSequenceNoteBorders and textBox for this stationary note.
       if (edge === 'to' && message.y >= segment.from) {
-        const { baseline, lines, fontSize } = noteLayout(message);
-        const bottom = baseline + (lines.length - 1) * NOTE_LINE_HEIGHT + fontSize * 0.25;
+        const { baseline, lines, fontSize, lineHeight } = noteLayout(message);
+        const bottom = baseline + (lines.length - 1) * lineHeight + fontSize * 0.25;
         const crosses = y => message.y < y && baseline - fontSize < y && bottom > y + 0.5;
         if (crosses(value) && !crosses(segment.to)) return false;
       }
@@ -864,7 +979,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           supportedFixes,
         });
       };
-      const estLabelW = textUnits(participant.label) * 6.8;
+      const { title, detail } = participantLines.get(participant.id);
+      const estLabelW = Math.max(...title.map(textUnits)) * (wrap ? 7.8 : 6.8);
       if (estLabelW > layout.participantW + 6) {
         const message = automaticWidth
           ? `Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than component "${participant.id}" — shorten it to at most ${Math.floor((layout.participantW + 6) / 6.8)} text units (CJK counts 2; ${participantBoxWidthNote}).`
@@ -872,13 +988,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         participantProblem('label', message, { text: participant.label, requiredWidth: estLabelW, availableWidth: layout.participantW + 6 },
           ['shorten the participant label while preserving its role', ...(columnFit === 'fixed' ? ['set meta.column_fit to "spread" if fixed coordinates are not required'] : [])]);
       }
-      const brandRailProblem = brandTopRailProblem(participant, layout.participantW, 8, 'Participant');
+      const brandRailProblem = title.map(label => brandTopRailProblem({ ...participant, label },
+        layout.participantW, wrap ? 12 : 8, 'Participant')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
-      // sublabel renders as a single unwrapped <text>; shrink-to-fit handles the
-      // ordinary case, this rejects what it cannot rescue.
+      // Measure the longest rendered line at its actual minimum font.
       if (participant.sublabel) {
         const availableTextW = availableNodeTextWidth(layout.participantW);
-        const minimumW = minimumNodeTextWidth(participant.sublabel, readableSublabelMinimum);
+        const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? detailSize : readableSublabelMinimum)));
         if (minimumW > availableTextW) {
           const minimumDescription = readableAutomaticSublabel
             ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
@@ -1099,7 +1215,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         const blocker = messages
           .map((other, otherIndex) => {
             if (otherIndex === messageIndex || typeof other.y !== 'number' || other.y <= message.y) return null;
-            const hit = noteObstacles(other).find(([, rect]) => rect && rectsOverlap(ownRect, rect, 2));
+            const hit = noteObstacles(other).find(([, rect]) => rect && noteHits(message, note, rect));
             return hit ? { message: other, index: otherIndex, kind: hit[0], rect: hit[1] } : null;
           })
           .filter(Boolean)
@@ -1325,7 +1441,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       && !rectsOverlap(messageLabelBox(a), messageLabelBox(b));
   }
 
-  function proposeSchedule(rows, rowGap) {
+  function proposeSchedule(rows, rowGap, originalNotes) {
     const messages = asArray(sequence.messages);
     const ys = messages.map(message => message.y);
     const newY = [...ys];
@@ -1397,7 +1513,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     }
 
     const boundaries = mapScheduleBoundaries(sequence, scheduled.map(i => ys[i]), scheduled.map(i => newY[i]),
-      scheduled.map(i => obstacles[i][2]), readableMessages);
+      scheduled.map(i => obstacles[i][2]), readableMessages, originalNotes);
     if (!boundaries) return null;
     const changes = [];
     const replace = (path, oldValue, value) => {
@@ -1422,14 +1538,15 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   function renderParticipant(participant) {
     const fill = componentFill[participant.type] || 'c-external';
     const hasSub = participant.sublabel != null && participant.sublabel !== '';
-    const labelFontSize = fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
+    const { title, detail } = participantLines.get(participant.id);
+    const labelFontSize = wrap ? 12 : fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
     // Fitting a smaller title moves its top down; lift the whole text block equally.
     const fittedTextOffset = (11 - labelFontSize) / 2;
-    const sublabelFontSize = hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
-    const labelY = layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
-    const sublabelY = layout.topY + layout.participantSublabelY - fittedTextOffset;
+    const sublabelFontSize = wrap ? detailSize : hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
+    const labelY = wrap ? layout.topY + 39 : layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
+    const sublabelY = wrap ? labelY + title.length * 18 : layout.topY + layout.participantSublabelY - fittedTextOffset;
     const sub = hasSub
-      ? `\n          <text data-detail="context" x="${participant.cx}" y="${sublabelY}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(participant.sublabel)}</text>`
+      ? `\n          <text data-detail="context" x="${participant.cx}" y="${sublabelY}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${lineSpans(detail, participant.cx, 16)}</text>`
       : '';
     const brand = renderBrandMark(participant, { x: participant.x + layout.participantW - 22, y: layout.topY + 6 });
     // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
@@ -1445,22 +1562,32 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const mark = drilldowns.length
       ? `\n          ${renderDrilldownMark({ x: participant.x, y: layout.topY, width: layout.participantW, height: layout.participantH })}`
       : '';
+    const tileInset = 5;
+    const tileSize = 12;
+    const tileOrigin = Math.round((tileInset + tileSize / 6) * 100) / 100;
+    const sigil = renderSemanticSigil(participant.type, {
+      icon: participant.icon,
+      x: Math.round((participant.x + tileOrigin) * 100) / 100,
+      y: Math.round((layout.topY + tileOrigin) * 100) / 100,
+      badgeSize: tileSize,
+    });
     const changeBadge = renderChangeBadge(participant, nodeChangeBadgePos({
       x: participant.x,
       y: layout.topY,
       width: layout.participantW,
       height: layout.participantH,
-    }, { rx: 6, rightInset: brand ? 26 : 0, avoid: [
+    }, { rx: 8, rightInset: brand ? 26 : 0, avoid: [
+      sigil && { x: participant.x + tileInset, y: layout.topY + tileInset, width: tileSize, height: tileSize },
       centredTextBox(participant.cx, labelY, labelFontSize, participant.label),
       hasSub && centredTextBox(participant.cx, sublabelY, sublabelFontSize, participant.sublabel),
     ] }));
     const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}${changeNodeAttrs(changeReview, participant)}>
+    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}${changeNodeAttrs(changeReview, participant)} data-node-card="">
           ${focusNodeTitle(participant.label, passport)}
-          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="c-mask"/>
-          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
-          ${renderSemanticSigil(participant.type, { icon: participant.icon, x: participant.x + 6, y: layout.topY + 6 })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(participant.label)}</text>${sub}${mark}${badge}
+          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="8" class="c-mask"/>
+          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="8" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
+          ${sigil}${brand ? `\n          ${brand}` : ''}
+          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${lineSpans(title, participant.cx, 18)}</text>${sub}${mark}${badge}
         </g>`, drilldowns);
   }
 
@@ -1494,23 +1621,25 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const fill = changeReview.active
       ? 'c-activation-review'
       : componentFill[activation.type] || componentFill[participant.type] || 'c-external';
-    const x = participant.cx - 5;
-    const height = activation.to - activation.from;
-    return `        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="c-mask"/>
-        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
+    const { x, y, width, height } = activationRect(activation);
+    return `        <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="c-mask"/>
+        <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
   }
 
   function messageLabel(message, x1, x2) {
     const box = messageLabelBox(message);
     const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
-    const y = message.y - 10;
+    const y = message.y - 10 - extraHeight(message);
     const labelW = box?.width || messageLabelWidth(message);
+    // Keep the opaque lifeline mask tight below text descenders so it never
+    // extends into the arrowhead band (up to 6.3px above message.y).
+    const maskHeight = (readableMessages ? 14 : 12) + extraHeight(message);
     // A colored line gets a label in the same color, as in the legend swatches.
     // Gray lines (default and return) keep the readable muted text color.
     const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
     return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${messageLabelHeight}" rx="3" class="c-mask"/>
-          <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${renderChangeEdgePrefix(message)}${esc(message.label)}</text>
+          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${maskHeight}" rx="3" class="c-mask"/>
+          <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${lineSpans(messageLines(message), center, 16, renderChangeEdgePrefix(message))}</text>
         </g>`;
   }
 
@@ -1534,10 +1663,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const { start, end } = messageGeometry(message);
     const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
     const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
-    const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : '';
+    const isReturn = message.variant === 'return';
+    const dash = isReturn ? ' stroke-dasharray="4,4"' : '';
+    const effectiveMarker = changeMarkerFor(message, marker, changeReview);
+    const startPort = isReturn ? '' : ` marker-start="url(#${portMarkerId(markerTone(effectiveMarker))})"`;
     const noteBox = noteLayout(message);
     const noteContent = noteBox?.lines.length > 1
-      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? NOTE_LINE_HEIGHT : 0}">${esc(line)}</tspan>`).join('')
+      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? noteBox.lineHeight : 0}">${esc(line)}</tspan>`).join('')
       : esc(message.note);
     // Notes carry message conditions and already reserve timeline space. Keep
     // them readable at the default depth; Map still hides context without reflow.
@@ -1545,8 +1677,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       ? `\n        <text data-detail="context" x="${noteBox.x}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}">${noteContent}</text>`
       : '';
     return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
-          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${changeMarkerFor(message, marker, changeReview)})"/>
-${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
+${messageLabel(message, start, end)}
+          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}" stroke-linecap="round"${dash}${startPort} marker-end="url(#${effectiveMarker})"/>${noteBackdrop(message)}${note}
         </g>`;
   }
 
@@ -1570,7 +1702,7 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
       locale: sequence.meta.locale,
       layout: legendLayout(unfit),
       renderSwatch: (entry) => renderChangeLegendSwatch(entry)
-        || `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
+        || `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}" stroke-linecap="round"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
     });
   }
 
@@ -1579,10 +1711,10 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // Same default-canvas contract as lifecycle: 920x760 is below the 1.55 wide
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
-    const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
+    const readerFit = sequence.meta?.viewBox ? '' : ` data-reader-fit="width-first" data-reader-min-text="${detailSize}"`;
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${reflow ? ' data-degradation-rung="3"' : wrap ? ' data-degradation-rung="1"' : ''}${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true, fixedMarkerSize: [13, 9.1] })}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -1701,7 +1833,7 @@ function preservesMessageRegions(sequence, message, moved, note, movedNote, cand
   return true;
 }
 
-function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
+function mapScheduleBoundaries(sequence, ys, newY, notes, showcase, originalNotes) {
   const boundaries = new Map();
   for (const collection of ['segments', 'activations']) {
     const clearance = showcase && collection === 'segments' ? SEGMENT_CLEARANCE : 0;
@@ -1722,7 +1854,11 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
           }
           if (collection !== 'segments' || !notes[i]) continue;
           const note = notes[i];
-          const noteSide = noteSideOfBoundary(note, original - y);
+          // A different canvas can change the line count. Determine membership
+          // on the authored canvas and reserve space for the new line breaks.
+          const noteSide = originalNotes
+            ? noteSideOfBoundary(originalNotes[i], original)
+            : noteSideOfBoundary(note, original - y);
           if (noteSide < 0) range.min = Math.max(range.min, newY[i] + note.y + note.height);
           if (noteSide > 0) range.max = Math.min(range.max, newY[i] + note.y);
         }
@@ -1730,7 +1866,10 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
     }
   }
   const ordered = [...boundaries].sort(([a], [b]) => a - b);
-  const steps = ordered.map(([original], i) => i === 0 ? 1 : Math.min(1, original - ordered[i - 1][0]));
+  // When reflowing onto a flexible canvas, keep a visible gap between
+  // phases instead of squeezing the two borders onto adjacent pixels.
+  const separation = originalNotes ? 2 * SEGMENT_CLEARANCE : 1;
+  const steps = ordered.map(([original], i) => i === 0 ? 1 : Math.min(separation, original - ordered[i - 1][0]));
   for (let i = ordered.length - 1; i >= 0; i--) {
     const [, range] = ordered[i];
     if (i + 1 < ordered.length) range.max = Math.min(range.max, ordered[i + 1][1].max - steps[i + 1]);
@@ -1750,7 +1889,7 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
       const rightShift = newY[right] - ys[right];
       shift = leftShift + (rightShift - leftShift) * (original - ys[left]) / (ys[right] - ys[left]);
     }
-    const y = shift === 0 && original > lower && original >= range.min && original <= range.max
+    const y = shift === 0 && original >= lower + steps[i] && original >= range.min && original <= range.max
       ? original : Math.max(lower + steps[i], range.min, Math.min(range.max, Math.round(original + shift)));
     if (y <= lower || y > range.max) return null;
     range.y = lower = y;
@@ -1781,6 +1920,17 @@ export function renderSequence(sequence, {
 } = {}) {
   const result = evaluateSequence(sequence, { discoverFixes, qualityProfile });
   const { svg, error } = result;
+  // The strip above a segment must clear the participant headers too.
+  const headerConflict = sequence.segments?.some(s => s.from < 82 + 60 + 22);
+  if (!error && !headerConflict) return svg;
+  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1' && !sequence.meta?.viewBox && !sequence.meta?.column_fit
+      && qualityProfile === 'showcase' && !sequence.activations?.some(a => a.to <= a.from)
+      && !sequence.segments?.some(s => s.to <= s.from)) {
+    for (const reflow of headerConflict ? [true] : [false, true]) {
+      const next = evaluateSequence(sequence, { qualityProfile, wrap: true, reflow });
+      if (!next.error && (!result.hasVisibleLegend || next.hasVisibleLegend)) return next.svg;
+    }
+  }
   if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
   if (!discoverFixes) throw error;
@@ -2032,6 +2182,28 @@ function addVerifiedSchedule(sequence, diagnostics, {
     if (verify({ ...sequence, segments: frames }).ok) return recordRepair([{ op: 'replace', path, value }]);
   }
 
+  // No vertical edit alone can fix a canvas that already exceeds the Reader.
+  // Only offer a combined change after checking it against the original scene.
+  const viewBox = sequence.meta?.viewBox;
+  if (qualityProfile === 'showcase' && viewBox && canProbeSceneRepairs(sequence, { template })
+    && diagnostics.every(d => d.subject?.path)
+    && predictedFixedWidthOverflow({ viewBoxWidth: viewBox[0], viewBoxHeight: viewBox[1] })) {
+    const auto = { ...sequence, meta: { ...sequence.meta } };
+    delete auto.meta.viewBox;
+    const measured = evaluateSequence(auto, { qualityProfile });
+    if (measured.error?.archifyDiagnostics.some(({ code }) => !VERTICAL_PROBLEMS.has(code))) return;
+    const trial = measured.svg ? { candidate: auto, changes: [] }
+      : measured.proposeSchedule(rows, preferredRowGap, originalNotes);
+    if (trial && verify(trial.candidate).ok) {
+      addVerifiedSceneRepair(sequence, diagnostics, {
+        kind: 'optional-auto-canvas-schedule',
+        condition: 'If the canvas and vertical positions are flexible, ',
+        changes: [{ op: 'remove', path: '/meta/viewBox' }, ...trial.changes],
+      });
+    }
+    return;
+  }
+
   let proposal = proposeSchedule(rows, preferredRowGap);
   if (!proposal) return;
   let verified = verify(proposal.candidate);
@@ -2052,7 +2224,7 @@ function addVerifiedSchedule(sequence, diagnostics, {
 
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
-  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'sequence',
     defaultExample: 'cache-miss-request.sequence.json',
@@ -2064,6 +2236,7 @@ export async function renderFile() {
     runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2) + '\n');
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath, template, diagramType: 'sequence', meta: diagram.meta, svg, cards: diagram.cards, sourceEvidence, diagram,
       layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
     });

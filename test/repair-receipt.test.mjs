@@ -185,7 +185,9 @@ test('repair receipt: readability identifies the failing node despite repeated c
         meta: { title: 'Worker pools', viewBox: [1200, 400] },
         components: ids.map((id, i) => ({
           id, type: 'backend', label: 'Worker', sublabel: 'Processes queued jobs',
-          pos: [80 + i * 420, 100], size: [i === failingIndex ? 100 : 300, 70],
+          // Keep both subtitles on one row. The narrow column fits 7.3px
+          // locally but falls below the desktop floor after projection.
+          pos: [80 + i * 420, 100], size: [i === failingIndex ? 136 : 300, 44],
         })),
         connections: [],
       });

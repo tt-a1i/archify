@@ -14,3 +14,10 @@ export function clientAsset(name) {
   if (!cache.has(name)) cache.set(name, `\n${fs.readFileSync(new URL(`./client/${name}`, import.meta.url), 'utf8')}`);
   return cache.get(name);
 }
+
+// Embedded source text can contain `<!--` or `<script`, which move the HTML
+// tokenizer into script-data escape states where the closing </script> no
+// longer ends the element. Escaping every `<` keeps the JSON valid and inert.
+export function scriptSafeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}

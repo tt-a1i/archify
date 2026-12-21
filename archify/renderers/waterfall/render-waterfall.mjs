@@ -766,7 +766,7 @@ export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: wf, template, outPath, sourceEvidence } = loadDiagram({
+  const { diagram: wf, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'waterfall',
     defaultExample: 'checkout-request.waterfall.json',
@@ -781,6 +781,7 @@ export async function renderFile() {
     runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'waterfall',
@@ -788,6 +789,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: wf.cards,
       sourceEvidence,
+      diagram: wf,
       layoutReport: buildLayoutReport,
     });
   }

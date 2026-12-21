@@ -17,12 +17,12 @@ import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-s
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
-import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import {
   MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
-import { fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { balancedLines } from '../shared/wrapped-lines.mjs';
+import { cardTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { layout, rectContains, forRouting } from './architecture-boundaries.mjs';
 
 export const componentTextFit = {
@@ -303,7 +303,7 @@ export function minimumArchitectureSourceTextPx({ boxes, labels, titles }) {
     const { rows } = componentTextRows(box, resolveNodeDrilldowns(box));
     minimumFont = Math.min(minimumFont, rows.title.font, rows.sublabel?.font ?? Infinity);
   }
-  for (const label of labels) minimumFont = Math.min(minimumFont, connectionLabelTextFit(label.relation, label.width).fontSize);
+  for (const label of labels) minimumFont = Math.min(minimumFont, connectionLabelTextFit(label.relation, label.width, label.parts, label.leading).fontSize);
   for (const { title } of titles.boundaries) minimumFont = Math.min(minimumFont, title.fontSize);
   return minimumFont;
 }
@@ -365,7 +365,8 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   });
 }
 
-export function connectionLabelTextFit(conn, width) {
+export function connectionLabelTextFit(conn, width, parts, leading) {
+  if (parts) return { fontSize: leading ? 11 : 8, fit: '' };
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
   const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
@@ -387,18 +388,46 @@ export function connectionLabelTextFit(conn, width) {
 }
 
 export function componentTextRows(c, drilldowns) {
+  if (c.channelRows) return c.channelRows;
   const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
     ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
-  // Preserve the desktop reader's primary and context size budgets before
-  // fitting the larger display sizes to the narrower text column.
-  return nodeLabelLayout(c, {
+  const fonts = {
     ...componentTextFit,
     labelPreferred: scalableComponentText.test(c.label) ? 14 : 11,
-    labelMinimum: c.height < 46 ? 8 : fittedNodeFontSize(c.label, brandLabelFitWidth(c, c.width), 11, 8),
+    labelMinimum: 8,
     sublabelPreferred,
-    sublabelMinimum: c.height < 46 ? componentTextFit.sublabelMinimum
-      : fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
-  }, { drilldowns });
+    tagPreferred: c.height >= 56 ? 10 : componentTextFit.tagPreferred,
+  };
+  let layout = nodeLabelLayout(c, fonts, { drilldowns });
+  // Reclaim space from the decorative tile before compressing a fixed title.
+  if (layout.rows.title.length && c.icon !== 'none') {
+    const need = cardTextWidth(c.label, fonts.labelMinimum);
+    const maxTileScale = Math.max(0.4, (c.width - layout.topInset - need - 2) / 46);
+    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale });
+  }
+  const { rows, sigil, lines } = layout;
+  if (lines === 3 && rows.tag.font >= 10) rows.tag.y += 1;
+  // Spend the extra baseline on the row that would otherwise shrink most.
+  // Keep both lines clear of the title tile and inside the authored card.
+  if (!sigil.titleAnchor || c.height < (lines === 3 ? 60 : 52)) return layout;
+  const details = [rows.sublabel, rows.tag].filter(Boolean);
+  const row = details.reduce((a, b) => a.preferredWidth / a.limit > b.preferredWidth / b.limit ? a : b);
+  if (row.preferredWidth <= row.limit || row.preferredWidth > 2 * row.limit) return layout;
+  const font = row === rows.tag ? fonts.tagPreferred : sublabelPreferred;
+  const parts = balancedLines(row.text, row.limit, font);
+  if (parts.length !== 2) return layout;
+  const advance = Math.max(...parts.map(part => cardTextWidth(part, font)));
+  if (advance > row.limit) return layout;
+
+  const leading = Math.ceil(font * 1.2);
+  // Leave at least 3px above the title badge where the height permits.
+  const shift = Math.min(leading / 2, rows.title.y - Math.min(16, c.height / 2 - 16));
+  rows.title.y -= shift;
+  sigil.y -= shift;
+  if (row === rows.tag && rows.sublabel) rows.sublabel.y -= shift;
+  if (row === rows.sublabel && rows.tag) rows.tag.y += shift;
+  Object.assign(row, { parts, leading, font, advance, length: null });
+  return layout;
 }
 
 export function createArchitectureComposition({
@@ -473,10 +502,11 @@ export function createArchitectureComposition({
       if (routed.points.length < 2) return [];
       return [{ relation, relationIndex, ...routed }];
     });
-    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt }) => relation.label ? [{
+    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      ...connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)),
+      ...(station ? { ...station, leading: 16 } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
     }] : []);
+    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
     if (titles == null || viewBox == null) {
       // Include route extents too. Fitting cards and labels alone can clip an
@@ -485,6 +515,10 @@ export function createArchitectureComposition({
       titles ??= resolveBoundaryTitles({
         boxes,
         connectionLabels: labels,
+        fixedMarkers: !whollyInferred && qualityProfile === 'showcase' && measuredBoundaries.length
+          ? routeArrowheads(routes, true).map(({ marker }) => marker).filter(Boolean)
+          : [],
+        arrowBounds: whollyInferred ? arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []) : [],
         titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
       }, geometry, measuredBoundaries);
       viewBox ??= arch.meta?.viewBox || autoViewBoxFor(boxes, titles.boundaries, geometry);
@@ -493,7 +527,6 @@ export function createArchitectureComposition({
     const protectedEndpoints = new Map(whollyInferred ? routes
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
-    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));
@@ -517,7 +550,9 @@ export function createArchitectureComposition({
     return { routes, labels: placed, titles, viewBox, boxes, protectedEndpoints, arrowheads };
   }
 
-  function finishAutomaticLabels(scene, repairFixedCanvas = false, { canMove, sideOnly = false, requiresSlot, enforceSlot = false } = {}) {
+  function finishAutomaticLabels(scene, repairFixedCanvas = false, {
+    canMove, preferredPositions, sideOnly = false, requiresSlot, enforceSlot = false,
+  } = {}) {
     if ((!auto && !canMove) || !scene.labels.length) return scene;
     // A standard diagram with authored layout and canvas keeps its default
     // label, so a collision still reaches the placement diagnostic.
@@ -534,7 +569,7 @@ export function createArchitectureComposition({
     const allowsGapPlacement = facingGapLabelPlacement(scene.routes, scene.labels, scene.boxes);
     const labels = placeAutomaticLabels({
       ...scene,
-      canMove,
+      canMove, preferredPositions,
       allowsPlacement: requiresSlot
         ? rect => requiresSlot(rect) && (!allowsGapPlacement || allowsGapPlacement(rect))
         : allowsGapPlacement,
@@ -575,6 +610,26 @@ export function createArchitectureComposition({
         : scene.viewBox[1],
     });
     return repairFixedCanvas || labels.some((label, index) => label !== scene.labels[index]) ? { ...scene, arrowheads, labels } : scene;
+  }
+
+  // Provisional connection labels may have occupied the only clear slot
+  // when the frames were measured. Recheck against the final painted paths.
+  function finishFrameTitles({ boxes, titles, routes, arrowheads, labels }) {
+    if (!titles.boundaries.length) return;
+    const paths = roundedRoutePaths(routes);
+    const scene = {
+      boxes, connectionLabels: labels, allowBottomRail: true,
+      arrowBounds: arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []),
+      titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
+      clearsInk: rect => routes.every(({ relation, relationIndex }) => {
+        const gap = routeStrokeWidth(relation) / 2 + 2;
+        return drawnPathRectClearance(paths.get(relationIndex), rect, gap) >= gap;
+      }),
+    };
+    for (const frame of titles.boundaries) {
+      const others = titles.boundaries.filter(other => other !== frame).map(other => other.title);
+      boundaryLayout.slideTitleOffRoutes(frame, frame.title, others, scene);
+    }
   }
 
   function drawnLabelProblems(scene, {
@@ -643,7 +698,7 @@ export function createArchitectureComposition({
   }
 
   return {
-    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, drawnLabelProblems,
+    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, finishFrameTitles, drawnLabelProblems,
     architectureLegendLayout, legendFits,
   };
 }

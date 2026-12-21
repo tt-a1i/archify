@@ -1,0 +1,44 @@
+direction: right
+tenant: "tenant" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  slug: varchar(64) {constraint: unique}
+  name: varchar(120)
+}
+workspace: "workspace" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  tenant_id: uuid {constraint: foreign_key}
+  title: varchar(120)
+}
+subscription: "subscription" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  tenant_id: uuid {constraint: foreign_key}
+  plan: varchar(32)
+}
+user_account: "user_account" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  email: varchar(255) {constraint: unique}
+}
+membership: "membership" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  workspace_id: uuid {constraint: foreign_key}
+  user_id: uuid {constraint: foreign_key}
+  role: varchar(32)
+}
+audit_event: "audit_event" {
+  shape: sql_table
+  id: uuid {constraint: primary_key}
+  workspace_id: uuid {constraint: foreign_key}
+  action: varchar(64)
+}
+
+tenant -> workspace: "owns"
+tenant -> subscription: "billed by"
+workspace -> membership: "grants"
+user_account -> membership: "joins"
+workspace -> audit_event: "records"
+user_account -> audit_event: "triggers"

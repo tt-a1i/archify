@@ -182,10 +182,13 @@ test('all five renderers keep the semantic sigil and add one export-safe brand b
     assert.equal(brandY - frameY, 6, `${type}: brand badge top inset`);
     assert.equal(frameX + frameWidth - (brandX + brandWidth), 6, `${type}: brand badge right inset`);
     if (type === 'sequence') {
-      assert.equal(brandY, semanticY, 'participant marks share a top rail');
+      assert.match(block, /class="sigil-badge"/);
+      assert.equal(Math.round((semanticY - 4 * scale - frameY) * 100) / 100, 5, 'participant badge top inset clears centered header text');
     } else {
       assert.match(block, /class="sigil-badge"/);
-      assert.equal(semanticY + 8 * scale, frameY + frameHeight / 2, `${type}: centred semantic badge`);
+      const title = block.match(/<text data-node-label[^>]* y="([\d.]+)"/);
+      const center = block.includes('data-sigil-anchor') ? Number(title[1]) - 4 : frameY + frameHeight / 2;
+      assert.equal(semanticY + 8 * scale, center, `${type}: semantic badge follows the text column`);
       assert.ok(semanticX - 4 * scale > frameX && semanticX + 20 * scale < brandX);
     }
   }
@@ -259,7 +262,7 @@ test('branded lifecycle states move the semantic stamp left and keep the brand a
   const semanticX = Number(block.match(/data-semantic-sigil[^>]+translate\(([-\d.]+)/)?.[1]);
   const brandX = Number(block.match(/data-brand-mark[^>]+translate\(([-\d.]+)/)?.[1]);
   assert.ok(Number.isFinite(semanticX) && Number.isFinite(brandX) && semanticX < brandX, block);
-  assert.match(block, /data-detail="fine"[^>]+>01<\/text>/);
+  assert.match(block, /data-detail="context"[^>]+>01<\/text>/);
 });
 
 test('known-brand URLs use the bundled vector instead of the network', async () => {
@@ -825,7 +828,7 @@ test('viewer exposes brand identity to Passport and Finder with sources in the F
   assert.match(template, /id="focus-brand" data-passport="brand" hidden/);
   assert.match(template, /node\.getAttribute\('data-node-brand'\)/);
   assert.doesNotMatch(template, /Archify\.sourceEvidence\.installBeacons\(\)|classList\.add\('source-evidence-beacon'\)/);
-  assert.match(template, /sourceSearch \+ ' ' \+ text\)\.toLowerCase\(\) \+ ' ' \+ brand\.toLowerCase\(\)/);
+  assert.match(template, /sourceSearch\s*\+\s*' '\s*\+\s*text\)\.toLowerCase\(\)\s*\+\s*' '\s*\+\s*brand\.toLowerCase\(\)/);
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

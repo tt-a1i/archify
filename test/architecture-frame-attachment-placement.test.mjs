@@ -230,3 +230,57 @@ test('optional terminals use the actual frame entrances and exits when there is 
   assert.ok(artifact.y >= runtime.y + runtime.height && artifact.y + artifact.height <= worker.y);
   assert.deepEqual(clients.map(({ x, y }) => [x, y]), [[100, 0], [300, 0]]);
 });
+
+const branchedPipeline = [
+  ['entry', 'parse'], ['parse', 'plan'], ['plan', 'run'], ['run', 'finish'],
+  ['parse', 'audit'], ['plan', 'trace'],
+];
+
+for (const { topology, internal, external, side } of [
+  {
+    topology: 'a pipeline after a diamond join', side: 'left',
+    internal: [
+      ['entry', 'read'], ['entry', 'check'], ['read', 'merge'], ['check', 'merge'],
+      ['merge', 'run'], ['run', 'audit'], ['audit', 'finish'],
+    ],
+    external: [['audit', 'relay', 'publish event'], ['relay', 'store']],
+  },
+  {
+    topology: 'a fan-out to two terminals', side: 'right', internal: branchedPipeline,
+    external: [['audit', 'relay'], ['relay', 'store'], ['relay', 'notify']],
+  },
+  {
+    topology: 'two frame members feeding a shared relay', side: 'right', internal: branchedPipeline,
+    external: [['audit', 'relay'], ['trace', 'relay'], ['relay', 'store']],
+  },
+  {
+    topology: 'a relay whose sink also receives links from both sides', side: 'right', internal: branchedPipeline,
+    external: [['audit', 'relay'], ['relay', 'store'], ['trace', 'store'], ['run', 'store']],
+  },
+]) {
+  test(`automatic placement folds ${topology} beside its ${side} frame exit`, () => {
+    const wraps = [...new Set(internal.flat())];
+    const links = [...internal, ...external, ['caller', 'entry']];
+    const ids = new Set(links.flatMap(([from, to]) => [from, to]));
+    const compiled = compileArchitecture({
+      meta: { title: 'Peripheral services', quality_profile: 'showcase' },
+      layout: { mode: 'auto' },
+      components: [...ids].map(id => ({ id, label: id, type: 'backend', size: [160, 60] })),
+      boundaries: [{ kind: 'region', label: 'Cluster', wraps }],
+      connections: links.map(([from, to, label]) => ({ from, to, label })),
+    });
+    compiled.validateArchitecture();
+    const { components, boundaries: [frame], connections } = compiled.buildLayoutReport();
+    assert.equal(connections.length, links.length);
+    for (const box of components) {
+      if (wraps.includes(box.id)) {
+        assert.ok(rectContains(frame, box));
+      } else if (box.id === 'caller') {
+        assert.ok(box.y + box.height < frame.y, 'the caller stays above the frame');
+      } else {
+        assert.ok(side === 'left' ? box.x + box.width < frame.x : box.x > frame.x + frame.width, box.id);
+        assert.ok(box.y >= frame.y && box.y + box.height <= frame.y + frame.height, box.id);
+      }
+    }
+  });
+}

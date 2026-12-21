@@ -36,6 +36,11 @@ const PREVIOUS_RELEASES = Object.freeze([{
   skillVersion: '3.2.0',
   includeDefaultRoots: true,
   integrity: 'sha512-UgC/xWfN9lh+ns0unXd5/+o5k9NdWGjar2stGtp4nPGdDw7eP1oiLqcLJusQhaaQKCqRyBvAn+HdKSsyR0zPWw==',
+}, {
+  version: '1.2.0',
+  skillVersion: '3.3.0',
+  includeDefaultRoots: true,
+  integrity: 'sha512-zsS5PQjyx89OVMO/m9PexrmW/0sUxxscG16OrSpDYJ3prfWTYDc+NXj1cGqPn9JTK/LHaEmzIjWRFLpxuwT+ew==',
 }]);
 const DSH_RUNTIME_INSTALL_TIMEOUT = process.platform === 'win32' ? 600_000 : 300_000;
 const PLUGIN_MUTATION_TIMEOUT = 180_000;

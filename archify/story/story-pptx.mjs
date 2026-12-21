@@ -2,7 +2,7 @@ import path from 'node:path/posix';
 import { constants, deflateRawSync } from 'node:zlib';
 import { fitCardText } from '../renderers/shared/text-fit.mjs';
 import { attr, boundsOf, erCardinality, escapeXml, memberRows, textContent, visitAst } from './component-stage.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, GENERATOR_DESCRIPTION, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
 
 // ZIP32, like scripts/write-deterministic-zip.mjs, but entirely in memory and
 // available in a standalone Skill installation (which doesn't ship scripts/).
@@ -113,7 +113,7 @@ function slideData(content = '', background, title = '') {
     ${content}</p:spTree></p:cSld>`;
 }
 
-function packageSlides(slides, colors, preset) {
+function packageSlides(slides, colors, preset, feedbackLinks) {
   const files = new Map(), overrides = [];
   const master = 'ppt/slideMasters/slideMaster1.xml', layout = 'ppt/slideLayouts/slideLayout1.xml';
   const notesMaster = 'ppt/notesMasters/notesMaster1.xml', theme = 'ppt/theme/theme1.xml';
@@ -121,8 +121,8 @@ function packageSlides(slides, colors, preset) {
   // Generate paths, relationship targets and content types from the same parts.
   function relationships(owner, links) {
     const dir = path.dirname(owner);
-    const entries = links.map(([type, target], i) =>
-      `<Relationship Id="rId${i + 1}" Type="${OFFICE}/${type}" Target="${path.relative(dir, target)}"/>`);
+    const entries = links.map(([type, target, namespace = OFFICE], i) =>
+      `<Relationship Id="rId${i + 1}" Type="${namespace}/${type}" Target="${path.relative(dir, target)}"/>`);
     files.set(path.join(dir, '_rels', path.basename(owner) + '.rels'),
       `<Relationships xmlns="${OPC}/relationships">${entries.join('')}</Relationships>`);
   }
@@ -132,7 +132,19 @@ function packageSlides(slides, colors, preset) {
     files.set(file, content);
     if (links.length) relationships(file, links);
   }
-  relationships('', [['officeDocument', presentation]]);
+  const officeDocument = ['officeDocument', presentation];
+  if (feedbackLinks === false) {
+    relationships('', [officeDocument]);
+  } else {
+    const coreProps = 'docProps/core.xml';
+    relationships('', [officeDocument, ['metadata/core-properties', coreProps, `${OPC}/relationships`]]);
+    files.set(coreProps,
+      `<cp:coreProperties xmlns:cp="${OPC}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
+      + `<dc:creator>Archify (https://archify.si)</dc:creator>`
+      + `<dc:description>${GENERATOR_DESCRIPTION}</dc:description>`
+      + `</cp:coreProperties>`);
+    overrides.push(`<Override PartName="/${coreProps}" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>`);
+  }
   const links = [['slideMaster', master], ['notesMaster', notesMaster], ['presProps', 'ppt/presProps.xml'], ['viewProps', 'ppt/viewProps.xml']];
   const ids = slides.map((slide, index) => {
     const file = `ppt/slides/slide${index + 1}.xml`;
@@ -463,7 +475,12 @@ function diagramGeometry(part) {
     if (group.tagName !== 'g') continue;
     const node = attr(group, 'data-node-id');
     if (node) {
-      const info = { sublabel: attr(group, 'data-node-sublabel'), card: attr(group, 'data-node-card') !== undefined };
+      const labelEl = group.childNodes.find(el => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined);
+      const info = {
+        sublabel: attr(group, 'data-node-sublabel'),
+        card: attr(group, 'data-node-card') !== undefined,
+        centered: attr(labelEl, 'text-anchor') === 'middle',
+      };
       if (info.card) {
         const plate = group.childNodes.find(el => el.tagName === 'rect' && attr(el, 'class') !== 'c-mask');
         info.tone = attr(plate, 'class')?.replace(/^c-/, '');
@@ -677,18 +694,19 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     const showSub = sublabel && box.height >= 24;
     // Keep each node as a single editable PowerPoint shape. Use the padded
     // column for the text and fit each card paragraph to a single line.
-    const align = node.card ? 'l' : 'ctr';
-    const measure = node.card ? fitLine : fit;
+    const leftCard = node.card && !node.centered;
+    const align = leftCard ? 'l' : 'ctr';
+    const measure = leftCard ? fitLine : fit;
     // DrawingML roundRect insets its text rectangle at both corners.
     // Leave a little room for per-glyph rounding in fallback CJK fonts.
     const column = box.width - 2 * pad;
-    const width = node.card ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
+    const width = leftCard ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
     const size = measure(label || node.id, width, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
     const text = paragraph(label || node.id, size, ink, { align, bold: !dim });
     const subLimit = Math.min(13, size * 0.82);
     const subHeight = box.height * 0.4;
     const singleSub = showSub ? measure(sublabel, width, subHeight, subLimit) : 0;
-    const sub = singleSub >= 6 ? singleSub : (showSub && node.card ? fit(sublabel, width, subHeight, subLimit) : singleSub);
+    const sub = singleSub >= 6 ? singleSub : (showSub && leftCard ? fit(sublabel, width, subHeight, subLimit) : singleSub);
     add(`Node ${node.id}`, box, {
       ...style, pad,
       text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align }) : ''),
@@ -764,7 +782,10 @@ function drawSlide(plan, shot, diagram, colors, index, count) {
 
 // Supply a compiled Story with its diagram facts, or a normalized choreography
 // with the validated prepareStageSvg parts keyed by view. No browser is needed.
-export function buildStoryPptx({ plan, facts, parts = { main: facts }, theme = 'light', preset = 'classic', styles = loadViewerStyles() }) {
+export function buildStoryPptx({
+  plan, facts, parts = { main: facts }, theme = 'light', preset = 'classic', styles = loadViewerStyles(),
+  feedbackLinks = (facts ?? parts.main)?.meta?.feedback_links !== false,
+}) {
   const shots = plan.shots ? plan.shots.map(storyShot) : plan.steps.map(step => choreographyShot(plan, step, parts[step.view]));
   if (!shots.length) throw Error('A presentation needs at least one Story shot.');
   const colors = palette(styles, theme, preset);
@@ -773,5 +794,5 @@ export function buildStoryPptx({ plan, facts, parts = { main: facts }, theme = '
     if (!diagrams.has(shot.view)) diagrams.set(shot.view, diagramGeometry(parts[shot.view]));
     return drawSlide(plan, shot, diagrams.get(shot.view), colors, i, shots.length);
   });
-  return packageSlides(slides, colors, preset);
+  return packageSlides(slides, colors, preset, feedbackLinks);
 }

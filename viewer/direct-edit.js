@@ -69,6 +69,9 @@
         return title ? title.textContent : document.title;
       }
       function edgeId(el) { return el.dataset.edgeId || el.dataset.edgeKey; }
+      // A label plate can be indexed without a matching route. An empty
+      // points list is valid when we can measure the path itself.
+      function hasRoute(edge) { return edge?.path && Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll('g[data-node-id]').forEach(el => {
           const card = el.querySelector(':scope > rect[data-animate="node"], :scope > rect[class*="c-"]:not(.c-mask)');
@@ -440,6 +443,19 @@
           owner, key, text, name, original, children: Array.from(text.childNodes),
           length: text.getAttribute('textLength'), adjust: text.getAttribute('lengthAdjust')
         };
+        if (owner.pill?.hasAttribute('data-pill-multiline')) {
+          const pill = owner.pill;
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'data-pill-multiline']
+            .map(name => [name, pill.getAttribute(name)]));
+          // The editor may first open in Sketch. Save the underlying SVG box.
+          const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
+          if (saved) [field.mask.x, field.mask.width] = saved;
+          if (pill.hasAttribute('data-read-pill')) {
+            field.noteY = text.nextElementSibling.getAttribute('y');
+            field.maskStyle = ['--archify-pill-x', '--archify-pill-w', '--archify-pill-h', '--archify-read-dx']
+              .map(name => [name, pill.style.getPropertyValue(name)]);
+          }
+        }
         labels.set(text, field);
         owner[key] = field;
         owner.base[key] = original;
@@ -470,6 +486,7 @@
         node.sublabel.added = true;
       }
       function createEdgeLabel(edge) {
+        if (!hasRoute(edge)) return;
         const part = edge.parts[0];
         const plate = shape('g', { 'data-detail': 'context' });
         for (const name of ['data-edge-from', 'data-edge-to', 'data-edge-key', 'data-edge-id', 'data-tree-ancestors']) {
@@ -490,10 +507,41 @@
         ruler.font = getComputedStyle(el).font;
         return ruler.measureText(value).width;
       }
+      function fitEditedMask(field, reset) {
+        const { owner: { pill }, text, mask } = field;
+        pill.removeAttribute('data-sk-orig-pill');
+        for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
+        const note = field.noteY && text.nextElementSibling;
+        if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
+        if (reset) {
+          field.maskStyle?.forEach(([name, value]) => pill.style.setProperty(name, value));
+          return;
+        }
+
+        pill.removeAttribute('data-pill-multiline');
+        const center = Number(text.getAttribute('x'));
+        const readWidth = Math.min(Number(mask.width), Math.max(30, Math.ceil(text.getComputedTextLength()) + 12));
+        const width = note ? Math.max(readWidth, Math.ceil(note.getComputedTextLength()) + 12) : readWidth;
+        const height = note ? 27 : 16;
+        const x = center - width / 2;
+        pill.setAttribute('x', x);
+        pill.setAttribute('width', width);
+        pill.setAttribute('y', Number(text.getAttribute('y')) - 11);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        // The dataflow classification keeps a separate row at full detail.
+        if (note) {
+          pill.style.setProperty('--archify-pill-x', x + 'px');
+          pill.style.setProperty('--archify-pill-w', width + 'px');
+          pill.style.setProperty('--archify-pill-h', height + 'px');
+          pill.style.setProperty('--archify-read-dx', ((width - readWidth) / 2) + 'px');
+        }
+      }
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
         let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        if (field.mask) limit = Number(field.mask.width) - 12;
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
@@ -527,14 +575,35 @@
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          const icon = tile?.firstElementChild;
+          if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = {
+              y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), icon: icon?.getAttribute('transform')
+            };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            const firstLine = Number(tag?.querySelector('tspan[x]')?.getAttribute('dy') || 0);
+            const titleOffset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + titleOffset * scale + firstLine;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              restore(tile, 'data-detail-anchor', anchor);
+              // Reading depth owns the wrapper transform, including during edit.
+              if (icon) {
+                const shift = 'translate(0 ' + (y - node.rows.y) + ')';
+                const transform = node.rows.icon;
+                restore(icon, 'transform', reset ? transform : shift + (transform ? ' ' + transform : ''));
+              }
+            }
+            if (tag) {
+              const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
+              restore(tag, 'y', reset ? node.rows.tag : center + offset * scale);
+            }
             return;
           }
         }
@@ -589,6 +658,7 @@
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (field.mask) fitEditedMask(field, reset);
         if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
         if (owner.added && !value) owner.plate.remove();
         if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
@@ -631,10 +701,12 @@
         Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
-        if (!edge.styles) edge.styles = Array.from(edge.plate.querySelectorAll('rect, text'), el => [el, el.getAttribute('style')]);
-        edge.styles.forEach(([el, style]) => {
-          if (hidden) el.style.setProperty('opacity', '0', 'important');
-          else restore(el, 'style', style);
+        // Showing a renamed caption must retain its current mask geometry.
+        if (!edge.opacity) edge.opacity = Array.from(edge.plate.querySelectorAll('rect, text'), el =>
+          [el, el.style.opacity, el.style.getPropertyPriority('opacity')]);
+        edge.opacity.forEach(([el, value, priority]) => {
+          el.style.setProperty('opacity', hidden ? '0' : value, hidden ? 'important' : priority);
+          if (!el.style.length) el.removeAttribute('style');
         });
       }
 
@@ -643,7 +715,7 @@
       function setTone(node, before, after) {
         if (!node.paint) {
           node.paint = [];
-          for (const el of node.el.querySelectorAll(':scope > [class]')) {
+          for (const el of node.el.querySelectorAll(':scope > [class], :scope > [data-sigil-anchor] > [class]')) {
             for (const prefix of ['c-', 's-', 't-', 'tree-stack-', 'tl-accent-']) {
               if (el.classList.contains(prefix + before)) node.paint.push({ el, prefix });
             }
@@ -695,6 +767,7 @@
           if (before.label !== after.label) {
             if (!owner.label) createEdgeLabel(owner);
             writeLabel(owner.label, after.label);
+            if (owner.label.mask) repaint = true;
             owner.members?.forEach(node => descriptions.add(node));
           }
           if (before.sublabel !== after.sublabel) writeLabel(owner.sublabel, after.sublabel);
@@ -798,7 +871,7 @@
           if (!record(entries)) return null;
           for (const [id, fields] of Object.entries(entries)) {
             const owner = collection.get(id);
-            if (!owner || !record(fields) || (collection === edges && !owner.path)) return null;
+            if (!owner || !record(fields) || (collection === edges && !hasRoute(owner))) return null;
             for (const [key, value] of Object.entries(fields)) {
               if (!Object.hasOwn(owner.base, key)) return null;
               if (key === 'dx' || key === 'dy') {
@@ -1023,6 +1096,7 @@
         refreshSelection();
       }
       function selectEdge(edge) {
+        if (!hasRoute(edge)) return clearSelection();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -1109,7 +1183,9 @@
         const toggle = node && event.shiftKey && selection.has(node);
         if (node && !selection.has(node)) selectNodes(event.shiftKey ? [...selection, node] : [node], node);
         else if (node) node.el.focus({ preventScroll: true });
-        const inverse = svg.getScreenCTM().inverse();
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
         drag = {
           node, toggle, inverse, start, scale: 1 / Math.hypot(inverse.a, inverse.b),
@@ -1210,7 +1286,9 @@
       function edgeRect(edge) {
         if (edge.plate?.isConnected && edge.pill) return edge.pill.getBoundingClientRect();
         const path = edge.path;
-        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        const matrix = path.getScreenCTM();
+        if (!matrix) return path.getBoundingClientRect();
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
         return new DOMRect(mid.x - 4, mid.y - 4, 8, 8);
       }
       function positionEditor() {
@@ -1274,11 +1352,12 @@
           const anchor = text.isConnected ? text : owner.el || owner.path;
           const style = getComputedStyle(anchor);
           const matrix = anchor.getScreenCTM();
+          const scale = matrix ? Math.hypot(matrix.c, matrix.d) : 1;
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
           input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * scale, compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';
           place(input, rect);
@@ -1384,6 +1463,7 @@
         event.preventDefault();
         event.stopPropagation();
         const { node, edge, field } = hit(event);
+        if (edge && !hasRoute(edge)) return;
         if (event.type === 'click' && event.detail !== 0) {
           if (fixedLayout && event.pointerType === 'touch') {
             if (edge) selectEdge(edge);

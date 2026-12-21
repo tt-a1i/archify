@@ -13,6 +13,24 @@ with the bundled standalone validator. No dependency installation is required.
 If `output.html` is omitted, the renderer uses the required `meta.output` value
 from the JSON file.
 
+For semantic placement, use schema version 2 and `"layout": {"mode": "auto"}`.
+Specify lanes, node lane membership, the ordered `mainPath`, edge roles and
+optional edge `condition` text. Each ordered phase lists its `nodeIds` once.
+Unassigned nodes follow the phases. The engine derives columns and wraps
+measured card text before routing. It ignores legacy edge geometry and
+recomputes any generated node columns. Omit canvas, node size and offset
+pins, column ranges and groups. Without this opt-in, native column limits
+and route pins still apply. The Workflow schema covers both modes. It requires
+`nodes[].col` from 0 through 5 for column-based layouts and makes it optional
+for automatic placement.
+
+Showcase compares routed layouts with lane order, path direction and caption
+clearance intact. It tries compact cards again if widening blocks routing.
+When ordinary routing exhausts its budget, the independent ordered rail can
+place cards down their lanes with separate side tracks. The layout report
+records `mode: "ordered-rail-rescue"` and `rung: 3` for this fallback.
+The same crossing and clearance checks apply to every proposal.
+
 After rendering, run the artifact checker:
 
 ```bash
@@ -25,7 +43,9 @@ legend.
 
 ## Input
 
-Workflow JSON files must set:
+Start with [agent-tool-call.workflow.json](../../examples/agent-tool-call.workflow.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least one lane and one node. Omit `mainPath` unless it lists at least two nodes.
 
 ```json
 {
@@ -53,9 +73,7 @@ reinterpreted as v2.
 
 Omit `meta.viewBox` for the common v2 case so the compiler can use intrinsic
 measured bounds. In v1, the omitted width remains fixed at 720 and height is
-derived from lane count. A complete worked example lives at
-`archify/examples/agent-tool-call.workflow.json`; its `schema_version` selects
-the applicable contract.
+derived from lane count.
 
 The schema lives at:
 
@@ -133,7 +151,7 @@ backed by rendered nodes receive Semantic Legend controls.
 | Lane frame | x 40, width 640, height 104, gap 20; first lane top at y 52 |
 | Lane title strip | top 30px of each lane; node boxes must stay below it |
 | Column centers (`col` 0–5) | x = 88, 220, 300, 430, 500, 625 |
-| Phase headers | Optional `phases[]` render above the first lane, spanning `fromCol..toCol` |
+| Phase headers | Optional `phases[]` above the first lane include both `fromCol` and `toCol`. Each column can belong to one phase at most. Use equal endpoints for a single column. |
 | Lane groups | Optional `groups[]` frame parallel work or branch work inside one lane |
 | Exception lanes | Set `lane.variant: "exception"` for retry, denial, fallback, or failure paths |
 | Main path lint | Optional `mainPath[]` checks that happy-path steps have matching edges and do not move backward |
@@ -173,6 +191,12 @@ without enlarging text beyond its existing 8px slot. If the canvas cannot keep
 that slot readable, `workflow/sublabel-readability` reports the required font
 and canvas width. Standard quality and explicit canvases retain their previous
 text-fitting behavior and the existing composition/browser quality checks.
+
+For automatic showcase cards, the compiler measures the title, sublabel
+and tag beside the icon and any visible controls. It budgets the six ranks
+before routing. If roomier cards block a needed channel, the compiler can
+retry compact spacing without changing the source. Removing a decorative
+icon releases space inside that card without moving its neighbors.
 
 The compiler applies constraints only to actual related or overlapping
 same-lane nodes, so a wide node in an unrelated lane does not expand every
@@ -257,13 +281,16 @@ If the positions are flexible, apply all listed edits together, rerun
 `finalize` and review the result.
 
 An implicit readable-v2 vertical stack whose measured lane height exceeds the
-104px baseline declares `data-reader-fit="width-first"`, as does any implicit
-readable-v2 canvas that would otherwise overflow the 1440×900 desktop page at
-full width. The desktop Viewer uses
-available reading width and normal page scrolling to keep tall stages readable,
-with the existing 1.5× automatic enlargement cap. This changes only displayed
-size: canonical SVG geometry and explicit `meta.viewBox` workflows retain their
-authored contracts. Embed, Present, and print retain their existing fitting modes.
+104px baseline declares `data-reader-fit="width-first"`. Most automatic canvases
+that would overflow a 1440×900 desktop page at full width also use page width
+and vertical scrolling, with the 1.5× enlargement cap.
+
+On an unstacked landscape canvas at least as wide as the desktop reading area,
+automatic showcase cards use `intrinsic-height` if full-width display would
+overflow. The Viewer fits the last lane when it can keep primary text at 10px
+and smaller text at 7.5px. Otherwise the page scrolls. This changes only the
+display size. Canonical SVG geometry, explicit `meta.viewBox` workflows, Embed,
+Present, and print retain their existing contracts.
 `visual-check` still checks readability, horizontal containment, and clipping;
 the declaration does not weaken node or route validation.
 
@@ -362,6 +389,11 @@ controlled routes: long or mixed-style trunks, counterflow, proper interior X
 crossings and overlapping independent arrowheads are not exempt. Pins are
 preserved, not silently repaired; unresolved v2 corridor/arrowhead collisions
 warn in `standard` and fail in `showcase`.
+
+On an automatic v2 canvas, a caption that covers an arrowhead can move
+alongside its route after routing. A straight edge first tries to keep
+the caption on the same side. Authored label positions stay fixed.
+The output check flags remaining masks for visual review in both profiles.
 
 V2 permits a same-direction shared terminal stub of at most 24 SVG units only
 when both relationships share the actual source or target port, effective

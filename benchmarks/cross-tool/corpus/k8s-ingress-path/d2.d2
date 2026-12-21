@@ -1,0 +1,16 @@
+direction: right
+browser: "Browser Client"
+dns: "Cloud DNS"
+lb: "Load Balancer"
+ingress: "NGINX Ingress"
+svc: "ClusterIP Service"
+pod: "App Pod"
+pg: "PostgreSQL"
+
+browser -> dns: "resolve host"
+browser -> lb: "HTTPS 443"
+lb -> ingress: "forward TLS"
+ingress -> svc: "route /api"
+svc -> pod: "kube-proxy"
+pod -> pg: "SQL query"
+pg -> pod: "result rows"

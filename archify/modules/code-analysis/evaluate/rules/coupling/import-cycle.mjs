@@ -165,7 +165,7 @@ function indexBindings(symbols) {
 function findPartialInitCandidate(set, internal, bindings) {
   const out = new Map();
   for (const e of internal) (out.get(e.from) || out.set(e.from, []).get(e.from)).push(e);
-  for (const list of out.values()) list.sort((a, b) => a.line - b.line || (a.to < b.to ? -1 : 1));
+  for (const list of out.values()) list.sort((a, b) => a.line - b.line || (a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
   const sorted = [...internal].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.line - b.line));
   for (const e of sorted) {
     if (!e.names || !e.names.length || e.names[0] === '*') continue;

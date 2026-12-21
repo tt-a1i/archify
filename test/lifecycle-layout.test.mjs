@@ -12,8 +12,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
+import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
+import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
-import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -21,12 +22,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-lifecycle-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
 let counter = 0;
-async function render(doc) {
+async function render(doc, env = process.env) {
   counter += 1;
   const input = path.join(tmp, `case-${counter}.json`);
   const output = path.join(tmp, `case-${counter}.html`);
   fs.writeFileSync(input, JSON.stringify({ ...doc, meta: { ...doc.meta, output: `case-${counter}.html` } }));
-  const result = await runRendererInProcess([path.join(skillRoot, 'renderers/lifecycle/render-lifecycle.mjs'), input, output]);
+  const result = await runRendererInProcess([path.join(skillRoot, 'renderers/lifecycle/render-lifecycle.mjs'), input, output], { env });
   if (result.status !== 0) return { code: result.status ?? 1, stderr: result.stderr };
   const html = fs.readFileSync(output, 'utf8');
   const check = checkRenderOutputHtml(html);
@@ -67,6 +68,17 @@ function allPoints(svg, from, to) {
     .filter((match) => match[1] === from && match[2] === to)
     .map((match) => match[3].split(';').map((pair) => pair.split(',').map(Number)));
 }
+function assertNoCrossings(svg) {
+  const routes = [...svg.matchAll(/<path [^>]*data-composition-points="[^"]+"[^>]* d="([^"]+)"/g)]
+    .flatMap(([, d]) => analyzeSvgPath(d).subpaths.map(path => prepareCrossingPath(path.commands)));
+  assert.ok(routes.length > 1);
+  for (const [i, route] of routes.entries()) {
+    for (const peer of routes.slice(0, i)) {
+      assert.deepEqual(visibleCrossings(route, peer), [],
+        'no interior crossings, even on halo paths and branches with a common endpoint');
+    }
+  }
+}
 function box(svg, id) {
   const group = svg.match(new RegExp(`data-node-id="${id}"[\\s\\S]*?<rect x="([\\d.-]+)" y="([\\d.-]+)" width="([\\d.]+)" height="([\\d.]+)"`));
   return { x: Number(group[1]), y: Number(group[2]), width: Number(group[3]), height: Number(group[4]) };
@@ -96,6 +108,31 @@ test('bundled examples pass the showcase artifact check without crossings', asyn
     assert.equal(result.check.composition.metrics.properCrossings, 0, name);
     assert.equal(result.check.composition.metrics.resolvedCrossovers, 0, name);
   }
+});
+
+test('Standard fits every main-path sublabel when preferred details would exceed the desktop width', async () => {
+  const mainPath = ['Queued', 'Build', 'Test', 'Deploy', 'Complete'];
+  const sublabel = 'Wait for worker capacity and approval.';
+  const doc = base({
+    meta: { title: 'Build lifecycle', quality_profile: 'standard' },
+    mainPath,
+    states: mainPath.map(id => ({ ...state(id), sublabel })),
+    transitions: mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to })),
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  for (const id of mainPath) {
+    const card = svg.split(`data-node-id="${id}"`)[1].split('data-node-id=')[0];
+    const detail = card.match(/<text data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/);
+    assert.equal(detail?.[2].replace(/<[^>]+>/g, ''), sublabel, id);
+    assert.ok(Number(detail[1]) >= 8, id);
+  }
+
+  // Standard keeps the preferred size when the same copy has room.
+  const roomy = await render({ ...doc, mainPath: mainPath.slice(0, 3),
+    states: doc.states.slice(0, 3), transitions: doc.transitions.slice(0, 2) });
+  assert.equal(roomy.code, 0, roomy.stderr);
+  assert.equal(roomy.svg.match(/<text data-detail="context"[^>]*font-size="10"[^>]*>Wait for worker/g)?.length, 3);
 });
 
 test('a lower state aligns its eligible complete return-port group', async () => {
@@ -136,6 +173,61 @@ test('main path is one row, loops arc above it and other states sit one row per 
   assert.equal((result.svg.match(/style="fill: none" stroke-width="1"/g) || []).length, 2, 'done and archived are final');
 });
 
+test('a hidden spine note wraps without stretching the step or splitting its trigger', async () => {
+  const step = { id: 'resume', from: 'idle', to: 'running', label: 'Resume', note: 'Restore the pending jobs in their original order' };
+  const finish = { id: 'finish', from: 'running', to: 'done', label: 'Complete the remaining tasks', note: step.note };
+  const { code, stderr, svg } = await render(base({
+    mainPath: ['idle', 'running', 'done'], states: [state('idle', 'neutral'), state('running'), state('done', 'success')],
+    transitions: [step, finish, { from: 'running', to: 'idle', label: 'Pause' }],
+  }));
+  assert.equal(code, 0, stderr);
+  const idle = box(svg, 'idle');
+  assert.ok(box(svg, 'running').x - idle.x - idle.width < 200, 'a short trigger should not need a gap two cards wide');
+  const { markup } = edgeLabels(svg).find(label => label.id === step.id);
+  assert.match(markup, />Resume<\/text>/);
+  assert.ok(edgeLabels(svg).find(label => label.id === finish.id).markup.includes('>' + finish.label + '</text>'),
+    'a visible trigger wider than the note wrap target stays on one line');
+  const note = markup.match(/<text data-detail="fine"[^>]*>([\s\S]*?)<\/text>/)[1];
+  assert.match(note, /<tspan/);
+  assert.equal(note.replace(/<[^>]+>/g, ''), step.note);
+  assertNoCrossings(svg);
+});
+
+test('rollback rows fit within a card height of each other without bending straight exits', async () => {
+  const transitions = [
+    { from: 'init', to: 'run', label: 'Create' }, { from: 'run', to: 'done', label: 'Commit' },
+    { from: 'run', to: 'undo', label: 'Commit failed' },
+    { from: 'undo', to: 'failed', label: 'Restored' }, { from: 'undo', to: 'pending', label: 'Retry' },
+  ];
+  const lifecycle = base({
+    mainPath: ['init', 'run', 'done'],
+    states: [state('init', 'start'), state('run'), state('done', 'success'),
+      state('undo'), state('failed', 'failure'), state('pending', 'waiting')],
+    transitions,
+  });
+  const { code, stderr, svg } = await render(lifecycle);
+  assert.equal(code, 0, stderr);
+  for (const { from, to, label } of transitions) {
+    assert.equal(points(svg, from, to).length, 2, label);
+    assert.ok(svg.includes('>' + label + '</text>'));
+    if (from === 'undo' || to === 'undo') {
+      const upper = box(svg, from);
+      const gap = box(svg, to).y - upper.y - upper.height;
+      assert.ok(gap > 0 && gap <= upper.height, `${label} has a ${gap}px gap`);
+    }
+  }
+  assert.equal((svg.match(/data-lifecycle-final-ring/g) || []).length, 3);
+  assertNoCrossings(svg);
+
+  const note = 'Restore the pending jobs in their original order and preserve the time and owner of the previous attempt.';
+  const detailed = await render({ ...lifecycle, transitions: transitions.map(edge =>
+    edge.from === 'init' || edge.to === 'undo' ? { ...edge, note } : edge) });
+  assert.equal(detailed.code, 0, detailed.stderr);
+  assert.equal(detailed.svg.replace(/<[^>]+>/g, '').split(note).length - 1, 2);
+  for (const { from, to, label } of transitions) assert.equal(points(detailed.svg, from, to).length, 2, label);
+  assertNoCrossings(detailed.svg);
+});
+
 test('parallel backward transitions reserve enough vertical space for both notes', async () => {
   const returns = [
     { id: 'override', from: 'review', to: 'intake', label: 'Revise', note: 'after a manual override' },
@@ -153,6 +245,36 @@ test('parallel backward transitions reserve enough vertical space for both notes
     assert.ok(labels.find(label => label.id === id)?.markup.includes(`>${note}</text>`));
   }
   assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
+});
+
+test('a long retry condition leaves the return stroke visible between both corners', async () => {
+  const label = '首次写收件箱失败或重放写失败（就绪超时除外）';
+  const result = await render(mainPathDiagram(['a', 'b'], [{ id: 'retry', from: 'b', to: 'a', label }]));
+  assert.equal(result.code, 0, result.stderr);
+  const [, start, end] = points(result.svg, 'b', 'a');
+  const caption = edgeLabels(result.svg).find(placed => placed.id === 'retry');
+  assert.ok(caption.markup.includes(label));
+  const rect = labelRect(caption.markup);
+  assert.equal(start[1], end[1]);
+  assert.ok(rect.y + rect.height <= start[1] - 4, 'the mask must clear the horizontal stroke');
+});
+
+test('nested retries and a lower self-loop keep their strokes clear of adjacent captions', async () => {
+  const loops = [
+    { id: 'again', from: 'b', to: 'b', label: 'Retry pending items' },
+    { id: 'wait', from: 'b', to: 'b', label: 'Wait for changes' },
+    { id: 'recheck', from: 'hold', to: 'hold', label: 'Review pending files' },
+  ];
+  const doc = mainPathDiagram(['a', 'b'], [{ from: 'a', to: 'hold', label: 'Defer' }, ...loops]);
+  doc.states.push(state('hold', 'waiting'));
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  const captions = edgeLabels(result.svg);
+  for (const { id, from } of loops) {
+    const railY = Number(edgePath(result.svg, id).match(/data-composition-points="[^;]+;[^,]+,([^;]+);/)[1]);
+    const rect = labelRect(captions.find(placed => placed.id === id).markup);
+    assert.ok(from === 'hold' ? rect.y >= railY + 4 : rect.y + rect.height <= railY - 4, id);
+  }
 });
 
 test('parallel return labels share the width needed by their main-path gap', async () => {
@@ -264,16 +386,147 @@ test('a self-loop retry can recover an over-budget layout and preserves failures
   assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
   assert.ok(Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1550);
 
-  // The trial places both loop captions, but the wider spine caption pushes
-  // the canvas past the budget. The original width and failures must survive.
-  doc.transitions[1].label = Array(7).fill('retain').join('lease ');
+  // A breakable caption used to force the entire spine past the budget.
+  doc.transitions[1].id = 'claim';
+  for (const count of [7, 15]) {
+    doc.transitions[1].label = Array(count).fill('retain').join('lease ');
+    const reflowed = await render(doc);
+    assert.equal(reflowed.code, 0, reflowed.stderr);
+    const caption = edgeLabels(reflowed.svg).find(item => item.id === 'claim');
+    const lines = [...caption.markup.matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(match => match[1]);
+    assert.ok(lines.length > 1 && lines.length <= 6);
+    assert.equal(lines.join(''), doc.transitions[1].label);
+  }
+
+  // When even the wrapped trial cannot fit, retain the original failure.
+  doc.transitions[1].label = Array(32).fill('retain').join('lease ');
   const validate = fastShowcase(t, 'lifecycle');
   const rejected = await validate(doc);
   const { evidence } = failedDiagnostic(rejected, 'lifecycle/too-wide');
-  assert.equal(evidence.budgetPx, 1550);
+  assert.equal(evidence.budgetPx, 1346);
   assert.ok(evidence.viewBoxWidth > evidence.budgetPx);
   const unplaced = rejected.diagnostics.filter(issue => issue.code === 'lifecycle/label-unplaced');
   assert.deepEqual(unplaced.map(({ subject }) => [subject.from, subject.to]), [['e', 'e'], ['a', 'a']]);
+});
+
+test('lifecycle reflows each condition on its own route, including parallel exits', async () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lifecycle-parallel-conditions.json'), 'utf8'));
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.check.composition.issues, []);
+  const labels = edgeLabels(result.svg);
+  const parallel = allPoints(result.svg, 'token', 'revoked');
+  assert.equal(new Set(parallel.map(points => JSON.stringify(points))).size, 3);
+  for (const { id, label, note, from, to } of doc.transitions) {
+    const owners = labels.filter(entry => entry.id === id);
+    assert.equal(owners.length, 1);
+    assert.ok(edgePath(result.svg, id).includes(`data-edge-from="${from}" data-edge-to="${to}"`));
+    const { markup } = owners[0];
+    const runs = [...markup.matchAll(/<text [^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]);
+    const content = run => run.replace(/<[^>]+>/g, '');
+    assert.deepEqual(runs.map(content), note ? [label, note] : [label]);
+    if (note) assert.ok(runs[1].includes('<tspan'));
+    if (id === 'issue') assert.ok(runs[1].includes('auth_session_key'));
+  }
+});
+
+for (const withDrop of [false, true]) {
+  test(`inverted lifecycle branches stay clear of other returns${withDrop ? ' and the next row' : ''}`, async () => {
+    const doc = mainPathDiagram(['a', 'b', 'c', 'd'], [
+      { from: 'a', to: 'x', label: 'Pause' }, { from: 'x', to: 'b', label: 'Resume' },
+      { from: 'b', to: 'z', label: 'Timeout' }, { from: withDrop ? 'a' : 'c', to: 'z', label: 'Fail' },
+      { from: 'a', to: 'y', label: 'Close' }, { from: withDrop ? 'b' : 'c', to: 'y', label: 'Cancel' },
+    ]);
+    doc.states.push(state('x'), state('y'), state('z'));
+    if (withDrop) {
+      doc.states.push(state('end', 'success', 'Done'));
+      doc.transitions.push({ from: 'x', to: 'end', label: 'Stop' });
+    }
+    const result = await render(doc);
+    assert.equal(result.code, 0, result.stderr);
+    assertNoCrossings(result.svg);
+    assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+    assert.deepEqual(result.check.composition.issues, []);
+  });
+}
+
+test('a return caption can borrow part of the right margin without clipping the scene', async () => {
+  const mainPath = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const states = [...mainPath, 'x', 'y', 'z', 'done'].map(id => state(id));
+  states[1].sublabel = 'waiting for status';
+  const transitions = [
+    ['a', 'b', '服务中断但可恢复'], ['b', 'c', '超时且尚未结束'],
+    ['c', 'd', 'After restart'], ['d', 'e', 'After restart'], ['e', 'f'],
+    ['e', 'x'], ['x', 'e'], ['e', 'y', 'After restart'], ['y', 'e'],
+    ['e', 'z'], ['z', 'e', 'Verify result'], ['d', 'done'],
+  ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label }));
+  const result = await render(base({ mainPath, states, transitions }));
+  assert.equal(result.code, 0, result.stderr);
+  const width = Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]);
+  const labels = edgeLabels(result.svg);
+  assert.equal(labels.length, transitions.filter(edge => edge.label).length);
+  for (const { x, width: w } of [...states.map(s => box(result.svg, s.id)), ...labels.map(l => labelRect(l.markup))]) {
+    assert.ok(x >= 0 && x + w <= width - 28, 'keep at least half the outer margin');
+  }
+  assertNoCrossings(result.svg);
+});
+
+test('a labelled self-loop leaves direct two-way transitions and a compact chain below', async () => {
+  const mainPath = ['queued', 'submitted', 'reported'];
+  const states = [...mainPath, 'working', 'idle', 'stopped', 'starting', 'running'].map(id => state(id));
+  const transitions = [
+    ['queued', 'submitted', '启动就绪，认领成功'], ['submitted', 'reported'],
+    ['submitted', 'submitted', '确认序号不符，拒收汇报'], ['submitted', 'queued'],
+    ['queued', 'working'], ['working', 'idle'], ['working', 'stopped'],
+    ['idle', 'stopped', '终端退出且无替代进程'], ['stopped', 'idle', '启动成功，无未结单'],
+    ['stopped', 'starting', '启动新进程'], ['starting', 'running', '首段有效输出'],
+  ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label }));
+  const result = await render(base({ mainPath, states, transitions }));
+  assert.equal(result.code, 0, result.stderr);
+  const stop = points(result.svg, 'idle', 'stopped');
+  const start = points(result.svg, 'stopped', 'idle');
+  assert.equal(stop.length, 2);
+  assert.equal(start.length, 2);
+  assert.notEqual(stop[0][1], start[0][1]);
+  // The two short vertical labels each fit in less than a state height.
+  for (const [from, to] of [['stopped', 'starting'], ['starting', 'running']]) {
+    const upper = box(result.svg, from);
+    const gap = box(result.svg, to).y - upper.y - upper.height;
+    assert.ok(gap > 0 && gap <= upper.height, `unneeded vertical space at ${from}: ${gap}`);
+  }
+  assert.equal(edgeLabels(result.svg).length, transitions.filter(edge => edge.label).length);
+  assertNoCrossings(result.svg);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
+test('a shared cancellation exit leaves a separate return lane for the interrupted state', async () => {
+  const mainPath = ['stopped', 'idle', 'queued', 'submitted', 'review', 'reported'];
+  const doc = base({
+    mainPath,
+    states: [...mainPath, 'question', 'interrupted', 'cancelled'].map(id => state(id)),
+    transitions: [
+      ['stopped', 'idle'], ['idle', 'queued'], ['queued', 'submitted', '就绪并认领'],
+      ['submitted', 'review'], ['review', 'reported'], ['submitted', 'question'],
+      ['submitted', 'interrupted'], ['interrupted', 'submitted', '重启且已有投递记录'],
+      ['interrupted', 'queued'], ['queued', 'cancelled'], ['submitted', 'cancelled', '协调者取消'],
+      ['queued', 'cancelled', '初投等待启动失败'], ['submitted', 'cancelled'],
+    ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label })),
+  });
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assertNoCrossings(result.svg);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+  const queued = allPoints(result.svg, 'queued', 'cancelled');
+  const submitted = allPoints(result.svg, 'submitted', 'cancelled');
+  assert.equal(queued.length, 2);
+  assert.equal(submitted.length, 2);
+  assert.deepEqual(queued[0], submitted[1], 'only the equivalent exits share the frame route');
+  assert.notDeepEqual(queued[1], submitted[0]);
+  const labels = edgeLabels(result.svg);
+  for (const { id, label } of doc.transitions.filter(edge => edge.label)) {
+    const { markup } = labels.find(entry => entry.id === id);
+    assert.equal(markup.replace(/<[^>]*>|\s/g, ''), label);
+  }
 });
 
 test('a self-loop retry preserves clear unlabeled loops and shared exit buses', async () => {
@@ -475,6 +728,7 @@ test('dense neighbour transitions keep every label and note clear in its own lan
     if (extra.every((transition) => !transition.label && !transition.note)) {
       assert.equal(lower.height, 64, `${name}: no label footprint needs extra height`);
     }
+    assert.ok(lower.height <= 64 + 2 * 26, name);
     assert.equal(lower.height, partner.height, `${name}: one lower row keeps aligned bounds`);
     assert.ok(routes.every((route) => route.every(([, y]) => y > lower.y && y < lower.y + lower.height)),
       `${name}: every arrow attaches inside the state side`);
@@ -690,9 +944,9 @@ test('Lifecycle verifies transition and main-path typos only when the corrected 
   assert.deepEqual(failedDiagnostic(await validate(draft), 'lifecycle/unknown-main-path-state').evidence.candidates, []);
 });
 
-test('only states a reader should notice get a default icon', async () => {
+test('default icons distinguish outcomes without hiding or inventing authored steps', async () => {
   const types = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral', 'external'];
-  const states = types.map((type) => ({ ...state(type, type), step: '01' }));
+  const states = types.map((type, i) => ({ ...state(type, type), step: `0${i + 1}` }));
   states.push({ ...state('flagged', 'active'), icon: 'flag' }, state('parked', 'neutral'));
   const result = await render(base({
     mainPath: ['start', 'active', 'decision', 'success'],
@@ -712,19 +966,45 @@ test('only states a reader should notice get a default icon', async () => {
     start: null, active: null, waiting: 'waiting', decision: 'decision', success: 'success',
     failure: 'failure', neutral: 'stop', external: 'external', flagged: 'flag', parked: null,
   });
+  for (const { id, step } of states) {
+    const ordinal = group(id).match(/<text [^>]*data-node-step[^>]*>([^<]*)<\/text>/);
+    assert.equal(ordinal?.[1], step, id);
+    if (step) assert.match(ordinal[0], /data-detail="context"/, id);
+  }
 });
 
-test('source and brand clearance never moves a card title or its context', () => {
+test('brand clearance preserves title geometry while source metadata never steals visual card width', () => {
   const node = { width: 144, height: 64, label: 'Offline mode', sublabel: 'retry' };
   const fonts = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8 };
   const { rows } = nodeLabelLayout(node, fonts);
-  for (const brand of [undefined, 'openai']) {
-    const { rows: { title, sublabel } } = nodeLabelLayout({ ...node, brand }, fonts, { source: true });
-    assert.deepEqual([title.x, title.y, sublabel.x, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.x, rows.sublabel.y]);
-    const right = node.width - SOURCE_BADGE_FOOTPRINT - (brand ? 26 : 0);
-    assert.ok(title.x + title.limit <= right && title.font >= fonts.labelMinimum);
-    assert.ok(title.length > 0 && title.length <= title.limit);
-  }
+  assert.equal(rows.title.length, null);
+  // Adding sources leaves card text geometry unchanged because Viewer keeps
+  // source evidence in accessible metadata and Passport rather than card badges.
+  const sourced = nodeLabelLayout({ ...node, sources: [{ path: 'src/offline.ts', line: 12 }] }, fonts);
+  assert.deepEqual(sourced.rows, rows);
+  const branded = nodeLabelLayout({ ...node, brand: 'openai' }, fonts);
+  assert.deepEqual([branded.rows.title.x, branded.rows.title.y, branded.rows.sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.y]);
+  assert.ok(branded.rows.title.x + branded.rows.title.limit <= node.width - 26);
+  assert.ok(branded.rows.title.font >= fonts.labelMinimum);
+  assert.ok(branded.rows.title.advance <= branded.rows.title.limit);
+});
+
+test('a long sublabel gets its full line beside the icon on a crowded main path', async () => {
+  const mainPath = ['created', 'ready', 'queued', 'running', 'reported', 'saved'];
+  const labels = ['validate', 'enqueue', 'start worker', 'return result', 'save record'];
+  const detail = 'status = submitted · worker = working';
+  const result = await render(base({
+    mainPath,
+    states: mainPath.map(id => ({
+      ...state(id, 'waiting'), sublabel: id === 'running' ? detail : 'state = ' + id,
+    })),
+    transitions: labels.map((label, i) => ({ from: mainPath[i], to: mainPath[i + 1], label })),
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  const row = [...result.svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].find(([, , text]) => text === detail);
+  assert.ok(row);
+  assert.doesNotMatch(row[1], /textLength=/);
+  for (const [i, label] of labels.entries()) assert.equal(points(result.svg, mainPath[i], mainPath[i + 1]).length, 2, label);
 });
 
 test('dense automatic exit notes pass public readability validation without losing authored content', async () => {
@@ -858,7 +1138,7 @@ test('an inherently too-wide lifecycle reports its budget and bounded spacing ad
   assert.ok(diagnostic, result.stdout);
   assert.ok(diagnostic.evidence.viewBoxWidth > diagnostic.evidence.budgetPx);
   assert.equal(diagnostic.evidence.spineFloorPx, 1400);
-  assert.equal(diagnostic.evidence.budgetPx, 1395);
+  assert.equal(diagnostic.evidence.budgetPx, 1346);
   assert.ok(diagnostic.evidence.spacingWideners.length > 0);
   assert.match(diagnostic.supportedFixes[0], /main-path gap growth is bounded by the text readability budget/);
   assert.match(diagnostic.supportedFixes[0], /identical labels, notes and variants/);
@@ -1051,4 +1331,127 @@ test('lifecycle reports each duplicate group at its authored id', async t => {
     path: '/groups/1/id', id: 'intake', firstPath: '/groups/0/id', duplicatePath: '/groups/1/id',
   }]);
   assert.ok(issues.every(({ message }) => message === 'Group ids must be unique.'));
+});
+
+test('a wide terminal fan keeps its complete paths and readable text in a multi-row frame', async () => {
+  const terminals = Array.from({ length: 7 }, (_, i) => 'exit' + i);
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', 'hold', ...terminals].map(id => ({
+      ...state(id), sublabel: 'status ' + id, tag: 'phase ' + id,
+    })),
+    transitions: [
+      { from: 'start', to: 'work', label: 'begin' }, { from: 'work', to: 'done' },
+      { from: 'work', to: 'hold' }, { from: 'hold', to: 'work' },
+      ...terminals.map(to => ({ from: 'work', to })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /data-terminal-flow="(?:RIGHT|DOWN)"/);
+  assert.ok(new Set(terminals.map(id => box(svg, id).y)).size > 1);
+  for (const { from, to } of doc.transitions) assert.ok(points(svg, from, to).length >= 2);
+  for (const { id, sublabel, tag } of doc.states) {
+    assert.ok(box(svg, id));
+    assert.ok(svg.includes('>' + sublabel + '</text>'));
+    assert.ok(svg.includes('>' + tag + '</text>'));
+  }
+  for (const [, attrs, size] of svg.matchAll(/<text ([^>]*?)font-size="([\d.]+)"/g)) {
+    assert.ok(Number(size) >= (attrs.includes('data-node-label') ? 12 : 10));
+  }
+  assert.ok(Number(svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1346);
+});
+
+test('parallel branch lanes keep terminal cards disjoint and inside the fan frame', async () => {
+  const terminals = Array.from({ length: 6 }, (_, i) => 'exit' + i);
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', ...terminals, 'hold', 'retry'].map(id => state(id)),
+    transitions: [
+      { from: 'start', to: 'work' }, { from: 'work', to: 'done' },
+      ...terminals.map(to => ({ from: 'start', to })),
+      { from: 'work', to: 'hold' }, { from: 'work', to: 'retry' },
+      ...Array.from({ length: 4 }, (_, i) => ({ from: 'hold', to: 'retry', label: 'try ' + i, note: 'case ' + i })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.equal(allPoints(svg, 'hold', 'retry').length, 4);
+  const frame = labelRect(svg.match(/<rect [^>]*data-terminal-flow="[^"]+"[^>]*>/)[0]);
+  const cards = terminals.map(id => box(svg, id));
+  for (const [i, card] of cards.entries()) {
+    assert.ok(card.x > frame.x && card.y > frame.y && card.x + card.width < frame.x + frame.width
+      && card.y + card.height < frame.y + frame.height, terminals[i] + ' inside frame');
+    const [x, y] = points(svg, 'start', terminals[i]).at(-1);
+    assert.ok((x === card.x && y > card.y && y < card.y + card.height)
+      || (y === card.y && x > card.x && x < card.x + card.width), terminals[i] + ' receives its arrow');
+    for (const peer of cards.slice(0, i)) {
+      assert.ok(card.x + card.width < peer.x || peer.x + peer.width < card.x
+        || card.y + card.height < peer.y || peer.y + peer.height < card.y, terminals[i] + ' clears other cards');
+    }
+  }
+});
+
+test('a branch descends beside a tall terminal fan without an empty row', async () => {
+  const exits = ['fail', 'cancel', 'retry', 'expire', 'stop', 'finish', 'close'];
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', 'hold', 'replay', ...exits].map(id => state(id)),
+    transitions: [
+      { from: 'start', to: 'work' }, { from: 'work', to: 'done' },
+      { from: 'work', to: 'hold' }, { from: 'hold', to: 'replay' },
+      ...exits.map(to => ({ from: 'work', to })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /data-terminal-flow=/);
+  const hold = box(svg, 'hold');
+  const gap = box(svg, 'replay').y - hold.y - hold.height;
+  assert.ok(gap > 0 && gap <= hold.height, String(gap));
+  assert.ok(points(svg, 'hold', 'replay').length >= 2);
+});
+
+test('a folded main path keeps group context, change markers and all transitions', async () => {
+  const mainPath = Array.from({ length: 10 }, (_, i) => 's' + i);
+  const doc = base({
+    mainPath, groups: [{ id: 'team', label: 'Intake' }],
+    states: mainPath.map((id, i) => state(id, i === 0 ? 'start' : 'active', 'Stage ' + (i + 1))),
+    transitions: mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to, label: 'Confirm stage ' + i })),
+  });
+  Object.assign(doc.states[1], { change: 'modified', group: 'team' });
+  const { svg, code, stderr } = await render(doc, { ...process.env, ARCHIFY_AUTOMATIC_REFLOW: '1' });
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /data-node-id="s1"[^>]*data-node-context="Intake"/);
+  assert.match(svg, /class="t-change-badge-modified" font-size="10"/);
+  assert.ok(new Set(mainPath.map(id => box(svg, id).y)).size > 1);
+  for (const { from, to } of doc.transitions) assert.equal(allPoints(svg, from, to).length, 1);
+  assertNoCrossings(svg);
+});
+
+test('wrapped return notes beside an unlabeled shortcut keep full route clearance', async () => {
+  const doc = base({
+    mainPath: ['queued', 'running', 'done'],
+    states: [state('queued', 'start'), state('running'), state('done', 'success')],
+    transitions: [
+      { from: 'queued', to: 'running', label: 'Start job' },
+      {
+        from: 'running', to: 'done',
+        label: 'Complete the remaining tasks',
+        note: 'Restore the pending jobs in their original order.',
+      },
+      { from: 'queued', to: 'done' },
+      {
+        from: 'done', to: 'queued',
+        label: 'Restore from the last checkpoint',
+        note: 'Restore from the latest snapshot and verify the remaining jobs.',
+      },
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /Restore from the last checkpoint/);
+  assert.match(svg, /verify the remaining jobs\./);
+  assert.equal(allPoints(svg, 'queued', 'done').length, 1);
+  assert.equal(allPoints(svg, 'done', 'queued').length, 1);
 });

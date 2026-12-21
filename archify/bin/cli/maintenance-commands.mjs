@@ -19,7 +19,7 @@ import {
   rendererFailure,
   rendererPath,
   runArtifactStage,
-  runNode,
+  runNodeStage,
   setCliExitCode,
   skillRoot,
   usage,
@@ -31,18 +31,19 @@ import {
   releaseOwnedStagingBindings,
 } from './staging.mjs';
 
-function commandExamples(args, { prepare = false } = {}) {
+async function commandExamples(args, { prepare = false } = {}) {
   const unknown = args.find((arg) => arg.startsWith('--'));
   if (unknown) fail(`Unknown examples option "${unknown}".`);
   if (args.length) fail(usage());
   if (prepare) return true;
-  const result = runNode([path.join(skillRoot, 'scripts/render-examples.mjs')], { cwd: skillRoot });
+  const result = await runNodeStage([path.join(skillRoot, 'scripts/render-examples.mjs')], { cwd: skillRoot });
   if (result.status !== 0) exitFrom(result);
 }
 
-async function commandGuide(args, { prepare = false } = {}) {
+async function commandGuide(args) {
   const output = cliConsole();
   let lang;
+  let draft;
   let json = false;
   const queryParts = [];
 
@@ -50,6 +51,11 @@ async function commandGuide(args, { prepare = false } = {}) {
     const arg = args[index];
     if (arg === '--json') {
       json = true;
+    } else if (arg === '--draft') {
+      if (draft !== undefined || !args[index + 1] || args[index + 1].startsWith('--')) {
+        fail('Use guide --draft <native-type> [--json].');
+      }
+      draft = args[++index];
     } else if (arg === '--lang') {
       const value = args[index + 1];
       if (value !== 'en' && value !== 'zh') fail('--lang must be "en" or "zh".');
@@ -64,6 +70,15 @@ async function commandGuide(args, { prepare = false } = {}) {
     } else {
       queryParts.push(arg);
     }
+  }
+
+  if (draft !== undefined) {
+    if (queryParts.length || lang) fail('Use guide --draft <native-type> [--json] without a scenario or --lang.');
+    const { draftGuide, formatDraftGuide } = await import('./draft-guide.mjs');
+    const result = draftGuide(skillRoot, draft);
+    if (!result) fail('Expected a native diagram type for guide --draft.');
+    output.log(json ? JSON.stringify(result) : formatDraftGuide(result));
+    return;
   }
 
   const guidePath = path.join(skillRoot, 'recipes/scenarios.mjs');

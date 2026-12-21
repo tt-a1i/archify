@@ -162,7 +162,7 @@ Before accepting a repository-backed diagram, check:
 - Completeness: are important failure or return paths missing from the story?
 - Unknowns: are missing facts visible rather than disguised as certainty?
 
-Where an artifact includes verified source links, inspect them. A source link shows where the diagram's evidence comes from; it does not by itself establish production behavior. Logs, traces, configuration, and human review may still be needed.
+For a repository-backed task, the agent can use the compact v3.4.0 `inspect` / `draft` / `build` CLI workflow with **arrow source provenance** and pinned file paths. Where an artifact includes verified source links, inspect them. A source link shows where the diagram's evidence comes from; it does not by itself establish production behavior. Logs, traces, configuration, and human review may still be needed.
 
 For an existing source-backed example, see the [MCO runtime architecture](https://archify.si/cases/mco-runtime.architecture) and its [typed source](https://github.com/tt-a1i/archify/blob/main/docs/cases/mco-runtime.architecture.json). The example describes its pinned revision, not the repository's future state.
 
@@ -174,7 +174,7 @@ Architecture Diagnosis is built into the Skill and examines dependencies in the 
 
 > Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
 
-The result is one offline HTML file with a dependency star map, a rotatable 3D model and ranked findings (cycles, coupling, complexity hotspots, layer-rule breaks). You can inspect captured source evidence and copy fix tasks for your agent. Paired with your architecture diagram, it shows issue counts on components and flags imports it can map unambiguously between components when the diagram omits them. Each run uses one language adapter: JS/TS, Python, Java, Go, Rust, C or C++. Go, Rust and C/C++ need their own tooling. A regular local analysis captures the working tree, including uncommitted code, and reports static evidence. For an offline review of changes, you can also compare two pinned local commits. See the [Code Analysis guide](https://github.com/tt-a1i/archify/blob/main/archify/modules/code-analysis/docs/USAGE.md).
+The result is one offline HTML file with a dependency star map, a rotatable 3D model and ranked findings (cycles, coupling, complexity hotspots, layer-rule breaks). You can inspect captured source evidence and copy fix tasks for your agent. Paired with your architecture diagram, it shows issue counts on components and flags imports it can map unambiguously between components when the diagram omits them. Each run uses one of **8 language adapters**: JS/TS, Python (3.8–3.15 incl. PEP 810 `lazy import`), Java, **Kotlin** (tolerant recursive-descent parser, no JDK/kotlinc required), Go, Rust, C, or C++. Go, Rust and C/C++ need their own tooling. A regular local analysis captures the working tree, including uncommitted code, and reports static evidence. For an offline review of changes, you can also compare two pinned local commits. See the [Code Analysis guide](https://github.com/tt-a1i/archify/blob/main/archify/modules/code-analysis/docs/USAGE.md).
 
 
 <span id="explainer" class="section-anchor" aria-hidden="true"></span>
@@ -200,9 +200,9 @@ Make focused revisions through your agent: explain a missing return, rename a co
 
 Open the HTML and review both its meaning and readability. Automated checks and a human visual inspection answer different questions. Do not treat one as a substitute for the other.
 
-Share the HTML when readers need its interactions. Use a static image for a document or slide. The native diagram Viewer exports PNG, JPEG, WebP, SVG, and WebM. Availability depends on the format, browser, and local tooling, so check the artifact's Export menu before choosing a delivery format.
+Share the HTML when readers need its interactions — complete with **10 bundled Viewer locales** (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), **8 SVG presets** (Classic, Signal Flow, Blueprint, Editorial, plus 4 hand-drawn styles: `sketch`, `pastel`, `playbook`, `notebook`), Direction 1 cards, Stripe/Linear connectors, +28 semantic icons, Tree Style V2, CJK wrapping and Slices 1–6 automatic layout/routing, and **opt-in offline Direct Edit mode** (`#1807`: magnetic alignment guides, multi-select, inline styling, undo/reset, and JSON patch recovery). Use a static image or editable handoff file for a document or slide: the native diagram Viewer and CLI export PNG, JPEG, WebP, SVG, WebM/MP4, and native offline **`.excalidraw`** (`archify export-excalidraw`, preserving ERD field change markers). Availability depends on the format, browser, and local tooling, so check the artifact's Export menu before choosing a delivery format.
 
-Ask your agent to add a guided Story to any native diagram. Readers can scrub the timeline and read captions. **Export → Story video** records at 1080p and 60 fps as WebM or MP4. You can also ask for a single interactive stage or video that combines several diagrams.
+Ask your agent to add a guided Story to any native diagram. Readers can scrub the timeline, step through **Stage presenter mode**, and read captions. **Export → Story video** records at 1080p and 60 fps as WebM or MP4, and **`archify story pptx`** exports editable **PowerPoint (`.pptx`) Story decks**. You can also ask for a single interactive stage, deck, or video that combines several diagrams.
 
 See the [PR diff walkthrough](#pr-diff) for review and publishing steps.
 
@@ -212,7 +212,7 @@ Before sharing a repository-derived artifact, check its labels, cards, embedded 
 
 ## How can reviewers turn a PR diff into an architecture diagram?
 
-Archify turns Git branch changes, GitHub PRs and GitLab MRs into a change diagram and Story walkthrough through `archify-pr`, a companion Skill that requires core `archify`. There is no separate `archify-pr-action`. It pins the three-dot diff to the common ancestor from `git merge-base` and the head commit (`baseSha..headSha`). Reviewers see `added`, `modified` and `removed` marks with one hop of surrounding context. Archify never issues automatic verdicts such as SAFE, LOW RISK or MERGEABLE.
+Archify turns Git branch changes, GitHub PRs and GitLab MRs into a change diagram and Story walkthrough through `archify-pr`, a companion Skill that requires core `archify`. There is no separate `archify-pr-action` name; for automated CI checks on GitHub, use the shipped **`archify-action`** (`integrations/github-action/action.yml`: `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`, all 8 SVG presets, `theme: light|dark|both`, sticky PR comments via `comment-pr`/`comment-id`, and `fail-on-drift`). `archify-pr` pins the three-dot diff to the common ancestor from `git merge-base` and the head commit (`baseSha..headSha`). Reviewers see `added`, `modified` and `removed` marks with one hop of surrounding context. Archify never issues automatic verdicts such as SAFE, LOW RISK or MERGEABLE.
 
 Ask your agent to trace one changed request from entry to completion. The [PR workflow](https://github.com/tt-a1i/archify/blob/main/archify-pr/references/pr-workflow.md) uses these subcommands of `node <archify-pr-root>/bin/archify-pr.mjs`.
 
@@ -262,7 +262,7 @@ Use [Architecture Diagnosis](#repository-evidence) to run static Code Analysis o
 
 ### Is it free, and which Archify is this?
 
-This guide concerns the [tt-a1i/archify open-source project](https://github.com/tt-a1i/archify), whose official website is [archify.si](https://archify.si). Its code is Apache-2.0 licensed, and its two official Skills are `archify` (core) and `archify-pr` (companion PR/MR skill, not a separate GitHub Action named `archify-pr-action`). Your agent or other services may have their own costs and terms. Similarly named browser extensions (`Salah-XD/archify`), third-party web UIs (such as `Harrison-Yuan/archify-webui`), or paid services are not affiliated with this project. See the [tool comparison](compare.html) for when another diagramming tool fits better.
+This guide concerns the [tt-a1i/archify open-source project](https://github.com/tt-a1i/archify), whose official website is [archify.si](https://archify.si). Its code is Apache-2.0 licensed, and its two official Skills are `archify` (core) and `archify-pr` (companion PR/MR skill), plus the shipped `archify-action` GitHub Action (there is no Action named `archify-pr-action`). Your agent or other services may have their own costs and terms. Similarly named browser extensions (`Salah-XD/archify`), third-party web UIs (such as `Harrison-Yuan/archify-webui`), or paid services are not affiliated with this project. See the [tool comparison](compare.html) for when another diagramming tool fits better.
 
 ### How do I install Archify in Claude Code or Codex CLI?
 
@@ -270,4 +270,4 @@ Run the official Skills CLI command from `https://archify.si` (or `tt-a1i/archif
 
 ### What should I do next?
 
-Use [Start](start.html) for installation, the [Scenario Guide](guide.html) to choose a recipe, the [Proof Lab](gallery.html) to inspect existing artifacts and their evidence, and the [comparison page](compare.html) to decide whether Mermaid, Excalidraw, PlantUML, or Archify fits the task.
+Use [Start](start.html) for installation, the [Claude Code, Codex & Cursor playbooks](claude-code-codex-diagrams.html) for end-to-end engineering workflows, the [Mermaid alternative guide](mermaid-alternative.html) for retry-loop migration, [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html) for post-generation editing and slides, [PR Diff & CI Drift Guard](pr-diff-ci-drift.html) for `archify-action` and GitLab MR checks, [Local & Offline Private Codebases](local-offline-private-codebase.html) for air-gapped privacy boundaries, the [Scenario Guide](guide.html) to choose a recipe, the [Proof Lab](gallery.html) to inspect existing artifacts and their evidence, the [replay benchmark](benchmark.html) for reproducible `v3.3.5 → v3.4.0` metrics, and the [comparison page](compare.html) to decide whether Mermaid, Excalidraw, PlantUML, or Archify fits the task.

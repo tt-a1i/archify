@@ -1,0 +1,193 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Multi-Agent Orchestration",
+    "quality_profile": "standard",
+    "output": "multi-agent-orchestration.html"
+  },
+  "lanes": [
+    {
+      "id": "control",
+      "label": "Orchestrator"
+    },
+    {
+      "id": "workers",
+      "label": "Specialist Agents"
+    },
+    {
+      "id": "safety",
+      "label": "Verification & Gate",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "task_in",
+    "planner",
+    "coder",
+    "policy",
+    "sandbox",
+    "reviewer",
+    "synthesizer",
+    "final_out"
+  ],
+  "nodes": [
+    {
+      "id": "task_in",
+      "lane": "control",
+      "col": 0,
+      "type": "external",
+      "label": "Task Intake",
+      "sublabel": "user goal",
+      "width": 136
+    },
+    {
+      "id": "planner",
+      "lane": "control",
+      "col": 1,
+      "type": "backend",
+      "label": "Planner Agent",
+      "sublabel": "split subtasks",
+      "width": 136
+    },
+    {
+      "id": "synthesizer",
+      "lane": "control",
+      "col": 4,
+      "type": "backend",
+      "label": "Synthesizer",
+      "sublabel": "merge outputs",
+      "width": 136
+    },
+    {
+      "id": "researcher",
+      "lane": "workers",
+      "col": 1,
+      "type": "cloud",
+      "label": "Research Agent",
+      "sublabel": "read docs",
+      "width": 136
+    },
+    {
+      "id": "coder",
+      "lane": "workers",
+      "col": 2,
+      "type": "cloud",
+      "label": "Coding Agent",
+      "sublabel": "write patch",
+      "width": 136
+    },
+    {
+      "id": "reviewer",
+      "lane": "workers",
+      "col": 4,
+      "type": "security",
+      "label": "Review Agent",
+      "sublabel": "audit diff",
+      "width": 136
+    },
+    {
+      "id": "policy",
+      "lane": "safety",
+      "col": 2,
+      "type": "security",
+      "label": "Policy Gate",
+      "sublabel": "tool perms",
+      "width": 136
+    },
+    {
+      "id": "sandbox",
+      "lane": "safety",
+      "col": 3,
+      "type": "backend",
+      "label": "Test Sandbox",
+      "sublabel": "run checks",
+      "width": 136
+    },
+    {
+      "id": "final_out",
+      "lane": "safety",
+      "col": 5,
+      "type": "frontend",
+      "label": "Final Report",
+      "sublabel": "verified result",
+      "width": 136
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "task_in",
+      "to": "planner",
+      "label": "parse goal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "planner",
+      "to": "researcher",
+      "label": "gather facts"
+    },
+    {
+      "id": "e3",
+      "from": "planner",
+      "to": "coder",
+      "label": "draft code",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e4",
+      "from": "researcher",
+      "to": "coder",
+      "label": "citations",
+      "variant": "dashed"
+    },
+    {
+      "id": "e5",
+      "from": "coder",
+      "to": "policy",
+      "label": "check scope",
+      "variant": "security"
+    },
+    {
+      "id": "e6",
+      "from": "policy",
+      "to": "sandbox",
+      "label": "allow exec"
+    },
+    {
+      "id": "e7",
+      "from": "sandbox",
+      "to": "reviewer",
+      "label": "test logs"
+    },
+    {
+      "id": "e8",
+      "from": "reviewer",
+      "to": "coder",
+      "label": "fix issues",
+      "variant": "security"
+    },
+    {
+      "id": "e9",
+      "from": "reviewer",
+      "to": "synthesizer",
+      "label": "approved",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e10",
+      "from": "researcher",
+      "to": "synthesizer",
+      "label": "summary",
+      "variant": "dashed"
+    },
+    {
+      "id": "e11",
+      "from": "synthesizer",
+      "to": "final_out",
+      "label": "publish",
+      "variant": "emphasis"
+    }
+  ]
+}

@@ -76,4 +76,4 @@ Build with `node docs/specs/explainer/prototypes/build.mjs /tmp/explainer-board`
 
 Required regression coverage: summary/reasons/scope parsing and bounds; first-panel placement; 12-column row sums and fixed spans; first-use citations and empty labels; qualifier exclusions; fast finalize receipts; unchanged native finalize; Git excerpt safety; data-chart reading and diagnostics; patch, packaged runtime, no-JavaScript, print and native target navigation; side-by-side steps and their wrap; walk-throughs, text-to-node links, follow-up questions, style menu and long-image export.
 
-Run `node --test test/explainer-*.test.mjs` and `npm test`; browser coverage runs with `ARCHIFY_EXPLAINER_BROWSER_TESTS=1 node --test test/explainer-browser.test.mjs`. Measure all three fast finalizations. Tests confirm behavior; visual tuning remains a separate task.
+Run `node --test test/explainer-*.test.mjs` and `pnpm test`. For browser coverage, run `pnpm run test:browser test/explainer-browser.test.mjs`. Measure all three fast finalizations. Review the visual results separately.

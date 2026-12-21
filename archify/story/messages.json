@@ -28,5 +28,25 @@
     "viewer.story.label": "الشرح",
     "viewer.story.switch": "تبديل العرض: {view}",
     "viewer.story.next": "التبديل إلى {view}"
+  },
+  "ru": {
+    "viewer.story.label": "История",
+    "viewer.story.switch": "Переключить вид: {view}",
+    "viewer.story.next": "Переключить на {view}"
+  },
+  "th": {
+    "viewer.story.label": "เรื่องราว",
+    "viewer.story.switch": "สลับมุมมอง: {view}",
+    "viewer.story.next": "สลับเป็น {view}"
+  },
+  "ja": {
+    "viewer.story.label": "ストーリー",
+    "viewer.story.switch": "表示を切り替え: {view}",
+    "viewer.story.next": "{view} に切り替え"
+  },
+  "pt-BR": {
+    "viewer.story.label": "História",
+    "viewer.story.switch": "Alternar visualização: {view}",
+    "viewer.story.next": "Alternar para {view}"
   }
 }

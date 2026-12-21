@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -249,11 +249,15 @@ test('compiler and artifact checks both report independent shared arrowheads', (
       {id:'b',lane:'top',col:1,type:'backend',label:'B'},
       {id:'c',lane:'bottom',col:2,type:'backend',label:'C'},
     ],
-    edges:['a','b'].map(from=>({id:from,from,to:'c',fromSide:'bottom',toSide:'top',channelY:180,variant:from==='a'?'emphasis':'dashed'})),
+    edges:['b','a'].map(from=>({id:from,from,to:'c',fromSide:'bottom',toSide:'top',channelY:180,variant:from==='a'?'emphasis':'dashed'})),
   };
   const result=compileWorkflow({workflow,qualityProfile:'standard'});
   assert.equal(result.ok,true,JSON.stringify(result));
-  assert.equal(result.receipt.diagnostics.filter(d=>d.code==='composition/arrowhead-collision').length,1);
+  const collisions = result.receipt.diagnostics.filter(d=>d.code==='composition/arrowhead-collision');
+  assert.equal(collisions.length, 1);
+  const { subject, evidence } = collisions[0];
+  assert.equal(workflow.edges[subject.index].id, subject.edge);
+  assert.equal(workflow.edges[evidence.otherRelationship.index].id, evidence.otherEdge);
   const checked=checkGeometry(t,result.svg.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,''),'standard');
   assert.equal(checked.composition.metrics.arrowheadCollisions,1);
 });

@@ -1061,11 +1061,67 @@
     overview.querySelectorAll('[data-finding]').forEach(function (el) { el.addEventListener('click', function () { showFinding(el.getAttribute('data-finding')); }); });
     wireTasks(overview);
   }
+  function copyTextToClipboard(text, container) {
+    function mountTarget(preferred) {
+      var topDialog = preferred && typeof preferred.closest === 'function' ? preferred.closest('dialog[open]') : null;
+      if (topDialog) return topDialog;
+      var openDialog = typeof document.querySelector === 'function' ? document.querySelector('dialog[open]') : null;
+      if (openDialog) return openDialog;
+      return document.body;
+    }
+    function fallbackCopy() {
+      var previousFocus = document.activeElement;
+      var field = document.createElement('textarea');
+      var copied = false;
+      field.value = text;
+      field.setAttribute('readonly', '');
+      field.setAttribute('aria-hidden', 'true');
+      field.setAttribute('tabindex', '-1');
+      field.style.position = 'fixed';
+      field.style.left = '-9999px';
+      field.style.top = '0';
+      field.style.width = '1px';
+      field.style.height = '1px';
+      field.style.opacity = '0';
+      field.style.pointerEvents = 'none';
+      var host = mountTarget(container);
+      if (!host) return false;
+      try {
+        host.appendChild(field);
+        if (typeof field.focus === 'function') {
+          try { field.focus({ preventScroll: true }); } catch (_) { try { field.focus(); } catch (_) {} }
+        }
+        if (typeof field.select === 'function') field.select();
+        if (typeof field.setSelectionRange === 'function') field.setSelectionRange(0, text.length);
+        var hasSelection = typeof field.selectionStart === 'number' && typeof field.selectionEnd === 'number'
+          ? field.selectionStart === 0 && field.selectionEnd >= text.length
+          : true;
+        if (hasSelection && typeof document.execCommand === 'function') {
+          copied = Boolean(document.execCommand('copy'));
+        }
+      } catch (_) {
+        copied = false;
+      } finally {
+        if (typeof field.remove === 'function') field.remove();
+        if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+          try { previousFocus.focus({ preventScroll: true }); } catch (_) { try { previousFocus.focus(); } catch (_) {} }
+        }
+      }
+      return copied;
+    }
+    var policy = document.permissionsPolicy || document.featurePolicy;
+    var allowed = !policy || typeof policy.allowsFeature !== 'function' || policy.allowsFeature('clipboard-write');
+    if (allowed && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        return Promise.resolve(navigator.clipboard.writeText(text)).then(function () { return true; }).catch(fallbackCopy);
+      } catch (_) {}
+    }
+    return Promise.resolve(fallbackCopy());
+  }
   async function copyText(text, status, preview, success, box) {
     preview.value = text;
-    try {
-      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error(tr("Clipboard unavailable"));
-      await navigator.clipboard.writeText(text);
+    var copied = await copyTextToClipboard(text, box || overview);
+    if (copied) {
       status.textContent = '';
       var source = status.id === 'start-status' ? overview.querySelector('.start-copy') : overview.querySelector('.brief-copy');
       if (source && source.querySelector('svg')) confirmCopy(source);
@@ -1073,7 +1129,7 @@
         var action = box.querySelector('.quick-copy, .task-copy');
         if (action && action.querySelector('svg')) confirmCopy(action);
       }
-    } catch (error) {
+    } else {
       if (box) { box.hidden = false; box.open = true; }
       preview.focus(); preview.select(); status.textContent = tr('Automatic copy unavailable. Select the text below to copy it manually.');
     }
@@ -1250,12 +1306,13 @@
       refresh.addEventListener('click', prepare);
       var copyTask = async function () {
         var p = await prepare(); if (!p || !box.isConnected) return;
-        try {
-          if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error(tr("Clipboard unavailable"));
-          await navigator.clipboard.writeText(p.markdown);
+        var copied = await copyTextToClipboard(p.markdown, box);
+        if (copied) {
           if (quickCopy) confirmCopy(quickCopy);
           else say(tr('Copied AI task. Paste it into your coding AI. ') + describe(p));
-        } catch (error) { box.open = true; preview.focus(); preview.select(); say(tr("Automatic copy unavailable. The task text is selected; press Ctrl+C or copy it manually. ") + describe(p)); }
+        } else {
+          box.open = true; preview.focus(); preview.select(); say(tr("Automatic copy unavailable. The task text is selected; press Ctrl+C or copy it manually. ") + describe(p));
+        }
       };
       copy.addEventListener('click', copyTask);
       if (quickCopy) quickCopy.addEventListener('click', copyTask);
@@ -1765,7 +1822,21 @@
     if (copy) copy.addEventListener('click', function () {
       var text = tr('{from} → {to}: {count} imports in the code', { from: compLabel(from), to: compLabel(to), count: e.weight }) + (undrawn ? tr(', not drawn on the architecture diagram') : '') + '.\n' + e.evidence.map(function (v) { return '- ' + v.file + ':' + (v.line || '?') + ' → ' + v.to; }).join('\n');
       var status = panel.querySelector('.fly-status');
-      (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { status.textContent = tr('Copied'); }, function () { status.textContent = tr('Automatic copy unavailable. Select the text below to copy it manually.'); var area = document.createElement('textarea'); area.readOnly = true; area.className = 'task-preview'; area.value = text; status.after(area); area.select(); });
+      copyTextToClipboard(text, panel).then(function (copied) {
+        if (copied) {
+          status.textContent = tr('Copied');
+          return;
+        }
+        status.textContent = tr('Automatic copy unavailable. Select the text below to copy it manually.');
+        var area = status.nextElementSibling && status.nextElementSibling.tagName === 'TEXTAREA'
+          ? status.nextElementSibling
+          : document.createElement('textarea');
+        area.readOnly = true;
+        area.className = 'task-preview';
+        area.value = text;
+        if (!area.isConnected) status.after(area);
+        area.select();
+      });
     });
     var heading = panel.querySelector('h3'); heading.tabIndex = -1; heading.focus({ preventScroll: true });
   }

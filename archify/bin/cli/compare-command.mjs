@@ -60,10 +60,15 @@ function extractCompareOptions(args) {
   const positional = [];
   let receipt;
   let json = false;
+  let embedSnapshots = true;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--json') {
       json = true;
+      continue;
+    }
+    if (arg === '--no-embed-snapshots') {
+      embedSnapshots = false;
       continue;
     }
     const inlineReceipt = arg.startsWith('--receipt=');
@@ -84,7 +89,7 @@ function extractCompareOptions(args) {
     });
     positional.push(arg);
   }
-  return { positional, receipt, json };
+  return { positional, receipt, json, embedSnapshots };
 }
 
 function compareCommitError(message, code, details = {}) {
@@ -525,7 +530,7 @@ function parseCompareArguments(args) {
     });
   }
   if (!type || !baseInput || !headInput || options.positional.length > 4) {
-    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json]', {
+    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json] [--no-embed-snapshots]', {
       code: 'cli/usage',
       supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
     });
@@ -1008,11 +1013,14 @@ async function commandCompare(args, { prepare = false } = {}) {
       baseSvg,
       deltaSvg,
       headSvg,
-      baseHtml: baseResult.html,
-      headHtml: headResult.html,
+      baseHtml: options.embedSnapshots ? baseResult.html : '',
+      headHtml: options.embedSnapshots ? headResult.html : '',
       artifactCss: extractArtifactCss(headResult.html),
+      embedSnapshots: options.embedSnapshots,
     });
-    const deltaValidation = validateArchitectureDeltaHtml(html, artifactIr);
+    const deltaValidation = validateArchitectureDeltaHtml(html, artifactIr, {
+      embedSnapshots: options.embedSnapshots,
+    });
     fs.writeFileSync(htmlCandidate, html);
     if (outputCapture.mode !== null) fs.chmodSync(htmlCandidate, outputCapture.mode);
     const artifact = fs.readFileSync(htmlCandidate);

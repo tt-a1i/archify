@@ -10,6 +10,28 @@ import {
   documentTest, formalDocument, pageValue, keyboardActivate, keyboardPress, generateFollowUpPage, followUpNavigation,
 } from './helpers/explainer-browser.mjs';
 
+async function waitForPageState(browser, condition, message, stableMs = 0, describe = null) {
+ const matched = await pageValue(browser,`(async () => {
+  const deadline = performance.now() + 5000;
+  let since;
+  do {
+   if (${condition}) {
+    since ??= performance.now();
+    if (performance.now() - since >= ${stableMs}) return true;
+   } else {
+    since = undefined;
+   }
+   await new Promise(requestAnimationFrame);
+  } while (performance.now() < deadline);
+  return false;
+ })()`);
+ if (!matched && describe) {
+  const details = await pageValue(browser, describe);
+  assert.equal(matched, true, `${message} (${JSON.stringify(details)})`);
+ }
+ assert.equal(matched, true, message);
+}
+
 test('native Viewer inspection finds srcdoc iframes with either CDP parent field',async()=>{
  for (const field of ['parentFrameId','parentId']) {
   const frameId='outer';
@@ -71,12 +93,18 @@ test('retry layout and referenced node explanations remain readable and keyboard
    const accessible=tree.nodes.find(node=>node.role?.value==='button'&&node.name?.value==='Check?');
    assert.equal(accessible?.description?.value,text.replaceAll('`',''),'assistive readers get the same current paragraph');
   }
-  await pageValue(browser,'document.querySelector(\'#retry [data-node-id="check"]\').focus();document.querySelector(".source-card").hidden=true');
+  // Exercise delayed dismissal on a real blur before measuring normal Tab order.
+  await pageValue(browser,`document.querySelector('#retry [data-node-id="check"]').blur()`);
+  await waitForPageState(browser,`document.querySelector('.source-card').hidden`, 'blur dismisses the source card');
+  await keyboardActivate(browser,'#retry [data-node-id="check"]','Escape');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
   const nextFocus = await pageValue(browser,'document.activeElement.dataset.qaKey');
   assert.ok(nextFocus, 'the invoking node has a normal next keyboard destination');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
-  assert.equal(await pageValue(browser,'new Promise(resolve=>setTimeout(()=>{const card=document.querySelector(".source-card");resolve(!card.hidden&&document.activeElement===card.querySelector("a"));},220))'),true,'Tab reaches a paragraph link that remains visible after the hide delay');
+  // An immediate match could miss a pending dismissal from the opener's blur.
+  await waitForPageState(browser,`!document.querySelector('.source-card').hidden &&
+    document.activeElement === document.querySelector('.source-card a')`,
+    'Tab reaches a paragraph link that remains visible through the hide delay', 160);
   await keyboardActivate(browser,'.source-card a','Tab',true);
   assert.equal(await pageValue(browser,'document.activeElement===document.querySelector(\'#retry [data-node-id="check"]\')'),true,'Shift+Tab returns to the invoking node');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
@@ -135,14 +163,26 @@ async function hostedPreset(artifact,dir){
  const browser=await pool.acquire();try {
   await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   await keyboardActivate(browser,'[data-block-type=steps] [data-diagram-hash="focus=api"]');
-  // The host applies the page's preset once the Viewer reports ready.
-  let viewer;for(let attempt=0;attempt<40;attempt++){viewer=await inspectNativeViewer(browser);if(viewer.available&&viewer.preset==='editorial')break;await new Promise(resolve=>setTimeout(resolve,50));}
+  // The preset is applied before the child restores focus and reports it after paint.
+  await waitForPageState(browser,`document.querySelector('#diagram-dialog').dataset.nativeFocus`,
+    'the hosted Viewer finishes its initial focus request');
+  const viewer=await inspectNativeViewer(browser);
   assert.equal(viewer.preset,'editorial',JSON.stringify(viewer));
   assert.deepEqual(viewer.badges,['none','none'],'The header badge and the plate stay off in a hosted Viewer');
   // Enter the hosted frame as a reader would. Chrome 158 keeps child focus
   // on body when DevTools calls .focus() before the host enters that frame.
-  await keyboardActivate(browser,'[data-close-diagram]','Tab');
-  assert.equal(await pageValue(browser,`document.activeElement.matches('#diagram-dialog iframe')`),true,'Tab enters the native Viewer from the dialog close button');
+  // Wait for the dialog and iframe layout to settle after Target.detachFromTarget
+  // and focus emulation before dispatching Tab across the frame boundary.
+  await waitForPageState(browser,`(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),r=f?.getBoundingClientRect();return Boolean(d?.open&&d.dataset.nativeReady==='true'&&d.querySelector('.dialog-loading')?.hidden&&r&&r.width>0&&r.height>0);})()`,
+    'the hosted Viewer dialog and iframe are ready for keyboard focus');
+  await browser.cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true},await browser.sessionPromise);
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  assert.equal(await pageValue(browser,`(function(){const e=document.querySelector('[data-close-diagram]');if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e;})()`),true,'[data-close-diagram]');
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  await keyboardPress(browser,'Tab');
+  await waitForPageState(browser,`document.activeElement.matches('#diagram-dialog iframe')`,
+    'Tab enters the native Viewer from the dialog close button', 0,
+    `(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),a=document.activeElement,r=f?.getBoundingClientRect();return {activeTag:a?.tagName||null,activeId:a?.id||null,activeClass:a?.className||null,activeHtml:a?.outerHTML?.slice(0,240)||null,hasFocus:document.hasFocus(),dialogOpen:Boolean(d?.open),nativeReady:d?.dataset.nativeReady||null,loadingHidden:Boolean(d?.querySelector('.dialog-loading')?.hidden),iframeRect:r?{width:r.width,height:r.height}:null};})()`);
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:viewer.targetId,flatten:true});
   try {
    const lens=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{document.querySelector('#btn-semantic-lens').click();return {title:document.querySelector('#semantic-lens-title').textContent,instruction:document.querySelector('.semantic-lens-instruction').textContent,backendKind:document.querySelector('.semantic-lens-kind[data-kind="backend"]')?.textContent||''};})()`,returnByValue:true},attached.sessionId);
@@ -326,8 +366,8 @@ test('text names light their diagram nodes and walk-throughs step through steps 
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache','redis | api | Return cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
  const flow=compileExplainerDiagram('workflow',['alert | Alert','check | Check signal','fix | Fix','alert > check','check > fix'],{title:'Triage',id:'flow',quality:'showcase'});
- const doc=formalDocument();doc.meta.id='walk-browser';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'why',type:'prose',text:'The API asks Redis first, and Redis answers from memory.'},{id:'step',type:'steps',items:[{id:'read-step',text:'Read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}},{id:'return-step',text:'Return cache',target:{diagram:'native',node:'redis',edges:['redis-to-api-1']}}]}]});
- doc.panels.push({id:'triage',title:'How is it handled?',blocks:[{id:'flow',type:'diagram',diagramType:'workflow',spec:flow}]});
+ const doc=formalDocument();doc.meta.id='walk-browser';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'why',type:'prose',text:'The API asks Redis first, and Redis answers from memory.'},{id:'step',type:'steps',items:[{id:'read-step',text:'After checking [Check signal](node:flow.check), read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}},{id:'return-step',text:'Return cache',target:{diagram:'native',node:'redis',edges:['redis-to-api-1']}}]}]});
+ doc.panels.push({id:'triage',title:'How is it handled?',blocks:[{id:'flow',type:'diagram',diagramType:'workflow',spec:flow},{id:'flow-note',type:'steps',items:[{id:'flow-single',text:'Inspect triage',target:{diagram:'flow',node:'check'}}]}]});
  const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'walk.json'),quality:'showcase'});
  const file=artifact('walk',renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
  const browser=await pool.acquire();try {
@@ -337,12 +377,14 @@ test('text names light their diagram nodes and walk-throughs step through steps 
    const redis=document.querySelector('#why .term[data-node="redis"]');redis.dispatchEvent(new MouseEvent('mouseenter'));
    const lit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);redis.dispatchEvent(new MouseEvent('mouseleave'));
    const step=document.querySelector('#return-step');step.dispatchEvent(new MouseEvent('mouseenter'));const stepHover=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);step.dispatchEvent(new MouseEvent('mouseleave'));const cleared=!document.querySelector('#native .reader-highlight');
-   const steps=document.querySelector('ol.steps').previousElementSibling;steps.click();document.querySelector('.walk-bar [data-walk=next]').click();
+   const steps=document.querySelector('ol.steps').previousElementSibling;steps.click();
+   const firstCurrent=document.querySelector('.walk-current')?.id,firstStepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId),firstFlowLit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
+   document.querySelector('.walk-bar [data-walk=next]').click();
    const current=document.querySelector('.walk-current')?.id,stepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
    document.querySelector('.walk-bar [data-walk=end]').click();const ended=!document.querySelector('.walk-bar')&&!document.querySelector('.walk-current');
    const messages=document.querySelector('#native figcaption .walk-start');messages.click();
    const text=document.querySelector('.walk-text').textContent;
-   return {terms,lit,stepHover,cleared,current,stepLit,ended,text};})()`);
+   return {terms,lit,stepHover,cleared,firstCurrent,firstStepLit,firstFlowLit,current,stepLit,ended,text};})()`);
   assert.deepEqual(result.terms,['API','Redis'],'each name is linked once per panel');
   assert.deepEqual(result.lit,['redis']);
   const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#flow figcaption .walk-start');start.click();const hidden=start.hidden;document.querySelector('.walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('.walk-text').textContent;document.querySelector('.walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:!start.hidden&&!document.querySelector('.walk-bar')};})()`);
@@ -352,6 +394,9 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   assert.equal(flowWalk.restored,true);
   assert.deepEqual(result.stepHover.sort(),['redis','redis-to-api-1'],'hovering anywhere in a step lights its node and edge');
   assert.equal(result.cleared,true);
+  assert.equal(result.firstCurrent,'read-step');
+  assert.ok(result.firstStepLit.includes('api-to-redis-1'),'step walkthrough follows explicit target over prose link');
+  assert.deepEqual(result.firstFlowLit,[],'step walkthrough does not highlight prose-linked workflow');
   assert.equal(result.current,'return-step');
   assert.ok(result.stepLit.includes('redis-to-api-1'));
   assert.equal(result.ended,true);
@@ -393,9 +438,12 @@ test('embedded lifecycle outcomes keep their semantic colours on screen and in p
   async function checkColours(style,theme,media='screen') {
    const {previews,colours,backend}=await pageValue(browser,`(()=>{
     Object.assign(document.documentElement.dataset,{style:${JSON.stringify(style)},theme:${JSON.stringify(theme)}});
+    document.querySelectorAll('.diagram-preview').forEach(preview=>preview.dataset.theme=${JSON.stringify(theme)});
     const probe=document.createElement('span');document.body.append(probe);
     const colour=name=>{probe.style.color='var(--'+name+')';return getComputedStyle(probe).color;};
     const colours={good:colour('good'),goodSoft:colour('good-soft'),bad:colour('bad'),badSoft:colour('bad-soft'),accentSoft:colour('accent-soft')};
+    document.querySelector('#services .diagram-preview').append(probe);
+    colours.card=colour('backend-card-fill');
     probe.remove();
     const previews=[...document.querySelectorAll('.diagram-preview svg[data-lifecycle-layout]')].map(svg=>{
      const state=id=>getComputedStyle(svg.querySelector('[data-node-id="'+id+'"] > rect:not(.c-mask)'));
@@ -413,8 +461,9 @@ test('embedded lifecycle outcomes keep their semantic colours on screen and in p
     assert.deepEqual(preview.success,[colours.goodSoft,colours.good,colours.good],`${label}: success state and transition`);
     assert.deepEqual(preview.failure,[colours.badSoft,colours.bad,colours.bad],`${label}: failure state and transition`);
    }
-   // Architecture cards keep their own fill (a plain card surface on classic light) and never take lifecycle outcome fills.
+   // Architecture keeps its own card wash, separate from lifecycle outcomes.
    assert.ok(![colours.goodSoft,colours.badSoft].includes(backend),`${context}: architecture does not take lifecycle outcome fills`);
+   if(theme==='light'||media==='print')assert.equal(backend,colours.card,`${context}: architecture uses the page's light card wash`);
    return [colours.goodSoft,colours.badSoft];
   }
   for(const style of ['editorial','clean','product','swiss']) {
@@ -481,10 +530,23 @@ test('phone native previews keep readable text with local keyboard scrolling and
   assert.ok(preview.minimum>=9.95,JSON.stringify(preview));
   assert.ok(preview.scrollWidth>preview.clientWidth,'Overwide diagrams scroll locally instead of shrinking labels');
   assert.equal(await pageValue(browser,'document.querySelector(".diagram-preview").tabIndex'),0);
-  const before=await pageValue(browser,'document.querySelector(".diagram-preview").scrollLeft');
-  await pageValue(browser,'document.querySelector(".diagram-preview").focus()');
+  // ArrowRight scrolls over several frames. Wait for the keyboard animation
+  // to finish before setting the position that PNG export must preserve.
+  const before=await pageValue(browser,`(()=>{
+    const preview=document.querySelector('.diagram-preview');
+    preview.focus();
+    window.keyboardScroll=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve(null),2000);
+      preview.addEventListener('scrollend',()=>{
+        clearTimeout(timeout);
+        resolve(preview.scrollLeft);
+      },{once:true});
+    });
+    return preview.scrollLeft;
+  })()`);
   for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39},await browser.sessionPromise);
-  const moved=await pageValue(browser,'new Promise(resolve=>{const start=performance.now();function check(){const left=document.querySelector(".diagram-preview").scrollLeft;if(left>0||performance.now()-start>2000)resolve(left);else requestAnimationFrame(check);}check();})');
+  const moved=await pageValue(browser,'window.keyboardScroll');
+  assert.notEqual(moved,null,'Keyboard scrolling finishes before export');
   assert.ok(moved>before,'ArrowRight moves the focused preview');
   const exported=await pageValue(browser,`(async()=>{
     const preview=document.querySelector('.diagram-preview');
@@ -504,7 +566,9 @@ test('phone native previews keep readable text with local keyboard scrolling and
   })()`);
   assert.equal(exported.type,'image/png');assert.equal(exported.width,780);
   assert.ok(exported.height<exported.originalHeight,'Export measures the shorter complete overview instead of retaining the enlarged scroll height');
-  assert.equal(exported.left,exported.afterLeft);assert.equal(exported.roots,1);
+  assert.equal(exported.left,preview.scrollWidth-preview.clientWidth);
+  assert.equal(exported.afterLeft,exported.left,'PNG export preserves the preview scroll position');
+  assert.equal(exported.roots,1);
 
   assert.equal(await pageValue(browser,'document.querySelector(".panel.diagram-panel").getBoundingClientRect().right<=innerWidth'),true);
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);

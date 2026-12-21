@@ -144,6 +144,71 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     Archify.exportMenu.isOpen()]`);
   const empty = { schemaVersion: 1, diagramTitle: 'Sample Web App', nodes: {}, edges: {} };
 
+  await t.test('pathless edge parts cannot open an editor or leave a broken selection', async () => {
+    await open();
+    const state = await run(`(() => {
+      const svg = document.querySelector('.diagram-container > svg');
+      svg.insertAdjacentHTML('beforeend',
+        '<g data-edge-id="orphan" data-edge-from="api" data-edge-to="db" tabindex="0"><rect width="10" height="10"/></g>' +
+        '<g data-edge-id="plate" data-edge-from="api" data-edge-to="db"><text>Detached label</text></g>');
+      Archify.directEdit.enter();
+      const orphan = svg.querySelector('[data-edge-id="orphan"]');
+      orphan.focus();
+      orphan.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true }));
+      orphan.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      svg.querySelector('[data-edge-id="plate"] text').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return [errors, document.getElementById('direct-edit-input').hidden, document.getElementById('direct-edit-edge').hidden];
+    })()`);
+    assert.deepEqual(state, [[], true, true]);
+    await click(sql);
+    assert.equal(await run("document.getElementById('direct-edit-edge').hidden"), false);
+    assert.deepEqual(await edits(), empty);
+  });
+
+  await t.test('missing screen matrices leave dragging inert and text editing usable', async () => {
+    await open();
+    const route = 'path[data-edge-id="cdn-to-lb"]';
+    await run(`document.querySelector('${route}').removeAttribute('data-composition-points');
+      document.querySelector('${route}').getScreenCTM = () => null;
+      Archify.directEdit.enter();
+      document.querySelector('.diagram-container > svg').getScreenCTM = () => null;
+      document.querySelector('${title}').getScreenCTM = () => null;`);
+    const start = await point(title);
+    await mouse('mousePressed', start);
+    await mouse('mouseMoved', { ...start, x: start.x + 20 });
+    await mouse('mouseReleased', { ...start, x: start.x + 20 });
+    assert.deepEqual(await edits(), empty);
+    await run("delete document.querySelector('.diagram-container > svg').getScreenCTM");
+    await change(title, 'New API');
+    assert.equal((await edits()).nodes.api.label, 'New API');
+    // A real path can still supply a label anchor without a points attribute.
+    await run(`document.querySelector('${route}').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    assert.equal(await focused(), 'direct-edit-input');
+    await send('Input.insertText', { text: 'TLS' });
+    await key('Enter');
+    assert.equal((await edits()).edges['cdn-to-lb'].label, 'TLS');
+    await run('Archify.directEdit.reset()');
+    assert.deepEqual(await run('errors'), []);
+  });
+
+  await t.test('clearing a sublabel tolerates an empty sigil or an icon without a transform', async () => {
+    await open();
+    const { shifted, ...result } = await run(`(() => {
+      const tile = document.querySelector('#node-users [data-sigil-anchor]');
+      const icon = tile.firstElementChild;
+      icon.removeAttribute('transform');
+      document.querySelector('#node-auth').insertAdjacentHTML('beforeend', '<g data-sigil-anchor=""></g>');
+      const edit = Archify.directEdit;
+      edit.enter();
+      const applied = edit.applyPatch({ ...edit.patch(), nodes: { users: { sublabel: '' }, auth: { sublabel: '' } } });
+      const shifted = icon.getAttribute('transform');
+      edit.undo();
+      return { applied, shifted, restored: icon.getAttribute('transform'), patch: edit.patch(), errors };
+    })()`);
+    assert.match(shifted, /^translate\(0 -?[\d.]+\)$/);
+    assert.deepEqual(result, { applied: true, restored: null, patch: empty, errors: [] });
+  });
+
   await open('&embed=1');
   await key('E', shift);
   assert.deepEqual(await mode(), [false, false, false]);
@@ -689,6 +754,98 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   const viewport = await run('Archify.view.logicalViewport()');
   assert.ok(viewport.scale > 1 && viewport.x + viewport.width >= card.x + card.width &&
     viewport.y + viewport.height >= card.y + card.height, 'camera reveals the moved card');
+
+  await t.test('wrapped labels keep a compact Sketch mask and restore the pill on edit and export', async () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json')));
+    const input = path.join(tmp, 'wrapped.architecture.json');
+    const artifact = path.join(tmp, 'wrapped.html');
+    const caption = 'Export --dry-run on success and replace run.json after checking permissions';
+    doc.connections.find(edge => edge.id === 'jwt-verification').label = caption;
+    doc.components.find(node => node.id === 'auth').tag = 'Production access controls';
+    fs.writeFileSync(input, JSON.stringify(doc));
+    await renderFixture('architecture', input, artifact);
+    await open('', artifact);
+    const plate = 'g[data-edge-id="jwt-verification"]';
+    const measure = () => run(`(() => {
+      const pill = document.querySelector('${plate} rect');
+      const text = pill.nextElementSibling;
+      const lines = [...text.querySelectorAll('tspan[x]')];
+      return { label: text.textContent, lines: lines.length, multiline: pill.hasAttribute('data-pill-multiline'),
+        stroke: getComputedStyle(pill).stroke, width: pill.getBBox().width, height: pill.getBBox().height,
+        longest: Math.max(...(lines.length ? lines : [text]).map(el => el.getComputedTextLength())) };
+    })()`);
+    const aligned = () => run(`['api', 'auth'].map(id => {
+      const g = document.querySelector('g[data-node-id="' + id + '"]');
+      const tile = g.querySelector('.sigil-badge').getBoundingClientRect();
+      const title = g.querySelector('text[data-node-label]');
+      const card = g.querySelector('rect').getBoundingClientRect();
+      const matrix = title.getScreenCTM();
+      const baseline = new DOMPoint(0, Number(title.getAttribute('y'))).matrixTransform(matrix).y;
+      const target = id === 'api' ? card.top + card.height / 2 : baseline - 4 * matrix.d;
+      const tag = g.querySelector('text[data-detail="fine"]');
+      return Math.abs(tile.top + tile.height / 2 - target) < 0.1
+        && (!tag || tag.getBoundingClientRect().top >= tile.bottom);
+    })`);
+    assert.deepEqual(await aligned(), [true, true]);
+    const classic = await measure();
+    assert.equal(classic.label, caption);
+    assert.equal(classic.lines, 4);
+    assert.equal(classic.stroke, 'none');
+    assert.equal(classic.multiline, true);
+    assert.equal(await run(`(() => {
+      const tag = document.querySelector('g[data-node-id="auth"] text[data-detail="fine"]');
+      const lines = [...tag.querySelectorAll('tspan')];
+      return !tag.hasAttribute('textLength') && lines.length === 2 && tag.textContent === 'Production access controls'
+        && lines.every(line => line.getComputedTextLength() <= Number(tag.dataset.cardWidth));
+    })()`), true);
+    await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
+    const sketch = await measure();
+    assert.equal(sketch.stroke, 'none');
+    assert.ok(sketch.width >= sketch.longest && sketch.width <= Math.max(classic.width, sketch.longest + 16),
+      JSON.stringify(sketch));
+    await key('E', shift);
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      edges: {'jwt-verification': { label: 'RPC' }}})`), true);
+    await run('Archify.layoutStability.whenStable()');
+    const edited = await measure();
+    assert.equal(edited.label, 'RPC');
+    assert.equal(edited.multiline, false);
+    assert.notEqual(edited.stroke, 'none');
+    assert.ok(edited.width >= edited.longest && edited.width < 48 && edited.height <= 18, JSON.stringify(edited));
+    await download('svg');
+    assert.deepEqual(await run(`(() => {
+      const g = new DOMParser().parseFromString(body, 'image/svg+xml').querySelector('${plate}');
+      const pill = g.querySelector('rect');
+      return [g.querySelector('text').textContent, pill.hasAttribute('data-pill-multiline'),
+        Number(pill.getAttribute('width')), Number(pill.getAttribute('height')), Number(pill.getAttribute('rx'))];
+    })()`), ['RPC', false, edited.width, edited.height, edited.height / 2]);
+    await click('#edit-reset');
+    assert.deepEqual(await measure(), sketch);
+    await run("Archify.preset.apply('classic'); Archify.layoutStability.whenStable()");
+    assert.deepEqual(await measure(), classic);
+
+    const captionOpacity = () => run(`[...document.querySelectorAll('${plate} rect, ${plate} text')]
+      .map(el => getComputedStyle(el).opacity)`);
+    await click(plate + ' text');
+    await click('#edit-visibility');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-label');
+    await send('Input.insertText', { text: 'RPC' });
+    await key('Enter');
+    assert.equal((await measure()).label, 'RPC');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-undo');
+    assert.deepEqual(await measure(), classic);
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-reset');
+    assert.deepEqual(await captionOpacity(), ['1', '1']);
+
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      nodes: { auth: { sublabel: '' } }})`), true);
+    assert.deepEqual(await aligned(), [true, true]);
+    await click('#edit-reset');
+    assert.deepEqual(await aligned(), [true, true]);
+  });
 
   await t.test('editing a tagged icon card keeps its text column, tone and reset geometry', async () => {
     const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json')));

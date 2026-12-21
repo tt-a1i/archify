@@ -1,9 +1,11 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { run, sha256, skillRoot, tmp } from './helpers/cli.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
+import { compactJs } from '../scripts/generate-viewer.mjs';
 import { excalidrawScene, svgToExcalidraw } from '../archify/renderers/shared/excalidraw-export.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
@@ -11,9 +13,15 @@ const diagram = name => fs.readFileSync(path.join(skillRoot, '..', 'examples', n
 const ofType = (scene, type) => scene.elements.filter(el => el.type === type);
 
 test('the standalone Viewer bundles the same converter as the installed CLI', () => {
-  const source = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
-  const bundled = String(excalidrawScene).replace(/^(.+)$/gm, '      $1');
-  assert.ok(source.includes(bundled), 'Refresh the excalidrawScene block in viewer/export.js before generating the Viewer.');
+  const exportSource = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
+  assert.equal(
+    exportSource.split('/* ARCHIFY:EXCALIDRAW_SCENE */').length,
+    2,
+    'viewer/export.js must inject excalidrawScene through its marker rather than copying it manually.',
+  );
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const bundled = compactJs(String(excalidrawScene));
+  assert.ok(template.includes(bundled), 'Regenerate archify/assets/template.html after editing excalidrawScene.');
 });
 
 function checkScene(scene, leftAlignedCards = false) {
@@ -154,8 +162,8 @@ for (const [type, inputName, nodes, edges] of [
 
 test('the same SVG and offline artifact preserve full routed geometry, decoded labels and both marker ends', () => {
   const svg = '<svg viewBox="0 0 300 200"><title>Queue &amp; DB</title>' +
-    '<g data-node-id="x" data-node-label="A &lt; B" data-node-sublabel="早安"><rect x="10" y="20" width="100" height="50" class="c-backend"/></g>' +
-    '<path data-edge-from="x" data-edge-key="0" class="a-security" d="M110 50 L250 95" data-composition-points="110,50;132.5,50;132.5,95;250,95" marker-start="url(#a)" marker-end="url(#b)"/>' +
+    '<g data-node-id="x" data-node-label="A &lt; B" data-node-sublabel="早安" data-node-detail="A &amp; B"><rect x="10" y="20" width="100" height="50" class="c-backend"/></g>' +
+    '<path data-edge-from="x" data-edge-key="0" data-edge-detail="When x &lt; 3" class="a-security" d="M110 50 L250 95" data-composition-points="110,50;132.5,50;132.5,95;250,95" marker-start="url(#a)" marker-end="url(#b)"/>' +
     '<g data-edge-from="x" data-edge-key="0"><text x="156" y="91">read &amp; write</text></g>' +
     '<path class="tree-edge" d="M250,95 L220,95 220,125"/>' +
     '</svg>';
@@ -165,6 +173,8 @@ test('the same SVG and offline artifact preserve full routed geometry, decoded l
   assert.deepEqual(scene, svgToExcalidraw(html));
   assert.equal(labeled(scene, 'A < B'), labeled(scene, '早安'));
   const arrow = labeled(scene, 'read & write');
+  assert.equal(labeled(scene, 'A < B').customData.detail, 'A & B');
+  assert.equal(arrow.customData.detail, 'When x < 3');
   assert.deepEqual([arrow.x, arrow.y], [110, 50]);
   assert.deepEqual(arrow.points, [[0, 0], [22.5, 0], [22.5, 45], [140, 45]]);
   assert.equal(arrow.startArrowhead, 'arrow');
@@ -225,7 +235,7 @@ test('changed edges retain a mark without a label and never duplicate an SVG pre
 });
 
 test('the shared abort exit keeps its outlined frame behind the deployment states and routes', () => {
-  const html = fs.readFileSync(path.join(skillRoot, '../docs/gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
+  const html = fs.readFileSync(siteArtifact('gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
   const scene = svgToExcalidraw(html);
   const frame = ofType(scene, 'rectangle').find(el => el.strokeStyle === 'dashed');
   assert.ok(frame);

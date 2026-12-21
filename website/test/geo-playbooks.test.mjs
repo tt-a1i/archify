@@ -1,0 +1,248 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'parse5';
+import { parseSitemap } from '../scripts/indexnow.mjs';
+import { pageFaqs } from '../src/data/page-faqs.mjs';
+
+const website = fileURLToPath(new URL('../', import.meta.url));
+const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
+const output = path.join(website, cloudflare ? 'dist-cloudflare' : 'dist');
+const origin = cloudflare ? 'https://archify.si/' : 'https://tt-a1i.github.io/archify/';
+const extension = cloudflare ? '' : '.html';
+const nodes = node => [node, ...(node.childNodes || []).flatMap(nodes)];
+const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
+const text = node => node?.nodeName === '#text' ? node.value : (node?.childNodes || []).map(text).join('');
+
+const specs = [
+  {
+    page: 'mermaid-alternative',
+    sectionIds: ['verdict', 'why-overlap', 'migration-replay', 'post-gen-edit', 'try-migration', 'faq'],
+    expectedCols: [3, 4],
+    requiredFacts: [
+      'mermaid-migration.workflow.json',
+      'shortEndpointSegmentCount',
+      'minSegmentPx',
+      '405.2',
+      '338.6',
+      '551.3',
+      '510.3',
+      '8.00 px',
+      '7.37 px',
+      '14.3 px',
+      '11.8 px',
+      'Shift+E',
+      'archify export-excalidraw',
+      'archify story pptx',
+    ],
+  },
+  {
+    page: 'claude-code-codex-diagrams',
+    sectionIds: ['install', 'workflow-flowchart', 'workflow-codebase', 'workflow-pr', 'tool-choice', 'troubleshooting', 'faq'],
+    expectedCols: [3, 2, 4, 2],
+    requiredFacts: [
+      '--agent claude-code',
+      '--agent codex',
+      '--agent cursor',
+      'archify-pr',
+      'archify-action',
+      'analysis-path: .',
+      'github-token: ${{ github.token }}',
+      'pull-requests: write',
+      'drift-status=skipped',
+      'fail-on-drift',
+      'preview-base-url',
+      '--platform gitlab',
+      'pr attach',
+      'kotlin',
+      'archify story pptx',
+      'Shift+E',
+      'doctor',
+      'draw.io MCP',
+      'Excalidraw MCP',
+      'Mermaid',
+    ],
+  },
+  {
+    page: 'offline-edit-excalidraw-pptx',
+    sectionIds: ['verdict', 'direct-edit', 'presets-export', 'pptx-stage', 'comparison', 'workflow', 'faq'],
+    expectedCols: [3, 6],
+    requiredFacts: [
+      'Apache-2.0',
+      'Shift+E',
+      'movable',
+      'labels',
+      '.patch.json',
+      'sketch',
+      'pastel',
+      'playbook',
+      'notebook',
+      'archify export-excalidraw',
+      'archify story pptx',
+      'myksyut/archify-editor',
+      'mermaid2pptx',
+      'CLI',
+      'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes',
+    ],
+  },
+  {
+    page: 'pr-diff-ci-drift',
+    sectionIds: ['verdict', 'github-action', 'language-matrix', 'gitlab-mr', 'comparison', 'troubleshooting', 'faq'],
+    expectedCols: [3, 6, 2],
+    requiredFacts: [
+      'Apache-2.0',
+      'integrations/github-action/action.yml',
+      'archify-action',
+      'arvindand/archify-pr-action',
+      'analysis-path: .',
+      'mode: auto',
+      'fail-on-drift',
+      'github-token: ${{ github.token }}',
+      'pull-requests: write',
+      'preview-base-url',
+      'drift-status=skipped',
+      'kotlin',
+      '--platform gitlab',
+      'pr attach',
+      'SAFE',
+    ],
+  },
+  {
+    page: 'local-offline-private-codebase',
+    sectionIds: ['verdict', 'privacy-boundary', 'local-analysis', 'offline-html', 'comparison', 'airgapped-setup', 'faq'],
+    expectedCols: [3, 3, 5],
+    requiredFacts: [
+      'Apache-2.0',
+      'Shift+E',
+      'Ollama',
+      'code-analysis prepare',
+      'kotlin',
+      'rust.offline',
+      'archify.zip',
+      'Eraser.io',
+      'Lucidchart',
+      'IcePanel',
+      'doctor',
+      'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes',
+    ],
+  },
+];
+
+for (const spec of specs) {
+  for (const lang of ['en', 'zh']) {
+    test(`${lang} ${spec.page} exposes verified facts, matching FAQPage JSON-LD, intact tables, valid TOC, and zero videos`, () => {
+      const prefix = lang === 'zh' ? 'zh/' : '';
+      const file = `${prefix}${spec.page}.html`;
+      const rawHtml = fs.readFileSync(path.join(output, file), 'utf8');
+      const documentUrl = new URL(`${prefix}${spec.page}${extension}`, origin);
+      const all = nodes(parse(rawHtml));
+      const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
+      const article = all.find(node => node.tagName === 'article');
+      assert.ok(article, file);
+      assert.equal(nodes(article).filter(node => node.tagName === 'h1').length, 1, `${file}: single H1`);
+      assert.equal(all.filter(node => node.tagName === 'video').length, 0, `${file}: no video embeds`);
+      assert.doesNotMatch(rawHtml, /https:\/\/tt-a1i\.github\.io/, `${file}: no github.io URLs`);
+      assert.doesNotMatch(rawHtml, /aggregateRating|reviewCount|ratingValue/, `${file}: no rating claims`);
+      assert.doesNotMatch(rawHtml, /Apache-2\.0\s*\/\s*MIT/i, `${file}: strictly Apache-2.0 only`);
+
+      const title = text(all.find(node => node.tagName === 'title'));
+      if (lang === 'en') assert.ok([...title].length <= 65, `${file}: EN title too long (${[...title].length})`);
+
+      const visible = text(article);
+      for (const fact of spec.requiredFacts) {
+        assert.ok(visible.includes(fact), `${file}: missing verified fact ${fact}`);
+      }
+
+      const tables = nodes(article).filter(node => node.tagName === 'table');
+      assert.equal(tables.length, spec.expectedCols.length, `${file}: table count`);
+      tables.forEach((table, tableIndex) => {
+        const expected = spec.expectedCols[tableIndex];
+        const rows = nodes(table).filter(node => node.tagName === 'tr');
+        const headers = nodes(rows[0]).filter(node => node.tagName === 'th');
+        assert.equal(headers.length, expected, `${file}: table ${tableIndex} header cols`);
+        for (const row of rows.slice(1)) {
+          const cells = nodes(row).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+          assert.equal(cells.length, expected, `${file}: table ${tableIndex} row cols (no truncated pipe)`);
+          for (const cell of cells) assert.ok(cell.length > 0, `${file}: non-empty table cell`);
+        }
+      });
+
+      const toc = all.find(node => attr(node, 'class') === 'article-toc');
+      const tocLinks = nodes(toc).filter(node => node.tagName === 'a');
+      assert.deepEqual(tocLinks.map(link => new URL(attr(link, 'href'), base).hash.slice(1)), spec.sectionIds, `${file}: TOC section IDs`);
+      for (const link of tocLinks) {
+        const destination = new URL(attr(link, 'href'), base);
+        assert.equal(destination.origin + destination.pathname, documentUrl.origin + documentUrl.pathname, `${file}: TOC stays on page`);
+        const id = decodeURIComponent(destination.hash.slice(1));
+        const anchor = nodes(article).find(node => attr(node, 'id') === id);
+        assert.ok(anchor, `${file}: TOC target ${id}`);
+        const boundary = anchor.parentNode.tagName === 'p' ? anchor.parentNode : anchor;
+        const siblings = boundary.parentNode.childNodes;
+        const next = siblings.slice(siblings.indexOf(boundary) + 1).find(node => node.tagName);
+        const heading = next?.tagName === 'h2' ? next : nodes(next).find(node => node.tagName === 'h2');
+        assert.equal(heading?.tagName, 'h2', `${file}#${id}: anchor precedes h2`);
+        assert.equal(text(heading), text(link), `${file}#${id}: TOC label matches heading`);
+      }
+
+      const links = nodes(article).filter(node => node.tagName === 'a').map(node => new URL(attr(node, 'href'), base));
+      for (const url of links) {
+        if (url.origin !== new URL(origin).origin) continue;
+        const relative = decodeURIComponent(url.pathname).replace(new RegExp(`^/${cloudflare ? '' : 'archify/'}`), '');
+        const target = path.resolve(output, relative || 'index.html');
+        assert.ok(target.startsWith(`${output}${path.sep}`), `${file}: link escapes output ${url.href}`);
+        const candidates = [target, `${target}.html`, path.join(target, 'index.html')];
+        assert.ok(candidates.some(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile()), `${file}: dead internal link ${url.href}`);
+      }
+
+      const schema = JSON.parse(text(all.find(node => node.tagName === 'script' && attr(node, 'type') === 'application/ld+json')));
+      const articleSchema = schema['@graph'].find(item => item['@type'] === 'TechArticle');
+      assert.equal(articleSchema.url, `https://archify.si/${prefix}${spec.page}`);
+      assert.equal(articleSchema.inLanguage, lang === 'zh' ? 'zh-Hans' : 'en');
+      assert.ok(schema['@graph'].some(item => item['@type'] === 'BreadcrumbList'));
+
+      const faqSchema = schema['@graph'].find(item => item['@type'] === 'FAQPage');
+      assert.ok(faqSchema, `${file}: FAQPage schema`);
+      const faqItems = pageFaqs[spec.page];
+      const idx = lang === 'zh' ? 1 : 0;
+      assert.equal(faqSchema.mainEntity.length, faqItems.length, `${file}: FAQ count`);
+      const visibleNorm = visible.replace(/\s+/g, ' ');
+      faqSchema.mainEntity.forEach((entry, position) => {
+        assert.equal(entry.name, faqItems[position].question[idx]);
+        assert.equal(entry.acceptedAnswer.text, faqItems[position].answer[idx]);
+        assert.ok(visibleNorm.includes(entry.name), `${file}: visible FAQ question ${position}`);
+        assert.ok(visibleNorm.includes(entry.acceptedAnswer.text), `${file}: visible FAQ answer ${position}`);
+      });
+
+      const switcher = all.find(node => attr(node, 'data-language-switch') !== undefined);
+      const switched = new URL(attr(switcher, 'href'), base);
+      assert.equal(switched.pathname, new URL(`${lang === 'zh' ? '' : 'zh/'}${spec.page}${extension}`, origin).pathname);
+    });
+  }
+}
+
+test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () => {
+  const urls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
+  const slugs = [
+    'mermaid-alternative',
+    'claude-code-codex-diagrams',
+    'offline-edit-excalidraw-pptx',
+    'pr-diff-ci-drift',
+    'local-offline-private-codebase',
+  ];
+  for (const slug of slugs) {
+    assert.ok(urls.includes(`https://archify.si/${slug}`), `sitemap includes ${slug}`);
+    assert.ok(urls.includes(`https://archify.si/zh/${slug}`), `sitemap includes zh/${slug}`);
+  }
+  for (const lang of ['en', 'zh']) {
+    const prefix = lang === 'zh' ? 'zh/' : '';
+    for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
+      const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
+      for (const target of slugs) {
+        if (hub === target) continue;
+        assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
+      }
+    }
+  }
+});

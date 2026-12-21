@@ -368,6 +368,23 @@ test('Class: unknown endpoints get a joint verified pair and cycles withhold the
   assert.deepEqual(invalid.supportedFixes, []);
 });
 
+test('Class: a reference repair in an automatic grid edits only the confirmed endpoint', async t => {
+  const diagram = {
+    types: ['service', 'store', 'record'].map(id => ({ id, label: id, kind: 'class' })),
+    relationships: [
+      { from: 'service', to: 'strore', kind: 'dependency', label: 'uses' },
+      { from: 'store', to: 'record', kind: 'association' },
+    ],
+  };
+  const validate = fastShowcase(t, 'class');
+  const issue = failedDiagnostic(await validate(diagram), 'class/unknown-endpoint');
+  const repaired = applyVerifiedRepair(diagram, issue, 'class', 'source-confirmed-reference', [
+    { op: 'replace', path: '/relationships/0/to', value: 'store' },
+  ]);
+  assert.deepEqual(repaired.types, diagram.types);
+  assert.equal((await validate(repaired)).ok, true);
+});
+
 test('Class: a single valid endpoint keeps exact advice when several declared spellings match', async t => {
   const validate = fastShowcase(t, 'class');
   const diagram = {

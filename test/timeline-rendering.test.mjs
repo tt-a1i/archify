@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import { axisShowcase, failedDiagnostic, suggestedAxisWidth } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
@@ -243,6 +243,53 @@ test('timeline: long quiet periods become disclosed breaks, proportional inside 
   const flat = clone(large);
   flat.layout = { breaks: 'none' };
   assert.equal((await layoutOf(flat)).breaks.length, 0);
+});
+
+test('timeline: a clustered axis can shrink its only linear interval without separating coincident events', async () => {
+  const diagram = clone(small);
+  diagram.meta.timezone = 'UTC';
+  diagram.events = ['2026-01-01', '2026-02-05', '2026-02-06'].flatMap((day, index) =>
+    diagram.lanes.slice(0, 2).map(({ id: lane }) => ({
+      id: `${lane}-${index}`, title: `${lane} milestone`, lane, at: `${day}T12:00:00Z`, kind: index ? 'change' : 'action',
+    })));
+  const original = compileTimeline(diagram, { qualityProfile: 'standard' }).buildLayoutReport();
+  const fixed = compileTimeline({ ...diagram, layout: { width: 960 } }).buildLayoutReport();
+  assert.deepEqual(fixed, original);
+  const compiled = compileTimeline(diagram);
+  const report = compiled.buildLayoutReport();
+  assert.ok(report.viewBox[0] < original.viewBox[0]);
+  assert.equal(report.viewBox[1], original.viewBox[1]);
+  assert.equal(report.breaks.length, 1);
+  assert.equal(report.breaks[0].length, 35 * 86400000);
+  const anchors = ({ events }) => events.map(({ id, t, lane }) => [id, t, lane]);
+  assert.deepEqual(anchors(report), anchors(original));
+  assert.equal(new Set(report.events.map(event => event.x)).size, 3);
+  for (const [i, event] of report.events.entries()) {
+    assert.ok(!report.events.slice(i + 1).some(other => overlap(event, other)));
+  }
+  const linear = report.segments.find(segment => segment.end > segment.start);
+  assert.ok(linear.x1 - linear.x0 < report.viewBox[0] / 2);
+  for (const { t, x } of [...report.ticks, ...report.events].filter(point => point.t >= linear.start)) {
+    const fraction = (t - linear.start) / (linear.end - linear.start);
+    assert.ok(Math.abs(x - (linear.x0 + fraction * (linear.x1 - linear.x0))) < 0.02);
+  }
+  const svg = compiled.renderSvg();
+  assert.match(svg, /≈ 35 d/);
+  assert.match(svg, /quiet period\(s\) compressed/);
+  assert.match(svg, /data-legend=/);
+  const checked = checkRenderOutputHtml(svg);
+  assert.ok(checked.ok && checked.composition.metrics.minProjectedNodeTextPx >= 6);
+  const unbroken = compileTimeline({ ...diagram, layout: { breaks: 'none' } }).buildLayoutReport();
+  assert.equal(unbroken.breaks.length, 0);
+  assert.equal(unbroken.viewBox[0], original.viewBox[0]);
+  const stacked = { ...diagram, lanes: diagram.lanes.slice(0, 1),
+    events: diagram.events.map(event => ({ ...event, lane: diagram.lanes[0].id })) };
+  const dense = compileTimeline(stacked).buildLayoutReport();
+  assert.ok(dense.events.some(event => event.row > 0));
+  assert.deepEqual(dense, compileTimeline({ ...stacked, layout: { width: 960 } }).buildLayoutReport());
+  diagram.meta.locale = 'en';
+  diagram.meta.translations = { 'timeline.axis': 'Observed release and monitoring milestones across all services' };
+  assert.deepEqual((await layoutOf(diagram)).viewBox, original.viewBox, 'leave space for a long localized header');
 });
 
 test('timeline: simultaneous and close events stack instead of overprinting', async () => {

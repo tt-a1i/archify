@@ -4,38 +4,70 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.3.6-dev.1`. Not a stable release.
+> Development identity: `v3.4.1-dev.1`. Not a stable release.
 
 ### Added
 
-- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
-
-### Fixed
-
-- **Workflow diagnostics.** A backward `mainPath` step now identifies both columns and allows independent route retries. Verified layout suggestions can remove manual row offsets or swap two terminal columns while preserving every branch.
-- **Workflow controls.** Desktop controls stay below the diagram if they would cover a step, label or route on first view. Scroll down to reach them.
-- **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
-- **Automatic Architecture layout.** Tall chains can now fold at a neighboring link when a wide label at the midpoint would make the diagram too large.
-- **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
-- **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
-- **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.
-- **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.
-- **Architecture crossover review guidance.** A passing crossover advisory now asks authors to trace the affected arrows before moving nodes, avoiding unnecessary edits on already clear layouts.
-- **Automatic Architecture layout.** For an unframed diagram with automatic placement and routing, declaring a reply first is less likely to disrupt the request path. The renderer keeps the original direction and order of every relationship.
-- **Automatic nested Architecture boundaries.** In pure-auto Architecture diagrams without explicit outer `pad`, an enclosing boundary now leaves clear inset spacing and title clearance around strictly nested inner boundaries instead of coinciding with their borders.
-- **Architecture frame alignment.** Automatic layout now aligns a lone external component with its only neighbor inside a frame when the path is clear, including when requests and replies share that neighbor.
-- **Architecture automatic layout.** Independent branches can spread along both sides of the main chain, keeping two-way connections close to their external endpoints and reducing crossings and long detours.
-- **Workflow reversed entry overlap (#1406).** A reversed run shorter than 8px along another edge's entry is counted in the corridor cost and reported on its own. A longer overlap on that same entry does not hide a shorter one. The reported segment is the saved segment that contains the span. A pinned overlap is an error. An unpinned overlap is an error in showcase and a warning in standard.
-- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. An offset is measured from that edge's automatic label position, so an explicit zero matches an omitted field. On schema 2, clearance still rejects a shifted label that lands on a node, another label, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and every remaining new error is another label covering a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. A same-column cross-lane straighten is no longer skipped just because `labelDx` or `labelDy` is present. `labelSegment` and `bias` still participate.
-- **Workflow label clearance (#1406).** An automatic edge label that sits against a node other than its own ends slides along that same edge to a clear spot when the run leaves room. The slide is chosen after every route is fixed, and the authored-route clearance check reads that settled position. A spot that would cover another label or heading, or crowd another edge's route within 4px, stays unused. The routing grid keeps the unslid label box. Routes and labels with `labelAt`, `labelSegment`, `labelDx`, or `labelDy` stay unchanged.
+- **Zero-dependency MCP server (#2008).** `archify mcp` exposes six tools over stdio for validation, rendering, Excalidraw export, Code Analysis, Story PPTX export, and architecture comparisons. The Node.js server includes a registry manifest and client setup instructions.
+- **GitHub Action Marketplace preparation (#2007).** Added Marketplace metadata and branding for `archify-action` and a packager that builds a standalone mirror from the Action and its runtime dependencies.
 
 ### Changed
 
-- **Architecture examples.** The Skill's Type router now points to system and deployment examples that use automatic layout and routing.
-- **Diagram first drafts.** The Skill now leads with automatic Architecture layout and deployment ownership checks. ERD rules and manual placement formulas have separate sections.
-- **Diagram authoring.** The Skill clarifies how to verify recipients, failure states and legend labels, distinguish source and output paths, and find relevant Architecture schema fields.
-- **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
-- **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
+- **Self-contained `guide --draft` schema closure, UTF-8 Skill budgets, and single-source PR guidance (#1974, #1988, #1993).** Replaced the hardcoded common `$defs` whitelist with recursive `$ref` resolution across all ten native diagram types, made `guide --draft <type>` the primary first-draft path in `archify/SKILL.md`, replaced the 160-line cap with UTF-8 entrypoint budgets while moving implementation invariants into `docs/specs/`, and routed `archify-pr` through the resolved core's `pr-review.md`.
+- **Optional provenance links (#2006).** Generated HTML, Explainers, SVGs, Story decks, and PR packs now link to `archify.si` and GitHub. Set `meta.feedback_links: false` to omit those links. If any view opts out, the combined Story SVG, PPTX, or PR Markdown also omits them.
+- **Drilldown and Back navigation (#2002, #2011).** `drilldownTarget.diagram_type` now accepts all ten native diagram types. Each can use `meta.parentHref` for an authored Back link.
+- **Bilingual website guides and cases (#1998, #2000, #2010).** Added English and Chinese guides to Mermaid alternatives, Claude Code, Codex, Cursor, private repositories, offline editing, and PR drift checks. Added a `/cases` hub and source-case FAQs, fixed redirects, and expanded structured search metadata for published artifacts.
+- **Viewer single-source Excalidraw scene and retired legacy assets (#1987, #1989, #1995).** Removed retired `viewer/guided-views.js`, legacy static HTML pages, and unused website React/Tailwind dependencies, and injected `excalidrawScene` into the Viewer template from its single shared source.
+- **Documentation capability sync, Code Analysis language matrix, and Thai Viewer completion (#1975, #1990, #2002, #2003).** Aligned five READMEs, `DESIGN.md`, `ROADMAP.md`, `llms-full.txt`, CLI `--help`, Skill references, and Code Analysis docs with `v3.4` capabilities (Direct Edit, `.excalidraw`, Story `.pptx`, eight visual presets, 49 visible semantic icons, Kotlin adapter matrix, and current call models), completed 10-locale Story/Explainer/Thai Viewer coverage, and removed obsolete cookbooks. Thanks to [@PohpeDJH](https://github.com/PohpeDJH) for catching the missing `--language kotlin` option early (#1826).
+- **Archival cleanup, explicit public site allowlist, and CI reliability (#1976, #1992, #2003).** Removed obsolete historical files from the tracked tree, tightened `website/scripts/stage-public.mjs` to an explicit public `docs/` allowlist with full Astro page link verification, restored the WebM Chrome sandbox, closed CI-scope test gaps, and stabilized flaky browser/notifier tests.
+
+### Fixed
+
+- **Git, CLI, server, and CSS safeguards (#2001).** Explainer now ignores inherited Git overrides and text conversions when reading pinned sources, and keeps embedded CSS inside preview styles. Windows task commands protect finding IDs from shell expansion, failed `archify start` launches clean up temporary output, and the Code Analysis server rejects malformed URLs without stopping.
+- **Code Analysis questions, imports, and file scans (#2001).** Enabled saved and paired questions for Kotlin and aligned Rust call coverage across both modes through model v15. Corrected ESLint rule lookups, SARIF fix messages, and GitHub review ranges and replies. Reduced repeated directory checks during file scans.
+- **Installation checks and browser test reliability (#1988, #2011).** `archify doctor` now checks draft guides, Story and Explainer runtime files, `story-primitives.mjs`, and bundled parser and chart modules. The Semantic Passport browser test waits for layout and keyboard scrolling to settle.
+- **PR Story security, Direct Edit/Export/Stage/Checker robustness, and finalize receipt compaction (#1996, #2002).** Closed a PR Story local-source symlink escape and deferred local I/O under `--repo-root`, fixed PR Story shared-label/keyframe/locale rendering, guarded Direct Edit and SVG export against null CTM/transform/unrouted edges, fixed Story Stage `Tab` focus and `finalize` diagnostic eviction, restored the render-output checker spatial index and Sequence key inheritance, and guarded Code Analysis overlay i18n against duplicate keys.
+- **Delivery repair quality preservation, PR attachment boundaries, Explainer XML serialization, and public case schemas (#1973, #1934, #1935, #1970).** Preserved the candidate's effective quality profile during `finalize` repairs instead of forcing `--quality showcase` (with regression coverage in #1970), separated local PR pack generation from remote `--dry-run` and authorized `pr attach`, emitted well-formed XML `hidden=""` on Explainer source-kind SVGs, corrected the `finalize-delivery` case promises, and migrated the published `job-search` Lifecycle example to schema v3 with automated public JSON validation. Thanks to [@aryatafvizi](https://github.com/aryatafvizi) (#1934, #1935) and [@ooiuuii](https://github.com/ooiuuii) (#1970).
+
+## [3.4.0] — 2026-12-19
+
+### Added
+
+- **Offline Direct Edit mode in Viewer (#1807).** Opt-in interactive canvas editing with magnetic alignment guides, multi-select, styling controls, and JSON patch recovery directly inside self-contained HTML diagrams.
+- **Four hand-drawn visual presets (#1778).** Added `sketch`, `pastel`, `playbook`, and `notebook` visual presets alongside Classic in the Viewer.
+- **Direction 1 visual system, +28 semantic icons, and Style V2 upgrades (#1810, #1835, #1865, #1867).** Expanded the semantic icon library (+28 icons), shipped Direction 1 cards and Stripe/Linear connectors, Tree Style V2 corners with haloed branch junctions, and Sequence centered Direction 1 participant headers with fixed-size open chevron message arrows.
+- **Editable PowerPoint (`.pptx`) Story decks and `.excalidraw` export (#1791, #1792, #1809).** Added offline `.pptx` slide deck export with Stage presenter step mode for Story, and native offline `.excalidraw` export in both CLI and Viewer (preserving ERD field change markers).
+- **GitHub Action for PR architecture diffs and GitLab MR Story walkthroughs (#1790, #1604).** Added `archify-action` for live pull-request architecture diffs and drift checks, plus GitLab merge request Story walkthrough support.
+- **Kotlin Code Analysis adapter (#1509).** Added Kotlin language extraction support to Code Analysis.
+- **Bundled Brazilian Portuguese (`pt-BR`) and Japanese (`ja`) Viewer catalogs (#1463, #1699).** Set `meta.locale: "pt-BR"` or `"ja"` to localize all Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+- **Explainer data chart upgrades (#1820, #1821, #1783).** Added horizontal bar charts, mixed chart series, pointer/keyboard series emphasis, and explicit 3:1 contrast chart palettes.
+- **Repository investigation, draft, and compact CLI workflows (#1863, #1858, #1873).** Added structured detail claims, arrow source provenance, repository investigation/draft commands, composition cues, and actionable `finalize` advisories.
+- **Opt-in `meta.return` close control (#1561, #1599).** Added an optional return/close button in embedded or hosted Viewer sessions.
+
+### Changed
+
+- **Automatic layout and routing overhaul across Architecture, Workflow, Dataflow, and sibling renderers (#1857, #1859–#1862, #1864, #1869, #1876–#1951).** Overhauled automatic layered layout, boundary framing, content-measured compact cards, planarized corridor routing, CJK wrapping, and verified one-turn repair across Architecture, Workflow, Dataflow, Sequence, Lifecycle, ERD, Class, Tree, and Timeline.
+- **Calmer default ambient motion cadence (#1723).** Slowed default ambient motion cadence to 0.55× for calmer reading and recording.
+- **Release-time deterministic `archify.zip` packaging (#1755, #1949).** Stopped tracking root `archify.zip` in Git after `v3.3.5`; tagged releases build and verify two byte-identical archives on canonical Node `22.23.5` and attach the verified ZIP directly to GitHub Releases.
+- **Explainer and Story craft polish (#1716, #1717).** Refined Explainer typography across all four styles and upgraded Story callout cards, code highlighting, and playback controls.
+- **Redesigned PR contributor thank-you cards (#1961).** PR thank-you cards now render using the official website contributor card design.
+- **Architecture examples and diagram authoring guidance (#1750, #1753, #1762, #1868).** Updated Skill authoring instructions to lead with automatic layout, deployment ownership checks, composition substance, and clearer source-evidence and schema references.
+- **Workflow standard route clearance (#1697).** On schema 2, a label that covers another route fails at `standard` as well as `showcase` (`composition/label-route-clearance`). Schema 1 standard still accepts that label.
+- **Devin agent-switcher target and GitHub install fallback (#1634, #1635, #1834).** Added `devin` to the homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts, and documented the `tt-a1i/archify` GitHub source fallback when `https://archify.si` times out.
+
+### Fixed
+
+- **Code Analysis workspace compiled exports and Windows path resolution (#1825, #1963).** Resolved bare workspace package imports through compiled `dist` outputs back to captured sources, and fixed Windows 8.3 aliased roots, backslash config diagnostics, and cross-drive boundary classification.
+- **Code Analysis Python, Rust, and external SARIF accuracy (#1541, #1718, #1527, #1706, #1828, #1562).** Added Python 3.15 / PEP 810 `lazy import` support and loop-exit receiver rebinding joins, bounded repeated Rust glob resolution with clearer depth-limited call messages, supported primary-location-only finding counts for external SARIF sources, and loaded large working-tree captures on demand.
+- **Browser lifecycle and cross-platform stability (#1960, #1693, #1569, #1709).** Extended `stopChromeProcess` `SIGKILL` reap wait and treated `ESRCH` as exited, disabled `AutofillAiWalletPrivatePasses` to prevent Windows account lockouts, guarded macOS Codex sandbox Chrome launches, and recognized legacy CDP `parentFrameId` fields.
+- **Explainer and embedded diagram fixes (#1669, #1708, #1818, #1819, #1833, #1724).** Scoped shared Explainer payloads to cited excerpts, restored readable `xychart` category labels, preserved reading order in multi-column measured board layouts, rejected assessment tags in comparison row labels, fixed embedded Lifecycle success/failure colors, and preserved Lifecycle group names through schema 3.
+- **Viewer readability, contrast, and layout clearance (#1559, #1572, #1662, #1763, #1768, #1800, #1871, #1875).** Improved Semantic Passport path readability, AA contrast for stage and lane headings, desktop title and dock clearance, Classic card contrast, and Lifecycle/Sequence initial framing.
+- **Workflow and Architecture diagnostics and label clearance (#1405, #1406, #1530, #1566, #1571, #1749, #1752, #1757, #1759–#1760, #1764–#1769, #1771, #1773–#1775, #1780, #1784, #1798–#1799).** Fixed reversed entry overlaps, isolated automatic `labelDx`/`labelDy` offsets, added automatic label sliding clearance, respected CLI `--quality` overrides during placement, fixed nested boundary insets, CJK punctuation label fitting, reciprocal route ordering, and `finalize --candidate-sha256` read-only advice.
+- **Class/ERD decimal canvas bounds and PR Story badge clearance (#1525, #1535).** Treated boxes flush with decimal canvas edges as inside the canvas for Class/ERD scene repairs and lifted labeled PR Story badges clear of node titles.
+
+### Performance
+
+- **Faster CLI, renderers, Chrome pooling, and CI (#1725–#1728, #1730–#1731, #1735–#1737, #1740–#1747, #1861).** Inlined CLI stage execution, accelerated Architecture layout search, shared Chrome daemon/pooling across browser tests, added dependency-graph test caching and tiered PR CI, and sharded full regression and browser suites.
 
 ## [3.3.5] — 2026-12-06
 

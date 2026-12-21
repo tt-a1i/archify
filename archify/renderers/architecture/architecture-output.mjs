@@ -1,8 +1,13 @@
+import { edgeCaptionText } from '../shared/wrapped-lines.mjs';
+import { fitCardText } from '../shared/text-fit.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingCard, readingFonts } from './architecture-reading.mjs';
+import { automaticGeometry } from './layered-placement.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
-import { rendererEnv } from '../shared/renderer-context.mjs';
+import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
-  readerMinimumTextPx, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
+  readerMinimumTextPx, meetsDesktopTextFloor, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
   connectionLabelTextFit, componentTextRows,
 } from './architecture-composition.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
@@ -17,7 +22,9 @@ import {
   svgAccessibleText,
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
-import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
+import {
+  componentBox, boundaryBox, connectionPath, LAYOUT_V2_CONTRACT, normalizeLayoutFormat, parseLayoutFormatArg,
+} from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -30,7 +37,6 @@ import {
   frameChangeBadgePos,
   nodeChangeBadgePos,
   renderChangeBadge,
-  renderChangeEdgePrefix,
   renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
 import { routeStrokeWidth } from './routing.mjs';
@@ -51,6 +57,12 @@ export function createArchitectureOutput({
 }) {
   const { titles: { boundaries }, labels: connectionLabels, viewBox } = composition;
 
+  // Keep failing authored geometry intact for the projection diagnostic
+  // and its repair receipt, including the exact text owner and advance.
+  const fixed = Boolean(arch.meta?.viewBox);
+  const fonts = !auto || fixed && !meetsDesktopTextFloor(composition, null)
+    ? null : readingFonts(viewBox, { fixed });
+
   function connectionLabelBox(conn) {
     return labelBoxes.get(conn);
   }
@@ -63,13 +75,133 @@ export function createArchitectureOutput({
     return scopes.length ? scopes.join(' › ') : i18nText(arch.meta.locale, 'node.context.architecture');
   }
 
-  function buildLayoutReport() {
+  function buildLayoutReportV2({ ok = true, diagnostics = [], qualityProfile } = {}) {
+    const resolvedQuality = qualityProfile
+      ?? rendererEnv().ARCHIFY_QUALITY_PROFILE
+      ?? arch.meta?.quality_profile
+      ?? 'standard';
+    const layout_meta = grid
+      ? {
+          mode: 'grid',
+          grid: {
+            cols: grid.cols,
+            ...(grid.cellW !== undefined ? { cellW: grid.cellW } : {}),
+            ...(grid.cellH !== undefined ? { cellH: grid.cellH } : {}),
+            ...(grid.gapX !== undefined ? { gapX: grid.gapX } : {}),
+            ...(grid.gapY !== undefined ? { gapY: grid.gapY } : {}),
+          },
+        }
+      : { mode: automaticPositions ? 'auto' : 'free' };
+    const nodes = [...components.values()].map((c) => ({
+      id: c.id,
+      external_id: String(c.external_id ?? c.externalId ?? c.id),
+      kind: c.type,
+      label: c.label,
+      ...(c.sublabel !== undefined ? { sublabel: c.sublabel } : {}),
+      ...(c.tag !== undefined ? { tag: c.tag } : {}),
+      // Preserve exact finite geometry so fractional node borders align with edge points.
+      x: c.x,
+      y: c.y,
+      width: c.width,
+      height: c.height,
+      ...(Number.isInteger(c.row) ? { row: c.row } : {}),
+      ...(Number.isInteger(c.col) ? { col: c.col } : {}),
+      ...(c.change ? { change: c.change } : {}),
+      ...(Array.isArray(c.sources) ? { sources: c.sources } : {}),
+    }));
+    const groups = boundaries.map((b, index) => {
+      const id = String(b.id ?? `${b.kind || 'boundary'}-${index}`);
+      return {
+        id,
+        external_id: String(b.external_id ?? b.externalId ?? id),
+        kind: b.kind || 'boundary',
+        label: b.label,
+        x: b.x,
+        y: b.y,
+        width: b.width,
+        height: b.height,
+        member_ids: asArray(b.wraps).map(String),
+        ...(b.title ? {
+          title_rect: {
+            x: b.title.x,
+            y: b.title.y,
+            width: b.title.width,
+            height: b.title.height,
+          },
+        } : {}),
+      };
+    });
+    const edgeIdCounts = new Map();
+    const edges = asArray(arch.connections)
+      .filter((conn) => components.has(conn.from) && components.has(conn.to))
+      .map((conn) => {
+        const routed = pathFor(conn);
+        const box = connectionLabelBox(conn);
+        const hasAuthoredId = conn.id !== undefined && conn.id !== null && conn.id !== '';
+        const baseId = hasAuthoredId ? String(conn.id) : `${conn.from}->${conn.to}`;
+        const seen = edgeIdCounts.get(baseId) ?? 0;
+        edgeIdCounts.set(baseId, seen + 1);
+        const id = seen === 0 ? baseId : `${baseId}#${seen}`;
+        const hasExternalId = conn.external_id !== undefined && conn.external_id !== null && conn.external_id !== '';
+        const hasLegacyExternalId = conn.externalId !== undefined && conn.externalId !== null && conn.externalId !== '';
+        const external_id = hasExternalId
+          ? String(conn.external_id)
+          : (hasLegacyExternalId ? String(conn.externalId) : (hasAuthoredId ? baseId : id));
+        return {
+          id,
+          external_id,
+          from: conn.from,
+          to: conn.to,
+          variant: conn.variant ?? 'default',
+          ...(conn.label !== undefined && conn.label !== null ? { label: conn.label } : {}),
+          // Preserve exact floating-point port coordinates for native rendering and repair.
+          points: routed.points.map(([x, y]) => [x, y]),
+          ...(box ? {
+            label_rect: {
+              x: box.x,
+              y: box.y,
+              width: box.width,
+              height: box.height,
+              anchor: [box.lx, box.ly],
+            },
+          } : {}),
+          ...(conn.change ? { change: conn.change } : {}),
+        };
+      });
+    return {
+      contract: LAYOUT_V2_CONTRACT,
+      ok,
+      diagram_type: 'architecture',
+      quality_profile: resolvedQuality,
+      viewBox,
+      layout_meta,
+      nodes,
+      groups,
+      edges,
+      diagnostics,
+    };
+  }
+
+  function buildLayoutReport(options = {}) {
+    const optionFormat = options?.format !== undefined
+      ? normalizeLayoutFormat(options.format, 'options.format')
+      : undefined;
+    const runtimeArgv = (rendererContext() ?? (typeof process !== 'undefined' ? process : undefined))?.argv;
+    const argvFormat = parseLayoutFormatArg(runtimeArgv);
+    const rawEnvFormat = rendererEnv()?.ARCHIFY_LAYOUT_FORMAT;
+    const envFormat = rawEnvFormat !== undefined
+      ? normalizeLayoutFormat(rawEnvFormat, 'ARCHIFY_LAYOUT_FORMAT')
+      : undefined;
+    const requestedFormat = optionFormat ?? argvFormat ?? envFormat ?? 'v1';
+    if (requestedFormat === 'v2') {
+      return buildLayoutReportV2(options);
+    }
     const labels = connectionLabels.map((rect) => ({
       text: rect.label,
       x: Math.round(rect.x),
       y: Math.round(rect.y),
       width: Math.round(rect.width),
-      height: 14,
+      height: rect.height,
       labelAt: [Math.round(rect.lx), Math.round(rect.ly)],
     }));
     return {
@@ -106,9 +238,28 @@ export function createArchitectureOutput({
       maxRight: b.x + b.width - layout.boundaryLabelFrameInset,
       fallback: nodeChangeBadgePos(b, { rx }),
     }));
+    const x = b.title.x + 4;
+    const lineCount = b.title.lines?.length ?? 1;
+    const maxFont = Math.max(b.title.fontSize, Math.floor((b.title.height / lineCount / 1.3) * 10) / 10);
+    const font = Math.min(Math.max(b.title.fontSize, fonts?.region ?? 0), maxFont);
+    const leading = fonts ? Math.min(Math.ceil(font * 1.3), b.title.height / lineCount) : b.title.lineHeight;
+    // Keep the painted mask inside the clearance-checked title box so reader
+    // scaling never grows over a route verified by finishFrameTitles.
+    const height = b.title.height;
+    const top = b.title.y;
+    const baseline = fonts ? top + (height - leading * (lineCount - 1)) / 2 + font * 0.35
+      : top + b.title.baselineOffset;
+    const fit = text => {
+      if (font === b.title.fontSize) return '';
+      const { length } = fitCardText(text, b.title.width - 8, font, font);
+      return length ? ` textLength="${length}" lengthAdjust="spacingAndGlyphs"` : '';
+    };
+    const label = b.title.lines
+      ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? leading : 0}"${fit(line)}>${esc(line)}</tspan>`).join('')
+      : esc(b.label);
     return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)}>
-          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${b.title.y}" width="${b.title.width}" height="${b.title.height}" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="${b.title.x + 4}" y="${b.title.y + b.title.baselineOffset}" class="${labelCls}" font-size="${b.title.fontSize}" font-weight="600">${esc(b.label)}</text>${badge ? `\n          ${badge}` : ''}
+          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
   }
 
@@ -147,18 +298,22 @@ export function createArchitectureOutput({
   function renderConnectionLabel(conn, index) {
     const box = connectionLabelBox(conn);
     if (!box) return '';
-    const label = conn.label;
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width);
+    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts, box.leading);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
-    const pill = edgeLabelPillAttrs(box.height, conn.variant);
+    const multiline = box.parts?.length > 1;
+    // On a multi-line label a semicircular end would cut behind the
+    // first and last rows. Keep the same corner as a single text row.
+    const pill = edgeLabelPillAttrs(multiline ? (box.leading ? 22 : 14) : box.height, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
-          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
-          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${esc(label)}</text>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
+          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
         </g>`;
   }
 
+  const wrappedCards = [...composition.boxes.values()].some(c => c.channelRows);
   function renderComponent(c) {
-    return renderNodeCard(c, componentTextRows(c), {
+    const card = componentTextRows(c);
+    return renderNodeCard(c, fonts ? readingCard(c, card, fonts) : card, {
       meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
     });
   }
@@ -222,12 +377,19 @@ export function createArchitectureOutput({
     // A complete repository architecture is allowed to use normal page scroll;
     // keep its common-desktop text at a comfortable reading size instead of
     // shrinking a semantically rich graph to the universal emergency floor.
-    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
+    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${fonts ? ARCHITECTURE_TEXT_FLOOR.detail : readerMinimumTextPx}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
+    // A short automatic drawing can share the first screen with its notes.
+    // The Reader measures the actual bottom cards and enforces its text floor.
+    const fitCards = arch.cards?.length && viewBox[0] <= DESKTOP_READER_DIAGRAM_WIDTH
+      && viewBox[1] <= DESKTOP_READABILITY_VIEWPORT.height / 2 && !boundaries.length
+      && (rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) === 'showcase' && automaticGeometry(arch)
+      ? ' data-reader-fit-cards=""' : '';
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
-${nodeCardStyle()}
+${nodeCardStyle()}${fonts ? `
+        <style>svg[data-node-ui] [data-legend] text { font-size: ${composition.channelFont ?? fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -252,5 +414,5 @@ ${renderLegend(onFixedLegendFailure)}
       </svg>`;
   }
 
-  return { buildLayoutReport, renderSvg, renderLegend };
+  return { buildLayoutReport, buildLayoutReportV2, renderSvg, renderLegend };
 }

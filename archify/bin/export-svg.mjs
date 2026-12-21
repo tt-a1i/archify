@@ -40,14 +40,21 @@ async function main() {
     if (ready.exceptionDetails) throw new Error(ready.exceptionDetails.exception?.description || ready.exceptionDetails.text);
     const started = browser.cdp.waitFor('Browser.downloadWillBegin', undefined, 10000);
     const dialog = browser.cdp.waitFor('Page.javascriptDialogOpening', session, 10000);
-    // Both waiters must have rejection handlers even when the other wins.
+    // All waiters must have rejection handlers even when another wins.
     started.catch(() => {});
     dialog.catch(() => {});
     const launched = browser.cdp.send('Runtime.evaluate', {
-      expression: `void Archify.exportMenu.run(${JSON.stringify(theme === 'auto' ? 'svg' : `svg-${theme}`)})`,
+      expression: `(async () => {
+        await Archify.exportMenu.run(${JSON.stringify(theme === 'auto' ? 'svg' : `svg-${theme}`)});
+        return document.documentElement.getAttribute('data-last-export-error') || '';
+      })()`,
+      awaitPromise: true,
+      returnByValue: true,
     }, session);
     const launchFailure = launched.then(result => {
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+      const exportError = result.result?.value;
+      if (exportError) throw new Error(`Viewer export failed: ${exportError}`);
       return new Promise(() => {});
     });
     const event = await Promise.race([

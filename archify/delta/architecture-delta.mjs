@@ -1,6 +1,7 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
-import { parse } from '../story/vendor/html-parser.mjs';
+import { hasNonFiniteSvgNumber, isNumericSvgAttribute } from '../renderers/shared/svg-tags.mjs';
+import { parse } from '../shared/vendor/html-parser.mjs';
 import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
 const COMPARATOR_VERSION = 1;
@@ -74,10 +75,11 @@ function provenanceChange(base, head) {
   };
 }
 
-function normalizeComponent(component) {
+function normalizeCitations(item) {
   return {
-    ...component,
-    ...(Array.isArray(component.sources) ? { sources: sortedObjects(component.sources) } : {}),
+    ...item,
+    ...(item.sources ? { sources: sortedObjects(item.sources) } : {}),
+    ...(item.citations ? { citations: sortedObjects(item.citations) } : {}),
   };
 }
 
@@ -94,9 +96,9 @@ export function canonicalArchitecture(diagram) {
     diagram_type: diagram.diagram_type,
     meta,
     ...(diagram.layout ? { layout: diagram.layout } : {}),
-    components: sortedBy((diagram.components || []).map(normalizeComponent), (component) => component.id),
+    components: sortedBy((diagram.components || []).map(normalizeCitations), (component) => component.id),
     boundaries: sortedBy((diagram.boundaries || []).map(normalizeBoundary), boundaryKey),
-    connections: sortedBy(diagram.connections || [], (connection) => connection.id || ''),
+    connections: sortedBy((diagram.connections || []).map(normalizeCitations), (connection) => connection.id || ''),
     ...(diagram.cards ? { cards: diagram.cards } : {}),
   };
 }
@@ -167,7 +169,7 @@ function boundaryIndex(boundaries, side) {
 
 function normalizedField(item, field) {
   const value = item?.[field];
-  if (field === 'sources' && Array.isArray(value)) return sortedObjects(value);
+  if ((field === 'sources' || field === 'citations') && Array.isArray(value)) return sortedObjects(value);
   if (field === 'wraps' && Array.isArray(value)) return sorted(value);
   return value;
 }
@@ -184,13 +186,14 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
+  semantic: ['type', 'label', 'detail', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
 const CONNECTION_FIELDS = {
   topology: ['from', 'to'],
-  semantic: ['label', 'variant', 'change', 'emphasis'],
+  semantic: ['label', 'detail', 'variant', 'change', 'emphasis'],
+  evidence: ['citations'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
 const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
@@ -291,11 +294,13 @@ export function compareArchitecture(base, head, evidence = {}) {
     id,
     baseLabel: before?.label,
     headLabel: after?.label,
+    ...(before?.detail ? { baseDetail: before.detail } : {}),
+    ...(after?.detail ? { headDetail: after.detail } : {}),
   }));
   const connections = compareEntities(baseConnections, headConnections, 'connection', CONNECTION_FIELDS, (id, before, after) => ({
     id,
-    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '' } } : {}),
-    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '' } } : {}),
+    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '', ...(before.detail ? { detail: before.detail } : {}) } } : {}),
+    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '', ...(after.detail ? { detail: after.detail } : {}) } } : {}),
   }));
   const boundaries = compareEntities(baseBoundaries, headBoundaries, 'boundary', BOUNDARY_FIELDS, (_key, before, after) => ({
     key: `${(after || before).kind}:${(after || before).label}`,
@@ -330,7 +335,8 @@ export function compareArchitecture(base, head, evidence = {}) {
     },
     summary: {
       components: summaryFor(components, ['added', 'changed', 'evidenceChanged', 'removed', 'moved']),
-      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted']),
+      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted',
+        ...(connections.some(c => c.status === 'evidence-changed') ? ['evidenceChanged'] : [])]),
       boundaries: summaryFor(boundaries, ['added', 'changed', 'removed', 'geometryChanged']),
       presentationChanged: presentationChanged(base, head),
       provenanceChanged,
@@ -655,7 +661,7 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
   delta = delta.replace('        <!-- Components -->', () => `        <!-- Baseline boundary label phantoms (below current components) -->\n${baseBoundaryLabelPhantoms.filter(Boolean).join('\n')}\n\n        <!-- Baseline removed and move-from component phantoms -->\n${baseNodePhantoms.join('\n')}\n\n        <!-- Components -->`);
 
   for (const change of edges.values()) {
-    if (change.status === 'added' || change.status === 'changed' || change.status === 'rerouted') {
+    if (['added', 'changed', 'evidence-changed', 'rerouted'].includes(change.status)) {
       const current = elementById(delta, 'edge', change.id);
       edgeMarkers.push(edgeSymbolMarkup(current, change.status === 'changed' && change.classifications.includes('topology') ? 'added' : change.status));
     }
@@ -738,7 +744,7 @@ function expectedReviewTargetSignature(row) {
                 { state: 'moved-from', marker: 'moved-from', label: row.base?.label },
                 { state: row.status, marker: row.status, label: row.head?.label },
               ]
-            : [{ state: 'changed', marker: 'changed', label: row.head?.label }];
+            : [{ state: row.status, marker: row.status, label: row.head?.label }];
     for (const form of forms) {
       descriptors.push(`path:${form.state}:${classifications}`, `text:${form.marker}:`);
       if (form.label) descriptors.push(`g:${form.state}:${classifications}`);
@@ -765,7 +771,7 @@ function provenanceDetail(provenance) {
   }).join(' · ');
 }
 
-export function renderArchitectureDeltaHtml({ receipt, baseSvg, deltaSvg, headSvg, baseHtml = '', headHtml = '', artifactCss }) {
+export function renderArchitectureDeltaHtml({ receipt, baseSvg, deltaSvg, headSvg, baseHtml = '', headHtml = '', artifactCss, embedSnapshots = true }) {
   const rows = architectureDeltaChangeRows(receipt);
   const changed = total(receipt.summary, 'changed');
   const proof = receipt.proofLevel === 'revision-pinned' ? 'REVISION-PINNED INPUTS' : 'AUTHORED SNAPSHOTS';
@@ -782,26 +788,27 @@ export function renderArchitectureDeltaHtml({ receipt, baseSvg, deltaSvg, headSv
   }).join('\n') : provenanceChanged
     ? '<li class="empty">No component, relationship, or boundary changes; repository provenance changed.</li>'
     : '<li class="empty">No authored architecture changes.</li>';
-  const baseView = baseHtml
+  const baseView = embedSnapshots && baseHtml
     ? `<iframe class="snapshot-frame" title="Before architecture explorer" srcdoc="${esc(baseHtml)}"></iframe>`
     : baseSvg;
-  const headView = headHtml
+  const headView = embedSnapshots && headHtml
     ? `<iframe class="snapshot-frame" title="After architecture explorer" srcdoc="${esc(headHtml)}"></iframe>`
     : headSvg;
   const html = `<!doctype html>
 <html lang="en" data-theme="dark" data-preset="${esc(receipt.view.visualPreset)}">
 <head><meta charset="utf-8">${softwareNoticesHtml}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(receipt.head.title)} Architecture Delta</title>
+<style id="archify-artifact-styles">${artifactCss}</style>
 <style>
-${artifactCss}
 :root{color-scheme:dark;--d-add:#34d399;--d-remove:#fb7185;--d-change:#fbbf24;--d-move:#7dd3fc;--d-focus:#7dd3fc;--d-ink:#e6edf5;--d-muted:#8aa0b5;--d-line:#25384a}
-*{box-sizing:border-box}body{margin:0;overflow-x:hidden;background:#071019;color:var(--d-ink);font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}.proof-page{width:min(1600px,calc(100vw - 64px));margin:auto;padding:30px 0 42px}.proof-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;padding-bottom:20px;border-bottom:1px solid var(--d-line)}.eyebrow{margin:0 0 8px;color:#7dd3fc;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em}.proof-head h1{margin:0;font-size:clamp(32px,4vw,56px);line-height:.96;letter-spacing:-.04em}.subtitle{margin:12px 0 0;color:var(--d-muted);font-size:14px}.metrics{display:flex;gap:9px}.metric{min-width:86px;padding:11px 13px;border:1px solid var(--d-line);border-radius:8px;background:#0b1722}.metric strong{display:block;font:700 23px/1 ui-monospace,SFMono-Regular,Menlo,monospace}.metric span{display:block;margin-top:6px;color:var(--d-muted);font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}.add strong{color:var(--d-add)}.remove strong{color:var(--d-remove)}.change strong{color:var(--d-change)}
+*{box-sizing:border-box}body{margin:0;overflow-x:hidden;background:#071019;color:var(--d-ink);font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}.proof-page{width:min(1600px,calc(100vw - 64px));margin:auto;padding:30px 0 42px}.proof-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;padding-bottom:20px;border-bottom:1px solid var(--d-line)}.eyebrow{margin:0 0 8px;color:var(--d-focus);font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em}.proof-head h1{margin:0;font-size:clamp(32px,4vw,56px);line-height:.96;letter-spacing:-.04em}.subtitle{margin:12px 0 0;color:var(--d-muted);font-size:14px}.metrics{display:flex;gap:9px}.metric{min-width:86px;padding:11px 13px;border:1px solid var(--d-line);border-radius:8px;background:#0b1722}.metric strong{display:block;font:700 23px/1 ui-monospace,SFMono-Regular,Menlo,monospace}.metric span{display:block;margin-top:6px;color:var(--d-muted);font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em}.add strong{color:var(--d-add)}.remove strong{color:var(--d-remove)}.change strong{color:var(--d-change)}
 .proof-tools{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:16px 0 10px}.view-switch{display:inline-flex;padding:3px;border:1px solid var(--d-line);border-radius:8px;background:#0a141e}.view-switch button,.utility,.review-step{border:0;border-radius:6px;background:transparent;color:var(--d-muted);padding:8px 14px;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}.view-switch button[aria-selected="true"]{background:#173047;color:#fff}.utility{border:1px solid var(--d-line)}.view-switch button:focus-visible,.utility:focus-visible,.review-step:focus-visible,.change-row:focus-visible{outline:2px solid var(--d-focus);outline-offset:2px}.utility:disabled,.review-step:disabled{cursor:not-allowed;opacity:.45}.legend{display:flex;gap:16px;color:var(--d-muted);font:650 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:22px;border-top:3px solid currentColor}.legend .add{color:var(--d-add)}.legend .remove{color:var(--d-remove)}.legend .remove i{border-top-style:dashed}.legend .change{color:var(--d-change)}.legend .change i{border-top-style:dotted}.legend .move{color:var(--d-move)}.legend .move i{border-top-style:double}
 .provenance-change{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:10px 13px;border:1px solid rgba(125,211,252,.45);border-radius:8px;background:rgba(125,211,252,.07);color:var(--d-muted);font:650 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}.provenance-change strong{color:var(--d-focus)}.provenance-change span{margin-left:auto;color:var(--d-muted)}
 .review-strip{display:grid;grid-template-columns:auto auto auto auto minmax(0,1fr);align-items:center;gap:5px;margin:0 0 10px;padding:7px 8px;border-block:1px solid var(--d-line);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.review-step{min-height:34px;border:1px solid var(--d-line);padding-inline:11px}.review-step[aria-pressed="true"]{border-color:var(--d-focus);color:var(--d-ink)}.review-status{min-width:0;padding-left:9px;color:var(--d-muted);font-size:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.review-status strong{color:var(--d-ink);font-weight:750}.review-status[data-state="unavailable"]{color:var(--d-remove)}
 .canvas{overflow:hidden;border:1px solid var(--d-line);border-radius:10px;background:#09141e;padding:12px;min-height:520px}.canvas svg{display:block;width:100%;height:auto;max-height:72vh}.canvas[hidden]{display:none}.snapshot-frame{display:block;width:100%;height:min(76vh,920px);min-height:620px;border:0;border-radius:6px;background:#071019}.canvas[data-view="base"],.canvas[data-view="head"]{padding:0}.canvas[data-view="delta"] [data-delta-state="same"]{opacity:.38}.canvas[data-delta-review-active]{--review-same-opacity:.14;--review-change-opacity:.28}.canvas[data-delta-review-active] [data-delta-state="same"]{opacity:var(--review-same-opacity)!important}.canvas[data-delta-review-active] [data-delta-state]:not([data-delta-state="same"]):not([data-delta-review-current]){opacity:var(--review-change-opacity)!important}.canvas[data-delta-review-active] [data-delta-review-current]{opacity:1!important;transition:opacity .16s ease-out}g[data-node-id][data-delta-state="added"]>rect:last-of-type{stroke:var(--d-add)!important;stroke-width:3!important}g[data-node-id][data-delta-state="removed"]>rect:last-of-type{stroke:var(--d-remove)!important;stroke-width:3!important;stroke-dasharray:7 5}g[data-node-id][data-delta-state="changed"]>rect:last-of-type{stroke:var(--d-change)!important;stroke-width:3!important;stroke-dasharray:2 3}g[data-node-id][data-delta-state="moved"]>rect:last-of-type,g[data-node-id][data-delta-state="moved-from"]>rect:last-of-type{stroke:var(--d-move)!important;stroke-width:3!important;stroke-dasharray:8 3 2 3}g[data-node-id][data-delta-state="moved-from"],path[data-delta-state="moved-from"]{opacity:.42}path[data-delta-state="added"]{stroke:var(--d-add)!important;stroke-width:3!important}path[data-delta-state="removed"]{stroke:var(--d-remove)!important;stroke-width:3!important;stroke-dasharray:7 5!important}path[data-delta-state="changed"]{stroke:var(--d-change)!important;stroke-width:3!important;stroke-dasharray:2 3!important}path[data-delta-state="rerouted"],path[data-delta-state="moved-from"]{stroke:var(--d-move)!important;stroke-width:2.5!important;stroke-dasharray:8 3 2 3!important}.delta-node-marker circle{fill:#071019;stroke:currentColor;stroke-width:1.5}.delta-node-marker text,.delta-edge-marker,.delta-boundary-marker{fill:currentColor;font:800 9px ui-monospace,SFMono-Regular,Menlo,monospace}[data-delta-state="added"] .delta-node-marker,.delta-edge-marker[data-delta-state="added"],.delta-boundary-marker[data-delta-state="added"]{color:var(--d-add)}[data-delta-state="removed"] .delta-node-marker,.delta-edge-marker[data-delta-state="removed"],.delta-boundary-marker[data-delta-state="removed"]{color:var(--d-remove)}[data-delta-state="changed"] .delta-node-marker,.delta-edge-marker[data-delta-state="changed"],.delta-boundary-marker[data-delta-state="changed"]{color:var(--d-change)}[data-delta-state="moved"] .delta-node-marker,[data-delta-state="moved-from"] .delta-node-marker,.delta-edge-marker[data-delta-state="moved-from"],.delta-edge-marker[data-delta-state="rerouted"],.delta-boundary-marker[data-delta-state="geometry-changed"]{color:var(--d-move)}.delta-edge-marker,.delta-boundary-marker{paint-order:stroke;stroke:#071019;stroke-width:3px}
 rect[data-graph-role="structural-frame"][data-delta-state="added"]{stroke:var(--d-add)!important;stroke-width:2.5!important}rect[data-graph-role="structural-frame"][data-delta-state="removed"]{stroke:var(--d-remove)!important;stroke-width:2.5!important;stroke-dasharray:7 5!important}rect[data-graph-role="structural-frame"][data-delta-state="changed"]{stroke:var(--d-change)!important;stroke-width:2.5!important;stroke-dasharray:2 3!important}rect[data-graph-role="structural-frame"][data-delta-state="moved-from"]{stroke:var(--d-move)!important;stroke-width:2!important;stroke-dasharray:8 3 2 3!important;opacity:.42}text[data-delta-boundary-state="added"]{fill:var(--d-add)!important}text[data-delta-boundary-state="removed"]{fill:var(--d-remove)!important}text[data-delta-boundary-state="changed"]{fill:var(--d-change)!important}text[data-delta-boundary-state="moved-from"]{fill:var(--d-move)!important;opacity:.55}
 details{margin-top:12px;border:1px solid var(--d-line);border-radius:9px;background:#0a141e}summary{padding:13px 15px;cursor:pointer;font-weight:700}.changes{list-style:none;margin:0;padding:0 8px 8px}.changes li{border-top:1px solid rgba(138,160,181,.16)}.change-row{display:grid;grid-template-columns:30px 90px minmax(140px,1fr) minmax(100px,.7fr) minmax(120px,.8fr) minmax(140px,1.2fr);gap:10px;width:100%;margin:0;padding:9px 7px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;font-size:11px;text-align:left;align-items:baseline;cursor:pointer}.change-row:hover{background:rgba(125,211,252,.06)}.change-row[aria-current="step"]{background:rgba(125,211,252,.1);box-shadow:inset 0 0 0 1px var(--d-focus)}.change-row:disabled{cursor:default}.token{font:800 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace}.changes code,.change-row>span:last-child{color:var(--d-muted)}.proof-foot{display:flex;justify-content:space-between;gap:24px;margin-top:14px;color:var(--d-muted);font:650 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
-html[data-theme="dark"] body{background:#071019!important;background-image:none!important}html[data-theme="light"]{color-scheme:light;--d-ink:#10283c;--d-muted:#587187;--d-line:#c8d6e2;--d-focus:#006b8f}html[data-theme="light"] body{background:#eef3f7!important;background-image:none!important;color:var(--d-ink)}html[data-theme="light"] .metric,html[data-theme="light"] .view-switch,html[data-theme="light"] details{background:#fff}html[data-theme="light"] .canvas{background:#f8fbfd}html[data-theme="light"] .view-switch button[aria-selected="true"]{background:#dbeaf5;color:#10283c}html[data-theme="light"] .delta-node-marker circle{fill:#fff}html[data-preset="blueprint"] body{background-image:none!important}
+html[data-theme="dark"] body{background:#071019!important;background-image:none!important}html[data-theme="light"]{color-scheme:light;--d-add:#047857;--d-remove:#be123c;--d-change:#92400e;--d-move:#0369a1;--d-ink:#10283c;--d-muted:#4b6175;--d-line:#c8d6e2;--d-focus:#006b8f}html[data-theme="light"] body{background:#eef3f7!important;background-image:none!important;color:var(--d-ink)}html[data-theme="light"] .metric,html[data-theme="light"] .view-switch,html[data-theme="light"] details{background:#fff}html[data-theme="light"] .canvas{background:#f8fbfd}html[data-theme="light"] .view-switch button[aria-selected="true"]{background:#dbeaf5;color:#10283c}html[data-theme="light"] .delta-node-marker circle{fill:#fff}html[data-theme="light"] .delta-edge-marker,html[data-theme="light"] .delta-boundary-marker{stroke:#fff}html[data-preset="blueprint"] body{background-image:none!important}
+@media(prefers-color-scheme:light){html:not([data-theme-resolved])[data-theme="dark"]{color-scheme:light;--d-add:#047857;--d-remove:#be123c;--d-change:#92400e;--d-move:#0369a1;--d-ink:#10283c;--d-muted:#4b6175;--d-line:#c8d6e2;--d-focus:#006b8f}html:not([data-theme-resolved])[data-theme="dark"] body{background:#eef3f7!important;background-image:none!important;color:var(--d-ink)}html:not([data-theme-resolved])[data-theme="dark"] .metric,html:not([data-theme-resolved])[data-theme="dark"] .view-switch,html:not([data-theme-resolved])[data-theme="dark"] details{background:#fff}html:not([data-theme-resolved])[data-theme="dark"] .canvas{background:#f8fbfd}html:not([data-theme-resolved])[data-theme="dark"] .view-switch button[aria-selected="true"]{background:#dbeaf5;color:#10283c}html:not([data-theme-resolved])[data-theme="dark"] .delta-node-marker circle{fill:#fff}html:not([data-theme-resolved])[data-theme="dark"] .delta-edge-marker,html:not([data-theme-resolved])[data-theme="dark"] .delta-boundary-marker{stroke:#fff}}
 @media(max-width:760px){.proof-page{width:100%;padding:12px}.proof-head{grid-template-columns:1fr;gap:14px;align-items:start}.proof-head h1{font-size:32px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.metric{min-width:0}.provenance-change{align-items:flex-start;flex-wrap:wrap}.provenance-change span{width:100%;margin-left:0}.proof-tools{align-items:stretch;flex-wrap:wrap;gap:8px}.view-switch{display:flex;flex:1 1 100%}.view-switch button{flex:1;padding-inline:8px}.legend{flex-wrap:wrap;gap:8px}.proof-tools>div:last-child{margin-left:auto}.review-strip{grid-template-columns:auto auto auto auto}.review-status{grid-column:1/-1;padding:4px 2px 0}.canvas{min-height:0;padding:6px;overflow:auto}.canvas svg{min-width:720px;max-height:none}.snapshot-frame{min-width:720px}.changes{overflow-x:auto}.change-row{min-width:820px}.proof-foot{flex-direction:column;gap:4px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.canvas[data-delta-review-active] [data-delta-review-current]{transition:none!important}}@media print{body{min-width:0;background:#fff;color:#111}.proof-page{width:100%;padding:0}.proof-tools,.review-strip,details{display:none!important}.canvas{display:none!important}.canvas[data-view="delta"]{display:block!important;border:0}.canvas[data-view="delta"] [data-delta-state="same"]{opacity:1!important;transition:none!important}.canvas[data-delta-review-active]{--review-same-opacity:1;--review-change-opacity:1}.canvas[data-delta-review-active] [data-delta-review-current]{opacity:1!important;transition:none!important}.proof-foot{color:#444}}
 </style></head>
@@ -825,7 +832,8 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   const status = document.querySelector('#review-status');
   const receiptNode = document.querySelector('#archify-compare-receipt');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const exportCss = ${safeJson(artifactCss)};
+  document.documentElement.setAttribute('data-theme-resolved', '1');
+  const exportCss = document.getElementById('archify-artifact-styles')?.textContent || '';
   let activeIndex = -1;
   let playbackToken = 0;
   let playbackTimer = 0;
@@ -867,7 +875,7 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   function receiptRows(receipt) {
     const definitions = [
       { collection: 'components', kind: 'component', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'moved'] },
-      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'removed', 'rerouted'] },
+      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'rerouted'] },
       { collection: 'boundaries', kind: 'boundary', id: 'key', statuses: ['added', 'changed', 'removed', 'geometry-changed'] },
     ];
     const rows = [];
@@ -1031,13 +1039,14 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
       '[data-delta-state="removed"]{--delta:#fb7185}' +
       '[data-delta-state="changed"]{--delta:#fbbf24}' +
       '[data-delta-state="moved"],[data-delta-state="moved-from"],[data-delta-state="rerouted"],[data-delta-state="geometry-changed"]{--delta:#7dd3fc}' +
-      'g[data-node-id][data-delta-state]:not([data-delta-state="same"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
-      'path[data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:3!important}' +
-      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
+      'g[data-node-id][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
+      'path[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:3!important}' +
+      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
       'rect[data-graph-role="structural-frame"][data-delta-state="changed"]{stroke-dasharray:2 3!important}' +
       '[data-delta-state="removed"],[data-delta-state="moved-from"]{stroke-dasharray:7 5!important}' +
       '[data-delta-state="moved-from"]{opacity:.42}' +
-      '[data-delta-state]:not([data-delta-state="same"]) .delta-node-marker,.delta-edge-marker[data-delta-state],.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]) .delta-node-marker,.delta-edge-marker[data-delta-state]:not([data-delta-state="evidence-changed"]),.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state="evidence-changed"] .delta-node-marker,.delta-edge-marker[data-delta-state="evidence-changed"]{color:#e6edf5}' +
       'text[data-delta-boundary-state="added"]{fill:#34d399!important}text[data-delta-boundary-state="removed"]{fill:#fb7185!important}text[data-delta-boundary-state="changed"]{fill:#fbbf24!important}text[data-delta-boundary-state="moved-from"]{fill:#7dd3fc!important;opacity:.55}' +
       '.delta-node-marker circle{fill:#071019;stroke:currentColor;stroke-width:1.5}.delta-node-marker text,.delta-edge-marker,.delta-boundary-marker{fill:currentColor;font:800 9px ui-monospace,SFMono-Regular,Menlo,monospace}';
     clone.insertBefore(style, clone.firstChild);
@@ -1242,7 +1251,12 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   const presets = ['classic', 'signal-flow', 'blueprint'];
   document.querySelector('#preset').addEventListener('click', () => { const now = document.documentElement.dataset.preset; document.documentElement.dataset.preset = presets[(presets.indexOf(now) + 1) % presets.length]; });
   document.querySelector('#export-svg').addEventListener('click', exportCanonicalSvg);
-  document.querySelector('#share-card').addEventListener('click', () => { downloadShareCard().catch((error) => window.alert(error.message)); });
+  document.querySelector('#share-card').addEventListener('click', () => {
+    downloadShareCard().catch((error) => {
+      status.dataset.state = 'unavailable';
+      status.textContent = 'Share Card export failed · ' + (error?.message || 'unknown error');
+    });
+  });
 
   reviewAvailable = validateReview();
   if (!reviewAvailable) failReview();
@@ -1254,21 +1268,62 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   return html.replace(/[ \t]+$/gm, '');
 }
 
-function readReviewMarkup(html, receipt, failures) {
-  const receiptNodes = [];
-  const rowNodes = [];
+function* markupNodes(html) {
   const pending = [parse(html)];
   while (pending.length) {
     const node = pending.pop();
-    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
-      receiptNodes.push(node);
-    }
-    if (node.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes('change-row'))) {
-      rowNodes.push(node);
-    }
+    yield node;
     const children = node.childNodes || [];
     for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index]);
   }
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+function nonFiniteGeometry(node) {
+  return node.namespaceURI === SVG_NAMESPACE && node.attrs.some(({ name, value }) =>
+    isNumericSvgAttribute(node.tagName.toLowerCase(), name.toLowerCase()) && hasNonFiniteSvgNumber(value));
+}
+
+function invalidSnapshotGeometry(frame) {
+  // Snapshot documents have their own UI, but their SVG geometry still matters.
+  const source = frame.attrs.find(attr => attr.name === 'srcdoc')?.value;
+  if (source) {
+    for (const node of markupNodes(source)) if (nonFiniteGeometry(node)) return true;
+  }
+  return false;
+}
+
+function hasClass(node, token) {
+  return node?.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes(token));
+}
+
+function reviewCopy(node) {
+  if (node.nodeName !== '#text') return false;
+  const parent = node.parentNode;
+  // Snapshot titles, row labels and IDs, SVG content and the receipt are authored data.
+  if (parent.namespaceURI === SVG_NAMESPACE || ['script', 'style', 'title', 'iframe'].includes(parent.tagName)
+      || hasClass(parent, 'subtitle')) return false;
+  return !(['strong', 'code'].includes(parent.tagName) && hasClass(parent.parentNode, 'change-row'));
+}
+
+function readReviewMarkup(html, receipt, failures) {
+  const receiptNodes = [];
+  const rowNodes = [];
+  const risk = /\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i;
+  let invalidGeometry = false;
+  let riskClaim = false;
+  for (const node of markupNodes(html)) {
+    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
+      receiptNodes.push(node);
+    }
+    if (hasClass(node, 'change-row')) rowNodes.push(node);
+    invalidGeometry ||= node.tagName === 'iframe' ? invalidSnapshotGeometry(node) : nonFiniteGeometry(node);
+    riskClaim ||= reviewCopy(node) && risk.test(node.value);
+    riskClaim ||= node.namespaceURI !== SVG_NAMESPACE
+      && node.attrs?.some(({ name, value }) => (name === 'aria-label' || name === 'title') && risk.test(value));
+  }
+  if (riskClaim) failures.push('contains a forbidden risk or mergeability claim');
+  if (invalidGeometry) failures.push('contains non-finite output');
 
   const [embedded] = receiptNodes;
   if (receiptNodes.length !== 1 || embedded.tagName !== 'script'
@@ -1289,21 +1344,25 @@ function readReviewMarkup(html, receipt, failures) {
   return rowNodes;
 }
 
-export function validateArchitectureDeltaHtml(html, receipt) {
-  const failures = [];
-  const rows = architectureDeltaChangeRows(receipt);
-  const deltaMarkup = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)?.[1] || '';
-  const svgTags = [...deltaMarkup.matchAll(/<\/?svg\b[^>]*>/g)];
+function hasStrictBalancedSvg(markup) {
+  const svgTags = [...markup.matchAll(/<\/?svg(?=[\s/>])[^>]*>/gi)];
   let svgDepth = 0;
   let svgRoots = 0;
   let rootStart = -1;
   let rootEnd = -1;
   let svgBalanced = true;
   for (const match of svgTags) {
-    if (match[0].startsWith('</')) {
+    const tag = match[0];
+    if (tag.startsWith('</')) {
       svgDepth -= 1;
       if (svgDepth < 0) svgBalanced = false;
-      if (svgDepth === 0) rootEnd = match.index + match[0].length;
+      if (svgDepth === 0) rootEnd = match.index + tag.length;
+    } else if (/\/\s*>$/.test(tag)) {
+      if (svgDepth === 0) {
+        svgRoots += 1;
+        if (rootStart < 0) rootStart = match.index;
+        rootEnd = match.index + tag.length;
+      }
     } else {
       if (svgDepth === 0) {
         svgRoots += 1;
@@ -1312,12 +1371,85 @@ export function validateArchitectureDeltaHtml(html, receipt) {
       svgDepth += 1;
     }
   }
-  if (!['base', 'delta', 'head'].every((id) => (html.match(new RegExp(`<section class="canvas" data-view="${id}"`, 'g')) || []).length === 1)) failures.push('expected one Before, Delta, and After canvas');
-  if ((html.match(/class="snapshot-frame" title="Before architecture explorer"/g) || []).length !== 1
-    || (html.match(/class="snapshot-frame" title="After architecture explorer"/g) || []).length !== 1) {
-    failures.push('Before and After must preserve one complete architecture explorer each');
+  return svgBalanced && svgDepth === 0 && svgRoots === 1 && !markup.slice(0, rootStart).trim() && !markup.slice(rootEnd).trim();
+}
+
+function isSingleRootSvgCanvas(canvasNode) {
+  if (!canvasNode) return false;
+  const meaningful = (canvasNode.childNodes || []).filter((child) => {
+    if (child.nodeName === '#text') return child.value.trim().length > 0;
+    return true;
+  });
+  return meaningful.length === 1 && meaningful[0].tagName === 'svg';
+}
+
+function inspectDeltaStructure(html) {
+  const canvases = new Map();
+  const dataViews = new Map();
+  const artifactStyles = [];
+  let hasIframeOrSrcdoc = false;
+  for (const node of markupNodes(html)) {
+    const attrs = node.attrs || [];
+    const view = attrs.find(({ name }) => name === 'data-view')?.value;
+    if (view !== undefined) {
+      const viewList = dataViews.get(view) || [];
+      viewList.push(node);
+      dataViews.set(view, viewList);
+    }
+    if (node.tagName === 'section' && hasClass(node, 'canvas') && view) {
+      const list = canvases.get(view) || [];
+      list.push(node);
+      canvases.set(view, list);
+    }
+    if (node.tagName === 'iframe' || hasClass(node, 'snapshot-frame')
+      || attrs.some(({ name }) => name.toLowerCase() === 'srcdoc')) {
+      hasIframeOrSrcdoc = true;
+    }
+    if (attrs.some(({ name, value }) => name === 'id' && value === 'archify-artifact-styles')) {
+      artifactStyles.push(node);
+    }
   }
-  if (!svgBalanced || svgDepth !== 0 || svgRoots !== 1 || deltaMarkup.slice(0, rootStart).trim() || deltaMarkup.slice(rootEnd).trim()) failures.push('expected exactly one root SVG in the Delta canvas');
+  return { canvases, dataViews, artifactStyles, hasIframeOrSrcdoc };
+}
+
+export function validateArchitectureDeltaHtml(html, receipt, { embedSnapshots = true } = {}) {
+  const failures = [];
+  const rows = architectureDeltaChangeRows(receipt);
+  const canvasMarkup = (view) => html.match(new RegExp(`<section class="canvas" data-view="${view}"[^>]*>([\\s\\S]*?)<\\/section>`))?.[1] || '';
+  const baseMarkup = canvasMarkup('base');
+  const deltaMarkup = canvasMarkup('delta');
+  const headMarkup = canvasMarkup('head');
+  const { canvases, dataViews, artifactStyles, hasIframeOrSrcdoc } = inspectDeltaStructure(html);
+  const baseCanvas = canvases.get('base') || [];
+  const deltaCanvas = canvases.get('delta') || [];
+  const headCanvas = canvases.get('head') || [];
+  if (baseCanvas.length !== 1 || deltaCanvas.length !== 1 || headCanvas.length !== 1
+    || (dataViews.get('base') || []).length !== 1
+    || (dataViews.get('delta') || []).length !== 1
+    || (dataViews.get('head') || []).length !== 1) {
+    failures.push('expected one Before, Delta, and After canvas');
+  }
+  if (artifactStyles.length !== 1 || artifactStyles[0].tagName !== 'style'
+    || !(artifactStyles[0].childNodes || []).map((child) => child.value || '').join('').trim()) {
+    failures.push('expected exactly one nonempty archify-artifact-styles stylesheet');
+  }
+  if (embedSnapshots) {
+    if ((html.match(/class="snapshot-frame" title="Before architecture explorer"/g) || []).length !== 1
+      || (html.match(/class="snapshot-frame" title="After architecture explorer"/g) || []).length !== 1) {
+      failures.push('Before and After must preserve one complete architecture explorer each');
+    }
+  } else {
+    if (hasIframeOrSrcdoc) {
+      failures.push('Before and After must not embed snapshot iframes or srcdoc when embedSnapshots is disabled');
+    }
+    if (!hasStrictBalancedSvg(baseMarkup) || !hasStrictBalancedSvg(headMarkup)
+      || !isSingleRootSvgCanvas(baseCanvas[0]) || !isSingleRootSvgCanvas(headCanvas[0])) {
+      failures.push('expected exactly one root SVG in each Before and After canvas when embedSnapshots is disabled');
+    }
+  }
+  if (!hasStrictBalancedSvg(deltaMarkup) || !isSingleRootSvgCanvas(deltaCanvas[0])) {
+    failures.push('expected exactly one root SVG in the Delta canvas');
+  }
   const rowNodes = readReviewMarkup(html, receipt, failures);
   const provenanceChanged = receipt.summary?.provenanceChanged === true;
   const provenanceNotices = (html.match(/data-provenance-changed="true"/g) || []).length;
@@ -1362,10 +1494,6 @@ export function validateArchitectureDeltaHtml(html, receipt) {
     const classifications = row.classifications.join(',');
     if (primary.some((tag) => tag.match(/\bdata-delta-classifications="([^"]*)"/)?.[1] !== classifications)) failures.push(`conflicting Delta classification ${row.key}`);
   }
-  // The escaped snapshot documents carry their own UI copy.
-  const deltaShell = html.replace(/<iframe\b[^>]*><\/iframe>/g, '');
-  if (/\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i.test(deltaShell)) failures.push('contains a forbidden risk or mergeability claim');
-  if (/\b(?:NaN|Infinity)\b/.test(html)) failures.push('contains non-finite output');
   if (receipt.completeness !== 'complete') failures.push('receipt is not complete');
   if (failures.length) fail('delta/artifact-invalid', `Architecture Delta artifact failed validation: ${failures.join('; ')}.`, { failures });
   return { ok: true, checksPassed: 10, checkCount: 10 };

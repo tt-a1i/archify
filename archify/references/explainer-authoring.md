@@ -1,6 +1,31 @@
 # Explainer authoring
 
-An explainer turns an answer with a conclusion and some structure (an explanation, comparison, decision, diagnosis, review or plan) into one page. The page leads with the conclusion and shows the reasoning in panels with diagrams, tables, steps and short text. See [Choose the artifact](../SKILL.md#choose-the-artifact) for eligibility and mode rules. Ask for an explainer to generate it directly. The default `offer` mode suggests a page at most once per conversation for eligible answers and waits for a request. `on-demand` silences offers, while `proactive` and `always-on` opt in to automatic pages. A request to draw a system uses a native diagram type.
+## Offers and automatic pages
+
+Apply the [eligibility exclusions](../SKILL.md#explainer-pages) in every mode.
+A direct request gets a page without an offer. Otherwise follow the conversation instruction,
+then the active rules line, then the default.
+
+- `offer` (default). For a complex flow, diagnosis, comparison, decision, test or review report,
+  or plan that benefits from tables, steps or several sections, answer in text first.
+  End with one brief offer at most once per conversation. Wait for a request.
+- `on-demand`. Make a page only when asked and never offer one.
+- `proactive` (opt-in). Also make a page unasked for complex answers eligible for `offer`.
+- `always-on` (opt-in only). Give every eligible reply reaching a conclusion a compact page
+  of at most four panels.
+
+For an `offer` reply, end with a single sentence in the user's language, for example “Ask for an
+Explainer to get an offline, shareable page with the conclusion first, interactive diagrams and
+panels, or set `[archify explainer: proactive]` for automatic pages on complex answers or
+`[archify explainer: on-demand]` to silence offers.”
+
+Only when asked to switch modes, write or replace one line in the current agent's global rules file
+(such as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name the file.
+Deleting the line restores `offer`. Never switch to automatic pages unasked.
+
+- `[archify explainer: on-demand]` for “关闭 explainer 提示” or “only make pages when I ask”.
+- `[archify explainer: proactive]` for “以后复杂问答默认自动生成” or automatic pages for complex answers.
+- `[archify explainer: always-on]` for “always make a page”.
 
 This guide is the complete draft language. Write the draft from it directly.
 
@@ -228,13 +253,13 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | Directive | Header arguments | Rows |
 | --- | --- | --- |
 | `@answer` | `scope="..."`, optional `span=1..12` (exact desktop columns, like panel spans) | none |
-| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
-| `@source <id>` | `title`, `url`, or `path` with `lines=start:end` | none |
-| `@steps` | `id` | `id | title | detail? | diagram-id? | node? | from~to? | edge-ids?` (node and route are exclusive) |
-| `@callout` | `id`, `level=note|warning|open-question`, `title` | one cell per row; rows join into paragraphs |
-| `@facts` | `id` | `label | value` |
+| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `feedback_links` (boolean), `repo_url`, `repo_revision`, `repo_provider`, `repo_link_mode` | none |
+| `@source <id>` | `title`, `url`, or `path` with `lines=start:end` and optional `revision` | none |
+| `@steps` | `id` | `id \| title \| detail? \| diagram-id? \| node? \| from~to? \| edge-ids?` (node and route are exclusive) |
+| `@callout` | `id`, `level=note\|warning\|open-question`, `title` | one cell per row; rows join into paragraphs |
+| `@facts` | `id` | `label \| value` |
 | `@metric` | `id`, `label`, `value`, `limit`, `unit`, `note`, `typical=true` | none; `value` or `limit` required |
-| `@comparison` | `id`, `columns="A,B"`, `label` | `criterion | cell per option` |
+| `@comparison` | `id`, `columns="A,B"`, `label` | `criterion \| cell per option` |
 | `@prose` | `id`, `text` | one cell per row |
 | `@list` | `id`, `ordered=true` | one cell per row |
 | `@code` | `id`, `source=<source-id>`, `language` | none |
@@ -243,6 +268,13 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | `@chart` | `type` (`bar`, `line`, `pie`), `data` (`.csv` or `.json`), `x`, `y`, `orientation=horizontal`, `series` (one `bar` or `line` for each `y` column), `unit`, `title`, `id` | none |
 | `@<diagram type>` | `id`, `title`, `changes` | compact rows above |
 | `@diagram <type>` | `id`, `source`, `title` | none |
+
+`@meta feedback_links=false` hides the feedback and GitHub star links in
+the footer. They are visible by default. When pinning a repository, pair
+`repo_url` with `repo_revision` in the same `@meta` directive, and include
+optional `repo_provider` (`github`, `gitee` or `gitlab`) and `repo_link_mode`
+(`web` or `local-only`) in that same directive; a separate `@meta` directive
+without `repo_url` or `repo_revision` is ignored and link mode defaults to `web`.
 
 Plain paragraphs, flat lists and Markdown tables need no directive. A table's first header cell labels the row column; comparison cells may end with `{good:Label}`, `{caution:Label}` or `{bad:Label}`, and row labels with `{#row-id}`. Mark only the cells that decide the comparison, usually one or two per row; a badge in every cell reads as noise.
 
@@ -259,7 +291,7 @@ A plain fence (```` ```bash title="Run the tests" ````) is a literal snippet wit
 @code source=router language=js
 ```
 
-Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. The commit, path and line range must exist; working-tree edits cannot replace committed bytes.
+Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. A repository `@source` can specify `revision=<40-hex-commit>`. Omit per-source `revision` or match the document pin: explicit `@code` rejects a mismatch under both quality profiles; for ordinary citations, `showcase` keeps a plain reference without an excerpt while `--quality standard` can still load the document pin's excerpt, so a standard-quality excerpt does not verify a different cited revision. The commit, path and line range must exist. Working-tree edits cannot replace committed bytes.
 
 `[5 ms](typical:Description of the value)` becomes a static footnote, including in print.
 
@@ -274,21 +306,36 @@ When two examples need to start side by side below the conclusion, use `@answer 
 Use the generated light DOM for page content. The single-file page carries its frozen assets and native diagram payloads and must not fetch external resources automatically. The static check rejects hand-authored `<template>` elements with `shadowrootmode="open"` or `shadowrootmode="closed"`.
 
 ```sh
-node archify/bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
+node bin/archify.mjs finalize explainer candidate.archify.md answer.html --json
 ```
 
-After a pass, keep the reply readable on its own: the conclusion in one to three lines, then, as the last line, a Markdown link to the page with a descriptive title in the user's language, such as `[查看测试报告](/abs/path/test-report.html)`. Do not list gates, and do not replace the link with a directory, a log or `--open`. The same reply shape applies whether the page was requested or made by the proactive or always-on mode in the Skill's Choose the artifact section. When finalize does not pass and repair stops, answer in text, say the page was not produced, and give no page link.
+After a pass, give the conclusion in one to three lines, including the key cause,
+numbers or recommendation. Put any update notice before the link. Use the same
+format in automatic modes. On the last line, put a Markdown link to the page with
+a descriptive title in the user's language, such as
+`[查看测试报告](/abs/path/test-report.html)`. Do not replace the link with a
+directory, a log or `--open`.
+
+Mention gates only for failures or remaining writing warnings. Do not paste the draft.
+When finalize does not pass and repair stops, answer in text, say the page was
+not produced, and give no page link.
 
 Link form: use the absolute local path as the Markdown link target, wrapped in `<...>` when it contains spaces, not `file://`. Hosts differ. A desktop or IDE chat that renders local Markdown links can open the page on click; a terminal interface may show it as styled text that does not open on click; for example, Codex CLI hyperlinks web URLs but not local files (openai/codex#25934, openai/codex#22585). Keep the absolute path so the page can still be opened by hand, and do not tell the user a link is clickable or was opened in a host where you have not seen that happen.
 
-Add `--repo-root <path>` when the draft uses `@code`. Finalize validates, atomically delivers and checks the HTML; it does not launch a browser, and its receipt records the browser gate as not run. A failure names the line, component, reason and a repair example; fix the draft and rerun to the same output path.
+Add `--repo-root <path>` when the draft uses `@code`. By default,
+`finalize explainer` runs three static gates in order. `validate` checks the
+draft, `deliver` writes the HTML and delivery receipt, then `check` verifies
+the delivered file with provenance required. The browser gate is recorded as
+`not-run`. Add `--browser-check` to run it after the static gates. A later
+check can fail after the HTML has been written. Use the receipt to repair
+the draft and rerun finalize before sharing the result.
 
 Writing warnings apply the [Writing](#writing) rules: sentences over 50 Chinese units or 28 English words, paragraphs over four sentences or 120 units, light verbs, set phrases, openers and sign-offs, unbounded quantities, “以上/以下/以内” after a number, long English words with a common equivalent, a mostly bold conclusion and a scope over 50 units. Each warning names the matched text and a repair; fix it when the repair keeps the meaning. `--writing warn|strict|off` sets the severity.
 
 ## Panel replacement
 
 ```sh
-node archify/bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
+node bin/archify.mjs patch explainer answer.html next replacement.md revised.html --json
 ```
 
 The replacement holds one `##` panel with the same stable ID; untouched content and frozen assets are preserved. Rerun finalize on the full draft when changing shared sources, the conclusion or document-wide structure.

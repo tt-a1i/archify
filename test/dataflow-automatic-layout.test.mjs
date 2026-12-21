@@ -1,9 +1,10 @@
 import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { collectArrowheadCollisions, labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
@@ -64,6 +65,43 @@ function pipeline() {
     ].map(([from, to, label], index) => ({ id: `f${index}`, from, to, label })),
   };
 }
+
+test('Dataflow layout inspection returns measured geometry for a rejected route without accepting it', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Storage', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Input' }, { label: 'Store' }],
+    nodes: [
+      { id: 'client', type: 'frontend', label: 'Send', stage: 0, row: 0 },
+      { id: 'store', type: 'database', label: 'Save', stage: 1, row: 0 },
+    ],
+    flows: [{ id: 'save', from: 'client', to: 'store', label: 'Record', labelAt: [100, 157] }],
+  };
+  const { result, input, output, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 1);
+  assert.equal(receipt.layout, undefined);
+  const measured = await runCliInProcess(['validate', 'dataflow', input, '--layout-json']);
+  assert.equal(measured.status, 1);
+  assert.equal(measured.stderr, '');
+  const layout = JSON.parse(measured.stdout);
+  assert.equal(layout.ok, false);
+  assert.equal(layout.contract, 'archify-dataflow-layout-v1');
+  assert.deepEqual(layout.diagnostics, receipt.diagnostics);
+  assert.equal(layout.edges[0].id, 'save');
+  assert.ok(layout.edges[0].points.length >= 2);
+  const client = layout.nodes.find(node => node.id === 'client');
+  const label = layout.labels.find(item => item.index === 0);
+  assert.deepEqual([label.lx, label.ly], diagram.flows[0].labelAt);
+  assert.ok(label.x < client.x + client.width && client.x < label.x + label.width);
+  assert.ok(label.y < client.y + client.height && client.y < label.y + label.height);
+  assert.equal(fs.existsSync(output), false);
+
+  diagram.flows[0].to = 'missing';
+  const broken = await inspect(t, diagram);
+  const incomplete = await runCliInProcess(['validate', 'dataflow', broken.input, '--layout-json', '--json']);
+  assert.equal(incomplete.status, 1);
+  assert.deepEqual(JSON.parse(incomplete.stdout), broken.receipt);
+});
 
 test('Showcase requires a packed stage heading to fit above its nodes', async t => {
   const label = '客戶交易對帳與後續處理'.repeat(6);
@@ -236,6 +274,14 @@ test('an authored narrow canvas still reports long-label overflow without resizi
   assert.ok(overflow.evidence.overflowPx.right > 0);
 });
 
+function assertPipelineFootprint(svg) {
+  const width = Number(svg.match(/viewBox="0 0 (\d+) 512"/)?.[1]);
+  // Reserve space for the long captions without spending a whole
+  // additional column or pushing the pipeline onto a new row.
+  assert.ok(width > 1068 && width < 1068 + 215, `pipeline width ${width}`);
+  assert.match(svg, /data-reader-fit="intrinsic-height"/);
+}
+
 test('five-stage unpinned pipeline passes first draft with complete text and projected typography', async t => {
   const diagram = pipeline();
   const { result, receipt, input, output, env } = await inspect(t, diagram);
@@ -245,8 +291,7 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
   const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const html = fs.readFileSync(output, 'utf8');
-  assert.match(html, /viewBox="0 0 1068 512"/);
-  assert.match(html, /data-reader-fit="intrinsic-height"/);
+  assertPipelineFootprint(html);
   assert.ok(html.includes(diagram.nodes[5].sublabel));
   for (const flow of diagram.flows) {
     assert.ok(html.includes(flow.label), flow.label);
@@ -254,10 +299,46 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
       .split(';').map(point => point.split(',').map(Number));
     const mask = html.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${flow.id}"[^>]*>\\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"`));
     const [x, y, width, height] = mask.slice(1).map(Number);
+    if (points[0][1] === points.at(-1)[1]) {
+      assert.ok(x - points[0][0] >= 16, `${flow.id} leaves space after the departure dot`);
+      assert.ok(points.at(-1)[0] - (x + width) >= 21, `${flow.id} leaves space before the arrowhead`);
+    }
     assert.ok(points.slice(1).some((end, index) =>
       segmentRectClearanceWithin({ start: points[index], end }, { x, y, width, height }, 36) <= 36), flow.id);
   }
   assert.equal(receipt.composition.metrics.maxBends, 0, 'aligned routes must remain straight');
+});
+
+test('a fixed-row Showcase pipeline keeps its readable grid when wider captions fall below 6px', async t => {
+  const diagram = pipeline();
+  const captions = [
+    'Raw event archive with validation and ingestion timestamps',
+    'Normalized transaction records with settlement metadata',
+    'Reconciled account balances and ledger audit references',
+    'Signed reconciliation report with processing status and references',
+  ];
+  diagram.nodes = ['Archive', 'Normalize', 'Reconcile', 'Sign', 'Report']
+    .map((id, stage) => ({ id, label: id, stage, row: 0, type: 'backend' }));
+  diagram.flows = captions.map((label, i) => ({ from: diagram.nodes[i].id, to: diagram.nodes[i + 1].id, label }));
+  const { result, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.ok(receipt.composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.deepEqual(receipt.layout.edges.map(edge => edge.label), captions);
+  assert.deepEqual(receipt.layout.viewBox, [1068, 360], 'retain the original five-stage canvas');
+});
+
+test('a wide pipeline preserves path tokens and the projected caption size when wrapping', () => {
+  const dataflow = pipeline();
+  const label = '仅回环桥接 /api/* 与 /ws/*';
+  dataflow.flows[0].label = label;
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const width = Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
+  const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="f0"[^>]*>[\s\S]*?<text [^>]*font-size="([^"]+)"[^>]*>(.*?)<\/text>/);
+  const lines = [...text[2].matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(''), label);
+  for (const path of ['/api/*', '/ws/*']) assert.ok(lines.some(line => line.includes(path)), path);
+  assert.ok(Number(text[1]) / width >= 8 / 1068, 'keep the original five-stage caption readable at fit width');
 });
 
 test('spread vertical ports use perpendicular bridges without tiny interior segments', async t => {
@@ -419,6 +500,66 @@ function smallFootprintDiagram(flow) {
   };
 }
 
+test('a widened automatic stage uses the available header width before wrapping', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  for (const node of dataflow.nodes) delete node.row;
+  dataflow.nodes[0].label = 'Complete transaction activity records';
+  dataflow.stages[0].label = 'Transaction intake and preprocessing';
+  const { svg } = compileStageCandidate({ dataflow, qualityProfile: 'showcase' }, { gutter: 32, rowGap: 8 });
+  const heading = svg.match(/<text [^>]*class="t-heading"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/);
+  assert.equal(heading[2], `01 / ${dataflow.stages[0].label}`);
+  assert.ok(Number(heading[1]) > 7);
+});
+
+test('a cramped heading can use two intact words above the context on an automatic card', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const node = dataflow.nodes[0];
+  Object.assign(node, { label: 'SQLite · app_state', sublabel: 'Workflow settings' });
+  function title() {
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    return svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u)[0];
+  }
+  const wrapped = title();
+  assert.equal(wrapped.replace(/<[^>]+>/g, ''), node.label);
+  assert.equal(wrapped.match(/<tspan /g)?.length, 2);
+  assert.ok(Number(wrapped.match(/font-size="([\d.]+)"/)[1]) >= 10.5);
+  assert.doesNotMatch(wrapped, /textLength=/);
+  for (const extra of [{ tag: 'Config' }, { height: 48 }, { change: 'modified' }, { label: 'day_task_worklogs' }]) {
+    dataflow.nodes[0] = { ...node, ...extra };
+    assert.doesNotMatch(title(), /<tspan/);
+  }
+});
+
+test('a near-fitting mixed-script title stays on one line without widening the card or compressing text', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  for (const node of dataflow.nodes) delete node.row;
+  for (const label of ['On-demand 分配', 'Markdown 解析器']) {
+    Object.assign(dataflow.nodes[0], { label, sublabel: '选择可用的资源' });
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    const [card] = layoutReportFromSvg(svg, 'dataflow').nodes;
+    assert.deepEqual([card.width, card.height], [112, 58]);
+    const title = svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u);
+    assert.equal(title[1], label);
+    assert.ok(Number(title[0].match(/font-size="([\d.]+)"/)[1]) >= 9.5);
+    assert.doesNotMatch(title[0], /textLength=/);
+  }
+});
+
+test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const render = () => compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const track = svg => svg.match(/data-composition-points="([^"]+)"/)[1];
+  const before = track(render());
+  for (const tag of [undefined, 'Runtime']) {
+    Object.assign(dataflow.nodes[0], { label: 'Gateway', sublabel: 'spawn · stdin · stdout', tag });
+    const svg = render();
+    assert.equal(track(svg), before);
+    const context = svg.match(/<text [^>]+>spawn · stdin · stdout<\/text>/u)[0];
+    assert.doesNotMatch(context, /textLength=/);
+    assert.match(svg, new RegExp(`data-sigil-anchor="" data-detail-anchor="${tag ? 'stack' : ''}">[^>]*data-semantic-sigil=`));
+  }
+});
+
 for (const [authored, qualityProfile, environment, expected] of [
   ['standard', 'showcase', undefined, 'showcase'],
   ['showcase', 'standard', undefined, 'standard'],
@@ -485,8 +626,7 @@ for (const [name, metaQuality, options] of [
     if (metaQuality === undefined) delete diagram.meta.quality_profile;
     else diagram.meta.quality_profile = metaQuality;
     const svg = await footprintSvg(t, diagram, options);
-    assert.match(svg, /viewBox="0 0 1068 512"/);
-    assert.match(svg, /data-reader-fit="intrinsic-height"/);
+    assertPipelineFootprint(svg);
     assert.ok(svg.includes(diagram.nodes[5].sublabel));
     assert.equal(svg, await footprintSvg(t, pipeline()), 'CLI/environment selection must match JSON showcase geometry');
   });
@@ -722,10 +862,10 @@ test('disjoint vertical-channel intervals keep the same default rail', async t =
 // Freeze the whole public SVG including icon tiles and text columns. Only
 // motion settings and the surrounding Viewer template are out of scope.
 for (const [name, mutate, expectedSha256] of [
-  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, 'bcc8660548d4b3db0361c7f3f00c5ad136a38abea4720fa03bd83cdbca3c1025'],
-  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'b062d9b72f35d156eddb58b938f2922ef9a14d8d6e6a95b49a12fd0f440ead48'],
-  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '653315a4834bef6982e06b48cb8a6850442071eaeb0cbc86e1ad7d2adb4cccc4'],
-  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '4e9af7d3712bc4d026eb0ec0699e28bf7cec35d27fb467f642471bfec7c1a711'],
+  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '4acfcd0c1deaa99f8c61593e8e1c0cb9ef71ec04da2a8a49f128422d5212ff2d'],
+  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, '7cbe9e1715a1f6ece197008c6aa1d15aa89ab6c21cc026585a58245d71dd39a6'],
+  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '0df6bed1a1db4c3bb70472b17b4c2595c5fc5614abc0a9892dca2b002556e645'],
+  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, 'b847c983caff04cccde2d289ada0c418f541b7ed06c6300be813421164eac823'],
 ]) {
   test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });
@@ -1306,8 +1446,19 @@ test('rowless rejected-grid recovery needs a complete Showcase check and keeps i
   assert.deepEqual(dataflow, original);
 });
 
-test('a failed spread of rowless joint-label-routing preserves the compact failure and diagnostic recording', () => {
+test('row inference fits the dense grid and retains the compact diagnostic when all options fail', () => {
   const dataflow = rowlessDataflow('joint-label-routing');
+  // The original rowless case now fits. A wider caption still exhausts
+  // both the inferred layout and the independent spread recovery.
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
+  const checked = checkRenderOutputHtml(svg);
+  assert.equal(checked.ok, true, JSON.stringify(checked.composition.issues));
+  assert.equal(checked.composition.metrics.labelRouteClearanceIssues, 0);
+  assert.deepEqual(renderedArrowheadMasks(svg), []);
+  const labels = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-id="([^"]+)"[^>]*>[\s\S]*?<text [^>]*>([\s\S]*?)<\/text>/g)];
+  assert.deepEqual(labels.map(([, id, label]) => [id, label.replace(/<[^>]+>/g, '')]),
+    dataflow.flows.map(flow => [flow.id, flow.label]));
+  dataflow.flows.find(flow => flow.id === 'f3').label += ' 记录';
   const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
   const compact = dataflowFailure(options);
   assert.ok(compact.failure.diagnostics.some(({ code }) => code === 'composition/label-route-clearance'));
@@ -1318,17 +1469,18 @@ for (const name of ['ml-features', 'vertical-label-corridor']) {
   test(`passing rowless ${name} skips spread recovery without changing its SVG`, () => {
     const dataflow = rowlessDataflow(name);
     const baseline = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
-    let completeChecks = 0;
+    const completeChecks = [];
     const withRecovery = compileDataflow({
       dataflow: rowlessDataflow(name),
       qualityProfile: 'showcase',
       discoverFixes: false,
-      verifyRenderedSvg(_svg, _candidate, { complete = false } = {}) {
-        if (complete) completeChecks += 1;
+      verifyRenderedSvg(svg, _candidate, { complete = false } = {}) {
+        if (complete) completeChecks.push(svg);
         return true;
       },
     });
-    assert.equal(completeChecks, 0);
+    // Only the accepted gutter refit needs a check, never a spread alternative.
+    assert.deepEqual(completeChecks, name === 'ml-features' ? [baseline] : []);
     assert.equal(withRecovery, baseline);
   });
 }

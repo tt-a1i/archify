@@ -7,12 +7,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { placeAutomaticLabels } from '../archify/renderers/shared/automatic-labels.mjs';
 import { arrowheadTriangle, maskCoversArrowhead } from '../archify/renderers/shared/arrowhead.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, sharedNeighborCandidates } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
-import { connectionLabelBoxAt, createArchitectureRouter, parallelRunMeasures } from '../archify/renderers/architecture/routing.mjs';
+import { connectionLabelBoxAt, createArchitectureRouter, parallelRunMeasures, routeStrokeWidth } from '../archify/renderers/architecture/routing.mjs';
 import { frameBorderSegments, properSegmentIntersection, rectsOverlap, roundedPath, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const fixtureUrl = name => new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url);
@@ -572,6 +573,66 @@ for (const name of ['fixed-canvas-overflow', 'fixed-canvas-false-membership', 'f
   });
 }
 
+test('nested titles leave an authored approach and its arrowhead visible', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Copies', output: 'copies.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'start', type: 'backend', label: 'Origin', pos: [120, 64] },
+      { id: 'end', type: 'database', label: 'Copy', pos: [320, 340], size: [126, 62] },
+    ],
+    connections: [{ from: 'start', to: 'end', route: 'orthogonal-v', label: 'Write', labelAt: [280, 202] }],
+    boundaries: [
+      { kind: 'region', label: 'Secondary region', wraps: ['end'] },
+      { kind: 'security-group', label: 'Private network', wraps: ['end'], pad: 14 },
+    ],
+  };
+  const plan = compileArchitecture(diagram);
+  plan.validateArchitecture();
+  const { boxes, titles, routes, labels } = plan.composition;
+  const [{ points, relation }] = routes;
+  assert.deepEqual(points.at(-1), [383, 340]);
+  const { x, y } = connectionLabelBoxAt(relation, diagram.connections[0].labelAt);
+  assert.deepEqual([labels[0].x, labels[0].y], [x, y]);
+  const marker = arrowheadTriangle(points.at(-1), points.at(-2), routeStrokeWidth(relation));
+  for (const { title } of titles.boundaries) {
+    assert.ok(!maskCoversArrowhead(title, marker));
+    assert.ok(!rectsOverlap(title, boxes.get('end'), 2));
+  }
+  assert.ok(!rectsOverlap(...titles.boundaries.map(frame => frame.title), 2));
+});
+
+test('a narrow frame keeps its full caption visible beside a through route', () => {
+  const ids = ['collect', 'preview', 'publish', 'notify'];
+  const label = 'Document preview and indexing';
+  const plan = compileArchitecture({
+    meta: { title: 'Publishing', quality_profile: 'showcase' },
+    layout: { mode: 'auto' },
+    components: ids.map(id => ({ id, type: 'backend', label: id, size: [200, 60] })),
+    connections: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+    boundaries: [{ label, kind: 'region', wraps: ['preview'] }],
+  }, { discoverFixes: false });
+  plan.validateArchitecture();
+  const { routes, titles } = plan.composition;
+  const { title } = titles.boundaries[0];
+  for (const route of routes) {
+    const path = prepareCrossingPath(connectorPathSegments(route.points));
+    assert.ok(drawnPathRectClearance(path, title) > 2, 'caption mask covers a connector');
+  }
+  const caption = plan.renderSvg().match(/<text data-boundary-label[^>]*>(.*?)<\/text>/s)[1];
+  assert.equal(caption.replace(/<[^>]+>/g, ''), label);
+  assert.ok(title.fontSize >= 9);
+});
+
+test('inferred boundary titles clear the incoming arrowhead as well as its shaft', () => {
+  const spec = JSON.parse(readFileSync(new URL('../archify/examples/deployment-auto.architecture.json', import.meta.url)));
+  const { composition } = compileArchitecture(spec);
+  const { title } = composition.titles.boundaries.find(frame => frame.wraps.includes('db') && frame.wraps.length === 1);
+  const { points, relation } = composition.routes.find(route => route.relation.to === 'db');
+  const { bounds } = arrowheadTriangle(points.at(-1), points.at(-2), routeStrokeWidth(relation));
+  assert.ok(!rectsOverlap(title, bounds, 4), JSON.stringify({ title, bounds }));
+});
+
 for (const name of ['label-masks-neighbor-arrowhead', 'label-relocation-masks-return-arrowhead', 'pin-skips-arrowhead-clearance', 'repeated-endpoint-arrowhead']) {
   test(`automatic labels keep every arrowhead visible in ${name}`, async () => {
     const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'standard', '--layout-json');
@@ -978,4 +1039,14 @@ test('external readers face their own frame members without crossing a separate 
   assert.equal(metrics.resolvedCrossovers, 0);
   assert.equal(metrics.routesOverSuggestedBends, 0);
   assert.equal(metrics.routesOverSuggestedStretch, 0);
+});
+
+test('automatic layout finds room for a long handoff label without changing the authored chain', async t => {
+  const components = ['Source', 'Dispatcher', 'Worker', 'Archive']
+    .map((label, i) => ({ id: 'n' + i, type: 'backend', label }));
+  const connections = [
+    'Verify the payment reference and confirm the original amount before dispatch', 'Payload', 'Receipt',
+  ].map((label, i) => ({ from: components[i].id, to: components[i + 1].id, label }));
+  const layout = await inferredLayout(t, components, connections);
+  assert.deepEqual(layout.connections.map(({ from, to, label }) => ({ from, to, label })), connections);
 });

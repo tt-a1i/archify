@@ -308,7 +308,7 @@ test('standard retains acceptance for parallel schema-v1 labels with legacy spac
   const plate = result.html.match(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>\s*<text[^>]*font-size="([^"]+)"[^>]*>123456789012345678901234567890123<\/text>/);
   assert.ok(plate, 'legacy parallel message label is present');
   assert.equal(Number(plate[1]), textUnits(doc.messages[0].label) * 5.2 + 12);
-  assert.equal(Number(plate[2]), 16);
+  assert.equal(Number(plate[2]), 12);
   assert.equal(Number(plate[3]), 9);
 });
 
@@ -511,6 +511,34 @@ for (const count of [9, 10]) {
     for (const { label } of doc.participants) assert.ok(html.includes(`>${label}</text>`), label);
   });
 }
+
+test('a dense participant row can grow with its fonts but respects a supplied width', async () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Event delivery', quality_profile: 'showcase' },
+    participants: Array.from({ length: 12 }, (_, index) => ({
+      id: `p${index}`, type: 'backend', label: `Step ${index}`, sublabel: index === 6 ? 'Customer records' : 'context',
+    })),
+    messages: [{ from: 'p0', to: 'p11', label: 'Send', y: 200 }],
+  };
+  const html = await render(doc);
+  const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+  const boxes = participantBoxes(html);
+  assert.equal(boxes.length, doc.participants.length);
+  assert.ok(boxes[0].x >= 40 && boxes.at(-1).x + boxes.at(-1).width <= width - 40);
+  for (const [index, box] of boxes.entries()) {
+    if (index) assert.ok(box.x - boxes[index - 1].x - boxes[index - 1].width >= 16);
+    const { label, sublabel } = doc.participants[index];
+    for (const text of [label, sublabel]) {
+      const font = Number(html.match(new RegExp(`font-size="([\\d.]+)"[^>]*>${text}</text>`))[1]);
+      assert.ok(font * 930 / width >= 6);
+      assert.ok(minimumNodeTextWidth(text, font) <= box.width - 8);
+    }
+  }
+  const pinned = await renderOutcome({ ...doc, meta: { ...doc.meta, viewBox: [1085, 640] } });
+  assert.notEqual(pinned.code, 0);
+  assert.match(pinned.stderr, /Participants exceed viewBox width/);
+});
 
 // The Viewer fit declaration is independent of fixed/spread column geometry.
 test('automatic sequence declares width-first fit; authored viewBox does not', async () => {
@@ -730,4 +758,38 @@ test('standard sequence preserves verified endpoint repairs when its implicit le
   }, 'standard');
   const issue = failedDiagnostic(receipt, 'sequence/unknown-endpoint');
   assert.equal(issue.evidence.verifiedNodeId, 'database');
+});
+
+test('sequence message label mask paints before the arrow and clears the arrowhead band', async () => {
+  for (const [profile, minGap] of [['showcase', 6], ['standard', 8]]) {
+    const html = await render({
+      schema_version: 1,
+      diagram_type: 'sequence',
+      meta: { title: `Arrowhead clearance (${profile})`, quality_profile: profile },
+      participants: [
+        { id: 'client', type: 'frontend', label: 'Web Client' },
+        { id: 'api', type: 'backend', label: 'API Gateway' },
+      ],
+      messages: [
+        { id: 'm1', from: 'client', to: 'api', y: 180, variant: 'emphasis', label: 'startAgent(workspace, agentId)' },
+        { id: 'm2', from: 'api', to: 'client', y: 230, variant: 'return', label: '200 OK with streaming snapshot' },
+      ],
+    }, true);
+    for (const [id, messageY] of [['m1', 180], ['m2', 230]]) {
+      const group = html.match(new RegExp(`<g[^>]*data-edge-id="${id}"[^>]*>[\\s\\S]*?<\\/g>\\s*<\\/g>`))?.[0];
+      assert.ok(group, `${profile}/${id}: message group must exist`);
+      const maskIdx = group.indexOf('class="c-mask"');
+      const pathIdx = group.indexOf('<path ');
+      assert.ok(maskIdx > 0 && pathIdx > maskIdx, `${profile}/${id}: label mask must paint before arrow path`);
+      const rect = group.match(/<rect x="[^"]+" y="([\d.]+)" width="[^"]+" height="([\d.]+)" rx="3" class="c-mask"\/>/);
+      assert.ok(rect, `${profile}/${id}: label mask rect must exist`);
+      const bottom = Number(rect[1]) + Number(rect[2]);
+      assert.ok(bottom <= messageY - minGap, `${profile}/${id}: mask bottom ${bottom} encroaches arrowhead at y=${messageY}`);
+    }
+    assert.match(html, /<marker id="arrowhead-emphasis" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9\.1"/);
+    assert.match(html, /data-edge-id="m1"[\s\S]*?stroke-linecap="round" marker-start="url\(#edge-port-emphasis\)" marker-end="url\(#arrowhead-emphasis\)"/);
+    const returnGroup = html.match(/<g[^>]*data-edge-id="m2"[^>]*>[\s\S]*?<\/g>\s*<\/g>/)?.[0] || '';
+    assert.match(returnGroup, /stroke-linecap="round" stroke-dasharray="4,4" marker-end="url\(#arrowhead\)"/);
+    assert.ok(!returnGroup.includes('marker-start='), `${profile}: return arrows should omit departure port dots`);
+  }
 });

@@ -3,14 +3,13 @@ import SiteLayout from '../../layouts/SiteLayout.astro';
 import Navigation from '../../components/Navigation.astro';
 import { Content as English, getHeadings as englishHeadings } from '../../content/mco-source-case.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../../content/mco-source-case.zh.md';
-import head from '../../data/agent-diagrams-head.html?raw';
 import css from '../../styles/agent-diagrams.css?raw';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
 const sectionIds = ['case-reproduce', 'case-use-your-repo', 'case-version-boundary', 'case-decoding', 'case-file-writes', 'case-persistence', 'case-reading-the-arrow', 'case-limits'];
 const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
 ---
-<SiteLayout page="cases/mco-runtime" lang={lang} head={head} css={css}>
+<SiteLayout page="cases/mco-runtime" lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="cases/mco-runtime" />
   <main class="agent-guide">

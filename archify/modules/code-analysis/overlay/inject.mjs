@@ -2,7 +2,7 @@
 //
 // The delivered artifact is never modified; a new file is written next to it.
 // The overlay adds one toolbar button ("Code analysis"). When it is on, the
-// authored diagram and guided views recede and every mapped component gets a
+// authored diagram recedes and every mapped component gets a
 // status ring around its box: pulsing red for an error (a circular dependency),
 // amber when a rule warns (deferred cycle, hub, complex function), blue when only
 // informational facts exist, green when nothing fired, grey when no code maps to it.
@@ -35,12 +35,14 @@ import { sourceChanges } from './source-changes.mjs';
 import { buildOverview } from './overview.mjs';
 import { buildTaskPayloads } from '../lib/task.mjs';
 import { reviewTargetDigest } from '../lib/review.mjs';
-import { buildAtlas, buildAtlas3dDetail, ATLAS_CSS, ATLAS_JS, ATLAS3D_CSS, ATLAS3D_JS, threeJs } from './atlas.mjs';
+import { buildAtlas } from './atlas.mjs';
+import { renderAtlasView } from './atlas-view.mjs';
 import { createTaskId } from '../lib/task-id.mjs';
 import { evaluateVerification } from '../lib/verification.mjs';
-import { clientAsset } from './client-assets.mjs';
+import { clientAsset, scriptSafeJson } from './client-assets.mjs';
 import { resolveMapping } from '../lib/diagram-mapping.mjs';
 
+export { scriptSafeJson };
 
 export function alignDiagram({ ir, graph, map = null, facts = null, findings = [], run = {} }) {
   const modules = new Map(graph.modules.map((m) => [m.id, m]));
@@ -159,12 +161,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
   const atlas = buildAtlas({ graph, facts, findings, review: run.review });
   // Its data precedes the Classic script, which offers the Atlas button only when the data is present.
   const atlasData = atlas ? `<script type="application/json" id="bauify-atlas-data">${scriptSafeJson(atlas)}</script>\n` : '';
-  // Below a diagram, Atlas 3D is the second option: its detail and three.js (inert
-  // text, run on first open) precede the Atlas script, which offers the option only when they are present.
-  const atlas3d = atlas && ir
-    ? `<script type="application/json" id="bauify-atlas3d-data">${scriptSafeJson(buildAtlas3dDetail({ findings, document: findingsDocument }))}</script>\n<script type="text/plain" id="bauify-three">${threeJs()}</script>\n`
-    : '';
-  const atlasView = atlas ? `${atlas3d}<style id="bauify-atlas-style">${ATLAS_CSS}</style>\n<script id="bauify-atlas-script">${ATLAS_JS}</script>\n${atlas3d ? `<style id="bauify-atlas3d-style">${ATLAS3D_CSS}</style>\n<script id="bauify-atlas3d-script">${ATLAS3D_JS}</script>\n` : ''}` : '';
+  const atlasView = atlas ? renderAtlasView({ ir, findings, findingsDocument }) : '';
   const injection = `\n<!-- bauify overlay: authored diagram untouched; analysis layer below -->\n<script type="application/json" id="bauify-analysis">${scriptSafeJson(payload)}</script>\n${atlasData}<style id="bauify-style">${CSS}</style>\n<script id="bauify-script">${JS}</script>\n${atlasView}`;
   const idx = html.lastIndexOf('</body>');
   const out = idx === -1 ? html + injection : html.slice(0, idx) + injection + html.slice(idx);
@@ -211,13 +208,6 @@ function findingFiles(f) {
     ...owned(f.external?.locations).map(location => location.file),
     ...boundaryFiles(f),
   ].filter(file => typeof file === 'string'))];
-}
-
-// Embedded source text can contain `<!--` or `<script`, which move the HTML
-// tokenizer into script-data escape states where the closing </script> no
-// longer ends the element. Escaping every `<` keeps the JSON valid and inert.
-export function scriptSafeJson(value) {
-  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
 // A finding touches a component when its subject names the component, one of

@@ -54,32 +54,32 @@ test('README architecture examples do not retain ordinary share-card entries', (
 
 test('Share Card uses contain-only canonical geometry with fixed safe areas', () => {
   const html = render('architecture');
-  assert.match(html, /var panelWidth = SHARE_CARD_WIDTH - SHARE_CARD_PADDING \* 2;[\s\S]*?var availableWidth = panelWidth - inset \* 2;/);
-  assert.match(html, /var panelHeight = SHARE_CARD_HEIGHT - SHARE_CARD_HEADER - SHARE_CARD_PADDING;[\s\S]*?var availableHeight = panelHeight - inset \* 2;/);
-  assert.match(html, /var fit = Math\.min\(availableWidth \/ data\.width, availableHeight \/ data\.height\);/);
-  assert.match(html, /ctx\.drawImage\(img, drawX, drawY, drawWidth, drawHeight\);/);
-  assert.match(html, /function canvas2dOrThrow\(canvas, label\)/);
+  assert.match(html, /var panelWidth\s*=\s*SHARE_CARD_WIDTH\s*-\s*SHARE_CARD_PADDING\s*\*\s*2;[\s\S]*?var availableWidth\s*=\s*panelWidth\s*-\s*inset\s*\*\s*2;/);
+  assert.match(html, /var panelHeight\s*=\s*SHARE_CARD_HEIGHT\s*-\s*SHARE_CARD_HEADER\s*-\s*SHARE_CARD_PADDING;[\s\S]*?var availableHeight\s*=\s*panelHeight\s*-\s*inset\s*\*\s*2;/);
+  assert.match(html, /var fit\s*=\s*Math\.min\(availableWidth\s*\/\s*data\.width,\s*availableHeight\s*\/\s*data\.height\);/);
+  assert.match(html, /ctx\.drawImage\(img,\s*drawX,\s*drawY,\s*drawWidth,\s*drawHeight\);/);
+  assert.match(html, /function canvas2dOrThrow\(canvas,\s*label\)/);
   assert.match(html, /throw exportError\('viewer\.export\.error\.contextUnavailable'/);
   assert.match(html, /throw exportError\('viewer\.export\.error\.toBlobUnavailable'/);
-  assert.match(html, /img\.onload = function \(\) \{\s*try \{/);
-  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale, \{ routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true \}\)/);
-  assert.match(html, /fitCanvasText\(ctx, title, [^)]+\)/);
+  assert.match(html, /img\.onload\s*=\s*function\s*\(\)\s*\{\s*try\s*\{/);
+  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*routeSnapshot:\s*routeSnapshot,\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
+  assert.match(html, /fitCanvasText\(ctx,\s*title,\s*[^)]+\)/);
   assert.doesNotMatch(svgBlock(html), /share-card|Share Card|ARCHIFY ·/);
 });
 
 test('ordinary Copy PNG keeps its existing full-diagram raster path', () => {
   const html = render('sequence');
-  assert.match(html, /function runCopy\(\)[\s\S]*?var blobPromise = rasterize\('png'\);/);
+  assert.match(html, /function runCopy\(\)[\s\S]*?var blobPromise\s*=\s*rasterize\('png'\);/);
   assert.match(html, /runCopy\(\)[\s\S]*?writePngToClipboard\(blobPromise\)/);
   assert.doesNotMatch(svgBlock(html), /copy-share-card|Copy Share Card/);
 });
 
 test('Share Card stays viewer-only and reuses export cleanup instead of source state', () => {
   const html = render('sequence');
-  assert.match(html, /html\[data-embed="true"\] \.toolbar/);
+  assert.match(html, /html\[data-embed="true"\]\s*\.toolbar/);
   assert.match(html, /@media print[\s\S]*?\.toolbar/);
-  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale, \{ routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true \}\)/);
-  assert.match(html, /if \(!data\.canonicalStateClean\) return Promise\.reject\(exportError\('viewer\.export\.error\.viewerState'\)\);/);
+  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*routeSnapshot:\s*routeSnapshot,\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
+  assert.match(html, /if\s*\(!data\.canonicalStateClean\)\s*return Promise\.reject\(exportError\('viewer\.export\.error\.viewerState'\)\);/);
   assert.match(html, /canonicalStateClean/);
   assert.doesNotMatch(svgBlock(html), /data-last-export-|data-format="share-card"/);
 });

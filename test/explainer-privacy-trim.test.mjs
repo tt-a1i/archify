@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { scanHtml } from '../archify/explainer/check.mjs';
-import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
+import { packPageBundle, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
 import { portableBundle } from '../archify/explainer/render.mjs';
 import { computeExplainerRevision } from '../archify/explainer/revision.mjs';
 import { validateRetainedExplainerCharts } from '../archify/explainer/sources.mjs';
@@ -139,21 +140,35 @@ test('patch explainer rejects a replacement with a mismatched panel id', async t
   assert.ok(failure.diagnostics[0].code.startsWith('explainer/patch-'));
 });
 
-test('check explainer still passes on previously generated HTML', async () => {
-  for (const name of ['p99-tail-latency.html', 'first-rental.html', 'tls-first-visit.html']) {
-    const file = path.resolve('docs/cases/explainer', name);
-    const result = await run(['check', file, '--json']);
+// Exercise the pre-trimming format without committing historical Viewer copies.
+// There is deliberately no sibling draft to fall back to during patching.
+function legacyExplainer(dir, name) {
+  const html = fs.readFileSync(siteArtifact(`cases/explainer/${name}.html`), 'utf8');
+  const script = scanHtml(html).scripts.find(item => item.attrs.id === 'archify-explainer-prepared');
+  const bundle = unpackPageBundle(JSON.parse(script.text));
+  delete bundle.draftOmitted;
+  bundle.sourcePath = `${name}.archify.md`;
+  bundle.sourceText = fs.readFileSync(path.join('docs/cases/explainer', bundle.sourcePath), 'utf8');
+  bundle.digest = createHash('sha256').update(JSON.stringify({ ...bundle, digest: undefined })).digest('hex');
+  const payload = JSON.stringify(packPageBundle(bundle)).replace(/[<>&\u2028\u2029]/g,
+    char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+  const output = path.join(dir, `${name}.html`);
+  fs.writeFileSync(output, html.replace(script.text, () => payload));
+  return output;
+}
+
+test('check explainer still passes on pages with embedded drafts', async t => {
+  const dir = temp(t, 'archify-explainer-legacy-');
+  for (const name of ['p99-tail-latency', 'first-rental', 'tls-first-visit']) {
+    const result = await run(['check', legacyExplainer(dir, name), '--json']);
     assert.equal(result.status, 0, `${name}: ${result.stdout}${result.stderr}`);
   }
 });
 
-test('patch explainer still works on previously generated HTML', async t => {
+test('patch explainer still works on pages with embedded drafts', async t => {
   const dir = temp(t, 'archify-explainer-privacy-old-');
-  const artifact = path.join(dir, 'p99-tail-latency.html');
-  const draftPath = path.resolve('docs/cases/explainer/p99-tail-latency.archify.md');
-  fs.copyFileSync(path.resolve('docs/cases/explainer/p99-tail-latency.html'), artifact);
-  fs.copyFileSync(draftPath, path.join(dir, 'p99-tail-latency.archify.md'));
-  const draftText = fs.readFileSync(draftPath, 'utf8');
+  const artifact = legacyExplainer(dir, 'p99-tail-latency');
+  const draftText = read(artifact).sourceText;
   // A Markdown replacement is panel-local: only the target panel section
   // (heading through the end of its content) is supplied, located here
   // with ASCII panel-id anchors.

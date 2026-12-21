@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,6 +40,49 @@ function labelBox(label) {
     right: label.x + label.width / 2,
   };
 }
+
+test('automatic captions clear the arrow on a short final turn and a wide straight stroke', () => {
+  const wrapped = 'Authorize editing for the selected access group before publishing';
+  for (const [straight, label] of [[false, 'Editor access'], [true, 'OK'], [true, wrapped]]) {
+    const workflow = {
+      ...labelOwnership,
+      // A long heading keeps the first-column detour in the compact plan.
+      lanes: [{ id: 'web', label: 'Web' }, { id: 'library', label: 'Group assignments' }].slice(0, straight ? 1 : 2),
+      nodes: [
+        { id: 'login', lane: straight ? 'web' : 'library', col: 0, type: 'backend', label: 'Login' },
+        { id: 'new', lane: 'web', col: straight ? 1 : 0, type: 'backend', label: 'New' },
+      ],
+      edges: [{
+        id: 'author', from: 'login', to: 'new',
+        label, ...(straight && { width: 3.5 }),
+      }],
+    };
+    const clear = compile(workflow);
+    assert.ok(clear.ok);
+    assert.equal(clear.receipt.edges[0].points.length === 2, straight);
+    assert.deepEqual(renderedArrowheadMasks(clear.svg), []);
+    if (label === wrapped) {
+      const mask = clear.svg.match(/<rect [^>]* y="([^"]+)"[^>]* height="([^"]+)"[^>]*data-pill-multiline[^>]*>\s*<text [^>]* y="([^"]+)"[^>]*>(.*?)<\/text>/);
+      assert.ok(mask);
+      const [, top, height, anchor, spans] = mask;
+      const lines = [...spans.matchAll(/<tspan [^>]*dy="([^"]+)"[^>]*>(.*?)<\/tspan>/g)];
+      assert.equal(lines.length, 4);
+      assert.equal(lines.map(line => line[2]).join(''), label);
+      let baseline = Number(anchor);
+      for (const [, dy, text] of lines) {
+        baseline += Number(dy);
+        assert.ok(baseline - 10 >= Number(top) && baseline + 4 <= Number(top) + Number(height), text);
+      }
+    }
+    // An authored zero offset still pins the caption. Report the conflict
+    // without using a different path to make the label fit.
+    workflow.edges[0].labelDy = 0;
+    const pinned = compile(workflow);
+    assert.ok(pinned.ok);
+    assert.deepEqual(clear.receipt.edges, pinned.receipt.edges);
+    assert.equal(renderedArrowheadMasks(pinned.svg).length, 1);
+  }
+});
 
 test('an automatic label slides along its edge until it clears an unrelated node', () => {
   const result = compile(labelOwnership);
@@ -155,6 +200,9 @@ function assertSlidClearOf(via, toSide, blockingX, routePoints) {
       `${profile} slid label meets the authored route at ${order.x - order.width / 2}`);
     assert.deepEqual(blocking.points, routePoints, profile);
     assert.deepEqual(gatewayOrders.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+    assert.match(result.svg, /data-legend=""/);
+    const check = checkRenderOutputHtml(result.svg);
+    assert.ok(check.ok, JSON.stringify(check.checks.filter(item => !item.ok)));
   }
 }
 
@@ -239,13 +287,13 @@ test('an automatic label stays put when an authored route is just across a grid 
 
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
-    ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
-    ['docs/gallery/sources/agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
+    ['incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
+    ['release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
+    ['release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
+    ['agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
   ];
   for (const [file, text, place] of expected) {
-    const workflow = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+    const workflow = JSON.parse(fs.readFileSync(path.join(root, 'archify/examples', file), 'utf8'));
     const result = compile(workflow);
     assert.equal(result.ok, true, `${text} ${JSON.stringify(result.diagnostics)}`);
     const label = result.receipt.labels.find((item) => item.label === text);

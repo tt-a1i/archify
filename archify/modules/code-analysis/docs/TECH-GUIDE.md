@@ -1,13 +1,17 @@
 # Code Analysis technical guide: what is behind the code
 
-Written for someone reading this module for the first time. Each section answers four questions: what this is, where it is in the code, why it is used, and where it bites. When you meet something unfamiliar while reading the code, come back here.
+[Language matrix](LANGUAGE-REFERENCE.md#capability-matrix) · [JS/TS](#project-sdk-and-configuration) · [Python](#syntax-binding-and-source-declarations) · [Graphs](#from-a-file-graph-to-a-module-graph) · [Rules](#the-rule-engine) · [Workbench](#10-binserve-deliver-first-analyze-on-click) · [Tasks](#ai-tasks-and-evidence-checks) · [Glossary](#15-glossary)
 
-The suggested reading order follows the pipeline: the runtime first (Node, ESM), then the contracts (JSON Schema), then the technology behind each stage in the order extract → graphs → evaluate → overlay, then the `serve` process that ties them to the click, and finally tests and cross-platform issues.
+Follow a capture from extraction through the module graph, rule evaluation and
+the analysis view. For commands and examples, start with the [usage guide](USAGE.md).
 
 For the Java adapter, see [Java source analysis](JAVA.md): parser selection,
 syntax/error coverage, conservative type-to-file resolution, method complexity,
 and structural cycle semantics. Java parsing runs in Node.js; the adapter reduces
 each file's CST immediately instead of retaining all project syntax trees.
+[Kotlin](KOTLIN.md) uses a separate tolerant parser for `.kt` dependencies,
+complexity and lexical calls. [Go](GO.md), [Rust](RUST.md) and [C/C++](C_CPP.md)
+use project metadata and external tools.
 
 ---
 
@@ -15,7 +19,7 @@ each file's CST immediately instead of retaining all project syntax trees.
 
 ### What it is
 
-Bauify is a Node.js command-line program. The `.mjs` extension means the files are **ES modules** (ESM), JavaScript's official module system, using `import` / `export` statements rather than CommonJS's `require()` / `module.exports`.
+Archify's Code Analysis module runs in Node.js. The `.mjs` extension means the files are **ES modules** (ESM), JavaScript's official module system, using `import` / `export` statements rather than CommonJS's `require()` / `module.exports`.
 
 ```js
 // extract/py/index.mjs
@@ -27,7 +31,7 @@ export function extract(root, config) { … }
 
 ### Why
 
-`"type": "module"` in `package.json` makes the whole package ESM by default. ESM was chosen over CommonJS for two reasons: Archify is ESM too, so the style matches; and an ESM `import` is static, which is exactly the "statically analysable dependency" property Bauify relies on when it analyses other people's code.
+`"type": "module"` in `package.json` makes the whole package ESM by default. ESM was chosen over CommonJS for two reasons: Archify is ESM too, so the style matches; and an ESM `import` is static, which is exactly the "statically analysable dependency" property the module uses to find dependencies.
 
 ### Where it bites
 
@@ -41,7 +45,7 @@ export function extract(root, config) { … }
 
 ### What it is
 
-**JSON Schema** is a standard for describing, in JSON, what a JSON document should look like. Each JSON-producing stage of Bauify has a schema for its output: `schemas/raw-facts.schema.json`, `schemas/module-graph.schema.json`, `schemas/findings.schema.json`.
+**JSON Schema** is a standard for describing, in JSON, what a JSON document should look like. The three analysis stages publish their data under these schemas: `schemas/raw-facts.schema.json`, `schemas/module-graph.schema.json`, `schemas/findings.schema.json`.
 
 **ajv** is the most widely used JSON Schema validator for Node. The code is in `schemas/validate.mjs`:
 
@@ -145,6 +149,12 @@ For runtime `.js/.mjs/.cjs` references in Node16/NodeNext resolution, affected i
 
 The selector supports nested conditions/arrays and literal relative JavaScript endpoints. Affected pattern routes, internal package redirects, URL/escaped/legacy path forms, non-JS endpoints, numeric condition keys and relevant node-addons/module-sync policies remain unknown rather than selecting a guessed fallback. It adds no external package search, runtime resolver process or cross-extraction cache. Version upgrades must retain the declaration/implementation regressions. This is not a complete Node runtime loader; custom loaders and execution success remain separate concerns. A resolved edge alone does not prove that Node will load that file successfully.
 
+Revision 31 handles workspace packages whose exports point at compiled files. For a bare import that TypeScript resolves to an existing in-root JavaScript or declaration output outside the selected sources, the enclosing package must have the requested name. A successful `paths` or `baseUrl` lookup keeps its previous result. If the alias lookup misses, package resolution can still supply the edge. Relative imports, JavaScript or JSX imports of declarations, and unbuilt packages keep their existing behavior.
+
+The extractor uses `ts.getOutputFileNames` for project roots and imported Program members. It ignores outputs that would overwrite any input, including excluded declarations. A loaded project with emit enabled, no `outFile` and an explicit `rootDir` or `composite` must predict the output for one captured source inside that root. Other claims must agree. Projects with an inferred root contribute both the TypeScript 5.x common source directory and the 6.0 configuration directory as possible layouts. Build-only and excluded configurations can block an edge but cannot supply one. With excluded implementations, the extractor checks potential emitters from the file inventory without reading excluded source text. Such projects can only block potential outputs. An excluded entry may import files above the analysis root. When the emit root is inferred, the extractor therefore withholds uncertain targets within the applicable JavaScript or declaration output directory. Unreadable configurations can prevent mapping across the repository. A mapped edge describes path correspondence. It cannot establish which tool wrote the file.
+
+The optional `languageScope.compiledOutputs` and `analysis.tsCompiledOutputs` records contain the path, presence and unique eligible source (when available) of each predicted package output consulted. Findings comparisons report `typescript-compiled-outputs-changed` when a shared observation changes presence or correspondence. New imports alone do not establish a build change. Change questions recheck output presence and workspace link targets after capture. Pinned drift treats output presence as a resolution input. Rebuilding an output with the same path and source leaves these checks unchanged.
+
 ### Bounded ESM and CommonJS call targets
 
 `js-ts-lexical-v5` follows captured, module-acyclic explicit value import/export paths to a unique measured function implementation body. Local exports of imported bindings and explicit reexports retain each forwarding statement in `calls[].via`. Overload signatures without bodies are not implementation targets. Observed binding writes and direct eval, including parentheses and erased TypeScript wrappers, block imported implementation attribution. Forwarding source freshness is required before navigating a saved question.
@@ -159,7 +169,7 @@ Star/type-only exports, CommonJS reexports and dynamic forwarding, arbitrary fun
 
 ### Why not dependency-cruiser or Babel
 
-The adapter reuses its TypeScript Program and traversal for import edges, function measurements and conservative lexical call facts. It does not add another parser or resolver for this evidence. The explicit `js-ts-lexical-v2` call model and its unsupported cases are described in [Architecture](../ARCHITECTURE.md#jsts-call-facts); complete symbol and call graphs remain unimplemented.
+The adapter reuses its TypeScript Program and traversal for import edges, function measurements and conservative lexical call facts. It does not add another parser or resolver for this evidence. See [JS/TS call facts](../ARCHITECTURE.md#jsts-call-facts) for the limits of `js-ts-lexical-v6` and how older captures are interpreted.
 
 ### Where it bites
 
@@ -200,7 +210,7 @@ procedure.
 - **Relative import**: the dots in `from .a import x` mean "relative to the package this file is in". `level=1` is the same directory, `level=2` the parent. Leaving the analyzed root is recorded as `outside`.
 - **`from pkg import name`** has two readings: `name` is `pkg/name.py` (a submodule) or a variable defined in `pkg/__init__.py` (an attribute). The code tries the submodule first and falls back to the attribute, pointing at `__init__.py`.
 - **PEP 420 namespace packages**: since Python 3.3 a directory **without** `__init__.py` can be a package. ai-voice's `utils/` and `asr/` are of this kind. It has no file of its own, so only `from ns import submodule` yields an edge; `from ns import attribute` is `unknown`. This was discovered on a real repository: the first version had 56 resolution failures.
-- **Search path for absolute imports**: real Python searches `sys.path`; Bauify cannot know the user's runtime, so it follows the common convention: the repository root first, then `src/`.
+- **Search path for absolute imports**: real Python searches `sys.path`; Archify cannot know the user's runtime, so it follows the common convention: the repository root first, then `src/`.
 - **Parent packages**: each dotted component is resolved before its children. A captured module such as `pkg.py` blocks `pkg.child`; a regular package confines child lookup to that package. Namespace portions across the two absolute search roots combine only when no regular package or module takes precedence. Directories are derived from captured `.py` paths, so excluded files and empty directories do not become extra resolution inputs. Relative imports also search the inferred namespace portions in root/src order when the caller belongs to that package. Regular packages remain confined to their own directory. An analyzed root that is itself a package, or a source directory outside the inferred package, keeps lexical relative lookup because its external import context is unknown. Import hooks, arbitrary runtime search paths and changes to `__path__` are not modeled.
 - **Dynamic imports**: `importlib.import_module("a.b")` resolves when the argument is a literal; a variable is recorded as `opaque`.
 - **Partial initialisation**: when A imports B and B imports A, Python does not fail by itself. The module being loaded is already in `sys.modules`, so the second `import a` simply returns the half-built module. It only fails when B does `from a import X` and A has not yet executed the line that binds `X`. This distinction is what the `import-cycle` rule's tiers are built on (section 8).
@@ -354,11 +364,18 @@ The JS/TS extractor records the same fields from the TypeScript syntax tree (`ex
 - **Callbacks:** an anonymous callback is folded into the function that contains it. At module scope it has none, so it is recorded as `<callback of callee>` (for example `<callback of runCheck(…).then>`), with the call's first literal argument when there is one (`<callback of server.on("request")>`), so registering or removing another handler does not rename it. Only callbacks with the same call and literal in one file get `#2`, `#3` in source order.
 - **Skipped:** functions without a body (overload signatures, abstract methods) and declaration files.
 
-On archify itself (1,245 source functions), the defaults flag 12% overall. Most directories sit at 5–9%, close to the Python rate; `bin/archify.mjs`, with ten functions over 200 lines, reaches 20%.
-
-`complexity/function` runs only when `facts.functions` is present (its `enabled(config, facts)` checks the facts), so a JS/TS run reports complexity as not checked rather than clean. It reports info from complexity 15 or nesting 5 and a warning from 25 or 6, configurable per level under `rules.complexity.function`. The subject is `{ file, function, line, endLine }`; the id hashes only file and qualified name, so edits above a function keep its id, and `evidenceDigest` hashes only the function's own lines (`evidenceDigest.lines`), so edits elsewhere in the file keep the evidence current. Defaults were checked against a 180-file Python project, where they flag about 6% of functions.
+Each current adapter supplies `facts.functions`, including JS/TS and Kotlin.
+The shared `complexity/function` rule runs when this field is an array.
+Older facts missing it leave the rule unchecked. It reports info from complexity 15 or nesting 5 and a warning from 25 or 6, configurable per level under `rules.complexity.function`. The subject is `{ file, function, line, endLine }`; the id hashes only file and qualified name, so edits above a function keep its id, and `evidenceDigest` hashes only the function's own lines (`evidenceDigest.lines`), so edits elsewhere in the file keep the evidence current. Defaults were checked against a 180-file Python project, where they flag about 6% of functions.
 
 The overview ranks a complexity finding by its size within the same severity and reach, and picks the best finding of each rule at the top severity before filling the remaining priorities, so one rule with many instances does not take all three slots.
+
+### Optional checks
+
+[C6](USAGE.md#duplicate-code-c6-optional) runs a separately installed jscpd
+on selected captured sources. Check the [language matrix](LANGUAGE-REFERENCE.md#capability-matrix)
+before enabling it. [C7](EXTERNAL-DIAGNOSTICS.md) imports existing lint and
+review reports and preserves their source binding and coverage limits.
 
 ### Entry points
 
@@ -380,7 +397,7 @@ The overview's coverage lists each declared layer with the number of analyzed fi
 
 ### What it does
 
-`buildOverlay` takes the delivered HTML as a string, computes one record per component (modules, files, edges, indicators, findings), and inserts three blocks before `</body>`: a `<script type="application/json">` with the data, a `<style>`, and a `<script>` with the page logic. Nothing in the original markup is edited, and the result is written to a new file. Everything the page needs is embedded — it works from a file:// URL with no network.
+`buildOverlay` takes the delivered HTML as a string, computes one record per component (modules, files, edges, indicators, findings), and inserts three blocks before `</body>`: a `<script type="application/json">` with the data, a `<style>`, and a `<script>` with the page logic. Nothing in the original markup is edited, and the result is written to a new file. Prepared reports can open offline. Large live views may load source on demand from the local server.
 
 ### The Atlas view
 
@@ -419,7 +436,15 @@ The second panel's diagrams are plain SVG strings built in the page: the cycle r
 
 ### What it does
 
-`serve` is the module's only entry point. It runs `archify deliver architecture` on the authored IR through Archify's own CLI (a child process, so Archify's checks and receipt are exactly what a person would get), reads the delivered HTML, appends one small `<script>` that adds a **Code Analysis** button to the toolbar, and serves that page on a loopback port. Nothing else happens until the button is clicked.
+The Archify CLI dispatches eight `code-analysis` subcommands. `prepare`
+writes a portable workbench, `serve` hosts a live one, and `check` applies a
+terminal or CI gate. `task` exports finding evidence or prepares source
+questions, and `verify-change` checks a task against a later analysis.
+`drift` and `verify-drift` review JS/TS architecture changes at pinned
+commits. `import-review` captures GitHub PR review comments.
+
+`archify start` enters `serve`. Without a diagram, the workbench starts
+analysis on page load. With `--ir`, `serve` runs `archify deliver architecture` on the authored IR through Archify's own CLI (a child process, so Archify's checks and receipt are exactly what a person would get), reads the delivered HTML, appends one small `<script>` that adds a **Code Analysis** button to the toolbar, and serves that page on a loopback port. Nothing else happens until the button is clicked.
 
 ### The click
 
@@ -444,13 +469,13 @@ A request with `X-Analysis-Refresh: 1` discards the cached result (unless a run 
 
 ### Extractor revisions
 
-Raw facts record two things about the extractor in `repository`: `adapter`, the parser or runtime it used (`typescript@<version>`, `python@<version>`, `java-parser@<version>`), and `adapterRevision`, the revision of the adapter's own logic. Each adapter exports it as `REVISION` (`extract/ts/index.mjs`, `extract/py/index.mjs`, `extract/java/index.mjs`). A change to either one is reported as `adapter-changed`, so a dependency that appears or disappears because extraction changed is not read as a code change. A run that recorded no revision is reported as changed against one that did; this happens once, on the first comparison after upgrading.
+Raw facts record two things about the extractor in `repository`: `adapter`, the parser or runtime it used (for example `typescript@<version>`, `pyright-parser@<version>/python-<target>` or `java-parser@<version>`), and `adapterRevision`, the revision of the adapter's own logic. For the supported call evidence, read `callModel` separately. A change to either one is reported as `adapter-changed`, so a dependency that appears or disappears because extraction changed is not read as a code change. A run that recorded no revision is reported as changed against one that did; this happens once, on the first comparison after upgrading.
 
 Bump an adapter's `REVISION` when the same sources can produce different raw facts: files, roles, parse errors, imports and their resolution, unresolved counts, symbols or function measurements. A change in `extract/shared/` that alters an adapter's output bumps that adapter. Refactors, messages and performance changes that leave the output identical do not. Revisions are per language: changing the Java resolver bumps only Java, so TypeScript and Python results stay comparable.
 
-`test/extractor-revisions.test.mjs` makes this a decision rather than a memory: it extracts one fixed fixture per language (`ts-basic`, `py-basic`, `java-basic`) and checks a digest of the output, together with the adapter's `REVISION`, against `test/fixtures/extractor-revisions.json`. When the output changes, the test fails and asks which case applies. If the adapter's logic changed, bump `REVISION`; if only the fixture changed, keep it. Either way, record the new digest and revision in that file. The digest leaves out `repository` and captured source text, which depend on the checkout rather than on extraction.
+`test/extractor-revisions.test.mjs` makes this a decision rather than a memory: it extracts four fixed fixtures (`ts-basic`, `py-basic`, `java-basic`, `kotlin-basic`) and checks a digest of the output, together with the adapter's `REVISION`, against `test/fixtures/extractor-revisions.json`. When the output changes, the test fails and asks which case applies. If the adapter's logic changed, bump `REVISION`; if only the fixture changed, keep it. Either way, record the new digest and revision in that file. The digest leaves out `repository` and captured source text, which depend on the checkout rather than on extraction.
 
-`bin/check.mjs` runs the same review without a diagram. The gate counts open findings at or above `--fail-on`; `accepted-changed` counts as open. With `--new-only`, only findings new since the comparison count; with no comparison available, every open finding counts as new. Exit codes are 0 (passed), 1 (gate failed), and 2 (diagnostic). `--update-baseline` writes `baselineFrom(findings)`: existing reasons are kept, new findings get `--reason`, and gone entries are dropped.
+`bin/check.mjs` runs the same review headlessly, optionally with `--ir`. The gate counts open findings at or above `--fail-on`; `accepted-changed` counts as open. With `--new-only`, only findings new since the comparison count; with no comparison available, every open finding counts as new. Exit codes are 0 (passed), 1 (gate failed), and 2 (diagnostic). `--update-baseline` writes `baselineFrom(findings)`: existing reasons are kept, new findings get `--reason`, and gone entries are dropped.
 
 ### Handing over to the layer
 
@@ -477,7 +502,7 @@ One test runs the pipeline twice and compares bytes.
 
 ## 12. Failure is a structured diagnostic
 
-Bauify never prints a Node stack trace to the user. Every failure is an object of a fixed shape (`core/diagnostics.mjs`):
+Code Analysis reports structured failures through `core/diagnostics.mjs`. For example:
 
 ```json
 { "code": "extract/adapter-ambiguous", "severity": "error",
@@ -524,9 +549,9 @@ Most tests call the library directly (`extractFacts`, `buildGraph`, `evaluateGra
 
 - **Path separators**: Windows uses `\`, POSIX `/`. Every path written into JSON goes through `toPosix()` and becomes `/`; otherwise the same repository yields different artifacts on two machines.
 - **Line endings**: Windows Git defaults to `autocrlf=true` and converts LF to CRLF on checkout. `* text=auto eol=lf` in `.gitattributes` keeps the repository on LF; `lineCount` accepts `/\r\n|\n|\r/`.
-- **Symbolic links**: an ordinary Windows user cannot create symlinks without Developer Mode. A batch of Archify's tests fails on Windows for that reason; it has nothing to do with Bauify.
+- **Symbolic links**: an ordinary Windows user cannot create symlinks without Developer Mode. Check symlink permissions when running filesystem tests.
 - **Temporary directory**: never hard-code `/tmp`; use `os.tmpdir()`.
-- **Interpreter names**: `python` / `python3` / `py -3`, see section 4.
+- **Python tooling**: the Python adapter runs entirely in Node. For C/C++, select the Python interpreter with compatible clang bindings via `ARCHIFY_CPP_PYTHON`.
 - **ESM and Windows absolute paths**: `import('C:\\...')` throws `ERR_UNSUPPORTED_ESM_URL_SCHEME`; wrap the path with `pathToFileURL()` first. This was a real upstream Windows bug.
 
 ---
@@ -554,7 +579,7 @@ Most tests call the library directly (`extractFacts`, `buildGraph`, `evaluateGra
 | opaque | a dynamic import whose argument is not a literal; static analysis cannot see the target |
 | evidence mode | an IR that carries a commit sha and source paths for Archify to verify with git |
 | structured diagnostic | the six-field failure object: code / severity / message / subject / evidence / supportedFixes |
-| overlay | Bauify's analysis layer injected into a copy of an Archify-delivered HTML |
+| overlay | the analysis layer injected into a copy of an Archify-delivered HTML |
 
 ---
 
@@ -575,20 +600,24 @@ Most tests call the library directly (`extractFacts`, `buildGraph`, `evaluateGra
 
 ### Python call capture
 
-Python adapter revision 13 emits the Node-only `python-source-v3` declaration
-model. See [Python support](PYTHON.md). Historical revision 7 adds `python-lexical-v1`, source-contained Call records
-and optional exact `functions[].sourceRange` proof. UTF-8 byte offsets from the
-AST are converted to UTF-16 columns against decoded source. Ranges exclude
-preceding decorators; their hashes retain actual interior line endings. Old
-captures without the model remain unavailable rather than known-zero. See
-[the architecture contract](../ARCHITECTURE.md#python-call-facts) for binding
-limits and freshness; the fresh paired change workflow remains JS/TS only.
-
+The [Python adapter](PYTHON.md) emits `python-source-v3`. It records
+source calls, bounded declaration targets and UTF-16 function ranges.
+`functions[].sourceRange` starts at the definition and excludes decorators.
+[Paired questions](FUNCTION-ANALYSIS.md#change-questions) use a separate
+definition range that includes owned decorators. Older captures retain their
+original scope. See [Python call facts](../ARCHITECTURE.md#python-call-facts).
 
 ### Java captured superclass qualifier evidence
 
-Java call model v4 admits explicit class-qualified static source candidates from callers extending closed captured chains of ordinary top-level classes. It reuses the type/member inheritance graph and collects inherited instance and static field names in the same traversal. Incomplete, external, cyclic or ambiguous ancestry cannot prove value absence; the type-only JDK allowlist does not supply a field inventory. Member-type shadowing keeps the existing type namespace guard. Bare inherited calls, interface/virtual dispatch, inherited target owners and argument applicability remain unproved.
+[Java v5](JAVA.md#method-invocation-source-navigation) checks explicit
+class-qualified static calls against the captured chain of ordinary parent
+classes. An inherited field can shadow the qualifier. Missing or ambiguous
+ancestry can rule out a binding, and saved navigation requires the recorded
+`qualifierAncestry` files to remain fresh.
 
-Each new inherited-context target records qualifierAncestry source points. Saved-question navigation requires these files to remain fresh; changing a parent can change the qualifier binding even when caller/target text is unchanged. Historical Java v1–v3 captures remain readable with their original scope, without rebinding under v4.
-
-New inherited-context candidates and ancestor evidence also stay within one captured Maven/Gradle marker root. A sibling module can contain a compatibility class with the same FQCN as an external dependency; without classpath evidence it must not become the target. Cross-root inherited-context calls report java-inherited-build-scope, including legitimate known calls that remain misses. This does not implement Maven/Gradle dependency resolution or change the older non-inherited source-global contract.
+The earlier v4 model confined inherited-context targets to one build root.
+The default `java-static-lexical-v5` also accepts bounded, direct Maven routes
+with captured POM evidence. With [JDK binding](JAVA.md#optional-jdk-method-binding),
+`java-static-lexical-v6` can add compiler-selected declarations. Check
+`languageScope.semantic` for failed groups and lexical fallback. Neither
+mode establishes a complete build classpath or runtime dispatch.

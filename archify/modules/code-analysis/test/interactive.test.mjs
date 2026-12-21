@@ -2,11 +2,12 @@
 // authorized click; a finished analysis is reused; failures are structured.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ARCHIFY_AVAILABLE, BAUIFY_ROOT } from './helpers.mjs';
-import { startAnalysisView, parseArgs, runWorker } from '../bin/serve.mjs';
+import { injectAnalysisClient, startAnalysisView, parseArgs, runWorker } from '../bin/serve.mjs';
 import { withAnalysisOutput } from '../lib/output.mjs';
 
 test('serve: escaped source stays compact and reads exact files from the last successful capture', { skip: !ARCHIFY_AVAILABLE && 'needs an Archify checkout' }, async t => {
@@ -194,6 +195,32 @@ test('serve: editing or removing the IR requires redelivery before the first ana
   const payload = JSON.parse((await response.text()).match(/id="bauify-analysis">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(payload.components.map(c => c.id), ['before']);
   assert.equal(fs.readFileSync(ir, 'utf8'), original, 'the server never rewrites the input');
+});
+
+test('serve: the analysis client follows the complete diagram payload even with literal body tags', () => {
+  const prefix = '<html><body><script type="application/json">{"title":"</body>"}</script>';
+  const page = injectAnalysisClient(prefix + '</body></html>', { token: 'test', locale: 'en', standalone: false });
+  assert.ok(page.startsWith(prefix + '<script>'));
+  assert.ok(page.endsWith('</script></body></html>'));
+  assert.match(page.slice(prefix.length), /code-analysis-start/);
+});
+
+test('serve: a malformed request URL returns 400 and leaves the workbench available', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-url-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const view = await startAnalysisView([root, '--out', path.join(root, 'view')]);
+  t.after(() => { view.server.closeAllConnections(); view.server.close(); });
+  // Send the request target verbatim. fetch would normalize it before sending.
+  const status = await new Promise((resolve, reject) => {
+    const request = http.get(view.url, { path: '//[' }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    request.setTimeout(5000, () => request.destroy(new Error('no response to malformed URL')));
+    request.on('error', reject);
+  });
+  assert.equal(status, 400);
+  assert.equal((await fetch(view.url + '/?analysis=open')).status, 200);
 });
 
 test('serve: arguments are validated up front', () => {
