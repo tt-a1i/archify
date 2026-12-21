@@ -39,7 +39,7 @@ class MinHeap {
     this.keys.push(key);
     this.distances.push(distance);
     while (index > 0) {
-      const parent = (index - 1) >> 1;
+      const parent = Math.floor((index - 1) / 2);
       const parentDistance = this.distances[parent];
       if (parentDistance <= distance) break;
       this.keys[index] = this.keys[parent];
@@ -388,10 +388,12 @@ export function shortestOrthogonalGridRoute({
   // Grid lines closer than a readable segment would let the search emit a
   // micro jog between two obstacle edges; keep the endpoint stubs and coalesce
   // the rest so every turn the route can take is at least one segment long.
+  const matchesKeep = (value, keepA, keepB) => value === keepA || value === keepB
+    || (Number.isNaN(value) && (Number.isNaN(keepA) || Number.isNaN(keepB)));
   const coalesce = (values, keepA, keepB, fillGaps) => {
     const sorted = values.sort((a, b) => a - b);
     if (!fillGaps) return sorted.filter((value, index) => (
-      index === 0 || value === keepA || value === keepB || value - sorted[index - 1] >= minimumSegmentPx
+      index === 0 || matchesKeep(value, keepA, keepB) || value - sorted[index - 1] >= minimumSegmentPx
     ));
     // A dense chain of discarded coordinates can erase a usable corridor.
     // Compare with the last retained line while reserving readable spacing
@@ -399,7 +401,7 @@ export function shortestOrthogonalGridRoute({
     const retained = [];
     for (let i = 0; i < sorted.length; i += 1) {
       const value = sorted[i];
-      if (value === keepA || value === keepB
+      if (matchesKeep(value, keepA, keepB)
         || ((!retained.length || value - retained[retained.length - 1] >= minimumSegmentPx)
           && Math.abs(value - keepA) >= minimumSegmentPx
           && Math.abs(value - keepB) >= minimumSegmentPx)) {
@@ -412,6 +414,16 @@ export function shortestOrthogonalGridRoute({
   // the denser coordinate set, within the same original node budget.
   let remainingGridNodes = maximumGridNodes;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    // Refresh cached bounds on retry in case an accept callback mutated points.
+    if (attempt > 0) {
+      for (let i = 0; i < relevantAvoidedSegments.length; i += 1) {
+        const segment = relevantAvoidedSegments[i];
+        segment.minX = Math.min(segment.start[0], segment.end[0]);
+        segment.maxX = Math.max(segment.start[0], segment.end[0]);
+        segment.minY = Math.min(segment.start[1], segment.end[1]);
+        segment.maxY = Math.max(segment.start[1], segment.end[1]);
+      }
+    }
     // A pinned endpoint stub may land on a frame border. Nearby candidates
     // closer than the minimum segment disappear during coalescing. Recovery
     // adds a full-segment corridor without changing the attempt or node budget.
@@ -549,8 +561,8 @@ export function shortestOrthogonalGridRoute({
       const currentDistance = next[1];
       if (currentDistance !== distances[current]) continue;
       visitedNodeCount += 1;
-      const currentNode = current >> 2;
-      const currentAxis = current & 3;
+      const currentNode = Math.floor(current / 4);
+      const currentAxis = current - currentNode * 4;
       if (currentNode === targetNode) {
         // The end stub is outside the graph: never reverse back onto it.
         if (currentAxis === opposite[targetAxis]) continue;

@@ -68,3 +68,13 @@ test('overflow and normal inserts share deduplication in query order', () => {
   grid.insert({ minX: 0, minY: 0, maxX: Number.MAX_VALUE, maxY: Number.MAX_VALUE }, other);
   assert.deepEqual(grid.query({ minX: 0, minY: 0, maxX: 20, maxY: 20 }), [item, other]);
 });
+
+test('stamp array growth preserves deduplication and order beyond 64 unique items', () => {
+  const grid = createSpatialGrid(100);
+  const items = Array.from({ length: 140 }, (_, i) => ({ id: i }));
+  for (const item of items) {
+    grid.insert({ minX: 0, minY: 0, maxX: 250, maxY: 20 }, item);
+  }
+  assert.deepEqual(grid.query({ minX: 0, minY: 0, maxX: 250, maxY: 20 }), items);
+  assert.deepEqual(grid.query({ minX: 50, minY: 0, maxX: 150, maxY: 20 }), items);
+});

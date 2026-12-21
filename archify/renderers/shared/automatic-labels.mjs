@@ -30,7 +30,8 @@ export function placeAutomaticLabels({
     if (!bucket) { bucket = []; segmentsByRelation.set(segment.relationIndex, bucket); }
     bucket.push(segment);
   }
-  const ownSegmentsFor = relationIndex => segmentsByRelation.get(relationIndex) ?? [];
+  const ownSegmentsFor = relationIndex => Number.isNaN(relationIndex)
+    ? [] : (segmentsByRelation.get(relationIndex) ?? []);
   const inside = rect => (
     rect.x >= 0 && rect.y >= 0
     && rect.x + rect.width <= viewBox[0] && rect.y + rect.height <= viewBox[1]
@@ -126,7 +127,7 @@ export function placeAutomaticLabels({
     return distance;
   };
   const cheapBounds = (rect, index) => {
-    if (!inside(rect) || rect.y + rect.height > placementBottom) return false;
+    if (!(inside(rect) && rect.y + rect.height <= placementBottom)) return false;
     for (let i = 0; i < obstacles.length; i += 1) {
       if (rectsOverlap(rect, obstacles[i], 2)) return false;
     }
@@ -315,8 +316,6 @@ export function placeAutomaticLabels({
       const sample = { ...label };
       const straight = preferShaftAttachment && ownSegments.length === 1
         && Math.abs(end[axis] - start[axis]) >= 1 && thickness >= 1 && span >= 1;
-      const canBreakByDistance = pureBandChecks && preferRouteMidpoint;
-      const preferredAlong = preferred[axis];
       const anchorAlong = horizontal ? anchorX : anchorY;
       const anchorAcross = horizontal ? anchorY : anchorX;
       const markers = [];
@@ -379,23 +378,12 @@ export function placeAutomaticLabels({
           : coversRouteStroke;
         stationsInRow: for (let r = 0; r < run.length; r += 1) {
           if (!remainingBandProbes) return best;
-          const position = run[r];
-          if (canBreakByDistance && !bestMasksShaft && bestGap === 0 && bestCardGap === 0) {
-            const along = position + span / 2 - anchorAlong;
-            if (along * along + acrossSquared >= bestDistance) {
-              // run is sorted by |position - preferredAlong|; once a safe lower bound
-              // exceeds bestDistance, all remaining stations in this row also lose.
-              const safeAlong = Math.max(0, Math.abs(position - preferredAlong) - 1e-9);
-              if (safeAlong * safeAlong + acrossSquared >= bestDistance) {
-                remainingBandProbes -= Math.min(remainingBandProbes, run.length - r);
-                if (!remainingBandProbes) return best;
-                break;
-              }
-              remainingBandProbes -= 1;
-              continue;
-            }
-          }
           remainingBandProbes -= 1;
+          const position = run[r];
+          if (pureBandChecks && !bestMasksShaft && bestGap === 0 && bestCardGap === 0) {
+            const along = position + span / 2 - anchorAlong;
+            if (along * along + acrossSquared >= bestDistance) continue;
+          }
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
           if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
@@ -652,10 +640,9 @@ export function placeAutomaticLabels({
             const isOpposite = a[0] === b[0]
               ? rect.ly === replacement.ly && Math.abs(rect.lx + replacement.lx - 2 * a[0]) < 0.0001
               : rect.lx === replacement.lx && Math.abs(rect.y + replacement.y + rect.height - 2 * a[1]) < 0.0001;
-            if (isOpposite && clear(rect, index) && !closerToOtherRoute(rect, ownSegments)) {
-              replacement = rect;
-              break;
-            }
+            if (!isOpposite) continue;
+            if (clear(rect, index) && !closerToOtherRoute(rect, ownSegments)) replacement = rect;
+            break;
           }
         }
         placed[index] = replacement;

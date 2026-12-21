@@ -80,12 +80,8 @@ function chooseArchitecture(artifact) {
       }, { diagnostics, capture: true });
       if (placementMemo.hit) {
         const cached = placementCache.get(placementMemo.key);
-        if (cached.rejected) {
-          row.rejected = cached.rejected;
-          return;
-        }
-        Object.assign(row, cached.rowFields);
-        if (!winner || bestComposition([winner.row, row]) === row) winner = { ...cached.result, row, pathCost: cached.pathCost };
+        if (cached.rowFields) Object.assign(row, cached.rowFields);
+        if (cached.rejected) row.rejected = cached.rejected;
         return;
       }
       if (!result || diagnostics.length) {
@@ -105,9 +101,11 @@ function chooseArchitecture(artifact) {
       Object.assign(row, rowFields);
       if (!Number.isFinite(row.score)) {
         row.rejected = 'invalid-cost';
-        if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields, rejected: row.rejected });
       } else {
-        if (placementMemo.key) placementCache.set(placementMemo.key, { result, rowFields, pathCost });
+        // bestComposition uses strict improvement, so a duplicate successful
+        // placement with identical rowFields can never replace the earlier winner.
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields });
         if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost };
       }
     } catch (error) {

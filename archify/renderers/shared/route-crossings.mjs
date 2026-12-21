@@ -68,82 +68,10 @@ function pointAt(segment, t) {
   return interpolate(interpolate(segment.start, segment.control, t), interpolate(segment.control, segment.end, t), t);
 }
 
-function bisectQuadraticRoot(c, b, a, low, high, lowSign) {
-  for (let step = 0; step < 52 && high - low > 8 * Number.EPSILON; step++) {
-    const mid = (low + high) / 2;
-    const value = (a * mid + b) * mid + c;
-    if (!value) return mid;
-    if (Math.sign(value) === lowSign) low = mid;
-    else high = mid;
-  }
-  return (low + high) / 2;
-}
-
-// Closed-form degree-2 solver matching the interval-partition contract:
-// endpoints emit with changesSide=false when |p(t)| <= ROUND_OFF, an interior
-// vertex emits with changesSide=false when includeTouches and |p(tv)| <= ROUND_OFF,
-// and strict sign-change intervals emit with changesSide=true via the stable
-// quadratic formula (falling back to bisection only on borderline rounding).
-function solveQuadraticRoots(c0, c1, c2, includeTouches, push) {
-  const norm = Math.abs(c0) + Math.abs(c1) + Math.abs(c2);
-  if (!norm) return;
-  const c = c0 / norm;
-  const b = c1 / norm;
-  const a = c2 / norm;
-  if (Math.abs(a) <= ROUND_OFF) {
-    if (Math.abs(b) <= ROUND_OFF) return;
-    const root = -c / b;
-    if (inUnit(root)) push(Math.max(0, Math.min(1, root)), true);
-    return;
-  }
-  const s0 = Math.abs(c) <= ROUND_OFF ? 0 : Math.sign(c);
-  const v1 = a + b + c;
-  const s1 = Math.abs(v1) <= ROUND_OFF ? 0 : Math.sign(v1);
-  const tv = -b / (2 * a);
-  const hasInteriorVertex = tv > 0 && tv < 1;
-  const disc = b * b - 4 * a * c;
-  let r1 = NaN;
-  let r2 = NaN;
-  if (disc > 0) {
-    const sqrtD = Math.sqrt(disc);
-    const q = -0.5 * (b + (b >= 0 ? sqrtD : -sqrtD));
-    const x1 = q / a;
-    const x2 = q === 0 ? x1 : c / q;
-    r1 = x1 < x2 ? x1 : x2;
-    r2 = x1 < x2 ? x2 : x1;
-  }
-  if (hasInteriorVertex) {
-    const vv = (a * tv + b) * tv + c;
-    const sv = Math.abs(vv) <= ROUND_OFF ? 0 : Math.sign(vv);
-    if (s0 === 0) push(0, false);
-    if (s0 * sv === -1) {
-      push(r1 > 0 && r1 < tv ? r1 : bisectQuadraticRoot(c, b, a, 0, tv, s0), true);
-    }
-    if (sv === 0 && includeTouches) push(tv, false);
-    if (sv * s1 === -1) {
-      push(r2 > tv && r2 < 1 ? r2 : bisectQuadraticRoot(c, b, a, tv, 1, sv), true);
-    }
-    if (s1 === 0) push(1, false);
-    return;
-  }
-  if (s0 === 0) push(0, false);
-  if (s0 * s1 === -1) {
-    const r = r1 > 0 && r1 < 1 ? r1 : r2;
-    push(r > 0 && r < 1 ? r : bisectQuadraticRoot(c, b, a, 0, 1, s0), true);
-  }
-  if (s1 === 0) push(1, false);
-}
-
 // Isolate real roots by partitioning at the derivative's extrema.
 // A degree-four polynomial has only a constant number of monotone intervals.
 // Endpoint roots still need the incoming and outgoing path directions below.
 function polynomialRoots(coefficients, consume, includeTouches = true) {
-  if (!consume && coefficients.length === 3) {
-    const roots = [];
-    solveQuadraticRoots(coefficients[0], coefficients[1], coefficients[2], includeTouches,
-      (t, changesSide) => roots.push([t, changesSide]));
-    return roots;
-  }
   const norm = coefficients.reduce((sum, value) => sum + Math.abs(value), 0);
   if (!norm) return [];
   const terms = coefficients.map(value => value / norm);
@@ -153,12 +81,6 @@ function polynomialRoots(coefficients, consume, includeTouches = true) {
   if (terms.length === 2) {
     const root = -terms[0] / terms[1];
     return inUnit(root) ? [[Math.max(0, Math.min(1, root)), true]] : [];
-  }
-  if (!consume && terms.length === 3) {
-    const roots = [];
-    solveQuadraticRoots(terms[0], terms[1], terms[2], includeTouches,
-      (t, changesSide) => roots.push([t, changesSide]));
-    return roots;
   }
 
   const derivative = terms.slice(1).map((value, index) => value * (index + 1));
@@ -224,11 +146,12 @@ export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infin
     } else {
       const [linear, quadratic] = curveTerms(segment);
       const cuts = [0, 1];
-      const pushCut = t => cuts.push(t);
-      solveQuadraticRoots(segment.start[0] - low[0], linear[0], quadratic[0], true, pushCut);
-      solveQuadraticRoots(segment.start[0] - high[0], linear[0], quadratic[0], true, pushCut);
-      solveQuadraticRoots(segment.start[1] - low[1], linear[1], quadratic[1], true, pushCut);
-      solveQuadraticRoots(segment.start[1] - high[1], linear[1], quadratic[1], true, pushCut);
+      for (let axis = 0; axis < 2; axis++) {
+        for (const bound of [low[axis], high[axis]]) {
+          cuts.push(...polynomialRoots([segment.start[axis] - bound, linear[axis], quadratic[axis]])
+            .map(([t]) => t));
+        }
+      }
       cuts.sort((a, b) => a - b);
       const distanceAt = t => {
         const firstX = segment.start[0] + (segment.control[0] - segment.start[0]) * t;
