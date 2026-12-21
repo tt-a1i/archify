@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fail, matcher } from '../core/index.mjs';
-import { readInside } from './evidence.mjs';
+import { matchesSourceTextHash, readInside } from './evidence.mjs';
 import { parseEslint } from '../import/eslint.mjs';
 import { parseRuff } from '../import/ruff.mjs';
 import { parseSarif } from '../import/sarif.mjs';
@@ -52,7 +52,13 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (excluded(file)) value = { status: 'unverifiable', reason: 'file matches the analysis exclusion patterns' };
     else if (captured.has(file)) {
       const current = readInside(absRoot, file);
-      value = { status: 'ok', text: captured.get(file), ...(current.status === 'ok' && current.text === captured.get(file) ? { byteSha256: current.byteSha256 } : {}) };
+      value = {
+        status: 'ok',
+        text: captured.get(file),
+        ...(current.status === 'ok' && current.text === captured.get(file)
+          ? { byteSha256: current.byteSha256, ...(current.bomText ? { bomText: current.bomText } : {}) }
+          : {}),
+      };
     }
     else {
       let size = 0;
@@ -129,10 +135,15 @@ export function importExternal({ root, config = {}, facts = null }) {
           const value = sourceText(file), expected = evidenceHashes.get(file);
           if (value.status !== 'ok' || !expected?.length) { verified = false; continue; }
           for (const assertion of expected) {
-            const actual = assertion.kind === 'text' ? sha256(value.text) : value.byteSha256;
-            if (!actual) { verified = false; continue; }
-            if (assertion.hash !== actual) return 'changed';
+            if (assertion.kind === 'text') {
+              if (!matchesSourceTextHash(value, assertion.hash)) return 'changed';
+            } else {
+              if (!value.byteSha256) { verified = false; continue; }
+              if (assertion.hash !== value.byteSha256) return 'changed';
+            }
           }
+          const distinctTextHashes = new Set(expected.filter((entry) => entry.kind === 'text').map((entry) => entry.hash));
+          if (distinctTextHashes.size > 1) verified = false;
         }
         return verified ? 'verified' : 'unverified';
       };
@@ -283,13 +294,14 @@ function readManifest(value, root, id) {
 }
 
 function repoPath(raw, source, root) {
-  if (typeof raw !== 'string' || !raw || raw.includes('\0')) return { reason: 'The source location has no supported file path.' };
+  if (typeof raw !== 'string' || !raw || /\p{Cc}/u.test(raw)) return { reason: 'The source location has no supported file path.' };
   let file = raw;
   if (/^file:/i.test(file)) {
     try {
       const uri = new URL(file);
       if (uri.search || uri.hash) return { reason: 'File URIs with query or fragment components need an explicit local path.' };
       file = decodeURIComponent(uri.pathname);
+      if (/\p{Cc}/u.test(file)) return { reason: 'The source file URI contains a control character.' };
       if (uri.hostname && uri.hostname !== 'localhost') file = `//${uri.hostname}${file}`;
       file = file.replace(/^\/([A-Za-z]:\/)/, '$1');
     } catch { return { reason: 'The source file URI could not be decoded.' }; }

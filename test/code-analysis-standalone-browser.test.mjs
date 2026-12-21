@@ -129,11 +129,11 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     await wait('window.__copied', 'the first-screen icon did not copy');
     assert.equal(await run("window.__copied===(()=>{const d=JSON.parse(document.getElementById('bauify-analysis').textContent);return d.tasks[d.overview.priorities[0]].markdown})()"), true);
     assert.equal(await run("document.getElementById('bauify-detail').hidden"), true, 'copy never opens the finding');
-    await run("navigator.clipboard.writeText = async () => { throw Error('denied'); }");
+    await run("navigator.clipboard.writeText = async () => { throw Error('denied'); }; window.__origExecCommand = document.execCommand; document.execCommand = () => false;");
     await click(copy);
     await wait("document.querySelector('.priority-card .ai-task').open && document.activeElement.matches('.task-preview')", 'clipboard refusal did not open the manual copy fallback');
     assert.equal(await run("document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === window.__copied.length"), true);
-    await run("document.querySelector('.priority-card .ai-task').open = false; document.getElementById('bauify-overview').scrollTop = 0");
+    await run("document.execCommand = window.__origExecCommand; document.querySelector('.priority-card .ai-task').open = false; document.getElementById('bauify-overview').scrollTop = 0");
 
     const id = await run("document.querySelector('.priority-card [data-finding]').dataset.finding");
     await click(priority);

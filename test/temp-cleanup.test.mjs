@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { ChromeVisualBrowser } from '../archify/bin/visual-check.mjs';
 
-function browserWithChild(kill) {
+function browserWithChild(kill, extraOptions = {}) {
   const child = new EventEmitter();
   child.exitCode = null;
   child.signalCode = null;
@@ -21,6 +21,7 @@ function browserWithChild(kill) {
   const browser = new ChromeVisualBrowser('/fake/chrome', {
     spawnImpl: () => child,
     shutdownTimeoutMs: 20,
+    ...extraOptions,
   });
   browser.sessionPromise.catch(() => {});
   return browser;
@@ -62,6 +63,50 @@ test('Chrome close waits for exit after SIGKILL before removing its profile', as
   await browser.close();
   assert.equal(exited, true, 'close must await the exit event, not just kill()');
   assert.equal(existedAtExit, true, 'profile must survive until process exit');
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('Chrome close honors a longer SIGKILL reap timeout than graceful shutdownTimeoutMs', async () => {
+  const signals = [];
+  const browser = browserWithChild((child, signal) => {
+    signals.push(signal);
+    if (signal === 'SIGTERM') return true;
+    setTimeout(() => {
+      child.signalCode = signal;
+      child.emit('exit', null, signal);
+    }, 50);
+    return true;
+  }, { shutdownTimeoutMs: 20, killTimeoutMs: 200 });
+  await browser.close();
+  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('Chrome close defaults killTimeoutMs to at least 5000ms for slow OS reaps', async () => {
+  const child = new EventEmitter();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.stderr = new PassThrough();
+  child.stdio = [null, null, child.stderr, new PassThrough(), new PassThrough()];
+  child.kill = (signal) => {
+    child.signalCode = signal;
+    child.emit('exit', null, signal);
+    return true;
+  };
+  const browser = new ChromeVisualBrowser('/fake/chrome', { spawnImpl: () => child });
+  browser.sessionPromise.catch(() => {});
+  assert.ok(browser.killTimeoutMs >= 5000);
+  child.emit('exit', 0, null);
+  child.exitCode = 0;
+  await browser.close();
+  assert.equal(fs.existsSync(browser.profileRoot), false);
+});
+
+test('Chrome close treats ESRCH from child.kill as an already-exited process', async () => {
+  const browser = browserWithChild(() => {
+    throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+  });
+  await browser.close();
   assert.equal(fs.existsSync(browser.profileRoot), false);
 });
 

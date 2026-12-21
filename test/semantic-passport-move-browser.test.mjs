@@ -64,26 +64,23 @@ async function loadArtifact(browser, artifact, { width = 1440, height = 900, mob
   if (navigation.errorText) throw new Error(`Chrome navigation failed: ${navigation.errorText}`);
   await loaded;
   if (!mobile) await checkPointer();
-  await evaluate(browser, sessionId, `(function () {
+  await evaluate(browser, sessionId, `
     document.documentElement.setAttribute('data-motion', 'still');
-    var fontsReady = document.fonts && document.fonts.ready
-      ? document.fonts.ready.catch(function () {})
-      : Promise.resolve();
-    return fontsReady.then(function () {
-      return new Promise(function (resolve) {
-        requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-      });
-    });
-  })()`, true);
+    Archify.layoutStability.whenStable();
+  `, true);
   return sessionId;
 }
 
-async function settle(browser, sessionId, delay = 0) {
-  await evaluate(browser, sessionId, `new Promise(function (resolve) {
-    setTimeout(function () {
-      requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-    }, ${delay});
-  })`, true);
+async function settle(browser, sessionId) {
+  // Wait for the reader and Viewer chrome together, including late font cycles.
+  await evaluate(browser, sessionId, 'Archify.layoutStability.whenStable()', true);
+}
+
+async function resizeViewport(browser, sessionId, width, height, mobile = false) {
+  await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile,
+  }, sessionId);
+  await settle(browser, sessionId);
 }
 
 async function passportState(browser, sessionId) {
@@ -114,8 +111,7 @@ async function passportState(browser, sessionId) {
 async function focusNode(browser, sessionId, id) {
   const focused = await evaluate(browser, sessionId, `Archify.focus.set(${JSON.stringify(id)}, { toggle: false })`);
   assert.equal(focused, true, `could not focus ${id}`);
-  await evaluate(browser, sessionId, `Archify.readerLayout.whenStable()`, true);
-  await settle(browser, sessionId, 40);
+  await settle(browser, sessionId);
   return passportState(browser, sessionId);
 }
 
@@ -145,7 +141,7 @@ async function dragMouse(browser, sessionId, from, to, { release = true } = {}) 
       clickCount: 1,
     }, sessionId);
   }
-  await settle(browser, sessionId, 20);
+  await settle(browser, sessionId);
 }
 
 async function dragHandleTo(browser, sessionId, target) {
@@ -173,7 +169,7 @@ async function pressKey(browser, sessionId, key, { shift = false } = {}) {
     code: key,
     modifiers,
   }, sessionId);
-  await settle(browser, sessionId, 20);
+  await settle(browser, sessionId);
 }
 
 function assertBounded(state, padding) {
@@ -236,13 +232,7 @@ test('Semantic Passport pointer movement honors threshold, capture, four-edge cl
     // A responsive breakpoint can hide the handle and invalidate the live
     // placement while the pointer is still captured. Cancellation must restore
     // the pre-drag coordinates in private state, ready for desktop to return.
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 700,
-      height: 600,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, sessionId);
-    await settle(browser, sessionId, 160);
+    await resizeViewport(browser, sessionId, 700, 600);
     await evaluate(browser, sessionId, `document.getElementById('btn-focus-move').dispatchEvent(new PointerEvent('pointercancel', {
       bubbles: true,
       pointerId: 1,
@@ -258,19 +248,13 @@ test('Semantic Passport pointer movement honors threshold, capture, four-edge cl
       buttons: 0,
       clickCount: 1,
     }, sessionId);
-    await settle(browser, sessionId, 20);
+    await settle(browser, sessionId);
     const cancelledOnMobile = await passportState(browser, sessionId);
     assert.equal(cancelledOnMobile.handleDisplay, 'none', JSON.stringify(cancelledOnMobile, null, 2));
     assert.equal(cancelledOnMobile.manual, null, JSON.stringify(cancelledOnMobile, null, 2));
     assert.equal(cancelledOnMobile.dragging, null, JSON.stringify(cancelledOnMobile, null, 2));
 
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1440,
-      height: 900,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, sessionId);
-    await settle(browser, sessionId, 160);
+    await resizeViewport(browser, sessionId, 1440, 900);
     const cancelled = await passportState(browser, sessionId);
     assert.equal(cancelled.manual, 'true', JSON.stringify(cancelled, null, 2));
     assert.equal(cancelled.styleLeft, beforeCancel.styleLeft, JSON.stringify({ beforeCancel, cancelled }, null, 2));
@@ -312,14 +296,14 @@ test('Semantic Passport pointer movement honors threshold, capture, four-edge cl
       buttons: 0,
       clickCount: 2,
     }, sessionId);
-    await settle(browser, sessionId, 40);
+    await settle(browser, sessionId);
     const doubleClickReset = await passportState(browser, sessionId);
     assert.equal(doubleClickReset.manual, null, JSON.stringify(doubleClickReset, null, 2));
     assert.equal(doubleClickReset.styleLeft, '', JSON.stringify(doubleClickReset, null, 2));
 
     await dragHandleTo(browser, sessionId, { x: 220, y: 220 });
     await evaluate(browser, sessionId, `document.getElementById('btn-focus-clear').click()`);
-    await settle(browser, sessionId, 20);
+    await settle(browser, sessionId);
     const closed = await passportState(browser, sessionId);
     assert.equal(closed.hidden, true, JSON.stringify(closed, null, 2));
     assert.equal(closed.manual, null, JSON.stringify(closed, null, 2));
@@ -335,7 +319,7 @@ test('Semantic Passport pointer movement honors threshold, capture, four-edge cl
     await browser.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', x: 5, y: 5, button: 'left', buttons: 0, clickCount: 1,
     }, sessionId);
-    await settle(browser, sessionId, 20);
+    await settle(browser, sessionId);
     assert.equal((await passportState(browser, sessionId)).hidden, true, 'a subsequent deliberate outside click must still dismiss');
   } finally {
     await browser.close();
@@ -360,12 +344,7 @@ test('compact ERD Passport reclamps to the settled container when the reader cap
         [node.getAttribute('data-node-id'), node.getAttribute('transform')])];
     })()`);
     async function resize(width, height, area) {
-      await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-        width, height, deviceScaleFactor: 1, mobile: false,
-      }, sessionId);
-      await evaluate(browser, sessionId, `Archify.layoutStability.whenStable()`, true);
-      await settle(browser, sessionId, 300);
-      await evaluate(browser, sessionId, `Archify.layoutStability.whenStable()`, true);
+      await resizeViewport(browser, sessionId, width, height);
       const state = await passportState(browser, sessionId);
       assert.equal(state.manual, 'true', JSON.stringify(state));
       assert.ok(state.container.height >= state.chip.height + 32, 'panel fits inside the normal container');
@@ -420,39 +399,21 @@ test('Semantic Passport keyboard movement uses coarse/fine steps, Home reset, an
     });
     assert.equal(corner.manual, 'true', JSON.stringify(corner, null, 2));
 
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 940,
-      height: 640,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, sessionId);
-    await settle(browser, sessionId, 240);
+    await resizeViewport(browser, sessionId, 940, 640);
     const resized = await passportState(browser, sessionId);
     assert.equal(resized.manual, 'true', JSON.stringify(resized, null, 2));
     assertBounded(resized, 16);
     assert.ok(resized.chip.left < corner.chip.left, JSON.stringify({ corner, resized }, null, 2));
     assert.ok(resized.chip.top < corner.chip.top, JSON.stringify({ corner, resized }, null, 2));
 
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 700,
-      height: 600,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, sessionId);
-    await settle(browser, sessionId, 160);
+    await resizeViewport(browser, sessionId, 700, 600);
     const mobile = await passportState(browser, sessionId);
     assert.equal(mobile.handleDisplay, 'none', JSON.stringify(mobile, null, 2));
     assert.equal(mobile.manual, null, JSON.stringify(mobile, null, 2));
     assert.equal(mobile.styleLeft, '', JSON.stringify(mobile, null, 2));
     assertBounded(mobile, 8);
 
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 940,
-      height: 640,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, sessionId);
-    await settle(browser, sessionId, 160);
+    await resizeViewport(browser, sessionId, 940, 640);
     const restoredDesktop = await passportState(browser, sessionId);
     assert.equal(restoredDesktop.handleDisplay, 'block', JSON.stringify(restoredDesktop, null, 2));
     assert.equal(restoredDesktop.manual, 'true', JSON.stringify(restoredDesktop, null, 2));
@@ -479,7 +440,7 @@ test('mobile scrolling and wide coarse pointers keep automatic placement and hid
       container.scrollLeft = container.scrollWidth - container.clientWidth;
       container.dispatchEvent(new Event('scroll'));
     })()`);
-    await settle(browser, sessionId, 80);
+    await settle(browser, sessionId);
     const scrolled = await passportState(browser, sessionId);
     assert.equal(scrolled.handleDisplay, 'none', JSON.stringify(scrolled, null, 2));
     assert.equal(scrolled.manual, null, JSON.stringify(scrolled, null, 2));
@@ -490,13 +451,7 @@ test('mobile scrolling and wide coarse pointers keep automatic placement and hid
       enabled: true,
       maxTouchPoints: 1,
     }, sessionId);
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1024,
-      height: 768,
-      deviceScaleFactor: 1,
-      mobile: true,
-    }, sessionId);
-    await settle(browser, sessionId, 180);
+    await resizeViewport(browser, sessionId, 1024, 768, true);
     const coarse = await passportState(browser, sessionId);
     const coarseInput = await evaluate(browser, sessionId, `(function () {
       var chip = document.getElementById('focus-chip');
@@ -579,7 +534,7 @@ test('move affordance exposes localized accessible names and a visible keyboard 
 test('manual Passport placement composes with Radar, Legend, Dock, and clean SVG, PNG, and WebM export', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = desktopBrowser(chromePath);
+  const browser = desktopBrowser(chromePath, { isolatedProcess: true });
   try {
     const sessionId = await loadArtifact(browser, renderArtifact('en', 'trace'));
     await focusNode(browser, sessionId, 'lb');
@@ -652,17 +607,18 @@ test('manual Passport placement composes with Radar, Legend, Dock, and clean SVG
 
     const combined = await evaluate(browser, sessionId, `(async function () {
       Archify.radar.open();
-      await new Promise(function (resolve) { setTimeout(resolve, 120); });
       var radar = document.getElementById('overview-map');
+      await Archify.waitForStableLayout({
+        pending: () => radar.hidden || radar.hasAttribute('data-placement-unavailable'),
+        timeoutMessage: 'Radar did not find space beside the manually placed Passport.'
+      });
       var radarRect = radar.getBoundingClientRect();
       var passport = document.getElementById('focus-chip');
       var passportRect = passport.getBoundingClientRect();
       var manualBeforeDock = passport.getAttribute('data-manual-placement');
       var beforeScale = Archify.view.state().scale;
       document.querySelector('.diagram-nav [data-view="in"]').click();
-      await new Promise(function (resolve) {
-        requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-      });
+      await Archify.viewerChromeLayout.whenStable();
       return {
         radarHidden: radar.hidden,
         radar: { left: radarRect.left, top: radarRect.top, right: radarRect.right, bottom: radarRect.bottom },
@@ -681,9 +637,7 @@ test('manual Passport placement composes with Radar, Legend, Dock, and clean SVG
     const lens = await evaluate(browser, sessionId, `(async function () {
       var entry = document.querySelector('[data-legend-kind][role="button"]');
       entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise(function (resolve) {
-        requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-      });
+      await Archify.viewerChromeLayout.whenStable();
       var panel = document.getElementById('semantic-lens');
       return {
         passportHidden: document.getElementById('focus-chip').hidden,

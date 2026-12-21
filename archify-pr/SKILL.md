@@ -1,9 +1,9 @@
 ---
 name: archify-pr
-description: "Explain git branch changes, diffs, GitHub pull requests and GitLab merge requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Offer optional diagrams for material architecture, flow, schema or async-state changes. Build and attach Camo-safe dual-theme story or static diagrams when the user agrees or asks. Requires the core archify Skill."
+description: "Explain git branch changes, diffs, GitHub pull requests and GitLab merge requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Offer optional diagrams for material architecture, flow, schema or async-state changes. Build local packs by default. Publish stories or static diagrams only with authorization. Requires the core archify Skill."
 license: Apache-2.0
 metadata:
-  version: "3.3"
+  version: "3.4"
   author: tt-a1i
 ---
 
@@ -19,15 +19,13 @@ Every command goes through this Skill's wrapper, `bin/archify-pr.mjs`:
 node <archify-pr-root>/bin/archify-pr.mjs pr validate <manifest.json> --repo-root <repo> --json
 ```
 
-The wrapper delegates unchanged to the installed core `archify/bin/archify.mjs`. It never downloads or installs anything.
+The wrapper forwards Archify commands unchanged to the installed core `archify/bin/archify.mjs`. Its own `--review-guide` option locates that core’s PR guide. It never downloads or installs anything.
 
 ## Route the request
 
 ### Explicit PR visualization
 
-When the user asks to explain or visualize a PR, a branch change, or a `git diff`, or to run `archify pr`, start the workflow directly. Read [`references/pr-workflow.md`](references/pr-workflow.md), pin the three-dot range from `git merge-base`, and build the pack; do not ask whether a diagram is wanted.
-
-For GitLab merge requests, build with `--platform gitlab`, including a story walkthrough when the change warrants one, and attach to a comment using the full MR URL. On GitHub, use the target from the request or preflight policy. When only the default applies and the shared PR already has a written description, show the attach dry run or confirm the target before writing.
+When the user asks to explain or visualize a PR, MR, branch change or `git diff`, read [PR workflow](references/pr-workflow.md), pin the three-dot range from `git merge-base` and build the local pack directly. Stop there by default. An explanation request alone authorizes neither a remote preview nor a write. For a specific `archify pr` command, run only the requested step.
 
 ### Ordinary PR preparation
 
@@ -38,17 +36,27 @@ When the user only asks to create or summarize a PR:
 3. Follow the mode:
    - `on-demand`: stay silent and complete the text-only PR flow.
    - `ask`: make the optional offer only when the filter recommends it.
-   - `proactive` (opt-in only): attach a diagram to a material PR without asking.
+   - `proactive` (opt-in only): attach a diagram to a material PR within the user's authorization.
 
 ## Interaction modes
 
-- `ask` (default, no rules line needed): offer diagrams for material changes only, then follow the user's answer.
-- `on-demand`: never offer; act only on an explicit request. Rule line: `[archify pr: on-demand]`.
-- `proactive`: build and attach for material changes without asking. Only when the user explicitly requests this mode. Rule line: `[archify pr: proactive]`.
+- `ask` (default, no rules line needed): offer diagrams for material changes only. Publish only if the user requests attachment or accepts an offer that clearly includes it.
+- `on-demand`: never offer. Publish only on an explicit request to attach. Rule line `[archify pr: on-demand]`.
+- `proactive`: a user opt-in authorizes attachment for material PRs without another prompt. Respect any narrower instruction, including local-only work. Rule line `[archify pr: proactive]`.
 
-A rule may also select the attach target, for example `[archify pr: ask, target=comment]`. An explicit request takes precedence (pass `--mode` or `--target` to preflight), followed by the current agent’s personal rules, then the repository root’s `AGENTS.md` or `CONTRIBUTING.md`. The default is `ask` with target `body`. Repository rules requesting `proactive` resolve to `ask`. Preflight discovers personal rules for Codex, Claude Code, Cursor and Devin. See [personal rule discovery](references/pr-workflow.md#personal-rule-discovery); pass `--global-rules <path>` to select the current agent’s personal file explicitly.
+A rule may select an attach target, for example `[archify pr: ask, target=comment]`.
+Explicit `--mode` or `--target` wins, followed by personal rules and then the
+repository root's `AGENTS.md` or `CONTRIBUTING.md`. Defaults are `ask` and `body`.
+Repository `proactive` rules resolve to `ask`. For Codex, Claude Code, Cursor,
+Devin, Gemini CLI and Antigravity discovery see **Personal rule discovery** via the
+[PR workflow](references/pr-workflow.md). Use `--global-rules <path>` for an
+explicit personal file.
 
-To switch personal modes, only when the user asks, write or replace one rule line in the current agent's global rules file (such as `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name the file. Deleting the line restores the repository or default policy. Never switch to `proactive` unasked.
+Only when the user asks to change personal modes, write or replace one rule
+line in the current agent's global rules file (such as `~/.codex/AGENTS.md`,
+`~/.claude/CLAUDE.md` or `~/.config/devin/AGENTS.md`) and name it.
+Deleting the line restores repository or default policy.
+Never switch to `proactive` unasked.
 
 ## Materiality filter
 
@@ -73,19 +81,18 @@ When unsure, stay silent. A missed offer costs less than an unwanted interruptio
 Use the user's current language and at most three short lines:
 
 1. Name the part of this diff that is hard to read, concretely.
-2. State the concrete value: for example one looping story walkthrough plus collapsible static before/after diagrams, hosted through GitHub `user-attachments`. On GitLab, offer the same story walkthrough and static diagrams in an MR comment.
+2. State the concrete value: one static overview image in the PR body/comment plus interactive views published as GitHub PR Artifacts when available (automatically falling back to `user-attachments` if Preview is off, or static diagrams in a GitLab MR comment).
 3. Say it is optional. If the user declines or ignores it, finish the text-only PR and do not ask again.
 
-## Build and attach
+## Build, preview and publish
 
-When the user agrees, or asks explicitly, read [PR workflow](references/pr-workflow.md) for the full manifest, change-mark, story, command and attach loop. It covers:
+Read the core guide via the [PR workflow](references/pr-workflow.md) before building, previewing or publishing. Keep these scopes distinct.
 
-- the `git merge-base` three-dot range and pinned `baseSha` / `headSha`;
-- merged-superset views with one hop of context and change marks;
-- the Story dynamic walkthrough with `storyOnly` helper views and `collapsed` static references;
-- `detail.mode: "diff"` excerpts from real Git revisions;
-- `pr validate`, `pr build`, `pr attach --dry-run`, then `pr attach`;
-- diagnostic repair for `pr-pack/*`, `pr-story/*` and `pr-attach/*`.
+1. **Local pack.** Run `pr validate` and `pr build` against the pinned revisions. Use `--platform gitlab` for single-theme GitLab SVGs. Return the local files and findings.
+2. **Remote preview.** When remote reads are in scope, `pr attach --dry-run` reads GitHub with `gh pr view` or GitLab with `glab api`. It skips uploads and writes. A preview grants no permission to publish.
+3. **Authorized publication.** Run `pr attach` without `--dry-run` only under the interaction policy above. Use the requested GitHub target or `policy.target`. On GitHub, `pr attach` defaults to auto `--pr-artifacts` (disable with `--no-pr-artifacts`): digest-verified `views/<id>.html` publish as PR Artifacts (skipped on `--allow-stale`), non-primary collapsed sub-views skip duplicate `user-attachments` uploads when published, and missing tokens or unavailable APIs fail open to `user-attachments`. If only the default applies and a description already exists, show the dry run or confirm the body target before writing. GitLab accepts only a comment at the full HTTPS MR URL.
+
+Report the actual result. After a failed GitHub write, `attach` attempts rollback where possible. Check the reported `rollback` result and inspect the target before retrying. Recovery can fail. GitLab uploads can remain in project storage after a failed attempt.
 
 ## Missing core Skill
 

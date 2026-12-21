@@ -181,7 +181,7 @@ test('description workflow exposes pinned evidence, honest limits and localized 
     const file = `cases/life/leave-plan.workflow.${extension}`;
     const published = fs.readFileSync(new URL(file, output));
     const original = extension === 'html' ? Buffer.from(stripPublishedArtifactMetadata(published.toString('utf8'))) : published;
-    assert.deepEqual(original, fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
+    assert.deepEqual(original, fs.readFileSync(new URL(`../.public/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
   }
 });
 

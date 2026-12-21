@@ -1137,8 +1137,9 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
   }
   function variant(name, source) {
     const original = fs.readFileSync(file, 'utf8');
-    const html = original.replace('  <script>\n    var Archify = {};',
-      () => `  <script>${source}</script>\n  <script>\n    var Archify = {};`);
+    const anchor = /<script>\s*var Archify\s*=\s*\{\};/;
+    assert.match(original, anchor);
+    const html = original.replace(anchor, (match) => `<script>${source}</script>\n${match}`);
     assert.notEqual(html, original);
     const output = path.join(tmp, `chrome-${name}.html`);
     fs.writeFileSync(output, html);

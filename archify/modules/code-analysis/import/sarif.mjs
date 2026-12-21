@@ -150,7 +150,8 @@ export function parseSarif(report) {
         if (!run.notices.some(n => n.code === 'external/tool-component-identity-ambiguous')) notice('external/tool-component-identity-ambiguous', 'Same-named tool components without GUIDs can only be distinguished by their report indexes; a new report requires another review.');
       }
       const level = result.level ?? rule?.defaultConfiguration?.level ?? 'warning';
-      const suggestions = (result.fixes || []).map(fix => messageText(fix.description) || 'The source tool supplied an edit; verify applicability before applying it.');
+      const suggestions = (result.fixes || []).map(fix => messageText(fix.description, rule?.messageStrings, component.globalMessageStrings)
+        || 'The source tool supplied an edit; verify applicability before applying it.');
       run.records.push({
         ruleId, message: message === '' ? '(Empty source tool message)' : message ?? `Source message template: ${result.message.id}`,
         originalSeverity: level, severity: sourceSeverity(level),

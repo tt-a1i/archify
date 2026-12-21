@@ -5,16 +5,16 @@ inputs reach outputs, what its changes mean, or whether it needs improvement.
 It accepts a question and an entry file, with an optional function name; a
 finding is not required. `task --help` describes question mode and its options.
 
-Single-entry orientation accepts JS/TS implementation files, or a .py/.java entry
-captured in a saved analysis directory with matching Python/Java producer metadata.
-Python/Java use captured function ranges and file dependencies. Fresh Python
-`python-source-v3` facts supply source callsites, lexical targets and bounded
-receiver/signature declaration targets (see [Python support](PYTHON.md));
-fresh Java `java-static-lexical-v1` facts supply bounded method invocation navigation.
-Fresh paired orientation below also supports captured named Python/Java definitions.
-C/C++ saved orientation uses `cpp-source-direct-v1` and the captured compilation
-database. Header entries require `--context <translation-unit>` from
-`languageScope.fileContexts`; virtual and cross-unit calls remain unknown.
+Check the [capability matrix](LANGUAGE-REFERENCE.md#capability-matrix) first.
+A single-entry question needs matching saved facts for Python, Java, Kotlin, Go, Rust,
+C and C++. For a C/C++ header, add `--context <translation-unit>` from
+`languageScope.fileContexts`. A JS/TS implementation can be read without a
+capture, but its facts stay unverifiable (exit 1). [Paired questions](#change-questions)
+capture both roots afresh.
+
+For [Kotlin](KOTLIN.md#calls), use a `kotlin-static-lexical-v2` capture to
+navigate calls and callers. Re-run `check` for v1 captures, which could
+attribute recursive calls to another overload.
 
 1. **Scope.** Before reading the path in depth, record the question, entry,
    acceptance questions and excluded areas. For a code change, pin full base/head
@@ -36,12 +36,14 @@ database. Header entries require `--context <translation-unit>` from
    inputs, branches, helpers, configuration and outputs. Inspect computed imports
    and subprocess commands in source; check target source when following them.
    Read `calls.coverage` and `calls.bindingCoverage` before using call locations.
-   For JS/TS, the explicit `js-ts-lexical-v1` call model covers declarations, direct const
-   arrow/function-expression initializers and relative static named imports to
-   direct captured exports. The v2 model additionally binds relative default
-   imports to direct default function declarations with one implementation body;
-   default export expressions and re-exports remain unresolved. This consumer
-   supports both versions without reinterpreting older facts.
+   Current JS/TS `js-ts-lexical-v6` covers declarations, direct `const` function
+   initializers, stable named/default imports and explicit ESM re-exports. Check
+   `calls[].via` for each forwarding statement. A top-level destructured
+   `const { name } = require('./file')` may bind a unique function exported
+   through static `exports.name`, `module.exports.name` or `module.exports = { name }`.
+   Star forwarding, CommonJS re-exports, dynamic loading and arbitrary member
+   dispatch remain unproved. See [ESM and CommonJS limits](TECH-GUIDE.md#bounded-esm-and-commonjs-call-targets).
+   Recognized older captures keep their original scope without rebinding.
    `adapterRevision` identifies extraction changes;
    it does not establish call capability, because different experimental branches
    have reused revision numbers for import-only extraction. Only `available` supplies
@@ -63,31 +65,27 @@ database. Header entries require `--context <translation-unit>` from
    to be the direct caller of nested calls.
    Older JS/TS facts without the marker remain readable, but require fresh
    extraction for call orientation even if their calls array is nonempty.
-   Current Python `python-source-v3` inventories source calls using transplanted
-   Pyright syntax code and extends targets to bounded receiver declarations.
-   Historical Python `python-lexical-v1` inventories every `ast.Call` in parse-valid files.
-   It binds only unique ordinary undecorated module-level definitions or explicit
-   static from-import aliases to direct captured definitions. Attributes, classes,
-   decorated targets, reexports, shadows and ambiguous bindings stay unresolved.
+   Python `python-source-v3` captures source calls with a Pyright parser in
+   Node. Direct targets include unique module functions, preceding local
+   from-imports and one explicit re-export. For method calls, check captured
+   receiver declarations, annotations and local type evidence. Configured
+   dependency signatures can refine the result without supplying navigation
+   targets. See [Python scope](PYTHON.md) for binding limits.
    Captured `functions[].sourceRange` stores exact UTF-16/end-exclusive positions
    and a decoded-source slice hash; this consumer verifies it without TS reparsing.
    The range starts at def/async def, excluding preceding decorators; defaults and
    nested bodies physically inside it are included. This does not establish
    execution or runtime identity. Paired definition comparison uses a separate full-header range described below.
-   Fresh Java `java-static-lexical-v1` captures inventory method invocations,
-   including nested types and lambdas in the selected range. Constructors and
-   method references are excluded. `same-file-static-method` supplies a lexical
-   source candidate for a bare identifier call to a unique explicit static body
-   method with matching fixed arity in a top-level ordinary class without
-   extends/implements. Overloads, varargs, explicit invocation type arguments,
-   Object method names and nested/local/anonymous owners remain unresolved.
-   It does not check argument type applicability or compilation; read source for
-   runtime dispatch, reflection and providers. Java exact function columns
-   exclude adjacent same-line methods. See [Java bounds](JAVA.md#method-invocation-source-navigation).
-   Historical Python/Java captures without their recognized model remain unavailable
-   with unknown totals; their empty arrays do not imply no calls.
-   New marked facts require the updated raw-facts schema; older strict readers
-   reject the additional field.
+   Java `java-static-lexical-v5` follows bounded static method candidates,
+   including class-qualified calls where captured ancestry and direct Maven
+   routes support the lookup. Check qualifier and POM evidence as well as the
+   method range. With `java.semantic`, `java-static-lexical-v6` can add targets
+   selected by JDK 17+. Read `languageScope.semantic` for failures and coverage.
+   A compiler-selected interface or abstract declaration may have no body.
+   It cannot establish runtime dispatch. See [Java bounds](JAVA.md#method-invocation-source-navigation).
+   [Go](GO.md) interface candidates and [Rust](RUST.md#current-call-model-and-trait-impl-candidates) trait references also
+   require source review. [C/C++](C_CPP.md) targets are scoped to the selected
+   translation unit. Virtual and cross-unit dispatch remain unknown.
    Each `calls.records` item keeps its original `fact` and `factIndex` in the
    analysis directory's `raw-facts.json` calls array, tied to the snapshot in
    `calls.provenance`. Use full start/end ranges; chained calls can share starts.
@@ -99,10 +97,8 @@ database. Header entries require `--context <translation-unit>` from
    Valid navigation checks captured target text and coordinates, not fresh
    resolution after other source/configuration changes. Refresh extraction before
    asserting current binding relationships. Uncaptured targets are not read or resolved.
-   For JS/TS, `imported-function` covers relative non-type-only named imports to direct
-   exports in v1/v2; v2 additionally supports the direct default function
-   declarations described above. Namespace, package, CommonJS/dynamic and
-   re-export paths remain unsupported.
+   For JS/TS imports, verify the forwarding path and captured import or
+   require edge before using an implementation target.
    Follow valid `same-file-function` navigation as lexical declaration hints, including
    under reassignment. `same-file-function-initializer` points to the direct const
    initializer; a named function expression uses its measured inner name, which
@@ -142,8 +138,7 @@ semantic interpretation. Report the analyzed revision and working-tree state.
 A single run is neither independent validation nor an accuracy/cost benchmark.
 A semantic explanation does not authorize implementing its proposed changes.
 
-For saved Python/Java/C/C++ questions, pass the existing analysis directory and a unique
-captured function qualname. For example, from `archify/`:
+For saved questions, pass the existing analysis directory. To narrow the result, add a unique captured function name or qualname. For example, from `archify/`:
 
 ```sh
 node bin/archify.mjs code-analysis task /path/to/python-analysis \
@@ -171,13 +166,15 @@ node bin/archify.mjs code-analysis task \
 
 The output must be outside both roots. This path uses installed analyzer
 dependencies and reads source without running the target application or changing
-checkouts. The validated entry suffix selects JS/TS, Python (.py) or Java (.java) once for both sides, even in mixed-language roots. Both sides use that current extractor and one effective analysis
+checkouts. The [entry suffix](LANGUAGE-REFERENCE.md#capability-matrix) selects JS/TS,
+Python, Java, Kotlin, Go, Rust, C or C++ once for both sides, even in mixed-language
+roots. Both sides use the same current extractor and one effective analysis
 configuration (defaults, or one `--config` merged with defaults using the usual
 analysis-config rules). It accepts uncommitted files; Git metadata is background,
 while each snapshot digest identifies captured text. C/C++ paired questions select
 `.c/.cc/.cpp/.cxx/.C` translation-unit entries and conservatively report changed
 compilation database settings as partial. Existing analysis directories,
-finding/verify options and `--function` are separate modes.
+finding/verify options, `--context` and `--function` are unavailable in this mode.
 
 Read the orientation before following locations:
 
@@ -226,15 +223,19 @@ Read the orientation before following locations:
   from whole lines; `unavailableDefinitions` records bounded reasons and makes
   coverage partial. Java raw source offsets retain safe Unicode escape spellings;
   files requiring Unicode preprocessing remain parse errors.
-- Non-TS side `resolution` has `coverage: not-applicable` and
-  `model: captured-source-import-resolution`, plus the shared analysis config
-  digest; it does not fabricate compiler reads/options. Its binding attribution
-  is `source-import-model-only`, never matching runtime-environment evidence.
+- Outside JS/TS, binding attribution is `source-import-model-only`. Check the
+  captured inputs for that language, such as Java POMs, Go build settings,
+  Cargo profiles, C/C++ compilation commands or Python dependency declarations.
+  Python without extra resolution inputs reports `coverage: not-applicable`.
   Producers, revisions, language and call models must match across captures.
 - For JS/TS, each side records source freshness, parse failures, compiler options and a
   digest of actually read configuration/package inputs. Root-relative options
   are normalized for comparison; extended configs and package metadata are
-  included. `comparison.resolutionChanges` lists changed options with their values
+  included. Both sides compare presence and source correspondence for compiled
+  outputs they both consulted. Configuration reads made only to predict outputs
+  affect the comparison when both sides observed the path. Each side still
+  rechecks those reads for freshness along with all observed output paths and
+  workspace link targets after capture. Rebuilt contents alone do not count. `comparison.resolutionChanges` lists changed options with their values
   and changed configuration/package paths with per-side hashes, separately from
   source-file changes. Differences set `bindingAttribution: limited`: explain them before
   attributing changed bindings to source alone. Even irrelevant config-text edits
@@ -251,13 +252,11 @@ Read the orientation before following locations:
   Current Python `python-source-v3` producers support bounded receiver and
   signature declaration anchors. Paired comparisons record differences in
   explicit dependency declaration hashes. See [the model limits](PYTHON.md).
-  Historical matching Python producers with `python-lexical-v1` support direct-name lexical
-  call evidence; decorated definitions can be paired even though decorated and
-  method call targets remain unresolved. In-range unresolved sites use the full
-  owned extent and can include decorator expressions and nested definitions.
-  Matching Java producers with `java-static-lexical-v1` support bounded
-  `same-file-static-method` source candidates and retain member calls as unresolved.
-  These candidates do not check argument type applicability or compilation.
+  Unresolved sites in the full definition range can include decorator
+  expressions and nested definitions.
+  For Java, inspect the captured static or compiler-selected declaration and
+  the Maven visibility evidence on each side. A changed source candidate
+  alone does not demonstrate a change in runtime dispatch.
   Historical captures without a recognized model use `coverage: unavailable`,
   `total: null` and `omitted: null`, regardless of an empty captured calls array.
   Unknown models remain unavailable; adapter revision alone cannot grant coverage.
@@ -271,7 +270,3 @@ Continue with **Trace**, **Check**, and **Deliver** above. In particular, read t
 actual caller and relevant branches on both sides, then distinguish source-backed
 interpretation from executed behavior. Completion requires a short analysis with
 source references and named unknowns, not merely this orientation JSON.
-
-For `python-lexical-v2`, one unique unconditional explicit from-import reexport may connect a call through its API module to the captured implementation. Read the two recorded static import edges for that path; aliases do not change the definition name. Longer/rebound/conditional/wildcard chains and runtime module initialization remain unproved. Saved v1 output retains its direct-only binding scope.
-
-Rust `rust-source-direct-v3` retains prior direct/monomorphic coverage and adds `rust-specialized-inherent-source-candidate`: a bare path through an unbounded type-generic struct can identify one concrete specialization source function. Named type arguments in a nongeneric impl establish a source candidate only; applicability/inference, explicit generic call arguments, Self/aliases/traits/receivers and lifetime/const/bounded/defaulted owners remain unproved. Unsupported generic/receiver/otherwise competing inherent declarations keep selection unknown. The captured import resolver and source ranges are reused. Historical v1/v2 captures retain their original scope.

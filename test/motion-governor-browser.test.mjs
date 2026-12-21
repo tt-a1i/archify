@@ -12,6 +12,7 @@ const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
 test('Motion Governor preserves mode, ownership, continuous Live flow and real callers', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run real-browser motion checks.',
+  concurrency: 2,
 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-motion-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -46,102 +47,110 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
   // Old standalone static HTML still has an inert Governor. New renders default to motion.
   files.static = path.join(scratch, 'static.html');
   fs.writeFileSync(files.static, fs.readFileSync(files.architecture, 'utf8').replace(' data-animation="trace"', ''));
-  const browser = new ChromeVisualBrowser(chrome);
-  t.after(() => browser.close());
-  await browser.sessionPromise;
-  let session;
-  let browserContextId;
-  const send = (method, params = {}) => browser.cdp.send(method, params, session);
-  async function run(expression) {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
-    return result.result?.value;
-  }
-  let startup;
-  let navigationId = 0;
-  let fixtureUrl;
-  async function media(reduced) {
-    await send('Emulation.setEmulatedMedia', { media: '', features: [
-      { name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' },
-    ] });
-  }
-  async function load(mode = 'architecture', { theme = 'dark', reduced = false, fixture = '', preserveStorage = false, query = '' } = {}) {
-    const expectedNavigation = ++navigationId;
-    if (!preserveStorage) {
-      // Fresh scenarios use isolated browser contexts; persistence scenarios
-      // keep their context and reload the same file URL below.
-      if (browserContextId) await browser.cdp.send('Target.disposeBrowserContext', { browserContextId });
-      ({ browserContextId } = await browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true }));
-      const { targetId } = await browser.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
-      ({ sessionId: session } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true }));
-      await send('Page.enable');
-      await send('Runtime.enable');
-      await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId });
-      startup = undefined;
-      fixtureUrl = pathToFileURL(files[mode]).href + `?theme=${theme}&testNavigation=${expectedNavigation}${query}`;
+  // Each lane owns its own isolated Chrome process so WebM duration checks run
+  // strictly sequentially with zero MediaRecorder contention while non-WebM
+  // Governor checks run in parallel.
+  function createLane(laneTest) {
+    const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
+    laneTest.after(() => browser.close());
+    let session;
+    let browserContextId;
+    const send = (method, params = {}) => browser.cdp.send(method, params, session);
+    async function run(expression) {
+      const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
+      return result.result?.value;
     }
-    if (startup) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: startup });
-    ({ identifier: startup } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-      if (location.href !== ${JSON.stringify(fixtureUrl)}) return;
-      window.motionNavigation = ${expectedNavigation};
-      window.motionErrors = []; window.motionEnds = []; window.motionIterations = []; window.motionAmbient = [];
-      addEventListener('animationiteration', e => { if (e.target.matches('.ambient-edge-flow')) motionIterations.push({trusted:e.isTrusted,name:e.animationName}); }, true);
-      addEventListener('error', e => motionErrors.push(e.message));
-      addEventListener('unhandledrejection', e => motionErrors.push(String(e.reason)));
-      addEventListener('animationend', e => {
-        if (e.target.matches('[data-animate]')) motionEnds.push({ trusted:e.isTrusted, name:e.animationName });
-      }, true);
-      new MutationObserver(records => {
-        for (const r of records) if (r.attributeName === 'data-ambient-motion') {
-          motionAmbient.push({ before:r.oldValue, after:r.target.getAttribute(r.attributeName) });
-        }
-      }).observe(document, { subtree:true, attributes:true, attributeOldValue:true, attributeFilter:['data-ambient-motion'] });
-      window.motionWait = predicate => new Promise((resolve, reject) => {
-        const start = performance.now();
-        function sample() {
-          if (predicate()) return resolve();
-          if (performance.now() - start > 12000) return reject(new Error('Motion observation timed out'));
+    let startup;
+    let navigationId = 0;
+    let fixtureUrl;
+    async function media(reduced) {
+      await send('Emulation.setEmulatedMedia', { media: '', features: [
+        { name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' },
+      ] });
+    }
+    async function load(mode = 'architecture', { theme = 'dark', reduced = false, fixture = '', preserveStorage = false, query = '' } = {}) {
+      await browser.sessionPromise;
+      const expectedNavigation = ++navigationId;
+      if (!preserveStorage) {
+        // Fresh scenarios use isolated browser contexts; persistence scenarios
+        // keep their context and reload the same file URL below.
+        if (browserContextId) await browser.cdp.send('Target.disposeBrowserContext', { browserContextId });
+        ({ browserContextId } = await browser.cdp.send('Target.createBrowserContext', { disposeOnDetach: true }));
+        const { targetId } = await browser.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
+        ({ sessionId: session } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true }));
+        await send('Page.enable');
+        await send('Runtime.enable');
+        await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId });
+        startup = undefined;
+        fixtureUrl = pathToFileURL(files[mode]).href + `?theme=${theme}&testNavigation=${expectedNavigation}${query}`;
+      }
+      if (startup) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: startup });
+      ({ identifier: startup } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        if (location.href !== ${JSON.stringify(fixtureUrl)}) return;
+        window.motionNavigation = ${expectedNavigation};
+        window.motionErrors = []; window.motionEnds = []; window.motionIterations = []; window.motionAmbient = [];
+        addEventListener('animationiteration', e => { if (e.target.matches('.ambient-edge-flow')) motionIterations.push({trusted:e.isTrusted,name:e.animationName}); }, true);
+        addEventListener('error', e => motionErrors.push(e.message));
+        addEventListener('unhandledrejection', e => motionErrors.push(String(e.reason)));
+        addEventListener('animationend', e => {
+          if (e.target.matches('[data-animate]')) motionEnds.push({ trusted:e.isTrusted, name:e.animationName });
+        }, true);
+        new MutationObserver(records => {
+          for (const r of records) if (r.attributeName === 'data-ambient-motion') {
+            motionAmbient.push({ before:r.oldValue, after:r.target.getAttribute(r.attributeName) });
+          }
+        }).observe(document, { subtree:true, attributes:true, attributeOldValue:true, attributeFilter:['data-ambient-motion'] });
+        window.motionWait = predicate => new Promise((resolve, reject) => {
+          const start = performance.now();
+          function sample() {
+            if (predicate()) return resolve();
+            if (performance.now() - start > 12000) return reject(new Error('Motion observation timed out'));
+            requestAnimationFrame(sample);
+          }
           requestAnimationFrame(sample);
-        }
-        requestAnimationFrame(sample);
-      });
-      ${fixture}
-    })();` }));
-    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await media(reduced);
-    const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
-    if (preserveStorage) {
-      // Reload the same file URL: changing its query can change file-backed storage.
-      await send('Page.reload');
-    } else {
-      const navigation = await send('Page.navigate', { url: fixtureUrl });
-      assert.ok(navigation.loaderId, 'Motion fixture must load a new document.');
+        });
+        ${fixture}
+      })();` }));
+      await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await media(reduced);
+      const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      if (preserveStorage) {
+        // Reload the same file URL: changing its query can change file-backed storage.
+        await send('Page.reload');
+      } else {
+        const navigation = await send('Page.navigate', { url: fixtureUrl });
+        assert.ok(navigation.loaderId, 'Motion fixture must load a new document.');
+      }
+      await loaded;
+      await run('document.fonts.ready');
+      assert.equal(await run('window.motionNavigation'), expectedNavigation, 'Motion fixture document identity');
     }
-    await loaded;
-    await run('document.fonts.ready');
-    assert.equal(await run('window.motionNavigation'), expectedNavigation, 'Motion fixture document identity');
-  }
-  async function snapshot(label) {
-    const value = await run(`(() => {
-      const m = Archify.motionGovernor, root = document.documentElement, btn = document.getElementById('btn-motion');
-      return { capable:m.capable, mode:m.mode(), paused:m.isPaused(), owner:m.owner(),
-        rootMode:root.getAttribute('data-motion'), rootOwner:root.getAttribute('data-motion-owner'),
-        ambient:root.getAttribute('data-ambient-motion'), entry:root.getAttribute('data-ambient-entry'),
-        hidden:btn.hidden, disabled:btn.disabled, pressed:btn.getAttribute('aria-pressed'),
-        label:document.getElementById('motion-label').textContent, aria:btn.getAttribute('aria-label'), errors:motionErrors };
-    })()`);
-    assert.deepEqual(value.errors, [], label);
-    records.push({ scenario: label, ...value });
-    return value;
-  }
-  async function screenshot(name) {
-    if (!evidence) return;
-    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    const shot = await send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(evidence, name + '.png'), Buffer.from(shot.data, 'base64'));
+    async function snapshot(label) {
+      const value = await run(`(() => {
+        const m = Archify.motionGovernor, root = document.documentElement, btn = document.getElementById('btn-motion');
+        return { capable:m.capable, mode:m.mode(), paused:m.isPaused(), owner:m.owner(),
+          rootMode:root.getAttribute('data-motion'), rootOwner:root.getAttribute('data-motion-owner'),
+          ambient:root.getAttribute('data-ambient-motion'), entry:root.getAttribute('data-ambient-entry'),
+          hidden:btn.hidden, disabled:btn.disabled, pressed:btn.getAttribute('aria-pressed'),
+          label:document.getElementById('motion-label').textContent, aria:btn.getAttribute('aria-label'), errors:motionErrors };
+      })()`);
+      assert.deepEqual(value.errors, [], label);
+      records.push({ scenario: label, ...value });
+      return value;
+    }
+    async function screenshot(name) {
+      if (!evidence) return;
+      await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(evidence, name + '.png'), Buffer.from(shot.data, 'base64'));
+    }
+    return { send, run, media, load, snapshot, screenshot };
   }
 
-  await t.test('ten modes preserve authored geometry and semantics; representative flows keep cycling and resume', async () => {
+  const runRuntimeLane = async (st) => {
+    const { send, run, media, load, snapshot, screenshot } = createLane(st);
+    await st.test('ten modes preserve authored geometry and semantics; representative flows keep cycling and resume', async () => {
     for (const mode of Object.keys(cases)) {
       await load(mode);
       const initial = await snapshot(mode + '-initial');
@@ -242,7 +251,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal(await run(`document.querySelectorAll('[data-ambient-flow-overlay]').length`), 0);
   });
 
-  await t.test('Live relays each comet from its source after the signal reaches it', async () => {
+    await st.test('Live relays each comet from its source after the signal reaches it', async () => {
     await load('architecture');
     await run(`Archify.motionGovernor.resume()`);
     const relay = await run(`(() => {
@@ -280,151 +289,37 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  for (const duration of [6000, 3300]) await t.test('Sequence WebM preserves authored order at ' + duration + ' ms', async () => {
-    await load('sequence');
-    const result = await run(`(async () => {
-      const svg = document.querySelector('.diagram-container svg');
-      const edges = [...svg.querySelectorAll('[data-animate="edge"]')];
-      const edgeRow = element => Math.round(element.getPointAtLength(element.getTotalLength() / 2).y);
-      const rows = edges.map(edgeRow).sort((a, b) => a - b);
-      const traceRows = edges.filter(element => element.closest('[data-edge-to]')?.getAttribute('data-edge-to') === 'trace').map(edgeRow);
-      const canvas = CanvasRenderingContext2D.prototype;
-      const originalArc = canvas.arc, originalClear = canvas.clearRect;
-      const originalMove = canvas.moveTo, originalStroke = canvas.stroke;
-      const current = new WeakMap(), seen = [], cometFrames = [];
-      const starts = new WeakMap(), pulses = [];
-      const participants = [...svg.querySelectorAll('[data-node-id] > [data-animate="node"]')].map(element => {
-        const box = element.getBBox();
-        return { id: element.closest('[data-node-id]').getAttribute('data-node-id'), x: box.x, y: box.y };
-      });
-      let peak = 0, last = 0;
-      const started = performance.now();
-      try {
-        canvas.clearRect = function () {
-          current.set(this, 0);
-          return originalClear.apply(this, arguments);
-        };
-        canvas.arc = function (x, y, radius) {
-          // The overlaid comet has a circular head. Capture its actual painted
-          // Sequence row, before encoding, through the normal recording path.
-          if (radius === 4.8) {
-            const count = (current.get(this) || 0) + 1;
-            current.set(this, count);
-            peak = Math.max(peak, count);
-            const row = Math.round(y);
-            if (seen.at(-1) !== row) seen.push(row);
-            last = performance.now() - started;
-            cometFrames.push({ row, at: last });
-          }
-          return originalArc.apply(this, arguments);
-        };
-        canvas.moveTo = function (x, y) {
-          starts.set(this, { x, y });
-          return originalMove.apply(this, arguments);
-        };
-        canvas.stroke = function () {
-          const start = starts.get(this);
-          if (start && this.shadowBlur > 0 && this.lineWidth < 3.2) {
-            const participant = participants.find(item => Math.abs(start.x - item.x) < 12 && Math.abs(start.y - item.y) < 8);
-            if (participant) pulses.push({ id: participant.id, at: performance.now() - started });
-          }
-          return originalStroke.apply(this, arguments);
-        };
-        const video = await Archify.motion.recordWebm({ fps: 24, duration: ${duration} });
-        return { rows, traceRows, seen, peak, last, pulses, cometFrames, participants, elapsed: performance.now() - started, size: video.size, type: video.type };
-      } finally {
-        canvas.arc = originalArc;
-        canvas.clearRect = originalClear;
-        canvas.moveTo = originalMove;
-        canvas.stroke = originalStroke;
+    // Authored plan values at 1x (cycle, first flow delays); Live CSS times are these times the default 0.55x pace.
+    const planTimes = {
+      workflow: { cycle: 8.0185, delays: [2.046] },
+      timeline: { cycle: 6.4499, delays: [] },
+      waterfall: { cycle: 6.9498, delays: [] },
+      sequence: { cycle: 11.2998, delays: [0] },
+    };
+    for (const [mode, plan] of Object.entries(planTimes)) await st.test(`${mode} Live cycle and delays are the authored plan at the default 0.55x pace`, async () => {
+      await load(mode);
+      const live = await run(`(() => {
+        const svg = document.querySelector('.diagram-container svg');
+        return { scale: Archify.motionGovernor.timeScale, planCycle: Archify.motionGovernor.sequenceRecordingPlan()?.cycle,
+          departs: [...(Archify.motionGovernor.sequenceRecordingPlan()?.edges.values() || [])].map(edge => edge.depart),
+          cycle: parseFloat(svg.style.getPropertyValue('--flow-cycle')),
+          chrome: parseFloat(document.documentElement.style.getPropertyValue('--flow-cycle-chrome')),
+          delays: [...svg.querySelectorAll('[style*="--flow-delay"]')].map(el => parseFloat(el.style.getPropertyValue('--flow-delay'))) };
+      })()`);
+      assert.ok(Math.abs(live.scale - 1 / 0.55) < 1e-9);
+      const near = (actual, expected) => assert.ok(Math.abs(actual - expected * live.scale) <= 0.003, `${actual} should be ${expected} x ${live.scale}`);
+      near(live.cycle, plan.cycle);
+      near(live.chrome, plan.cycle);
+      if (mode === 'sequence') near(live.cycle, live.planCycle);
+      assert.ok(live.delays.length >= plan.delays.length);
+      plan.delays.forEach((delay, index) => near(live.delays[index], delay));
+      if (mode === 'sequence') {
+        assert.ok(live.departs.some(depart => depart > 0.1), 'fixture has a non-zero authored departure');
+        for (const depart of live.departs) assert.ok(live.delays.some(delay => Math.abs(delay - depart * live.scale) <= 0.003), `a --flow-delay should be ${depart} x ${live.scale}`);
       }
-    })()`);
-    assert.match(result.type, /^video\/webm/);
-    assert.ok(result.size > 1000);
-    assert.deepEqual(result.seen, result.rows);
-    assert.equal(result.peak, 1);
-    assert.ok(result.elapsed >= duration && result.elapsed < duration + 2200, 'recording uses the requested duration');
-    assert.ok(result.last > duration * 0.61, 'the final authored message remains animated near the end of the timeline');
-    assert.ok(new Set(result.pulses.map(pulse => pulse.id)).size >= 2, 'sender and receiver participants pulse during the recording');
-    assert.ok(result.pulses.some(pulse => pulse.id === 'trace'), 'the receive-only trace participant pulses when the message arrives');
-    assert.equal(result.traceRows.length, 1, 'fixture has exactly one message addressed to trace');
-    const traceFrames = result.cometFrames.filter(frame => frame.row === result.traceRows[0]);
-    const firstTracePulse = result.pulses.find(pulse => pulse.id === 'trace');
-    assert.ok(traceFrames.length && firstTracePulse.at >= traceFrames.at(-1).at - 1000 / 24 - 10,
-      'the receive-only pulse starts no earlier than the final frame of its incoming message, allowing one recording frame');
-  });
+    });
 
-  // Authored plan values at 1x (cycle, first flow delays); Live CSS times are these times the default 0.55x pace.
-  const planTimes = {
-    workflow: { cycle: 8.0185, delays: [2.046] },
-    timeline: { cycle: 6.4499, delays: [] },
-    waterfall: { cycle: 6.9498, delays: [] },
-    sequence: { cycle: 11.2998, delays: [0] },
-  };
-  for (const [mode, plan] of Object.entries(planTimes)) await t.test(`${mode} Live cycle and delays are the authored plan at the default 0.55x pace`, async () => {
-    await load(mode);
-    const live = await run(`(() => {
-      const svg = document.querySelector('.diagram-container svg');
-      return { scale: Archify.motionGovernor.timeScale, planCycle: Archify.motionGovernor.sequenceRecordingPlan()?.cycle,
-        departs: [...(Archify.motionGovernor.sequenceRecordingPlan()?.edges.values() || [])].map(edge => edge.depart),
-        cycle: parseFloat(svg.style.getPropertyValue('--flow-cycle')),
-        chrome: parseFloat(document.documentElement.style.getPropertyValue('--flow-cycle-chrome')),
-        delays: [...svg.querySelectorAll('[style*="--flow-delay"]')].map(el => parseFloat(el.style.getPropertyValue('--flow-delay'))) };
-    })()`);
-    assert.ok(Math.abs(live.scale - 1 / 0.55) < 1e-9);
-    const near = (actual, expected) => assert.ok(Math.abs(actual - expected * live.scale) <= 0.003, `${actual} should be ${expected} x ${live.scale}`);
-    near(live.cycle, plan.cycle);
-    near(live.chrome, plan.cycle);
-    if (mode === 'sequence') near(live.cycle, live.planCycle);
-    assert.ok(live.delays.length >= plan.delays.length);
-    plan.delays.forEach((delay, index) => near(live.delays[index], delay));
-    if (mode === 'sequence') {
-      assert.ok(live.departs.some(depart => depart > 0.1), 'fixture has a non-zero authored departure');
-      for (const depart of live.departs) assert.ok(live.delays.some(delay => Math.abs(delay - depart * live.scale) <= 0.003), `a --flow-delay should be ${depart} x ${live.scale}`);
-    }
-  });
-
-  await t.test('a default Sequence WebM lasts the scaled cycle and an explicit duration stays exact', async () => {
-    await load('sequence');
-    await run(`(() => {
-      window.recordings = { scaled: Archify.motionGovernor.sequenceRecordingPlan().cycle * Archify.motionGovernor.timeScale * 1000 };
-      const time = async (name, options) => { const started = performance.now(); await Archify.motion.recordWebm(options); recordings[name] = performance.now() - started; };
-      time('explicit', { fps: 24, duration: 2000 }).then(() => time('byDefault', { fps: 24 })).catch(error => { recordings.error = String(error); });
-    })()`);
-    const lengths = await (async () => {
-      for (let waited = 0; waited < 40000; waited += 250) {
-        const value = await run('window.recordings');
-        assert.equal(value.error, undefined);
-        if (value.byDefault !== undefined) return value;
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      assert.fail('default Sequence WebM did not finish');
-    })();
-    assert.ok(lengths.byDefault >= lengths.scaled && lengths.byDefault < lengths.scaled + 2200, `default capture ${lengths.byDefault} ms vs scaled cycle ${lengths.scaled} ms`);
-    assert.ok(lengths.explicit >= 2000 && lengths.explicit < 4200, `explicit capture ${lengths.explicit} ms`);
-  });
-
-  await t.test('a default non-Sequence WebM lasts the 6 s default times the pace', async () => {
-    await load('workflow');
-    await run(`(() => {
-      window.recordings = { scale: Archify.motionGovernor.timeScale };
-      const started = performance.now();
-      Archify.motion.recordWebm({ fps: 24 }).then(() => { recordings.byDefault = performance.now() - started; }).catch(error => { recordings.error = String(error); });
-    })()`);
-    const lengths = await (async () => {
-      for (let waited = 0; waited < 40000; waited += 250) {
-        const value = await run('window.recordings');
-        assert.equal(value.error, undefined);
-        if (value.byDefault !== undefined) return value;
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      assert.fail('default WebM did not finish');
-    })();
-    const expected = 6000 * lengths.scale;
-    assert.ok(lengths.byDefault >= expected && lengths.byDefault < expected + 2200, `default capture ${lengths.byDefault} ms vs ${expected} ms`);
-  });
-
-  await t.test('settled Live node glow preserves Classic card depth across themes', async () => {
+    await st.test('settled Live node glow preserves Classic card depth across themes', async () => {
     const samples=[];
     for (const theme of ['dark', 'light']) {
       await load('architecture', { theme });
@@ -465,7 +360,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  await t.test('collapsing Orders hides only its descendant flow overlays', async () => {
+    await st.test('collapsing Orders hides only its descendant flow overlays', async () => {
     for (const mode of ['tree', 'treeCollapsed']) {
       await load(mode);
       await run(`Archify.motionGovernor.resume()`);
@@ -489,7 +384,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  await t.test('printing settled Live nodes preserves static styling then restores screen Live', async () => {
+    await st.test('printing settled Live nodes preserves static styling then restores screen Live', async () => {
     for (const mode of ['architecture', 'tree']) {
       await load(mode);
       await run(`Archify.motionGovernor.resume()`);
@@ -510,7 +405,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  await t.test('grouped edges keep runtime flows out of semantic geometry copies', async () => {
+    await st.test('grouped edges keep runtime flows out of semantic geometry copies', async () => {
     await load('workflow', { fixture: `
       // Preserve authored path geometry but put relationship metadata on a
       // containing group before Viewer startup, exercising descendant copies.
@@ -566,7 +461,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     for(const row of copies.rows) { assert.ok(row.geometry>0,JSON.stringify(row)); assert.equal(row.flows,copies.initial,row.name); }
   });
 
-  await t.test('stored user intent remains distinct from reduced motion and suspension', async () => {
+    await st.test('stored user intent remains distinct from reduced motion and suspension', async () => {
     await load();
     assert.equal((await snapshot('fresh-default-still')).mode, 'still', 'Nothing stored means Still by default.');
     assert.equal(await run('Archify.motionGovernor.resume()'), false);
@@ -612,7 +507,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     await snapshot('storage-unavailable');
   });
 
-  await t.test('claims preempt cleanup, normal release does not, and SVG owners fall back automatically', async () => {
+    await st.test('claims preempt cleanup, normal release does not, and SVG owners fall back automatically', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     await run(`window.main = document.querySelector('.diagram-container > svg'); main.setAttribute('data-focus-active','true'); main.setAttribute('data-route-active','true');`);
@@ -636,7 +531,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal((await snapshot('derived-empty')).rootOwner, null);
   });
 
-  await t.test('counted suspensions and the existing visibility-key interaction remain distinct', async () => {
+    await st.test('counted suspensions and the existing visibility-key interaction remain distinct', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     const values = await run(`(() => {
@@ -653,7 +548,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     await snapshot('visibility-key-fixture');
   });
 
-  await t.test('node entry cancellation and optional platform interfaces keep their fallback', async () => {
+    await st.test('node entry cancellation and optional platform interfaces keep their fallback', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     const cancelled = await run(`(() => {
@@ -685,7 +580,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal((await snapshot('initial-hidden-fixture')).mode, 'still');
   });
 
-  await t.test('guards hide Live immediately and automatically restore it without growing the SVG', async () => {
+    await st.test('guards hide Live immediately and automatically restore it without growing the SVG', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     const guards = await run(`(async () => {
@@ -716,7 +611,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal(await run(`document.querySelectorAll('.ambient-edge-flow').length`), guards.initial);
   });
 
-  await t.test('printing keeps Governor Live and preserves the existing Route print policy', async () => {
+    await st.test('printing keeps Governor Live and preserves the existing Route print policy', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     assert.equal(await run(`(() => {
@@ -748,7 +643,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     await run(`motionWait(()=>document.querySelector('.ambient-flow-wake').getAnimations().some(a=>a.playState==='running'))`);
   });
 
-  await t.test('canonical SVG and PNG bytes are identical in Live, Still and resumed Live', async () => {
+    await st.test('canonical SVG and PNG bytes are identical in Live, Still and resumed Live', async () => {
     await load();
     const exports = await run(`(async () => {
       const m=Archify.motionGovernor, original=URL.createObjectURL;
@@ -775,7 +670,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.deepEqual(exports[1], exports[0]); assert.deepEqual(exports[2], exports[0]);
   });
 
-  await t.test('Motion pauses actual Route without discarding elapsed dwell', async () => {
+    await st.test('Motion pauses actual Route without discarding elapsed dwell', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
     const route = await run(`(async () => {
@@ -802,7 +697,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     await snapshot('route-hidden-pause');
   });
 
-  await t.test('dark and light modes expose the same controls and computed Still state', async () => {
+    await st.test('dark and light modes expose the same controls and computed Still state', async () => {
     for (const theme of ['dark', 'light']) {
       await load('architecture', { theme });
       const still = await snapshot('still-' + theme);
@@ -838,5 +733,128 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       await snapshot('export-' + theme);
 
     }
-  });
+    });
+  };
+
+  const runRecordingLane = async (st) => {
+    const { run, load } = createLane(st);
+    for (const duration of [6000, 3300]) await st.test('Sequence WebM preserves authored order at ' + duration + ' ms', async () => {
+      await load('sequence');
+      const result = await run(`(async () => {
+        const svg = document.querySelector('.diagram-container svg');
+        const edges = [...svg.querySelectorAll('[data-animate="edge"]')];
+        const edgeRow = element => Math.round(element.getPointAtLength(element.getTotalLength() / 2).y);
+        const rows = edges.map(edgeRow).sort((a, b) => a - b);
+        const traceRows = edges.filter(element => element.closest('[data-edge-to]')?.getAttribute('data-edge-to') === 'trace').map(edgeRow);
+        const canvas = CanvasRenderingContext2D.prototype;
+        const originalArc = canvas.arc, originalClear = canvas.clearRect;
+        const originalMove = canvas.moveTo, originalStroke = canvas.stroke;
+        const current = new WeakMap(), seen = [], cometFrames = [];
+        const starts = new WeakMap(), pulses = [];
+        const participants = [...svg.querySelectorAll('[data-node-id] > [data-animate="node"]')].map(element => {
+          const box = element.getBBox();
+          return { id: element.closest('[data-node-id]').getAttribute('data-node-id'), x: box.x, y: box.y };
+        });
+        let peak = 0, last = 0;
+        const started = performance.now();
+        try {
+          canvas.clearRect = function () {
+            current.set(this, 0);
+            return originalClear.apply(this, arguments);
+          };
+          canvas.arc = function (x, y, radius) {
+            // The overlaid comet has a circular head. Capture its actual painted
+            // Sequence row, before encoding, through the normal recording path.
+            if (radius === 4.8) {
+              const count = (current.get(this) || 0) + 1;
+              current.set(this, count);
+              peak = Math.max(peak, count);
+              const row = Math.round(y);
+              if (seen.at(-1) !== row) seen.push(row);
+              last = performance.now() - started;
+              cometFrames.push({ row, at: last });
+            }
+            return originalArc.apply(this, arguments);
+          };
+          canvas.moveTo = function (x, y) {
+            starts.set(this, { x, y });
+            return originalMove.apply(this, arguments);
+          };
+          canvas.stroke = function () {
+            const start = starts.get(this);
+            if (start && this.shadowBlur > 0 && this.lineWidth < 3.2) {
+              const participant = participants.find(item => Math.abs(start.x - item.x) < 12 && Math.abs(start.y - item.y) < 8);
+              if (participant) pulses.push({ id: participant.id, at: performance.now() - started });
+            }
+            return originalStroke.apply(this, arguments);
+          };
+          const video = await Archify.motion.recordWebm({ fps: 24, duration: ${duration} });
+          return { rows, traceRows, seen, peak, last, pulses, cometFrames, participants, elapsed: performance.now() - started, size: video.size, type: video.type };
+        } finally {
+          canvas.arc = originalArc;
+          canvas.clearRect = originalClear;
+          canvas.moveTo = originalMove;
+          canvas.stroke = originalStroke;
+        }
+      })()`);
+      assert.match(result.type, /^video\/webm/);
+      assert.ok(result.size > 1000);
+      assert.deepEqual(result.seen, result.rows);
+      assert.equal(result.peak, 1);
+      assert.ok(result.elapsed >= duration && result.elapsed < duration + 2200, 'recording uses the requested duration');
+      assert.ok(result.last > duration * 0.61, 'the final authored message remains animated near the end of the timeline');
+      assert.ok(new Set(result.pulses.map(pulse => pulse.id)).size >= 2, 'sender and receiver participants pulse during the recording');
+      assert.ok(result.pulses.some(pulse => pulse.id === 'trace'), 'the receive-only trace participant pulses when the message arrives');
+      assert.equal(result.traceRows.length, 1, 'fixture has exactly one message addressed to trace');
+      const traceFrames = result.cometFrames.filter(frame => frame.row === result.traceRows[0]);
+      const firstTracePulse = result.pulses.find(pulse => pulse.id === 'trace');
+      assert.ok(traceFrames.length && firstTracePulse.at >= traceFrames.at(-1).at - 1000 / 24 - 10,
+        'the receive-only pulse starts no earlier than the final frame of its incoming message, allowing one recording frame');
+    });
+
+    await st.test('a default Sequence WebM lasts the scaled cycle and an explicit duration stays exact', async () => {
+      await load('sequence');
+      await run(`(() => {
+        window.recordings = { scaled: Archify.motionGovernor.sequenceRecordingPlan().cycle * Archify.motionGovernor.timeScale * 1000 };
+        const time = async (name, options) => { const started = performance.now(); await Archify.motion.recordWebm(options); recordings[name] = performance.now() - started; };
+        time('explicit', { fps: 24, duration: 2000 }).then(() => time('byDefault', { fps: 24 })).catch(error => { recordings.error = String(error); });
+      })()`);
+      const lengths = await (async () => {
+        for (let waited = 0; waited < 40000; waited += 250) {
+          const value = await run('window.recordings');
+          assert.equal(value.error, undefined);
+          if (value.byDefault !== undefined) return value;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        assert.fail('default Sequence WebM did not finish');
+      })();
+      assert.ok(lengths.byDefault >= lengths.scaled && lengths.byDefault < lengths.scaled + 2200, `default capture ${lengths.byDefault} ms vs scaled cycle ${lengths.scaled} ms`);
+      assert.ok(lengths.explicit >= 2000 && lengths.explicit < 4200, `explicit capture ${lengths.explicit} ms`);
+    });
+
+    await st.test('a default non-Sequence WebM lasts the 6 s default times the pace', async () => {
+      await load('workflow');
+      await run(`(() => {
+        window.recordings = { scale: Archify.motionGovernor.timeScale };
+        const started = performance.now();
+        Archify.motion.recordWebm({ fps: 24 }).then(() => { recordings.byDefault = performance.now() - started; }).catch(error => { recordings.error = String(error); });
+      })()`);
+      const lengths = await (async () => {
+        for (let waited = 0; waited < 40000; waited += 250) {
+          const value = await run('window.recordings');
+          assert.equal(value.error, undefined);
+          if (value.byDefault !== undefined) return value;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        assert.fail('default WebM did not finish');
+      })();
+      const expected = 6000 * lengths.scale;
+      assert.ok(lengths.byDefault >= expected && lengths.byDefault < expected + 2200, `default capture ${lengths.byDefault} ms vs ${expected} ms`);
+    });
+  };
+
+  await Promise.all([
+    t.test('runtime modes, ownership, persistence, guards and exports', runRuntimeLane),
+    t.test('WebM recording order and durations', runRecordingLane),
+  ]);
 });

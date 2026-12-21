@@ -1,0 +1,102 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "API Rate Limiter State Machine",
+    "quality_profile": "standard",
+    "output": "rate-limiter-state.html"
+  },
+  "mainPath": [
+    "idle",
+    "allowing",
+    "throttled",
+    "limited"
+  ],
+  "states": [
+    {
+      "id": "idle",
+      "type": "start",
+      "label": "Idle"
+    },
+    {
+      "id": "allowing",
+      "type": "active",
+      "label": "Allowing"
+    },
+    {
+      "id": "throttled",
+      "type": "waiting",
+      "label": "Throttled"
+    },
+    {
+      "id": "limited",
+      "type": "failure",
+      "label": "Rate Limited"
+    },
+    {
+      "id": "cooldown",
+      "type": "waiting",
+      "label": "Cooldown"
+    },
+    {
+      "id": "blocked",
+      "type": "failure",
+      "label": "Hard Blocked"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t1",
+      "from": "idle",
+      "to": "allowing",
+      "label": "first request"
+    },
+    {
+      "id": "t2",
+      "from": "allowing",
+      "to": "idle",
+      "label": "quiet window",
+      "variant": "dashed"
+    },
+    {
+      "id": "t3",
+      "from": "allowing",
+      "to": "throttled",
+      "label": "low tokens"
+    },
+    {
+      "id": "t4",
+      "from": "throttled",
+      "to": "limited",
+      "label": "bucket empty",
+      "variant": "security"
+    },
+    {
+      "id": "t5",
+      "from": "limited",
+      "to": "cooldown",
+      "label": "backoff timer"
+    },
+    {
+      "id": "t6",
+      "from": "cooldown",
+      "to": "allowing",
+      "label": "refilled",
+      "variant": "dashed"
+    },
+    {
+      "id": "t7",
+      "from": "limited",
+      "to": "blocked",
+      "label": "repeat abuse",
+      "variant": "security"
+    },
+    {
+      "id": "t8",
+      "from": "blocked",
+      "to": "cooldown",
+      "label": "manual unban",
+      "variant": "dashed"
+    }
+  ]
+}

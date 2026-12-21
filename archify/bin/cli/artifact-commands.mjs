@@ -19,7 +19,6 @@ import {
   fail,
   formatDiagnostics,
   inputDiagnostic,
-  prepareExplainerInput,
   rendererEnv,
   rendererFailure,
   rendererPath,
@@ -27,7 +26,7 @@ import {
   reportArtifactFailure,
   rejectCliArgument,
   runArtifactStage,
-  runNode,
+  runNodeStage,
   setCliExitCode,
   skillRoot,
   specificationLocaleDiagnostics,
@@ -56,59 +55,6 @@ async function commandRender(args) {
     env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
   });
   if (result.status !== 0) exitFrom(result);
-}
-
-async function commandExport(command, args) {
-  const qualityArgs = extractQualityArgs(args);
-  const repoArgs = extractRepoRootArgs(qualityArgs.rest);
-  const excalidraw = command === 'export-excalidraw';
-  const positional = [];
-  const options = {};
-  let json = false;
-  const rest = repoArgs.rest;
-  for (let index = 0; index < rest.length; index += 1) {
-    const arg = rest[index];
-    const option = arg.split('=', 1)[0];
-    if (arg === '--json') json = true;
-    else if (!excalidraw && arg === '--animate-flow') options.animateFlow = true;
-    else if (option === '--theme' || option === '--preset' || (excalidraw && option === '--style')) {
-      const value = arg === option ? rest[++index] : arg.slice(option.length + 1);
-      if (arg === option && (value === undefined || value.startsWith('--'))) {
-        rejectCliArgument(`${option} requires a value.`, { code: 'cli/missing-option-value', subject: { command, option } });
-      }
-      options[option.slice(2)] = value;
-    } else if (arg.startsWith('--')) {
-      rejectCliArgument(`Unknown ${command} option "${arg}".`, { code: 'cli/unsupported-option', subject: { command, option: arg } });
-    } else positional.push(arg);
-  }
-  const { EXPORT_TYPES, exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
-  const artifact = excalidraw && positional.length === 2 && !EXPORT_TYPES.includes(positional[0]);
-  const [type, source, target] = artifact ? [undefined, ...positional] : positional;
-  if ((!artifact && !type) || !source || !target || positional.length > 3) {
-    const expected = excalidraw ? '<type> <input.json> <output.excalidraw> or <artifact.html> <output.excalidraw>' : '<type> <input.json> <output.svg|stem>';
-    rejectCliArgument(`${command} expects ${expected}.\n\n${usage()}`, { code: 'cli/invalid-arguments', subject: { command } });
-  }
-  const input = path.resolve(cliCwd(), source);
-  const output = path.resolve(cliCwd(), target);
-  const exportArtifact = excalidraw
-    ? (await import('../../renderers/shared/excalidraw-export.mjs')).exportExcalidrawArtifact
-    : exportSvgArtifacts;
-  try {
-    const receipt = await exportArtifact({
-      type, input, output, ...options, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
-    });
-    if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
-    else for (const entry of receipt.outputs) cliConsole().log(entry.path);
-  } catch (error) {
-    if (!(error instanceof SvgExportError)) throw error;
-    const diagnostics = error.diagnostics.length
-      ? error.diagnostics
-      : [diagnostic({ code: error.code || 'export/failed', message: error.message, subject: { command, type } })];
-    reportArtifactFailure({
-      command, json, stage: error.stage || 'export', type, input, output,
-      error: error.message, diagnostics, status: error.stage === 'arguments' ? 2 : 1,
-    });
-  }
 }
 
 async function commandPatch(rawArgs, cliPath) {
@@ -146,7 +92,7 @@ async function commandPatch(rawArgs, cliPath) {
     const { rebindPreparedBundle } = await import('../../explainer/prepare.mjs');
     prepared.bundle=rebindPreparedBundle({...prepared.bundle,inputPath:input},{sourceText:prepared.bundle.sourceText,document:prepared.bundle.document,sourceMap:prepared.bundle.sourceMap,format:prepared.bundle.format,diagnostics:prepared.bundle.diagnostics});
     const preparedFile=writePreparedBundle(temporary.path,prepared.bundle);
-    const delivery=runNode([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
+    const delivery=await runNodeStage([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
     let receipt;
     try {receipt=JSON.parse(delivery.stdout);} catch {throw new Error('Patch delivery did not return a structured receipt.');}
 // The delivered page stamps the trimmed revision onto its manifest. When the
@@ -305,16 +251,54 @@ async function commandCheck(args, { prepare = false } = {}) {
   if (result.status !== 0) setCliExitCode(result.status ?? 1);
 }
 
+function extractLayoutFormatArgs(args) {
+  const rest = [];
+  let layoutFormat;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--layout-format') {
+      layoutFormat = args[index + 1];
+      if (!layoutFormat || layoutFormat.startsWith('--')) rejectCliArgument('--layout-format requires v1 or v2.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--layout-format' },
+        supportedFixes: ['provide --layout-format v1 or --layout-format v2'],
+      });
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith('--layout-format=')) {
+      layoutFormat = arg.slice('--layout-format='.length);
+      if (!layoutFormat) rejectCliArgument('--layout-format requires v1 or v2.', {
+        code: 'cli/missing-option-value',
+        subject: { option: '--layout-format' },
+        supportedFixes: ['provide --layout-format v1 or --layout-format v2'],
+      });
+      continue;
+    }
+    rest.push(arg);
+  }
+  if (layoutFormat !== undefined && !['v1', 'v2'].includes(layoutFormat)) {
+    rejectCliArgument(`Invalid --layout-format value "${layoutFormat}". Expected v1 or v2.`, {
+      code: 'cli/invalid-option-value',
+      subject: { option: '--layout-format' },
+      evidence: { value: layoutFormat, supportedValues: ['v1', 'v2'] },
+      supportedFixes: ['use --layout-format v1 or --layout-format v2'],
+    });
+  }
+  return { rest, layoutFormat };
+}
+
 function parseValidateArguments(args, invocation = {}) {
   const invokingCommand = invocation.command || 'validate';
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const writingArgs = extractExplainerWritingArgs(repoArgs.rest);
-  repoArgs.rest = writingArgs.rest;
-  args = repoArgs.rest;
+  const layoutFormatArgs = extractLayoutFormatArgs(writingArgs.rest);
+  args = layoutFormatArgs.rest;
   const quality = qualityArgs.quality;
   const repoRoot = repoArgs.repoRoot;
   const writingMode = writingArgs.writingMode;
+  const layoutFormat = layoutFormatArgs.layoutFormat;
   const knownOptions = new Set(['--json', '--layout-json']);
   if (invokingCommand === 'validate') knownOptions.add('--with-layout');
   const unknown = args.filter((arg) => arg.startsWith('--') && !knownOptions.has(arg));
@@ -355,7 +339,23 @@ function parseValidateArguments(args, invocation = {}) {
         : ['add --json'],
     },
   );
-  return { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, withLayout, type, input, renderer };
+  if (layoutFormat && !layoutJson) rejectCliArgument(
+    '--layout-format requires --layout-json.',
+    {
+      code: 'cli/unsupported-option',
+      subject: { command: invokingCommand, option: '--layout-format' },
+      supportedFixes: ['add --layout-json'],
+    },
+  );
+  if (layoutFormat && type !== 'architecture' && type !== 'workflow') rejectCliArgument(
+    `--layout-format is currently supported for architecture and workflow; got "${type}".`,
+    {
+      code: 'cli/unsupported-option',
+      subject: { command: invokingCommand, option: '--layout-format', type },
+      supportedFixes: [`use validate ${type} <input.json> --layout-json without --layout-format`],
+    },
+  );
+  return { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, layoutFormat, withLayout, type, input, renderer };
 }
 
 async function commandValidate(args, invocation = {}) {
@@ -363,7 +363,7 @@ async function commandValidate(args, invocation = {}) {
     parseValidateArguments(args, invocation);
     return true;
   }
-  const { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, withLayout, type, input, renderer } = parseValidateArguments(args, invocation);
+  const { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, layoutFormat, withLayout, type, input, renderer } = parseValidateArguments(args, invocation);
 
   const budgets = invokingCommand === 'inspect'
     ? (await import('./text-budgets.mjs')).textBudgets(type) : undefined;
@@ -373,7 +373,10 @@ async function commandValidate(args, invocation = {}) {
   let explainerBundle;
   try {
     specification = fs.readFileSync(inputPath);
-    if (type === 'explainer') explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot, quality, writingMode: writingMode });
+    if (type === 'explainer') {
+      const { prepareExplainerInput } = await import('./explainer-input.mjs');
+      explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot, quality, writingMode });
+    }
     const document = explainerBundle?.document || JSON.parse(specification.toString('utf8'));
     const [{ validateAuthoredOutputPath }, { validateSchema }] = await Promise.all([
       import('../../renderers/shared/output-path.mjs'),
@@ -398,7 +401,9 @@ async function commandValidate(args, invocation = {}) {
   if (layoutJson) {
     // Layout mode emits JSON without writing HTML; keep its unused target typed.
     const layoutOutput = path.join(os.tmpdir(), `archify-layout-${process.pid}-${type}.html`);
-    const result = await runArtifactStage([renderer, input, layoutOutput, '--layout-json'], {
+    const stageArgs = [renderer, input, layoutOutput, '--layout-json'];
+    if (layoutFormat) stageArgs.push('--layout-format', layoutFormat);
+    const result = await runArtifactStage(stageArgs, {
       stdio: 'pipe',
       env: rendererEnv(quality, repoRoot, true),
     });
@@ -620,4 +625,4 @@ async function commandValidate(args, invocation = {}) {
   if (exitCode !== 0) setCliExitCode(exitCode);
 }
 
-export { commandRender, commandExport, commandPatch, commandPreview, commandCheck, commandValidate };
+export { commandRender, commandPatch, commandPreview, commandCheck, commandValidate };

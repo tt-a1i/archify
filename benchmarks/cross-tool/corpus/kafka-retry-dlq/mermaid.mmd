@@ -1,0 +1,18 @@
+flowchart LR
+  producer["Order Producer"]
+  main_topic["orders.events"]
+  consumer["Billing Consumer"]
+  retry_5s["orders.retry.5s"]
+  retry_1m["orders.retry.1m"]
+  dlq["orders.dlq"]
+  ops["On-Call Alert"]
+  db["Billing DB"]
+  producer -->|publish event| main_topic
+  main_topic -->|consume batch| consumer
+  consumer -->|commit charge| db
+  consumer -.->|transient fail| retry_5s
+  retry_5s -.->|requeue 5s| consumer
+  retry_5s -->|still failing| retry_1m
+  retry_1m -.->|requeue 1m| consumer
+  retry_1m -->|max retries| dlq
+  dlq -->|page on-call| ops

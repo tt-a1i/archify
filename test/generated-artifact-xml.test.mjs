@@ -1,3 +1,5 @@
+import { fixtureRoot } from './helpers/site-artifacts.mjs';
+import { stageSite } from '../website/scripts/stage-public.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -5,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractSvgs, parseXml } from './helpers/xml.mjs';
+import { parseExplainer } from '../archify/explainer/parse.mjs';
+import { renderExplainer } from '../archify/explainer/render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -16,7 +20,7 @@ const artifactRoots = [
   'experiments',
 ];
 
-function trackedHtmlArtifacts() {
+function trackedHtmlArtifacts(generated) {
   const tracked = spawnSync('git', ['ls-files', '-z', '--', ...artifactRoots], {
     cwd: repoRoot,
     encoding: 'buffer',
@@ -24,7 +28,7 @@ function trackedHtmlArtifacts() {
   assert.equal(tracked.status, 0, tracked.stderr.toString());
   return tracked.stdout.toString()
     .split('\0')
-    .filter((entry) => entry.endsWith('.html'))
+    .filter((entry) => entry.endsWith('.html') && !generated.has(entry))
     .sort();
 }
 
@@ -47,14 +51,22 @@ test('artifact SVG extraction follows HTML quoting and preserves SVG document bo
   assert.doesNotThrow(() => parseXml(inheritedNamespace.direct[0]));
 });
 
-test('tracked browsable HTML embeds well-formed XML SVG', () => {
-  const artifacts = trackedHtmlArtifacts();
+test('tracked and staged HTML embed well-formed XML SVG', async () => {
+  const root = fixtureRoot();
+  await stageSite(repoRoot, root);
+  const generated = new Map(fs.readdirSync(root, { recursive: true })
+    .filter(file => file.endsWith('.html'))
+    .map(file => ['docs/' + file.split(path.sep).join('/'), path.join(root, file)]));
+  for (const name of fs.readdirSync(path.join(repoRoot, 'docs/cases')).filter(name => name.endsWith('.architecture.json'))) {
+    assert(generated.has('docs/cases/' + name.replace(/\.json$/, '.html')), name);
+  }
+  const artifacts = trackedHtmlArtifacts(generated);
   const checkoutArtifact = 'examples/checkout-platform-delta.html';
   assert.ok(artifacts.includes(checkoutArtifact), 'expected the tracked Checkout compare artifact');
   let checkoutSvgs;
 
-  for (const relative of artifacts) {
-    const html = fs.readFileSync(path.join(repoRoot, relative), 'utf8');
+  for (const relative of [...artifacts, ...generated.keys()]) {
+    const html = fs.readFileSync(generated.get(relative) ?? path.join(repoRoot, relative), 'utf8');
     const extracted = extractSvgs(html);
     if (relative === checkoutArtifact) checkoutSvgs = extracted;
     const svgs = [...extracted.direct, ...extracted.embedded];
@@ -69,6 +81,30 @@ test('tracked browsable HTML embeds well-formed XML SVG', () => {
 
   assert.equal(checkoutSvgs?.direct.length, 1, 'Checkout must contain one comparison SVG');
   assert.equal(checkoutSvgs?.embedded.length, 2, 'Checkout must retain its base/head SVG snapshots');
+});
+
+test('freshly rendered Explainer HTML embeds well-formed XML SVG including source icons', () => {
+  const parsed = parseExplainer([
+    '# Source icon XML contract {#source-xml}',
+    '',
+    'Fresh Explainer source card icons must serialize as well-formed XML.',
+    '',
+    '@meta locale=en style=product',
+    '@source spec title="Spec" url=https://example.com/spec',
+    '',
+    '## Overview {#overview}',
+    '',
+    'Cited claim.[](source:spec)',
+    '',
+  ].join('\n'));
+  assert.equal(parsed.diagnostics.length, 0, JSON.stringify(parsed.diagnostics));
+  const html = renderExplainer(parsed.document);
+  const extracted = extractSvgs(html);
+  const svgs = [...extracted.direct, ...extracted.embedded];
+  assert.ok(svgs.some((svg) => svg.includes('data-source-kind="code"')), 'expected source-kind icon SVGs');
+  for (const [index, svg] of svgs.entries()) {
+    assert.doesNotThrow(() => parseXml(svg), `fresh Explainer SVG ${index + 1} must be well-formed XML`);
+  }
 });
 
 test('legacy example URLs redirect to the current canonical artifacts', () => {

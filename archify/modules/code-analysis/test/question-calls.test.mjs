@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import ts from '../vendor/typescript.cjs';
 import { extractFacts } from '../lib/analysis.mjs';
 import { buildQuestion } from '../lib/explain.mjs';
+import { questionCalls } from '../lib/question-calls.mjs';
 import { measureFunctions } from '../extract/ts/functions.mjs';
 
 function fixture(t, source, entry = 'entry.mjs') {
@@ -121,6 +122,42 @@ test('explicit call models carry binding coverage independently of extraction re
   fs.appendFileSync(path.join(args.root, args.entry), '\n// stale');
   assert.deepEqual(buildQuestion(args).calls.records, []);
   assert.deepEqual(buildQuestion({ ...args, facts: older }).calls.records, []);
+});
+
+function savedCalls(language, adapter, callModel, languageScope = { language, limitations: [] }) {
+  const entry = { file: 'entry', factsStatus: 'valid', parseErrors: [] };
+  const facts = { repository: { language, adapter }, callModel, languageScope, files: [], calls: [] };
+  return questionCalls({ facts, entry });
+}
+
+test('Rust binding coverage distinguishes historical models through v15 and rejects future models', () => {
+  const calls = version => savedCalls('rust', 'rust-syn@2', `rust-source-direct-v${version}`);
+  const features = [
+    /explicit-source-functions/, /monomorphic/, /specialization/, /lifetime/,
+    /trait/, /default/, /accessor/, /generic/, /macro/, /cfg/, /impl/, /macro/,
+    /closure/, /closure/, /return/,
+  ];
+  const labels = features.map((feature, index) => {
+    const result = calls(index + 1);
+    assert.equal(result.coverage, 'available');
+    assert.match(result.bindingCoverage, feature, result.provenance.callModel);
+    return result.bindingCoverage;
+  });
+  assert.equal(new Set(labels).size, features.length);
+  assert.equal(calls(16).bindingCoverage, 'unknown');
+  assert.equal(calls(16).total, null);
+});
+
+test('Java binding coverage retains lexical history, build scope and the recorded JDK mode', () => {
+  const calls = (version, scope) => savedCalls('java', 'java-parser@3', `java-static-lexical-v${version}`, scope);
+  const lexical = [1, 2, 3, 4, 5].map(version => calls(version).bindingCoverage);
+  assert.ok(!lexical.includes('unknown'));
+  assert.equal(new Set(lexical).size, 5);
+  for (const [mode, prefix] of [['unavailable', /^static-source-candidates-jdk-unavailable/], ['partial', /^partial-jdk/], ['complete', /^optional-jdk/]]) {
+    assert.match(calls(6, { language: 'java', semantic: { mode } }).bindingCoverage, prefix);
+  }
+  for (const version of [5, 6]) assert.equal(calls(version, null).coverage, 'unavailable');
+  assert.equal(calls(7).coverage, 'unavailable');
 });
 
 test('forwarding source freshness is required before navigating to the captured implementation',t=>{

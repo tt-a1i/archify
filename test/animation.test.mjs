@@ -1,4 +1,4 @@
-import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
+import { runRendererInProcess, successfulStdout } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -68,15 +68,15 @@ test('signal-flow preset reaches the page, SVG, and motion export surface', asyn
   const html = await render('workflow', CASES.workflow, 'trace', 'signal-flow');
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="signal-flow">/);
   assert.match(svgBlock(html), /data-preset="signal-flow"/);
-  assert.match(html, /content: attr\(data-preset-badge-signal-flow\)/);
+  assert.match(html, /content:\s*attr\(data-preset-badge-signal-flow\)/);
   assert.match(html, /data-preset-badge-signal-flow="SIGNAL FLOW"/);
   assert.match(html, /data-format="webm"/);
   assert.match(html, /data-last-motion-bytes/);
-  assert.match(html, /Archify\.motion = \{ canRecord: canRecordMotion, recordWebm: recordWebm \}/);
+  assert.match(html, /Archify\.motion\s*=\s*\{\s*canRecord:\s*canRecordMotion,\s*recordWebm:\s*recordWebm\s*\}/);
   assert.match(html, /recorder\.requestData\(\)/);
   assert.match(html, /aria-label="Diagram view controls"/);
-  assert.match(html, /Archify\.focus = \(function \(\)/);
-  assert.match(html, /Archify\.view = \(function \(\)/);
+  assert.match(html, /Archify\.focus\s*=\s*\(function\s*\(\)/);
+  assert.match(html, /Archify\.view\s*=\s*\(function\s*\(\)/);
   assert.match(html, /clone\.style\.removeProperty\('transform'\)/);
   assert.match(html, /clone\.removeAttribute\('data-view-scale'\)/);
   assert.match(html, /data-last-export-canonical/);
@@ -84,21 +84,21 @@ test('signal-flow preset reaches the page, SVG, and motion export surface', asyn
   assert.match(html, /data-last-export-error/);
   assert.match(html, /WebM unavailable in this browser/);
   assert.match(html, /Motion capture unavailable in this browser/);
-  assert.match(html, /canonicalStateClean: canonicalStateClean/);
-  assert.match(html, /recordExportReceipt\('svg', blob, d\.canonicalStateClean\)/);
+  assert.match(html, /canonicalStateClean:\s*canonicalStateClean/);
+  assert.match(html, /recordExportReceipt\('svg',\s*blob,\s*d\.canonicalStateClean\)/);
 });
 
 test('webm renders an explicit time-varying canvas scene instead of replaying one cached SVG bitmap', async () => {
   const html = await render('architecture', CASES.architecture, 'trace', 'signal-flow');
-  const recordBlock = html.match(/function recordWebm\(options\) \{[\s\S]*?\n      var menu =/)?.[0] || '';
+  const recordBlock = html.match(/function recordWebm\(options\)\s*\{[\s\S]*?\nvar menu\s*=/)?.[0] || '';
 
-  assert.match(recordBlock, /var motionScene = createMotionScene\(svg\)/);
-  assert.match(recordBlock, /drawMotionFrame\(ctx, backgroundImage, motionScene, elapsed\)/);
+  assert.match(recordBlock, /var motionScene\s*=\s*createMotionScene\(svg\)/);
+  assert.match(recordBlock, /drawMotionFrame\(ctx,\s*backgroundImage,\s*motionScene,\s*elapsed\)/);
   assert.match(recordBlock, /getPointAtLength/);
   assert.match(recordBlock, /performance\.now\(\)/);
   assert.doesNotMatch(
     recordBlock,
-    /function draw\(\) \{[\s\S]*?ctx\.drawImage\(img, 0, 0, canvas\.width, canvas\.height\);[\s\S]*?requestAnimationFrame\(draw\)/,
+    /function draw\(\)\s*\{[\s\S]*?ctx\.drawImage\(img,\s*0,\s*0,\s*canvas\.width,\s*canvas\.height\);[\s\S]*?requestAnimationFrame\(draw\)/,
   );
 });
 
@@ -106,7 +106,7 @@ test('blueprint preset reaches every visual surface without changing the default
   const html = await render('architecture', CASES.architecture, null, 'blueprint');
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="blueprint">/);
   assert.match(svgBlock(html), /data-preset="blueprint"/);
-  assert.match(html, /content: attr\(data-preset-badge-blueprint\)/);
+  assert.match(html, /content:\s*attr\(data-preset-badge-blueprint\)/);
   assert.match(html, /data-preset-badge-blueprint="BLUEPRINT \/ REV 01"/);
   assert.match(html, /\[data-preset="blueprint"\]\[data-theme="dark"\]/);
   assert.match(html, /svg\[data-preset="blueprint"\] \.c-grid/);
@@ -126,9 +126,9 @@ test('editorial preset reaches every visual surface and all five typed renderers
     const html = await render(mode, example, null, 'editorial');
     assert.match(html, /<html lang="en" data-theme="dark" data-preset="editorial">/, mode);
     assert.match(svgBlock(html), /data-preset="editorial"/, mode);
-    assert.match(html, /content: attr\(data-preset-badge-editorial\)/, mode);
+    assert.match(html, /content:\s*attr\(data-preset-badge-editorial\)/, mode);
     assert.match(html, /data-preset-badge-editorial="EDITORIAL \/ FIELD NOTE"/, mode);
-    assert.match(html, /content: attr\(data-preset-badge-editorial-plate\)/, mode);
+    assert.match(html, /content:\s*attr\(data-preset-badge-editorial-plate\)/, mode);
     assert.match(html, /data-preset-badge-editorial-plate="ARCHIFY \/ PLATE 04"/, mode);
     assert.match(html, /\[data-preset="editorial"\]\[data-theme="dark"\]/, mode);
     assert.match(html, /html\[data-preset="editorial"\] \.diagram-container/, mode);
@@ -150,8 +150,8 @@ test('all five renderers add one geometry-neutral semantic sigil per sigil-beari
 
     assert.equal(sigils(staticSvg).length, expected, mode);
     assert.deepEqual(sigils(traceSvg), sigils(staticSvg), `${mode} trace must not change sigil geometry`);
-    assert.match(staticHtml, /svg \.semantic-sigil \{/i, mode);
-    assert.match(staticHtml, /svg \.s-database\s+\{ color: var\(--database-stroke\); \}/, mode);
+    assert.match(staticHtml, /svg \.semantic-sigil\s*\{/i, mode);
+    assert.match(staticHtml, /svg \.s-database\s*\{\s*color:\s*var\(--database-stroke\);?\s*\}/, mode);
   }
 });
 
@@ -186,16 +186,16 @@ test('semantic SVG identity is deterministic for unchanged input', async () => {
 test('Live relay ships comet layers whose timing the Motion Governor plans', async () => {
   const html = await render('architecture', CASES.architecture);
   for (const layer of ['wake', 'glow', 'halo', 'tail', 'head', 'ripple']) {
-    assert.match(html, new RegExp(`\\.ambient-flow-${layer} \\{`));
+    assert.match(html, new RegExp(`\\.ambient-flow-${layer}\\s*\\{`));
   }
   assert.match(html, /@keyframes archify-node-enter/);
-  assert.match(html, /--flow-cycle: 11\.64s/);
-  assert.match(html, /html\[data-theme="light"\] svg\[data-animation="trace"\] \{/);
-  assert.match(html, /html\[data-theme="light"\] \.ambient-flow-head \{/);
+  assert.match(html, /--flow-cycle:\s*11\.64s/);
+  assert.match(html, /html\[data-theme="light"\] svg\[data-animation="trace"\]\s*\{/);
+  assert.match(html, /html\[data-theme="light"\] \.ambient-flow-head\s*\{/);
   // Per-edge keyframes come from the planned relay; no fixed shared-cycle
   // cascade, echo comet or load-time trace layer remains.
-  assert.match(html, /function planRelay\(records, windows\)/);
-  assert.match(html, /animation-name: var\(--flow-name, none\)/);
+  assert.match(html, /function planRelay\(records,\s*windows\)/);
+  assert.match(html, /animation-name:\s*var\(--flow-name,\s*none\)/);
   assert.doesNotMatch(html, /archify-cascade-|archify-flow-ripple-echo|tail echo|--flow-step-delay/);
   assert.doesNotMatch(html, /archify-ambient-flow|--ambient-flow-duration/);
   assert.doesNotMatch(html, /ambient-flow-trace|archify-trace-in|archify-trace-fade/);

@@ -592,9 +592,9 @@ test('repository evidence is revision-verified, receipt-backed, searchable, and 
   assert.equal(evidence.nodes.users.length, 2);
   assert.equal(evidence.nodes.users[0].href, `https://github.com/example/evidence-repo/blob/${data.revision}/src/router.js#L1-L3`);
   assert.match(html, /Verified source/);
-  assert.match(html, /Archify\.sourceEvidence = \(function \(\)/);
-  assert.match(html, /var sourceSearch = sources\.map/);
-  assert.match(html, /referrerPolicy = 'no-referrer'/);
+  assert.match(html, /Archify\.sourceEvidence\s*=\s*\(function\s*\(\)/);
+  assert.match(html, /var sourceSearch\s*=\s*sources\.map/);
+  assert.match(html, /referrerPolicy\s*=\s*'no-referrer'/);
   assert.doesNotMatch(html, /Archify\.sourceEvidence\.installBeacons\(\)|classList\.add\('source-evidence-beacon'\)/);
   assert.match(html, /querySelectorAll\('\[data-source-evidence-beacon\]'\)/);
   assert.match(html, /data-source-evidence-original-label/);

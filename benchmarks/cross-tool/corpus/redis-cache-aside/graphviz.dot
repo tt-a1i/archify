@@ -1,0 +1,18 @@
+digraph redis_cache_aside {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  client [label="Web Client"];
+  api [label="Catalog API"];
+  redis [label="Redis Cache"];
+  db [label="Primary DB"];
+  client -> api [label="1. GET /items/42"];
+  api -> redis [label="2. GET item:42"];
+  redis -> api [label="3. cache miss", style=dashed];
+  api -> db [label="4. SELECT item 42"];
+  db -> api [label="5. row payload", style=dashed];
+  api -> redis [label="6. SETEX 300s", style=dashed];
+  redis -> api [label="7. OK", style=dashed];
+  api -> client [label="8. 200 JSON", style=dashed];
+  client -> api [label="9. next read hit"];
+}

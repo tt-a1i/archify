@@ -465,7 +465,12 @@
         "workflow",
         "sequence",
         "dataflow",
-        "lifecycle"
+        "lifecycle",
+        "erd",
+        "class",
+        "tree",
+        "timeline",
+        "waterfall"
       ]
     },
     "drilldownTarget": {

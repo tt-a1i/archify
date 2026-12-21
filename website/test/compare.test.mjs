@@ -55,6 +55,15 @@ for (const lang of ['en', 'zh']) {
     for (const row of dimensions) {
       assert.equal(nodes(row).filter(node => node.tagName === 'td' && text(node).trim()).length, tools.length + 1);
     }
+    const prEvidenceRow = dimensions.find(row => /PR/.test(text(nodes(row).filter(node => node.tagName === 'td')[0])));
+    assert.ok(prEvidenceRow, `${lang}: PR evidence row`);
+    const prEvidenceCells = nodes(prEvidenceRow).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+    for (const option of ['auto', 'compare', 'code-analysis', 'ts', 'py', 'java', 'kotlin']) {
+      assert.ok(prEvidenceCells[4].includes(option), `${lang}: Archify PR cell includes ${option}`);
+    }
+    if (lang === 'zh') {
+      assert.ok(prEvidenceCells[5].includes('版本快照'), 'zh: ProcessOn PR cell keeps its review guidance');
+    }
     for (const term of ['Git diff', 'Dagre', 'ELK', 'TALA', 'CLI', 'GitHub README', 'PR']) {
       assert.ok(text(engineering).includes(term), `${lang}: ${term}`);
     }

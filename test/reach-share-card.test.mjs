@@ -38,8 +38,8 @@ test('all five renderers inherit one active-reach-only Reach Share Card item', (
     const html = render(mode, example);
     assert.match(html, /data-action="reach-share-card"[^>]*hidden disabled[^>]*>[\s\S]*?Reach Share Card[\s\S]*?1200(?:&times;|×)630 PNG/, mode);
     assert.match(html, /function syncReachShareItem\(\)/, mode);
-    assert.match(html, /reachShareItem\.hidden = !snapshot;/, mode);
-    assert.match(html, /reachShareItem\.disabled = !snapshot;/, mode);
+    assert.match(html, /reachShareItem\.hidden\s*=\s*!snapshot;/, mode);
+    assert.match(html, /reachShareItem\.disabled\s*=\s*!snapshot;/, mode);
     assert.match(html, /function open\(focusLast\)[\s\S]*?syncReachShareItem\(\);/, mode);
     assert.doesNotMatch(html, /id="reach-share-card"|class="reach-share-card"/, mode);
     assert.doesNotMatch(canonicalSvg(html), /data-share-reach(?:-|=)/, mode);
@@ -48,47 +48,48 @@ test('all five renderers inherit one active-reach-only Reach Share Card item', (
 
 test('Reach Share Card snapshots copy the active authored closure without rerunning traversal', () => {
   const html = render('architecture', CASES.architecture);
-  const start = html.indexOf('function reachabilitySnapshot() {');
-  const end = html.indexOf('\n      function setPassportValue', start);
+  const start = html.indexOf('function reachabilitySnapshot()');
+  const end = html.indexOf('function setPassportValue', start);
   const snapshotBlock = start >= 0 && end > start ? html.slice(start, end) : '';
 
   assert.match(snapshotBlock, /activeReachability\.nodeIds\.slice\(\)/);
   assert.match(snapshotBlock, /activeReachability\.edgeKeys\.slice\(\)/);
   assert.match(snapshotBlock, /activeReachability\.depths/);
-  assert.match(snapshotBlock, /direction: reachabilityMode/);
-  assert.match(snapshotBlock, /origin: \{ id: originId, label:/);
-  assert.match(snapshotBlock, /maxDepth: activeReachability\.maxDepth/);
-  assert.match(snapshotBlock, /seenNodeIds = Object\.create\(null\)/);
-  assert.match(snapshotBlock, /seenEdgeKeys = Object\.create\(null\)/);
-  assert.match(snapshotBlock, /drawableFragments = fragments\.filter\(hasDrawableGeometry\)/);
-  assert.match(snapshotBlock, /drawableFragments\.length !== 1/);
+  assert.match(snapshotBlock, /direction:\s*reachabilityMode/);
+  assert.match(snapshotBlock, /origin:\s*\{\s*id:\s*originId,\s*label:/);
+  assert.match(snapshotBlock, /maxDepth:\s*activeReachability\.maxDepth/);
+  assert.match(snapshotBlock, /seenNodeIds\s*=\s*Object\.create\(null\)/);
+  assert.match(snapshotBlock, /seenEdgeKeys\s*=\s*Object\.create\(null\)/);
+  assert.match(snapshotBlock, /drawableFragments\s*=\s*fragments\.filter\(hasDrawableGeometry\)/);
+  assert.match(snapshotBlock, /drawableFragments\.length\s*!==\s*1/);
   assert.match(snapshotBlock, /return null/);
   assert.doesNotMatch(snapshotBlock, /computeReachability|reachabilityFor|queue\s*=|shortestDirectedPath/);
-  assert.match(html, /reachabilitySnapshot: reachabilitySnapshot/);
+  assert.match(html, /reachabilitySnapshot:\s*reachabilitySnapshot/);
 });
 
 test('Reach variant decorates only a finite canonical clone with static authored identity', () => {
   const html = render('workflow', CASES.workflow);
-  const start = html.indexOf('function applyReachSnapshot(clone, snapshot) {');
-  const end = html.indexOf('\n      function serializeSvg', start);
-  const applyBlock = start >= 0 && end > start ? html.slice(start, end) : '';
+  const start = html.indexOf('function applyReachSnapshot(clone,snapshot)');
+  const altStart = start >= 0 ? start : html.indexOf('function applyReachSnapshot(clone, snapshot)');
+  const end = html.indexOf('function serializeSvg', altStart);
+  const applyBlock = altStart >= 0 && end > altStart ? html.slice(altStart, end) : '';
 
-  assert.match(applyBlock, /snapshot\.direction !== 'upstream'/);
-  assert.match(applyBlock, /snapshot\.direction !== 'downstream'/);
-  assert.match(applyBlock, /snapshot\.nodeIds\.length < 2/);
+  assert.match(applyBlock, /snapshot\.direction\s*!==\s*'upstream'/);
+  assert.match(applyBlock, /snapshot\.direction\s*!==\s*'downstream'/);
+  assert.match(applyBlock, /snapshot\.nodeIds\.length\s*<\s*2/);
   assert.match(applyBlock, /snapshot\.origin\.label\.trim\(\)/);
-  assert.match(applyBlock, /nodeId === snapshot\.origin\.id \? depth !== 0 : depth < 1/);
-  assert.match(applyBlock, /edge\.depth !== Math\.max\(snapshot\.depths\[edge\.from\], snapshot\.depths\[edge\.to\]\)/);
-  assert.match(applyBlock, /matchedNodes\.length !== 1/);
-  assert.match(applyBlock, /drawableMatches\.length !== 1/);
+  assert.match(applyBlock, /nodeId\s*===\s*snapshot\.origin\.id\s*\?\s*depth\s*!==\s*0\s*:\s*depth\s*<\s*1/);
+  assert.match(applyBlock, /edge\.depth\s*!==\s*Math\.max\(snapshot\.depths\[edge\.from\],\s*snapshot\.depths\[edge\.to\]\)/);
+  assert.match(applyBlock, /matchedNodes\.length\s*!==\s*1/);
+  assert.match(applyBlock, /drawableMatches\.length\s*!==\s*1/);
   assert.match(applyBlock, /data-share-reach-match/);
   assert.match(applyBlock, /data-share-reach-origin/);
   assert.match(applyBlock, /data-share-reach-depth/);
-  assert.match(applyBlock, /clone\.setAttribute\('data-share-reach', snapshot\.direction\)/);
+  assert.match(applyBlock, /clone\.setAttribute\('data-share-reach',\s*snapshot\.direction\)/);
   assert.doesNotMatch(applyBlock, /setAttribute\('data-reach-(?:active|match|origin|depth)/);
   assert.doesNotMatch(applyBlock, /animation:|setTimeout|requestAnimationFrame/);
-  assert.match(html, /canonicalStateClean && finiteSvgDimensions && !opts\.routeSnapshot && applyReachSnapshot\(clone, opts\.reachSnapshot\)/);
-  assert.ok(html.indexOf('var canonicalStateClean =') < html.indexOf('applyReachSnapshot(clone, opts.reachSnapshot)'), 'canonical cleanup must precede reach decoration');
+  assert.match(html, /canonicalStateClean\s*&&\s*finiteSvgDimensions\s*&&\s*!opts\.routeSnapshot\s*&&\s*applyReachSnapshot\(clone,\s*opts\.reachSnapshot\)/);
+  assert.ok(html.search(/var canonicalStateClean\s*=/) < html.search(/applyReachSnapshot\(clone,\s*opts\.reachSnapshot\)/), 'canonical cleanup must precede reach decoration');
 });
 
 test('Reach styling preserves context, direction, and Blueprint restraint without motion', () => {
@@ -98,27 +99,27 @@ test('Reach styling preserves context, direction, and Blueprint restraint withou
   assert.match(html, /data-share-reach=\\?"upstream\\?"[\s\S]*?--database-stroke/);
   assert.match(html, /data-share-reach=\\?"downstream\\?"[\s\S]*?--backend-stroke/);
   assert.match(html, /data-preset=\\?"blueprint\\?"\]\[data-share-reach\][\s\S]*?filter: none/);
-  const reachStyleBlock = html.match(/if \(opts\.reachSnapshot\) \{[\s\S]*?\n        \}/)?.[0] || '';
+  const reachStyleBlock = html.match(/if\s*\(opts\.reachSnapshot\)\s*\{[\s\S]*?\n\}/)?.[0] || '';
   assert.doesNotMatch(reachStyleBlock, /animation:|display:\s*none|transform:/);
 });
 
 test('Reach Share Card reuses the 1200x630 seam and publishes a truthful scoped receipt', () => {
   const html = render('architecture', CASES.architecture);
-  assert.match(html, /options\.variant !== 'route' && options\.variant !== 'reach'/);
+  assert.match(html, /options\.variant\s*!==\s*'route'\s*&&\s*options\.variant\s*!==\s*'reach'/);
   assert.match(html, /Archify\.focus\.reachabilitySnapshot\(\)/);
-  assert.match(html, /renderShareCard\(\{ reachSnapshot: snapshot \}\)/);
+  assert.match(html, /renderShareCard\(\{\s*reachSnapshot:\s*snapshot\s*\}\)/);
   assert.doesNotMatch(html, /function rasterizeReachShareCard|reachShareCard:/);
   assert.match(html, /viewerText\('viewer\.export\.card\.reachSummary'/);
-  assert.match(html, /direction: directionLabel/);
-  assert.match(html, /origin: reachSnapshot\.origin\.label/);
-  assert.match(html, /reachSnapshot\.nodeIds\.length - 1/);
+  assert.match(html, /direction:\s*directionLabel/);
+  assert.match(html, /origin:\s*reachSnapshot\.origin\.label/);
+  assert.match(html, /reachSnapshot\.nodeIds\.length\s*-\s*1/);
   assert.match(html, /reachSnapshot\.edges\.length/);
   assert.match(html, /reachSnapshot\.maxDepth/);
-  assert.match(html, /recordExportReceipt\('share-card', blob, false, \{ width: SHARE_CARD_WIDTH, height: SHARE_CARD_HEIGHT \}, 'reach', false, true\)/);
-  assert.match(html, /'-' \+ snapshot\.direction \+ '-reach-share-card\.png'/);
+  assert.match(html, /recordExportReceipt\('share-card',\s*blob,\s*false,\s*\{\s*width:\s*SHARE_CARD_WIDTH,\s*height:\s*SHARE_CARD_HEIGHT\s*\},\s*'reach',\s*false,\s*true\)/);
+  assert.match(html, /'-'\s*\+\s*snapshot\.direction\s*\+\s*'-reach-share-card\.png'/);
   assert.match(html, /data-last-export-reach-state-clean/);
   assert.match(html, /Trace authored reach before exporting a Reach Share Card/);
-  assert.match(html, /downloadReachShareCard: runReachShareCard/);
+  assert.match(html, /downloadReachShareCard:\s*runReachShareCard/);
 });
 
 test('Skill, product docs, and READMEs keep the optional truthful boundary explicit', () => {

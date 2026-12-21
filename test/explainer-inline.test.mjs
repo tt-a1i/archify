@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseInline,renderInline} from '../archify/explainer/inline.mjs';
+import {isSafeRelativeLink,parseInline,renderInline} from '../archify/explainer/inline.mjs';
 
 test('inline content preserves escaped literals and safe text while exposing reference semantics',()=>{
   const source='**先查** `GET <key>`，再看 [Redis](node:path.redis)、[请求路径](route:path.api~db) 和 [依据](source:trace)。\\*';
@@ -51,4 +51,21 @@ test('escaped backslashes do not consume a following closing emphasis delimiter'
   assert.deepEqual(parseInline(source).diagnostics,[]);
   assert.equal(renderInline(source),'<strong>path\\</strong>');
   assert.equal(renderInline(String.raw`**literal\* still bold**`),'<strong>literal* still bold</strong>');
+});
+
+test('relative links stay rejected by default and enforce a safe whitelist when opted in',()=>{
+  const safe=['subpage.html','./subpage.html','resources/state.html','resources/state.html#overview','docs/guide.md#install','assets/arch.svg','a/b/../c.html','foo..bar.html'];
+  const unsafe=['../outside.html','./../outside.html','a/../../outside.html','/abs/path.html','//evil.com/x.html','javascript:alert(1)','javascript:alert(1).html','data:text/html,x.html','file:///etc/passwd.html','foo\\bar.html','a/%2e%2e/b.html','evil.exe','script.js','page.html#a#b','page.html#bad frag','page.html\n'];
+  for (const href of safe) {
+    assert.equal(isSafeRelativeLink(href),true,href);
+    assert.ok(parseInline(`[link](${href})`).diagnostics.length>0,`default must reject ${href}`);
+    const parsed=parseInline(`[link](${href})`,{allowRelativeLinks:true});
+    assert.deepEqual(parsed.diagnostics,[],href);
+    assert.equal(parsed.references[0]?.kind,'local-page',href);
+    assert.equal(renderInline(`[link](${href})`,{allowRelativeLinks:true}),`<a class="local-page-link" href="${href}">link</a>`);
+  }
+  for (const href of unsafe) {
+    assert.equal(isSafeRelativeLink(href),false,href);
+    assert.ok(parseInline(`[bad](${href})`,{allowRelativeLinks:true}).diagnostics.length>0,`opt-in must reject ${href}`);
+  }
 });

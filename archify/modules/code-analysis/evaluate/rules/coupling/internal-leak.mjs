@@ -20,9 +20,9 @@
 // Modules under a vendor/ or third_party/ folder are not judged: bundled
 // third-party code is imported the way its bundler laid it out.
 //
-// Java is not checked: a package's public classes are its interface, and the
-// language has no entry-file convention to compare against. Without raw facts
-// the rule cannot see file-level imports and does not run.
+// Java and Kotlin packages expose declarations without an entry-file
+// convention to compare against. Without raw facts the rule cannot see
+// file-level imports and does not run.
 import { fail, matcher } from '../../../core/index.mjs';
 
 export const code = 'coupling/internal-leak';
@@ -36,7 +36,7 @@ const ENTRY_FILE = /^(index\.(?:[cm]?[jt]sx?)|__init__\.py)$/;
 const VENDORED = /(^|\/)(vendor|vendored|third_party|third-party)\//;
 
 export function enabled(config, facts) {
-  return Boolean(facts && Array.isArray(facts.imports)) && !['java', 'c', 'cpp'].includes(facts.repository?.language);
+  return Boolean(facts && Array.isArray(facts.imports)) && !['java', 'kotlin', 'c', 'cpp'].includes(facts.repository?.language);
 }
 
 export function options(config) {

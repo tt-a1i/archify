@@ -934,5 +934,8 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
       // A deliberate label move may take it farther from its own route.
       && pinnedLabelsStayClear(previousGeometry, relationshipRepairGeometry(getRelationshipPlan()), movedLabelIndex);
   }
-  return { renderableRelationship, rebuildScene, bandGridRepair, captionGapX, referenceCandidates, relationshipRepairGeometry, pinnedLabelsStayClear, entityResizeResult, rectGeometry, canvasOverflow, sceneGeometryConflicts, relationshipPathIsOrthogonal, crowdedMarkerPorts, withinSceneRepairBudget, validateEr, sceneProbe, repairSceneFits };
+  return {
+    renderableRelationship, rectGeometry, canvasOverflow, sceneGeometryConflicts,
+    relationshipPathIsOrthogonal, withinSceneRepairBudget, validateEr, sceneProbe, repairSceneFits,
+  };
 }

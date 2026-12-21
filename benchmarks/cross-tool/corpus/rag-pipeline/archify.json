@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "RAG Retrieval Pipeline",
+    "quality_profile": "standard",
+    "viewBox": [
+      1180,
+      620
+    ],
+    "output": "rag-pipeline.html"
+  },
+  "stages": [
+    {
+      "label": "Source"
+    },
+    {
+      "label": "Chunk & Query"
+    },
+    {
+      "label": "Embed & Index"
+    },
+    {
+      "label": "Retrieve"
+    },
+    {
+      "label": "Generate"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "docs",
+      "type": "external",
+      "label": "Source Docs",
+      "sublabel": "PDF & Markdown",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "chunker",
+      "type": "backend",
+      "label": "Text Chunker",
+      "sublabel": "512 token window",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "embedder",
+      "type": "cloud",
+      "label": "Embedding Model",
+      "sublabel": "dense vectors",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "vectordb",
+      "type": "database",
+      "label": "Vector Store",
+      "sublabel": "HNSW index",
+      "stage": 2,
+      "row": 2
+    },
+    {
+      "id": "query_api",
+      "type": "frontend",
+      "label": "Query API",
+      "sublabel": "user prompt",
+      "stage": 1,
+      "row": 2
+    },
+    {
+      "id": "retriever",
+      "type": "backend",
+      "label": "Top-K Retriever",
+      "sublabel": "cosine search",
+      "stage": 3,
+      "row": 1
+    },
+    {
+      "id": "llm",
+      "type": "cloud",
+      "label": "LLM Generator",
+      "sublabel": "grounded reply",
+      "stage": 4,
+      "row": 0
+    },
+    {
+      "id": "answer",
+      "type": "frontend",
+      "label": "Cited Answer",
+      "sublabel": "sources attached",
+      "stage": 4,
+      "row": 2
+    }
+  ],
+  "flows": [
+    {
+      "from": "docs",
+      "to": "chunker",
+      "label": "raw text",
+      "variant": "emphasis"
+    },
+    {
+      "from": "chunker",
+      "to": "embedder",
+      "label": "chunks"
+    },
+    {
+      "from": "embedder",
+      "to": "vectordb",
+      "label": "vectors",
+      "variant": "emphasis",
+      "labelDx": -96,
+      "labelDy": 56
+    },
+    {
+      "from": "query_api",
+      "to": "embedder",
+      "label": "query text"
+    },
+    {
+      "from": "query_api",
+      "to": "retriever",
+      "label": "query vector",
+      "variant": "emphasis"
+    },
+    {
+      "from": "vectordb",
+      "to": "retriever",
+      "label": "top-k matches"
+    },
+    {
+      "from": "retriever",
+      "to": "llm",
+      "label": "context pack",
+      "variant": "emphasis"
+    },
+    {
+      "from": "llm",
+      "to": "answer",
+      "label": "cited answer",
+      "variant": "emphasis",
+      "labelDx": 96,
+      "labelDy": 56
+    }
+  ]
+}

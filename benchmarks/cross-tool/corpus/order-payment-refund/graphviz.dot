@@ -1,0 +1,24 @@
+digraph order_payment_refund {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  created [label="Created", shape=ellipse];
+  authorized [label="Authorized", shape=ellipse];
+  captured [label="Captured", shape=ellipse];
+  settled [label="Settled", shape=ellipse];
+  failed [label="Failed", shape=ellipse];
+  refund_pending [label="Refund Pending", shape=ellipse];
+  refunded [label="Refunded", shape=ellipse];
+  voided [label="Voided", shape=ellipse];
+  created -> authorized [label="auth ok"];
+  created -> failed [label="auth declined"];
+  failed -> authorized [label="retry ok", style=dashed];
+  failed -> voided [label="cancel order"];
+  authorized -> captured [label="capture"];
+  authorized -> voided [label="void hold"];
+  captured -> settled [label="bank settle"];
+  captured -> refund_pending [label="request refund"];
+  settled -> refund_pending [label="dispute refund"];
+  refund_pending -> refunded [label="refund ok"];
+  refund_pending -> settled [label="refund rejected", style=dashed];
+}

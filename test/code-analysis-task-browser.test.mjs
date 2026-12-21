@@ -100,10 +100,10 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   await run("var selected = JSON.parse(document.getElementById('bauify-analysis').textContent).findings.find(f => f.id === document.querySelector('#bauify-detail .ai-task').getAttribute('data-task-id')); window.__archifyBuildTask(selected.id, selected.reviewTarget).then(p => { window.fixtureTask = p; })");
   assert.match(await run("document.querySelector('#bauify-detail .task-preview').value"), /dispatch_workflow_with_a_long_descriptive_name/);
   // Clipboard rejection retains a selectable exact copy of the server Markdown.
-  await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); document.querySelector('#bauify-detail .task-copy').click()");
+  await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); window.__origExecCommand = document.execCommand; document.execCommand = () => false; document.querySelector('#bauify-detail .task-copy').click()");
   await wait("/Automatic copy unavailable/.test(document.querySelector('#bauify-detail .task-status').textContent)");
   assert.equal(await run("document.querySelector('#bauify-detail .task-preview').selectionEnd === document.querySelector('#bauify-detail .task-preview').value.length"), true);
-  await run("navigator.clipboard.writeText = async text => { window.copiedTask = text; }; window.copiedTask = ''; document.querySelector('#bauify-detail .task-copy').click()");
+  await run("document.execCommand = window.__origExecCommand; navigator.clipboard.writeText = async text => { window.copiedTask = text; }; window.copiedTask = ''; document.querySelector('#bauify-detail .task-copy').click()");
   await wait("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value && ['Copied','已复制'].includes(document.querySelector('#bauify-detail .quick-copy').getAttribute('aria-label'))");
   assert.equal(await run("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value"), true);
   const downloads = path.join(scratch, 'downloads'); fs.mkdirSync(downloads);

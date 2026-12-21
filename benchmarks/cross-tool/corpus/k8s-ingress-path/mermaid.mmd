@@ -1,0 +1,15 @@
+flowchart LR
+  browser["Browser Client"]
+  dns["Cloud DNS"]
+  lb["Load Balancer"]
+  ingress["NGINX Ingress"]
+  svc["ClusterIP Service"]
+  pod["App Pod"]
+  pg["PostgreSQL"]
+  browser -->|resolve host| dns
+  browser -->|HTTPS 443| lb
+  lb -->|forward TLS| ingress
+  ingress -->|route /api| svc
+  svc -->|kube-proxy| pod
+  pod -->|SQL query| pg
+  pg -.->|result rows| pod

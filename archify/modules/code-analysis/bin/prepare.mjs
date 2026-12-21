@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DiagnosticError, receipt } from '../core/index.mjs';
-import { prepareAnalysisSession, runSessionAnalysis } from './serve.mjs';
+import { prepareAnalysisSession, runSessionAnalysis } from './analysis-session.mjs';
 
 export async function prepareAnalysisView(argv, dependencies = {}) {
   return prepareAnalysisSession(argv, async (session, lock) => {

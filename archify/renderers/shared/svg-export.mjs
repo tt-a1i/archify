@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
-import { publishStorySvgOutputs } from '../../story/output.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
+import { publishStorySvgOutputs } from './svg-output.mjs';
+import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, hasFeedbackFooter, loadViewerStyles } from './svg-bake.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const EXPORT_TYPES = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall'];
+export const EXPORT_TYPES = NATIVE_DIAGRAM_TYPES;
 export const THEME_SELECTIONS = ['both', 'light', 'dark'];
 
 export class SvgExportError extends Error {
@@ -50,13 +51,14 @@ export function exportOutputPaths(output, themes) {
 }
 
 // Runs the native renderer once and returns the offline HTML it wrote to `out`.
-export function renderDiagramHtml({ type, input, out, env = {} }) {
+export function renderDiagramHtml({ type, input, out, env = {}, cwd, baseEnv = process.env }) {
   const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
   const result = spawnSync(process.execPath, [renderer, input, out], {
+    ...(cwd !== undefined ? { cwd } : {}),
     encoding: 'utf8',
     stdio: 'pipe',
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
+    env: { ...baseEnv, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
   });
   if (result.error || result.status !== 0) {
     let diagnostics = [];
@@ -138,10 +140,12 @@ export async function exportSvgArtifacts({ type, input, output, theme = 'both', 
     }
   };
   for (const file of files) guard(file);
-  const canonical = extractCanonicalSvg(html ?? await renderToHtml({ type, input: inputPath, env }));
+  const rendered = html ?? await renderToHtml({ type, input: inputPath, env });
+  const canonical = extractCanonicalSvg(rendered);
+  const feedbackLinks = hasFeedbackFooter(rendered);
   const resolvedPreset = preset || authoredPreset(canonical) || 'classic';
   const prepared = themes.map(currentTheme => {
-    const svg = bakeSvg(canonical, { theme: currentTheme, preset: resolvedPreset, diagramType: type, animateFlow, styles });
+    const svg = bakeSvg(canonical, { theme: currentTheme, preset: resolvedPreset, diagramType: type, animateFlow, styles, feedbackLinks });
     const camo = assertCamoSafeSvg(svg, { assert: false });
     if (!camo.ok) {
       throw new SvgExportError(`Baked ${currentTheme} SVG is not Camo-safe: ${camo.problems.map((problem) => `[${problem.code}] ${problem.message}`).join(' ')}`, {
