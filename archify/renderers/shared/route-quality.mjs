@@ -30,40 +30,50 @@ function rounded(value) {
 
 class MinHeap {
   constructor() {
-    this.entries = [];
+    this.keys = [];
+    this.distances = [];
   }
 
   push(key, distance) {
-    const entry = { key, distance };
-    this.entries.push(entry);
-    let index = this.entries.length - 1;
+    let index = this.keys.length;
+    this.keys.push(key);
+    this.distances.push(distance);
     while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      if (this.entries[parent].distance <= distance) break;
-      this.entries[index] = this.entries[parent];
+      const parent = (index - 1) >> 1;
+      const parentDistance = this.distances[parent];
+      if (parentDistance <= distance) break;
+      this.keys[index] = this.keys[parent];
+      this.distances[index] = parentDistance;
       index = parent;
     }
-    this.entries[index] = entry;
+    this.keys[index] = key;
+    this.distances[index] = distance;
   }
 
   pop() {
-    if (!this.entries.length) return null;
-    const first = this.entries[0];
-    const last = this.entries.pop();
-    if (!this.entries.length) return first;
+    const lastIndex = this.keys.length - 1;
+    if (lastIndex < 0) return null;
+    const firstKey = this.keys[0];
+    const firstDistance = this.distances[0];
+    const lastKey = this.keys.pop();
+    const lastDistance = this.distances.pop();
+    if (lastIndex === 0) return [firstKey, firstDistance];
     let index = 0;
+    const len = this.keys.length;
     while (true) {
       const left = index * 2 + 1;
+      if (left >= len) break;
       const right = left + 1;
-      if (left >= this.entries.length) break;
-      const child = right < this.entries.length
-        && this.entries[right].distance < this.entries[left].distance ? right : left;
-      if (this.entries[child].distance >= last.distance) break;
-      this.entries[index] = this.entries[child];
+      const child = right < len && this.distances[right] < this.distances[left] ? right : left;
+      const childDistance = this.distances[child];
+      if (childDistance >= lastDistance) break;
+      this.keys[index] = this.keys[child];
+      this.distances[index] = childDistance;
       index = child;
     }
-    this.entries[index] = last;
-    return first;
+    this.keys[index] = lastKey;
+    this.distances[index] = lastDistance;
+    return [firstKey, firstDistance];
   }
 }
 
@@ -104,12 +114,20 @@ function moveOutward(point, side, distance) {
 }
 
 function expandedRect(rect, clearance) {
+  const x = rect.x - clearance;
+  const y = rect.y - clearance;
+  const width = rect.width + clearance * 2;
+  const height = rect.height + clearance * 2;
   return {
     id: rect.id,
-    x: rect.x - clearance,
-    y: rect.y - clearance,
-    width: rect.width + clearance * 2,
-    height: rect.height + clearance * 2,
+    x,
+    y,
+    width,
+    height,
+    minX: Math.min(x, x + width),
+    maxX: Math.max(x, x + width),
+    minY: Math.min(y, y + height),
+    maxY: Math.max(y, y + height),
   };
 }
 
@@ -168,11 +186,12 @@ function emptyControlPointClearance(points, contentRects) {
   return { maximum, point: controls[distances.indexOf(maximum)] };
 }
 
-function pointBlocked(point, obstacles) {
-  return obstacles.some((rect) => (
-    point[0] >= rect.x && point[0] <= rect.x + rect.width
-      && point[1] >= rect.y && point[1] <= rect.y + rect.height
-  ));
+function pointBlockedXY(x, y, obstacles) {
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const rect = obstacles[i];
+    if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height) return true;
+  }
+  return false;
 }
 
 // Prune only against the candidate segment, never the route's initial bounds:
@@ -183,13 +202,16 @@ function segmentBlocked(start, end, obstacles) {
   const maxX = Math.max(start[0], end[0]);
   const minY = Math.min(start[1], end[1]);
   const maxY = Math.max(start[1], end[1]);
-  return obstacles.some((rect) => {
-    if (maxX < Math.min(rect.x, rect.x + rect.width) - 0.0001
-      || minX > Math.max(rect.x, rect.x + rect.width) + 0.0001
-      || maxY < Math.min(rect.y, rect.y + rect.height) - 0.0001
-      || minY > Math.max(rect.y, rect.y + rect.height) + 0.0001) return false;
-    return segmentIntersectsRect({ start, end }, rect);
-  });
+  const probe = { start, end };
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const rect = obstacles[i];
+    if (maxX < rect.minX - 0.0001
+      || minX > rect.maxX + 0.0001
+      || maxY < rect.minY - 0.0001
+      || minY > rect.maxY + 0.0001) continue;
+    if (segmentIntersectsRect(probe, rect)) return true;
+  }
+  return false;
 }
 
 function segmentConflictsWithAvoided(start, end, avoidedSegments, minimumOverlapPx, allowCrossings) {
@@ -197,16 +219,18 @@ function segmentConflictsWithAvoided(start, end, avoidedSegments, minimumOverlap
   const maxX = Math.max(start[0], end[0]);
   const minY = Math.min(start[1], end[1]);
   const maxY = Math.max(start[1], end[1]);
-  return avoidedSegments.some((segment) => {
+  for (let i = 0; i < avoidedSegments.length; i += 1) {
+    const segment = avoidedSegments[i];
     // A zero overlap threshold also rejects disjoint segments (0 >= 0).
-    if (minimumOverlapPx > 0 && (maxX < Math.min(segment.start[0], segment.end[0]) - 0.0001
-      || minX > Math.max(segment.start[0], segment.end[0]) + 0.0001
-      || maxY < Math.min(segment.start[1], segment.end[1]) - 0.0001
-      || minY > Math.max(segment.start[1], segment.end[1]) + 0.0001)) return false;
-    return (!allowCrossings && (properSegmentIntersection(start, end, segment.start, segment.end)
+    if (minimumOverlapPx > 0 && (maxX < segment.minX - 0.0001
+      || minX > segment.maxX + 0.0001
+      || maxY < segment.minY - 0.0001
+      || minY > segment.maxY + 0.0001)) continue;
+    if ((!allowCrossings && (properSegmentIntersection(start, end, segment.start, segment.end)
       || orthogonalTouchOnAvoidedInterior(start, end, segment.start, segment.end)))
-      || collinearOverlap(start, end, segment.start, segment.end) >= minimumOverlapPx;
-  });
+      || collinearOverlap(start, end, segment.start, segment.end) >= minimumOverlapPx) return true;
+  }
+  return false;
 }
 
 function orthogonalTouchOnAvoidedInterior(start, end, avoidedStart, avoidedEnd) {
@@ -234,20 +258,18 @@ function orthogonalTouchOnAvoidedInterior(start, end, avoidedStart, avoidedEnd) 
   return false;
 }
 
-function pointOnSegmentInterior(point, start, end) {
+function pointOnAvoidedInteriorXY(px, py, avoidedSegments) {
   const epsilon = 0.0001;
-  const cross = (end[0] - start[0]) * (point[1] - start[1])
-    - (end[1] - start[1]) * (point[0] - start[0]);
-  if (Math.abs(cross) > epsilon) return false;
-  const dot = (point[0] - start[0]) * (point[0] - end[0])
-    + (point[1] - start[1]) * (point[1] - end[1]);
-  return dot < -epsilon;
-}
-
-function pointOnAvoidedInterior(point, avoidedSegments) {
-  return avoidedSegments.some((segment) => (
-    pointOnSegmentInterior(point, segment.start, segment.end)
-  ));
+  for (let i = 0; i < avoidedSegments.length; i += 1) {
+    const { start, end } = avoidedSegments[i];
+    const cross = (end[0] - start[0]) * (py - start[1])
+      - (end[1] - start[1]) * (px - start[0]);
+    if (Math.abs(cross) > epsilon) continue;
+    const dot = (px - start[0]) * (px - end[0])
+      + (py - start[1]) * (py - end[1]);
+    if (dot < -epsilon) return true;
+  }
+  return false;
 }
 
 function writeGridMetrics(metrics, patch) {
@@ -302,8 +324,18 @@ export function shortestOrthogonalGridRoute({
   const expanded = [...obstacles]
     .filter((rect) => rect && isFinitePoint(rect.x, rect.y, rect.width, rect.height))
     .map((rect) => expandedRect(rect, clearance));
-  const relevantAvoidedSegments = [...avoidedSegments]
-    .filter((segment) => segment?.start && segment?.end);
+  const relevantAvoidedSegments = [];
+  for (const segment of avoidedSegments) {
+    if (!segment?.start || !segment?.end) continue;
+    relevantAvoidedSegments.push({
+      start: segment.start,
+      end: segment.end,
+      minX: Math.min(segment.start[0], segment.end[0]),
+      maxX: Math.max(segment.start[0], segment.end[0]),
+      minY: Math.min(segment.start[1], segment.end[1]),
+      maxY: Math.max(segment.start[1], segment.end[1]),
+    });
+  }
   // Frame borders may be crossed perpendicularly but never borrowed as a
   // corridor: the composition gate rejects any collinear run along them.
   const relevantBorderSegments = [...borderSegments]
@@ -356,19 +388,25 @@ export function shortestOrthogonalGridRoute({
   // Grid lines closer than a readable segment would let the search emit a
   // micro jog between two obstacle edges; keep the endpoint stubs and coalesce
   // the rest so every turn the route can take is at least one segment long.
-  const coalesce = (values, keep, fillGaps) => {
+  const coalesce = (values, keepA, keepB, fillGaps) => {
     const sorted = values.sort((a, b) => a - b);
     if (!fillGaps) return sorted.filter((value, index) => (
-      index === 0 || keep.has(value) || value - sorted[index - 1] >= minimumSegmentPx
+      index === 0 || value === keepA || value === keepB || value - sorted[index - 1] >= minimumSegmentPx
     ));
     // A dense chain of discarded coordinates can erase a usable corridor.
     // Compare with the last retained line while reserving readable spacing
     // around the endpoint lines that must be kept.
-    return sorted.reduce((retained, value) => {
-      if (keep.has(value) || ((!retained.length || value - retained.at(-1) >= minimumSegmentPx)
-        && [...keep].every(endpoint => Math.abs(value - endpoint) >= minimumSegmentPx))) retained.push(value);
-      return retained;
-    }, []);
+    const retained = [];
+    for (let i = 0; i < sorted.length; i += 1) {
+      const value = sorted[i];
+      if (value === keepA || value === keepB
+        || ((!retained.length || value - retained[retained.length - 1] >= minimumSegmentPx)
+          && Math.abs(value - keepA) >= minimumSegmentPx
+          && Math.abs(value - keepB) >= minimumSegmentPx)) {
+        retained.push(value);
+      }
+    }
+    return retained;
   };
   // Keep accepted routes stable. A failed or caller-rejected search can use
   // the denser coordinate set, within the same original node budget.
@@ -378,8 +416,8 @@ export function shortestOrthogonalGridRoute({
     // closer than the minimum segment disappear during coalescing. Recovery
     // adds a full-segment corridor without changing the attempt or node budget.
     if (attempt > 0 && routeSeparationPx < minimumSegmentPx) addBorderCoordinates(minimumSegmentPx);
-    const orderedX = coalesce([...xs], new Set([startStub[0], endStub[0]]), attempt > 0);
-    const orderedY = coalesce([...ys], new Set([startStub[1], endStub[1]]), attempt > 0);
+    const orderedX = coalesce([...xs], startStub[0], endStub[0], attempt > 0);
+    const orderedY = coalesce([...ys], startStub[1], endStub[1], attempt > 0);
     const candidateNodeCount = orderedX.length * orderedY.length;
     writeGridMetrics(metrics, {
       coordinateCount: (metrics?.coordinateCount || 0) + orderedX.length + orderedY.length,
@@ -401,9 +439,8 @@ export function shortestOrthogonalGridRoute({
       const x = orderedX[xi];
       for (let yi = 0; yi < yCount; yi += 1) {
         const y = orderedY[yi];
-        const point = [x, y];
-        if (!pointBlocked(point, expanded)
-            && (allowAvoidedCrossings || !pointOnAvoidedInterior(point, relevantAvoidedSegments))) {
+        if (!pointBlockedXY(x, y, expanded)
+            && (allowAvoidedCrossings || !pointOnAvoidedInteriorXY(x, y, relevantAvoidedSegments))) {
           const nodeId = xi * yCount + yi;
           usable[nodeId] = 1;
           nodeX[nodeId] = x;
@@ -506,14 +543,14 @@ export function shortestOrthogonalGridRoute({
     let visitedNodeCount = 0;
     let targetState = -1;
     let targetDistance = Infinity;
-    while (queue.entries.length) {
+    while (queue.keys.length) {
       const next = queue.pop();
-      const current = next.key;
-      const currentDistance = next.distance;
+      const current = next[0];
+      const currentDistance = next[1];
       if (currentDistance !== distances[current]) continue;
       visitedNodeCount += 1;
-      const currentNode = Math.floor(current / 4);
-      const currentAxis = current - currentNode * 4;
+      const currentNode = current >> 2;
+      const currentAxis = current & 3;
       if (currentNode === targetNode) {
         // The end stub is outside the graph: never reverse back onto it.
         if (currentAxis === opposite[targetAxis]) continue;
@@ -527,9 +564,12 @@ export function shortestOrthogonalGridRoute({
         continue;
       }
       if (targetState !== -1 && currentDistance >= targetDistance) break;
-      for (const direction of ADJACENCY_ORDER) {
-        if (direction === opposite[currentAxis]) continue;
-        const edge = adjacencyEdge[currentNode * 4 + direction];
+      const base = currentNode * 4;
+      const oppAxis = opposite[currentAxis];
+      for (let di = 0; di < 4; di += 1) {
+        const direction = ADJACENCY_ORDER[di];
+        if (direction === oppAxis) continue;
+        const edge = adjacencyEdge[base + direction];
         if (edge === -1) continue;
         const candidate = currentDistance + weight[edge] + (direction === currentAxis ? 0 : bendPenaltyPx);
         const neighborNode = neighbor[edge];

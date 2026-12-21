@@ -172,3 +172,21 @@ test('the artifact checker measures ownership against the drawn quadratic', asyn
   assert.ok(!JSON.parse(checked.stdout).composition.issues.some(({ code }) =>
     code === 'composition/label-route-ownership'));
 });
+
+test('quadratic root solving matches line-curve crossings and rect clearance across edge cases', () => {
+  // Grazing touch at the quadratic vertex (y = 0 at t = 0.5) must not cross.
+  const arc = path('M 0 10 Q 50 -10 100 10');
+  assert.equal(visibleCrossings(arc, path('M 0 0 L 100 0')).length, 0);
+  // Strict interior crossing at two symmetric points (y = 1 intersects twice).
+  const doubleHits = visibleCrossings(arc, path('M 0 1 L 100 1'));
+  assert.equal(doubleHits.length, 2);
+  assert.ok(doubleHits[0].point[0] < 50 && doubleHits[1].point[0] > 50);
+  // Single crossing with a large coefficient ratio (stresses cancellation stability).
+  const steep = path('M 0 0 Q 10000 0 10000 1e-4');
+  assert.equal(visibleCrossings(steep, path('M 0 2.5e-5 L 10000 2.5e-5')).length, 1);
+  // Drawn path clearance against a rectangle straddling a quadratic arc.
+  assert.equal(drawnPathRectClearance(arc, { x: 45, y: -2, width: 10, height: 4 }, 10), 0);
+  assert.ok(Math.abs(drawnPathRectClearance(arc, { x: 45, y: -5, width: 10, height: 3 }, 10) - 2) < 1e-9);
+  // Rectangle touching the curve endpoint only.
+  assert.equal(drawnPathRectClearance(arc, { x: 100, y: 10, width: 10, height: 10 }, 5), 0);
+});

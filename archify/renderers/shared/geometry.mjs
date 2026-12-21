@@ -60,11 +60,15 @@ export function segmentIntersectsRect(segment, rect, gap = 0) {
       && (x1 - Math.max(a[0], b[0]) > NUMERIC_CLEARANCE_PX || Math.min(a[0], b[0]) - x2 > NUMERIC_CLEARANCE_PX
         || y1 - Math.max(a[1], b[1]) > NUMERIC_CLEARANCE_PX || Math.min(a[1], b[1]) - y2 > NUMERIC_CLEARANCE_PX)) return false;
   if (pointInBox(a, x1, y1, x2, y2) || pointInBox(b, x1, y1, x2, y2)) return true;
+  const ax = a[0];
+  const ay = a[1];
+  const bx = b[0];
+  const by = b[1];
   return (
-    segmentsIntersect(a, b, [x1, y1], [x2, y1]) ||
-    segmentsIntersect(a, b, [x2, y1], [x2, y2]) ||
-    segmentsIntersect(a, b, [x2, y2], [x1, y2]) ||
-    segmentsIntersect(a, b, [x1, y2], [x1, y1])
+    segmentsIntersectXY(ax, ay, bx, by, x1, y1, x2, y1) ||
+    segmentsIntersectXY(ax, ay, bx, by, x2, y1, x2, y2) ||
+    segmentsIntersectXY(ax, ay, bx, by, x2, y2, x1, y2) ||
+    segmentsIntersectXY(ax, ay, bx, by, x1, y2, x1, y1)
   );
 }
 
@@ -104,14 +108,21 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   if (!(Number.isFinite(start[0]) && Number.isFinite(start[1]) && Number.isFinite(end[0]) && Number.isFinite(end[1])
     && Number.isFinite(rect.x) && Number.isFinite(rect.y) && Number.isFinite(rect.width) && Number.isFinite(rect.height))) return null;
   if (rect.width < 0 || rect.height < 0) return null;
-  if (segmentIntersectsRect(segment, rect)) return 0;
   const minX = Math.min(start[0], end[0]);
   const maxX = Math.max(start[0], end[0]);
   const minY = Math.min(start[1], end[1]);
   const maxY = Math.max(start[1], end[1]);
   const gapX = Math.max(rect.x - maxX, minX - (rect.x + rect.width));
   const gapY = Math.max(rect.y - maxY, minY - (rect.y + rect.height));
-  if (Math.max(gapX, gapY) > limit) return Number.POSITIVE_INFINITY;
+  const maxGap = Math.max(gapX, gapY);
+  if (maxGap > limit && limit >= NUMERIC_CLEARANCE_PX
+      && rect.width >= 1 && rect.height >= 1
+      && ((start[0] === end[0] && Math.abs(start[1] - end[1]) >= 1)
+        || (start[1] === end[1] && Math.abs(start[0] - end[0]) >= 1))) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (segmentIntersectsRect(segment, rect)) return 0;
+  if (maxGap > limit) return Number.POSITIVE_INFINITY;
   // An endpoint projecting onto a parallel edge attains the axis lower
   // bound exactly. Leave corner projections and degenerate cases alone.
   if (start[0] === end[0] && gapX > 0 && ((start[1] >= rect.y && start[1] <= rect.y + rect.height)
@@ -1594,32 +1605,32 @@ function pointInBox(point, x1, y1, x2, y2) {
   return point[0] >= x1 && point[0] <= x2 && point[1] >= y1 && point[1] <= y2;
 }
 
-function segmentsIntersect(a, b, c, d) {
-  const o1 = orientation(a, b, c);
-  const o2 = orientation(a, b, d);
-  const o3 = orientation(c, d, a);
-  const o4 = orientation(c, d, b);
+function segmentsIntersectXY(ax, ay, bx, by, cx, cy, dx, dy) {
+  const o1 = orientationXY(ax, ay, bx, by, cx, cy);
+  const o2 = orientationXY(ax, ay, bx, by, dx, dy);
+  const o3 = orientationXY(cx, cy, dx, dy, ax, ay);
+  const o4 = orientationXY(cx, cy, dx, dy, bx, by);
 
-  if (o1 === 0 && onSegment(a, c, b)) return true;
-  if (o2 === 0 && onSegment(a, d, b)) return true;
-  if (o3 === 0 && onSegment(c, a, d)) return true;
-  if (o4 === 0 && onSegment(c, b, d)) return true;
+  if (o1 === 0 && onSegmentXY(ax, ay, cx, cy, bx, by)) return true;
+  if (o2 === 0 && onSegmentXY(ax, ay, dx, dy, bx, by)) return true;
+  if (o3 === 0 && onSegmentXY(cx, cy, ax, ay, dx, dy)) return true;
+  if (o4 === 0 && onSegmentXY(cx, cy, bx, by, dx, dy)) return true;
 
   return o1 !== o2 && o3 !== o4;
 }
 
-function orientation(a, b, c) {
-  const value = (b[1] - a[1]) * (c[0] - b[0]) - (b[0] - a[0]) * (c[1] - b[1]);
+function orientationXY(ax, ay, bx, by, cx, cy) {
+  const value = (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
   if (Math.abs(value) < 0.0001) return 0;
   return value > 0 ? 1 : 2;
 }
 
-function onSegment(a, b, c) {
+function onSegmentXY(ax, ay, bx, by, cx, cy) {
   return (
-    b[0] <= Math.max(a[0], c[0]) &&
-    b[0] >= Math.min(a[0], c[0]) &&
-    b[1] <= Math.max(a[1], c[1]) &&
-    b[1] >= Math.min(a[1], c[1])
+    bx <= Math.max(ax, cx) &&
+    bx >= Math.min(ax, cx) &&
+    by <= Math.max(ay, cy) &&
+    by >= Math.min(ay, cy)
   );
 }
 

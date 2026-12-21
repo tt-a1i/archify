@@ -7,6 +7,9 @@ const DEFAULT_MAX_CELLS = 4096;
 export function createSpatialGrid(cellSize, { maxCells = DEFAULT_MAX_CELLS } = {}) {
   const buckets = new Map();
   const items = [];
+  const itemIds = new Map();
+  let seenStamp = new Int32Array(64);
+  let stamp = 0;
   // Items whose own box cannot be walked are candidates for every query.
   const overflow = [];
   const rangeOf = (box) => ({
@@ -24,9 +27,20 @@ export function createSpatialGrid(cellSize, { maxCells = DEFAULT_MAX_CELLS } = {
   return {
     insert(box, item) {
       items.push(item);
+      let id = itemIds.get(item);
+      if (id === undefined) {
+        id = itemIds.size;
+        itemIds.set(item, id);
+        if (id >= seenStamp.length) {
+          const grown = new Int32Array(seenStamp.length * 2);
+          grown.set(seenStamp);
+          seenStamp = grown;
+        }
+      }
+      const entry = { id, item };
       const range = rangeOf(box);
       if (!walkable(range)) {
-        overflow.push(item);
+        overflow.push(entry);
         return;
       }
       if (range.y0 > range.y1) return;
@@ -36,14 +50,18 @@ export function createSpatialGrid(cellSize, { maxCells = DEFAULT_MAX_CELLS } = {
         for (let y = range.y0; y <= range.y1; y += 1) {
           let bucket = column.get(y);
           if (!bucket) { bucket = []; column.set(y, bucket); }
-          bucket.push(item);
+          bucket.push(entry);
         }
       }
     },
     query(box) {
       const range = rangeOf(box);
       if (!walkable(range)) return items.slice();
-      const seen = new Set();
+      stamp += 1;
+      if (stamp === 0x7fffffff) {
+        seenStamp.fill(0);
+        stamp = 1;
+      }
       const found = [];
       for (let x = range.x0; x <= range.x1; x += 1) {
         const column = buckets.get(x);
@@ -51,17 +69,19 @@ export function createSpatialGrid(cellSize, { maxCells = DEFAULT_MAX_CELLS } = {
         for (let y = range.y0; y <= range.y1; y += 1) {
           const bucket = column.get(y);
           if (!bucket) continue;
-          for (const item of bucket) {
-            if (seen.has(item)) continue;
-            seen.add(item);
-            found.push(item);
+          for (let i = 0; i < bucket.length; i += 1) {
+            const entry = bucket[i];
+            if (seenStamp[entry.id] === stamp) continue;
+            seenStamp[entry.id] = stamp;
+            found.push(entry.item);
           }
         }
       }
-      for (const item of overflow) {
-        if (seen.has(item)) continue;
-        seen.add(item);
-        found.push(item);
+      for (let i = 0; i < overflow.length; i += 1) {
+        const entry = overflow[i];
+        if (seenStamp[entry.id] === stamp) continue;
+        seenStamp[entry.id] = stamp;
+        found.push(entry.item);
       }
       return found;
     },
