@@ -1180,6 +1180,66 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await key('z', control);
     assert.deepEqual(await paths(), original);
     assert.deepEqual(await visibility(), initial);
+
+    // Raising the nearer destination makes its two drops cross the old bus
+    // while their elbows move upward. The crossing is not a junction.
+    await drag(0, -32, 0, 'g[data-node-id="' + near.id + '"] > text[data-node-label]');
+    assert.notDeepEqual(await paths(), original);
+    assert.equal((await visibility())[near.dot], 'hidden', 'a through-crossing is not a connected branch');
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+
+    // Cross-check all authored dots on every source/destination in cardinal
+    // and diagonal drags. Use a separate geometry oracle: sample the two
+    // sides of each dot and require a non-degenerate perpendicular corner.
+    const expected = () => run(`(() => {
+      const routes = [...document.querySelectorAll('path[data-composition-junction][data-edge-to]')]
+        .map(path => path.dataset.compositionPoints.split(';').map(pair => pair.split(',').map(Number)));
+      const close = (a, b) => Math.abs(a - b) < 0.01;
+      const horizontal = (a, b) => close(a[1], b[1]) && !close(a[0], b[0]);
+      const vertical = (a, b) => close(a[0], b[0]) && !close(a[1], b[1]);
+      return [...document.querySelectorAll('circle[data-lifecycle-junction]')].map(dot => {
+        const x = Number(dot.getAttribute('cx')), y = Number(dot.getAttribute('cy'));
+        const covers = sample => routes.some(points => points.slice(1).some((b, index) => {
+          const a = points[index];
+          return horizontal(a, b) && close(a[1], y) && sample >= Math.min(a[0], b[0]) && sample <= Math.max(a[0], b[0]);
+        }));
+        const turns = routes.some(points => points.slice(1, -1).some((b, index) => {
+          const a = points[index], c = points[index + 2];
+          return close(b[0], x) && close(b[1], y) &&
+            ((horizontal(a, b) && vertical(b, c)) || (vertical(a, b) && horizontal(b, c)));
+        }));
+        return covers(x - 0.1) && covers(x + 0.1) && turns ? 'visible' : 'hidden';
+      });
+    })()`);
+    for (const id of ['a', 'c', ...targets]) {
+      const selector = 'g[data-node-id="' + id + '"] > text[data-node-label]';
+      for (const [dx, dy] of [[-32, 0], [32, 0], [0, -32], [0, 32], [-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+        await drag(dx, dy, 0, selector);
+        assert.notDeepEqual(await paths(), original, `${id} moved (${dx}, ${dy})`);
+        assert.deepEqual(await visibility(), await expected(), `${id} (${dx}, ${dy}) junction geometry`);
+        await key('z', control);
+        assert.deepEqual(await paths(), original);
+        assert.deepEqual(await visibility(), initial);
+      }
+    }
+
+    await drag(0, -32, 0, 'g[data-node-id="' + near.id + '"] > text[data-node-label]');
+    const firstEdit = await paths(), firstVisibility = await visibility();
+    await drag(32, 32, 0, 'g[data-node-id="c"] > text[data-node-label]');
+    const combinedEdit = await paths(), combinedVisibility = await visibility();
+    assert.notDeepEqual(combinedEdit, firstEdit);
+    assert.deepEqual(combinedVisibility, await expected());
+    await key('z', control);
+    assert.deepEqual(await paths(), firstEdit);
+    assert.deepEqual(await visibility(), firstVisibility);
+    await click('#edit-redo');
+    assert.deepEqual(await paths(), combinedEdit);
+    assert.deepEqual(await visibility(), combinedVisibility);
+    await click('#edit-reset');
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
   });
 
   // Extra dock width can keep the entire toolbar below the fold when a tall

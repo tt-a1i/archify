@@ -11517,14 +11517,19 @@ let left=false,right=false,stem=false;
 const near=(a,b)=&gt;Math.abs(a-b)&lt;0.01;
 for(const edge of bus){
 const points=edge.path.dataset.compositionPoints.split(&#39;;&#39;).map(pair=&gt;pair.split(&#39;,&#39;).map(Number));
+let previousAxis;
 for(let i=1;i&lt;points.length;i++){
 const[ax,ay]=points[i-1],[bx,by]=points[i];
-if(near(ay,y)&amp;&amp;near(by,y)&amp;&amp;Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
+const sameX=near(ax,bx),sameY=near(ay,by);
+if(sameX&amp;&amp;sameY)continue;
+const axis=sameY?&#39;horizontal&#39;:sameX?&#39;vertical&#39;:null;
+if(axis===&#39;horizontal&#39;&amp;&amp;near(ay,y)&amp;&amp;near(by,y)&amp;&amp;
+Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
 left||=Math.min(ax,bx)&lt;x-0.01;
 right||=Math.max(ax,bx)&gt;x+0.01;
 }
-if(near(ax,x)&amp;&amp;near(bx,x)&amp;&amp;!near(ay,by)&amp;&amp;
-Math.min(ay,by)&lt;=y+0.01&amp;&amp;Math.max(ay,by)&gt;=y-0.01)stem=true;
+if(axis&amp;&amp;previousAxis&amp;&amp;axis!==previousAxis&amp;&amp;near(ax,x)&amp;&amp;near(ay,y))stem=true;
+previousAxis=axis;
 }
 if(left&amp;&amp;right&amp;&amp;stem)return true;
 }
@@ -24977,14 +24982,19 @@ let left=false,right=false,stem=false;
 const near=(a,b)=&gt;Math.abs(a-b)&lt;0.01;
 for(const edge of bus){
 const points=edge.path.dataset.compositionPoints.split(&#39;;&#39;).map(pair=&gt;pair.split(&#39;,&#39;).map(Number));
+let previousAxis;
 for(let i=1;i&lt;points.length;i++){
 const[ax,ay]=points[i-1],[bx,by]=points[i];
-if(near(ay,y)&amp;&amp;near(by,y)&amp;&amp;Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
+const sameX=near(ax,bx),sameY=near(ay,by);
+if(sameX&amp;&amp;sameY)continue;
+const axis=sameY?&#39;horizontal&#39;:sameX?&#39;vertical&#39;:null;
+if(axis===&#39;horizontal&#39;&amp;&amp;near(ay,y)&amp;&amp;near(by,y)&amp;&amp;
+Math.min(ax,bx)&lt;=x+0.01&amp;&amp;Math.max(ax,bx)&gt;=x-0.01){
 left||=Math.min(ax,bx)&lt;x-0.01;
 right||=Math.max(ax,bx)&gt;x+0.01;
 }
-if(near(ax,x)&amp;&amp;near(bx,x)&amp;&amp;!near(ay,by)&amp;&amp;
-Math.min(ay,by)&lt;=y+0.01&amp;&amp;Math.max(ay,by)&gt;=y-0.01)stem=true;
+if(axis&amp;&amp;previousAxis&amp;&amp;axis!==previousAxis&amp;&amp;near(ax,x)&amp;&amp;near(ay,y))stem=true;
+previousAxis=axis;
 }
 if(left&amp;&amp;right&amp;&amp;stem)return true;
 }

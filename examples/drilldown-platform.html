@@ -11410,14 +11410,19 @@ let left=false,right=false,stem=false;
 const near=(a,b)=>Math.abs(a-b)<0.01;
 for(const edge of bus){
 const points=edge.path.dataset.compositionPoints.split(';').map(pair=>pair.split(',').map(Number));
+let previousAxis;
 for(let i=1;i<points.length;i++){
 const[ax,ay]=points[i-1],[bx,by]=points[i];
-if(near(ay,y)&&near(by,y)&&Math.min(ax,bx)<=x+0.01&&Math.max(ax,bx)>=x-0.01){
+const sameX=near(ax,bx),sameY=near(ay,by);
+if(sameX&&sameY)continue;
+const axis=sameY?'horizontal':sameX?'vertical':null;
+if(axis==='horizontal'&&near(ay,y)&&near(by,y)&&
+Math.min(ax,bx)<=x+0.01&&Math.max(ax,bx)>=x-0.01){
 left||=Math.min(ax,bx)<x-0.01;
 right||=Math.max(ax,bx)>x+0.01;
 }
-if(near(ax,x)&&near(bx,x)&&!near(ay,by)&&
-Math.min(ay,by)<=y+0.01&&Math.max(ay,by)>=y-0.01)stem=true;
+if(axis&&previousAxis&&axis!==previousAxis&&near(ax,x)&&near(ay,y))stem=true;
+previousAxis=axis;
 }
 if(left&&right&&stem)return true;
 }
