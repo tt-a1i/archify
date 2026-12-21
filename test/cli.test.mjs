@@ -158,10 +158,12 @@ test('cli: doctor counts missing shared, Explainer and Story runtime files exact
       .map(name => path.join('renderers', 'shared', name + '.mjs')),
     path.join('bin', 'cli', 'explainer-input.mjs'),
     ...filesIn('explainer'),
+    ...filesIn(path.join('explainer', 'chunks')),
     path.join('explainer', 'vendor', 'pele', 'core.js'),
     ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),
   ];
   assert.ok(files.includes(path.join('story', 'story-primitives.mjs')));
+  assert.ok(files.includes(path.join('explainer', 'chunks', 'chunk-export.js')));
   assert.ok(files.includes(path.join('explainer', 'vendor', 'pele', 'diagrams', 'pie.js')));
   for (const file of files) fs.unlinkSync(path.join(installedRoot, file));
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
@@ -215,6 +217,8 @@ test('cli: doctor detects a missing CLI dependency or MCP server in an otherwise
   copyInstalledSkill(installedRoot);
   for (const [relative, diagnostic] of [
     ['bin/cli/staging.mjs', /\[missing\] CLI command modules .*staging\.mjs/],
+    ['bin/cli/changes-command.mjs', /\[missing\] PR changes audit runtime/],
+    ['pr/preflight.mjs', /\[missing\] PR changes audit runtime/],
     ['mcp/server.mjs', /\[missing\] MCP server/],
   ]) {
     const file = path.join(installedRoot, relative);
