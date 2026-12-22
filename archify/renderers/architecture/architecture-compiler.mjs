@@ -1,7 +1,7 @@
 import { stackCardRows } from './layered-text.mjs';
 import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
-import { connectorPathSegments } from '../shared/connector-style.mjs';
+import { connectorPath, connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { gridLayout, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -10,7 +10,7 @@ import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { cardTextWidth, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
   asArray, isFinitePoint, routeBudgetMetrics,
-  collectLabelRouteClearance, normalizeRoutePoints,
+  collectLabelRouteClearance, normalizeRoutePoints, NUMERIC_CLEARANCE_PX,
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns, frameComponentOrder } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
@@ -28,9 +28,11 @@ import { createArchitectureOutput } from './architecture-output.mjs';
 import {
   scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
-  createArchitectureComposition, refitBoxesToMargin, frameConflicts,
+  createArchitectureComposition, refitBoxesToMargin, frameConflicts, addsCrossings, architectureOutlineRuns,
 } from './architecture-composition.mjs';
 import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
+import { measuredCrossingPairs } from './automatic-placement-candidates.mjs';
+import { frameChannelPlacement, improvesOutlineRuns } from './frame-lane-placement.mjs';
 import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
@@ -379,7 +381,10 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
   const wrappedRanks = placementStrategy === 'wrapped-ranks' && connections.every(canRoute);
   if (prepared || wrappedRanks) state.placementSettled = true;
-  state.automaticComposition = prepared ? { ...resolveConnectionComposition(components, pathFor, state.rawBoundaries), channelFont: 11 }
+  const { channelFont = 11 } = prepared ?? {};
+  state.automaticComposition = prepared ? {
+    ...resolveConnectionComposition(components, pathFor, state.rawBoundaries), channelFont,
+  }
     : measured ? measured.next
     : wrappedRanks ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries))
       : (placementStrategy && placementStrategy !== 'balanced-hub' ? undefined : tryHubTrunks()) ?? chooseAutomaticPlacement();
@@ -559,11 +564,79 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     });
   }
 
+  function* frameChannelCandidates() {
+    // Trunks share route geometry across relationships.
+    if (composition.trunks) return;
+    const runs = [...architectureOutlineRuns(composition)];
+    if (!runs.length) return;
+    const proposal = frameChannelPlacement(composition, runs);
+    const next = proposal && compileFrameChannel(proposal, runs);
+    if (next) yield next;
+  }
+
+  function compileFrameChannel(proposal, runs) {
+    const { boxes, path, stations, route, shift, frame: movedFrame } = proposal;
+    const bounds = boundsFor(boxes);
+    if (frameConflicts(boxes, bounds)) return;
+    const paths = new Map([...path].map(([relation, points]) =>
+      [relation, { points, d: connectorPath(points), station: stations.get(relation) }]));
+    const router = {
+      pathFor: relation => paths.get(relation),
+      connectionEndpointSide: state.router.connectionEndpointSide,
+    };
+    const next = compileArchitecture(arch, {
+      discoverFixes: false, prepared: { boxes, router, channelFont: composition.channelFont ?? null },
+    });
+    const after = next.composition;
+    const afterRoutes = new Map(after.routes.map(entry => [entry.relation, entry]));
+    const labelDistance = (paths, label) => drawnPathRectClearance(paths.get(label.relationIndex), label);
+    const beforePaths = roundedRoutePaths(composition.routes), afterPaths = roundedRoutePaths(after.routes);
+    const afterLabels = new Map(after.labels.map(label => [label.relation, label]));
+    const beforeFrames = new Map(composition.titles.boundaries.map(frame => [frame.authoredIndex, frame]));
+    const unchanged = (a, b) => Math.abs(a - b) <= NUMERIC_CLEARANCE_PX;
+    const framesMatch = after.titles.boundaries.length === beforeFrames.size && after.titles.boundaries.every(frame => {
+      const before = beforeFrames.get(frame.authoredIndex);
+      if (!before || !unchanged(frame.x, before.x) || !unchanged(frame.width, before.width)) return false;
+      if (before.wraps.every(id => movedFrame.wraps.includes(id))) {
+        return unchanged(frame.y, before.y + shift) && unchanged(frame.height, before.height);
+      }
+      // A parent frame may extend to keep its translated child inside.
+      return unchanged(frame.y, before.y) && (unchanged(frame.height, before.height)
+        || (shift > 0 && movedFrame.wraps.every(id => before.wraps.includes(id))
+          && frame.height > before.height && frame.height <= before.height + shift + NUMERIC_CLEARANCE_PX));
+    });
+    const drawnLabels = scene => drawnLabelProblems(scene, {
+      allowOwnShaftMask: true, checkDrawnOwnership: true, checkTitleStrokes: true,
+    });
+    const crossings = scene => measuredCrossingPairs(scene.routes, { countAll: true });
+    if (!framesMatch || afterRoutes.size !== composition.routes.length || afterLabels.size !== composition.labels.length
+        || after.viewBox[0] !== composition.viewBox[0] || after.viewBox[1] > composition.viewBox[1] + Math.max(0, shift)
+        || frameConflicts(after.boxes, after.titles.boundaries)
+        || !improvesOutlineRuns(runs, after, route)
+        || addsCrossings(crossings(composition), crossings(after))
+        || composition.labels.some(label => !afterLabels.has(label.relation)
+          || labelDistance(afterPaths, afterLabels.get(label.relation)) > labelDistance(beforePaths, label) + NUMERIC_CLEARANCE_PX)
+        || !preservesLabels(drawnLabels(composition), drawnLabels(after))
+        || !validatesCandidateScene(after, router)) return;
+    return {
+      ...next,
+      buildLayoutReport(options) {
+        const report = next.buildLayoutReport(options);
+        if (report.routedPlacementCandidates !== undefined) {
+          report.routedPlacementCandidates += countRoutedPlacementCandidates();
+        }
+        return report;
+      },
+    };
+  }
+
+  const countRoutedPlacementCandidates = () => placementRouteLimit - state.remainingPlacementRoutes
+    + state.routedFrameLaneCandidates + state.routedStructuredCandidates
+    + state.routedAuthoredSideCandidates + state.routedPinnedLabelCandidates;
   const { buildLayoutReport, renderSvg, renderLegend } = createArchitectureOutput({
     arch, auto, composition, components, connections, labelBoxes, pathFor,
     changeReview, componentSteps, architectureLegendEntries, grid, automaticPositions,
-    countRoutedPlacementCandidates: () => placementRouteLimit - state.remainingPlacementRoutes + state.routedFrameLaneCandidates
-      + state.routedStructuredCandidates + state.routedAuthoredSideCandidates + state.routedPinnedLabelCandidates,
+    countRoutedPlacementCandidates,
     discoverFixes,
     compileArchitecture, architectureLegendLayout,
   });
@@ -606,7 +679,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
         });
       },
     }),
-    composition, verifyLabelAnchorRelease, frameRepairSceneFits,
+    composition, verifyLabelAnchorRelease, frameRepairSceneFits, frameChannelCandidates,
     repairDiagnostics: () => sceneValidationDiagnostics(composition, state.router),
     enclosures: () => frameEnclosures(composition.boxes, composition.titles.boundaries),
     predictedEnclosures: boxes => frameEnclosures(boxes, boundsFor(boxes)).length,

@@ -1,5 +1,8 @@
-import { properSegmentIntersection, rectsOverlap, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { NUMERIC_CLEARANCE_PX, properSegmentIntersection, rectsOverlap, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { architectureOutlineRuns } from './architecture-composition.mjs';
 import { horizontalLabelClearance } from './routing.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH } from './routing-geometry.mjs';
+import { move } from './structured-subtree-candidates.mjs';
 
 const gap = 40;
 // Proxy costs trade route distance against card hits and crossings.
@@ -8,6 +11,98 @@ const crossingCost = 300;
 
 function position(box, cx, cy) {
   return { ...box, cx, cy, x: cx - box.width / 2, y: cy - box.height / 2 };
+}
+
+// Widen a band separating two groups without rearranging either side.
+export function frameChannelPlacement(scene, runs) {
+  const { boxes, titles: { boundaries }, routes } = scene;
+  const frames = new Map(boundaries.map(frame => [frame.authoredIndex, frame]));
+  let best;
+  for (const run of runs) {
+    const { route, segmentIndex, side, frameIndex } = run;
+    if (frameIndex === undefined || (side !== 'bottom' && side !== 'top')) continue;
+    const { points, relation } = route;
+    const start = points[segmentIndex], end = points[segmentIndex + 1];
+    if (!segmentIndex || segmentIndex >= points.length - 2 || start[1] !== end[1]
+        || points[segmentIndex - 1][0] !== start[0] || points[segmentIndex + 2][0] !== end[0]) continue;
+    const frame = frames.get(frameIndex);
+    if (!frame) continue;
+    for (const other of boundaries) {
+      if (other === frame || frame.wraps.some(id => other.wraps.includes(id))) continue;
+      const [upper, lower] = side === 'bottom' ? [frame, other] : [other, frame];
+      const low = upper.y + upper.height, high = lower.y;
+      if (low >= start[1] || high <= start[1]) continue;
+      if (![relation.from, relation.to].some(id => upper.wraps.includes(id))
+          || ![relation.from, relation.to].some(id => lower.wraps.includes(id))) continue;
+      const overlap = Math.min(Math.max(start[0], end[0]), upper.x + upper.width, lower.x + lower.width)
+        - Math.max(Math.min(start[0], end[0]), upper.x, lower.x);
+      if (overlap <= OUTLINE_RUN_LENGTH) continue;
+      // A whole pixel beyond both limits leaves room for SVG coordinate rounding.
+      const extra = Math.max(0, Math.ceil(2 * (OUTLINE_RUN_GAP + 1) - (high - low)));
+      if (extra > OUTLINE_RUN_GAP
+          || (best && extra >= Math.abs(best.shift))) continue;
+      if (extra && [...boxes.values()].some(box => box.y < high && box.y + box.height > low)) continue;
+      const targetFrame = lower;
+      const members = new Set(targetFrame.wraps);
+      const attached = ({ from, to }) => members.has(from) || members.has(to);
+      const shift = extra;
+      const center = (low + high + shift) / 2;
+      if (center === start[1] || Math.abs(center - start[1]) > OUTLINE_RUN_GAP) continue;
+      const [topLeg, bottomLeg] = [points[segmentIndex - 1][1], points[segmentIndex + 2][1]].sort((a, b) => a - b);
+      if (topLeg > low || bottomLeg < high) continue;
+      const target = (line, index) => line === route && (index === segmentIndex || index === segmentIndex + 1);
+      const path = new Map();
+      for (const line of routes) {
+        const { from, to } = line.relation;
+        const next = [];
+        for (let start = 0; start < line.points.length;) {
+          const y = line.points[start][1];
+          let end = start;
+          while (line.points[end + 1]?.[1] === y) end++;
+          const source = start === 0;
+          const destination = end === line.points.length - 1;
+          const movesFrom = members.has(from), movesTo = members.has(to);
+          const moves = source ? movesFrom : destination ? movesTo
+            : (movesFrom && movesTo) || (attached(line.relation) && y >= high);
+          if (shift && source && destination && movesFrom !== movesTo) break;
+          const nextY = target(line, start) ? center : y + (moves ? shift : 0);
+          if (start && Math.sign(nextY - next.at(-1)[1]) !== Math.sign(y - line.points[start - 1][1])) break;
+          for (; start <= end; start++) next.push([line.points[start][0], nextY]);
+        }
+        if (next.length !== line.points.length) break;
+        path.set(line.relation, next);
+      }
+      if (path.size !== routes.length) continue;
+      best = { low, high, shift, center, route, segmentIndex, frame: targetFrame, members, attached, path };
+    }
+  }
+  if (!best) return;
+  const { low, high, shift, center, route, segmentIndex, frame, members, attached, path } = best;
+  const [start, end] = route.points.slice(segmentIndex, segmentIndex + 2);
+  const moved = new Map([...boxes].map(([id, box]) => [id,
+    shift && members.has(id) ? move(box, box.x, box.y + shift) : box]));
+  const stations = new Map(scene.labels.map(({ relation, relationIndex, label, ...rect }) => {
+    const y = rect.y + rect.height / 2;
+    const onChannel = relation === route.relation && Math.abs(y - start[1]) <= rect.height / 2 + OUTLINE_RUN_GAP
+      && (rect.lx - start[0]) * (rect.lx - end[0]) < 0;
+    const fraction = Math.min(1, Math.max(0, (y - low) / (high - low)));
+    const dy = onChannel ? center - start[1] : attached(relation) ? shift * fraction : 0;
+    return [relation, { ...rect, y: rect.y + dy, ly: rect.ly + dy, leading: rect.leading }];
+  }));
+  return { boxes: moved, path, stations, route, shift, frame };
+}
+
+export function improvesOutlineRuns(previous, next, target) {
+  const keyFor = run => JSON.stringify([run.route.relationIndex, run.segmentIndex, run.side, run.componentId, run.frameIndex]);
+  const remaining = new Map(previous.map(run => [keyFor(run), run]));
+  for (const run of architectureOutlineRuns(next)) {
+    const key = keyFor(run);
+    const before = remaining.get(key);
+    if (!before || run.distancePx + NUMERIC_CLEARANCE_PX < before.distancePx
+        || run.overlapLengthPx > before.overlapLengthPx + NUMERIC_CLEARANCE_PX) return false;
+    remaining.delete(key);
+  }
+  return [...remaining.values()].some(run => run.route === target);
 }
 
 // Rank inexpensive geometric proxies first. The caller routes only a few

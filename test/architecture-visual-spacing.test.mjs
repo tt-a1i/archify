@@ -3,9 +3,11 @@ import test from 'node:test';
 import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { createArchitectureComposition } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 function diagram(ids, links, groups = []) {
@@ -39,6 +41,54 @@ function assertClearBypasses({ routes, boxes }) {
     }
   }
 }
+
+function framedChannel({ gap = 40, track = 28, occupied = false } = {}) {
+  const ids = ['api', 'worker', 'store', ...(occupied ? ['unrelated'] : [])];
+  const arch = diagram(ids, [['api', 'worker', 'Dispatch']], [['api'], ['worker', 'store']]);
+  arch.meta.engineering_profile = 'deployment-ownership';
+  const coords = [[360, 80], [180, 190 + gap], [380, 190 + gap], [700, 166]];
+  const boxes = new Map(arch.components.map((node, i) => {
+    const [x, y] = coords[i];
+    return [node.id, { ...node, x, y, width: 150, height: 60, cx: x + 75, cy: y + 30 }];
+  }));
+  const points = [[435, 140], [435, 160 + track], [255, 160 + track], [255, 190 + gap]];
+  const router = {
+    pathFor: () => ({ points, d: connectorPath(points) }),
+    connectionEndpointSide: (_, end) => end === 'source' ? 'bottom' : 'top',
+  };
+  return compileArchitecture(arch, { discoverFixes: false, prepared: { boxes, router } });
+}
+
+test('a local frame channel clears the original run while keeping the connection and its ports', () => {
+  for (const gap of [40, 60]) {
+    const before = framedChannel({ gap, track: 17 });
+    before.validateArchitecture();
+    const original = before.buildLayoutReport({ format: 'v2' });
+    assert.deepEqual(architectureRouteAdvisories(before.composition).map(d => d.code), ['architecture/outline-run']);
+    const [adjusted] = before.frameChannelCandidates();
+    assert.ok(adjusted);
+    adjusted.validateArchitecture();
+    assert.deepEqual(architectureRouteAdvisories(adjusted.composition), []);
+    const { edges: [line], groups: [upper, lower], nodes, viewBox } = adjusted.buildLayoutReport({ format: 'v2' });
+    const [originalLine] = original.edges;
+    assert.deepEqual([line.from, line.to, line.label], [originalLine.from, originalLine.to, originalLine.label]);
+    assert.deepEqual([upper.member_ids, lower.member_ids], original.groups.map(frame => frame.member_ids));
+    const [source, target] = nodes;
+    assert.deepEqual(line.points[0], [source.x + source.width / 2, source.y + source.height]);
+    assert.deepEqual(line.points.at(-1), [target.x + target.width / 2, target.y]);
+    assert.equal(line.points.length, originalLine.points.length);
+    const y = line.points[1][1];
+    assert.ok(y - upper.y - upper.height > 24 && lower.y - y > 24);
+    assert.equal(viewBox[0], original.viewBox[0]);
+    if (gap === 60) assert.deepEqual(nodes, original.nodes);
+    assert.deepEqual(before.buildLayoutReport({ format: 'v2' }), original);
+  }
+});
+
+test('a clear or occupied frame channel keeps the original plan', () => {
+  assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
+  assert.deepEqual([...framedChannel({ occupied: true }).frameChannelCandidates()], []);
+});
 
 test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
   const { boxes, routes } = compose(diagram(

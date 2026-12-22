@@ -14,6 +14,8 @@ import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
 import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
 import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-shape-cache.mjs';
+import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
+import { indexSegments } from '../shared/spatial-grid.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
@@ -24,6 +26,7 @@ import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs'
 import { balancedLines } from '../shared/wrapped-lines.mjs';
 import { cardTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { layout, rectContains, forRouting } from './architecture-boundaries.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH, parallelOutlineRuns } from './routing-geometry.mjs';
 
 export const componentTextFit = {
   titleCornerClearance: 40,
@@ -122,6 +125,29 @@ export function labelFitsShaft(rect, slot) {
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
     [relationIndex, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
+}
+
+export function* architectureOutlineRuns({ boxes, titles, routes }, paths = roundedRoutePaths(routes)) {
+  if (!routes.length) return;
+  const outlines = indexSegments([
+    ...[...boxes.values()].flatMap(box => frameBorderSegments({ ...box, radius: NODE_CARD_RADIUS })
+      .map(side => ({ ...side, owner: { componentId: box.id } }))),
+    ...forRouting(titles.boundaries).flatMap(frame => frameBorderSegments(frame)
+      .map(side => ({ ...side, owner: { frameLabel: frame.label, frameKind: frame.kind, frameIndex: frame.authoredIndex } }))),
+  ]);
+  for (const route of routes) {
+    const { relation, relationIndex, points } = route;
+    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of
+      parallelOutlineRuns(paths.get(relationIndex), points, outlines, OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH)) {
+      const { owner, side } = peer;
+      if (owner.componentId) {
+        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
+        // Only the outside of each card edge is visible.
+        if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
+      }
+      yield { route, ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap };
+    }
+  }
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -504,7 +530,7 @@ export function createArchitectureComposition({
     });
     const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      ...(station ? { ...station, leading: 16 } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
+      ...(station ? { leading: 16, ...station } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
