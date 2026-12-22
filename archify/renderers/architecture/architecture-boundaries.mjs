@@ -93,9 +93,11 @@ function horizontalOverlap(left, right) {
   return left.x < right.x + right.width && left.x + left.width > right.x;
 }
 
+export const boundaryRadius = boundary => boundary.kind === 'security-group' ? 8 : 12;
+
 export const forRouting = boundaries => boundaries.map(boundary => ({
   ...boundary,
-  radius: boundary.kind === 'security-group' ? 8 : 12,
+  radius: boundaryRadius(boundary),
 }));
 
 // ---- Boundaries computed from the `wraps` id list ---------------------------
