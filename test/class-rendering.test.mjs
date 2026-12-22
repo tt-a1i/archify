@@ -929,3 +929,65 @@ test('class: unknown endpoints and self-relationships are rejected', async () =>
   assert.match(await failure((d) => { d.relationships[0].to = 'missing'; }), /unknown type "missing"/);
   assert.match(await failure((d) => { d.relationships[0].to = d.relationships[0].from; }), /to itself/);
 });
+
+test('class: quoted parameter literals preserve commas and spacing verbatim', async () => {
+  const decode = (text) => text
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&apos;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Literal type fidelity' },
+    types: [
+      {
+        id: 'parser',
+        label: 'Parser',
+        kind: 'class',
+        width: 420,
+        methods: [
+          { name: 'doubleQuoted', parameters: 'value: Literal["a,b"]', returns: 'Result' },
+          { name: 'singleQuoted', parameters: "value: Literal['a,b']", returns: 'Result' },
+          { name: 'escapedQuote', parameters: 'value: Literal["a\\",b"]', returns: 'Result' },
+          { name: 'mixed', parameters: 'first: Literal["a,b"], second: int', returns: 'Result' },
+          { name: 'tightComma', parameters: 'first: int,second: str', returns: 'Result' },
+        ],
+        row: 0,
+        col: 0,
+      },
+      {
+        id: 'narrow',
+        label: 'NarrowParser',
+        kind: 'class',
+        width: 260,
+        methods: [
+          { name: 'parse', parameters: 'first: Literal["a, b"], second: int', returns: 'Result' },
+        ],
+        row: 0,
+        col: 1,
+      },
+    ],
+  };
+
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const memberTags = [...result.svg.matchAll(/<text\b[^>]*data-class-member="methods"[^>]*>([\s\S]*?)<\/text>/g)]
+    .map((match) => match[1]);
+  const memberLines = memberTags.map((raw) => decode(raw.replace(/<[^>]+>/g, '')));
+
+  // Single-line rendering via memberColumns() preserves exact quoted delimiters
+  // and keeps the full Literal type annotation inside cl-type-ref.
+  assert.ok(memberLines.includes('doubleQuoted(value: Literal["a,b"])'), memberLines.join('\n'));
+  assert.ok(memberTags.some((raw) => raw.includes('<tspan class="t-muted cl-type-ref"> Literal[&quot;a,b&quot;]</tspan>')), memberTags.join('\n'));
+  assert.ok(memberLines.includes("singleQuoted(value: Literal['a,b'])"), memberLines.join('\n'));
+  assert.ok(memberLines.includes('escapedQuote(value: Literal["a\\",b"])'), memberLines.join('\n'));
+  assert.ok(memberLines.includes('mixed(first: Literal["a,b"], second: int)'), memberLines.join('\n'));
+  assert.ok(memberLines.includes('tightComma(first: int,second: str)'), memberLines.join('\n'));
+
+  // Multi-line wrapping via wrapMember() splits between parameters, not inside quotes.
+  assert.ok(memberLines.some((line) => line.trim() === 'first: Literal["a, b"],'), memberLines.join('\n'));
+  assert.ok(memberLines.some((line) => line.trim() === 'second: int'), memberLines.join('\n'));
+});
