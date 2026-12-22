@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { roundedRoutePaths } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance } from '../archify/renderers/shared/route-crossings.mjs';
 
@@ -171,4 +172,62 @@ test('the artifact checker measures ownership against the drawn quadratic', asyn
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.ok(!JSON.parse(checked.stdout).composition.issues.some(({ code }) =>
     code === 'composition/label-route-ownership'));
+});
+
+test('Architecture advises on the selected routes without failing showcase or changing delivery', async t => {
+  const source = fileURLToPath(new URL('../examples/rag-pipeline.architecture.json', import.meta.url));
+  const result = await run(['validate', 'architecture', source, '--json', '--with-layout']);
+  assert.equal(result.status, 0, result.stderr);
+  const { diagnostics = [], composition, nextAction } = JSON.parse(result.stdout);
+  assert.deepEqual(composition.summary, { errors: 0, warnings: 0 });
+  assert.equal(nextAction.command, 'finalize');
+  const vectors = diagnostics.find(d => d.subject.id === 'embedder-to-vectordb');
+  assert.equal(vectors?.code, 'architecture/outline-run');
+  assert.ok(vectors.evidence.runs.some(r => r.frameLabel === 'Query Runtime'
+    && r.side === 'bottom' && r.distancePx === 1 && r.overlapLengthPx === 175.5));
+  assert.ok(vectors.evidence.runs.some(r => r.componentId === 'reranker' && r.side === 'bottom' && r.distancePx === 21));
+  const raw = diagnostics.find(d => d.subject.id === 'sources-to-loader');
+  assert.equal(raw?.code, 'architecture/label-drift');
+  assert.equal(raw.evidence.label, 'raw docs');
+  assert.ok(Math.abs(raw.evidence.distancePx - 48.6) < 0.05);
+  assert.ok(diagnostics.every(d => d.severity === 'warning' && d.supportedFixes.length));
+  const delivered = await run(['deliver', 'architecture', source, join(scratch(t), 'rag.html'), '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr);
+  const receipt = JSON.parse(delivered.stdout);
+  assert.equal(receipt.validation.warnings, 0);
+  assert.deepEqual(receipt.diagnostics, diagnostics);
+});
+
+test('outline advice measures a continuous visible run, even across a straight waypoint', () => {
+  const boxes = new Map([['card', { id: 'card', x: 20, y: 40, width: 80, height: 40 }]]);
+  const runs = (points, from = 'a') => {
+    const route = { relation: { from, to: 'b' }, relationIndex: 3, points };
+    const advice = architectureRouteAdvisories({ boxes, titles: { boundaries: [] }, routes: [route], labels: [] });
+    return advice.flatMap(d => d.evidence.runs);
+  };
+  // The straight top starts at x=28. The bend at x=52 leaves only 12px before the curve.
+  assert.deepEqual(runs([[0, 16], [52, 16], [52, 100]]), []);
+  assert.deepEqual(runs([[0, 15], [100, 15]]), []);
+  assert.deepEqual(runs([[0, 16], [100, 16]], 'card'), []);
+  assert.deepEqual(runs([[0, 16], [36, 16], [48, 16]]), [
+    { componentId: 'card', side: 'top', segmentIndex: 0, distancePx: 24, overlapLengthPx: 20 },
+  ]);
+});
+
+test('label drift follows the actual rounded path and the authored connection index', () => {
+  const advice = (x, y, placement) => {
+    const relation = { from: 'a', to: 'b', label: 'Send', ...placement };
+    const owner = { relation, relationIndex: 4 };
+    return architectureRouteAdvisories({
+      boxes: new Map(), titles: { boundaries: [] },
+      routes: [{ ...owner, points: [[0, 100], [100, 100], [100, 200]] }],
+      labels: [{ ...owner, label: relation.label, x, y, width: 20, height: 14 }],
+    });
+  };
+  assert.deepEqual(advice(40, 62, { labelDy: -18 }), []); // Exactly 24px.
+  assert.deepEqual(advice(40, 61, {}), []); // No author override.
+  // The square corner is 22.6px away. Rounding pulls the wire back to 26.9px.
+  const [drift] = advice(116, 70, { labelAt: [126, 80] });
+  assert.equal(drift.subject.path, '/connections/4');
+  assert.ok(Math.abs(drift.evidence.distancePx - Math.hypot(19, 19)) < 0.0001);
 });

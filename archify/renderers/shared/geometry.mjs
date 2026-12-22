@@ -600,7 +600,7 @@ function authoredAnalysisSegments(points) {
   }));
 }
 
-function segmentsContinueForward(firstStart, firstEnd, secondStart, secondEnd) {
+export function segmentsContinueForward(firstStart, firstEnd, secondStart, secondEnd) {
   if (![firstStart, firstEnd, secondStart, secondEnd].every((point) => (
     Array.isArray(point) && point.length === 2 && isFinitePoint(...point)
   ))) return false;

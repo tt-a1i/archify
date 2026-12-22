@@ -867,7 +867,8 @@ test('repository evidence warns on comment-only or blank citations without block
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, true);
-  assert.deepEqual(report.diagnostics.map(({ code, severity }) => [code, severity]), [
+  const citations = report.diagnostics.filter(d => d.code.startsWith('repository-evidence/'));
+  assert.deepEqual(citations.map(({ code, severity }) => [code, severity]), [
     ['repository-evidence/comment-only-citation', 'warning'],
   ]);
 });

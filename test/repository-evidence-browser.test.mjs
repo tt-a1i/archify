@@ -366,5 +366,6 @@ test('comment-only evidence remains advisory through all four finalize gates', {
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, true);
   assert.deepEqual(report.gates, { validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'pass' });
-  assert.deepEqual(report.diagnostics.map(d => [d.code, d.severity]), [['repository-evidence/comment-only-citation', 'warning']]);
+  const citations = report.diagnostics.filter(d => d.code.startsWith('repository-evidence/'));
+  assert.deepEqual(citations.map(d => [d.code, d.severity]), [['repository-evidence/comment-only-citation', 'warning']]);
 });

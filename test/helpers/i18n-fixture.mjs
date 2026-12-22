@@ -21,7 +21,7 @@ export const FR_PARTIAL_TRANSLATIONS = JSON.parse(fs.readFileSync(fileURLToPath(
 export const MANIFEST = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/manifest.json'), 'utf8'));
 
 export const EXAMPLES = {
-  architecture: 'web-app.architecture.json',
+  architecture: 'web-app-auto.architecture.json',
   workflow: 'agent-tool-call.workflow.json',
   sequence: 'cache-miss-request.sequence.json',
   dataflow: 'product-analytics.dataflow.json',

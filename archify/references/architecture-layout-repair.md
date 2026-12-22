@@ -1,5 +1,21 @@
 # Architecture layout repair
 
+## Reading a passing Architecture diagram
+
+In either quality profile, `validate --json`, `deliver` and `finalize` can report
+two warnings in `diagnostics[]` after layout selection. Both leave the composition
+verdict unchanged. Keep a clear drawing and respect frozen inputs.
+
+- `architecture/outline-run` groups straight runs by connection. Each entry in
+  `evidence.runs` identifies the card or frame, side, gap and parallel length.
+  Look for a gap of at most 24 px over more than 12 px of straight outline.
+  Rounded corners and the direct approach to or departure from the card's own
+  port are excluded. An exact frame overlap has its own border check.
+- `architecture/label-drift` measures the shortest gap from an explicitly placed
+  label's rectangle to its own drawn route, including bends. A gap over 24 px
+  can make the label hard to associate even when no other line is closer.
+  If the placement is editable, check nearby cards before changing the offset.
+
 ## Passing Architecture with crossovers
 
 Use `affectedRoutes` and any `hints` to find the crossing. Trace each line from its source to its arrowhead at the intended reading size. If both paths read clearly, keep the passing result. A recommendation alone never authorizes editing a frozen input.

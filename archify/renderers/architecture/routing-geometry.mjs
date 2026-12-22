@@ -1,4 +1,4 @@
-import { polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
+import { polylineSegments, segmentRectClearanceWithin, segmentsContinueForward } from '../shared/geometry.mjs';
 import { edgeCaptionBox as connectionLabelBoxAt } from '../shared/wrapped-lines.mjs';
 
 export function withCoordinate(point, axis, value) {
@@ -106,12 +106,31 @@ function* parallelSegmentRuns(points, peerSegments, gap) {
     const axis = start[1] === end[1] ? 0 : 1;
     const across = 1 - axis;
     if (start[across] !== end[across]) continue;
-    for (const { start: peerStart, end: peerEnd } of peerSegments) {
+    for (const peer of peerSegments) {
+      const { start: peerStart, end: peerEnd } = peer;
       const separation = start[across] - peerStart[across];
       if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= gap) continue;
       const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
         - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
-      if (overlap > PARALLEL_RUN_TOLERANCE_PX) yield { index, across, separation, overlap };
+      if (overlap > PARALLEL_RUN_TOLERANCE_PX) yield { index, across, separation, overlap, peer };
+    }
+  }
+}
+
+// The drawing may split a straight run across authored waypoints. Join only
+// forward continuations, keeping the original segment indices for the ports.
+export function* parallelOutlineRuns({ segments }, borders, gap, minOverlap) {
+  for (let i = 0; i < segments.length; i++) {
+    const first = segments[i];
+    if (first.control) continue;
+    let last = first;
+    while (i + 1 < segments.length && !segments[i + 1].control
+        && segmentsContinueForward(first.start, last.end, segments[i + 1].start, segments[i + 1].end)) {
+      last = segments[++i];
+    }
+    for (const { peer, separation, overlap } of parallelSegmentRuns([first.start, last.end], borders, gap + PARALLEL_RUN_TOLERANCE_PX)) {
+      if (Math.abs(separation) <= PARALLEL_RUN_TOLERANCE_PX || overlap <= minOverlap + PARALLEL_RUN_TOLERANCE_PX) continue;
+      yield { peer, separation, overlap, first: first.sourceSegment, last: last.sourceSegment };
     }
   }
 }
