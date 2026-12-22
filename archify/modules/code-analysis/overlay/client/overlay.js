@@ -780,6 +780,28 @@
     pagination.innerHTML = matches.length > 40 ? '<button type="button" data-page="-1"' + (!filters.page ? ' disabled' : '') + (">" + tr("Previous") + "</button>" + "<span>" + tr("Page ")) + (filters.page + 1) + tr(" of ") + Math.ceil(matches.length / 40) + '</span><button type="button" data-page="1"' + (end === matches.length ? ' disabled' : '') + (">" + tr("Next") + "</button>") : '';
     pagination.querySelectorAll('button').forEach(function (button) { button.addEventListener('click', function () { filters.page += Number(button.getAttribute('data-page')); renderFindingRows(); overview.scrollTop = 0; }); });
   }
+  // What the report states about each rule. Passed and not-applicable come only
+  // from explicit results; declared rules without a result are only counted.
+  var RULE_OUTCOMES = { failed: tr("Failed"), suppressed: tr("Suppressed in source"), notApplicable: tr("Not applicable"), passed: tr("Passed") };
+  function ruleOutcomesHtml(source) {
+    var o = source.ruleOutcomes; if (!o) return '';
+    var c = o.counts || {}, total = (c.failed || 0) + (c.suppressed || 0) + (c.notApplicable || 0) + (c.passed || 0);
+    var parts = [tr("{count} reported", { count: total })];
+    if (c.failed) parts.push(tr("{count} failed", { count: c.failed }));
+    if (c.suppressed) parts.push(tr("{count} suppressed", { count: c.suppressed }));
+    if (c.passed) parts.push(tr("{count} passed", { count: c.passed }));
+    if (c.notApplicable) parts.push(tr("{count} not applicable", { count: c.notApplicable }));
+    if (o.unreported) parts.push(tr("{count} declared without a result", { count: o.unreported }));
+    return '<details class="rule-outcomes"><summary>' + esc(tr("Rules · ") + parts.join(' · ')) + '</summary>' +
+      (o.reported || []).map(function (r) {
+        var label = esc(RULE_OUTCOMES[r.outcome] || r.outcome);
+        return '<div class="rule-outcome ' + esc(r.outcome) + '"><code>' + esc(r.ruleId) + '</code>' + (r.outcome === 'failed'
+          ? '<button type="button" class="text-action rule-findings" data-source="' + esc(source.id) + '" data-rule="' + esc(r.ruleId) + '">' + label + '</button>' : '<span>' + label + '</span>') + '</div>';
+      }).join('') +
+      (o.truncated ? '<p class="ev">' + esc(tr("{count} more reported rules are counted above but not listed.", { count: o.truncated })) + '</p>' : '') +
+      (o.unreported ? '<p class="ev">' + esc(tr("Rules declared without a result are not shown as passed: the report does not say they were checked.")) + '</p>' : '') +
+      (!c.passed && !c.notApplicable ? '<p class="ev">' + esc(tr("This report states no passed or not-applicable rules.")) + '</p>' : '') + '</details>';
+  }
   function showSources() {
     findingReturn = null;
     reading = { kind: 'sources' };
@@ -789,11 +811,12 @@
       var count = data.findings.filter(function (f) { return f.external && f.external.sourceId === source.id; }).length;
       var coverage = source.coverage || {}, complete = coverage.complete === true ? 'complete' : coverage.complete === false ? 'incomplete' : tr("not declared");
       return '<section class="external-source"><div class="findings-heading"><h4>' + esc(source.tool + ' · ' + source.id) + '</h4><span class="ev">' + esc(source.toolVersion || tr("Version not supplied")) + '</span></div><div class="ev">' + plural(count, 'diagnostic') + ' · ' + esc(source.format) + ("</div>" + "<dl class=\"external-facts\">" + "<div>" + "<dt>" + tr("Import") + "</dt>" + "<dd>") + (source.status === 'partial' ? tr("Partial · review import notices") : tr("Imported")) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Report binding") + "</dt>" + "<dd>") + esc(bindingLabel(source.binding)) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Declared scope") + "</dt>" + "<dd>") + (coverage.files && coverage.files.length ? plural(coverage.files.length, 'file') + ' · ' : '') + esc(complete) + '</dd></div></dl>' +
-        (count === 0 ? ("<p class=\"ev\">" + tr("This report contains no diagnostics. Coverage is limited to its declared scope.") + "</p>") : '') +
+        (count === 0 ? ("<p class=\"ev\">" + tr("This report contains no diagnostics. Coverage is limited to its declared scope.") + "</p>") : '') + ruleOutcomesHtml(source) +
         ("<details>" + "<summary>" + tr("Import details") + "</summary>" + "<dl class=\"external-facts\">" + "<div>" + "<dt>" + tr("Source ID") + "</dt>" + "<dd>") + esc(source.id) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Report") + "</dt>" + "<dd>") + esc(source.reportFile || tr("Not recorded")) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Suppressed") + "</dt>" + "<dd>") + (source.suppressed || 0) + '</dd></div></dl>' + (source.notices || []).map(function (n) { return '<p class="ev">' + esc(n.message) + '</p>'; }).join('') + '</details><button type="button" class="text-action source-findings" data-source="' + esc(source.id) + ("\">" + tr("View findings") + "</button>" + "</section>");
     }).join('') + ("<p class=\"ev\">" + tr("Run the source tool to update its report, then re-analyze. Importing a report does not rerun its rules.") + "</p>");
     overview.querySelector('.sources-back').addEventListener('click', function () { if (parent === 'findings') showFindings(); else showOverview(); });
     overview.querySelectorAll('.source-findings').forEach(function (button) { button.addEventListener('click', function () { showFindings('source:' + button.getAttribute('data-source')); }); });
+    overview.querySelectorAll('.rule-findings').forEach(function (button) { button.addEventListener('click', function () { showFindings('source:' + button.getAttribute('data-source')); filters.search = button.getAttribute('data-rule'); renderFindingList(); }); });
     overview.scrollTop = 0;
   }
   function coverageHtml(c) {

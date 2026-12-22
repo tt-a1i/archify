@@ -84,9 +84,18 @@ export function parseSarif(report) {
       if (typeof hash === 'string' && /^[a-fA-F0-9]{64}$/.test(hash)) run.sourceHashes.push({ path: file, sha256: hash.toLowerCase() });
     }
     const columnKind = raw.columnKind || 'utf16CodeUnits';
+    const outcomes = new Map();
+    const report = (ruleId, outcome) => {
+      if (!ruleId) return;
+      if (!outcomes.has(ruleId)) outcomes.set(ruleId, new Set());
+      outcomes.get(ruleId).add(outcome);
+    };
     (raw.results || []).forEach((result, resultIndex) => {
-      if (['pass', 'notApplicable'].includes(result.kind)) return;
-      if (result.suppressions?.some(s => s.status === undefined || s.status === 'accepted')) { run.suppressed++; return; }
+      // Pass, not-applicable and suppressed results are not findings, but they
+      // state what the tool concluded about a rule; keep only that outcome.
+      if (result.kind === 'pass') { report(statedRuleId(result, raw), 'passed'); return; }
+      if (result.kind === 'notApplicable') { report(statedRuleId(result, raw), 'notApplicable'); return; }
+      if (result.suppressions?.some(s => s.status === undefined || s.status === 'accepted')) { run.suppressed++; report(statedRuleId(result, raw), 'suppressed'); return; }
       let component = driver;
       const reference = result.rule?.toolComponent;
       if (reference && (reference.index !== undefined || reference.guid !== undefined)) {
@@ -108,6 +117,7 @@ export function parseSarif(report) {
         rule = indexed; ruleId ||= rule.id;
       }
       ruleId ||= rule?.id || null;
+      report(ruleId, 'failed');
       const message = messageText(result.message, rule?.messageStrings, component.globalMessageStrings);
       if (message === null) {
         run.incomplete = true;
@@ -168,8 +178,38 @@ export function parseSarif(report) {
         suggestions, pointer: `/runs/${runIndex}/results/${resultIndex}`,
       });
     });
+    const declared = new Set([driver, ...(raw.tool.extensions || [])].flatMap(component => (component.rules || []).map(rule => rule.id)).filter(Boolean));
+    if (declared.size || outcomes.size) run.ruleOutcomes = ruleOutcomesOf(outcomes, declared);
     return run;
   });
+}
+
+// Per-rule outcomes the report states explicitly. A declared rule without any
+// result is only counted as unreported: absence is never read as a pass.
+export const MAX_REPORTED_RULES = 200;
+const OUTCOME_ORDER = ['failed', 'suppressed', 'notApplicable', 'passed'];
+
+function ruleOutcomesOf(outcomes, declared) {
+  const reported = [...outcomes].map(([ruleId, seen]) => ({ ruleId, outcome: OUTCOME_ORDER.find(outcome => seen.has(outcome)) }))
+    .sort((a, b) => a.ruleId < b.ruleId ? -1 : a.ruleId > b.ruleId ? 1 : 0);
+  const counts = Object.fromEntries(OUTCOME_ORDER.map(outcome => [outcome, reported.filter(entry => entry.outcome === outcome).length]));
+  // A hierarchical result id such as RULE/sub reports on the declared RULE.
+  const unreported = [...declared].filter(id => !outcomes.has(id) && !reported.some(entry => entry.ruleId.startsWith(`${id}/`))).length;
+  return {
+    reported: reported.slice(0, MAX_REPORTED_RULES), counts, unreported,
+    ...(reported.length > MAX_REPORTED_RULES ? { truncated: reported.length - MAX_REPORTED_RULES } : {}),
+  };
+}
+
+// The rule a non-finding result names. Unlike findings, these are not
+// validated against the catalog: an unresolvable reference only loses its rule.
+function statedRuleId(result, raw) {
+  if (result.ruleId || result.rule?.id) return result.ruleId || result.rule.id;
+  const reference = result.rule?.toolComponent;
+  const component = reference?.index !== undefined ? raw.tool.extensions?.[reference.index]
+    : reference?.guid !== undefined ? [raw.tool.driver, ...(raw.tool.extensions || [])].find(c => c.guid === reference.guid) : raw.tool.driver;
+  const index = result.rule?.index ?? result.ruleIndex;
+  return (index !== undefined && index >= 0 && component?.rules?.[index]?.id) || null;
 }
 
 function messageText(message, rules = {}, globals = {}) {
