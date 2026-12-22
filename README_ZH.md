@@ -47,7 +47,7 @@
   <a href="#支持-archify"><img src="https://img.shields.io/badge/Support-E2500E?style=for-the-badge" alt="Support Archify" /></a>
 </p>
 
-<p align="center"><a href="#sponsors"><strong>❤️ 合作与赞助伙伴：Devin · Modelflare · OpenLux</strong></a></p>
+<p align="center"><a href="#sponsors"><strong>❤️ 合作与赞助伙伴：Devin · Modelflare · OpenLux · 柚子API（Yuzuapi）</strong></a></p>
 
 ## 看看 Archify 能做什么
 
@@ -56,6 +56,42 @@
 https://github.com/user-attachments/assets/88ec3f95-102b-417a-a392-0100b9daaca1
 
 **一句话，看懂你的项目。** 60 秒带你看完：整个仓库的依赖星图、标在架构图上的诊断结果、真实 PR 讲解，以及导出视频。[试试可交互示例 ↗](https://archify.si/zh/gallery) · [查看示例 PR 变更演练 ↗](https://github.com/tt-a1i/pr-lens-demo/pull/5)
+
+<a id="sponsors"></a>
+
+## ❤️ 赞助伙伴
+
+<table>
+<tr>
+<td align="center" valign="top">
+  <a href="https://devin.ai"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
+    <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
+  </picture></a><br/>
+  Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。<br/><br/>
+  <strong><a href="https://devin.ai">了解 Devin →</a></strong>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-zh.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare：满血稳定不掺水，低成本享受全球 SOTA 模型</a></strong><br/><br/>站点由美国 LLC 主体 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 及图片/视频等 80+ 模型，支持全球（含大陆）正规商务合作及相关企业咨询。<br/><br/><strong>缓存补偿：</strong>部分 OpenAI 价格优先、稳定和高级分组提供每日 65%、75%、85% 的缓存命中率保障，符合条件的请求没达到目标的，平台补偿差额，结算后可在用量看板查看。<br/><br/><strong>特惠活动：</strong>单笔充值 US$20 即可解锁 0.015 倍价格倍率的 GPT 特惠分组，单笔充值 US$50 即可解锁 0.1 倍价格倍率的 Claude 特惠分组。通过专属链接注册领 0.25 美金。<br/><br/><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify">立即体验 Modelflare →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
+<td>感谢 OpenLux 对本项目的赞助！OpenLux 是一个面向企业的一站式 AI 聚合平台，汇集全球各大厂商主流大模型，平台提供高效、稳定的服务与及时的技术支持。Claude、OpenAI、Gemini 系列模型基准折扣分别低至官方的 0.882 折、0.4 折和 0.8 折。<br/><br/>Archify 用户还可享受专属福利：通过专属链接注册，充值最高可享 7.5% 优惠！<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">立即体验 →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
+  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="柚子API Yuzuapi" width="200" />
+</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">柚子API（Yuzuapi）</a></strong></td>
+<td>柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x，24小时展示模型连通性，排障手册完善助您顺利接入。按量计费售后无忧，支持对公开票及合同签订。由Archify 点击进入独享0.5$体验赠金。<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">立即体验 Yuzuapi →</a></td>
+</tr>
+</table>
+
+> 想赞助 Archify？[欢迎通过邮件联系我们。](mailto:2801884530@qq.com)
 
 <a id="start"></a>
 
@@ -103,42 +139,6 @@ API 优先读取 Redis，缓存未命中时查询 PostgreSQL 并回填缓存。
 想换模式，可以直接告诉 Agent，也可以在全局规则文件（如 `~/.codex/AGENTS.md` 或 `~/.claude/CLAUDE.md`）里加一行。`[archify explainer: on-demand]` 会关闭提示，只在你要求时生成；`[archify explainer: proactive]` 会为符合条件的复杂回答自动生成；`[archify explainer: always-on]` 会为符合条件且有结论的回复附上一页精简版。删除该行即可恢复 `offer` 模式。
 
 在线示例：[P99 延迟排查](https://archify.si/cases/explainer/p99-tail-latency.html) · [读 Archify 仓库：finalize 怎么保住旧产物](https://archify.si/cases/explainer/finalize-delivery.html) · [第一次租房要确认什么](https://archify.si/cases/explainer/first-rental.html) · [第一次打开 HTTPS 网站（英文）](https://archify.si/cases/explainer/tls-first-visit.html)
-
-<a id="sponsors"></a>
-
-## ❤️ 赞助伙伴
-
-<table>
-<tr>
-<td align="center" valign="top">
-  <a href="https://devin.ai"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
-    <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
-  </picture></a><br/>
-  Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。<br/><br/>
-  <strong><a href="https://devin.ai">了解 Devin →</a></strong>
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-zh.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare：满血稳定不掺水，低成本享受全球 SOTA 模型</a></strong><br/><br/>站点由美国 LLC 主体 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 及图片/视频等 80+ 模型，支持全球（含大陆）正规商务合作及相关企业咨询。<br/><br/><strong>缓存补偿：</strong>部分 OpenAI 价格优先、稳定和高级分组提供每日 65%、75%、85% 的缓存命中率保障，符合条件的请求没达到目标的，平台补偿差额，结算后可在用量看板查看。<br/><br/><strong>特惠活动：</strong>单笔充值 US$20 即可解锁 0.015 倍价格倍率的 GPT 特惠分组，单笔充值 US$50 即可解锁 0.1 倍价格倍率的 Claude 特惠分组。通过专属链接注册领 0.25 美金。<br/><br/><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=archify">立即体验 Modelflare →</a></td>
-</tr>
-<tr>
-<td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
-<td>感谢 OpenLux 对本项目的赞助！OpenLux 是一个面向企业的一站式 AI 聚合平台，汇集全球各大厂商主流大模型，平台提供高效、稳定的服务与及时的技术支持。Claude、OpenAI、Gemini 系列模型基准折扣分别低至官方的 0.882 折、0.4 折和 0.8 折。<br/><br/>Archify 用户还可享受专属福利：通过专属链接注册，充值最高可享 7.5% 优惠！<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">立即体验 →</a></td>
-</tr>
-<tr>
-<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
-  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="柚子API Yuzuapi" width="200" />
-</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">柚子API（Yuzuapi）</a></strong></td>
-<td>柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x，24小时展示模型连通性，排障手册完善助您顺利接入。按量计费售后无忧，支持对公开票及合同签订。由Archify 点击进入独享0.5$体验赠金。<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">立即体验 Yuzuapi →</a></td>
-</tr>
-</table>
-
-> 想赞助 Archify？[欢迎通过邮件联系我们。](mailto:2801884530@qq.com)
 
 ## 用图把事情讲明白
 

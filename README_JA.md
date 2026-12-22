@@ -47,7 +47,7 @@
   <a href="#archify-を支援する"><img src="https://img.shields.io/badge/Support-E2500E?style=for-the-badge" alt="Support Archify" /></a>
 </p>
 
-<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Devin · Modelflare · OpenLux</strong></a></p>
+<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Devin · Modelflare · OpenLux · Yuzuapi</strong></a></p>
 
 ## 実際の Archify
 
@@ -56,6 +56,42 @@
 https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
 
 **ひと言で、リポジトリを可視化。** 約60秒の英語ツアーで、リポジトリ全体の可視化、アーキテクチャ図上の診断結果、実際の PR の解説、動画書き出しをご覧ください。[インタラクティブな作例を試す ↗](https://archify.si/gallery)
+
+<a id="sponsors"></a>
+
+## ❤️ スポンサー
+
+<table>
+<tr>
+<td align="center" valign="top">
+  <a href="https://devin.ai"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
+    <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
+  </picture></a><br/>
+  Archify の開発や自動 PR レビューの多くは Devin で行われているため、より多くの開発者に Devin を知ってもらうべく、自発的にここに掲載しています。<br/><br/>
+  <strong><a href="https://devin.ai">Devin を見る →</a></strong>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-ja.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare：性能はそのまま、コストは抑えて。世界トップクラスのAIモデルを、ひとつのAPIで。</a></strong><br/><br/>Modelflareは、米国法人 Havenbyte LLC が運営する、安定性を重視したAIゲートウェイです。GPT、Claude、Gemini、Grokに加え、画像・動画生成モデルなど、80種類以上のモデルを利用できます。世界各国の企業との提携や法人利用に関するご相談も受け付けています。<br/><br/><strong>キャッシュヒット率保証：</strong>OpenAIの料金重視・安定・プレミアムの一部グループでは、グループに応じて日ごとのキャッシュヒット率を65%、75%、85%のいずれかで保証します。対象リクエストのキャッシュヒット率が基準に達しなかった場合は、差額を補填します。精算後、利用状況ダッシュボードで確認できます。<br/><br/><strong>特別料金：</strong>1回のチャージで20米ドルを入金すると、料金倍率 0.015倍 のGPT特別料金グループが利用可能になります。同様に、1回のチャージで50米ドルを入金すると、料金倍率 0.1倍 のClaude特別料金グループが利用可能になります。以下の専用リンクから登録すると、0.25米ドル分のクレジットを受け取れます。<br/><br/><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare を試す →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
+<td>OpenLux による本プロジェクトへのスポンサー支援に感謝します！OpenLux は、世界の主要プロバイダーの AI モデルを集約した企業向けのオールインワン AI プラットフォームです。高速で安定したサービスと迅速な技術サポートを提供し、Claude、OpenAI、Gemini シリーズの基本料金は、それぞれ公式料金の 8.82%、4%、8% から利用できます。<br/><br/>Archify ユーザー限定特典：専用リンクから登録すると、クレジットのチャージが最大 7.5% 割引になります！<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux を試す →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
+  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
+</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
+<td>Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x. We show 24-hour connectivity for every model, and our troubleshooting guide helps you get set up smoothly. Pay-as-you-go billing with dependable after-sales support. Sign up through Archify to get an exclusive $0.5 trial credit.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Get started with Yuzuapi →</a></td>
+</tr>
+</table>
+
+> Archify のスポンサーをご検討ですか？ [メールでお問い合わせください。](mailto:2801884530@qq.com)
 
 <a id="start"></a>
 
@@ -103,42 +139,6 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 モードを変えるには、エージェントに伝えるか、グローバルルールファイル（`~/.codex/AGENTS.md` や `~/.claude/CLAUDE.md` など）に設定を1行追加します。`[archify explainer: on-demand]` では提案を表示せず、頼んだときだけ作成します。`[archify explainer: proactive]` では対象となる複雑な回答を自動でページ化し、`[archify explainer: always-on]` では対象となる回答が結論に達するたびに、簡潔なページを添えます。設定行を削除すると `offer` に戻ります。
 
 ライブ例：[初めての HTTPS 接続（英語）](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 レイテンシ（中国語）](https://archify.si/cases/explainer/p99-tail-latency.html) · [Archify の finalize をリポジトリから読む（中国語）](https://archify.si/cases/explainer/finalize-delivery.html) · [初めての賃貸チェックリスト（中国語）](https://archify.si/cases/explainer/first-rental.html)
-
-<a id="sponsors"></a>
-
-## ❤️ スポンサー
-
-<table>
-<tr>
-<td align="center" valign="top">
-  <a href="https://devin.ai"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
-    <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
-  </picture></a><br/>
-  Archify の開発や自動 PR レビューの多くは Devin で行われているため、より多くの開発者に Devin を知ってもらうべく、自発的にここに掲載しています。<br/><br/>
-  <strong><a href="https://devin.ai">Devin を見る →</a></strong>
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-ja.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare：性能はそのまま、コストは抑えて。世界トップクラスのAIモデルを、ひとつのAPIで。</a></strong><br/><br/>Modelflareは、米国法人 Havenbyte LLC が運営する、安定性を重視したAIゲートウェイです。GPT、Claude、Gemini、Grokに加え、画像・動画生成モデルなど、80種類以上のモデルを利用できます。世界各国の企業との提携や法人利用に関するご相談も受け付けています。<br/><br/><strong>キャッシュヒット率保証：</strong>OpenAIの料金重視・安定・プレミアムの一部グループでは、グループに応じて日ごとのキャッシュヒット率を65%、75%、85%のいずれかで保証します。対象リクエストのキャッシュヒット率が基準に達しなかった場合は、差額を補填します。精算後、利用状況ダッシュボードで確認できます。<br/><br/><strong>特別料金：</strong>1回のチャージで20米ドルを入金すると、料金倍率 0.015倍 のGPT特別料金グループが利用可能になります。同様に、1回のチャージで50米ドルを入金すると、料金倍率 0.1倍 のClaude特別料金グループが利用可能になります。以下の専用リンクから登録すると、0.25米ドル分のクレジットを受け取れます。<br/><br/><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare を試す →</a></td>
-</tr>
-<tr>
-<td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
-<td>OpenLux による本プロジェクトへのスポンサー支援に感謝します！OpenLux は、世界の主要プロバイダーの AI モデルを集約した企業向けのオールインワン AI プラットフォームです。高速で安定したサービスと迅速な技術サポートを提供し、Claude、OpenAI、Gemini シリーズの基本料金は、それぞれ公式料金の 8.82%、4%、8% から利用できます。<br/><br/>Archify ユーザー限定特典：専用リンクから登録すると、クレジットのチャージが最大 7.5% 割引になります！<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux を試す →</a></td>
-</tr>
-<tr>
-<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
-  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
-</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
-<td>Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x. We show 24-hour connectivity for every model, and our troubleshooting guide helps you get set up smoothly. Pay-as-you-go billing with dependable after-sales support. Sign up through Archify to get an exclusive $0.5 trial credit.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Get started with Yuzuapi →</a></td>
-</tr>
-</table>
-
-> Archify のスポンサーをご検討ですか？ [メールでお問い合わせください。](mailto:2801884530@qq.com)
 
 ## 伝えたいことを見せる
 
