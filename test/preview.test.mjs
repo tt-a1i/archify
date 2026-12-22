@@ -1206,7 +1206,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 const [, , , output] = process.argv.slice(2);
 fs.writeFileSync(${JSON.stringify(started)}, 'started');
-const deadline = Date.now() + 10_000;
+const deadline = Date.now() + 12_000;
 while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 10));
 }
@@ -1230,6 +1230,7 @@ fs.writeFileSync(${JSON.stringify(finished)}, 'finished');
     open: false,
     debounceMs: 10,
     pollMs: 100,
+    stopGraceMs: 15_000,
     deliveryCli,
   });
   let stopPromise;
