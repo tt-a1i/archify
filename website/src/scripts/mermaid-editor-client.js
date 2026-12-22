@@ -102,6 +102,11 @@ const COPY = {
     downstream: 'Downstream',
     none: 'none',
     fit: 'Fit',
+    toolbarLabel: 'Editor controls',
+    zoomOut: 'Zoom out',
+    zoomIn: 'Zoom in',
+    zoomControls: 'Zoom controls',
+    presetsLabel: 'Starter presets',
     ctaText: 'Need all 10 diagram types, 8-language codebase analysis, offline Shift+E HTML editing, or CLI .pptx decks?',
     ctaLink: 'Install Archify Skill →',
     placeholder: 'Paste flowchart, sequenceDiagram, or stateDiagram-v2 here…',
@@ -171,6 +176,11 @@ const COPY = {
     downstream: '下游',
     none: '无',
     fit: '适应',
+    toolbarLabel: '编辑器工具栏',
+    zoomOut: '缩小',
+    zoomIn: '放大',
+    zoomControls: '缩放控制',
+    presetsLabel: '起始示例',
     ctaText: '需要全部 10 种图型、8 语言源码架构诊断、离线 Shift+E 画布微调或 CLI .pptx 演示稿？',
     ctaLink: '安装 Archify Skill →',
     placeholder: '在此粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2…',
@@ -364,7 +374,7 @@ function mountEditor(root) {
   const btnHtml = el('button', { type: 'button', className: 'me-pill-btn', text: t.downloadHtml });
   const btnSvg = el('button', { type: 'button', className: 'me-pill-btn me-pill-btn--primary', text: t.downloadSvg });
 
-  const toolbar = el('div', { className: 'me-toolbar', role: 'toolbar', 'aria-label': 'Editor controls' }, [
+  const toolbar = el('div', { className: 'me-toolbar', role: 'toolbar', 'aria-label': t.toolbarLabel }, [
     el('div', { className: 'me-toolbar-group' }, [
       btnDark,
       btnLight,
@@ -437,14 +447,14 @@ function mountEditor(root) {
   const toastEl = el('div', { className: 'me-toast', role: 'status', hidden: 'hidden' });
   const stage = el('div', { className: 'archify-stage', 'data-theme': theme, 'data-preset': visualPreset });
   const zoomLabel = el('span', { className: 'me-zoom-btn', style: 'cursor:default', text: '100%' });
-  const btnZoomOut = el('button', { type: 'button', className: 'me-zoom-btn', 'aria-label': 'Zoom out', text: '−' });
-  const btnZoomIn = el('button', { type: 'button', className: 'me-zoom-btn', 'aria-label': 'Zoom in', text: '+' });
+  const btnZoomOut = el('button', { type: 'button', className: 'me-zoom-btn', 'aria-label': t.zoomOut, text: '−' });
+  const btnZoomIn = el('button', { type: 'button', className: 'me-zoom-btn', 'aria-label': t.zoomIn, text: '+' });
   const btnFit = el('button', { type: 'button', className: 'me-zoom-btn', text: t.fit });
 
   const viewport = el('div', { className: 'me-viewport' }, [
     toastEl,
     stage,
-    el('div', { className: 'me-zoom-controls', 'aria-label': 'Zoom controls' }, [btnZoomOut, zoomLabel, btnZoomIn, btnFit]),
+    el('div', { className: 'me-zoom-controls', 'aria-label': t.zoomControls }, [btnZoomOut, zoomLabel, btnZoomIn, btnFit]),
   ]);
   const inspector = el('div', { className: 'me-inspector' });
 
@@ -452,7 +462,7 @@ function mountEditor(root) {
     el('div', { className: 'me-pane-left' }, [
       el('div', { className: 'me-pane-head' }, [el('span', { text: t.inputLabel }), inputTypeSpan]),
       docMeta,
-      el('div', { className: 'me-preset-strip', role: 'group', 'aria-label': 'Starter presets' }, presetButtons.map((x) => x.btn)),
+      el('div', { className: 'me-preset-strip', role: 'group', 'aria-label': t.presetsLabel }, presetButtons.map((x) => x.btn)),
       benchmarkNote,
       textarea,
       errorBox,
