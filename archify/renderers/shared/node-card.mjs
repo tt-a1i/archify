@@ -8,10 +8,12 @@ import {
 } from './svg-semantics.mjs';
 import { esc, renderSemanticSigil } from './utils.mjs';
 
+export const NODE_CARD_RADIUS = 8;
+
 // Keep each row and the semantic glyph as direct children of the node so
 // Viewer editing, selection, animation and offline exports share one scene.
 export function renderNodeCard(node, layout, {
-  meta, context, changeReview, animationStep, changeFontSize, rx = 8, extra = '',
+  meta, context, changeReview, animationStep, changeFontSize, rx = NODE_CARD_RADIUS, extra = '',
   stepDetail = layout.sigil.icon === 'none' ? 'context' : 'fine',
   fill = componentFill[node.type] || 'c-external', accent = componentText[node.type] || 't-muted',
 }) {
