@@ -1189,11 +1189,15 @@ test('preview: a hardlinked existing output is unsupported before delivery start
   }
 });
 
-test('preview: stopping drains an active delivery without publishing it', { timeout: 30000 }, async () => {
+test('preview: stopping drains an active delivery without publishing it', { timeout: 30000 }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-preview-stop-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'diagram.json');
   const output = path.join(tmp, 'diagram.html');
   const deliveryCli = path.join(tmp, 'slow-delivery.mjs');
+  const started = path.join(tmp, 'delivery-started');
+  const release = path.join(tmp, 'delivery-release');
+  const finished = path.join(tmp, 'delivery-finished');
   const prior = '<!doctype html><title>Prior verified artifact</title>';
   fs.writeFileSync(output, prior);
   fs.writeFileSync(input, JSON.stringify({ title: 'Do not publish after stop' }));
@@ -1201,7 +1205,14 @@ test('preview: stopping drains an active delivery without publishing it', { time
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 const [, , , output] = process.argv.slice(2);
-await new Promise((resolve) => setTimeout(resolve, 450));
+fs.writeFileSync(${JSON.stringify(started)}, 'started');
+const deadline = Date.now() + 10_000;
+while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < deadline) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+if (!fs.existsSync(${JSON.stringify(release)})) {
+  process.exit(1);
+}
 const artifact = Buffer.from('<!doctype html><title>Late candidate</title><svg></svg>');
 fs.writeFileSync(output, artifact);
 console.log(JSON.stringify({
@@ -1209,6 +1220,7 @@ console.log(JSON.stringify({
   artifact: { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength },
   validation: { checksPassed: 1, checkCount: 1, compositionProfile: 'showcase', compositionStatus: 'pass' }
 }));
+fs.writeFileSync(${JSON.stringify(finished)}, 'finished');
 `);
 
   const preview = await startPreview({
@@ -1220,13 +1232,32 @@ console.log(JSON.stringify({
     pollMs: 100,
     deliveryCli,
   });
-  await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 1, 'slow stop candidate did not start');
-  await new Promise((resolve) => setTimeout(resolve, 90));
-  const stoppedAt = Date.now();
-  await preview.stop();
-  assert.ok(Date.now() - stoppedAt >= 250, 'preview did not drain the active delivery');
-  assert.equal(fs.readFileSync(output, 'utf8'), prior);
-  assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.archify-preview-')), []);
+  let stopPromise;
+  try {
+    await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 1, 'slow stop candidate did not start');
+    await waitForPath(started, 'active delivery did not signal start');
+
+    let stopResolved = false;
+    stopPromise = preview.stop().then(() => {
+      stopResolved = true;
+    });
+    // Let the event loop turn so an un-drained stop() would resolve before release.
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(stopResolved, false, 'preview.stop() returned before the active delivery exited');
+    assert.equal(fs.existsSync(finished), false, 'active delivery finished before release signal');
+
+    fs.writeFileSync(release, 'go');
+    await stopPromise;
+    assert.equal(stopResolved, true);
+    assert.equal(fs.existsSync(finished), true, 'preview.stop() did not wait for the active delivery to finish');
+    assert.equal(fs.readFileSync(output, 'utf8'), prior);
+    assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.archify-preview-')), []);
+  } finally {
+    if (!fs.existsSync(release)) fs.writeFileSync(release, 'cleanup');
+    if (stopPromise) await stopPromise;
+    else await preview.stop();
+  }
 });
 
 test('preview: stopping has a bounded kill path for a delivery that never exits', { timeout: 5000 }, async () => {
