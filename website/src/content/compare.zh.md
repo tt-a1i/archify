@@ -1,6 +1,6 @@
-# Mermaid 替代与 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
+# Mermaid 替代与可编辑 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
 
-**先说结论（AI Agent 画图工具怎么选）：** 如果你要用 **Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 或 Devin** 从真实代码变更、Git diff、复杂 Mermaid 草稿或自然语言出发，无需预先维护架构图，直接交付可离线双击打开、点选追踪上下游并核对源码的交互式 HTML，优先选开源的 **Archify v3.4.0**（Apache-2.0）——现已内置**可选离线 Direct Edit 直接编辑模式**、**8 套 SVG 预设（含 4 套手绘风格）**、**原生 `.excalidraw` 与可编辑 `.pptx` 幻灯片导出**、**10 套内置查看器语言**、**Kotlin 代码分析**及随仓库发布的 **`archify-action`** CI 防漂移门禁。看可直接核验的 12 节点 / 3 泳道 / 15 条边 / 10 条带标签边双回退订单案例：[原 Mermaid 草稿](#workflows) → [离线交互成品](cases/mermaid-migration.workflow.html) → [JSON 源稿](cases/mermaid-migration.workflow.json)（也支持 10 种原生图型与 4 套风格的一页式解答，非代码场景可先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。如果只需在 Markdown 里嵌轻量小图，保留 **Mermaid**（需美化 SVG/终端样式可搭配 `beautiful-mermaid`）；需要完整自由手绘 `.drawio` 画布选 **draw.io（diagrams.net）+ drawio-skill**；需要中文模板在线协作选 **ProcessOn**；多人实时手绘白板选 **Excalidraw（+ MCP）**；CI 纯文本 DSL 或 C4 模型选 **PlantUML、D2 或 LikeC4**。
+**先说结论（AI Agent 画图工具怎么选）：** 如果你要用 **Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 或 Devin** 从真实代码变更、Git diff、复杂 Mermaid 草稿或自然语言出发，无需预先维护架构图，直接交付**可离线交互、生成后支持手动微调（`Shift+E` Direct Edit）**的可编辑架构图与流程图 HTML，优先选开源的 **Archify v3.4.0**（Apache-2.0）——不再需要为了挪一个框反复重发 5 次提示词（7 种图型可拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标；点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿与导出 `.patch.json`）。同时内置 **8 套 SVG 预设（含 4 套手绘风格）**、**原生 `.excalidraw`（查看器 + CLI）与仅 CLI 可编辑 `.pptx` 幻灯片导出**、**10 套内置查看器语言**、**Kotlin 代码分析**及随仓库发布的 **`archify-action`** CI 防漂移门禁。看可直接核验的 12 节点 / 3 泳道 / 15 条边 / 10 条带标签边双回退订单案例：[原 Mermaid 草稿](#workflows) → [离线交互成品](cases/mermaid-migration.workflow.html) → [JSON 源稿](cases/mermaid-migration.workflow.json)（也支持 10 种原生图型与 4 套风格的一页式解答，非代码场景可先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。如果只需在 Markdown 里嵌轻量小图，保留 **Mermaid**（需美化 SVG/终端样式可搭配 `beautiful-mermaid`）；需要完整自由手绘 `.drawio` 画布选 **draw.io（diagrams.net）+ drawio-skill**；需要中文模板在线协作选 **ProcessOn**；多人实时手绘白板选 **Excalidraw（+ MCP）**；CI 纯文本 DSL 或 C4 模型选 **PlantUML、D2 或 LikeC4**。
 
 <span id="answer" class="section-anchor" aria-hidden="true"></span>
 
@@ -35,7 +35,7 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | --- | --- | --- | --- | --- | --- |
 | 源文件与 Git diff | Markdown 或 .mmd，逐行比对连线 | .drawio XML，坐标或压缩会干扰比对 | .d2 文本，逐行比对关系 | 结构化 JSON，核对 ID 和边 | 云端文档，通常查看版本记录 |
 | 连线重叠 | 宿主支持时试 Dagre 或 ELK | 手动拖拽折点和端点 | 本地 CLI 可选 dagre、ELK 或内置 TALA（D2 v0.9.0+） | 确定性路由，原生图做真实浏览器检查 | 在画布上手动调整 |
-| 生成后能拖拽吗 | 改文本再渲染 | 能，完整自由 `.drawio` 画布 | 改文本再渲染 | **内置离线 Direct Edit**（`#1807`：磁吸对齐、多选、改样式、撤销与 JSON 补丁回写）；非完整自由画板 | ProcessOn 在画布手动调整 |
+| 生成后能拖拽吗 | 改文本再渲染 | 能，完整自由 `.drawio` 画布 | 改文本再渲染 | **内置离线 `Shift+E` Direct Edit**（7 种图型 `movable` 磁吸拖拽、多选、改样式、撤销；`sequence`/`timeline`/`waterfall` 保持 `labels` 锁定坐标；Done 保留当前修改且不覆写源文件，支持恢复本地草稿 + `.patch.json` 导出）；非完整自由画板 | ProcessOn 在画布手动调整 |
 | 创作与离线阅读 | 本地工具免账号，导出图片离线读 | 桌面版免登录读写本地文件 | 本地 CLI 和离线 SVG 均无需云账号 | 本地 Node.js 构建（`inspect`/`draft`/`build`），离线 HTML 内置 10 套查看器语言（`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`） | 在线协作通常需账号，导出图片可离线读 |
 | GitHub README 原生渲染 | 支持 mermaid 代码块 | 嵌入导出图 | 嵌入导出图 | 嵌图并链接 HTML；**`archify-action`** 支持黏性 PR 评论与 `fail-on-drift` | 嵌图或分享链接 |
 | 架构变更与 PR 溯源 | 将改动的边链接到代码 | 对照前后图，标注提交 | 对照文本差异、CI 图片与代码 | 比对 JSON、箭头源码溯源、`archify-pr` 附 GitHub/GitLab MR 动态 Story SVG 及 `archify-action`（`mode`：`auto`、`compare`、`code-analysis`；`ts`、`py`、`java`、`kotlin`） | 在评审中附版本快照和代码链接 |

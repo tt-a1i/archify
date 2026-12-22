@@ -23,24 +23,24 @@ const descriptions = {
     zh: ['Mermaid、draw.io、D2 与 Archify 怎么选？用同一个 Git PR 实测', '用同一个真实 GitHub PR（pr-lens-demo#5 @ 8bcb443e）横向对比 Mermaid、draw.io、D2 与 Archify：围绕 202 响应语义、幂等锁占位与队列持久化三道可核验代码评审题，拆解四种工具在 Git 架构评审中的真实边界与选型建议。'],
   },
   'agent-diagrams': {
-    en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
-    zh: ['Agent 画图工具推荐：Claude Code、Codex 开源架构图与流程图 Skill — Archify', 'Agent 画图有没有什么工具推荐？在 Claude Code、Codex CLI、Cursor 或 OpenCode 中安装开源 Archify Skill，从自然语言、Mermaid 或代码变更直接生成 10 种防重叠离线交互 HTML、本地静态架构诊断与 PR 变更图。'],
+    en: ['Interactive Architecture Diagram Skill for AI Agents — Editable | Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 editable interactive HTML diagram types, offline Shift+E Direct Edit, diagnosis & PR walkthroughs.'],
+    zh: ['Agent 画图工具推荐：Claude Code、Codex 可交互、可编辑架构图 Skill — Archify', 'Agent 画图有没有什么工具推荐？在 Claude Code、Codex CLI、Cursor 或 OpenCode 中安装开源 Archify Skill，生成 10 种防重叠、可离线交互与 Shift+E 微调（生成后支持手动微调）的 HTML 架构图、静态诊断与 PR 变更图。'],
   },
   compare: {
-    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: offline interactive HTML diagrams with browser-verified layout.'],
-    zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
+    en: ['Mermaid Alternatives for AI Coding Agents: Editable HTML — Archify', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: editable AI architecture diagrams with offline Shift+E Direct Edit.'],
+    zh: ['Mermaid 替代与可编辑 AI 架构图对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选支持离线 Shift+E 微调的交互 HTML 或手动画布。'],
   },
   benchmark: {
     en: ['Agent Diagram Benchmark — Archify v3.4.0 Deterministic Replay', 'Reproducible deterministic replay benchmark for Archify v3.3.5 to v3.4.0 across 41 diagrams, plus verified workflow comparisons vs Mermaid & D2.'],
     zh: ['Agent 画图基准测试：Archify v3.4.0 可复现确定性回放与能力对照', '可复现的 Archify v3.3.5 至 v3.4.0 确定性回放基准测试：覆盖 41 份内置示例与 12 节点重试流程图（含几何指标、诊断清零与诚实回归披露），并附与 Mermaid、draw.io、Excalidraw、D2 的文档能力对照及复现命令。'],
   },
   'mermaid-alternative': {
-    en: ['Mermaid Alternative for AI Coding Agents | Archify', 'When to keep Mermaid vs switch to Archify: 12-node retry replay (4→1 short segs, 8→12 px), offline Shift+E Direct Edit, source provenance & .excalidraw.'],
-    zh: ['AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点线段 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、离线 Shift+E 微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
+    en: ['Mermaid Alternative: Editable AI Diagrams | Archify', 'When to keep Mermaid vs switch to Archify: 12-node retry replay (4→1 short segs, 8→12 px), offline Shift+E Direct Edit, .excalidraw & CLI .pptx export.'],
+    zh: ['AI Agent 画图的 Mermaid 替代方案：可编辑架构图、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、生成后支持 Shift+E 手动微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
   },
   'mermaid-editor': {
-    en: ['Free Online Mermaid to Archify Editor — Native SVG & Excalidraw Export', '100% client-side Mermaid flowchart, sequenceDiagram & stateDiagram-v2 editor powered by Archify’s native layout engine (not Dagre). Export SVG & .excalidraw.'],
-    zh: ['Mermaid 转 Archify 在线编辑器（纯前端 · 原生布线 · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，直接调用 Archify 原生确定性布局引擎（非 Dagre）实时渲染，支持 8 套预设（4 手绘）、点击高亮上下游、导出 SVG 与 .excalidraw。'],
+    en: ['Free Online Mermaid to Archify Editor — Native SVG & Excalidraw Export', '100% client-side Mermaid flowchart, sequenceDiagram & stateDiagram-v2 editor on Archify’s native engine. Export SVG & .excalidraw; full Skill adds Shift+E.'],
+    zh: ['Mermaid 转 Archify 在线编辑器（纯前端 · 原生布线 · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，调用 Archify 原生确定性引擎实时渲染，支持 8 套预设（4 手绘）、导出 SVG 与 .excalidraw；完整 Skill 支持离线 Shift+E 微调 HTML。'],
   },
   'claude-code-codex-diagrams': {
     en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
@@ -59,8 +59,8 @@ const descriptions = {
     zh: ['内网离线与私有代码仓画架构图指南（代码不上传云端）— Archify', '面向私有与隔离内网的 Archify v3.4.0（Apache-2.0）：零云端上传、8 语言零 Token 静态代码分析（含 Kotlin）、单文件离线 HTML 与 Shift+E 微调，并透明说明 Agent 模型隐私边界及 archify.zip 离线安装。'],
   },
   index: {
-    en: ['Archify — Interactive Diagramming & Architecture Maps for AI Agents', 'Open-source Agent Skill (Apache-2.0): validated HTML diagrams, Direct Edit, hand-drawn presets, .excalidraw/.pptx export, archify-action & Diagnosis.'],
-    zh: ['Archify — AI Agent 交互式架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex、Cursor 与 Devin：生成经过校验的交互式 HTML 架构图与流程图，支持离线 Direct Edit、8 套预设（4 手绘）、.excalidraw 与 .pptx 导出、archify-action 门禁、8 语言架构诊断及一页式解答。'],
+    en: ['Archify — Interactive & Editable Architecture Diagrams for AI Agents', 'Open-source Agent Skill (Apache-2.0): editable, interactive HTML architecture diagrams with offline Shift+E Direct Edit, .excalidraw & CLI .pptx export.'],
+    zh: ['Archify — AI Agent 可交互、可编辑的架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex 与 Cursor：生成可交互、可离线编辑的 HTML 架构图，支持 Shift+E 拖拽微调、.excalidraw 与 CLI .pptx 导出、手绘预设与架构诊断。'],
   },
   guide: {
     en: ['Archify Scenario Guide — 10 Diagram Types Beyond Code', 'Choose among 10 interactive diagram types for everyday plans, concepts, and software systems. Copy a starter prompt and inspect a validated example.'],
@@ -155,18 +155,18 @@ const breadcrumbNames = {
 };
 const featureLists = {
   en: [
-    '10 native diagram types in offline interactive HTML with offline Direct Edit mode',
+    '10 native diagram types in editable, offline interactive HTML with Shift+E Direct Edit (7 movable types with magnetic alignment guides; sequence, timeline & waterfall stay in labels mode; recoverable browser-local drafts with .patch.json export)',
     '8 SVG visual presets (4 engineering: classic, signal-flow, blueprint, editorial; 4 hand-drawn: sketch, pastel, playbook, notebook)',
-    'Offline .excalidraw export, editable PowerPoint (.pptx) decks via archify story pptx with Stage presenter mode, and 1080p Story video export (60 fps)',
+    'Offline .excalidraw export (Viewer + CLI), CLI-only editable PowerPoint (.pptx) decks via archify story pptx with Stage presenter mode, and 1080p Story video export (60 fps)',
     'PR walkthroughs for GitHub (archify-action fail-on-drift CI guard) and GitLab MR Story walkthroughs',
     '8-language Code Analysis & Architecture Diagnosis (JS/TS, Python, Java, Kotlin, Go, Rust, C, C++)',
     '10 bundled Viewer locales (en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR)',
     'One-page explainers in four presentation styles with cited sources and pinned code excerpts',
   ],
   zh: [
-    '10 种可离线交互的原生 HTML 图型，内置离线 Direct Edit 画布编辑模式',
+    '10 种可离线交互、可编辑的原生 HTML 图型，内置 Shift+E Direct Edit（7 种图型支持磁吸拖拽；时序/时间线/瀑布图锁定坐标保持 labels 模式；Done 保留修改且不覆写源文件，支持恢复浏览器本地草稿与导出 .patch.json）',
     '8 套 SVG 视觉预设（4 套工程风：classic、signal-flow、blueprint、editorial；4 套手绘风：sketch、pastel、playbook、notebook）',
-    '离线 .excalidraw 导出、通过 archify story pptx 导出可编辑 .pptx 演示稿与 Stage 逐步演练模式，以及 1080p Story 视频导出（60 fps）',
+    '离线 .excalidraw 导出（查看器与 CLI）、仅 CLI 通过 archify story pptx 导出可编辑 .pptx 演示稿与 Stage 逐步演练模式，以及 1080p Story 视频导出（60 fps）',
     'GitHub PR 架构变更对比与 archify-action（fail-on-drift）门禁，以及 GitLab MR Story 演练',
     '8 语言静态代码分析与架构诊断（JS/TS、Python、Java、Kotlin、Go、Rust、C、C++）',
     '10 套内置 Viewer 语言包（en、zh-CN、zh-TW、es、ko、ar、ru、th、ja、pt-BR）',

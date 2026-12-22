@@ -48,8 +48,8 @@ const artifactExt = cloudflare ? '' : '.html';
         <span data-i18n="hero-badge">{productChannel === 'development' ? "Development Agent Skill · see what's new" : "Stable Agent Skill · see what's new"}</span>
         <span class="eyebrow-arrow" aria-hidden="true">→</span>
       </a>
-      <h1 data-i18n="hero-h1"><span class="l">Interactive diagrams</span><span class="l">for AI agents, <em>verified.</em></span></h1>
-      <p class="hero-sub fade-up d2" data-i18n="hero-sub">Turn ideas, docs, or codebases into validated, interactive HTML architecture, workflow, and sequence diagrams with Claude Code, Codex, Cursor, and Devin. Includes offline Direct Edit, 4 hand-drawn styles, .excalidraw and .pptx export, Architecture Diagnosis, and PR walkthroughs — plus one-page explainers for everyday plans and deep dives.</p>
+      <h1 data-i18n="hero-h1"><span class="l">Interactive &amp; editable</span><span class="l">diagrams for AI agents, <em>verified.</em></span></h1>
+      <p class="hero-sub fade-up d2" data-i18n="hero-sub">Turn ideas, docs, or codebases into validated HTML diagrams you can both explore and edit offline — no more re-prompting 5 times just to move one box. Open any generated diagram and press Shift+E for Direct Edit with magnetic alignment guides (movable on 7 types; labels on sequence, timeline &amp; waterfall), or export .excalidraw and CLI .pptx decks. Works with Claude Code, Codex, Cursor, and Devin.</p>
       <div class="hero-actions fade-up d3">
         <div class="cmd-chip">
           <span data-en="Paste into your agent to install" data-zh="复制给 Agent 安装">Paste into your agent to install</span>
@@ -84,6 +84,11 @@ const artifactExt = cloudflare ? '' : '.html';
           <span data-i18n="hero-stars">stars on GitHub</span>
         </a>
       </div>
+      <a class="hero-edit-pill fade-up d4" href={`gallery/artifacts/agent-tool-call.workflow${artifactExt}`} target="_blank" rel="noopener">
+        <kbd>Shift+E</kbd>
+        <span data-en="Open a live demo to try offline Direct Edit — drag nodes with snap guides" data-zh="打开独立演示成品，按 Shift+E 离线体验 Direct Edit 磁吸拖拽微调">Open a live demo to try offline Direct Edit — drag nodes with snap guides</span>
+        <span aria-hidden="true">↗</span>
+      </a>
     </div>
   </section>
 
@@ -407,7 +412,7 @@ const artifactExt = cloudflare ? '' : '.html';
       <details class="shortcut-drawer fade-up d2">
         <summary class="shortcut-summary">
           <span data-i18n="kbd-label">Inside every artifact</span>
-          <span class="shortcut-hint" data-en="12 viewer keyboard shortcuts · click to expand" data-zh="12 个 Viewer 键盘快捷键 · 点击展开">12 viewer keyboard shortcuts · click to expand</span>
+          <span class="shortcut-hint" data-en="13 viewer keyboard shortcuts · click to expand" data-zh="13 个 Viewer 键盘快捷键 · 点击展开">13 viewer keyboard shortcuts · click to expand</span>
         </summary>
         <div class="shortcut-box">
           <div class="shortcut-rows">
@@ -419,6 +424,7 @@ const artifactExt = cloudflare ? '' : '.html';
             <div class="shortcut-row"><span data-i18n="kbd-lens">Compare semantic kinds</span><kbd>L</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-present">Presentation stage</span><kbd>F</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-export">Open export menu</span><kbd>E</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-edit">Direct Edit (offline)</span><kbd>Shift+E</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-focus">Focus node</span><kbd>Enter</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-zoom">Reading depth / reset</span><kbd>+ − 0</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-nav">Navigate menu</span><kbd>↑ ↓</kbd></div>
