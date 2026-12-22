@@ -954,6 +954,8 @@ test('class: quoted parameter literals preserve commas and spacing verbatim', as
           { name: 'escapedQuote', parameters: 'value: Literal["a\\",b"]', returns: 'Result' },
           { name: 'mixed', parameters: 'first: Literal["a,b"], second: int', returns: 'Result' },
           { name: 'tightComma', parameters: 'first: int,second: str', returns: 'Result' },
+          { name: 'lifetime', parameters: "x: &'a str, y: int", returns: 'Result' },
+          { name: 'twoLifetimes', parameters: "x: &'a str, y: &'b str", returns: 'Result' },
         ],
         row: 0,
         col: 0,
@@ -986,8 +988,23 @@ test('class: quoted parameter literals preserve commas and spacing verbatim', as
   assert.ok(memberLines.includes('escapedQuote(value: Literal["a\\",b"])'), memberLines.join('\n'));
   assert.ok(memberLines.includes('mixed(first: Literal["a,b"], second: int)'), memberLines.join('\n'));
   assert.ok(memberLines.includes('tightComma(first: int,second: str)'), memberLines.join('\n'));
+  assert.ok(memberLines.includes("lifetime(x: &'a str, y: int)"), memberLines.join('\n'));
+  assert.ok(memberLines.includes("twoLifetimes(x: &'a str, y: &'b str)"), memberLines.join('\n'));
+  assert.ok(
+    memberTags.some((raw) => raw.includes('lifetime') && raw.includes('<tspan class="cl-param">y</tspan>')),
+    memberTags.join('\n'),
+  );
+  assert.ok(
+    memberTags.some((raw) => raw.includes('twoLifetimes') && raw.includes('<tspan class="cl-param">y</tspan>')),
+    memberTags.join('\n'),
+  );
 
-  // Multi-line wrapping via wrapMember() splits between parameters, not inside quotes.
+  // Multi-line wrapping via wrapMember() splits between parameters, not inside quotes,
+  // and memberSpans() keeps the entire quoted literal inside cl-type-ref.
   assert.ok(memberLines.some((line) => line.trim() === 'first: Literal["a, b"],'), memberLines.join('\n'));
+  assert.ok(
+    memberTags.some((raw) => raw.includes('<tspan class="t-muted cl-type-ref">Literal[&quot;a, b&quot;]</tspan><tspan class="t-muted cl-punct">,</tspan>')),
+    memberTags.join('\n'),
+  );
   assert.ok(memberLines.some((line) => line.trim() === 'second: int'), memberLines.join('\n'));
 });
