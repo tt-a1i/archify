@@ -58,6 +58,29 @@ test('the homepage retains its footer catalog link alongside the top entry', () 
   assert.ok(nodes(footer).some(node => node.tagName === 'a' && new URL(attr(node, 'href'), baseUri).href === `${origin}community${extension}`));
 });
 
+test('built pages localize navigation aria-labels and default to the light theme-color', () => {
+  for (const lang of ['en', 'zh']) for (const page of pages) {
+    const file = page === 'index' ? (lang === 'zh' ? 'zh.html' : 'index.html') : `${lang === 'zh' ? 'zh/' : ''}${page}.html`;
+    const all = nodes(parse(fs.readFileSync(new URL(file, output), 'utf8')));
+    const nav = all.find(node => node.tagName === 'nav' && hasClass(node, 'site-nav'));
+    assert.equal(attr(nav, 'aria-label'), lang === 'zh' ? '主导航' : 'Primary navigation', file);
+    const toggle = nodes(nav).find(node => hasClass(node, 'btn-theme'));
+    assert.equal(attr(toggle, 'aria-label'), lang === 'zh' ? '切换到深色主题' : 'Switch to dark theme', file);
+    const logo = attr(nodes(nav).find(node => hasClass(node, 'nav-logo')), 'aria-label');
+    if (page !== 'index') assert.match(logo, lang === 'zh' ? /^(返回 )?Archify (首页|项目主页)$/ : /Archify (home|project page)$/, file);
+    if (page !== 'contributors') { // contributors uses ContributorLayout
+      const meta = all.find(node => node.tagName === 'meta' && attr(node, 'name') === 'theme-color');
+      assert.equal(attr(meta, 'content'), '#f5f6f3', file);
+    }
+  }
+});
+
+test('mermaid editor aria-labels come from the localized copy', () => {
+  const source = fs.readFileSync(new URL('../src/scripts/mermaid-editor-client.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /'aria-label': ['"`]/);
+  for (const label of ['编辑器工具栏', '缩小', '放大', '缩放控制', '起始示例']) assert.ok(source.includes(`'${label}'`), label);
+});
+
 
 test('both localized homepages link to the existing architecture source case', () => {
   for (const lang of ['en', 'zh']) {
