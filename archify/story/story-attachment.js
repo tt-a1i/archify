@@ -3,13 +3,13 @@
     const payload=JSON.parse(document.querySelector('#archify-story-payload').textContent),root=document.documentElement;
     const motion=document.querySelector('#btn-motion'),label=document.querySelector('#motion-label'),diagram=document.querySelector('.diagram-container'),exportMenu=document.querySelector('#export-menu');
     if(!motion||!diagram||!exportMenu||!window.Archify?.motionGovernor)throw Error('The native Viewer does not provide the story entry points.');
-    const messages=payload.messages[Archify.locale]||payload.messages.en;
+    const locale=Archify.locale||'en',messages={...(payload.messages.en||{}),...(payload.messages[locale]||{})};
     for(const [key,value]of Object.entries(messages))if(!Object.hasOwn(archifyI18nData.messages,key))archifyI18nData.messages[key]=value;
     let page,player,loading,view='native',resumeNative,wasPlaying=false,scrubbing=false,job,statusTimer,controlFrame,viewVersion=0;
     const nativeInert=diagram.inert;
     const decode=()=>page??=new TextDecoder().decode(Uint8Array.from(atob(payload.html),c=>c.charCodeAt(0)));
     const element=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
-    const panel=element('section','story-panel');panel.lang='en';panel.hidden=true;panel.setAttribute('aria-label','Story');diagram.after(panel);
+    const panel=element('section','story-panel');panel.lang=locale;panel.hidden=true;panel.setAttribute('aria-label',viewerText('story.panel'));diagram.after(panel);
     const cards=document.querySelector('#reader-rail > .cards')||document.querySelector('.container > .cards'),cardsHome=document.createComment('Native notes position');
     function showNotes(active){
       if(active&&cards&&!cardsHome.isConnected){cards.before(cardsHome);cards.classList.replace('cards','story-notes');panel.after(cards);}
@@ -28,8 +28,8 @@
     const appearanceObserver=new MutationObserver(syncAppearance);
     appearanceObserver.observe(root,{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
     if(diagram.querySelector('svg'))appearanceObserver.observe(diagram.querySelector('svg'),{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
-    const controls=element('div','story-panel-controls'),play=element('button','','Play'),track=element('div','story-panel-track'),range=element('input'),clock=element('span','story-panel-clock','00:00 / 00:00'),sound=element('button','','Sound on');
-    range.type='range';range.min=0;range.step=1/60;range.value=0;range.setAttribute('aria-label','Story playback position');
+    const controls=element('div','story-panel-controls'),play=element('button','',viewerText('story.play')),track=element('div','story-panel-track'),range=element('input'),clock=element('span','story-panel-clock','00:00 / 00:00'),sound=element('button','',viewerText('story.soundOn'));
+    range.type='range';range.min=0;range.step=1/60;range.value=0;range.setAttribute('aria-label',viewerText('story.position'));
     play.type=sound.type='button';
     play.setAttribute('aria-pressed','false');sound.setAttribute('aria-pressed','true');
     track.append(range);controls.append(play,track,clock,sound);panel.append(controls);
@@ -47,12 +47,12 @@
     new MutationObserver(refresh).observe(root,{attributes:true,attributeFilter:['data-motion']});
     function loadFrame(frame,frozenAppearance,render=false){
       return new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>reject(Error('The story could not initialize.')),15000);
+        const timer=setTimeout(()=>reject(Error(viewerText('story.initializing'))),15000);
         frame.addEventListener('load',async()=>{
           try{
             const win=frame.contentWindow;await win.document.fonts.ready;
             for(let i=0;i<200&&!win.storyReady;i++)await new Promise(r=>setTimeout(r,20));
-            if(!win.storyReady)throw Error('The story could not initialize.');win.Story.pause();win.Story.setAppearance(frozenAppearance||appearance());clearTimeout(timer);resolve(win);
+            if(!win.storyReady)throw Error(viewerText('story.initializing'));win.Story.pause();win.Story.setAppearance(frozenAppearance||appearance());clearTimeout(timer);resolve(win);
           }catch(error){clearTimeout(timer);reject(error);}
         },{once:true});
         let html=decode().replace('<body>','<body class="export">');
@@ -62,7 +62,7 @@
     }
     async function ensurePlayer(){
       if(loading)return loading;
-      player=element('iframe');player.title='Diagram story';player.allow='autoplay';loading=loadFrame(player);panel.prepend(player);
+      player=element('iframe');player.title=viewerText('story.player');player.allow='autoplay';loading=loadFrame(player);panel.prepend(player);
       try{
         const win=await loading;
         range.max=win.Story.duration;
@@ -95,10 +95,10 @@
         const timeLabel=format(time)+' / '+format(s.duration);
         if(clock.textContent!==timeLabel)clock.textContent=timeLabel;
         if(play.getAttribute('aria-pressed')!==String(s.playing)){
-          play.textContent=s.playing?'Pause':'Play';play.setAttribute('aria-pressed',String(s.playing));
+          play.textContent=s.playing?viewerText('story.pause'):viewerText('story.play');play.setAttribute('aria-pressed',String(s.playing));
         }
         if(sound.getAttribute('aria-pressed')!==String(s.sound)){
-          sound.textContent=s.sound?'Sound on':'Sound off';sound.setAttribute('aria-pressed',String(s.sound));
+          sound.textContent=s.sound?viewerText('story.soundOn'):viewerText('story.soundOff');sound.setAttribute('aria-pressed',String(s.sound));
         }
       }
       if(view==='story')controlFrame=requestAnimationFrame(tick);
@@ -116,34 +116,34 @@
     },true);
     document.querySelector('#btn-present')?.addEventListener('click',event=>{if(view!=='story')return;event.preventDefault();event.stopImmediatePropagation();(document.fullscreenElement?document.exitFullscreen():panel.requestFullscreen()).catch(showError);},true);
     const defaultFormat='webm',section=element('div','export-menu-section');
-    section.lang='en';section.setAttribute('role','group');section.setAttribute('aria-label','Story');
+    section.lang=locale;section.setAttribute('role','group');section.setAttribute('aria-label',viewerText('story.exportGroup'));
     const nativeVideo=exportMenu.querySelector('[data-format="webm"]');
     const videoButtons=[[defaultFormat,'WebM'],['mp4','MP4']].map(([format,label])=>{
       const button=element('button'),copy=element('span','export-item-copy');
       button.type='button';button.dataset.action='story-video';button.dataset.storyFormat=format;button.setAttribute('role','menuitem');button.tabIndex=-1;
-      copy.append(element('strong','','Story video · '+label),element('small','hint','1080p · 60 fps'));button.append(copy);
+      copy.append(element('strong','',viewerText('story.exportVideo')+' · '+label),element('small','hint',viewerText('story.exportHint')));button.append(copy);
       if(nativeVideo)button.style.setProperty('--story-export-icon',getComputedStyle(nativeVideo,'::before').maskImage);
       button.onclick=()=>{if(!button.disabled)downloadVideo(format).catch(showError);};
       section.append(button);return button;
     });
     exportMenu.append(section);
-    const status=element('div','story-export-status'),statusText=element('span'),cancel=element('button','','Cancel');status.lang='en';status.setAttribute('role','status');status.hidden=true;cancel.type='button';status.append(statusText,cancel);document.body.append(status);cancel.onclick=()=>job?.abort();
+    const status=element('div','story-export-status'),statusText=element('span'),cancel=element('button','',viewerText('story.cancel'));status.lang=locale;status.setAttribute('role','status');status.hidden=true;cancel.type='button';status.append(statusText,cancel);document.body.append(status);cancel.onclick=()=>job?.abort();
     function message(text,cancellable=false){clearTimeout(statusTimer);status.hidden=false;statusText.textContent=text;cancel.hidden=!cancellable;if(!cancellable)statusTimer=setTimeout(()=>status.hidden=true,6000);}
-    function showError(error){message(error.name==='AbortError'?'Export cancelled.':error.message||String(error));}
+    function showError(error){message(error.name==='AbortError'?viewerText('story.cancelled'):error.message||String(error));}
     async function render(kind,options={}){
       const writer=kind==='video'?options.writer:undefined;
-      if(job){try{await writer?.abort();}catch{}throw Error('A story export is already running.');}job=new AbortController();const controller=job,frame=element('iframe','story-render-frame');frame.title='Story export';frame.setAttribute('aria-hidden','true');
-      videoButtons.forEach(button=>{button.disabled=true;});message(kind==='video'?'Preparing story video · 1080p · 60 fps…':'Exporting story image…',true);
+      if(job){try{await writer?.abort();}catch{}throw Error(viewerText('story.exportRunning'));}job=new AbortController();const controller=job,frame=element('iframe','story-render-frame');frame.title=viewerText('story.exportFrame');frame.setAttribute('aria-hidden','true');
+      videoButtons.forEach(button=>{button.disabled=true;});message(kind==='video'?viewerText('story.preparingVideo'):viewerText('story.exportingImage'),true);
       const sourceTime=options.time??state().time,ready=loadFrame(frame,appearance(),true);document.body.append(frame);
       try{
         const win=await ready;win.Story.setSound(false);
         const format=options.format??defaultFormat;
-        const videoOptions={...options,format,signal:controller.signal,onProgress:event=>{message('Exporting story video · '+Math.round(event.fraction*100)+'% · '+format.toUpperCase()+' · 1080p · 60 fps',true);options.onProgress?.(event);}};
+        const videoOptions={...options,format,signal:controller.signal,onProgress:event=>{message(viewerText('story.exportProgress',{percent:Math.round(event.fraction*100),format:format.toUpperCase()}),true);options.onProgress?.(event);}};
         const blob=kind==='video'?(writer?await win.StoryExport.writeVideo(writer,videoOptions):await win.StoryExport.video(videoOptions)):await win.StoryExport.image({time:sourceTime,signal:controller.signal,format:kind});
-        if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
+        if(controller.signal.aborted)throw new DOMException(viewerText('story.cancelled'),'AbortError');
         if(writer)await writer.close();
         root.dataset.lastStoryExportFormat=kind==='video'?format:kind;root.dataset.lastStoryExportWidth='1920';root.dataset.lastStoryExportHeight='1080';root.dataset.lastStoryExportFps=kind==='video'?'60':'0';root.dataset.lastStoryExportBytes=blob.size;
-        message('Story '+(kind==='video'?'video':'image')+' exported.');return writer?blob:new Blob([blob],{type:blob.type});
+        message(kind==='video'?viewerText('story.videoExported'):viewerText('story.imageExported'));return writer?blob:new Blob([blob],{type:blob.type});
       }catch(error){try{await writer?.abort(error);}catch{}showError(error);throw error;}
       finally{frame.remove();job=undefined;videoButtons.forEach(button=>{button.disabled=false;});}
     }
