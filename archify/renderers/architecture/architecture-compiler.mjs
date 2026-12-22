@@ -35,7 +35,7 @@ import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
-export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy, prepared } = {}) {
+export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy, prepared, placementMemo } = {}) {
   const grid = gridLayout(arch);
 
   const LEGEND_CATALOG = [
@@ -145,6 +145,24 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
 
   const initialComponents = prepared?.boxes ?? new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
+  const compactBanks = placementStrategy === 'compact-banks';
+  const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
+  if (placementMemo && !prepared && !banks && placementStrategy !== 'wrapped-ranks') {
+    const entries = [...initialComponents.values()];
+    if (entries.every(b => isFinitePoint(b.x, b.y, b.width, b.height))) {
+      const key = JSON.stringify([
+        Boolean(reflow),
+        Boolean(placementStrategy),
+        !placementStrategy || placementStrategy === 'balanced-hub',
+        entries.map(b => [b.id, b.x, b.y, b.width, b.height, b.channelRows ?? null]),
+      ]);
+      placementMemo.key = key;
+      if (placementMemo.cache.has(key)) {
+        placementMemo.hit = true;
+        return null;
+      }
+    }
+  }
   const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
 
   // Change-marked reviews also keep routes off boundary titles (and their change
@@ -223,8 +241,6 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const routable = new Map([...components].filter(([, box]) => isFinitePoint(box.x, box.y, box.width, box.height)));
   // The bank planners supply their own boxes, ports and routes. A search
   // on the unrelated ranked placement cannot improve any of them.
-  const compactBanks = placementStrategy === 'compact-banks';
-  const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
   if (!banks) state.router = prepared?.router ?? makeRouter(routable);
 
   // The ordinary placement passes share this allowance. Larger scenes

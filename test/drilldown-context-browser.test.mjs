@@ -34,13 +34,13 @@ test('local sibling navigation preserves reader context, authored overrides and 
   const child = path.join(root, 'drilldown-integrations.html');
   fs.copyFileSync(path.join(skillRoot, '..', 'examples/drilldown-integrations.html'), child);
   const parent = path.join(root, 'drilldown-platform.html');
-  for (const authored of ['', '?theme=light&embed=0&present=0', '#focus=gateway', '?theme=light&embed=0&present=0#focus=gateway']) {
+  for (const authored of ['', '?theme=light&embed=0&present=0&tooltips=on', '#focus=gateway', '?theme=light&embed=0&present=0&tooltips=on#focus=gateway']) {
     const spec = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/drilldown-platform.architecture.json')));
     spec.components.find(node => node.href).href = `drilldown-integrations.html${authored}`;
     const input = path.join(root, 'parent.json');
     fs.writeFileSync(input, JSON.stringify(spec));
     execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, parent]);
-    await loaded(() => send('Page.navigate', { url: pathToFileURL(parent).href + '?theme=dark&embed=1&present=1' }));
+    await loaded(() => send('Page.navigate', { url: pathToFileURL(parent).href + '?theme=dark&embed=1&present=1&tooltips=off' }));
     const exported = await run(`(async () => {
       var blob;
       var create = URL.createObjectURL;
@@ -80,11 +80,13 @@ test('local sibling navigation preserves reader context, authored overrides and 
       await send('Input.dispatchMouseEvent', { type:'mouseReleased', x:target.x, y:target.y, button:'left', clickCount:1 });
     });
     const state = await run(`({ href:location.href, theme:document.documentElement.dataset.theme,
-      embed:document.documentElement.dataset.embed || null, present:document.documentElement.dataset.present || null })`);
+      embed:document.documentElement.dataset.embed || null, present:document.documentElement.dataset.present || null,
+      tooltips:document.documentElement.dataset.hoverTooltips || null })`);
     assert.equal(path.basename(fileURLToPath(new URL(state.href))), 'drilldown-integrations.html');
     assert.equal(state.theme, authored.startsWith('?') ? 'light' : 'dark');
     assert.equal(state.embed, authored.startsWith('?') ? null : 'true');
     assert.equal(state.present, authored.startsWith('?') ? null : 'true');
+    assert.equal(state.tooltips, authored.startsWith('?') ? 'on' : 'off');
     if (authored.includes('#')) assert.equal(new URL(state.href).hash, '#focus=gateway');
     // The parent may be embedded, so trigger its same Back handler directly.
     await loaded(() => run("document.getElementById('btn-parent-back').click()"));
@@ -93,5 +95,6 @@ test('local sibling navigation preserves reader context, authored overrides and 
     assert.equal(back.searchParams.get('theme'), 'dark');
     assert.equal(back.searchParams.get('embed'), '1');
     assert.equal(back.searchParams.get('present'), '1');
+    assert.equal(back.searchParams.get('tooltips'), 'off');
   }
 });
