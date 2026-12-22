@@ -665,8 +665,11 @@
       }
       function refreshDescription(node) {
         const title = node.el.querySelector(':scope > title');
+        const currentTitle = Archify.hoverTooltips && typeof Archify.hoverTooltips.titleText === 'function'
+          ? Archify.hoverTooltips.titleText(node.el)
+          : (title && title.textContent);
         if (!node.description) node.description = {
-          title: title && title.textContent, aria: node.el.getAttribute('aria-label'),
+          title: currentTitle, aria: node.el.getAttribute('aria-label'),
           evidence: node.el.getAttribute('data-source-evidence-original-label')
         };
         const fields = [node.label, node.sublabel].filter(Boolean).map(field => [field.original, node.state[field.key]]);
@@ -694,7 +697,12 @@
           }
           return out + source.slice(start);
         }
-        if (title) title.textContent = describe(node.description.title);
+        const nextTitle = describe(node.description.title);
+        if (Archify.hoverTooltips && typeof Archify.hoverTooltips.setTitleText === 'function') {
+          Archify.hoverTooltips.setTitleText(node.el, nextTitle);
+        } else if (title) {
+          title.textContent = nextTitle;
+        }
         restore(node.el, 'aria-label', describe(node.description.aria));
         restore(node.el, 'data-source-evidence-original-label', describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);
