@@ -245,6 +245,43 @@ test('timeline: long quiet periods become disclosed breaks, proportional inside 
   assert.equal((await layoutOf(flat)).breaks.length, 0);
 });
 
+test('timeline: sub-second quiet periods disclose milliseconds instead of "0 s"', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'timeline',
+    meta: { title: 'Sub-second quiet period', evidence: 'observed' },
+    events: [
+      { id: 'a', at: '2026-01-01T00:00:00.000Z', title: 'A' },
+      { id: 'b', at: '2026-01-01T00:00:00.001Z', title: 'B' },
+      { id: 'c', at: '2026-01-01T00:00:00.002Z', title: 'C' },
+      { id: 'd', at: '2026-01-01T00:00:00.003Z', title: 'D' },
+      { id: 'e', at: '2026-01-01T00:00:00.400Z', title: 'E' },
+    ],
+  };
+  const report = await layoutOf(diagram);
+  assert.equal(report.breaks.length, 1);
+  assert.equal(report.breaks[0].length, 397);
+  const rendered = await run(diagram);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.output, 'utf8');
+  assert.match(html, /data-break-ms="397"/);
+  assert.match(html, /≈ 397 ms/);
+  assert.match(html, /aria-label="[^"]*397 ms without events omitted"/);
+
+  // Preserve the exact sub-second / second / minute formatting boundary.
+  for (const [lastAt, expectedChip, expectedAccessible] of [
+    ['2026-01-01T00:00:01.002Z', '≈ 999 ms', '999 ms without events omitted'],
+    ['2026-01-01T00:00:01.003Z', '≈ 1 s', '1 s without events omitted'],
+    ['2026-01-01T00:01:30.003Z', '≈ 1 min 30 s', '1 min 30 s without events omitted'],
+  ]) {
+    const sample = clone(diagram);
+    sample.events[4].at = lastAt;
+    const svg = compileTimeline(sample, { qualityProfile: 'standard' }).renderSvg();
+    assert.ok(svg.includes(expectedChip), `${lastAt} -> ${expectedChip}`);
+    assert.ok(svg.includes(expectedAccessible), `${lastAt} -> ${expectedAccessible}`);
+  }
+});
+
 test('timeline: a clustered axis can shrink its only linear interval without separating coincident events', async () => {
   const diagram = clone(small);
   diagram.meta.timezone = 'UTC';
