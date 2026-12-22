@@ -76,6 +76,14 @@ test('explicit en, zh-CN, and ko preserve complete authored field inventories ac
       const locale = candidate.document.meta.locale;
       const result = await run(type, candidate.document);
       assert.equal(result.status, 0, `${type}/${locale}: ${result.stderr || result.stdout}`);
+      if (type === 'architecture') {
+        const { components, boundaries } = candidate.document;
+        const tags = components.map(c => c.tag).filter(Boolean);
+        assert.ok(tags.length && boundaries?.length, 'exercise both tags and frame titles');
+        for (const text of [...tags, ...boundaries.map(b => b.label)]) {
+          assert.ok(candidate.authored.includes(text) && result.html.includes(`>${text}</text>`), text);
+        }
+      }
       assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
       assert.match(result.html, new RegExp(`<svg\\b[^>]*\\blang="${locale}"`));
       assert.match(result.html, new RegExp(`"locale":"${locale}"`));

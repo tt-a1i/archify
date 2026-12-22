@@ -28,8 +28,8 @@ export const EXAMPLES = {
   lifecycle: 'agent-run.lifecycle.json',
 };
 
-export function example(type) {
-  return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', EXAMPLES[type]), 'utf8'));
+export function example(type, file = EXAMPLES[type]) {
+  return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', file), 'utf8'));
 }
 
 const AUTHORED_TEXT_KEYS = new Set([
@@ -46,7 +46,8 @@ const AUTHORED_TEXT_KEYS = new Set([
 ]);
 
 export function authoredExample(type, locale) {
-  const document = example(type);
+  // The fixed web app also exercises component tags and boundary titles.
+  const document = type === 'architecture' ? example(type, 'web-app.architecture.json') : example(type);
   const authored = [];
   let authoredIndex = 0;
   const nextAuthoredText = () => {

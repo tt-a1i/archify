@@ -1,20 +1,23 @@
 # Architecture layout repair
 
-## Reading a passing Architecture diagram
+## Lines near borders and labels far from their lines
 
-In either quality profile, `validate --json`, `deliver` and `finalize` can report
-two kinds of warnings in `diagnostics[]` after layout selection. Both leave the composition
-verdict unchanged. Keep a clear drawing and respect frozen inputs.
+Trace the line from its source to the arrowhead at the size your readers will see.
+If you can follow it and tell which label belongs to it, keep the drawing.
+These warnings leave both quality profiles unchanged. They never require a retry
+or authorize edits to frozen input.
 
-- `architecture/outline-run` groups straight runs by connection. Each entry in
-  `evidence.runs` identifies the card or frame, side, gap and parallel length.
-  Look for a gap of at most 24 px over more than 12 px of straight outline.
-  Rounded corners and the direct approach to or departure from the card's own
-  port are excluded. An exact frame overlap has its own border check.
-- `architecture/label-drift` measures the shortest gap from an explicitly placed
-  label's rectangle to its own drawn route, including bends. A gap over 24 px
-  can make the label hard to associate even when no other line is closer.
-  If the placement is editable, check nearby cards before changing the offset.
+Read `diagnostics[]` in `validate --json`, `deliver --json` or `finalize --json`.
+If the compact summary omits a warning, open the full receipt at `evidence.receipt`.
+
+- `architecture/outline-run` means a line follows a card or frame within 24 px
+  for more than 12 px. The message names the closest edge. `evidence.runs`
+  lists the sides, gaps and lengths, closest first. Rounded corners and the straight
+  segments leaving or entering their own cards don't count. A line directly
+  on a frame still goes through the existing border check.
+- `architecture/label-drift` means the edge of a manually positioned label is
+  more than 24 px from the nearest point on its line, including bends. In an editable draft,
+  check that moving the label closer won't put it on top of a card or another line.
 
 ## Passing Architecture with crossovers
 

@@ -353,7 +353,7 @@ test('comment-only evidence remains advisory through all four finalize gates', {
   skip: !process.env.ARCHIFY_CHROME,
   timeout: 120000,
 }, () => {
-  const data = fixture();
+  const data = fixture('web-app-auto.architecture.json');
   fs.writeFileSync(path.join(data.root, 'notes.js'), '// verify against the implementation\n');
   git(data.root, 'add', 'notes.js');
   git(data.root, 'commit', '-qm', 'add notes');
@@ -366,6 +366,5 @@ test('comment-only evidence remains advisory through all four finalize gates', {
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, true);
   assert.deepEqual(report.gates, { validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'pass' });
-  const citations = report.diagnostics.filter(d => d.code.startsWith('repository-evidence/'));
-  assert.deepEqual(citations.map(d => [d.code, d.severity]), [['repository-evidence/comment-only-citation', 'warning']]);
+  assert.deepEqual(report.diagnostics.map(d => [d.code, d.severity]), [['repository-evidence/comment-only-citation', 'warning']]);
 });

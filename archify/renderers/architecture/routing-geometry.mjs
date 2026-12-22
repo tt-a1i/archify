@@ -1,4 +1,4 @@
-import { polylineSegments, segmentRectClearanceWithin, segmentsContinueForward } from '../shared/geometry.mjs';
+import { NUMERIC_CLEARANCE_PX, polylineSegments, segmentRectClearanceWithin, segmentsContinueForward } from '../shared/geometry.mjs';
 import { edgeCaptionBox as connectionLabelBoxAt } from '../shared/wrapped-lines.mjs';
 
 export function withCoordinate(point, axis, value) {
@@ -97,8 +97,6 @@ export function* pinnedLabelLaneObstacles(conn, points, pins) {
   }
 }
 
-const PARALLEL_RUN_TOLERANCE_PX = 0.0001;
-
 function* parallelSegmentRuns(points, peerSegments, gap) {
   for (let index = 0; index + 1 < points.length; index += 1) {
     const start = points[index];
@@ -112,14 +110,15 @@ function* parallelSegmentRuns(points, peerSegments, gap) {
       if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= gap) continue;
       const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
         - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
-      if (overlap > PARALLEL_RUN_TOLERANCE_PX) yield { index, across, separation, overlap, peer };
+      if (overlap > NUMERIC_CLEARANCE_PX) yield { index, across, separation, overlap, peer };
     }
   }
 }
 
 // The drawing may split a straight run across authored waypoints. Join only
 // forward continuations, keeping the original segment indices for the ports.
-export function* parallelOutlineRuns({ segments }, points, borders, gap, minOverlap) {
+export function* parallelOutlineRuns({ segments }, points, outlines, gap, minOverlap) {
+  const reach = gap + NUMERIC_CLEARANCE_PX;
   for (let i = 0; i < segments.length; i++) {
     const first = segments[i];
     if (first.control) continue;
@@ -128,22 +127,31 @@ export function* parallelOutlineRuns({ segments }, points, borders, gap, minOver
         && segmentsContinueForward(first.start, last.end, segments[i + 1].start, segments[i + 1].end)) {
       last = segments[++i];
     }
-    const runs = parallelSegmentRuns([first.start, last.end], borders, gap + PARALLEL_RUN_TOLERANCE_PX);
+    const [x1, y1] = first.start, [x2, y2] = last.end;
+    if (x1 !== x2 && y1 !== y2) continue;
+    const nearby = outlines.query({
+      minX: Math.min(x1, x2) - reach, maxX: Math.max(x1, x2) + reach,
+      minY: Math.min(y1, y2) - reach, maxY: Math.max(y1, y2) + reach,
+    });
+    const runs = parallelSegmentRuns([first.start, last.end], nearby, reach);
     for (const { peer, across, separation, overlap } of runs) {
-      if (Math.abs(separation) <= PARALLEL_RUN_TOLERANCE_PX || overlap <= minOverlap + PARALLEL_RUN_TOLERANCE_PX) continue;
+      if (Math.abs(separation) <= NUMERIC_CLEARANCE_PX || overlap <= minOverlap + NUMERIC_CLEARANCE_PX) continue;
       // Report the first original leg with positive overlap in the direction of travel.
       const axis = 1 - across;
       const direction = Math.sign(last.end[axis] - first.start[axis]);
       const entry = Math.min(direction * peer.start[axis], direction * peer.end[axis]);
       let segmentIndex = first.sourceSegment;
       while (segmentIndex < last.sourceSegment && direction * points[segmentIndex + 1][axis] <= entry) segmentIndex++;
-      yield { peer, separation, overlap, segmentIndex, departure: first.sourceSegment === 0, arrival: last.sourceSegment === points.length - 2 };
+      yield {
+        peer, separation, overlap, segmentIndex,
+        departure: first.sourceSegment === 0, arrival: last.sourceSegment === points.length - 2,
+      };
     }
   }
 }
 
 export function* closeParallelRuns(points, otherPoints, gap) {
-  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - PARALLEL_RUN_TOLERANCE_PX)) {
+  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - NUMERIC_CLEARANCE_PX)) {
     yield { ...run, gap };
   }
 }

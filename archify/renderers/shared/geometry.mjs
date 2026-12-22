@@ -24,7 +24,7 @@ export function isFinitePoint(...coords) {
 // own receipt has the pair `793.6 + 160 + 8` read as 2**-43 past a5's left edge
 // at 961.5999999999999 — one ulp at that magnitude. 0.0001 is the numeric
 // tolerance the route and layout geometry in this file already compares with.
-const NUMERIC_CLEARANCE_PX = 0.0001;
+export const NUMERIC_CLEARANCE_PX = 0.0001;
 
 export function rectsOverlap(a, b, gap = 0) {
   // Non-finite geometry means "unknown", not "overlapping". Every comparison
@@ -324,7 +324,8 @@ export function relationshipSubject(diagramType, relationCollection, relationInd
   };
 }
 
-const AUTHORED_PLAN_KEYS = ['route', 'via', 'channelX', 'channelY', 'fromSide', 'toSide', 'bias', 'labelAt', 'labelDx', 'labelDy', 'labelSegment'];
+const LABEL_PLACEMENT_KEYS = ['labelAt', 'labelDx', 'labelDy', 'labelSegment'];
+const AUTHORED_PLAN_KEYS = ['route', 'via', 'channelX', 'channelY', 'fromSide', 'toSide', 'bias', ...LABEL_PLACEMENT_KEYS];
 
 // Re-planning advice only applies when the failing relation actually carries
 // authored controls; telling an author to remove controls that do not exist
@@ -2003,7 +2004,13 @@ function walkRoundedPath(points, radius, clamp, append) {
 }
 
 export function hasAuthoredLabelPlacement(edge) {
-  return ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(field => edge?.[field] !== undefined);
+  return LABEL_PLACEMENT_KEYS.some(field => edge?.[field] !== undefined);
+}
+
+// Match labelPoint: an absolute anchor wins and a direct line has no segment choice.
+export function labelPlacementControls(edge, points) {
+  if (edge.labelAt) return ['labelAt'];
+  return LABEL_PLACEMENT_KEYS.filter(key => edge[key] !== undefined && (key !== 'labelSegment' || points.length > 2));
 }
 
 // Resolve the label anchor from an absolute point or a route-relative placement.
