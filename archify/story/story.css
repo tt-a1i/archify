@@ -58,7 +58,7 @@ html:not([data-story-ready]) .viewport{opacity:0}
 .figure-caption{font-size:.96cqw;line-height:1.55;color:#7a90a8;margin:-.4cqw 0 0}
 .callout.note:has(.note-diagram){gap:.7cqw}
 .callout.note:has(.note-diagram) .note-body{font-size:1.16cqw;line-height:1.7}
-.story-sequence-cast{pointer-events:none}
+.story-sequence-cast{pointer-events:none}.story-sequence-backdrop{fill:var(--bg,#f7f9fc)}
 .note-diagram{display:flex;flex-direction:column;gap:.25cqw}
 .note-diagram svg{max-height:calc(9cqw / var(--figure-count,1))}
 .callout.note.is-dense{gap:.45cqw}.is-dense .note-body{font-size:1.07cqw!important}.is-dense .kind-explanation{font-size:1.03cqw}.is-dense .note-diagram svg{max-height:calc(7cqw / var(--figure-count,1))}
