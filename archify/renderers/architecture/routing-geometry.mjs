@@ -119,7 +119,7 @@ function* parallelSegmentRuns(points, peerSegments, gap) {
 
 // The drawing may split a straight run across authored waypoints. Join only
 // forward continuations, keeping the original segment indices for the ports.
-export function* parallelOutlineRuns({ segments }, borders, gap, minOverlap) {
+export function* parallelOutlineRuns({ segments }, points, borders, gap, minOverlap) {
   for (let i = 0; i < segments.length; i++) {
     const first = segments[i];
     if (first.control) continue;
@@ -128,9 +128,16 @@ export function* parallelOutlineRuns({ segments }, borders, gap, minOverlap) {
         && segmentsContinueForward(first.start, last.end, segments[i + 1].start, segments[i + 1].end)) {
       last = segments[++i];
     }
-    for (const { peer, separation, overlap } of parallelSegmentRuns([first.start, last.end], borders, gap + PARALLEL_RUN_TOLERANCE_PX)) {
+    const runs = parallelSegmentRuns([first.start, last.end], borders, gap + PARALLEL_RUN_TOLERANCE_PX);
+    for (const { peer, across, separation, overlap } of runs) {
       if (Math.abs(separation) <= PARALLEL_RUN_TOLERANCE_PX || overlap <= minOverlap + PARALLEL_RUN_TOLERANCE_PX) continue;
-      yield { peer, separation, overlap, first: first.sourceSegment, last: last.sourceSegment };
+      // Report the first original leg with positive overlap in the direction of travel.
+      const axis = 1 - across;
+      const direction = Math.sign(last.end[axis] - first.start[axis]);
+      const entry = Math.min(direction * peer.start[axis], direction * peer.end[axis]);
+      let segmentIndex = first.sourceSegment;
+      while (segmentIndex < last.sourceSegment && direction * points[segmentIndex + 1][axis] <= entry) segmentIndex++;
+      yield { peer, separation, overlap, segmentIndex, departure: first.sourceSegment === 0, arrival: last.sourceSegment === points.length - 2 };
     }
   }
 }

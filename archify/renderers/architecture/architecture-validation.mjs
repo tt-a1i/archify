@@ -63,15 +63,14 @@ export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
     const { relation, relationIndex, points } = route;
     const runs = [];
     const path = paths.get(relationIndex);
-    for (const { peer, separation, overlap, first, last } of parallelOutlineRuns(path, borders, proximity, minOverlap)) {
+    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of parallelOutlineRuns(path, points, borders, proximity, minOverlap)) {
       const { owner, side } = peer;
       if (owner.componentId) {
-        if ((first === 0 && owner.componentId === relation.from)
-            || (last === points.length - 2 && owner.componentId === relation.to)) continue;
+        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
         // Only the outside of each card edge is visible.
         if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
       }
-      runs.push({ ...owner, side, segmentIndex: first, distancePx: Math.abs(separation), overlapLengthPx: overlap });
+      runs.push({ ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap });
     }
     if (!runs.length) continue;
     const name = relation.id || `${relation.from} -> ${relation.to}`;
@@ -80,7 +79,7 @@ export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
       code: 'architecture/outline-run', severity: 'warning', subject: subject(route),
       message: `Connection "${name}" runs ${px(nearest.distancePx)}px from the ${nearest.side} edge of "${nearest.componentId ?? nearest.frameLabel}" for ${px(nearest.overlapLengthPx)}px.`,
       evidence: { runs, thresholdPx: proximity, minimumOverlapPx: minOverlap },
-      supportedFixes: ['If the line blends into the outline, widen the corridor by moving unfixed components or adjusting optional waypoints.'],
+      supportedFixes: ['If the line blends into the outline in an editable draft, move unfixed components to leave more space beside the line.'],
     });
   }
   for (const label of labels) {

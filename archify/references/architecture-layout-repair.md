@@ -3,7 +3,7 @@
 ## Reading a passing Architecture diagram
 
 In either quality profile, `validate --json`, `deliver` and `finalize` can report
-two warnings in `diagnostics[]` after layout selection. Both leave the composition
+two kinds of warnings in `diagnostics[]` after layout selection. Both leave the composition
 verdict unchanged. Keep a clear drawing and respect frozen inputs.
 
 - `architecture/outline-run` groups straight runs by connection. Each entry in

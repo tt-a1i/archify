@@ -212,6 +212,8 @@ test('outline advice measures a continuous visible run, even across a straight w
   assert.deepEqual(runs([[0, 16], [36, 16], [48, 16]]), [
     { componentId: 'card', side: 'top', segmentIndex: 0, distancePx: 24, overlapLengthPx: 20 },
   ]);
+  assert.deepEqual(runs([[0, 16], [20, 16], [100, 16]]).map(r => r.segmentIndex), [1]);
+  assert.deepEqual(runs([[120, 16], [92, 16], [20, 16]]).map(r => r.segmentIndex), [1]);
 });
 
 test('label drift follows the actual rounded path and the authored connection index', () => {
