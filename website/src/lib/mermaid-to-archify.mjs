@@ -1355,6 +1355,10 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
 
   let y = 186;
   const STEP_Y = 44;
+  let autonumber = null;
+  // The Sequence renderer supports only messages between distinct participants,
+  // so a self-message is kept as a note on the next real message (or the last one).
+  const pendingSelfNotes = [];
 
   for (let i = 1; i < lines.length; i += 1) {
     const { text, line } = lines[i];
@@ -1375,6 +1379,17 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
       const toId = ensureParticipant(msgMatch[4]);
       if (!fromId || !toId) continue;
 
+      const sequenceNumber = autonumber ? autonumber.next : null;
+      if (autonumber) autonumber.next += autonumber.step;
+      const rawLabel = sequenceNumber === null ? msgMatch[5] : `${sequenceNumber}. ${msgMatch[5]}`;
+
+      if (fromId === toId) {
+        pendingSelfNotes.push(rawLabel);
+        if (actMod === '+') pushActivation(toId, y - 6);
+        else if (actMod === '-') popActivation(fromId, y + 6);
+        continue;
+      }
+
       const isReturn = op === '-->>' || op === '-->' || op === '--)' || op === '--x';
       const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(msgMatch[5] || '');
       const variant = isError ? 'security' : isReturn ? 'return' : op === '->>' ? 'emphasis' : 'default';
@@ -1387,13 +1402,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
         variant,
         _reportId: reportId,
       };
-      const label = applyTruncateWithDetail(msgObj, 'label', msgMatch[5], 38, {
+      const label = applyTruncateWithDetail(msgObj, 'label', rawLabel, 38, {
         kind: 'message',
         id: reportId,
         warnings,
         report,
       });
       if (!label) delete msgObj.label;
+      if (pendingSelfNotes.length) msgObj.note = pendingSelfNotes.splice(0).join(' / ');
       messages.push(msgObj);
 
       if (actMod === '+') pushActivation(toId, y - 6);
@@ -1420,7 +1436,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
       }
       continue;
     }
-    if (/^autonumber$/i.test(text)) continue;
+    const autoMatch = text.match(/^autonumber(?:\s+(\d+))?(?:\s+(\d+))?$/i);
+    if (autoMatch) {
+      autonumber = {
+        next: autoMatch[1] === undefined ? 1 : Number(autoMatch[1]),
+        step: autoMatch[2] === undefined ? 1 : Number(autoMatch[2]),
+      };
+      continue;
+    }
 
     const pMatch = text.match(/^(participant|actor)\s+("[^"]+"|'[^']+'|[A-Za-z0-9_\u4e00-\u9fff.-]+)(?:\s+as\s+(.+))?$/i);
     if (pMatch) {
@@ -1498,6 +1521,12 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
 
     report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized sequenceDiagram statement.' });
     warnings.push(`Line ${line}: skipped unrecognized sequence statement "${text.slice(0, 36)}".`);
+  }
+
+  // A trailing self-message has no later message to annotate, so keep it on the last one.
+  if (pendingSelfNotes.length && messages.length) {
+    const last = messages[messages.length - 1];
+    last.note = [last.note, ...pendingSelfNotes.splice(0)].filter(Boolean).join(' / ');
   }
 
   // Close all open stacked activations cleanly (LIFO order).

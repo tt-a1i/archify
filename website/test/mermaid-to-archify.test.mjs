@@ -155,6 +155,44 @@ test('sequenceDiagram handles loops, opt, notes, and hyphenated participant IDs'
   assert.match(svg, /<svg\b/);
 });
 
+test('sequenceDiagram keeps self-messages as notes on a real message', () => {
+  const input = `sequenceDiagram
+    participant A as Client
+    participant B as API
+    A->>B: request
+    B->>B: validate payload
+    B-->>A: response
+    A->>A: log result`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.diagram.messages.every((m) => m.from !== m.to), true);
+  assert.equal(parsed.diagram.messages.length, 2);
+  assert.match(parsed.diagram.messages[1].note, /validate payload/);
+  assert.match(parsed.diagram.messages[1].note, /log result/);
+  const svg = renderSequence(parsed.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.match(svg, /<svg\b/);
+});
+
+test('sequenceDiagram handles autonumber start and step', () => {
+  const input = `sequenceDiagram
+    participant A
+    participant B
+    autonumber
+    A->>B: first
+    autonumber 10 5
+    A->>B: second
+    A->>B: third
+    autonumber 7
+    A->>B: fourth`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(
+    parsed.diagram.messages.map((m) => m.label),
+    ['1. first', '10. second', '15. third', '7. fourth'],
+  );
+  assert.equal(parsed.warnings.some((w) => w.includes('autonumber')), false);
+});
+
 test('stateDiagram handles aliases, descriptions, retries, and multiple [*] endpoints', () => {
   const input = `stateDiagram-v2
     state "Waiting Review" as pending
