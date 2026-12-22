@@ -24,6 +24,19 @@ const inside = (root, file) => {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
+// Windows installers usually provide `python` or `py -3`, not `python3`, and
+// `python3` can also be the Microsoft Store alias stub. POSIX keeps one command.
+export const cppPythonCandidates = (platform = process.platform, env = process.env) => {
+  if (env.ARCHIFY_CPP_PYTHON) return [[env.ARCHIFY_CPP_PYTHON]];
+  return platform === 'win32' ? [['python3'], ['python'], ['py', '-3']] : [['python3']];
+};
+
+// A candidate is unusable only when it did not start or was the Store alias
+// stub. A real interpreter that fails the helper must keep its error.
+export const cppPythonUnusable = result => result.error?.code === 'ENOENT'
+  || result.status === 9009
+  || /Python was not found/i.test(typeof result.stderr === 'string' ? result.stderr : '');
+
 function cppInclude(include) {
   // Keep the shared defaults stable for existing comparison receipts.
   return include?.length === DEFAULT_INCLUDE.length && DEFAULT_INCLUDE.every((glob, index) => glob === include[index])
@@ -99,17 +112,22 @@ export function extractFor(language, root, config, { onCapture } = {}) {
   });
   let sysroot = options.sysroot || process.env.ARCHIFY_CPP_SYSROOT || '';
   if (!sysroot && process.platform === 'darwin') {
-    const sdk = spawnSync('xcrun', ['--show-sdk-path'], { encoding: 'utf8', timeout: 3000 });
+    const sdk = spawnSync('xcrun', ['--show-sdk-path'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
     if (sdk.status === 0) sysroot = sdk.stdout.trim();
   }
-  const python = process.env.ARCHIFY_CPP_PYTHON || 'python3';
-  const result = spawnSync(python, [script], {
-    input: JSON.stringify({ root, language, database: databaseBytes.toString('utf8'), candidates, blocked,
-      sources: Object.fromEntries(sourceBytes.map(([file, bytes]) => [file, bytes.toString('base64')])), sysroot }),
-    cwd: os.tmpdir(), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024,
-    env: { ...process.env, PYTHONPATH: '', PYTHONDONTWRITEBYTECODE: '1' },
-  });
-  if (result.error || result.status !== 0) fail(result.error?.code === 'ENOENT' ? 'extract/cpp-python-unavailable' : result.error?.code === 'ETIMEDOUT' ? 'extract/cpp-timeout' : 'extract/cpp-helper-failed', 'The C/C++ libclang helper could not run.', {
+  let result;
+  let pythonUnusable = true;
+  for (const [command, ...args] of cppPythonCandidates()) {
+    result = spawnSync(command, [...args, script], {
+      input: JSON.stringify({ root, language, database: databaseBytes.toString('utf8'), candidates, blocked,
+        sources: Object.fromEntries(sourceBytes.map(([file, bytes]) => [file, bytes.toString('base64')])), sysroot }),
+      cwd: os.tmpdir(), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, PYTHONPATH: '', PYTHONDONTWRITEBYTECODE: '1' }, windowsHide: true,
+    });
+    pythonUnusable = cppPythonUnusable(result);
+    if (!pythonUnusable) break;
+  }
+  if (result.error || result.status !== 0) fail(pythonUnusable ? 'extract/cpp-python-unavailable' : result.error?.code === 'ETIMEDOUT' ? 'extract/cpp-timeout' : 'extract/cpp-helper-failed', 'The C/C++ libclang helper could not run.', {
     evidence: { code: result.error?.code ?? null, exit: result.status, timeoutMs, stderr: result.stderr?.trim().split('\n').slice(-8) },
     supportedFixes: result.error?.code === 'ETIMEDOUT'
       ? ['increase config.cpp.timeoutMs up to 600000 milliseconds for this build selection', 'analyze a smaller root or select fewer compilation units']

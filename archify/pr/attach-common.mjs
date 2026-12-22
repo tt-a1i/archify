@@ -14,7 +14,7 @@ export function fail(code, stage, message, options = {}) {
 // with the same shape: ({ args, input, env }) => { status, stdout, stderr }.
 export function createExecutor({ binary, cwd }) {
   return ({ args, input, env }) => {
-    const result = spawnSync(binary, args, { encoding: 'utf8', input, cwd, maxBuffer: 64 * 1024 * 1024, env: env ? { ...process.env, ...env } : process.env });
+    const result = spawnSync(binary, args, { encoding: 'utf8', input, cwd, maxBuffer: 64 * 1024 * 1024, env: env ? { ...process.env, ...env } : process.env, windowsHide: true });
     if (result.error) return { status: null, stdout: '', stderr: result.error.message };
     return { status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
   };
