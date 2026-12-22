@@ -50,14 +50,15 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, occupied = false, occupiedX = 700 } = {}) {
-  const ids = ['api', 'worker', 'store', ...(occupied ? ['unrelated'] : [])];
+function framedChannel({ gap = 40, track = 17, obstacleX } = {}) {
+  const ids = ['api', 'worker', 'store', ...(obstacleX === undefined ? [] : ['obstacle'])];
   const arch = diagram(ids, [['api', 'worker', 'Dispatch']], [['api'], ['worker', 'store']]);
   arch.meta.engineering_profile = 'deployment-ownership';
-  const coords = [[360, 80], [180, 190 + gap], [380, 190 + gap], [occupiedX, 166]];
+  const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, 60], [380, 190 + gap, 150, 60], [obstacleX, 182, 80, 24]];
+  if (obstacleX !== undefined) arch.components[3] = { id: 'obstacle', label: 'Job', type: 'backend' };
   const boxes = new Map(arch.components.map((node, i) => {
-    const [x, y] = coords[i];
-    return [node.id, { ...node, x, y, width: 150, height: 60, cx: x + 75, cy: y + 30 }];
+    const [x, y, width, height] = coords[i];
+    return [node.id, { ...node, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }];
   }));
   const points = [[435, 140], [435, 160 + track], [255, 160 + track], [255, 190 + gap]];
   const router = {
@@ -93,16 +94,20 @@ test('a local frame channel clears the original run while keeping the connection
   }
 });
 
-test('a clear or occupied frame channel keeps the original plan', () => {
+test('only an obstacle in the channel prevents widening an otherwise valid layout', () => {
   assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
-  const empty = framedChannel();
-  const distant = framedChannel({ occupied: true });
-  const occupied = framedChannel({ occupied: true, occupiedX: 300 });
-  const advisories = ({ composition }) => architectureRouteAdvisories(composition);
-  assert.equal(advisories(empty).length, 1);
-  assert.deepEqual(advisories(distant), advisories(empty));
-  assert.ok([...empty.frameChannelCandidates()].length);
-  assert.ok([...distant.frameChannelCandidates()].length);
+  // The same card fits between the frame rims and below the original wire.
+  const distant = framedChannel({ gap: 46, obstacleX: 700 });
+  const occupied = framedChannel({ gap: 46, obstacleX: 300 });
+  for (const plan of [distant, occupied]) {
+    plan.validateArchitecture();
+    assert.ok(architectureRouteAdvisories(plan.composition).some(diagnostic =>
+      diagnostic.evidence.runs?.some(run => run.frameLabel === 'Region')));
+  }
+  const [adjusted] = distant.frameChannelCandidates();
+  assert.ok(adjusted);
+  const getObstacle = plan => plan.buildLayoutReport({ format: 'v2' }).nodes.find(node => node.id === 'obstacle');
+  assert.deepEqual(getObstacle(adjusted), getObstacle(distant));
   assert.deepEqual([...occupied.frameChannelCandidates()], []);
 });
 
