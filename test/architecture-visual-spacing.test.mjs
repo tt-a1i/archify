@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
@@ -9,6 +12,12 @@ import { layeredPlans } from '../archify/renderers/architecture/layered-placemen
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+
+import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { runFast } from './helpers/cli.mjs';
 
 function diagram(ids, links, groups = []) {
   return {
@@ -88,6 +97,71 @@ test('a local frame channel clears the original run while keeping the connection
 test('a clear or occupied frame channel keeps the original plan', () => {
   assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
   assert.deepEqual([...framedChannel({ occupied: true }).frameChannelCandidates()], []);
+});
+
+test('automatic deployment render and layout report agree on the checked frame channel', async t => {
+  const cards = [
+    ['client', 'external', 'Customer', 'Browser session', 'User'],
+    ['web', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
+    ['agent', 'backend', 'Assistant', 'Internal ingress', 'App'],
+    ['reader', 'backend', 'Catalog', 'Read-only internal API', 'App'],
+    ['writer', 'backend', 'Catalog imports', 'Background ingestion worker', 'App'],
+    ['db', 'database', 'Account database', 'Private network', 'Data'],
+    ['index', 'database', 'Catalog search', 'Private endpoint', 'Data'],
+    ['model', 'cloud', 'Model service', 'Private endpoint', 'AI'],
+    ['images', 'cloud', 'Container images', 'Private image pulls', 'Platform'],
+    ['secrets', 'security', 'Secret store', 'Private runtime secrets', 'Platform'],
+    ['identity', 'external', 'Identity provider', 'OIDC applications', 'Identity'],
+  ];
+  const arch = diagram(cards.map(([id]) => id), [
+    ['client', 'web', 'HTTPS'], ['web', 'agent', 'Internal HTTPS'], ['agent', 'reader', 'Lookup'],
+    ['agent', 'db', 'SQL'], ['reader', 'index', 'Search'], ['writer', 'index', 'Index'],
+    ['writer', 'model', 'Embed'], ['agent', 'model', 'Inference'], ['web', 'identity', 'Authenticate'],
+    ['web', 'images', 'Pull images'], ['web', 'secrets', 'Secret references'],
+    ['web', 'writer', 'Rebuild catalog'], ['reader', 'model', 'Query embedding'],
+  ]);
+  arch.meta.engineering_profile = 'deployment-ownership';
+  arch.components = cards.map(([id, type, label, sublabel, tag]) => ({ id, type, label, sublabel, tag }));
+  arch.boundaries = [
+    { kind: 'region', label: 'Service region', wraps: cards.slice(1, -1).map(([id]) => id) },
+    { kind: 'security-group', label: 'Catalog data', wraps: ['db', 'index', 'model', 'images', 'secrets'] },
+    { kind: 'security-group', label: 'Catalog services', wraps: ['agent', 'reader', 'writer'] },
+  ];
+  const dir = mkdtempSync(join(tmpdir(), 'archify-frame-channel-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
+  async function render() {
+    writeFileSync(input, JSON.stringify(arch));
+    const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
+    assert.equal(rendered.status, 0, rendered.stderr);
+    const report = await runFast(['validate', 'architecture', input, '--layout-json', '--layout-format', 'v2'], { cwd: dir });
+    assert.equal(report.status, 0, report.stderr);
+    const html = readFileSync(output, 'utf8');
+    const svg = extractCanonicalSvg(html);
+    const checked = checkRenderOutputHtml(html);
+    assert.ok(checked.ok);
+    assert.deepEqual(checked.composition.issues, []);
+    const encoded = svg.match(/data-layout-choice="([^"]+)"/)?.[1];
+    const { edges, groups } = JSON.parse(report.stdout);
+    const { edges: drawn } = layoutReportFromSvg(svg, 'architecture');
+    const geometry = rows => rows.map(({ from, to, points }) => ({ from, to, points }));
+    assert.deepEqual(geometry(drawn), geometry(edges));
+    assert.deepEqual(groups.map(frame => frame.member_ids), arch.boundaries.map(frame => frame.wraps));
+    return { svg, metrics: checked.composition.metrics, edges, groups, choice: encoded && JSON.parse(decodeURIComponent(encoded)) };
+  }
+  const delivered = await render();
+  const { strategy, candidates, postSelectionAdjustment: adjusted } = delivered.choice;
+  assert.equal(adjusted?.kind, 'frame-channel');
+  assert.deepEqual(adjusted.baseline, candidates.find(row => row.strategy === strategy));
+  assert.deepEqual(adjusted.delivered, compositionCost(delivered.svg, arch, delivered.metrics));
+  const [, data, runtime] = delivered.groups;
+  const edge = delivered.edges.find(({ label }) => label === 'Inference');
+  const y = edge.points[1][1];
+  assert.ok(y - runtime.y - runtime.height > 24 && data.y - y > 24);
+
+  arch.connections.find(edge => edge.label === 'Inference').label = 'Run the model with the retrieved catalog records.';
+  const original = await render();
+  assert.equal(original.choice?.postSelectionAdjustment, undefined);
 });
 
 test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
