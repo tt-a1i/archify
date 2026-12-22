@@ -63,37 +63,56 @@ function chooseArchitecture(artifact) {
       || arch.components.length > 40 || arch.connections?.length > 64) return;
   const tiers = layeredPlans(arch);
   const candidates = [];
+  const placementCache = new Map();
   let winner;
   function consider(strategy, options) {
     const row = { strategy };
     candidates.push(row);
+    const placementMemo = { cache: placementCache, key: null, hit: false };
     try {
       const diagnostics = [];
       const result = withIsolatedDiagnosticRecording(() => {
         const placement = options();
         if (!placement) return;
-        const plan = compileArchitecture(arch, { discoverFixes: false, ...placement });
+        const plan = compileArchitecture(arch, { discoverFixes: false, ...placement, placementMemo });
         if (!plan) return;
         plan.validateArchitecture();
         return { plan, svg: plan.renderSvg() };
       }, { diagnostics, capture: true });
+      if (placementMemo.hit) {
+        const cached = placementCache.get(placementMemo.key);
+        if (cached.rowFields) Object.assign(row, cached.rowFields);
+        if (cached.rejected) row.rejected = cached.rejected;
+        return;
+      }
       if (!result || diagnostics.length) {
         row.rejected = diagnostics[0]?.code ?? 'unavailable';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
         return;
       }
       const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: result.svg }));
       if (!checked.ok || checked.composition.issues.length) {
         row.rejected = checked.composition.issues[0]?.code ?? 'artifact';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
         return;
       }
-      Object.assign(row, compositionCost(result.svg, arch, checked.composition.metrics));
+      const rowFields = compositionCost(result.svg, arch, checked.composition.metrics);
       const pathCost = mainPathCost(result.plan.composition);
-      row.score += pathCost;
-      if (!Number.isFinite(row.score)) row.rejected = 'invalid-cost';
-      else if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost };
+      rowFields.score += pathCost;
+      Object.assign(row, rowFields);
+      if (!Number.isFinite(row.score)) {
+        row.rejected = 'invalid-cost';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields, rejected: row.rejected });
+      } else {
+        // bestComposition uses strict improvement, so a duplicate successful
+        // placement with identical rowFields can never replace the earlier winner.
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields });
+        if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost };
+      }
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       row.rejected = error.archifyDiagnostics[0].code;
+      if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
     }
   }
   function considerTiers(name, place) {
