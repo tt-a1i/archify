@@ -519,7 +519,11 @@ A timeline answers "when did what happen, and how far apart?". Every event
 needs an ISO 8601 `at` with an explicit `Z` or `±HH:MM` offset; a timestamp
 without one is rejected rather than guessed. `meta.timezone` (IANA, default
 `UTC`) is the display clock for ticks and labels, and the axis caption states
-it. `meta.evidence` is required: `observed` for recorded events (logs, git
+it. For milestones without a time of day, write every `at` as a calendar date
+(`YYYY-MM-DD`): the timeline is then drawn in whole days with no clock, offset
+or zone, and `meta.timezone` is rejected (`timeline/date-only-timezone`). One
+timeline uses one form; mixing dates and timestamps fails
+`timeline/mixed-time-precision`. `meta.evidence` is required: `observed` for recorded events (logs, git
 history, pager records) and `illustrative` for explanatory input. Never mark
 invented or approximate times as observed, and never fill gaps with events the
 input does not contain.

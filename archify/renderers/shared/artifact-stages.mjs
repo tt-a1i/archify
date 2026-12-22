@@ -18,7 +18,7 @@ const entryHashes = new Map([
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
   ['renderers/lifecycle/render-lifecycle.mjs', '101519174b3c82c2925d6a8a8aed4a62ac5147a8fc4427acc8054414c4631140'],
   ['renderers/sequence/render-sequence.mjs', '82f03991f0a3e7f2bbcba0a4469acc6d9c1fbf185b65d964f59c4e85fec56125'],
-  ['renderers/timeline/render-timeline.mjs', '374e69816ba9940d50c3541c18e678e87cfc8442a6426f68038537c6c0ffb20b'],
+  ['renderers/timeline/render-timeline.mjs', '6147685461cdbfe001356d77594bacc10081cd0cccca84f8e0f5dc619cb8b7f8'],
   ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
   ['renderers/workflow/render-workflow.mjs', 'a4a4916310536d2d71dfbe1b1bd55c5d93612181eb4f186a9567323fe020175a'],

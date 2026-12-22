@@ -30,6 +30,7 @@ test('explainer chart fences send native diagram types to shorthand and locate s
     ['flowchart LR\n  A --> B', 'workflow'],
     ['treeView-beta\n  a\n    b', 'tree'],
     ['mindmap\n  a', 'tree'],
+    ['gantt\n  title Plan\n  section Build\n  Draft :a1, 2026-01-05, 3d', 'timeline'],
   ]) {
     const result = finalize(t, chart);
     assert.notEqual(result.status, 0);
@@ -37,6 +38,11 @@ test('explainer chart fences send native diagram types to shorthand and locate s
       && d.message.includes(`native ${native}`) && d.subject.line === 10), chart);
     assert.ok(result.receipt.diagnostics.some(d => d.supportedFixes?.some(fix => fix.includes(`@${native} id=...`))), chart);
     assert.equal(result.html, null);
+    if (chart.startsWith('gantt')) {
+      const message = result.receipt.diagnostics.find(d => d.code === 'explainer/chart').message;
+      assert.match(message, /calendar dates \(YYYY-MM-DD\)/);
+      assert.doesNotMatch(message, /waterfall/, 'waterfall spans are us, ms or s, not calendar time');
+    }
   }
   const broken = finalize(t, 'pie title Share\n  "A" : abc');
   assert.ok(broken.receipt.diagnostics.some(d => d.code === 'explainer/chart' && d.subject.line === 11));
