@@ -84,6 +84,10 @@ window.__archifyRegisterChunk('viewer', ctx => {
     viewerDialog.append(frame);
     nativeHtml(diagram).then(html=>{
       if (viewer?.frame !== frame) return;
+      // Seed host preset in <head> before load so first measurement uses the final mode (#1178).
+      const preset = root.dataset.style === 'editorial' ? 'editorial' : 'classic';
+      const headMatch = /<\/head>/i.exec(html);
+      if (headMatch) html = html.slice(0, headMatch.index) + `<script>document.documentElement.dataset.preset=${JSON.stringify(preset)};<\/script>` + html.slice(headMatch.index);
       const end = html.toLowerCase().lastIndexOf('<\/body>');
       frame.srcdoc = end < 0 ? html + script : html.slice(0,end) + script + html.slice(end);
     },()=>notify(messages.diagramOpenFailed));

@@ -227,6 +227,7 @@
         "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "comparisonLineSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "relatedLocations": { "const": "reference" },
+        "category": { "const": "architecture/boundary" },
         "locations": { "type": "array", "items": { "$ref": "#/$defs/externalLocation" } },
         "origin": { "type": "object" }, "suggestions": { "type": "array", "items": { "type": "string" } }
       }
@@ -245,6 +246,7 @@
         "command": { "type": "string" }, "reportFile": { "type": "string" },
         "severityPolicy": { "enum": ["source", "warning"] },
         "importSettingsDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "categories": { "type": "object", "propertyNames": { "enum": ["architecture/boundary"] }, "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } } },
         "sourceHashes": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
         "sourceTextHashes": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
       }
