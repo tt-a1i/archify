@@ -596,5 +596,7 @@
   "viewer.passport.back": "Voltar ao diagrama pai",
   "viewer.passport.back.aria": "Voltar ao diagrama pai",
   "viewer.nav.back": "Voltar",
-  "viewer.nav.back.title": "Voltar ao diagrama pai"
+  "viewer.nav.back.title": "Voltar ao diagrama pai",
+  "viewer.tooltips.label": "Dicas ao passar o cursor",
+  "viewer.tooltips.toggle": "Alternar dicas ao passar o cursor"
 }

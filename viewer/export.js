@@ -1231,6 +1231,7 @@
 
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
+      var shortcutOrigin = null;
       var routeShareItem = menu.querySelector('button[data-action="route-share-card"]');
       var reachShareItem = menu.querySelector('button[data-action="reach-share-card"]');
       var items = function () {
@@ -1334,22 +1335,45 @@
         toast(msg, true);
       }
 
-      function open(focusLast) {
+      function syncToolbarBottom() {
+        var bottom = btn.closest('.toolbar').getBoundingClientRect().bottom;
+        menu.style.setProperty('--toolbar-bottom', bottom + 'px');
+      }
+
+      function open(focusLast, origin) {
+        shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
         if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
         if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
         syncRouteShareItem();
         syncReachShareItem();
+        syncToolbarBottom();
+        window.addEventListener('scroll', syncToolbarBottom, { passive: true });
+        window.addEventListener('resize', syncToolbarBottom);
         menu.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
         var available = items().filter(function (i) { return !i.hidden && !i.disabled; });
         var target = focusLast ? available[available.length - 1] : available[0];
         if (target) target.focus();
       }
-      function close(focusTrigger) {
+      function close(restoreFocus) {
+        window.removeEventListener('scroll', syncToolbarBottom);
+        window.removeEventListener('resize', syncToolbarBottom);
         menu.classList.remove('open');
         btn.setAttribute('aria-expanded', 'false');
-        if (focusTrigger) btn.focus();
+        var origin = shortcutOrigin;
+        shortcutOrigin = null;
+        if (!restoreFocus) return;
+        // The E shortcut can be used while the toolbar is offscreen.
+        if (origin && origin !== document.body && origin.isConnected && !origin.disabled) {
+          var rect = origin.getBoundingClientRect();
+          if (rect.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+              rect.right > 0 && rect.left < innerWidth && getComputedStyle(origin).visibility === 'visible') {
+            origin.focus({ preventScroll: true });
+            if (document.activeElement === origin) return;
+          }
+        }
+        btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
 
@@ -1377,7 +1401,7 @@
 
       // Keyboard navigation inside the menu.
       //   Menu items: Up/Down, Home/End.
-      //   Esc closes + returns focus to trigger; Tab closes.
+      //   Esc closes + restores focus to the opener; Tab closes.
       menu.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
         if (e.key === 'Tab')    { close(false); return; }

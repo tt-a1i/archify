@@ -176,6 +176,10 @@ export function archifyBrowserRendererPlugin() {
               'const DIAGNOSTIC_MODE = false;',
             )
             .replace(
+              'getContext: () => rendererContext() ?? process,',
+              'getContext: () => rendererContext() ?? (typeof process !== \'undefined\' ? process : { env: {}, argv: [], cwd: () => \'/\' }),',
+            )
+            .replace(
               'const readerSignal = new Int32Array(new SharedArrayBuffer(4));',
               'const readerSignal = null;',
             ),

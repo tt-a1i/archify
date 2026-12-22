@@ -672,3 +672,101 @@
   border: 1px solid var(--border, rgba(148, 163, 184, 0.26));
   border-radius: 8px;
 }
+
+/* Interactive editable HTML preview mode */
+.me-pane-head-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+}
+
+.me-edit-toggle {
+  appearance: none;
+  border: 1px solid rgba(34, 211, 238, 0.42);
+  background: rgba(34, 211, 238, 0.08);
+  color: var(--text, #f8fafc);
+  border-radius: 7px;
+  padding: 0.24rem 0.62rem;
+  font-family: inherit;
+  font-size: 0.71rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.me-edit-toggle:hover:not(:disabled) {
+  border-color: var(--accent, #22d3ee);
+  background: rgba(34, 211, 238, 0.16);
+}
+
+.me-edit-toggle[aria-pressed="true"] {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+[data-theme="light"] .me-edit-toggle {
+  border-color: rgba(8, 145, 178, 0.48);
+  background: rgba(8, 145, 178, 0.08);
+  color: #0e7490;
+}
+
+[data-theme="light"] .me-edit-toggle[aria-pressed="true"] {
+  border-color: #059669;
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+.me-edit-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.me-sync-btn {
+  appearance: none;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  border-radius: 7px;
+  padding: 0.22rem 0.56rem;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.me-sync-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+}
+
+.me-viewport--edit {
+  min-height: 640px;
+  cursor: default;
+}
+
+.me-edit-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--bg, #07080a);
+}
+
+.me-viewport--edit .archify-stage,
+.me-viewport--edit .me-zoom-controls {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .me-viewport--edit {
+    min-height: 540px;
+  }
+}
