@@ -696,7 +696,7 @@ test('checked artifacts retain XML integrity and compare artifact regression cov
 test('site artifact inputs trigger website builds and generated SVG checks', () => {
   for (const file of ['archify/examples/production-deployment.architecture.json', 'archify/assets/template.html',
     'viewer/focus.js', 'archify/renderers/workflow/render-workflow.mjs', 'docs/cases/life/renting.sequence.json',
-    'docs/cases/explainer/tls-first-visit.archify.md', 'website/src/data/published-cases.mjs']) {
+    'docs/cases/explainer/tls-first-visit.archify.md', 'website/src/data/published-cases.mjs', 'website/scripts/stage-public.mjs']) {
     const plan = classifyPaths([file]);
     assert.ok(plan.website, file);
     const suite = 'test/generated-artifact-xml.test.mjs';
