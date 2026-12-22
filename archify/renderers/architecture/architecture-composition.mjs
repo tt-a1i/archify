@@ -566,6 +566,15 @@ export function createArchitectureComposition({
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
     const strokesByIndex = repairFixedCanvas && new Map(strokes.map(stroke => [stroke.relationIndex, stroke]));
+    const strokeCovers = (label, list = strokes) => list.some(({ path, corners, halfWidth, relationIndex }) =>
+      drawnPathRectClearance(!sideOnly && relationIndex === label.relationIndex ? corners : path, label, halfWidth) < halfWidth);
+    const strokeCoversForBand = (band, relationIndex) => {
+      const nearby = strokes.filter(({ path, corners, halfWidth, relationIndex: idx }) => {
+        const drawn = !sideOnly && idx === relationIndex ? corners : path;
+        return drawn.segments.length > 0 && drawnPathRectClearance(drawn, band, halfWidth + 1e-6) < halfWidth + 1e-6;
+      });
+      return nearby.length ? label => strokeCovers(label, nearby) : () => false;
+    };
     const allowsGapPlacement = facingGapLabelPlacement(scene.routes, scene.labels, scene.boxes);
     const labels = placeAutomaticLabels({
       ...scene,
@@ -601,8 +610,8 @@ export function createArchitectureComposition({
       onlyProtectedEndpoints: !sideOnly && !whollyInferred,
       // A label can interrupt its own straight shaft where space is tight.
       // Keep its bends, and every part of every competing route, visible.
-      coversRouteStroke: label => strokes.some(({ path, corners, halfWidth, relationIndex }) =>
-        drawnPathRectClearance(!sideOnly && relationIndex === label.relationIndex ? corners : path, label, halfWidth) < halfWidth),
+      coversRouteStroke: strokeCovers,
+      coversRouteStrokeForBand: strokeCoversForBand,
       components: [...scene.boxes.values()],
       titles: scene.titles.boundaries.map(frame => frame.title),
       placementBottom: architectureLegendEntries.length
