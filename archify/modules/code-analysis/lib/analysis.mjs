@@ -56,7 +56,7 @@ function clone(value) { return value === undefined ? undefined : JSON.parse(JSON
 // Counts for receipts and the CLI summary; the full lists are in review.json.
 export function reviewSummary(review) {
   return {
-    baseline: review.baseline ? { entries: review.baseline.entries, accepted: review.baseline.accepted.length, changed: review.baseline.changed.length, stale: review.baseline.stale.length } : null,
+    baseline: review.baseline ? { entries: review.baseline.entries, accepted: review.baseline.accepted.length, changed: review.baseline.changed.length, due: (review.baseline.due || []).length, ...(review.baseline.asOf ? { asOf: review.baseline.asOf } : {}), stale: review.baseline.stale.length } : null,
     comparison: review.comparison ? { comparable: review.comparison.comparable, new: review.comparison.new.length, notDetected: review.comparison.notDetected.length, fixed: review.comparison.notDetected.length, evidenceChanged: review.comparison.evidenceChanged.length, unchanged: review.comparison.unchanged } : null,
   };
 }

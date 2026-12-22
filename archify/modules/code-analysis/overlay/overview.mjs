@@ -124,7 +124,7 @@ export function findingWhere(f) {
 function reviewOf(review) {
   if (!review || (!review.baseline && !review.comparison)) return null;
   return {
-    baseline: review.baseline ? { entries: review.baseline.entries, accepted: review.baseline.accepted.length, changed: review.baseline.changed, stale: review.baseline.stale } : null,
+    baseline: review.baseline ? { entries: review.baseline.entries, accepted: review.baseline.accepted.length, changed: review.baseline.changed, due: review.baseline.due || [], ...(review.baseline.asOf ? { asOf: review.baseline.asOf } : {}), stale: review.baseline.stale } : null,
     // `fixed` is a deprecated alias of `notDetected`: a finding that is gone is not proven fixed (see lib/review.mjs).
     comparison: review.comparison ? { comparable: review.comparison.comparable ?? null, reasons: review.comparison.reasons || [], new: review.comparison.new, notDetected: review.comparison.notDetected || review.comparison.fixed, fixed: review.comparison.notDetected || review.comparison.fixed, evidenceChanged: review.comparison.evidenceChanged, unchanged: review.comparison.unchanged } : null,
   };

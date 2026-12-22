@@ -8,33 +8,38 @@ import { fileURLToPath } from 'node:url';
 import { DiagnosticError, fail, receipt } from '../core/index.mjs';
 import { outputEntry, withAnalysisOutput, writeCheckOutputs } from '../lib/output.mjs';
 import { baselineCommand, taskCommand } from '../lib/task-command.mjs';
+import { isCalendarDate } from '../schemas/index.mjs';
 
 export const USAGE = `Usage:
   archify code-analysis check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file.json]
                               [--ir architecture.json [--map overlay-map.json]]
                               [--baseline baseline.json] [--compare findings.json] [--out dir]
                               [--fail-on error|warning|info|never] [--new-only]
+                              [--fail-on-due] [--as-of YYYY-MM-DD]
                               [--update-baseline | --accept finding-id | --revoke finding-id]
-                              [--reason text] [--json]
+                              [--reason text] [--review-by YYYY-MM-DD] [--json]
 
 Analyzes <repo-root> headlessly and exits 1 when an open finding reaches
 --fail-on (default: warning). With --ir (and optional --map), also maps code
 modules and findings onto the architecture diagram components and reports
 unmapped modules and undeclared component-level imports without changing the gate.
 Findings accepted in --baseline do not fail the run unless their evidence changed
-since they were accepted. --new-only fails only on
+since they were accepted. An acceptance whose reviewBy date has passed is
+reported as due for review; it fails the run only with --fail-on-due. Dates are
+compared with --as-of (default: today's UTC date). --new-only fails only on
 findings that are new since --compare (or since the previous run in --out);
 without a previous run to compare with, every open finding counts as new.
 --update-baseline writes every current finding to --baseline (keeping existing
-reasons; new entries get --reason) and exits 0.
---accept accepts one current finding with a required --reason. --revoke removes
-one accepted id without re-running analysis. Both require --baseline.
+reasons and review dates; new entries get --reason and --review-by) and exits 0.
+--accept accepts one current finding with a required --reason and an optional
+--review-by date. --revoke removes one accepted id without re-running analysis.
+Both require --baseline.
 Exit codes: 0 passed, 1 gate failed, 2 analysis or usage error.
 Outputs with --out: raw-facts, module-graph, findings, review, overview (.json).`;
 
 const USAGE_SUFFIX = `\n${USAGE}`;
-const VALUE_OPTIONS = ['--language', '--config', '--ir', '--map', '--baseline', '--compare', '--out', '--fail-on', '--reason', '--accept', '--revoke'];
-const FLAG_OPTIONS = ['--new-only', '--update-baseline', '--json'];
+const VALUE_OPTIONS = ['--language', '--config', '--ir', '--map', '--baseline', '--compare', '--out', '--fail-on', '--reason', '--accept', '--revoke', '--review-by', '--as-of'];
+const FLAG_OPTIONS = ['--new-only', '--update-baseline', '--json', '--fail-on-due'];
 const SEVERITY = { error: 0, warning: 1, info: 2 };
 
 export function parseCheckArgs(argv) {
@@ -55,6 +60,10 @@ export function parseCheckArgs(argv) {
   if ((options['--accept'] || options['--revoke']) && !options['--baseline']) usage('--accept and --revoke require --baseline <file>.');
   if (['--update-baseline', '--accept', '--revoke'].filter((key) => options[key]).length > 1) usage('Choose one baseline action: --update-baseline, --accept or --revoke.');
   if (options['--accept'] && !options['--reason']?.trim()) usage('--accept requires a non-empty --reason.');
+  if (options['--review-by'] !== undefined && !options['--accept'] && !options['--update-baseline']) usage('--review-by applies only to --accept or --update-baseline.');
+  for (const key of ['--review-by', '--as-of']) {
+    if (options[key] !== undefined && !isCalendarDate(options[key])) usage(`${key} must be a real calendar date (YYYY-MM-DD), got ${options[key]}.`);
+  }
   return { repo, options };
 }
 
@@ -107,13 +116,13 @@ export async function runCheck(argv) {
     const diagnostic = findings.diagnostics.find((d) => d.id === options['--accept']);
     if (!diagnostic) fail('baseline/finding-unknown', 'The requested finding is not in the current analysis.', { subject: { id: options['--accept'] }, supportedFixes: ['use an id from the current findings.json'] });
     const existing = fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null;
-    return writeBaseline(acceptFinding(diagnostic, { existing, reason: options['--reason'] }), 'accept-finding', diagnostic.id);
+    return writeBaseline(acceptFinding(diagnostic, { existing, reason: options['--reason'], reviewBy: options['--review-by'] }), 'accept-finding', diagnostic.id);
   }
 
   if (options['--update-baseline']) {
     if (findings.analysis?.external?.length && !options['--reason']?.trim()) fail('baseline/reason-required', 'Accepting external diagnostics requires an explicit reason.', { supportedFixes: ['provide --reason explaining the review decision'] });
     const existing = baselineFile && fs.existsSync(baselineFile) ? loadBaseline(baselineFile) : null;
-    const doc = baselineFrom(findings.diagnostics, { existing, reason: options['--reason'] || 'Accepted as existing when the baseline was written; review before relying on it.' });
+    const doc = baselineFrom(findings.diagnostics, { existing, reason: options['--reason'] || 'Accepted as existing when the baseline was written; review before relying on it.', reviewBy: options['--review-by'] });
     saveBaseline(baselineFile, doc);
     const kept = existing ? doc.accepted.filter((e) => existing.accepted.some((x) => x.id === e.id)).length : 0;
     return { exitCode: 0, receipt: receipt('ok', { command: 'check', action: 'update-baseline', baseline: baselineFile, entries: doc.accepted.length, kept, added: doc.accepted.length - kept, dropped: existing ? existing.accepted.length - kept : 0 }) };
@@ -138,7 +147,7 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
       supportedFixes: ['compare findings from the same repository and analysis root'],
     });
   }
-  const review = reviewAnalysis(findings, facts, { baseline: loadBaseline(baselineFile), previous });
+  const review = reviewAnalysis(findings, facts, { baseline: loadBaseline(baselineFile), previous, asOf: options['--as-of'] });
   if (options['--new-only'] && review.comparison && (findings.analysis.external?.length || previous?.analysis?.external?.length) && review.comparison.comparable !== true) {
     fail('external/comparison-unverified', 'New-only gating requires comparable external reports.', { evidence: { reasons: review.comparison.reasons }, supportedFixes: ['provide matching tool versions, rule configuration, complete scan scope and source-bound reports', 'run a full check without --new-only to inspect the available diagnostics'] });
   }
@@ -152,8 +161,9 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
 
   const failOn = options['--fail-on'];
   const newOnly = Boolean(options['--new-only']);
+  const failOnDue = Boolean(options['--fail-on-due']);
   const failing = failOn === 'never' ? [] : findings.diagnostics.filter((d) => SEVERITY[d.severity] <= SEVERITY[failOn]
-    && isOpen(review, d.id)
+    && isOpen(review, d.id, { failOnDue })
     // Without a comparison nothing can be shown to be old, so every open
     // finding counts as new: a missing artifact must not pass the gate.
     && (!newOnly || !review.comparison || review.findings[d.id]?.since === 'new'));
@@ -181,13 +191,17 @@ async function finishCheck({ root, out, options, irDoc, mapDoc, baselineFile, ex
           })),
         },
       } : {}),
-      gate: { failOn, newOnly, ...(newOnly && !review.comparison ? { note: 'no previous run to compare with: every open finding counts as new' } : {}),
+      gate: { failOn, newOnly, failOnDue, ...(newOnly && !review.comparison ? { note: 'no previous run to compare with: every open finding counts as new' } : {}),
         // A first run, or a run after a rule became stricter, fails on findings that
         // already existed. Without a baseline, say how to record them once.
         ...(failing.length && !baselineFile ? { adopt: baselineCommand(CLI, root, { language: options['--language'] || null, config: options['--config'] || null }) } : {}), failing: failing.map((d) => ({ id: d.id, code: d.code, severity: d.severity, where: findingWhere(d), message: d.message })) },
       review: reviewSummary(review),
       comparisonReasons: review.comparison ? review.comparison.reasons : [],
       staleBaseline: review.baseline ? review.baseline.stale : [],
+      dueBaseline: review.baseline ? review.baseline.due.map((id) => {
+        const d = findings.diagnostics.find((item) => item.id === id), r = review.findings[id];
+        return { id, code: d.code, reviewBy: r.reviewBy, reason: r.reason, where: findingWhere(d) };
+      }) : [],
       priorities: overview.priorities,
       // How the open findings divide by rule. The overview groups keep every
       // id, including accepted ones; the receipt needs only open sizes, so they
@@ -336,8 +350,13 @@ export function formatText(r) {
     if (c.comparable === false) lines.push(`  Not directly comparable: ${r.comparisonReasons.map((x) => x.message).join(' ')} "No longer detected" does not mean fixed.`);
     else if (c.comparable === null) lines.push('  Comparability unknown: the previous run recorded no analysis context. "No longer detected" does not mean fixed.');
   }
-  if (r.review.baseline) lines.push(`  Baseline: ${r.review.baseline.accepted} accepted, ${r.review.baseline.changed} changed since accepted, ${r.review.baseline.stale} stale entr${r.review.baseline.stale === 1 ? 'y' : 'ies'}`);
+  if (r.review.baseline) {
+    const b = r.review.baseline;
+    lines.push(`  Baseline: ${b.accepted} accepted, ${b.changed} changed since accepted, ${b.due} due for review${b.asOf ? ` (as of ${b.asOf})` : ''}, ${b.stale} stale entr${b.stale === 1 ? 'y' : 'ies'}`);
+  }
   for (const s of r.staleBaseline) lines.push(`    stale: ${s.id} (${s.code}) no longer found — remove it from the baseline`);
+  for (const d of r.dueBaseline || []) lines.push(`    review due: ${d.id} (${d.code}) review by ${d.reviewBy} — ${d.reason}`);
+  if (r.dueBaseline?.length && !r.gate.failOnDue) lines.push('    Due acceptances do not fail this run; pass --fail-on-due to enforce the dates.');
   if (r.gate.note) lines.push(`  Note: ${r.gate.note}`);
   if (r.status === 'failed') {
     lines.push(`FAILED: ${r.gate.failing.length} open finding${r.gate.failing.length === 1 ? '' : 's'} at or above ${r.gate.failOn}${r.gate.newOnly ? ' (new only)' : ''}:`);

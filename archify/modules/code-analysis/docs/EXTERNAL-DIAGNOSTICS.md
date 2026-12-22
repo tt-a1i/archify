@@ -176,7 +176,7 @@ Revoke one accepted id without re-running analysis:
 node bin/archify.mjs code-analysis check /path/to/repo --baseline /path/to/repo/analysis.baseline.json --revoke CONV-012345abcdef
 ```
 
-Both operations preserve unrelated baseline entries. Accept requires a non-empty reason. `--update-baseline --reason "..."` accepts all current findings and replaces the baseline's current set; unlike a single-item accept, it drops entries no longer present. External findings without captured source evidence or with `binding: "changed"` cannot be accepted. A user may explicitly accept a source-unverified claim after reviewing its captured current evidence, but this does not upgrade report binding or comparison coverage.
+Both operations preserve unrelated baseline entries. Accept requires a non-empty reason and takes an optional `--review-by YYYY-MM-DD`. `--update-baseline --reason "..."` accepts all current findings and replaces the baseline's current set; unlike a single-item accept, it drops entries no longer present. External findings without captured source evidence or with `binding: "changed"` cannot be accepted. A user may explicitly accept a source-unverified claim after reviewing its captured current evidence, but this does not upgrade report binding or comparison coverage.
 
 External baseline entries store both the source `sha256` and a separate `externalReviewDigest` for the tool's claim/context. A changed or missing source/claim digest reopens the item as `accepted-changed`. Existing internal baselines retain their prior compatibility behavior.
 

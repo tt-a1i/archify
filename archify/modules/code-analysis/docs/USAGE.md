@@ -507,6 +507,20 @@ This writes every current finding to `analysis-baseline.json` with that reason. 
 - Each entry remembers a fingerprint of the code it was about. If that code changes, the finding is shown again as **accepted · evidence changed** so someone looks at it once more.
 - Entries whose finding no longer occurs are listed as no longer found: the problem was fixed or moved, and the entry can be removed. Running `--update-baseline` again keeps existing reasons, adds new findings, and drops those entries.
 
+### Review dates
+
+Many acceptances are temporary: "split after the 2.0 release", "until <issue> is closed". An entry can carry an optional `reviewBy` date (`YYYY-MM-DD`) so the decision comes back on its own:
+
+```json
+{ "id": "COUP-0123456789ab", "code": "coupling/import-cycle", "reason": "split after the 2.0 release", "sha256": "…", "reviewBy": "2026-06-30" }
+```
+
+- After that day, an entry whose code is unchanged is shown as **accepted · review due**, with its reason and date, and is listed again like **accepted · evidence changed**. `review.json` lists these findings under `baseline.due`. If the code also changed, the finding is **accepted · evidence changed**.
+- A due acceptance does **not** fail `check` by default: CI should not start failing on a date with no code change. Pass `--fail-on-due` to enforce the dates; due findings then count like findings whose evidence changed.
+- Dates are compared with one reference day: today's UTC date, or `--as-of YYYY-MM-DD` to reproduce a run. When the baseline has any dated entry, `review.json` records that day as `baseline.asOf`.
+- Set a date with `--accept <id> --reason "…" --review-by 2026-06-30`, with `--update-baseline --review-by …` (new entries only), or in the page's Accept form. `--update-baseline` keeps existing dates, as it keeps reasons. Accepting a finding again is a new decision: it gets the new date, or none.
+- Impossible dates such as `2026-02-30` are rejected in the baseline file, on the command line and in the page. The date never changes finding ids, evidence digests or the comparison with the previous run.
+
 ## Terminal and CI: `code-analysis check`
 
 `check` runs the same analysis without a diagram and exits with a status a pipeline can use:
@@ -519,13 +533,15 @@ node bin/archify.mjs code-analysis check "/path/to/project" --baseline analysis-
 | --- | --- |
 | `--fail-on error\|warning\|info\|never` | Fail when an open finding reaches this level (default `warning`). |
 | `--baseline file` | Accepted findings do not fail the run unless their code changed. |
+| `--fail-on-due` | Also fail on accepted findings whose `reviewBy` date has passed (see [Review dates](#review-dates)). |
+| `--as-of YYYY-MM-DD` | The day `reviewBy` dates are compared with (default: today's UTC date). |
 | `--out dir` | Publish `raw-facts`, `module-graph`, `findings`, `review` and `overview` JSON together. The last complete run's `findings.json` in that directory is compared with automatically. |
 | `--compare findings.json` | Compare with a specific earlier run instead. |
 | `--new-only` | Fail only on findings that are new since the comparison, for gating pull requests. Without a previous run to compare with, every open finding counts as new, so a missing comparison artifact cannot pass the gate. |
-| `--update-baseline [--reason text]` | Write the baseline instead of checking. |
+| `--update-baseline [--reason text] [--review-by YYYY-MM-DD]` | Write the baseline instead of checking. New entries get the reason and the optional review date. |
 | `--json` | Print a machine-readable receipt instead of the summary. |
 
-Exit codes: `0` passed, `1` the gate failed, `2` the analysis could not run (the diagnostic says why). A failing run without `--baseline` offers the command that records today's findings in `analysis-baseline.json`, for a first run or after a rule became stricter. If the baseline or drill-down command contains control characters, the summary points to the exact command in the `--json` receipt under `gate.adopt` or `investigation.drillDown`. The printed summary lists failing findings as `path:line` with their ids, the comparison counts, and stale baseline entries.
+Exit codes: `0` passed, `1` the gate failed, `2` the analysis could not run (the diagnostic says why). A failing run without `--baseline` offers the command that records today's findings in `analysis-baseline.json`, for a first run or after a rule became stricter. If the baseline or drill-down command contains control characters, the summary points to the exact command in the `--json` receipt under `gate.adopt` or `investigation.drillDown`. The printed summary lists failing findings as `path:line` with their ids, the comparison counts, stale baseline entries, and acceptances due for review.
 
 
 ### Keep the PR comparison fixed across retries

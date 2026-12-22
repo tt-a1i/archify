@@ -51,6 +51,8 @@ async function exerciseReview(root, view, config) {
   const expected = reviewTargetDigest(diagnostic);
   assert.equal((await review({ action: 'accept', id: diagnostic.id, reason: 'intentional' })).status, 400, 'acceptance must identify the exact claim displayed by the page');
   assert.equal((await review({ action: 'accept', id: diagnostic.id, expected, reason: '  ' })).status, 422);
+  for (const reviewBy of ['2026-02-30', '30/06/2026', 20260630, null]) assert.equal((await review({ action: 'accept', id: diagnostic.id, expected, reason: 'intentional', reviewBy })).status, 400, `review date ${JSON.stringify(reviewBy)} is a real calendar date or absent`);
+  assert.equal((await review({ action: 'revoke', id: diagnostic.id, reviewBy: '2026-06-30' })).status, 400, 'a review date belongs to an acceptance');
   assert.equal(fs.existsSync(view.baseline), false, 'invalid decisions never create a baseline');
   const contextFile = path.join(root, 'view/analysis/view-context.json');
   const contextBytes = fs.readFileSync(contextFile, 'utf8');
@@ -84,7 +86,7 @@ async function exerciseReview(root, view, config) {
   // HTTP chunks may divide one UTF-8 character. The recorded review reason must
   // keep the user's original text rather than silently replacing its bytes.
   const reason = '按接口契约保留此声明。';
-  const payload = Buffer.from(JSON.stringify({ action: 'accept', id: diagnostic.id, expected, reason }));
+  const payload = Buffer.from(JSON.stringify({ action: 'accept', id: diagnostic.id, expected, reason, reviewBy: '2999-12-31' }));
   const split = payload.indexOf(Buffer.from('按')) + 1;
   const saved = await new Promise((resolve, reject) => {
     const req = request(`${view.url}/review`, { method: 'POST', headers }, (res) => {
@@ -115,6 +117,8 @@ async function exerciseReview(root, view, config) {
   assert.equal(cached.status, 200);
   assert.equal(await cached.text(), saved.body.html, 'reload uses the reviewed snapshot without importing unavailable reports');
   assert.equal(JSON.parse(fs.readFileSync(view.baseline, 'utf8')).accepted[0].reason, reason);
+  assert.equal(JSON.parse(fs.readFileSync(view.baseline, 'utf8')).accepted[0].reviewBy, '2999-12-31');
+  assert.equal(persisted.findings[diagnostic.id].reviewBy, '2999-12-31');
   const bytes = fs.readFileSync(view.baseline, 'utf8');
   fs.writeFileSync(config, configBytes);
   fs.writeFileSync(path.join(root, 'eslint.json'), '{broken');

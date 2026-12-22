@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { DiagnosticError, fail } from '../core/index.mjs';
 import { needsOutputRecovery, OUTPUT_BUSY, readCapturedSource, withAnalysisOutput } from '../lib/output.mjs';
 import { clientAsset } from '../overlay/client-assets.mjs';
+import { isCalendarDate } from '../schemas/index.mjs';
 import { messagesFor, createTranslator } from '../overlay/i18n.mjs';
 import { standaloneShell } from '../overlay/standalone.mjs';
 import { prepareAnalysisSession, runSessionAnalysis, USAGE } from './analysis-session.mjs';
@@ -156,6 +157,7 @@ export async function startAnalysisView(argv, dependencies = {}) {
     try { input = JSON.parse(body); } catch { return send(400, JSON.stringify({ error: 'request body must be JSON' })); }
     if (!input || !['accept', 'revoke'].includes(input.action) || typeof input.id !== 'string' || !/^[A-Z]{2,4}-[0-9a-f]{12}$/.test(input.id)) return send(400, JSON.stringify({ error: 'review requires action accept/revoke and a stable finding id' }));
     if (input.action === 'accept' && (typeof input.expected !== 'string' || !/^[0-9a-f]{64}$/.test(input.expected))) return send(400, JSON.stringify({ error: 'accept requires the reviewTarget digest shown with the finding' }));
+    if (input.reviewBy !== undefined && (input.action !== 'accept' || !isCalendarDate(input.reviewBy))) return send(400, JSON.stringify({ error: 'reviewBy must be a real calendar date (YYYY-MM-DD) on an accept decision' }));
     if (pending || reviewing) return send(409, JSON.stringify({ error: 'An analysis or review update is running; retry after it finishes.' }));
     reviewing = true;
     let phase = 'prepare';
@@ -177,7 +179,7 @@ export async function startAnalysisView(argv, dependencies = {}) {
         const captured = buildTask({ findings, facts, ids: [input.id] }, { requireSnapshotId: true });
         const checked = verifyTask(captured, sourceRoot).evidence.findings[input.id];
         if ((checked.sourceStatus || checked.status) !== 'valid' || checked.reportBinding === 'changed') return send(409, JSON.stringify({ error: 'The captured evidence changed or cannot be checked. Re-analyze before accepting.', evidence: checked }));
-        next = acceptFinding(diagnostic, { existing, reason: input.reason });
+        next = acceptFinding(diagnostic, { existing, reason: input.reason, reviewBy: input.reviewBy });
       } else next = revokeFinding(input.id, { existing });
       const review = reviewAnalysis(findings, facts, { baseline: next, previous: loadPrevious(comparisonFile()) });
       const overlay = renderAnalysisSnapshot({ dir: analysisDir, html: delivered, root: sourceRoot, review, deferSources });

@@ -18,7 +18,8 @@
           "code": { "type": "string", "pattern": "^[a-z-]+/[a-z-]+$", "description": "Rule code, for readers of the file." },
           "reason": { "type": "string", "minLength": 1, "description": "Why the finding is accepted for now." },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "evidenceDigest.sha256 when accepted; if the evidence later differs, the finding is shown for re-review." },
-          "externalReviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The imported source claim and its rule context when accepted. Separate from source-only sha256; changing either requires re-review." }
+          "externalReviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The imported source claim and its rule context when accepted. Separate from source-only sha256; changing either requires re-review." },
+          "reviewBy": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Optional calendar date (YYYY-MM-DD) after which the acceptance is due for review. It never changes the finding id or its evidence digests." }
         }
       }
     }

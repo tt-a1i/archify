@@ -15,6 +15,7 @@ describe('Code Analysis review', { concurrency: 2 }, () => {
   test('Code Analysis marks baseline findings, re-analyzes without a restart, and keeps the last good result on failure', options, baselineReview);
   test('Code Analysis retries locked source reads and respects a closed reader', options, lockedSource);
   test('Java root build module survives an earlier-sorting source after re-analysis', options, javaRoot);
+  test('Code Analysis shows a due acceptance and records a new review date', options, dueReview);
 });
 
 async function lockedSource(t) {
@@ -229,6 +230,77 @@ async function javaRoot(t) {
     await reload3d();
     assert.equal(await run('window.__archifyAtlas3d.view.saveSelection()'), null, 'an inserted identical initializer is not selected in place of the original');
   } else t.diagnostic('Java root 3D handoff requires WebGL and was not exercised');
+}
+
+async function dueReview(t) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-due-browser-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'repo');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'a.mjs'), "import './b.mjs';\n");
+  fs.writeFileSync(path.join(root, 'b.mjs'), "import './a.mjs';\n");
+  // The cycle was accepted until a date that has passed.
+  const baseline = path.join(scratch, 'baseline.json');
+  const written = await runCheck([root, '--language', 'ts', '--baseline', baseline, '--update-baseline', '--reason', 'split after the 2.0 release', '--review-by', '2000-01-31']);
+  assert.equal(written.exitCode, 0);
+  const id = JSON.parse(fs.readFileSync(baseline, 'utf8')).accepted[0].id;
+  const ir = path.join(scratch, 'input.json');
+  fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Due review', output: 'architecture.html' },
+    components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
+  const view = await startAnalysisView([root, '--ir', ir, '--baseline', baseline, '--out', path.join(scratch, 'view'), '--language', 'ts']);
+  const sockets = new Set();
+  view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
+  const browser = new ChromeVisualBrowser(chrome);
+  t.after(() => browser.close());
+  const session = await browser.sessionPromise;
+  const send = (method, params = {}) => browser.cdp.send(method, params, session);
+  const run = async expression => {
+    const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    assert.equal(response.exceptionDetails, undefined, response.exceptionDetails?.exception?.description);
+    return response.result?.value;
+  };
+  const wait = async expression => {
+    const start = Date.now();
+    while (Date.now() - start < 60000) {
+      try { if (await run(`Boolean(${expression})`)) return; } catch { /* page reloading */ }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error(`Timed out waiting for ${expression}`);
+  };
+  await send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+  const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+  await send('Page.navigate', { url: view.url });
+  await loaded;
+  await run("document.getElementById('code-analysis-start').click()");
+  await wait("document.documentElement.getAttribute('data-bauify') === 'on' && document.getElementById('bauify-overview').innerText.trim()");
+
+  const today = new Date().toISOString().slice(0, 10);
+  assert.match(await run("document.getElementById('bauify-overview').innerText"), new RegExp(`Baseline: 0 accepted · 2 due for review as of ${today}`));
+  const row = `#bauify-overview [data-finding="${id}"]`;
+  await wait(`document.querySelector('${row}')`);
+  assert.match(await run(`document.querySelector('${row}').textContent`), /accepted · review due/);
+  await run(`document.querySelector('${row}').click()`);
+  await wait("document.querySelector('.finding-review .review-reason')");
+  assert.match(await run("document.querySelector('.finding-review .review-reason b').textContent"), /Accepted · review was due by 2000-01-31/);
+  assert.match(await run("document.querySelector('.finding-review .review-action').textContent"), /Accept again…/);
+
+  await run("document.querySelector('.finding-review .review-action').click()");
+  await run(`(() => {
+    const form = document.querySelector('.finding-review form');
+    const reason = form.querySelector('textarea');
+    reason.value = 'reviewed; 2.0 moved to next year';
+    reason.dispatchEvent(new Event('input'));
+    form.querySelector('input[name="reviewBy"]').value = '2999-12-31';
+    form.querySelector('.review-confirm').click();
+  })()`);
+  const deadline = Date.now() + 30000;
+  while (JSON.parse(fs.readFileSync(baseline, 'utf8')).accepted[0].reviewBy !== '2999-12-31' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  const saved = JSON.parse(fs.readFileSync(baseline, 'utf8')).accepted[0];
+  assert.deepEqual([saved.reason, saved.reviewBy], ['reviewed; 2.0 moved to next year', '2999-12-31']);
+  // The page reloads after the save; wait for the reloaded detail, not the old one.
+  await wait("document.querySelector('.finding-review .review-reason')?.textContent.includes('Review by 2999-12-31')");
+  assert.match(await run("document.querySelector('.finding-review .review-reason').textContent"), /Accepted in baseline.*Review by 2999-12-31/s);
 }
 
 async function baselineReview(t) {

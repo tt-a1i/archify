@@ -475,6 +475,8 @@ html[data-bauify-focus="on"] #bauify-layer g.count.focus rect { opacity: 1; }
 #bauify-reader .review-form[hidden] { display: none; }
 #bauify-reader .review-form label { font-size: 13px; font-weight: 600; }
 #bauify-reader .review-form label > span { color: var(--text-muted); font-weight: 400; }
+#bauify-reader .review-form label.review-by { display: block; margin-top: 10px; }
+#bauify-reader .review-form label.review-by input { display: block; margin-top: 7px; padding: 6px 8px; border: 1px solid var(--panel-border); border-radius: 6px; color: var(--text); background: var(--bg); font: 13px system-ui, sans-serif; }
 #bauify-reader .review-form textarea { box-sizing: border-box; display: block; width: 100%; min-height: 88px; margin-top: 7px; padding: 9px; resize: vertical; border: 1px solid var(--panel-border); border-radius: 6px; color: var(--text); background: var(--bg); font: 13px/1.6 system-ui, sans-serif; }
 #bauify-reader .review-status { overflow-wrap: anywhere; }
 #bauify-reader .review-status:empty { margin: 0; }

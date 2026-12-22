@@ -9,11 +9,23 @@ import { createHash } from 'node:crypto';
 // sequence, not at the end of the file.
 export function semanticErrors(name, data) {
   const report = createReport();
-  if (name === 'baseline') report.unique(data.accepted, 'id', '/accepted');
+  if (name === 'baseline') {
+    report.unique(data.accepted, 'id', '/accepted');
+    data.accepted.forEach((entry, i) => {
+      if (entry.reviewBy !== undefined && !isCalendarDate(entry.reviewBy)) report.add(`/accepted/${i}/reviewBy`, `must be a real calendar date (YYYY-MM-DD): ${entry.reviewBy}`, { value: entry.reviewBy });
+    });
+  }
   if (name === 'raw-facts') rawFactsErrors(data, report);
   if (name === 'module-graph') moduleGraphErrors(data, report);
   if (name === 'findings') report.unique(data.diagnostics, 'id', '/diagnostics');
   return report.errors;
+}
+
+// A YYYY-MM-DD string that names a real day: the pattern alone admits 2026-02-30.
+export function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }
 
 function createReport() {
