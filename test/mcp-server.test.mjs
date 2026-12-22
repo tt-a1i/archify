@@ -512,6 +512,32 @@ test('receipt-only compare routes a receipt claimed during generation through co
   assert.deepEqual(fs.readdirSync(cwd), ['receipt.json']);
 });
 
+test('receipt-only compare routes a raw receipt publication failure through commit failure', async (t) => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'receipt-raw-failure-'));
+  const openSync = fs.openSync;
+  let sawCandidate = false;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (typeof file === 'string' && path.basename(file).startsWith('.archify-story-')) {
+      sawCandidate = true;
+      throw Object.assign(new Error('simulated receipt candidate failure'), { code: 'EACCES' });
+    }
+    return openSync(file, ...args);
+  });
+  const { result } = await createMcpServer({ cwd }).handleMessage(
+    compareRequest({ receiptPath: 'receipt.json' }),
+  );
+  assert.ok(sawCandidate, 'the receipt candidate write was attempted');
+  assert.equal(result.isError, true);
+  const body = parseToolJson(result);
+  assert.equal(body.schemaVersion, 1);
+  assert.equal(body.command, 'compare');
+  assert.equal(body.stage, 'commit');
+  assert.equal(body.diagnostics[0].code, 'delta/output-publication');
+  assert.equal(body.diagnostics[0].evidence.reason.code, 'EACCES');
+  assert.match(body.error, /simulated receipt candidate failure/);
+  assert.deepEqual(fs.readdirSync(cwd), []);
+});
+
 test('compare restores both previous files if publishing the receipt fails after HTML', async (t) => {
   const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'rollback-')));
   const outputPath = path.join(cwd, 'alias.html');

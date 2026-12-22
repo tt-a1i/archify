@@ -978,6 +978,19 @@ const TOOL_HANDLERS = {
         try {
           publishedReceipt = publishStagedReceipt(stagedReceipt, receiptTarget);
         } catch (error) {
+          if (!error?.archifyDiagnostics?.length) {
+            const message = `Compare receipt publication failed: ${error?.message ?? error}`;
+            error = Object.assign(new Error(message), {
+              archifyDiagnostics: [{
+                code: 'delta/output-publication',
+                severity: 'error',
+                message,
+                subject: { output: receiptTarget.safeReceiptPath },
+                evidence: { reason: { code: error?.code ?? 'unknown' } },
+                supportedFixes: ['Inspect the receipt path before retrying.'],
+              }],
+            });
+          }
           return compareOutputFailure(error, 'commit');
         }
         const parsed = parseJsonOrText(result.stdout);
