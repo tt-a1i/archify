@@ -4,6 +4,19 @@
 // inserted item instead, which stays a superset of what the box reaches.
 const DEFAULT_MAX_CELLS = 4096;
 
+// Index a drawing once. The caller still measures each nearby segment exactly.
+export function indexSegments(segments) {
+  const grid = createSpatialGrid(120);
+  for (const segment of segments) {
+    const { start: [x1, y1], end: [x2, y2] } = segment;
+    grid.insert({
+      minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+      minY: Math.min(y1, y2), maxY: Math.max(y1, y2),
+    }, segment);
+  }
+  return grid;
+}
+
 export function createSpatialGrid(cellSize, { maxCells = DEFAULT_MAX_CELLS } = {}) {
   const buckets = new Map();
   const items = [];

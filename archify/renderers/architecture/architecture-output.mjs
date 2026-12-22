@@ -5,7 +5,7 @@ import { automaticGeometry } from './layered-placement.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
-import { layout } from './architecture-boundaries.mjs';
+import { boundaryRadius, layout } from './architecture-boundaries.mjs';
 import {
   readerMinimumTextPx, meetsDesktopTextFloor, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
   connectionLabelTextFit, componentTextRows,
@@ -227,13 +227,13 @@ export function createArchitectureOutput({
 
   function renderBoundaryFrame(b, index) {
     const cls = b.kind === 'security-group' ? 'c-security-group' : 'c-region';
-    const rx = b.kind === 'security-group' ? 8 : 12;
+    const rx = boundaryRadius(b);
     return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-id="${index}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)} x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" class="${cls}" stroke-width="1"/>`;
   }
 
   function renderBoundaryLabel(b, index) {
     const labelCls = b.kind === 'security-group' ? 't-security' : 't-cloud';
-    const rx = b.kind === 'security-group' ? 8 : 12;
+    const rx = boundaryRadius(b);
     const badge = renderChangeBadge(b, frameChangeBadgePos(b.title, {
       maxRight: b.x + b.width - layout.boundaryLabelFrameInset,
       fallback: nodeChangeBadgePos(b, { rx }),

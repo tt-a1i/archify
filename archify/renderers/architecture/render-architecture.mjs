@@ -6,6 +6,7 @@ import { validateDiagramInput, diagramTemplate, loadDiagramWithBrandMarks, rende
 import { installRendererDiagnosticBoundary, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
+import { architectureRouteAdvisories } from './architecture-validation.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 import { parseLayoutFormatArg } from '../shared/layout-report.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
@@ -226,7 +227,8 @@ function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPat
   } else {
     const svg = choice?.svg ?? validate();
     if (!runtime) return renderDiagramHtml({ ...artifact, svg });
-    writeDiagram({ ...artifact, warnings: sourceWarnings, outPath, svg, layoutReport: buildLayoutReport });
+    const warnings = [...sourceWarnings, ...architectureRouteAdvisories(compiled.composition)];
+    writeDiagram({ ...artifact, warnings, outPath, svg, layoutReport: buildLayoutReport });
   }
 }
 

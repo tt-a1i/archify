@@ -1,7 +1,7 @@
 import { cachedNormalizedRoutePoints } from './route-shape-cache.mjs';
-import { rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
+import { hasAuthoredLabelPlacement, rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
-import { createSpatialGrid } from './spatial-grid.mjs';
+import { indexSegments } from './spatial-grid.mjs';
 
 export function fallbackLabelRouteDistance(label) {
   return label.height * 2;
@@ -36,18 +36,7 @@ export function placeAutomaticLabels({
     rect.x >= 0 && rect.y >= 0
     && rect.x + rect.width <= viewBox[0] && rect.y + rect.height <= viewBox[1]
   );
-  // The mask test asked every segment about every candidate position. Segments
-  // go into a uniform grid once, and a candidate only asks the cells it covers.
-  const SEGMENT_CELL = 120;
-  const segmentGrid = createSpatialGrid(SEGMENT_CELL);
-  for (const segment of segments) {
-    const [sx, sy] = segment.start;
-    const [ex, ey] = segment.end;
-    segmentGrid.insert({
-      minX: Math.min(sx, ex), maxX: Math.max(sx, ex),
-      minY: Math.min(sy, ey), maxY: Math.max(sy, ey),
-    }, segment);
-  }
+  const segmentGrid = indexSegments(segments);
   const segmentsNear = (rect, margin) => segmentGrid.query({
     minX: rect.x - margin, maxX: rect.x + rect.width + margin,
     minY: rect.y - margin, maxY: rect.y + rect.height + margin,
@@ -510,8 +499,6 @@ export function placeAutomaticLabels({
       .map(([, lx, ly]) => [lx, ly]);
   };
 
-  const pinned = label => ['labelAt', 'labelDx', 'labelDy', 'labelSegment']
-    .some(key => label.relation[key] !== undefined);
   const needsPlacement = (label, index) => requiresPlacement(label)
     || coversEndpoint(label) || touchesBorder(label) || coversRouteStroke(label)
     || (repairOwnership && !keepsOwner(label)) || (!onlyProtectedEndpoints && (!inside(label)
@@ -709,7 +696,7 @@ export function placeAutomaticLabels({
     }
   };
   const misses = pureBandChecks && preferRouteMidpoint ? new Map() : null;
-  let pending = placed.flatMap((label, index) => !pinned(label) && canMove(label) ? [index] : []);
+  let pending = placed.flatMap((label, index) => !hasAuthoredLabelPlacement(label.relation) && canMove(label) ? [index] : []);
   // A later label can vacate the only slot available to an earlier one.
   // Retry only unresolved labels after a move; accepted placements clear all
   // current labels and fixed geometry, so each success retires one label.
