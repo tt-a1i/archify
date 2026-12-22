@@ -470,6 +470,246 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
     await snapshot('pointer-cancel');
   });
 
+  await t.test('touch drag pans continuously above 100% without cancelling and preserves scale-1 scrolling', async () => {
+    const touch = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const dragTouch = async (start, dx, dy, steps = 15) => {
+      await touch('touchStart', [{ ...start, id: 1 }]);
+      for (let i = 1; i <= steps; i++) {
+        await touch('touchMove', [{ x: start.x + dx * i / steps, y: start.y + dy * i / steps, id: 1 }]);
+      }
+      await touch('touchEnd', []);
+    };
+    const findBlankCanvasPoint = () => run(`(() => {
+      const c = document.querySelector('.diagram-container');
+      const r = c.getBoundingClientRect();
+      for (let y = r.top + 28; y < r.bottom - 72; y += 12) {
+        for (let x = r.right - 28; x > r.left + 160; x -= 12) {
+          const el = document.elementFromPoint(x, y);
+          if (el && c.contains(el) && !el.closest('[data-node-id], [data-relationship-hit-key], .diagram-nav, button')) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    })()`);
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 2, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    try {
+      // Normal mode: scale 1 keeps native touch-action, scale 1.75 pans continuously and reaches wide edges.
+      await send('Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(files.architecture).href + '?theme=dark' });
+      await loaded;
+      await stable();
+      assert.equal(await run(`getComputedStyle(document.querySelector('.diagram-container')).touchAction`), 'auto');
+      await run('Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+      assert.equal(await run(`getComputedStyle(document.querySelector('.diagram-container')).touchAction`), 'pinch-zoom');
+      const before = await run(`(() => {
+        window.touchCancels = 0; window.touchMoves = 0;
+        const c = document.querySelector('.diagram-container');
+        c.addEventListener('pointercancel', () => window.touchCancels++);
+        c.addEventListener('pointermove', () => window.touchMoves++);
+        return { state: Archify.view.state(), scrollLeft: c.scrollLeft, scrollY: window.scrollY };
+      })()`);
+      const start = await findBlankCanvasPoint();
+      assert.ok(start, 'fixture exposes a non-node canvas point for touch panning');
+      await dragTouch(start, -150, -90, 15);
+      const after = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        return { state: Archify.view.state(), cancels: window.touchCancels, moves: window.touchMoves, scrollLeft: c.scrollLeft };
+      })()`);
+      assert.equal(after.cancels, 0, 'browser must not cancel a zoomed touch pan');
+      assert.equal(after.moves, 15, 'all 15 touch drag steps reach the camera');
+      assert.ok(Math.abs((after.state.x - before.state.x) - (-150)) <= 1, `expected x pan -150, got ${after.state.x - before.state.x}`);
+      assert.ok(Math.abs((after.state.y - before.state.y) - (-90)) <= 1, `expected y pan -90, got ${after.state.y - before.state.y}`);
+
+      // Continuing past the SVG clamp forwards horizontal overflow into wide container scrollLeft and back.
+      for (let i = 0; i < 6; i++) await dragTouch(start, -220, 0, 12);
+      const farRight = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        return { state: Archify.view.state(), scrollLeft: c.scrollLeft, maxScroll: c.scrollWidth - c.clientWidth, cancels: window.touchCancels };
+      })()`);
+      assert.equal(farRight.cancels, 0);
+      assert.ok(farRight.scrollLeft > 0 && farRight.scrollLeft >= farRight.maxScroll - 2, `wide zoomed diagram reaches right edge: ${JSON.stringify(farRight)}`);
+      for (let i = 0; i < 6; i++) await dragTouch({ x: 80, y: start.y }, 220, 0, 12);
+      const farLeft = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        return { state: Archify.view.state(), scrollLeft: c.scrollLeft, cancels: window.touchCancels };
+      })()`);
+      assert.equal(farLeft.cancels, 0);
+      assert.equal(farLeft.state.x, 0);
+      assert.equal(farLeft.scrollLeft, 0, 'wide zoomed diagram returns to left edge');
+
+      // Swiping from a visible node pans the camera without focusing it, while tapping still focuses it.
+      const nodeHit = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (const node of c.querySelectorAll('[data-node-id]')) {
+          const r = node.getBoundingClientRect();
+          const x = Math.round((Math.max(r.left, cr.left + 12) + Math.min(r.right, cr.right - 12)) / 2);
+          const y = Math.round((Math.max(r.top, cr.top + 12) + Math.min(r.bottom, cr.bottom - 72)) / 2);
+          if (x > cr.left + 8 && x < cr.right - 8 && y > cr.top + 8 && y < cr.bottom - 72) {
+            const el = document.elementFromPoint(x, y);
+            if (el && el.closest('[data-node-id]') === node) return { id: node.getAttribute('data-node-id'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(nodeHit, 'zoomed diagram has a visible node hit target');
+      const beforeNodeSwipe = await run('Archify.view.state()');
+      await dragTouch(nodeHit, -90, -40, 10);
+      const afterNodeSwipe = await run(`({ state: Archify.view.state(), focus: Archify.focus.active(), cancels: window.touchCancels })`);
+      assert.equal(afterNodeSwipe.cancels, 0);
+      assert.equal(afterNodeSwipe.focus, null, 'swiping from a node does not accidentally focus it');
+      assert.ok(afterNodeSwipe.state.x < beforeNodeSwipe.x - 60, `node-start touch swipe pans camera: ${JSON.stringify({ beforeNodeSwipe, afterNodeSwipe })}`);
+      await run('new Promise(r => setTimeout(r, 100))', true);
+
+      // Swiping from a visible relationship hit target also pans without opening relationship inspection.
+      const relHit = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (let y = cr.top + 20; y < cr.bottom - 72; y += 8) {
+          for (let x = cr.left + 20; x < cr.right - 20; x += 8) {
+            const el = document.elementFromPoint(x, y);
+            const hit = el && el.closest('[data-relationship-hit-key]');
+            if (hit) return { key: hit.getAttribute('data-relationship-hit-key'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(relHit, 'zoomed diagram has a visible relationship hit target');
+      const beforeRelSwipe = await run('Archify.view.state()');
+      await dragTouch(relHit, -80, -30, 10);
+      const afterRelSwipe = await run(`({ state: Archify.view.state(), chipHidden: document.getElementById('focus-chip').hidden, cancels: window.touchCancels })`);
+      assert.equal(afterRelSwipe.cancels, 0);
+      assert.equal(afterRelSwipe.chipHidden, true, 'swiping from a relationship does not open focus/relationship chip');
+      assert.ok(afterRelSwipe.state.x < beforeRelSwipe.x - 50, `relationship-start touch swipe pans camera: ${JSON.stringify({ beforeRelSwipe, afterRelSwipe })}`);
+      // Let synthetic fast-swipe fling settle before issuing an independent tap.
+      await run('new Promise(r => setTimeout(r, 350))', true);
+
+      // A short tap on a visible relationship still inspects it normally when zoomed.
+      const tapRel = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (let y = cr.top + 20; y < cr.bottom - 72; y += 8) {
+          for (let x = cr.left + 20; x < cr.right - 20; x += 8) {
+            const el = document.elementFromPoint(x, y);
+            const hit = el && el.closest('[data-relationship-hit-key]');
+            if (hit) return { key: hit.getAttribute('data-relationship-hit-key'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(tapRel, 'zoomed diagram has a tappable relationship');
+      await touch('touchStart', [{ x: tapRel.x, y: tapRel.y, id: 1 }]);
+      await touch('touchEnd', []);
+      assert.equal(await run(`document.getElementById('focus-chip').hidden`), false, 'tapping a relationship while zoomed still opens inspection');
+      await run('Archify.focus.clear(); Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+
+      // A short tap on a visible node still focuses it normally when zoomed.
+      const tapNode = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const cr = c.getBoundingClientRect();
+        for (const node of c.querySelectorAll('[data-node-id]')) {
+          const r = node.getBoundingClientRect();
+          const x = Math.round((Math.max(r.left, cr.left + 12) + Math.min(r.right, cr.right - 12)) / 2);
+          const y = Math.round((Math.max(r.top, cr.top + 12) + Math.min(r.bottom, cr.bottom - 72)) / 2);
+          if (x > cr.left + 8 && x < cr.right - 8 && y > cr.top + 8 && y < cr.bottom - 72) {
+            const el = document.elementFromPoint(x, y);
+            if (el && el.closest('[data-node-id]') === node) return { id: node.getAttribute('data-node-id'), x, y };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(tapNode, 'zoomed diagram has a tappable node');
+      await touch('touchStart', [{ x: tapNode.x, y: tapNode.y, id: 1 }]);
+      await touch('touchEnd', []);
+      assert.equal(await run('Archify.focus.active()'), tapNode.id, 'tapping a node while zoomed still focuses it');
+
+      // Tall zoomed diagram forwards clamped vertical overflow to page scrolling instead of trapping the reader.
+      const tallLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(files.longSequence).href + '?theme=dark' });
+      await tallLoaded;
+      await stable();
+      await run('Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+      const tallStart = await findBlankCanvasPoint();
+      assert.ok(tallStart, 'long sequence exposes a non-node point for touch panning');
+      const initialScrollY = await run('window.scrollY');
+      for (let i = 0; i < 6; i++) await dragTouch(tallStart, 0, -240, 10);
+      const scrolledDown = await run('window.scrollY');
+      assert.ok(scrolledDown > initialScrollY, `clamped vertical touch drag scrolls page on tall zoomed diagram (${initialScrollY} -> ${scrolledDown})`);
+
+      // Presentation stage also pans smoothly with touch when zoomed.
+      const presentLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(files.architecture).href + '?theme=dark&present=1' });
+      await presentLoaded;
+      await stable();
+      await run('Archify.view.zoomIn(); Archify.view.zoomIn(); Archify.view.zoomIn()');
+      await stable();
+      const presentBefore = await run(`(() => {
+        window.presentCancels = 0;
+        document.querySelector('.diagram-container').addEventListener('pointercancel', () => window.presentCancels++);
+        return Archify.view.state();
+      })()`);
+      const presentStart = await findBlankCanvasPoint();
+      assert.ok(presentStart, 'presentation stage exposes a non-node canvas point');
+      await dragTouch(presentStart, -120, -60, 12);
+      const presentAfter = await run(`({ state: Archify.view.state(), cancels: window.presentCancels })`);
+      assert.equal(presentAfter.cancels, 0);
+      assert.ok(Math.abs((presentAfter.state.x - presentBefore.x) - (-120)) <= 1);
+      assert.ok(Math.abs((presentAfter.state.y - presentBefore.y) - (-60)) <= 1);
+
+      // Tablet semantic framing (>720px): staggered two-finger pinch on blank canvas preserves browser pinch-zoom and full semantic camera state.
+      await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 760, deviceScaleFactor: 2, mobile: true });
+      const tabletLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(files.architecture).href + '?theme=dark' });
+      await tabletLoaded;
+      await stable();
+      await run(`Archify.view.reveal(['api'], { instant: true })`);
+      await stable();
+      const beforePinch = await run(`({ state: Archify.view.state(), touchAction: getComputedStyle(document.querySelector('.diagram-container')).touchAction })`);
+      assert.equal(beforePinch.state.mode, 'semantic', 'tablet reveal enters semantic camera mode');
+      assert.ok(beforePinch.state.scale > 1, `tablet semantic reveal zooms above 100%: ${JSON.stringify(beforePinch)}`);
+      assert.equal(beforePinch.touchAction, 'pinch-zoom');
+      const pinchPoints = await run(`(() => {
+        const c = document.querySelector('.diagram-container');
+        const r = c.getBoundingClientRect();
+        const isBlank = (x, y) => {
+          const el = document.elementFromPoint(x, y);
+          return !!(el && c.contains(el) && !el.closest('[data-node-id], [data-relationship-hit-key], .diagram-nav, button'));
+        };
+        for (let y = r.top + 40; y < r.bottom - 80; y += 14) {
+          for (let x = r.left + 80; x < r.right - 140; x += 14) {
+            if (isBlank(x, y) && isBlank(x + 60, y)) return { p1: { x, y }, p2: { x: x + 60, y } };
+          }
+        }
+        return null;
+      })()`);
+      assert.ok(pinchPoints, 'tablet semantic diagram exposes two blank canvas points for pinch-zoom');
+      await touch('touchStart', [{ ...pinchPoints.p1, id: 1 }]);
+      await touch('touchMove', [{ x: pinchPoints.p1.x - 2, y: pinchPoints.p1.y, id: 1 }]);
+      await touch('touchStart', [{ x: pinchPoints.p1.x - 2, y: pinchPoints.p1.y, id: 1 }, { ...pinchPoints.p2, id: 2 }]);
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', [
+          { x: pinchPoints.p1.x - 2 - i * 10, y: pinchPoints.p1.y, id: 1 },
+          { x: pinchPoints.p2.x + i * 10, y: pinchPoints.p2.y, id: 2 },
+        ]);
+      }
+      await touch('touchEnd', []);
+      const afterPinch = await run(`({ state: Archify.view.state(), vvScale: window.visualViewport.scale, isPanning: document.querySelector('.diagram-container').classList.contains('is-panning') })`);
+      assert.ok(afterPinch.vvScale > 1.05, `two-finger pinch-zoom remains active when zoomed: ${JSON.stringify(afterPinch)}`);
+      assert.equal(afterPinch.isPanning, false, 'two-finger pinch does not leave container stuck in is-panning');
+      assert.deepEqual(afterPinch.state, beforePinch.state, 'two-finger pinch preserves full semantic camera state');
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await viewport(1440, 900);
+    }
+  });
+
   await t.test('target selection, failure branches and instant options preserve their side effects', async () => {
     await load();
     const value = await run(`(async () => {

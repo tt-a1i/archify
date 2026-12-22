@@ -561,11 +561,14 @@
         }
       }
       function onPointerEnd(event) {
-        if (!drag) return;
+        if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
         var moved = drag.moved;
+        var wasActive = drag.active;
         drag = null;
-        container.classList.remove('is-panning');
-        try { container.releasePointerCapture(event.pointerId); } catch (_) {}
+        if (wasActive) {
+          container.classList.remove('is-panning');
+          try { container.releasePointerCapture(event.pointerId); } catch (_) {}
+        }
         if (moved) {
           container.setAttribute('data-just-panned', 'true');
           setTimeout(function () { container.removeAttribute('data-just-panned'); }, 80);
@@ -576,24 +579,77 @@
       outBtn.addEventListener('click', function () { zoom(state.scale - 0.25); });
       resetBtn.addEventListener('click', reset);
       container.addEventListener('pointerdown', function (event) {
-        if (state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens')) return;
-        if (event.target.closest('[data-node-id], [data-relationship-hit-key]') && !document.documentElement.hasAttribute('data-edit-pan')) return;
-        interruptCamera();
-        drag = { startX: event.clientX, startY: event.clientY, x: state.x, y: state.y, moved: false };
-        container.classList.add('is-panning');
-        try { container.setPointerCapture(event.pointerId); } catch (_) {}
+        if (drag && event.pointerType === 'touch' && drag.pointerType === 'touch' && event.pointerId !== drag.pointerId) {
+          if (drag.active) {
+            container.classList.remove('is-panning');
+            try { container.releasePointerCapture(drag.pointerId); } catch (_) {}
+          }
+          drag = null;
+          return;
+        }
+        if (drag || state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe, .semantic-lens')) return;
+        var isTouch = event.pointerType === 'touch';
+        var interactiveTarget = !!event.target.closest('[data-node-id], [data-relationship-hit-key]');
+        var directEdit = document.documentElement.hasAttribute('data-direct-edit');
+        if (interactiveTarget && (!isTouch || directEdit) && !document.documentElement.hasAttribute('data-edit-pan')) return;
+        if (!isTouch) {
+          interruptCamera();
+          container.classList.add('is-panning');
+          try { container.setPointerCapture(event.pointerId); } catch (_) {}
+        }
+        drag = {
+          pointerId: event.pointerId,
+          pointerType: event.pointerType,
+          startX: event.clientX,
+          startY: event.clientY,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          active: !isTouch,
+          moved: false
+        };
       });
       container.addEventListener('pointermove', function (event) {
-        if (!drag) return;
-        var dx = event.clientX - drag.startX;
-        var dy = event.clientY - drag.startY;
-        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-        state.x = drag.x + dx;
-        state.y = drag.y + dy;
+        if (!drag || (drag.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
+        if (!drag.active) {
+          if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) <= 6) return;
+          drag.active = true;
+          drag.moved = true;
+          interruptCamera();
+          container.classList.add('is-panning');
+          try { container.setPointerCapture(event.pointerId); } catch (_) {}
+        }
+        var stepX = event.clientX - drag.lastX;
+        var stepY = event.clientY - drag.lastY;
+        drag.lastX = event.clientX;
+        drag.lastY = event.clientY;
+        if (Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 3) drag.moved = true;
+        var width = svg.clientWidth || 1;
+        var height = svg.clientHeight || 1;
+        var rawX = state.x + stepX;
+        var rawY = state.y + stepY;
+        state.x = Math.min(0, Math.max(width - width * state.scale, rawX));
+        state.y = Math.min(0, Math.max(height - height * state.scale, rawY));
+        var overflowX = rawX - state.x;
+        var overflowY = rawY - state.y;
         apply();
+        if (overflowX && container.scrollWidth > container.clientWidth) {
+          var maxScroll = container.scrollWidth - container.clientWidth;
+          var nextScroll = Math.max(0, Math.min(maxScroll, container.scrollLeft - overflowX));
+          if (nextScroll !== container.scrollLeft) {
+            autoScrollUntil = Date.now() + 80;
+            try { container.scrollTo({ left: nextScroll, behavior: 'instant' }); }
+            catch (_) { container.scrollLeft = nextScroll; }
+            pinControls();
+          }
+        }
+        if (overflowY && event.pointerType === 'touch' && ordinaryPage()) {
+          window.scrollBy({ left: 0, top: -overflowY, behavior: 'instant' });
+        }
       });
       container.addEventListener('pointerup', onPointerEnd);
       container.addEventListener('pointercancel', onPointerEnd);
+      window.addEventListener('pointerup', onPointerEnd);
+      window.addEventListener('pointercancel', onPointerEnd);
       container.addEventListener('scroll', onScroll, { passive: true });
       window.addEventListener('resize', function () {
         if (resizeFrame) cancelAnimationFrame(resizeFrame);

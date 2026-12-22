@@ -1315,7 +1315,9 @@
         else svg.appendChild(relationshipHitOverlay);
 
         relationshipHitOverlay.addEventListener('pointerdown', function (event) {
-          if (event.target.closest('[data-relationship-hit-key]')) event.stopPropagation();
+          if (event.target.closest('[data-relationship-hit-key]') && !(event.pointerType === 'touch' && container.classList.contains('is-pannable'))) {
+            event.stopPropagation();
+          }
         });
         relationshipHitOverlay.addEventListener('pointerover', function (event) {
           if (event.pointerType === 'touch') return;
@@ -1345,6 +1347,7 @@
           syncRelationshipPreview();
         });
         relationshipHitOverlay.addEventListener('click', function (event) {
+          if (container.getAttribute('data-just-panned') === 'true') return;
           var target = event.target.closest('[data-relationship-hit-key]');
           if (!target || directRelationshipBlocked()) return;
           event.preventDefault();
