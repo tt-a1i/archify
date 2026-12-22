@@ -21,9 +21,9 @@ Unsupported Mermaid headers (`erDiagram`, `classDiagram`, `gantt`, `pie`, `mindm
 | Zero install, runs 100% locally in browser | Yes | Local Node.js CLI via Claude Code, Codex, Cursor, or OpenCode |
 | Diagram types | 3 (`workflow`, `sequence`, `lifecycle`) | All 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`) |
 | Visual presets | All 8 presets (4 engineering + 4 hand-drawn) | All 8 presets + 10 bundled Viewer locales |
-| Export formats | Standalone `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI editable `.pptx` Story decks, Story video export |
+| Export formats | Standalone offline editable `.html` (`Shift+E`), `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI editable `.pptx` Story decks, Story video export |
 | Source-backed codebase maps & PR diffs | Not included | 8-language static Code Analysis & `archify-action` CI drift checks |
-| Offline `Shift+E` Direct Edit | View, pan/zoom & click-to-highlight | Full drag, label edit, connector adjustment & undo/redo inside HTML |
+| Offline `Shift+E` Direct Edit | Live in browser (`movable` drag for `workflow`/`lifecycle`; `labels` mode for `sequence`) | Full drag, label edit, connector adjustment & undo/redo across editable types |
 
 ## Next steps
 
