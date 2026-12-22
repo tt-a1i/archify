@@ -155,7 +155,7 @@ const breadcrumbNames = {
 };
 const featureLists = {
   en: [
-    '10 native diagram types in editable, offline interactive HTML with Shift+E Direct Edit (7 movable types with magnetic alignment guides; sequence, timeline & waterfall stay in labels mode; session drafts with .patch.json export)',
+    '10 native diagram types in editable, offline interactive HTML with Shift+E Direct Edit (7 movable types with magnetic alignment guides; sequence, timeline & waterfall stay in labels mode; recoverable browser-local drafts with .patch.json export)',
     '8 SVG visual presets (4 engineering: classic, signal-flow, blueprint, editorial; 4 hand-drawn: sketch, pastel, playbook, notebook)',
     'Offline .excalidraw export (Viewer + CLI), CLI-only editable PowerPoint (.pptx) decks via archify story pptx with Stage presenter mode, and 1080p Story video export (60 fps)',
     'PR walkthroughs for GitHub (archify-action fail-on-drift CI guard) and GitLab MR Story walkthroughs',
@@ -164,7 +164,7 @@ const featureLists = {
     'One-page explainers in four presentation styles with cited sources and pinned code excerpts',
   ],
   zh: [
-    '10 种可离线交互、可编辑的原生 HTML 图型，内置 Shift+E Direct Edit（7 种图型支持磁吸拖拽；时序/时间线/瀑布图锁定坐标保持 labels 模式；Done 保留会话草稿并支持导出 .patch.json）',
+    '10 种可离线交互、可编辑的原生 HTML 图型，内置 Shift+E Direct Edit（7 种图型支持磁吸拖拽；时序/时间线/瀑布图锁定坐标保持 labels 模式；Done 保留修改且不覆写源文件，支持恢复浏览器本地草稿与导出 .patch.json）',
     '8 套 SVG 视觉预设（4 套工程风：classic、signal-flow、blueprint、editorial；4 套手绘风：sketch、pastel、playbook、notebook）',
     '离线 .excalidraw 导出（查看器与 CLI）、仅 CLI 通过 archify story pptx 导出可编辑 .pptx 演示稿与 Stage 逐步演练模式，以及 1080p Story 视频导出（60 fps）',
     'GitHub PR 架构变更对比与 archify-action（fail-on-drift）门禁，以及 GitLab MR Story 演练',

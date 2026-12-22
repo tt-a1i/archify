@@ -23,7 +23,7 @@
 | 视觉预设 | 全部 8 套（4 套工程风 + 4 套手绘风） | 全部 8 套预设 + 10 套内置 Viewer 语言包 |
 | 导出格式 | 独立 `.svg`、`.excalidraw`、Archify JSON IR | 离线交互 HTML、`.svg`、`.excalidraw`、仅 CLI 可编辑 `.pptx` Story 演示稿与 Story 视频 |
 | 源码级架构诊断与 PR Diff | 不包含 | 8 语言零 Token 静态代码分析与 `archify-action` CI 防漂移门禁 |
-| 离线 `Shift+E` Direct Edit | 平移缩放与点击高亮上下游（可导出 `.excalidraw` 编辑） | 内置于每份生成的独立 HTML 与作品集演示中：7 种图型支持 `movable` 磁吸拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 锁定坐标；**Done** 保留会话草稿并支持导出 `.patch.json` |
+| 离线 `Shift+E` Direct Edit | 平移缩放与点击高亮上下游（可导出 `.excalidraw` 编辑） | 内置于每份生成的独立 HTML 与作品集演示中：7 种图型支持 `movable` 磁吸拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 锁定坐标；**Done** 保留当前修改且不覆写源文件，支持恢复本地草稿与导出 `.patch.json` |
 
 ## 下一步延伸阅读
 

@@ -23,7 +23,7 @@ Unsupported Mermaid headers (`erDiagram`, `classDiagram`, `gantt`, `pie`, `mindm
 | Visual presets | All 8 presets (4 engineering + 4 hand-drawn) | All 8 presets + 10 bundled Viewer locales |
 | Export formats | Standalone `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI-only editable `.pptx` Story decks, Story video export |
 | Source-backed codebase maps & PR diffs | Not included | 8-language static Code Analysis & `archify-action` CI drift checks |
-| Offline `Shift+E` Direct Edit | View, pan/zoom & click-to-highlight (download `.excalidraw` to edit externally) | Built into every generated standalone HTML & Gallery demo: 7 `movable` types with magnetic guides; `sequence`/`timeline`/`waterfall` stay in `labels` mode; **Done** keeps session draft with `.patch.json` export |
+| Offline `Shift+E` Direct Edit | View, pan/zoom & click-to-highlight (download `.excalidraw` to edit externally) | Built into every generated standalone HTML & Gallery demo: 7 `movable` types with magnetic guides; `sequence`/`timeline`/`waterfall` stay in `labels` mode; **Done** keeps edits without overwriting source files, with recoverable local drafts & `.patch.json` export |
 
 ## Next steps
 

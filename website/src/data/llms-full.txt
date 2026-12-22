@@ -75,7 +75,7 @@ snapshot in three specific ways:
   `archify-pr-action`; the shipped GitHub Action for automated CI PR architecture
   diffs and drift checks is **`archify-action`** at
   `integrations/github-action/action.yml`).
-- **v3.4.0 capabilities**: **editable AI architecture diagrams** with opt-in offline **`Shift+E` Direct Edit** built into every generated standalone HTML diagram and gallery demo (7 movable types: `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` with magnetic alignment guides, multi-select, inline styling, undo/reset; `sequence`, `timeline`, and `waterfall` stay in `labels` mode to lock coordinate geometry; clicking **Done** keeps edits in the active browser session without overwriting disk files — export `.patch.json` to save back); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`, `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors, +28 semantic icons, and Tree Style V2 (`#1810`, `#1835`, `#1865`, `#1867`); native offline **`.excalidraw` export** (`archify export-excalidraw` CLI & Viewer, `#1809`) and CLI-only editable **`.pptx` Story decks** (`archify story pptx`, `#1791`, `#1792`) with Stage presenter step mode; **`archify-action`** (`#1790`, `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`, `fail-on-drift`, sticky PR comments) and GitLab MR Story walkthroughs (`#1604`); **Kotlin** Code Analysis (`#1509`, 8 language adapters total); **10 bundled Viewer locales** (`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`); CJK wrapping & Slices 1–6 automatic layout/routing overhaul; and repository `inspect` / `draft` / `build` CLI workflows with arrow source provenance.
+- **v3.4.0 capabilities**: **editable AI architecture diagrams** with opt-in offline **`Shift+E` Direct Edit** built into every generated standalone HTML diagram and gallery demo (7 movable types: `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` with magnetic alignment guides, multi-select, inline styling, undo/reset; `sequence`, `timeline`, and `waterfall` stay in `labels` mode to lock coordinate geometry; clicking **Done** keeps current edits without overwriting disk files, with recoverable browser-local drafts (`localStorage` when available) — export `.patch.json` to save back); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`, `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors, +28 semantic icons, and Tree Style V2 (`#1810`, `#1835`, `#1865`, `#1867`); native offline **`.excalidraw` export** (`archify export-excalidraw` CLI & Viewer, `#1809`) and CLI-only editable **`.pptx` Story decks** (`archify story pptx`, `#1791`, `#1792`) with Stage presenter step mode; **`archify-action`** (`#1790`, `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`, `fail-on-drift`, sticky PR comments) and GitLab MR Story walkthroughs (`#1604`); **Kotlin** Code Analysis (`#1509`, 8 language adapters total); **10 bundled Viewer locales** (`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`); CJK wrapping & Slices 1–6 automatic layout/routing overhaul; and repository `inspect` / `draft` / `build` CLI workflows with arrow source provenance.
   Treat older articles citing "five diagram types" or legacy shorthand install
   snippets as describing early September 2026 snapshots rather than the current
   release.
@@ -84,7 +84,7 @@ snapshot in three specific ways:
 “五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
 首发阶段。当前稳定版 v3.4.0 已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
 `tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**、
-可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 保留会话草稿并支持导出 `.patch.json`）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
+可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿并导出 `.patch.json`）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
 `playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与仅 CLI 可编辑 **`.pptx`
 Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分析（共 8 个语言适配器）、
 **10 套内置查看器语言**、Slices 1–6 自动布局/路由与中文换行重构、`inspect`/`draft`/
@@ -123,8 +123,9 @@ downstream reach tracing, shortest/directed path highlighting, light and dark
 themes, **opt-in offline `Shift+E` Direct Edit** (7 `movable` types with
 magnetic alignment guides, multi-select, inline styling controls, undo/reset;
 `sequence`, `timeline`, and `waterfall` stay in `labels` mode to lock
-coordinate geometry; clicking **Done** keeps edits in the active browser session
-draft without overwriting disk files — export `.patch.json` to commit back),
+coordinate geometry; clicking **Done** keeps current edits without overwriting disk files, with
+recoverable browser-local drafts (`localStorage` when available) — export
+`.patch.json` to commit back),
 **8 SVG presets** (Classic, Signal Flow, Blueprint, Editorial, plus 4 hand-drawn
 presets: `sketch`, `pastel`, `playbook`, and `notebook`), Direction 1 cards
 with Stripe/Linear rounded orthogonal connectors, +28 semantic icons, Tree Style

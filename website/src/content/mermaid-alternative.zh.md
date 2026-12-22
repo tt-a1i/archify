@@ -107,7 +107,7 @@ flowchart LR
 
 AI 生成 Mermaid 图的一大痛点在于：想挪动一个标签或对齐两个方框，只能重发提示词碰运气，往往改好一处又乱一片。Archify 把“初始生成”和“最终精修”解耦：
 
-- **离线 Direct Edit（`Shift+E`）：** 每份生成的独立 HTML 查看器都内置可选的 **Direct Edit** 开关（点击工具栏 `Direct Edit` 或按快捷键 `Shift+E`；嵌入 iframe 时默认关闭），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置以及 **`.patch.json` 补丁导出**，人工调整结果可追溯保存。**精确边界：** 7 种图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 节点拖拽；`sequence`、`timeline`、`waterfall` 保持 `labels` 模式以锁定时间轴与列坐标。点击 **Done** 仅保留在当前浏览器会话草稿中，不会静默覆写磁盘文件。它的定位是生成后微调，并不替代 draw.io 的完整自由手绘 GUI 画布。
+- **离线 Direct Edit（`Shift+E`）：** 每份生成的独立 HTML 查看器都内置可选的 **Direct Edit** 开关（点击工具栏 `Direct Edit` 或按快捷键 `Shift+E`；嵌入 iframe 时默认关闭），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置以及 **`.patch.json` 补丁导出**，人工调整结果可追溯保存。**精确边界：** 7 种图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 节点拖拽；`sequence`、`timeline`、`waterfall` 保持 `labels` 模式以锁定时间轴与列坐标。点击 **Done** 会保留当前修改且不覆写源文件，浏览器本地草稿（支持 `localStorage` 时）可再次恢复。它的定位是生成后微调，并不替代 draw.io 的完整自由手绘 GUI 画布。
 - **8 套 SVG 视觉预设（4 套工程风 + 4 套手绘风）：** 可在 `classic`、`signal-flow`、`blueprint`、`editorial` 与手绘风 `sketch`、`pastel`、`playbook`、`notebook` 间切换，无需改写拓扑数据。
 - **10 套内置查看器语言：** 原生覆盖 `en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja` 与 `pt-BR`。
 - **离线 `.excalidraw` 白板交接：** 可在查看器导出菜单或通过 CLI 导出：
