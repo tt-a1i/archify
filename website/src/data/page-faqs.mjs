@@ -744,12 +744,12 @@ export const pageFaqs = {
     },
     {
       question: [
-        'Can I export editable .excalidraw files or standalone SVGs for free?',
-        '可以免费导出可编辑的 .excalidraw 文件或独立 SVG 吗？',
+        'Can I edit diagrams visually and export editable HTML or .excalidraw for free?',
+        '可以在浏览器里直接拖拽微调，并免费导出可编辑 HTML 或 .excalidraw 吗？',
       ],
       answer: [
-        'Yes. Every export runs locally in your browser with no account or server upload: download standalone SVGs with embedded Archify preset variables (all 8 presets including sketch, pastel, playbook, and notebook), export native .excalidraw scenes, or copy the Archify JSON IR.',
-        '可以。所有导出均在浏览器本地完成，无需登录或上传：可下载内嵌 Archify 预设变量（含 sketch、pastel、playbook、notebook 等全部 8 套预设）的独立 SVG、导出原生 .excalidraw 场景文件，或复制 Archify JSON IR。',
+        'Yes. Click Interactive Edit (Shift+E) to lazy-load the full Archify Viewer right inside the browser (movable node dragging with snap guides for workflow and lifecycle; labels mode for sequence so timeline columns stay locked). Download standalone offline editable .html, .svg, or native .excalidraw scenes locally with zero upload.',
+        '可以。点击「直接编辑 (Shift+E)」即可按需懒加载完整 Archify 查看器（workflow 与 lifecycle 支持 movable 拖拽吸附对齐；sequence 保持 labels 模式以锁定时间线列）。并可免费在本地下载离线可编辑 .html、独立 .svg 或原生 .excalidraw 场景文件，零上传。',
       ],
     },
   ],

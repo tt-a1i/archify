@@ -39,8 +39,8 @@ const descriptions = {
     zh: ['AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点线段 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、离线 Shift+E 微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
   },
   'mermaid-editor': {
-    en: ['Free Online Mermaid to Archify Editor — Native SVG & Excalidraw Export', '100% client-side Mermaid flowchart, sequenceDiagram & stateDiagram-v2 editor powered by Archify’s native layout engine (not Dagre). Export SVG & .excalidraw.'],
-    zh: ['Mermaid 转 Archify 在线编辑器（纯前端 · 原生布线 · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，直接调用 Archify 原生确定性布局引擎（非 Dagre）实时渲染，支持 8 套预设（4 手绘）、点击高亮上下游、导出 SVG 与 .excalidraw。'],
+    en: ['Editable Mermaid to Archify Editor — Shift+E HTML & Excalidraw', 'Client-side Mermaid flowchart, sequence & state editor on Archify’s native engine. Drag nodes in Shift+E Direct Edit, export editable HTML & .excalidraw.'],
+    zh: ['Mermaid 转 Archify 在线编辑器（Shift+E 可编辑 HTML · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，直接调用 Archify 原生引擎渲染，支持 Shift+E 直接编辑拖拽对齐，按需下载离线可编辑 HTML、SVG 与 .excalidraw。'],
   },
   'claude-code-codex-diagrams': {
     en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
