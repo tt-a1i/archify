@@ -50,11 +50,11 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, occupied = false } = {}) {
+function framedChannel({ gap = 40, track = 17, occupied = false, occupiedX = 700 } = {}) {
   const ids = ['api', 'worker', 'store', ...(occupied ? ['unrelated'] : [])];
   const arch = diagram(ids, [['api', 'worker', 'Dispatch']], [['api'], ['worker', 'store']]);
   arch.meta.engineering_profile = 'deployment-ownership';
-  const coords = [[360, 80], [180, 190 + gap], [380, 190 + gap], [700, 166]];
+  const coords = [[360, 80], [180, 190 + gap], [380, 190 + gap], [occupiedX, 166]];
   const boxes = new Map(arch.components.map((node, i) => {
     const [x, y] = coords[i];
     return [node.id, { ...node, x, y, width: 150, height: 60, cx: x + 75, cy: y + 30 }];
@@ -96,11 +96,13 @@ test('a local frame channel clears the original run while keeping the connection
 test('a clear or occupied frame channel keeps the original plan', () => {
   assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
   const empty = framedChannel();
-  const occupied = framedChannel({ occupied: true });
+  const distant = framedChannel({ occupied: true });
+  const occupied = framedChannel({ occupied: true, occupiedX: 300 });
   const advisories = ({ composition }) => architectureRouteAdvisories(composition);
   assert.equal(advisories(empty).length, 1);
-  assert.deepEqual(advisories(occupied), advisories(empty));
+  assert.deepEqual(advisories(distant), advisories(empty));
   assert.ok([...empty.frameChannelCandidates()].length);
+  assert.ok([...distant.frameChannelCandidates()].length);
   assert.deepEqual([...occupied.frameChannelCandidates()], []);
 });
 

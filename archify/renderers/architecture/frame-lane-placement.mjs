@@ -41,7 +41,15 @@ export function frameChannelPlacement(scene, runs) {
       const extra = Math.max(0, Math.ceil(2 * (OUTLINE_RUN_GAP + 1) - (high - low)));
       if (extra > OUTLINE_RUN_GAP
           || (best && extra >= Math.abs(best.shift))) continue;
-      if (extra && [...boxes.values()].some(box => box.y < high && box.y + box.height > low)) continue;
+      const channel = {
+        x: Math.min(start[0], end[0]),
+        y: low,
+        width: Math.abs(end[0] - start[0]),
+        height: high - low,
+      };
+      // A card outside the route's horizontal corridor cannot occupy this
+      // channel. Frame conflicts after the move still reject a real overlap.
+      if (extra && [...boxes.values()].some(box => rectsOverlap(box, channel))) continue;
       const targetFrame = lower;
       const members = new Set(targetFrame.wraps);
       const attached = ({ from, to }) => members.has(from) || members.has(to);
