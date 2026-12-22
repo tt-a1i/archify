@@ -596,5 +596,7 @@
   "viewer.passport.back": "親に戻る",
   "viewer.passport.back.aria": "親ダイアグラムに戻る",
   "viewer.nav.back": "戻る",
-  "viewer.nav.back.title": "親ダイアグラムに戻る"
+  "viewer.nav.back.title": "親ダイアグラムに戻る",
+  "viewer.tooltips.label": "ホバーツールチップ",
+  "viewer.tooltips.toggle": "ホバーツールチップを切り替え"
 }
