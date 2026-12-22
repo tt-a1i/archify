@@ -179,7 +179,7 @@ test('SVG repair filtering treats quoted operands and pointer tails as literal t
   assert.deepEqual(issue.supportedFixes, [pointerFix, quotedFix + '.']);
 });
 
-test('export-svg removes card-only remedies from Class and Sequence self-reference error messages', () => withOutput(async ({ input, output }) => {
+test('export-svg removes card-only remedies from Class self-reference error messages', () => withOutput(async ({ input, output }) => {
   const payments = JSON.parse(fs.readFileSync(new URL('../archify/examples/payments.class.json', import.meta.url), 'utf8'));
   payments.relationships.push({ id: 'self', from: 'order_service', to: 'order_service', kind: 'association' });
   fs.writeFileSync(input, JSON.stringify(payments));
@@ -190,7 +190,9 @@ test('export-svg removes card-only remedies from Class and Sequence self-referen
   assert.match(receipt.diagnostics[0].message, /as a member type/u);
   assert.doesNotMatch(receipt.diagnostics[0].message, /\bcards?\b/iu);
   assert.deepEqual(receipt.diagnostics[0].supportedFixes, []);
+}));
 
+test('export-svg retains the Sequence self-call and its label in both themes', () => withOutput(async ({ input, output, light, dark }) => {
   const sequence = {
     schema_version: 1, diagram_type: 'sequence',
     meta: { title: 'Self message', output: 'self.html' },
@@ -198,12 +200,16 @@ test('export-svg removes card-only remedies from Class and Sequence self-referen
     messages: [{ id: 'loop', label: 'Validate', y: 180, from: 'api', to: 'api' }],
   };
   fs.writeFileSync(input, JSON.stringify(sequence));
-  const seqExport = await runCli('export-svg', 'sequence', input, output);
-  assert.equal(seqExport.status, 1, JSON.stringify(seqExport.receipt));
-  assert.match(seqExport.receipt.error, /note on a real message/u);
-  assert.match(seqExport.receipt.error, /do not invent a participant/iu);
-  assert.doesNotMatch(seqExport.receipt.error, /\bcards?\b/iu);
-  assert.doesNotMatch(seqExport.receipt.diagnostics[0].message, /\bcards?\b/iu);
+  const { status, receipt } = await runCli('export-svg', 'sequence', input, output);
+  assert.equal(status, 0, JSON.stringify(receipt));
+  for (const file of [light, dark]) {
+    const svg = fs.readFileSync(file, 'utf8');
+    assert.match(svg, />Validate<\/text>/);
+    const loop = svg.match(/<path [^>]*data-composition-edge-id="loop"[^>]*>/)?.[0];
+    assert.ok(loop, 'the exported SVG keeps the self-call path');
+    assert.match(loop, /data-composition-edge-from="api" data-composition-edge-to="api"/);
+    assert.match(loop, /marker-end="url\(#/);
+  }
 }));
 
 function assertOutputError(result, code) {

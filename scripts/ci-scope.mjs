@@ -192,7 +192,7 @@ export function classifyPaths(paths, onFullPath) {
         own('site');
         media.add('viewer');
       }
-      if (name === 'website/src/data/published-cases.mjs' || /^docs\/cases\/.*(?:\.json|\.archify\.md)$/.test(name)) own('artifact');
+      if (name === 'website/scripts/stage-public.mjs' || name === 'website/src/data/published-cases.mjs' || /^docs\/cases\/.*(?:\.json|\.archify\.md)$/.test(name)) own('artifact');
       if (name === 'docs/distribution-npm-homebrew.md') own('npm-homebrew');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
       if (/^docs\/cases\/explainer\/.*\.archify\.md$/.test(name)) own('explainer-privacy');
