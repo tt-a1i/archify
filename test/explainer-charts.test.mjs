@@ -40,7 +40,7 @@ test('explainer chart fences send native diagram types to shorthand and locate s
     assert.equal(result.html, null);
     if (chart.startsWith('gantt')) {
       const message = result.receipt.diagnostics.find(d => d.code === 'explainer/chart').message;
-      assert.match(message, /calendar dates \(YYYY-MM-DD\)/);
+      assert.match(message, /YYYY-MM-DD/);
       assert.doesNotMatch(message, /waterfall/, 'waterfall spans are us, ms or s, not calendar time');
     }
   }

@@ -38,7 +38,9 @@ function diagnosticsOf(diagram) {
   try {
     compileTimeline(diagram, { template });
   } catch (error) {
-    return error.archifyDiagnostics || [];
+    // Only validation failures carry diagnostics; anything else is a real failure.
+    if (!Array.isArray(error.archifyDiagnostics)) throw error;
+    return error.archifyDiagnostics;
   }
   return [];
 }
