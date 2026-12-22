@@ -10,10 +10,9 @@ import { architectureRouteAdvisories } from '../archify/renderers/architecture/a
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
-
-import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -51,7 +50,7 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 28, occupied = false } = {}) {
+function framedChannel({ gap = 40, track = 17, occupied = false } = {}) {
   const ids = ['api', 'worker', 'store', ...(occupied ? ['unrelated'] : [])];
   const arch = diagram(ids, [['api', 'worker', 'Dispatch']], [['api'], ['worker', 'store']]);
   arch.meta.engineering_profile = 'deployment-ownership';
@@ -96,7 +95,13 @@ test('a local frame channel clears the original run while keeping the connection
 
 test('a clear or occupied frame channel keeps the original plan', () => {
   assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
-  assert.deepEqual([...framedChannel({ occupied: true }).frameChannelCandidates()], []);
+  const empty = framedChannel();
+  const occupied = framedChannel({ occupied: true });
+  const advisories = ({ composition }) => architectureRouteAdvisories(composition);
+  assert.equal(advisories(empty).length, 1);
+  assert.deepEqual(advisories(occupied), advisories(empty));
+  assert.ok([...empty.frameChannelCandidates()].length);
+  assert.deepEqual([...occupied.frameChannelCandidates()], []);
 });
 
 test('automatic deployment render and layout report agree on the checked frame channel', async t => {
