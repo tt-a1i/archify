@@ -745,6 +745,14 @@ function mountEditor(root) {
     updateThemeAndSelection();
   }
 
+  function syncEditIframeAppearance() {
+    if (!editMode || !editIframe?.contentWindow) return;
+    editIframe.contentWindow.postMessage(
+      { type: 'archify-preview-appearance', theme, preset: visualPreset },
+      '*',
+    );
+  }
+
   async function mountOrRefreshEditIframe() {
     if (!result?.ok) return;
     const reqId = (editRequestId += 1);
@@ -753,10 +761,11 @@ function mountEditor(root) {
       diagram: result.diagram,
       diagramType: result.parsed.diagramType,
       title: getEffectiveTitle(),
-      theme,
-      preset: visualPreset,
       locale: lang,
     };
+    const snapshotGen = diagramGen;
+    const snapshotSource = source;
+    const snapshotTitle = snapshot.title;
     editLoading = true;
     updateMetaUI();
     try {
@@ -765,6 +774,8 @@ function mountEditor(root) {
       const html = assembleEditableHtml({
         templateHtml,
         ...snapshot,
+        theme,
+        preset: visualPreset,
         preview: true,
         autoEnterEdit: true,
       });
@@ -778,7 +789,10 @@ function mountEditor(root) {
       }
       editIframe.srcdoc = html;
       editMode = true;
-      editDirty = false;
+      editDirty = snapshotGen !== diagramGen
+        || snapshotSource !== source
+        || snapshotTitle !== getEffectiveTitle()
+        || isRenderStale();
       viewport.classList.add('me-viewport--edit');
     } catch (err) {
       if (reqId !== editRequestId) return;
@@ -1037,13 +1051,13 @@ function mountEditor(root) {
     userTouchedTheme = true;
     theme = 'dark';
     updateThemeAndSelection();
-    if (editMode && result?.ok) mountOrRefreshEditIframe();
+    syncEditIframeAppearance();
   });
   btnLight.addEventListener('click', () => {
     userTouchedTheme = true;
     theme = 'light';
     updateThemeAndSelection();
-    if (editMode && result?.ok) mountOrRefreshEditIframe();
+    syncEditIframeAppearance();
   });
   presetSelect.addEventListener('change', (ev) => {
     userTouchedPreset = true;
@@ -1052,7 +1066,9 @@ function mountEditor(root) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
     }
-    recomputeAndRender({ refreshEditFrame: editMode });
+    // Preserve Direct Edit canvas edits & undo history by updating preset in-place via postMessage.
+    recomputeAndRender({ refreshEditFrame: false });
+    syncEditIframeAppearance();
   });
   btnEditMode.addEventListener('click', toggleEditMode);
   btnSyncCanvas.addEventListener('click', () => {

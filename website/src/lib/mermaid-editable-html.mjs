@@ -217,8 +217,9 @@ function buildPreviewBridgeScript({ autoEnterEdit = true } = {}) {
     ? 'if(window.Archify&&window.Archify.directEdit&&!window.Archify.directEdit.active()){window.Archify.directEdit.toggle();}'
     : '';
   // Preview-iframe only: template.html hides #btn-direct-edit when window.self !== window.top.
-  // Downloaded standalone HTML never includes this script.
-  return `<script data-archify-preview-bridge>(function(){try{var btn=document.getElementById('btn-direct-edit');var svg=document.querySelector('.diagram-container > svg');if(btn&&svg&&svg.querySelector('g[data-node-id]')){btn.hidden=false;${enterCall}}}catch(_){}})();</script>`;
+  // Also handles live theme/preset updates via postMessage without reloading srcdoc (preserving
+  // Direct Edit drags, label edits, and undo history). Downloaded HTML never includes this script.
+  return `<script data-archify-preview-bridge>(function(){try{var btn=document.getElementById('btn-direct-edit');var svg=document.querySelector('.diagram-container > svg');if(btn&&svg&&svg.querySelector('g[data-node-id]')){btn.hidden=false;${enterCall}}window.addEventListener('message',function(ev){if(ev.source!==window.parent)return;var msg=ev.data;if(!msg||msg.type!=='archify-preview-appearance')return;if((msg.theme==='dark'||msg.theme==='light')&&document.documentElement.getAttribute('data-theme')!==msg.theme&&window.Archify&&Archify.theme&&typeof Archify.theme.toggle==='function'){Archify.theme.toggle();}if(typeof msg.preset==='string'&&/^[a-z0-9-]+$/.test(msg.preset)&&window.Archify&&Archify.preset&&typeof Archify.preset.apply==='function'){Archify.preset.apply(msg.preset);}});}catch(_){}})();</script>`;
 }
 
 export function assembleEditableHtml({

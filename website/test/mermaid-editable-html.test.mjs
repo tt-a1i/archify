@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { archifyBrowserRendererPlugin } from '../scripts/archify-vite-plugin.mjs';
 import { parseMermaidToArchify } from '../src/lib/mermaid-to-archify.mjs';
 import { MERMAID_PRESETS } from '../src/lib/mermaid-presets.mjs';
 import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
@@ -144,4 +146,22 @@ test('stageViewerTemplate copies template.html with software notices to public s
   assert.match(staged, /id="archify-software-notices"/);
   assert.match(staged, /ARCHIFY:SVG_SLOT_START/);
   assert.throws(() => stageViewerTemplate(REPO_ROOT, outDir), /Duplicate public URL/);
+});
+
+test('archifyBrowserRendererPlugin transforms diagnostics.mjs so getContext works without Node process', () => {
+  const diagnosticsPath = path.join(REPO_ROOT, 'archify', 'renderers', 'shared', 'diagnostics.mjs');
+  const source = fs.readFileSync(diagnosticsPath, 'utf8');
+  const plugin = archifyBrowserRendererPlugin();
+  const transformed = plugin.transform(source, diagnosticsPath);
+  assert.ok(transformed?.code, 'expected transform output for diagnostics.mjs');
+  assert.doesNotMatch(transformed.code, /process\.env\.ARCHIFY_DIAGNOSTIC_FORMAT/);
+  assert.doesNotMatch(transformed.code, /rendererContext\(\)\s*\?\?\s*process\b/);
+
+  const match = transformed.code.match(/getContext:\s*(\(\)\s*=>[^\n]+),\s*$/m);
+  assert.ok(match, 'expected transformed getContext line');
+  const getContext = vm.runInNewContext(`(${match[1]})`, { rendererContext: () => undefined });
+  const fallback = getContext();
+  assert.deepEqual(Object.keys(fallback.env), []);
+  assert.equal(fallback.argv.length, 0);
+  assert.equal(fallback.cwd(), '/');
 });
