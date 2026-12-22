@@ -492,6 +492,26 @@ test('compare preserves a receipt claimed while the CLI is generating the pair',
   assert.deepEqual(fs.readdirSync(cwd), ['receipt.json']);
 });
 
+test('receipt-only compare routes a receipt claimed during generation through commit failure', async () => {
+  const cwd = fs.mkdtempSync(path.join(tmp, 'receipt-claim-'));
+  const env = withPreload('claim-receipt-only.mjs', `
+    import fs from 'node:fs';
+    delete process.env.NODE_OPTIONS;
+    fs.writeFileSync('receipt.json', 'other writer', { flag: 'wx' });
+  `);
+  const { result } = await createMcpServer({ cwd, env }).handleMessage(
+    compareRequest({ receiptPath: 'receipt.json' }),
+  );
+  assert.equal(result.isError, true);
+  const body = parseToolJson(result);
+  assert.equal(body.schemaVersion, 1);
+  assert.equal(body.command, 'compare');
+  assert.equal(body.stage, 'commit');
+  assert.equal(body.diagnostics[0].code, 'delta/output-publication');
+  assert.equal(fs.readFileSync(path.join(cwd, 'receipt.json'), 'utf8'), 'other writer');
+  assert.deepEqual(fs.readdirSync(cwd), ['receipt.json']);
+});
+
 test('compare restores both previous files if publishing the receipt fails after HTML', async (t) => {
   const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'rollback-')));
   const outputPath = path.join(cwd, 'alias.html');

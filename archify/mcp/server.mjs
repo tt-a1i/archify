@@ -974,7 +974,12 @@ const TOOL_HANDLERS = {
         return compareOutputFailure(error, pair ? 'commit' : 'prepare');
       }
       if (result.status === 0 && receiptTarget) {
-        const publishedReceipt = publishStagedReceipt(stagedReceipt, receiptTarget);
+        let publishedReceipt;
+        try {
+          publishedReceipt = publishStagedReceipt(stagedReceipt, receiptTarget);
+        } catch (error) {
+          return compareOutputFailure(error, 'commit');
+        }
         const parsed = parseJsonOrText(result.stdout);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return toolResult({ ...parsed, receiptPath: publishedReceipt });
