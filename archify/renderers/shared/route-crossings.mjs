@@ -126,6 +126,64 @@ function curveTerms({ start, control, end }) {
   return [first.map(value => 2 * value), subtract(last, first)];
 }
 
+export function countRoundedRectCrossings({ segments, bounds }, { x, y, width, height, radius = 0 }) {
+  const rect = [x, y, x + width, y + height];
+  if (width <= 0 || height <= 0 || !overlaps(bounds, rect)) return 0;
+  // SVG copies rx to the missing ry, then clamps each to its own axis.
+  const rx = Math.min(radius, width / 2), ry = Math.min(radius, height / 2);
+  const left = x + rx, right = rect[2] - rx, top = y + ry, bottom = rect[3] - ry;
+  const corners = rx > 0 && ry > 0 ? [
+    [left, top, [x, y, left, top]], [right, top, [right, y, rect[2], top]],
+    [left, bottom, [x, bottom, left, rect[3]]], [right, bottom, [right, bottom, rect[2], rect[3]]],
+  ] : [];
+  const sideAt = ([px, py]) => {
+    const edge = Math.min(px - x, py - y, rect[2] - px, rect[3] - py);
+    if (edge < -EPSILON) return -1;
+    if (corners.length) {
+      const dx = Math.max(0, left - px, px - right) / rx;
+      const dy = Math.max(0, top - py, py - bottom) / ry;
+      const distance = dx * dx + dy * dy;
+      if (distance > 1 + ROUND_OFF) return -1;
+      if (distance >= 1 - ROUND_OFF) return 0;
+    }
+    return edge > EPSILON ? 1 : 0;
+  };
+  let count = 0;
+  let previous;
+  for (const segment of segments) {
+    const cuts = [0, 1];
+    if (overlaps(segment.box, rect)) {
+      const [linear, quadratic] = segment.control ? curveTerms(segment)
+        : [subtract(segment.end, segment.start), [0, 0]];
+      const addRoots = terms => {
+        for (const [t] of polynomialRoots(terms)) cuts.push(t);
+      };
+      for (const [index, edge] of rect.entries()) {
+        const axis = index % 2;
+        addRoots([segment.start[axis] - edge, linear[axis], quadratic[axis]]);
+      }
+      for (const [cx, cy, quadrant] of corners) {
+        if (!overlaps(segment.box, quadrant)) continue;
+        const [a, b, c] = [subtract(segment.start, [cx, cy]), linear, quadratic]
+          .map(([dx, dy]) => [dx / rx, dy / ry]);
+        const dot = ([ax, ay], [bx, by]) => ax * bx + ay * by;
+        addRoots([dot(a, a) - 1, 2 * dot(a, b), dot(b, b) + 2 * dot(a, c), 2 * dot(b, c), dot(c, c)]);
+      }
+      cuts.sort((a, b) => a - b);
+    }
+    // Between roots the path stays on one side. Carry that side across
+    // command joins and ignore intervals that lie on the border.
+    for (let i = 1; i < cuts.length; i++) {
+      if (cuts[i] - cuts[i - 1] <= ROUND_OFF) continue;
+      const side = sideAt(pointAt(segment, (cuts[i - 1] + cuts[i]) / 2));
+      if (!side) continue;
+      if (previous !== undefined && previous !== side) count++;
+      previous = side;
+    }
+  }
+  return count;
+}
+
 export function drawnPathViolatesClearance(path, rect, clearance) {
   return drawnPathRectClearance(path, rect, clearance) < clearance - 0.0001;
 }

@@ -5,15 +5,19 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
-import { createArchitectureComposition } from '../archify/renderers/architecture/architecture-composition.mjs';
+import {
+  architectureOutlineRuns, createArchitectureComposition, roundedRoutePaths,
+} from '../archify/renderers/architecture/architecture-composition.mjs';
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
+import { frameChannelPlacement } from '../archify/renderers/architecture/frame-lane-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { countRoundedRectCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { runFast } from './helpers/cli.mjs';
@@ -50,20 +54,35 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, obstacleX } = {}) {
-  const ids = ['api', 'worker', 'store', ...(obstacleX === undefined ? [] : ['obstacle'])];
-  const arch = diagram(ids, [['api', 'worker', 'Dispatch']], [['api'], ['worker', 'store']]);
+function framedChannel({ gap = 40, track = 17, obstacleX, bypassY } = {}) {
+  const ids = ['api', 'worker', 'store'];
+  const links = [['api', 'worker', 'Dispatch']];
+  const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, bypassY === undefined ? 60 : 32], [380, 190 + gap, 150, 60]];
+  if (obstacleX !== undefined) {
+    ids.push('obstacle');
+    coords.push([obstacleX, 182, 80, 24]);
+  }
+  if (bypassY !== undefined) {
+    ids.push('outside', 'sink');
+    coords.push([10, bypassY - 30, 100, 60], [282, 362, 140, 60]);
+    links.push(['outside', 'sink']);
+  }
+  const arch = diagram(ids, links, [['api'], ['worker', 'store']]);
   arch.meta.engineering_profile = 'deployment-ownership';
-  const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, 60], [380, 190 + gap, 150, 60], [obstacleX, 182, 80, 24]];
-  if (obstacleX !== undefined) arch.components[3] = { id: 'obstacle', label: 'Job', type: 'backend' };
+  if (obstacleX !== undefined) {
+    arch.components[3] = { id: 'obstacle', label: 'Job', type: 'backend' };
+  }
   const boxes = new Map(arch.components.map((node, i) => {
     const [x, y, width, height] = coords[i];
     return [node.id, { ...node, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }];
   }));
   const points = [[435, 140], [435, 160 + track], [255, 160 + track], [255, 190 + gap]];
   const router = {
-    pathFor: () => ({ points, d: connectorPath(points) }),
-    connectionEndpointSide: (_, end) => end === 'source' ? 'bottom' : 'top',
+    pathFor(relation) {
+      const route = relation.from === 'api' ? points : [[110, bypassY], [352, bypassY], [352, 362]];
+      return { points: route, d: connectorPath(route) };
+    },
+    connectionEndpointSide: (relation, end) => end === 'target' ? 'top' : relation.from === 'api' ? 'bottom' : 'right',
   };
   return compileArchitecture(arch, { discoverFixes: false, prepared: { boxes, router } });
 }
@@ -109,6 +128,21 @@ test('only an obstacle in the channel prevents widening an otherwise valid layou
   const getObstacle = plan => plan.buildLayoutReport({ format: 'v2' }).nodes.find(node => node.id === 'obstacle');
   assert.deepEqual(getObstacle(adjusted), getObstacle(distant));
   assert.deepEqual([...occupied.frameChannelCandidates()], []);
+});
+
+test('widening keeps an unrelated wire outside the moving frame', () => {
+  const original = framedChannel({ bypassY: 314 });
+  original.validateArchitecture();
+  const { composition } = original;
+  const lower = forRouting(composition.titles.boundaries)[1];
+  const paths = roundedRoutePaths(composition.routes);
+  const wire = paths.get(1);
+  const proposal = frameChannelPlacement(composition, [...architectureOutlineRuns(composition)]);
+  assert.ok(proposal?.shift > 0);
+  assert.deepEqual(proposal.path.get(composition.routes[1].relation), composition.routes[1].points);
+  assert.equal(countRoundedRectCrossings(wire, lower), 0);
+  assert.equal(countRoundedRectCrossings(wire, { ...lower, y: lower.y + proposal.shift }), 2);
+  assert.equal(original.frameChannelCandidates().next().done, true);
 });
 
 test('automatic deployment render and layout report agree on the checked frame channel', async t => {

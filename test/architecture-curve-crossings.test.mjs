@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { roundedRoutePaths } from '../archify/renderers/architecture/architecture-composition.mjs';
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
-import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance } from '../archify/renderers/shared/route-crossings.mjs';
+import {
+  prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance, countRoundedRectCrossings,
+} from '../archify/renderers/shared/route-crossings.mjs';
 
 const spec = name => fileURLToPath(new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url));
 const path = d => prepareCrossingPath(analyzeSvgPath(d).subpaths[0].commands);
@@ -94,6 +96,25 @@ test('a common tangent can cross at a command join only when the branches change
   const sameSide = path('M -10 -1 Q 0 1 10 -1');
   assert.deepEqual(visibleCrossings(lineIntoCorner, differentSides).map(({ point }) => point), [[0, 0]]);
   assert.deepEqual(visibleCrossings(lineIntoCorner, sameSide), []);
+});
+
+test('rounded frame crossings follow the SVG rectangle through corner joins', () => {
+  const frame = { x: 100, y: 100, width: 80, height: 80, radius: 12 };
+  const count = d => countRoundedRectCrossings(path(d), frame);
+  for (const [d, crossings] of [
+    // The top-left arc meets the flat top at (112, 100).
+    ['M 112 60 L 112 150', 1],
+    ['M 112 60 L 112 100 L 112 190', 2],
+    // The arc at x=102 starts between y=105 and y=106.
+    ['M 102 60 L 102 105', 0],
+    ['M 102 60 L 102 106', 1],
+    ['M 80 100 L 190 100', 0],
+    ['M 80 100 L 140 100 L 140 150', 1],
+    ['M 120 80 Q 150 120 170 80', 0],
+    ['M 120 80 Q 150 122 170 80', 2],
+  ]) assert.equal(count(d), crossings, d);
+  // The narrow rect clamps rx to 5. Its ry stays at 12.
+  assert.equal(countRoundedRectCrossings(path('M 101 80 L 101 103'), { ...frame, width: 10 }), 0);
 });
 
 test('the renderer and checker accept a rounded shared-origin near miss', async t => {

@@ -12,7 +12,10 @@ import { fixedArrowheadScales, arrowheadTriangle, maskCoversArrowhead } from '..
 import { changeMarkerDefinitions, changeMarkerFor, changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
-import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
+import {
+  prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance,
+  hasNewPinnedLabelCompetitor, countRoundedRectCrossings,
+} from '../shared/route-crossings.mjs';
 import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-shape-cache.mjs';
 import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
 import { indexSegments } from '../shared/spatial-grid.mjs';
@@ -316,6 +319,18 @@ export function frameOutline(frame) {
     return [edge, { start: edge.end, end: next.start, control }];
   });
   return prepareCrossingPath(segments);
+}
+
+export function addsFrameCrossings(before, after, beforePaths, afterPaths) {
+  const previousFrames = new Map(forRouting(before.titles.boundaries).map(frame => [frame.authoredIndex, frame]));
+  for (const frame of forRouting(after.titles.boundaries)) {
+    const previous = previousFrames.get(frame.authoredIndex);
+    for (const { relationIndex } of after.routes) {
+      const hits = countRoundedRectCrossings(afterPaths.get(relationIndex), frame);
+      if (hits && (!previous || hits > countRoundedRectCrossings(beforePaths.get(relationIndex), previous))) return true;
+    }
+  }
+  return false;
 }
 
 export function addsCrossings(before, after) {

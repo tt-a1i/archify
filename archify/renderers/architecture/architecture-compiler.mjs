@@ -28,7 +28,7 @@ import { createArchitectureOutput } from './architecture-output.mjs';
 import {
   scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
-  createArchitectureComposition, refitBoxesToMargin, frameConflicts, addsCrossings, architectureOutlineRuns,
+  createArchitectureComposition, refitBoxesToMargin, frameConflicts, addsCrossings, addsFrameCrossings, architectureOutlineRuns,
 } from './architecture-composition.mjs';
 import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
 import { measuredCrossingPairs } from './automatic-placement-candidates.mjs';
@@ -614,6 +614,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
         || frameConflicts(after.boxes, after.titles.boundaries)
         || !improvesOutlineRuns(runs, after, route)
         || addsCrossings(crossings(composition), crossings(after))
+        || addsFrameCrossings(composition, after, beforePaths, afterPaths)
         || composition.labels.some(label => !afterLabels.has(label.relation)
           || labelDistance(afterPaths, afterLabels.get(label.relation)) > labelDistance(beforePaths, label) + NUMERIC_CLEARANCE_PX)
         || !preservesLabels(drawnLabels(composition), drawnLabels(after))
