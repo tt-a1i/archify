@@ -147,7 +147,12 @@ test('README entry points link directly to the matching language guide', () => {
       ? '[用 Agent 画图并检查结果](https://archify.si/zh/agent-diagrams)'
       : '[Create and check diagrams with your agent](https://archify.si/agent-diagrams)';
     assert.ok(source.includes(link), `${name}: descriptive guide discovery`);
-    assert.ok(source.indexOf(link) < source.indexOf('<a id="sponsors">'), `${name}: link stays with quick start`);
+    const startIdx = source.indexOf('<a id="start">');
+    const nextSection = name === 'README_ZH.md'
+      ? '## 问一个问题，得到一页讲清楚的答案'
+      : '## Ask a question, get a one-page answer';
+    assert.ok(startIdx >= 0 && startIdx < source.indexOf(link), `${name}: link stays inside quick start`);
+    assert.ok(source.indexOf(link) < source.indexOf(nextSection), `${name}: link stays with quick start`);
   }
   assert.equal(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8'), fs.readFileSync(new URL('../../README_EN.md', import.meta.url), 'utf8'));
 });
