@@ -145,6 +145,30 @@ test('widening keeps an unrelated wire outside the moving frame', () => {
   assert.equal(original.frameChannelCandidates().next().done, true);
 });
 
+test('station labels keep explicit leading and default only when absent', () => {
+  const arch = diagram(['api', 'worker'], [['api', 'worker', 'Dispatch']]);
+  const boxes = new Map([
+    ['api', { ...arch.components[0], x: 80, y: 80, width: 150, height: 60, cx: 155, cy: 110 }],
+    ['worker', { ...arch.components[1], x: 380, y: 80, width: 150, height: 60, cx: 455, cy: 110 }],
+  ]);
+  const options = {
+    arch, connections: arch.connections, auto: false, qualityProfile: 'standard', whollyInferred: false,
+    automaticLabelOwnershipMargin: 0, architectureLegendEntries: [],
+  };
+  const boundaryLayout = createBoundaryLayout(options);
+  const plan = arch.connections.map((relation, relationIndex) => ({ relation, relationIndex }));
+  const sceneTools = createArchitectureComposition({ ...options, boundaryLayout, plan });
+  const route = [[230, 110], [380, 110]];
+  const station = leading => ({
+    parts: ['Dispatch'], width: 90, height: 22, x: 260, y: 99, lx: 305, ly: 110, leading,
+  });
+  const resolve = leading => sceneTools.resolveConnectionComposition(boxes, relation => ({
+    points: route, d: connectorPath(route), station: station(leading),
+  }));
+  assert.equal(resolve(20).labels[0].leading, 20);
+  assert.equal(resolve(undefined).labels[0].leading, 16);
+});
+
 test('automatic deployment render preserves the checked frame-channel topology', async t => {
   const cards = [
     ['client', 'external', 'Customer', 'Browser session', 'User'],

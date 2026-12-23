@@ -545,8 +545,9 @@ export function createArchitectureComposition({
     });
     const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      // Preserve the fixed baseline for station labels. Keep station geometry ahead of it.
-      ...(station ? { ...station, leading: 16 } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
+      // Keep an explicit station leading. Use the baseline only when it is absent.
+      ...(station ? { ...station, leading: station.leading ?? 16 }
+        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
