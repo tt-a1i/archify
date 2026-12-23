@@ -29,6 +29,11 @@ const relatedSlugs: Record<string, string[]> = {
   'fastapi-dependency-injection': ['mcp-ts-sdk-http-auth-session', 'dify-plugin-sandbox'],
   'vllm-paged-attention-scheduler': ['ollama-host-proxy-scheduler-runner', 'langgraph-pregel-interrupt-checkpoint'],
   'ragflow-document-chunking-pipeline': ['dify-plugin-sandbox', 'fastapi-dependency-injection'],
+  'nextjs-app-router-rsc-cache': ['fastapi-dependency-injection', 'redis-event-loop-persistence'],
+  'redis-event-loop-persistence': ['vllm-paged-attention-scheduler', 'supabase-realtime-wal-broadcast'],
+  'kubernetes-apiserver-scheduler-controller': ['ollama-host-proxy-scheduler-runner', 'redis-event-loop-persistence'],
+  'litellm-proxy-router-guardrails': ['open-webui-tool-approval-monty-sandbox', 'nextjs-app-router-rsc-cache'],
+  'supabase-realtime-wal-broadcast': ['redis-event-loop-persistence', 'kubernetes-apiserver-scheduler-controller'],
 };
 const related = relatedSlugs[item.slug].map(slug => sourceCases.find(other => other.slug === slug)!);
 const sections = [
@@ -124,7 +129,7 @@ const sourceLabel = (source: { path: string; line: number; endLine?: number }) =
           <h2>{sections[7].label}</h2>
           <ul>
             {related.map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
-            <li><a href="cases.html">{zh ? '浏览全部 21 个架构与任务案例' : 'Browse all 21 architecture & task cases'}</a></li>
+            <li><a href="cases.html">{zh ? '浏览全部 26 个架构与任务案例' : 'Browse all 26 architecture & task cases'}</a></li>
             <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
             {item.slug === 'langgraph-pregel-interrupt-checkpoint' || item.slug === 'dify-plugin-sandbox'
               ? <li><a href="agent-diagrams.html#pr-diff">{zh ? '用变更图审查 PR' : 'Review a PR diff with a diagram'}</a></li>

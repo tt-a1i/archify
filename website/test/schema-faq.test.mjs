@@ -63,6 +63,7 @@ test('every page graph binds the software entity, public source, and license wit
       if (page === 'cases/ollama-host-proxy-scheduler-runner') assert.equal(article.datePublished, '2026-12-11');
       if (page === 'cases/gemini-cli-policy-trust-sandbox') assert.equal(article.datePublished, '2026-12-10');
       if (['cases/fastapi-dependency-injection', 'cases/vllm-paged-attention-scheduler', 'cases/ragflow-document-chunking-pipeline'].includes(page)) assert.equal(article.datePublished, '2026-12-19');
+      if (['cases/nextjs-app-router-rsc-cache', 'cases/redis-event-loop-persistence', 'cases/kubernetes-apiserver-scheduler-controller', 'cases/litellm-proxy-router-guardrails', 'cases/supabase-realtime-wal-broadcast'].includes(page)) assert.equal(article.datePublished, '2026-12-23');
     }
     const webApp = nodeOf(schema, 'WebApplication');
     assert.equal(Boolean(webApp), page === 'mermaid-editor', `${page}: WebApplication scope`);
@@ -78,8 +79,8 @@ test('every page graph binds the software entity, public source, and license wit
       const itemList = nodeOf(schema, 'ItemList');
       assert.ok(collection, `${page}/${lang}: CollectionPage`);
       assert.ok(itemList, `${page}/${lang}: ItemList`);
-      assert.equal(itemList.numberOfItems, 21);
-      assert.equal(itemList.itemListElement.length, 21);
+      assert.equal(itemList.numberOfItems, 26);
+      assert.equal(itemList.itemListElement.length, 26);
     }
     assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index' || Boolean(pageFaqs[page]), `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
