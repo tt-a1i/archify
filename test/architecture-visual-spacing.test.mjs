@@ -178,6 +178,35 @@ test('centering rejects a channel that would make the wire follow a card edge', 
   assert.equal(outside.frameChannelCandidates().next().done, true);
 });
 
+test('centering keeps the original wire when the channel middle runs through a card', () => {
+  const layout = { gap: 60, track: 12, label: '' };
+  const blocked = framedChannel({ ...layout, obstacleX: 262 });
+  blocked.validateArchitecture();
+  const { composition } = blocked;
+  const proposal = frameChannelPlacement(composition, [...architectureOutlineRuns(composition)]);
+  const { y, height } = composition.boxes.get('obstacle');
+  const middle = proposal.path.get(composition.routes[0].relation)[1][1];
+  assert.ok(middle > y && middle < y + height);
+  assert.deepEqual([...blocked.frameChannelCandidates()], []);
+  assert.equal([...framedChannel(layout).frameChannelCandidates()].length, 1);
+});
+
+test('centering keeps the original wire when its caption would cover a frame edge', () => {
+  const layout = { gap: 60, track: 40 };
+  const crowded = framedChannel({ ...layout, label: 'Dispatch the queued job to the next free worker in the pool' });
+  crowded.validateArchitecture();
+  const { composition } = crowded;
+  const proposal = frameChannelPlacement(composition, [...architectureOutlineRuns(composition)]);
+  const [caption] = composition.labels;
+  const region = composition.titles.boundaries.find(frame => frame.label === 'Region');
+  const edge = region.y + region.height;
+  assert.ok(caption.y > edge);
+  const moved = proposal.labelBoxes.get(caption.relation);
+  assert.ok(moved.y < edge && moved.y + moved.height > edge);
+  assert.deepEqual([...crowded.frameChannelCandidates()], []);
+  assert.equal([...framedChannel(layout).frameChannelCandidates()].length, 1);
+});
+
 test('route stations still use the existing sixteen-unit leading', () => {
   const arch = diagram(['api', 'worker'], [['api', 'worker', 'Dispatch']]);
   const boxes = new Map([
