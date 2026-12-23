@@ -158,7 +158,7 @@ function chooseArchitecture(artifact) {
   if (winner) return { ...winner, candidates };
 }
 
-function tryFrameChannel(artifact, plan, baselineSvg, checked) {
+export function tryFrameChannel(artifact, plan, baselineSvg, checked) {
   const arch = artifact.diagram;
   if ((rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) !== 'showcase'
       || arch.meta.engineering_profile !== 'deployment-ownership' || !(arch.boundaries?.length >= 2)

@@ -12,7 +12,9 @@ import { architectureRouteAdvisories } from '../archify/renderers/architecture/a
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
 import { frameChannelPlacement, improvesOutlineRuns } from '../archify/renderers/architecture/frame-lane-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
+import { tryFrameChannel } from '../archify/renderers/architecture/render-architecture.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { diagramTemplate, renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
@@ -20,7 +22,7 @@ import { layoutReportV2FromSvg } from '../archify/renderers/shared/layout-report
 import { countRoundedRectCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
-import { runFast } from './helpers/cli.mjs';
+import { runFast, skillRoot } from './helpers/cli.mjs';
 
 function diagram(ids, links, groups = []) {
   return {
@@ -54,17 +56,19 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, obstacleX, obstacleY = 182, bypassY, label = 'Dispatch' } = {}) {
+function framedChannel({ gap = 40, track = 17, obstacleX, obstacleY = 182, bypassY, straightBypass = false, label = 'Dispatch' } = {}) {
   const ids = ['api', 'worker', 'store'];
   const links = [['api', 'worker', label]];
-  const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, bypassY === undefined ? 60 : 32], [380, 190 + gap, 150, 60]];
+  const workerHeight = bypassY === undefined || straightBypass ? 60 : 32;
+  const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, workerHeight], [380, 190 + gap, 150, 60]];
   if (obstacleX !== undefined) {
     ids.push('obstacle');
     coords.push([obstacleX, obstacleY, 52, 24]);
   }
   if (bypassY !== undefined) {
     ids.push('outside', 'sink');
-    coords.push([10, bypassY - 30, 100, 60], [282, 362, 140, 60]);
+    if (straightBypass) coords.push([15, bypassY - 30, 100, 60], [595, bypassY - 30, 100, 60]);
+    else coords.push([10, bypassY - 30, 100, 60], [282, 362, 140, 60]);
     links.push(['outside', 'sink']);
   }
   const arch = diagram(ids, links, [['api'], ['worker', 'store']]);
@@ -77,14 +81,18 @@ function framedChannel({ gap = 40, track = 17, obstacleX, obstacleY = 182, bypas
     return [node.id, { ...node, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }];
   }));
   const points = [[435, 140], [435, 160 + track], [255, 160 + track], [255, 190 + gap]];
+  const bypass = straightBypass ? [[115, bypassY], [595, bypassY]] : [[110, bypassY], [352, bypassY], [352, 362]];
   const router = {
     pathFor(relation) {
-      const route = relation.from === 'api' ? points : [[110, bypassY], [352, bypassY], [352, 362]];
+      const route = relation.from === 'api' ? points : bypass;
       return { points: route, d: connectorPath(route) };
     },
-    connectionEndpointSide: (relation, end) => end === 'target' ? 'top' : relation.from === 'api' ? 'bottom' : 'right',
+    connectionEndpointSide(relation, end) {
+      const sides = relation.from === 'api' ? ['bottom', 'top'] : ['right', straightBypass ? 'left' : 'top'];
+      return sides[end === 'source' ? 0 : 1];
+    },
   };
-  return compileArchitecture(arch, { discoverFixes: false, prepared: { boxes, router } });
+  return { ...compileArchitecture(arch, { discoverFixes: false, prepared: { boxes, router } }), arch };
 }
 
 test('a local frame channel clears the original run while keeping the connection and its ports', () => {
@@ -205,6 +213,43 @@ test('centering keeps the original wire when its caption would cover a frame edg
   assert.ok(moved.y < edge && moved.y + moved.height > edge);
   assert.deepEqual([...crowded.frameChannelCandidates()], []);
   assert.equal([...framedChannel(layout).frameChannelCandidates()].length, 1);
+});
+
+function checkedChannel(baseline) {
+  const { arch } = baseline;
+  const artifact = { diagram: arch, meta: arch.meta, diagramType: 'architecture', template: diagramTemplate(skillRoot) };
+  const check = svg => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg }));
+  const svg = baseline.renderSvg();
+  const checked = check(svg);
+  assert.ok(checked.ok);
+  assert.deepEqual(checked.composition.issues, []);
+  const [trial] = baseline.frameChannelCandidates();
+  assert.ok(trial);
+  trial.validateArchitecture();
+  const candidateSvg = trial.renderSvg();
+  const after = check(candidateSvg);
+  assert.ok(after.ok);
+  assert.deepEqual(after.composition.issues, []);
+  return { artifact, check, svg, checked, trial, candidateSvg, after };
+}
+
+test('the output check keeps the original when a frame channel reduces label clearance', () => {
+  const baseline = framedChannel({ gap: 56, track: 14, bypassY: 194, straightBypass: true });
+  const { artifact, svg, checked, after } = checkedChannel(baseline);
+  assert.ok(after.composition.metrics.minLabelRouteClearance < checked.composition.metrics.minLabelRouteClearance);
+  assert.equal(tryFrameChannel(artifact, baseline, svg, checked), undefined);
+});
+
+test('the output check keeps the original when the trial SVG fails validation', () => {
+  const baseline = framedChannel();
+  const { artifact, check, svg, checked, trial, candidateSvg } = checkedChannel(baseline);
+  assert.equal(tryFrameChannel(artifact, baseline, svg, checked)?.svg, candidateSvg);
+  const invalidSvg = candidateSvg.replace('width="100%"', 'width="NaN"');
+  const rejected = check(invalidSvg);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.checks.find(({ name }) => name === 'finite_svg')?.ok, false);
+  const faulty = { ...baseline, frameChannelCandidates: () => [{ ...trial, renderSvg: () => invalidSvg }] };
+  assert.equal(tryFrameChannel(artifact, faulty, svg, checked), undefined);
 });
 
 test('route stations still use the existing sixteen-unit leading', () => {
