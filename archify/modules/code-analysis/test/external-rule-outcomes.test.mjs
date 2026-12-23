@@ -81,6 +81,21 @@ test('rule outcomes: rule references by index, extensions and hierarchical ids',
   assert.equal(run.ruleOutcomes.unreported, 1, 'ROOT is covered by ROOT/child; only EXT-02 has no result');
 });
 
+test('rule outcomes: rule references by GUID alone, in the driver or an extension', () => {
+  const guid = n => `00000000-0000-4000-8000-00000000000${n}`;
+  const report = sarif([], [
+    { rule: { guid: guid(1) }, kind: 'pass', message: { text: 'ok' } },
+    { rule: { guid: guid(2) }, kind: 'notApplicable', message: { text: 'n/a' } },
+    { rule: { guid: guid(3), toolComponent: { guid: guid(9) } }, message: { text: 'kept' }, suppressions: [{ kind: 'external' }] },
+    { rule: { guid: guid(8) }, kind: 'pass', message: { text: 'unknown GUID stays non-fatal' } },
+  ], [{ name: 'custom-rules', guid: guid(9), rules: [{ id: 'EXT-01', guid: guid(3) }] }]);
+  report.runs[0].tool.driver.rules = [{ id: 'PASS-01', guid: guid(1) }, { id: 'NA-01', guid: guid(2) }, { id: 'SILENT-01', guid: guid(4) }];
+  const [run] = parseSarif(report);
+  assert.deepEqual(run.ruleOutcomes.reported.map(r => [r.ruleId, r.outcome]),
+    [['EXT-01', 'suppressed'], ['NA-01', 'notApplicable'], ['PASS-01', 'passed']]);
+  assert.equal(run.ruleOutcomes.unreported, 1, 'only SILENT-01 has no result');
+});
+
 test('rule outcomes: above the cap the list stops but the counts stay exact', () => {
   const ids = Array.from({ length: MAX_REPORTED_RULES + 5 }, (_, i) => `R${String(i).padStart(4, '0')}`);
   const [run] = parseSarif(sarif([...ids, 'SILENT'], ids.map(ruleId => ({ ruleId, kind: 'pass', message: { text: 'ok' } }))));

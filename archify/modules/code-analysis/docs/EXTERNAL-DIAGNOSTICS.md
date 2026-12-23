@@ -97,6 +97,8 @@ A SARIF source also records what its report states about each rule, as `ruleOutc
 | `unreported` | How many rules declared in `tool.driver.rules` and extensions have no result. Only the count is kept: no ids or descriptions. A result for `RULE/sub` counts as a result for the declared `RULE`. |
 | `truncated` | Present when more than 200 rules are reported. `reported` stops at 200; `counts` stays exact. |
 
+A result names its rule by `ruleId`, `rule.id`, rule index or rule GUID, in the driver or in the extension its `toolComponent` points to; a reference that matches no declared rule is left out of `reported`. In the reader, a failed rule opens the findings of that source for exactly that rule and its `RULE/sub` rules, in every review status.
+
 A declared rule without a result is never shown as passed: most SARIF producers do not emit `pass` results, so the report does not say the rule was checked. A run that declares no rules and has no rule-bearing results has no `ruleOutcomes`. ESLint, Ruff and GitHub review imports carry no rule catalog or pass results and have no `ruleOutcomes`.
 
 Offset-only/binary locations and external property files do not receive inferred line evidence. Unresolved paths, message templates or unsupported location data produce explicit notices and incomplete coverage. Complex code flows, graphs and automatic application of `fixes` are outside the first import view; the report hash and item JSON Pointer retain the route back to the original data.

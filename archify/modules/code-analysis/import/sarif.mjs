@@ -209,7 +209,9 @@ function statedRuleId(result, raw) {
   const component = reference?.index !== undefined ? raw.tool.extensions?.[reference.index]
     : reference?.guid !== undefined ? [raw.tool.driver, ...(raw.tool.extensions || [])].find(c => c.guid === reference.guid) : raw.tool.driver;
   const index = result.rule?.index ?? result.ruleIndex;
-  return (index !== undefined && index >= 0 && component?.rules?.[index]?.id) || null;
+  return (index !== undefined && index >= 0 && component?.rules?.[index]?.id)
+    || (result.rule?.guid !== undefined && component?.rules?.find(r => r.guid === result.rule.guid)?.id)
+    || null;
 }
 
 function messageText(message, rules = {}, globals = {}) {
