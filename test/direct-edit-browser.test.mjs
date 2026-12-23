@@ -1025,6 +1025,223 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     });
   }
 
+  await t.test('Lifecycle junction dots disappear when a member moves and return on undo and reset', async () => {
+    const fixture = path.join(skillRoot, '..', 'docs/cases/life/job-search.lifecycle.json');
+    const artifact = path.join(tmp, 'direct-edit-lifecycle-junction.html');
+    await renderFixture('lifecycle', fixture, artifact);
+    await open('', artifact);
+    await key('E', shift);
+
+    const dots = () => run(`[...document.querySelectorAll('circle[data-lifecycle-junction]')]
+      .map(dot => getComputedStyle(dot).visibility)`);
+    const paths = () => run(`[...document.querySelectorAll('path[data-edge-to="rejected"][data-composition-junction]')]
+      .map(edge => edge.getAttribute('d'))`);
+    const target = 'g[data-node-id="rejected"] > text[data-node-label]';
+    const original = await paths();
+    assert.equal(original.length, 2);
+    assert.deepEqual(await dots(), ['visible']);
+
+    await drag(32, 0, 0, target);
+    assert.deepEqual((await paths()).map((route, index) => route !== original[index]), [true, true]);
+    assert.deepEqual(await dots(), ['hidden'], 'no orphan dot after a shared stem reroutes');
+
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await dots(), ['visible']);
+
+    await drag(32, 0, 0, target);
+    assert.deepEqual(await dots(), ['hidden']);
+    await click('#edit-reset');
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await dots(), ['visible']);
+  });
+
+  await t.test('moving one Lifecycle bus destination preserves the other junction', async () => {
+    const fixture = path.join(tmp, 'lifecycle-shared-exits.json');
+    const artifact = path.join(tmp, 'direct-edit-lifecycle-shared-exits.html');
+    fs.writeFileSync(fixture, JSON.stringify({
+      schema_version: 3, diagram_type: 'lifecycle',
+      meta: { title: 'Shared exits', output: 'bus.html', quality_profile: 'showcase' },
+      mainPath: ['a', 'b', 'c'],
+      states: [['a', 'start'], ['b', 'active'], ['c', 'success'], ['x', 'failure'], ['y', 'failure']]
+        .map(([id, type]) => ({ id, type, label: id })),
+      transitions: [
+        { from: 'a', to: 'b' }, { from: 'b', to: 'c' },
+        ...['a', 'c'].flatMap(from => ['x', 'y'].map(to => ({ from, to, label: 'exit' }))),
+      ],
+    }));
+    await renderFixture('lifecycle', fixture, artifact);
+    await open('', artifact);
+    await key('E', shift);
+
+    const dots = await run(`['x', 'y'].map(target => {
+      const edge = document.querySelector('path[data-edge-to="' + target + '"]');
+      const x = edge.getPointAtLength(edge.getTotalLength()).x;
+      return [...document.querySelectorAll('circle[data-lifecycle-junction]')]
+        .findIndex(dot => Math.abs(Number(dot.getAttribute('cx')) - x) < 0.01);
+    })`);
+    assert.ok(dots.every(index => index >= 0));
+    assert.notEqual(dots[0], dots[1]);
+    const visibility = () => run(`(() => {
+      const circles = document.querySelectorAll('circle[data-lifecycle-junction]');
+      return ${JSON.stringify(dots)}.map(index => getComputedStyle(circles[index]).visibility);
+    })()`);
+    const paths = target => run(`[...document.querySelectorAll('path[data-edge-to="${target}"][data-composition-junction]')]
+      .map(edge => edge.getAttribute('d'))`);
+    const dragged = 'g[data-node-id="x"] > text[data-node-label]';
+    const originalX = await paths('x'), originalY = await paths('y');
+    assert.deepEqual(await visibility(), ['visible', 'visible']);
+
+    await drag(32, 0, 0, dragged);
+    assert.notDeepEqual(await paths('x'), originalX);
+    assert.deepEqual(await paths('y'), originalY);
+    assert.deepEqual(await visibility(), ['hidden', 'visible'], 'unmoved destination keeps its attached junction');
+
+    await key('z', control);
+    assert.deepEqual(await paths('x'), originalX);
+    assert.deepEqual(await visibility(), ['visible', 'visible']);
+
+    await drag(32, 0, 0, dragged);
+    assert.deepEqual(await visibility(), ['hidden', 'visible']);
+    await click('#edit-reset');
+    assert.deepEqual(await paths('x'), originalX);
+    assert.deepEqual(await visibility(), ['visible', 'visible']);
+  });
+
+  await t.test('Lifecycle bus junction requires a continuing horizontal arm and a stem', async () => {
+    const fixture = path.join(tmp, 'lifecycle-six-exits.json');
+    const artifact = path.join(tmp, 'direct-edit-lifecycle-six-exits.html');
+    const targets = ['v', 'w', 'x', 'y', 'z', 'q'];
+    fs.writeFileSync(fixture, JSON.stringify({
+      schema_version: 3, diagram_type: 'lifecycle',
+      meta: { title: 'Six shared exits', output: 'bus.html', quality_profile: 'showcase' },
+      mainPath: ['a', 'b', 'c'],
+      states: [['a', 'start'], ['b', 'active'], ['c', 'success'], ...targets.map(id => [id, 'failure'])]
+        .map(([id, type]) => ({ id, type, label: id })),
+      transitions: [
+        { from: 'a', to: 'b' }, { from: 'b', to: 'c' },
+        ...['a', 'c'].flatMap(from => targets.map(to => ({ from, to, label: 'exit' }))),
+      ],
+    }));
+    await renderFixture('lifecycle', fixture, artifact);
+    await open('', artifact);
+    await key('E', shift);
+
+    const destinations = await run(`(() => {
+      const entries = ${JSON.stringify(targets)}.map(id => {
+        const path = document.querySelector('path[data-edge-to="' + id + '"][data-composition-junction]');
+        const x = path.getPointAtLength(path.getTotalLength()).x;
+        const dot = [...document.querySelectorAll('circle[data-lifecycle-junction]')]
+          .findIndex(circle => Math.abs(Number(circle.getAttribute('cx')) - x) < 0.01);
+        return { id, x, dot };
+      });
+      return entries.sort((a, b) => a.x - b.x);
+    })()`);
+    const [outer, near, inner] = destinations;
+    assert.equal(outer.dot, -1, 'outermost destination is an elbow');
+    assert.ok(near.dot >= 0 && inner.dot >= 0);
+    const visibility = () => run(`[...document.querySelectorAll('circle[data-lifecycle-junction]')]
+      .map(dot => getComputedStyle(dot).visibility)`);
+    const paths = () => run(`[...document.querySelectorAll('path[data-composition-junction][data-edge-to]')]
+      .map(edge => ({ to: edge.dataset.edgeTo, d: edge.getAttribute('d') }))`);
+    const original = await paths(), initial = await visibility();
+    const dragged = 'g[data-node-id="' + outer.id + '"] > text[data-node-label]';
+    assert.equal(initial[near.dot], 'visible');
+    assert.equal(initial[inner.dot], 'visible');
+
+    await drag(0, 32, 0, dragged);
+    const moved = await paths();
+    assert.notDeepEqual(moved.filter(edge => edge.to === outer.id), original.filter(edge => edge.to === outer.id));
+    assert.deepEqual(moved.filter(edge => edge.to !== outer.id), original.filter(edge => edge.to !== outer.id));
+    assert.equal((await visibility())[near.dot], 'hidden', 'a nearby elbow no longer has its left arm');
+    assert.equal((await visibility())[inner.dot], 'visible', 'a separately supported junction remains');
+
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+    await drag(0, 32, 0, dragged);
+    assert.equal((await visibility())[near.dot], 'hidden');
+    await click('#edit-reset');
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+
+    await drag(-32, 0, 0, dragged);
+    assert.equal((await visibility())[near.dot], 'visible', 'sliding along the bus preserves the arm');
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+
+    const [rightNear, rightOuter] = destinations.slice(-2);
+    assert.ok(rightNear.dot >= 0);
+    assert.equal(rightOuter.dot, -1);
+    await drag(0, 32, 0, 'g[data-node-id="' + rightOuter.id + '"] > text[data-node-label]');
+    assert.equal((await visibility())[rightNear.dot], 'hidden', 'right elbow also loses its continuing arm');
+    assert.equal((await visibility())[near.dot], 'visible', 'left junction still has all its arms');
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+
+    // Raising the nearer destination makes its two drops cross the old bus
+    // while their elbows move upward. The crossing is not a junction.
+    await drag(0, -32, 0, 'g[data-node-id="' + near.id + '"] > text[data-node-label]');
+    assert.notDeepEqual(await paths(), original);
+    assert.equal((await visibility())[near.dot], 'hidden', 'a through-crossing is not a connected branch');
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+
+    // Cross-check all authored dots on every source/destination in cardinal
+    // and diagonal drags. Use a separate geometry oracle: sample the two
+    // sides of each dot and require a non-degenerate perpendicular corner.
+    const expected = () => run(`(() => {
+      const routes = [...document.querySelectorAll('path[data-composition-junction][data-edge-to]')]
+        .map(path => path.dataset.compositionPoints.split(';').map(pair => pair.split(',').map(Number)));
+      const close = (a, b) => Math.abs(a - b) < 0.01;
+      const horizontal = (a, b) => close(a[1], b[1]) && !close(a[0], b[0]);
+      const vertical = (a, b) => close(a[0], b[0]) && !close(a[1], b[1]);
+      return [...document.querySelectorAll('circle[data-lifecycle-junction]')].map(dot => {
+        const x = Number(dot.getAttribute('cx')), y = Number(dot.getAttribute('cy'));
+        const covers = sample => routes.some(points => points.slice(1).some((b, index) => {
+          const a = points[index];
+          return horizontal(a, b) && close(a[1], y) && sample >= Math.min(a[0], b[0]) && sample <= Math.max(a[0], b[0]);
+        }));
+        const turns = routes.some(points => points.slice(1, -1).some((b, index) => {
+          const a = points[index], c = points[index + 2];
+          return close(b[0], x) && close(b[1], y) &&
+            ((horizontal(a, b) && vertical(b, c)) || (vertical(a, b) && horizontal(b, c)));
+        }));
+        return covers(x - 0.1) && covers(x + 0.1) && turns ? 'visible' : 'hidden';
+      });
+    })()`);
+    for (const id of ['a', 'c', ...targets]) {
+      const selector = 'g[data-node-id="' + id + '"] > text[data-node-label]';
+      for (const [dx, dy] of [[-32, 0], [32, 0], [0, -32], [0, 32], [-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+        await drag(dx, dy, 0, selector);
+        assert.notDeepEqual(await paths(), original, `${id} moved (${dx}, ${dy})`);
+        assert.deepEqual(await visibility(), await expected(), `${id} (${dx}, ${dy}) junction geometry`);
+        await key('z', control);
+        assert.deepEqual(await paths(), original);
+        assert.deepEqual(await visibility(), initial);
+      }
+    }
+
+    await drag(0, -32, 0, 'g[data-node-id="' + near.id + '"] > text[data-node-label]');
+    const firstEdit = await paths(), firstVisibility = await visibility();
+    await drag(32, 32, 0, 'g[data-node-id="c"] > text[data-node-label]');
+    const combinedEdit = await paths(), combinedVisibility = await visibility();
+    assert.notDeepEqual(combinedEdit, firstEdit);
+    assert.deepEqual(combinedVisibility, await expected());
+    await key('z', control);
+    assert.deepEqual(await paths(), firstEdit);
+    assert.deepEqual(await visibility(), firstVisibility);
+    await click('#edit-redo');
+    assert.deepEqual(await paths(), combinedEdit);
+    assert.deepEqual(await visibility(), combinedVisibility);
+    await click('#edit-reset');
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await visibility(), initial);
+  });
+
   // Extra dock width can keep the entire toolbar below the fold when a tall
   // workflow only has a narrow gap available for the lifted controls.
   const tall = path.join(tmp, 'direct-edit-tall.html');
