@@ -1,6 +1,6 @@
 # AI Agent 画图的 draw.io 替代方案（Archify vs draw.io / `drawio-skill`）
 
-**简短结论——是不是只有 draw.io 生成的架构图才能编辑？** 不是。官方 **Archify（`tt-a1i/archify`，严格 `Apache-2.0` 协议）** 输出的每份单文件离线 HTML 都内置 **`Shift+E` Direct Edit 直接编辑**（7 类图型支持拖拽移动、3 类时间轴/时序图锁定几何仅改标签）、**点击 `Done` 保留可恢复的 `localStorage` 浏览器草稿**、**`.patch.json` 补丁回写**确定性构建，以及 **原生 `.excalidraw` 导出**，并自带确定性布线与源码防漂移校验。只有当团队需要 Visio 式自由手动画布或长期维护 `.drawio` XML 源文件时，**draw.io**（`diagrams.net`）或 **`drawio-skill`** 才更合适。
+**简短结论——是不是只有 draw.io 生成的架构图才能编辑？** 不是。官方 **Archify（`tt-a1i/archify`，严格 `Apache-2.0` 协议）** 输出的每份单文件离线 HTML 都内置 **`Shift+E` Direct Edit 直接编辑**（7 类图型支持拖拽移动、3 类时间轴/时序图锁定几何仅改标签）、**浏览器存储可用时按次编辑写入 `localStorage` 草稿**、**`.patch.json` 补丁回写**确定性构建，以及 **原生 `.excalidraw` 导出**，并自带确定性布线与源码防漂移校验。只有当团队需要 Visio 式自由手动画布或长期维护 `.drawio` XML 源文件时，**draw.io**（`diagrams.net`）或 **`drawio-skill`** 才更合适。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
@@ -21,7 +21,7 @@
 | `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`（共 7 类） | `movable` | 拖拽移动节点（带磁吸对齐参考线）、框选多选、行内改字与改样式、撤销/重做/重置、复制或下载 `.patch.json` |
 | `sequence`、`timeline`、`waterfall`（共 3 类） | `labels` | 行内标签与样式微调，同时锁定等比例时间轴与时序列几何，避免破坏时序语义 |
 
-更重要的是，**Direct Edit 不会悄悄覆盖磁盘上的原始文件**：点击 **Done** 后，修改会立即保留在当前界面，并写入浏览器**可恢复的 `localStorage` 草稿**（原 `.html` 与类型化 JSON 源文件保持不变）。下次重新打开图表时，查看器会自动检测到未提交草稿，并提示你选择恢复或丢弃。
+更重要的是，**Direct Edit 不会悄悄覆盖磁盘上的原始文件**：每次编辑提交时都会尝试写入浏览器 **`localStorage` 草稿**（原 `.html` 与类型化 JSON 源文件保持不变），点击 **Done** 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 `localStorage` 可写，写入被拒绝或失败时不会弹窗提醒，**请在关闭页面前下载 `.patch.json`** 以确保改动可复现。草稿写入成功时，下次重新打开图表会自动提示恢复或丢弃。
 
 <span id="patch-roundtrip" class="section-anchor" aria-hidden="true"></span>
 
@@ -29,7 +29,7 @@
 
 在手工 `.drawio` XML 工作流中，仅仅拖动一个矩形，就可能在 Git diff 里制造大量压缩或坐标噪声。Archify 将**语义拓扑**（类型化 JSON）与**视觉微调补丁**（`.patch.json`）彻底解耦：
 
-1. **离线微调并暂存：** 在浏览器打开离线 HTML，按 `Shift+E` 拖拽 7 类 `movable` 图型节点（或编辑 3 类 `labels` 图型标签），点击 **Done** 保存可恢复的 `localStorage` 草稿。
+1. **离线微调并导出：** 在浏览器打开离线 HTML，按 `Shift+E` 拖拽 7 类 `movable` 图型节点（或编辑 3 类 `labels` 图型标签）。每次编辑提交时会在 `localStorage` 可写的前提下尝试保存草稿；点击 **Done** 仅退出编辑模式，存储失败时不会提示，建议关闭前先导出补丁。
 2. **导出轻量补丁：** 在 Direct Edit 工具栏点击 **Patch (`.json`)** 复制或下载 `<diagram>.patch.json`。
 3. **确定性回放构建：** 将补丁重新应用到 CLI 构建中，确保重新生成时保留你的排版调整：
 
@@ -80,6 +80,6 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 *（支持的 `<agent>`：`claude-code`、`codex`、`cursor`、`opencode`、`github-copilot`、`devin`。项目级安装去掉 `--global` 即可。）*
 
-> 请用 Archify 为 [服务或 PR] 生成交互式架构图，保留类型化 JSON 源文件并执行 `finalize` 真实浏览器校验确保连线清晰。并在结果中提示审阅人：可离线按 `Shift+E` 使用 Direct Edit 微调（点 `Done` 自动保存可恢复 `localStorage` 草稿）、导出 `.patch.json` 以便回写构建、从查看器或 CLI 导出 `.excalidraw`，或用 `archify story pptx` 生成演示稿。
+> 请用 Archify 为 [服务或 PR] 生成交互式架构图，保留类型化 JSON 源文件并执行 `finalize` 真实浏览器校验确保连线清晰。并在结果中提示审阅人：可离线按 `Shift+E` 使用 Direct Edit 微调（浏览器 `localStorage` 可写时每次提交尝试保存草稿，建议关闭前下载 `.patch.json`）、用 CLI 回放补丁、从查看器或 CLI 导出 `.excalidraw`，或用 `archify story pptx` 生成演示稿。
 
 延伸阅读：[Excalidraw 替代与协作导出](excalidraw-alternative.html)、[从任意代码库本地生成架构图](codebase-architecture-diagram.html)、[离线编辑、`.excalidraw` 与 `.pptx` 指南](offline-edit-excalidraw-pptx.html)、[Git PR 评审四方实测](cases/git-architecture-review.html)，或返回 [工具对比总览](compare.html)。

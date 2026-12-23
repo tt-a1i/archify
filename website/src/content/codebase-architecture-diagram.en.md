@@ -52,7 +52,7 @@ Archify never executes target repository code, Git hooks, or package scripts dur
 | Language adapter | Local requirement | CI `archify-action` support | What static analysis captures |
 | --- | --- | --- | --- |
 | `ts` (JS/TS), `py` (Python 3.8–3.15), `java`, `kotlin` | Node.js only (no JDK or `kotlinc` needed for `kotlin`) | **Yes (`ts`, `py`, `java`, `kotlin`)** | Imports, module boundaries, call links, cycles, coupling hotspots, `file:line` provenance |
-| `go`, `rust`, `c`, `cpp` | Local toolchain (`go`, `cargo`/`rustc`, `compile_commands.json` + `libclang`) | Local CLI (not yet bundled in `archify-action`) | Static dependency graph, boundaries, and source evidence without running repo binaries |
+| `go`, `rust`, `c`, `cpp` | Local toolchain (`go`, `cargo`/`rustc`, or `compile_commands.json` + Python with matching `clang` bindings + `libclang`) | Local CLI (not yet bundled in `archify-action`) | Static dependency graph, boundaries, and source evidence without running repo binaries |
 
 Every node and arrow links back to the exact line of source code that justifies it. If you inspect a public repo, Archify emits pinned-commit GitHub permalinks; for private repos, paths stay purely local.
 

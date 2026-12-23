@@ -42,7 +42,7 @@ archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme lig
 archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
-如果只是想在 HTML 内做轻量排版微调，按 **`Shift+E`** 即可开启离线 **Direct Edit**：7 类图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 磁吸拖拽；3 类图型（`sequence`、`timeline`、`waterfall`）保持 `labels` 模式锁定列与时间轴比例。点击 **Done** 保存可恢复的 `localStorage` 草稿，点击 **Patch (`.json`)** 导出补丁回写构建。需要可编辑演示稿时，运行 **`archify story pptx`** *（仅 CLI 提供，不在浏览器查看器菜单中）*。
+如果只是想在 HTML 内做轻量排版微调，按 **`Shift+E`** 即可开启离线 **Direct Edit**：7 类图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 磁吸拖拽；3 类图型（`sequence`、`timeline`、`waterfall`）保持 `labels` 模式锁定列与时间轴比例。每次编辑提交时会在浏览器 `localStorage` 可写的前提下尝试保存草稿（存储失败时不会提示，**关闭前请先下载 `.patch.json`**）；点击 **Done** 仅关闭编辑模式。需要可编辑演示稿时，运行 **`archify story pptx`** *（仅 CLI 提供，不在浏览器查看器菜单中）*。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 

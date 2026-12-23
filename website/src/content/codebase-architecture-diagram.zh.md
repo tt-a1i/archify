@@ -9,7 +9,7 @@
 - **零上传、无 Archify 云端后端：** 静态分析、布局布线、真实浏览器校验、查看以及 `Shift+E` 离线微调全部在本机完成。*（当你主动让 Agent 总结架构时，提示词仅发往你自己配置的 LLM 服务商，支持本地 Ollama/vLLM。）*
 - **8 语言零 Token 静态分析：** 在消耗任何大模型 Token 之前，确定性提取依赖图、循环依赖、耦合热点与分层违规。
 - **可点击 `file:line` 源码溯源：** 每个组件和箭头都能绑定到精确的相对文件路径、行号范围与提交 SHA，拒绝“幻觉架构图”。
-- **离线可编辑与多格式导出：** 审阅人可按 `Shift+E` 离线微调（7 类可移、3 类锁几何，点 `Done` 保存可恢复 `localStorage` 草稿，支持 `.patch.json` 回写）、导出 `.excalidraw`（查看器 + CLI），或用 CLI 导出可编辑 `.pptx`（`archify story pptx`）。
+- **离线可编辑与多格式导出：** 审阅人可按 `Shift+E` 离线微调（7 类可移、3 类锁几何；每次编辑提交时尝试写入 `localStorage` 草稿，建议关闭前下载 `.patch.json` 以便回写）、导出 `.excalidraw`（查看器 + CLI），或用 CLI 导出可编辑 `.pptx`（`archify story pptx`）。
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 
@@ -52,7 +52,7 @@ Archify 在静态分析阶段**绝不执行**目标仓库的代码、Git hook �
 | 语言适配器 | 本地运行依赖 | CI `archify-action` 支持 | 静态分析提取内容 |
 | --- | --- | --- | --- |
 | `ts`（JS/TS）、`py`（Python 3.8–3.15）、`java`、`kotlin` | 仅需 Node.js（`kotlin` 无需 JDK 或 `kotlinc`） | **支持（`ts`、`py`、`java`、`kotlin`）** | 导入依赖、模块边界、调用关系、循环依赖、耦合热点、`file:line` 溯源 |
-| `go`、`rust`、`c`、`cpp` | 需本地工具链（`go`、`cargo`/`rustc`、`compile_commands.json` + `libclang`） | 本地 CLI（暂未内置到 `archify-action`） | 静态依赖图、分层边界与源码证据，不执行仓库二进制 |
+| `go`、`rust`、`c`、`cpp` | 需本地工具链（`go`、`cargo`/`rustc`，或 `compile_commands.json` + 带匹配 `clang` 绑定的 Python + `libclang`） | 本地 CLI（暂未内置到 `archify-action`） | 静态依赖图、分层边界与源码证据，不执行仓库二进制 |
 
 每个节点与连线均可溯源到对应源码行：公开仓库支持绑定固定提交的 GitHub 永久链接，私有仓库则完全保留在本地路径中。
 

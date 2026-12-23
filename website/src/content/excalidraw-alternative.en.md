@@ -42,7 +42,7 @@ archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme lig
 archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
-For quick layout nudges *without* leaving HTML, press **`Shift+E`** for offline **Direct Edit**: 7 families (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`) support `movable` drag-and-drop with snap guides, while 3 families (`sequence`, `timeline`, `waterfall`) keep column/time axes locked in `labels` mode. Clicking **Done** preserves a **recoverable `localStorage` draft**, and **Patch (`.json`)** exports minimal overrides for replay. Need slides too? Run **`archify story pptx`** *(CLI-only — not inside the browser Viewer menu)*.
+For quick layout nudges *without* leaving HTML, press **`Shift+E`** for offline **Direct Edit**: 7 families (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`) support `movable` drag-and-drop with snap guides, while 3 families (`sequence`, `timeline`, `waterfall`) keep column/time axes locked in `labels` mode. Each edit commit tries to save a `localStorage` draft when browser storage is writable (failing silently if blocked, so **download `.patch.json` before closing**); **Done** simply closes the editor. Need slides too? Run **`archify story pptx`** *(CLI-only — not inside the browser Viewer menu)*.
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 

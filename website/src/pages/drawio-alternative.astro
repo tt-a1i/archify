@@ -17,13 +17,13 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
 const kpis = lang === 'zh'
   ? [
       { value: 'Shift+E', label: '离线 Direct Edit', sub: '7 类可移 · 3 类锁几何' },
-      { value: 'localStorage', label: '点 Done 保存草稿', sub: '不覆盖磁盘原文件' },
+      { value: 'localStorage', label: '按编辑提交保存草稿', sub: '关闭前建议下载 .patch.json' },
       { value: '.patch.json', label: '补丁回写确定性构建', sub: 'CLI build --patch 复用' },
       { value: '.excalidraw', label: '原生白板导出', sub: '另支持 CLI .pptx 演示稿' },
     ]
   : [
       { value: 'Shift+E', label: 'Offline Direct Edit', sub: '7 movable · 3 labels-only' },
-      { value: 'localStorage', label: 'Recoverable drafts', sub: 'Done preserves source files' },
+      { value: 'localStorage', label: 'Per-edit browser drafts', sub: 'Download .patch.json to keep' },
       { value: '.patch.json', label: 'Deterministic round-trip', sub: 'CLI build --patch replay' },
       { value: '.excalidraw', label: 'Native whiteboard export', sub: 'Plus CLI-only .pptx decks' },
     ];
