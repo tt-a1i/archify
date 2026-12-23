@@ -120,6 +120,9 @@ test('rounded frame crossings follow the SVG rectangle through corner joins', ()
   const translated = { ...frame, y: 500.2 };
   assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.2 L 140 500.2 L 140 510.2'), translated), 0);
   assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.1 L 140 500.1 L 140 510.2'), translated), 2);
+  // At t = 0.5, the quadratic reaches the arc-to-flat join at (112, 500.2).
+  assert.equal(countRoundedRectCrossings(path('M 104 507.2 Q 112 493.2 120 507.2'), translated), 0);
+  assert.equal(countRoundedRectCrossings(path('M 104 507.1 Q 112 493.1 120 507.1'), translated), 2);
 });
 
 test('the renderer and checker accept a rounded shared-origin near miss', async t => {

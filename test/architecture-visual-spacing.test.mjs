@@ -113,15 +113,20 @@ test('a local frame channel clears the original run while keeping the connection
   }
 });
 
-test('only an obstacle in the channel prevents widening an otherwise valid layout', () => {
+test('a centered channel needs no adjustment', () => {
   assert.deepEqual([...framedChannel({ gap: 60, track: 30 }).frameChannelCandidates()], []);
+});
+
+test('an obstacle inside the channel blocks widening, while a distant card stays fixed', () => {
   // The same card fits between the frame rims and below the original wire.
   const distant = framedChannel({ gap: 46, obstacleX: 700 });
   const occupied = framedChannel({ gap: 46, obstacleX: 300 });
-  for (const plan of [distant, occupied]) {
+  for (const [plan, canWiden] of [[distant, true], [occupied, false]]) {
     plan.validateArchitecture();
     assert.ok(architectureRouteAdvisories(plan.composition).some(diagnostic =>
       diagnostic.evidence.runs?.some(run => run.frameLabel === 'Region')));
+    const runs = [...architectureOutlineRuns(plan.composition)];
+    assert.equal(Boolean(frameChannelPlacement(plan.composition, runs)), canWiden);
   }
   const [adjusted] = distant.frameChannelCandidates();
   assert.ok(adjusted);
@@ -276,7 +281,8 @@ test('automatic deployment render preserves the checked frame-channel topology',
 
   arch.connections.find(edge => edge.label === 'Inference').label = 'Run the model with the retrieved catalog records.';
   const original = await render();
-  assert.equal(original.choice?.postSelectionAdjustment, undefined);
+  assert.ok(original.choice, 'the fallback must still report the selected layout');
+  assert.equal(original.choice.postSelectionAdjustment, undefined);
 });
 
 test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
