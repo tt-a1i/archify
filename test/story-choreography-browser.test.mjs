@@ -879,3 +879,71 @@ test('choreography preserves revisits, successive labels, parallel travel, initi
     assert.ok(matrix(animated.transform).every((n,i)=>Math.abs(n-matrix(still.transform)[i]) < 0.02), JSON.stringify({animated,still}));
   });
 });
+
+test('exported frames keep a pinned header over its lifeline through the zoom', { skip: !chrome }, async (t) => {
+  const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-story-pinned-'));
+  const stage = path.join(dir, 'stage.html');
+  fs.copyFileSync(path.join(skillRoot, 'examples', 'async-job-roundtrip.sequence.json'), path.join(dir, 'job.json'));
+  fs.writeFileSync(path.join(dir, 'story.json'), JSON.stringify({
+    schema_version: 1,
+    duration: 12,
+    views: [{ id: 'seq', type: 'sequence', input: 'job.json', pinHeaders: true }],
+    steps: [
+      { view: 'seq', at: 0, title: 'Overview', body: 'The whole exchange.' },
+      { view: 'seq', at: 4, title: 'Store', body: 'The worker saves the final state.', focus: ['worker', 'store'], trace: { edges: ['worker~store'] } },
+    ],
+  }));
+  const built = run(['story', 'stage', path.join(dir, 'story.json'), stage, '--theme', 'light'], dir);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  const browser = desktopBrowser(chrome);
+  t.after(() => browser.close());
+  const session = await browser.sessionPromise;
+  const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+  await browser.cdp.send('Page.navigate', { url: pathToFileURL(stage).href }, session);
+  await loaded;
+  // Paints the Worker card and its activation bar in flat colours, then finds both in the pixels of each exported frame.
+  // The bar starts above the traced message, so the zoom scrolls it under the card.
+  const res = await browser.cdp.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => {
+    while (!window.storyStageReady) await new Promise(requestAnimationFrame);
+    const view = document.querySelector('#view-seq');
+    const worker = view.querySelector('g[data-node-id="worker"]');
+    const middle = (el) => { const box = el.getBoundingClientRect(); return box.left + box.width / 2; };
+    const offset = (el) => Math.abs(middle(el) - middle(worker));
+    const [bar] = [...view.querySelectorAll('#camera-seq rect.c-backend')].sort((a, b) => offset(a) - offset(b));
+    const paint = (el, colour) => { for (const name of ['fill', 'stroke']) el.style.setProperty(name, colour, 'important'); };
+    worker.querySelectorAll('rect').forEach((el) => paint(el, '#ff00ff'));
+    paint(bar, '#00ffff');
+    const frames = [];
+    for (let time = 3.6; time <= 6.4; time += 1 / 15) {
+      const image = await createImageBitmap(await ArchifyStoryStage.exportPNG({ time }));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const extent = (match) => {
+        const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+        for (let at = 0; at < data.length; at += 4) {
+          if (!match(data[at], data[at + 1], data[at + 2])) continue;
+          const x = (at / 4) % image.width;
+          const y = Math.floor(at / 4 / image.width);
+          box.left = Math.min(box.left, x); box.right = Math.max(box.right, x);
+          box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y);
+        }
+        return box;
+      };
+      frames.push({ time, height: image.height, card: extent((r, g, b) => r > 240 && g < 15 && b > 240), bar: extent((r, g, b) => r < 15 && g > 240 && b > 240) });
+    }
+    return frames;
+  })()` }, session, 60000);
+  assert.equal(res.exceptionDetails, undefined, res.exceptionDetails?.exception?.description);
+  const frames = res.result.value;
+  const widths = frames.map(({ card }) => card.right - card.left);
+  const travel = widths.at(-1) - widths[0];
+  assert.ok(travel > widths[0], `the card more than doubles in width: ${widths[0]} to ${widths.at(-1)}`);
+  frames.forEach(({ time, height, card, bar }, index) => {
+    const at = `at ${time.toFixed(2)}s`;
+    assert.ok(Math.abs((card.left + card.right - bar.left - bar.right) / 2) <= 1.5, `the header stays over its lifeline ${at}: ${JSON.stringify({ card, bar })}`);
+    assert.ok(bar.top >= card.bottom - 1, `the lifeline stops at the header ${at}: ${JSON.stringify({ card, bar })}`);
+    assert.ok((card.bottom - card.top) / height < 0.25, `the header leaves room for messages ${at}`);
+    if (index) assert.ok(Math.abs(widths[index] - widths[index - 1]) < travel / 4, `the zoom does not jump ${at}: ${widths}`);
+  });
+});
