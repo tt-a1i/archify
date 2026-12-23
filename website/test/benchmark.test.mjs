@@ -53,6 +53,19 @@ for (const lang of ['en', 'zh']) {
       'viewportHeightIssues',
       'routesOverSuggestedBends',
       'routesOverSuggestedStretch',
+      '570.17',
+      '1936.75',
+      '99.02',
+      '13.42',
+      '543.95',
+      '113/113',
+      '129',
+      '11.4.2',
+      'v0.6.9',
+      '2.43.0',
+      '1.2025.0',
+      'f014257c4',
+      'topology-ordered-edges-no-lifelines',
     ]) {
       assert.ok(visible.includes(fact), `${lang}: missing verified fact ${fact}`);
     }
@@ -73,7 +86,7 @@ for (const lang of ['en', 'zh']) {
       assert.ok(text(capabilityTable).includes(option), `${lang}: capability table includes ${option}`);
     }
 
-    const sectionIds = ['summary', 'corpus-41', 'mermaid-migration', 'tradeoffs', 'capabilities', 'reproduce'];
+    const sectionIds = ['cross-tool-5', 'summary', 'corpus-41', 'mermaid-migration', 'tradeoffs', 'capabilities', 'reproduce'];
     const toc = all.find(node => attr(node, 'class') === 'article-toc');
     const tocLinks = nodes(toc).filter(node => node.tagName === 'a');
     assert.deepEqual(tocLinks.map(link => new URL(attr(link, 'href'), base).hash.slice(1)), sectionIds);
@@ -91,6 +104,7 @@ for (const lang of ['en', 'zh']) {
     }
 
     const codeBlocks = nodes(article).filter(node => node.tagName === 'pre').map(text).join('\n');
+    assert.ok(codeBlocks.includes('docker build -f benchmarks/cross-tool/Dockerfile'), `${lang}: reproducible 5-tool docker command`);
     assert.ok(codeBlocks.includes('node scripts/replay-corpus.mjs'), `${lang}: reproducible replay command`);
     assert.ok(codeBlocks.includes('--corpus docs/cases/mermaid-migration.workflow.json'), `${lang}: separate mermaid-migration replay command`);
 
