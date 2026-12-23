@@ -21,9 +21,9 @@
 | 免安装、100% 本地浏览器运行 | 支持 | 通过 Claude Code、Codex、Cursor 或 OpenCode 在本地 Node.js 运行 |
 | 支持图型 | 3 种（`workflow`、`sequence`、`lifecycle`） | 全部 10 种原生图型（架构、工作流、时序、数据流、状态机、ER、类图、树图、时间线、瀑布图） |
 | 视觉预设 | 全部 8 套（4 套工程风 + 4 套手绘风） | 全部 8 套预设 + 10 套内置 Viewer 语言包 |
-| 导出格式 | 独立 `.svg`、`.excalidraw`、Archify JSON IR | 离线交互 HTML、`.svg`、`.excalidraw`、CLI 可编辑 `.pptx` Story 演示稿与 Story 视频 |
+| 导出格式 | 离线可编辑 `.html`（`Shift+E`）、独立 `.svg`、`.excalidraw`、Archify JSON IR | 离线交互 HTML、`.svg`、`.excalidraw`、CLI 可编辑 `.pptx` Story 演示稿与 Story 视频 |
 | 源码级架构诊断与 PR Diff | 不包含 | 8 语言零 Token 静态代码分析与 `archify-action` CI 防漂移门禁 |
-| 离线 `Shift+E` Direct Edit | 平移缩放与点击高亮上下游 | HTML 内直接拖拽、改字、调连线并支持撤销重做 |
+| 离线 `Shift+E` Direct Edit | 浏览器内置（`workflow`/`lifecycle` 支持 `movable` 拖拽；`sequence` 为 `labels` 模式锁定列） | 全图型直接编辑、改字、调连线并支持撤销重做 |
 
 ## 下一步延伸阅读
 
