@@ -176,10 +176,14 @@ test('automatic deployment render preserves the checked frame-channel topology',
   const dir = mkdtempSync(join(tmpdir(), 'archify-frame-channel-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
-  async function render() {
+  async function render(withLayoutOracle = false) {
     writeFileSync(input, JSON.stringify(arch));
     const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
     assert.equal(rendered.status, 0, rendered.stderr);
+    const oracle = withLayoutOracle
+      ? await runFast(['validate', 'architecture', input, '--layout-json', '--layout-format', 'v2'], { cwd: dir })
+      : null;
+    if (oracle) assert.equal(oracle.status, 0, oracle.stderr);
     const html = readFileSync(output, 'utf8');
     const svg = extractCanonicalSvg(html);
     const checked = checkRenderOutputHtml(html);
@@ -187,11 +191,17 @@ test('automatic deployment render preserves the checked frame-channel topology',
     assert.deepEqual(checked.composition.issues, []);
     const encoded = svg.match(/data-layout-choice="([^"]+)"/)?.[1];
     const { edges, groups } = layoutReportV2FromSvg(svg, 'architecture');
+    if (oracle) {
+      const expected = JSON.parse(oracle.stdout);
+      const geometry = rows => rows.map(({ from, to, label, points }) => ({ from, to, label, points }));
+      assert.deepEqual(geometry(edges), geometry(expected.edges));
+      assert.deepEqual(groups.map(frame => frame.member_ids), expected.groups.map(frame => frame.member_ids));
+    }
     assert.deepEqual(edges.map(({ from, to, label }) => [from, to, label]), arch.connections.map(({ from, to, label }) => [from, to, label]));
     assert.deepEqual(groups.map(frame => frame.member_ids), arch.boundaries.map(frame => frame.wraps));
     return { svg, metrics: checked.composition.metrics, edges, groups, choice: encoded && JSON.parse(decodeURIComponent(encoded)) };
   }
-  const delivered = await render();
+  const delivered = await render(true);
   const { strategy, candidates, postSelectionAdjustment: adjusted } = delivered.choice;
   assert.equal(adjusted?.kind, 'frame-channel');
   assert.deepEqual(adjusted.baseline, candidates.find(row => row.strategy === strategy));
