@@ -15,13 +15,13 @@ function artifactIdentity(artifact) {
 }
 
 const COMMAND_USAGE = {
-  start: '<repo-root> [--ir <architecture.json>] [--locale en|zh-CN] [--out <dir>] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
+  start: '<repo-root> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--out <dir>] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
   'code-analysis': [
-    'prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
-    'serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
+    'prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
+    'serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
     'check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file] [--ir <architecture.json> [--map file]] [--baseline file] [--compare findings.json] [--out dir] [--fail-on error|warning|info|never] [--new-only] [--update-baseline | --accept id | --revoke id] [--reason text] [--json]',
     'verify-change <analysis-dir> --task <task.json> [--checks <checks.json> | --checks-template]',
-    'drift <git-repo> --base <full-sha> --head <full-sha> --ir <architecture.json> --out <new-directory> [--map file] [--config file] [--from-report <original-drift.json>] [--locale en|zh-CN] [--json]',
+    'drift <git-repo> --base <full-sha> --head <full-sha> --ir <architecture.json> --out <new-directory> [--map file] [--config file] [--from-report <original-drift.json>] [--locale en|zh-CN|zh-TW] [--json]',
     'verify-drift <original-drift.json> --task <task.json> --after <follow-up-drift.json> [--checks <checks.json> | --checks-template]',
     'import-review <github-pr-url> --out report.json [--author login] [--json]',
     'task <analysis-dir> --finding <id> [--finding <id> …] [--root <repo-root> [--require-valid]] [--command <cmd> …] [--format md|json] [--out file] [--json]',
