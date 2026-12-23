@@ -1278,7 +1278,7 @@ export const sourceCases = [
       "question": "How does Next.js App Router route requests through RSC Flight streaming, ResponseCache batchers, and multi-layer tag-invalidated caching?",
       "shortAnswer": [
         "At pinned commit 55373fe, incoming requests enter BaseServer.handleRequest() (recording next.rsc spans around handleRequestImpl()), while Server Action POSTs route into handleAction() in action-handler.ts (stripping ACTION_HEADER from forwarded headers). Standard App Router rendering flows into renderToHTMLOrFlightImpl(), which streams Flight payloads through ComponentMod.renderToReadableStream().",
-        "Caching splits across three coordinated layers: ResponseCache maintains separate getBatcher and revalidateBatcher instances (keying on-demand revalidation with -1 vs -0 so normal reads never block), createTieredCacheHandler() serializes background front-to-backing reconciliations per key and tees single-use streams on write, and IncrementalCache.revalidateTag() notifies Symbol.for(\"next.staticRouteInvalidator\") across bundle boundaries. This is independent static source analysis, not upstream endorsement or a runtime trace."
+        "Caching splits across three coordinated layers: ResponseCache maintains separate getBatcher and revalidateBatcher instances (keying on-demand revalidation with -1 vs -0 so normal reads never block), createTieredCacheHandler() (constructed only in development when process.env.__NEXT_DEV_SERVER is set) serializes background backing-to-front reconciliations per key and tees single-use streams on write, and IncrementalCache.revalidateTag() notifies Symbol.for(\"next.staticRouteInvalidator\") across bundle boundaries. This is independent static source analysis, not upstream endorsement or a runtime trace."
       ],
       "path": [
         {
@@ -1296,7 +1296,7 @@ export const sourceCases = [
         {
           "heading": "3. Tiered use-cache reconciliation and cross-bundle tag invalidation",
           "paragraphs": [
-            "createTieredCacheHandler() in use-cache/tiered-cache-handler.ts keeps an inFlightSyncs map that chains follow-up background syncs per cacheKey rather than issuing parallel backing reads, and calls cloneCacheEntry() to tee single-use value streams before writing both tiers. IncrementalCache checks resumeDataCache ahead of normal fetch cache lookups, while DefaultCacheHandler backs memory with an LRUCache weighted by entry bytes plus key length. revalidateTag() invokes globalThis[Symbol.for(\"next.staticRouteInvalidator\")] to invalidate compiled static fast paths across module bundles."
+            "In development (packages/next/src/server/use-cache/handlers.ts:347 gates construction on process.env.__NEXT_DEV_SERVER), createTieredCacheHandler() in use-cache/tiered-cache-handler.ts keeps an inFlightSyncs map that chains follow-up background backing-to-front syncs per cacheKey rather than issuing parallel backing reads, and calls cloneCacheEntry() to tee single-use value streams before writing through to both tiers. IncrementalCache checks resumeDataCache ahead of normal fetch cache lookups, while DefaultCacheHandler backs memory with an LRUCache weighted by entry bytes plus key length. revalidateTag() invokes globalThis[Symbol.for(\"next.staticRouteInvalidator\")] to invalidate compiled static fast paths across module bundles."
           ]
         }
       ],
@@ -1443,9 +1443,9 @@ export const sourceCases = [
           ]
         },
         {
-          "heading": "Tiered cache hits still trigger serialized background reconciliation",
+          "heading": "Tiered cache (dev-only) hits still trigger serialized backing-to-front reconciliation",
           "paragraphs": [
-            "In createTieredCacheHandler(), even a front-tier hit schedules reconcileFrontFromBacking() via inFlightSyncs, chaining follow-up syncs per key instead of firing parallel backing reads or skipping re-checks altogether. On writes, single-use value streams are teed with cloneCacheEntry() so front and backing tiers each receive their own stream."
+            "At commit 55373fe, createTieredCacheHandler() is wired only in development when process.env.__NEXT_DEV_SERVER is set (use-cache/handlers.ts:347-354). Inside it, even a front-tier hit schedules reconcileFrontFromBacking() via inFlightSyncs, reading backing.get() and updating front.set() serially per key instead of firing parallel backing reads or skipping re-checks altogether. On writes, single-use value streams are teed with cloneCacheEntry() so front and backing tiers each receive their own stream."
           ],
           "sources": [
             {
@@ -1479,7 +1479,7 @@ export const sourceCases = [
       "question": "Next.js App Router 如何把请求一路推进 RSC Flight 流式渲染、ResponseCache 去重与多层标签缓存？",
       "shortAnswer": [
         "在固定提交 55373fe 中，入站请求从 BaseServer.handleRequest() 进入 handleRequestImpl()（并在 finally 块记录 next.rsc span）；Server Action POST 则进入 action-handler.ts 的 handleAction()，先从转发请求头中移除 ACTION_HEADER。常规 App Router 页面进入 renderToHTMLOrFlightImpl()，调用 ComponentMod.renderToReadableStream() 流式输出 RSC Flight 载荷。",
-        "缓存由三层协作完成：ResponseCache 拆出 getBatcher 与 revalidateBatcher（按需重验证通过 -1 与 -0 后缀隔离，不阻塞普通请求）；createTieredCacheHandler() 按 key 串行化前后端回源对账，并在写入时对单次流做 tee 分叉；IncrementalCache.revalidateTag() 通过 Symbol.for(\"next.staticRouteInvalidator\") 跨 bundle 通知静态快路径失效。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+        "缓存由三层协作完成：ResponseCache 拆出 getBatcher 与 revalidateBatcher（按需重验证通过 -1 与 -0 后缀隔离，不阻塞普通请求）；createTieredCacheHandler()（在固定提交 55373fe 仅当 process.env.__NEXT_DEV_SERVER 置位时在开发模式启用）按 key 串行化从后端到前层的后台对账，并在双写时对单次流做 tee 分叉；IncrementalCache.revalidateTag() 通过 Symbol.for(\"next.staticRouteInvalidator\") 跨 bundle 通知静态快路径失效。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
       ],
       "path": [
         {
@@ -1497,7 +1497,7 @@ export const sourceCases = [
         {
           "heading": "3. 分层 use-cache 串行对账与跨 bundle 标签失效",
           "paragraphs": [
-            "use-cache/tiered-cache-handler.ts 的 createTieredCacheHandler() 维护 inFlightSyncs，将同一 cacheKey 的后台同步串联执行而非并发打穿后端，并在 set() 时通过 cloneCacheEntry() 对单次流做 tee。IncrementalCache 对 fetch 优先检查 resumeDataCache；DefaultCacheHandler 使用按条目字节与 key 长度计权的 LRUCache；revalidateTag() 则通过 globalThis 上的 Symbol.for(\"next.staticRouteInvalidator\") 失效已编译静态快路径。"
+            "仅在开发模式下（use-cache/handlers.ts:347 通过 process.env.__NEXT_DEV_SERVER 门控构建），use-cache/tiered-cache-handler.ts 的 createTieredCacheHandler() 维护 inFlightSyncs，将同一 cacheKey 从后端到前层的后台同步串联执行而非并发打穿后端，并在 set() 时通过 cloneCacheEntry() 对单次流做 tee 以双写前后端两层。IncrementalCache 对 fetch 优先检查 resumeDataCache；DefaultCacheHandler 使用按条目字节与 key 长度计权的 LRUCache；revalidateTag() 则通过 globalThis 上的 Symbol.for(\"next.staticRouteInvalidator\") 失效已编译静态快路径。"
           ]
         }
       ],
@@ -1644,9 +1644,9 @@ export const sourceCases = [
           ]
         },
         {
-          "heading": "分层缓存命中前层后仍会串行调度后台对账",
+          "heading": "开发态分层缓存命中前层后仍会串行调度后端到前层对账",
           "paragraphs": [
-            "在 createTieredCacheHandler() 中，即便是前层命中，也会通过 inFlightSyncs 调度 reconcileFrontFromBacking()，同一 key 的后续同步依次排队而非并发回源；写入时则用 cloneCacheEntry() 将单次流分叉为两份。"
+            "在固定提交 55373fe 中，createTieredCacheHandler() 仅在 process.env.__NEXT_DEV_SERVER 置位的开发模式下挂载（use-cache/handlers.ts:347-354）。即便是前层命中，它也会通过 inFlightSyncs 调度 reconcileFrontFromBacking()，串行读取 backing.get() 并回填 front.set() 而非并发回源；写入时则用 cloneCacheEntry() 将单次流分叉为两份双写前后端。"
           ],
           "sources": [
             {
@@ -1698,7 +1698,7 @@ export const sourceCases = [
         {
           "heading": "1. aeMain multiplexing loop and sleep hooks",
           "paragraphs": [
-            "src/server.c starts aeMain(server.el) after initialization. src/ae.c runs beforesleep, computes wait duration from usUntilEarliestTimer(), calls aeApiPoll(), runs aftersleep, and dispatches readable events before writable events so immediate query replies can flush in the same cycle."
+            "src/server.c starts aeMain(server.el) after initialization. src/ae.c runs beforesleep, computes wait duration from usUntilEarliestTimer(), calls aeApiPoll(), runs aftersleep, and normally dispatches readable events before writable events so immediate query replies can flush in the same cycle (unless AE_BARRIER is set in fe->mask, which inverts the order to writable before readable)."
           ]
         },
         {
@@ -1884,7 +1884,7 @@ export const sourceCases = [
         {
           "heading": "1. aeMain 多路复用循环与睡眠前后钩子",
           "paragraphs": [
-            "src/server.c 初始化后进入 aeMain(server.el)。src/ae.c 在每次循环先执行 beforesleep，再根据 usUntilEarliestTimer() 计算超时并调用 aeApiPoll()，醒来后执行 aftersleep，并优先处理可读事件以便同轮直接回写响应。"
+            "src/server.c 初始化后进入 aeMain(server.el)。src/ae.c 在每次循环先执行 beforesleep，再根据 usUntilEarliestTimer() 计算超时并调用 aeApiPoll()，醒来后执行 aftersleep，并默认优先处理可读事件以便同轮直接回写响应（当 fe->mask 设置 AE_BARRIER 时会反转为先写后读）。"
           ]
         },
         {
