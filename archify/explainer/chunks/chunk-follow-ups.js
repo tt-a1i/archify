@@ -7,7 +7,7 @@ window.__archifyRegisterChunk('follow-ups', ctx => {
     return `${text.length}:${hash >>> 0}`;
   }
   function quoteIndex(panel, preview) {
-    const skip = '[data-follow-up-ui],.panel-id,.diagram-fit-status,.diagram-semantics,button,input,svg,[hidden]'
+    const skip = '[data-follow-up-ui],[data-walk-ui],.panel-id,.diagram-fit-status,.diagram-semantics,button,input,svg,[hidden]'
       + (preview ? '' : ',.walk-bar,.cite,.typical-ref');
     const nodes = [], sites = [];
     let text = '', block, site;

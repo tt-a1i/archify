@@ -114,9 +114,11 @@ window.__archifyRegisterChunk('viewer', ctx => {
     } else if (data.kind === viewerProtocol+'escape') closeViewer();
   });
   all('[data-open-diagram]').forEach(button=>button.addEventListener('click',()=>openViewer(button.dataset.openDiagram,'',button)));
-  // A node clicked in the preview opens the interactive view focused on it, with its links.
+  // A node clicked in a non-walk preview opens the interactive view; inside an active gallery stage,
+  // single-click steps in place and double-click (or the Explore button) opens the interactive view.
   all('.diagram-preview').forEach(preview=>preview.addEventListener('click',event=>{
     const node = event.target.closest('[data-node-id]'), block = preview.closest('.block');
+    if (preview.closest('.guide-stage[data-walk-ready="true"]') && !(event.detail === 0 && node?.hasAttribute('tabindex'))) return;
     if (node) openViewer(block.id,`focus=${encodeURIComponent(node.dataset.nodeId)}`,node.hasAttribute('tabindex') ? node : block.querySelector('[data-open-diagram]'));
   }));
   // One spotlight for every text-to-diagram link: the named nodes and edges stay lit, the rest dims.
@@ -177,6 +179,7 @@ window.__archifyRegisterChunk('viewer', ctx => {
       preview.addEventListener('mouseleave',()=>all('.term-lit').forEach(term=>term.classList.remove('term-lit')));
     });
   }
+  ctx.openViewer = openViewer;
   ctx.spotlight = spotlight;
   ctx.targetOf = targetOf;
   ctx.onThemeChange(() => { if (viewer?.ready) sendViewer(); });

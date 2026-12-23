@@ -67,13 +67,6 @@
       const smallest = Math.min(...all('text',svg).filter(text=>text.textContent.trim() && !text.closest('[data-legend]')).map(text=>(parseFloat(text.getAttribute('font-size')) || parseFloat(getComputedStyle(text).fontSize)) / secondary(text)));
       return Number.isFinite(smallest) && smallest > 0 ? viewWidth * floor / smallest : 0;
     };
-    // Beside its steps, the diagram column is exactly that wide; without room for both, it wraps above them.
-    // It grows no wider than the preview draws the diagram, so spare width goes to the steps.
-    all('.guided').forEach(guide=>{
-      const preview = guide.querySelector('.diagram-preview'), need = Math.ceil(readableWidth(preview.querySelector('svg')) + 2);
-      guide.style.setProperty('--guide-figure',need + 'px');
-      guide.style.setProperty('--guide-figure-max',Math.max(need,Math.ceil(parseFloat(getComputedStyle(preview).getPropertyValue('--native-width')) * 1.25 || 0)) + 'px');
-    });
     const reset = () => { board.classList.remove('measured'); panels.forEach(panel=>{panel.style.gridColumn = '';panel.style.gridRow = '';}); };
     if (window.innerWidth <= 760 || panels.length < 2) { reset(); return; }
     if (!board.clientWidth) return;
@@ -237,7 +230,7 @@
       svg.dataset.cropped = 'true';
     });
   }
-  // Edge labels are secondary to node text and may sit a little below the reading floor.
+  // Edge labels are secondary to node text and may sit slightly below the floor.
   const secondary = text => text.closest('[data-edge-id]') ? .7 : 1;
   function textFloor() {
     const bodySize = parseFloat(getComputedStyle(document.querySelector('.block-prose>p') || document.body).fontSize);
@@ -251,8 +244,6 @@
   function fitDiagrams() {
     const minimumText = textFloor();
     let changed = false;
-    // Only a diagram beside its steps stays in view; stacked above them, it would slide over them.
-    all('.guided').forEach(guide=>guide.classList.toggle('beside',guide.firstElementChild.getBoundingClientRect().left >= guide.lastElementChild.getBoundingClientRect().right));
     all('.diagram-preview>svg').forEach(svg=>{
       // Measure the current available width, rather than retaining a wider viewport's floor.
       svg.style.minWidth = '0px';
