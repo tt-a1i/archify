@@ -6,11 +6,11 @@ import test from 'node:test';
 import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import {
-  architectureOutlineRuns, createArchitectureComposition, roundedRoutePaths,
+  addsFrameCrossings, architectureOutlineRuns, createArchitectureComposition, roundedRoutePaths,
 } from '../archify/renderers/architecture/architecture-composition.mjs';
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
-import { frameChannelPlacement } from '../archify/renderers/architecture/frame-lane-placement.mjs';
+import { frameChannelPlacement, improvesOutlineRuns } from '../archify/renderers/architecture/frame-lane-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
@@ -54,13 +54,13 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, obstacleX, bypassY, label = 'Dispatch' } = {}) {
+function framedChannel({ gap = 40, track = 17, obstacleX, obstacleY = 182, bypassY, label = 'Dispatch' } = {}) {
   const ids = ['api', 'worker', 'store'];
   const links = [['api', 'worker', label]];
   const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, bypassY === undefined ? 60 : 32], [380, 190 + gap, 150, 60]];
   if (obstacleX !== undefined) {
     ids.push('obstacle');
-    coords.push([obstacleX, 182, 80, 24]);
+    coords.push([obstacleX, obstacleY, 52, 24]);
   }
   if (bypassY !== undefined) {
     ids.push('outside', 'sink');
@@ -143,9 +143,37 @@ test('widening keeps an unrelated wire outside the moving frame', () => {
   assert.equal(countRoundedRectCrossings(wire, lower), 0);
   assert.equal(countRoundedRectCrossings(wire, { ...lower, y: lower.y + proposal.shift }), 2);
   assert.equal(original.frameChannelCandidates().next().done, true);
+  const after = {
+    ...composition,
+    routes: composition.routes.map(route => ({ ...route, points: proposal.path.get(route.relation) })),
+    titles: {
+      ...composition.titles,
+      boundaries: composition.titles.boundaries.map(frame => frame.authoredIndex === lower.authoredIndex
+        ? { ...frame, y: frame.y + proposal.shift } : frame),
+    },
+  };
+  assert.equal(addsFrameCrossings(composition, after, paths, roundedRoutePaths(after.routes)), true);
 });
 
-test('station labels keep explicit leading and default only when absent', () => {
+test('centering rejects a channel that would make the wire follow a card edge', () => {
+  const outside = framedChannel({ gap: 60, track: 43, obstacleX: 272, obstacleY: 149, label: '' });
+  outside.validateArchitecture();
+  const { composition } = outside;
+  const runs = [...architectureOutlineRuns(composition)];
+  assert.deepEqual(runs.map(({ frameLabel, distancePx }) => [frameLabel, distancePx]), [['Private', 17]]);
+  const proposal = frameChannelPlacement(composition, runs);
+  assert.ok(proposal);
+  const after = {
+    ...composition,
+    routes: composition.routes.map(route => ({ ...route, points: proposal.path.get(route.relation) })),
+  };
+  assert.deepEqual([...architectureOutlineRuns(after)]
+    .map(({ componentId, distancePx }) => [componentId, distancePx]), [['obstacle', 17]]);
+  assert.equal(improvesOutlineRuns(runs, after, proposal.route), false);
+  assert.equal(outside.frameChannelCandidates().next().done, true);
+});
+
+test('route stations still use the existing sixteen-unit leading', () => {
   const arch = diagram(['api', 'worker'], [['api', 'worker', 'Dispatch']]);
   const boxes = new Map([
     ['api', { ...arch.components[0], x: 80, y: 80, width: 150, height: 60, cx: 155, cy: 110 }],
@@ -159,14 +187,25 @@ test('station labels keep explicit leading and default only when absent', () => 
   const plan = arch.connections.map((relation, relationIndex) => ({ relation, relationIndex }));
   const sceneTools = createArchitectureComposition({ ...options, boundaryLayout, plan });
   const route = [[230, 110], [380, 110]];
-  const station = leading => ({
-    parts: ['Dispatch'], width: 90, height: 22, x: 260, y: 99, lx: 305, ly: 110, leading,
+  const station = overrides => ({
+    parts: ['Dispatch'], width: 90, height: 22, x: 260, y: 99, lx: 305, ly: 110, ...overrides,
   });
-  const resolve = leading => sceneTools.resolveConnectionComposition(boxes, relation => ({
-    points: route, d: connectorPath(route), station: station(leading),
+  const resolve = overrides => sceneTools.resolveConnectionComposition(boxes, () => ({
+    points: route, d: connectorPath(route), station: station(overrides),
   }));
-  assert.equal(resolve(20).labels[0].leading, 20);
-  assert.equal(resolve(undefined).labels[0].leading, 16);
+  assert.equal(resolve({ leading: 20 }).labels[0].leading, 16);
+  assert.equal(resolve({}).labels[0].leading, 16);
+});
+
+test('changing a frame channel preserves the typography of a wrapped caption', () => {
+  const before = framedChannel({ gap: 56, label: 'Dispatch catalog changes to the processing workers and persist the result' });
+  before.validateArchitecture();
+  const [adjusted] = before.frameChannelCandidates();
+  assert.ok(adjusted);
+  const caption = plan => plan.renderSvg().match(/<text\b[^>]*>[^<]*<tspan[^>]*>Dispatch[^<]+<\/tspan>.*?<\/text>/)?.[0];
+  const original = caption(before);
+  assert.ok(original);
+  assert.deepEqual(caption(adjusted)?.match(/(?:font-size|dy)="[^"]+"/g), original.match(/(?:font-size|dy)="[^"]+"/g));
 });
 
 test('automatic deployment render preserves the checked frame-channel topology', async t => {

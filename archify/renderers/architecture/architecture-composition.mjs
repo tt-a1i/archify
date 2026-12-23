@@ -543,11 +543,11 @@ export function createArchitectureComposition({
       if (routed.points.length < 2) return [];
       return [{ relation, relationIndex, ...routed }];
     });
-    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
+    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station, labelBox }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      // Keep an explicit station leading. Use the baseline only when it is absent.
-      ...(station ? { ...station, leading: station.leading ?? 16 }
-        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
+      // A moved label box already carries its original typography.
+      ...(labelBox ?? (station ? { ...station, leading: 16 }
+        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};

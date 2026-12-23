@@ -89,15 +89,15 @@ export function frameChannelPlacement(scene, runs) {
   const [start, end] = route.points.slice(segmentIndex, segmentIndex + 2);
   const moved = new Map([...boxes].map(([id, box]) => [id,
     shift && members.has(id) ? move(box, box.x, box.y + shift) : box]));
-  const stations = new Map(scene.labels.map(({ relation, relationIndex, label, ...rect }) => {
+  const labelBoxes = new Map(scene.labels.map(({ relation, relationIndex, label, ...rect }) => {
     const y = rect.y + rect.height / 2;
     const onChannel = relation === route.relation && Math.abs(y - start[1]) <= rect.height / 2 + OUTLINE_RUN_GAP
       && (rect.lx - start[0]) * (rect.lx - end[0]) < 0;
     const fraction = Math.min(1, Math.max(0, (y - low) / (high - low)));
     const dy = onChannel ? center - start[1] : attached(relation) ? shift * fraction : 0;
-    return [relation, { ...rect, y: rect.y + dy, ly: rect.ly + dy, leading: rect.leading }];
+    return [relation, { ...rect, y: rect.y + dy, ly: rect.ly + dy }];
   }));
-  return { boxes: moved, path, stations, route, shift, frame };
+  return { boxes: moved, path, labelBoxes, route, shift, frame };
 }
 
 export function improvesOutlineRuns(previous, next, target) {

@@ -115,6 +115,11 @@ test('rounded frame crossings follow the SVG rectangle through corner joins', ()
   ]) assert.equal(count(d), crossings, d);
   // The narrow rect clamps rx to 5. Its ry stays at 12.
   assert.equal(countRoundedRectCrossings(path('M 101 80 L 101 103'), { ...frame, width: 10 }), 0);
+
+  // The flat edge of a translated frame is still a contact, not an exit and entry.
+  const translated = { ...frame, y: 500.2 };
+  assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.2 L 140 500.2 L 140 510.2'), translated), 0);
+  assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.1 L 140 500.1 L 140 510.2'), translated), 2);
 });
 
 test('the renderer and checker accept a rounded shared-origin near miss', async t => {

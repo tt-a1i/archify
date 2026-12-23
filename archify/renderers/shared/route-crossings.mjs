@@ -139,9 +139,10 @@ export function countRoundedRectCrossings({ segments, bounds }, { x, y, width, h
   const sideAt = ([px, py]) => {
     const edge = Math.min(px - x, py - y, rect[2] - px, rect[3] - py);
     if (edge < -EPSILON) return -1;
-    if (corners.length) {
-      const dx = Math.max(0, left - px, px - right) / rx;
-      const dy = Math.max(0, top - py, py - bottom) / ry;
+    // Use the flat-edge distance between the corners.
+    if (corners.length && (px < left || px > right) && (py < top || py > bottom)) {
+      const dx = Math.max(left - px, px - right) / rx;
+      const dy = Math.max(top - py, py - bottom) / ry;
       const distance = dx * dx + dy * dy;
       if (distance > 1 + ROUND_OFF) return -1;
       if (distance >= 1 - ROUND_OFF) return 0;

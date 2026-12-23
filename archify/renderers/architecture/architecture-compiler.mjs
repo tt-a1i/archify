@@ -575,11 +575,11 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
 
   function compileFrameChannel(proposal, runs) {
-    const { boxes, path, stations, route, shift, frame: movedFrame } = proposal;
+    const { boxes, path, labelBoxes, route, shift, frame: movedFrame } = proposal;
     const bounds = boundsFor(boxes);
     if (frameConflicts(boxes, bounds)) return;
     const paths = new Map([...path].map(([relation, points]) =>
-      [relation, { points, d: connectorPath(points), station: stations.get(relation) }]));
+      [relation, { points, d: connectorPath(points), labelBox: labelBoxes.get(relation) }]));
     const router = {
       pathFor: relation => paths.get(relation),
       connectionEndpointSide: state.router.connectionEndpointSide,
