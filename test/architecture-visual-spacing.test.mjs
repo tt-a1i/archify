@@ -54,9 +54,9 @@ function assertClearBypasses({ routes, boxes }) {
   }
 }
 
-function framedChannel({ gap = 40, track = 17, obstacleX, bypassY } = {}) {
+function framedChannel({ gap = 40, track = 17, obstacleX, bypassY, label = 'Dispatch' } = {}) {
   const ids = ['api', 'worker', 'store'];
-  const links = [['api', 'worker', 'Dispatch']];
+  const links = [['api', 'worker', label]];
   const coords = [[360, 80, 150, 60], [180, 190 + gap, 150, bypassY === undefined ? 60 : 32], [380, 190 + gap, 150, 60]];
   if (obstacleX !== undefined) {
     ids.push('obstacle');
