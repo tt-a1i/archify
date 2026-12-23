@@ -13,7 +13,7 @@ export function git(repo, ...args) {
   return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 }
 
-export function fixture() {
+export function fixture(example = 'web-app.architecture.json') {
   const root = createScratchDirectory(path.join(os.tmpdir(), 'archify-evidence-repo-'));
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
   fs.writeFileSync(path.join(root, 'src', 'router.js'), 'export function route(input) {\n  return input.kind;\n}\n');
@@ -26,7 +26,7 @@ export function fixture() {
   git(root, 'commit', '-m', 'fixture');
   const revision = git(root, 'rev-parse', 'HEAD');
 
-  const diagram = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'web-app.architecture.json'), 'utf8'));
+  const diagram = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', example), 'utf8'));
   diagram.meta.repository = {
     url: 'https://github.com/example/evidence-repo',
     revision,

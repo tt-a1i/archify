@@ -139,6 +139,12 @@
       <span id="present-icon" class="toolbar-icon" aria-hidden="true"></span>
       <span id="present-label">{{i18n:viewer.present.present}}</span>
     </button>
+    <button id="btn-tooltips" type="button" hidden
+            title="{{i18n:viewer.tooltips.toggle}}"
+            aria-label="{{i18n:viewer.tooltips.label}}"
+            aria-pressed="false">
+      <span id="tooltips-icon" class="toolbar-icon" aria-hidden="true"></span>
+    </button>
     </div>
     <!-- ARCHIFY:DIAGNOSIS_START -->
     <button id="code-analysis-info" class="analysis-entry" type="button"
@@ -275,9 +281,9 @@
         <rect x="200" y="380" width="110" height="100" rx="6" class="c-mask"/>
         <rect x="200" y="380" width="110" height="100" rx="6" class="c-cloud" stroke-width="1.5"/>
         <text x="255" y="400" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">S3 Buckets</text>
-        <text x="255" y="420" class="t-muted" font-size="8" text-anchor="middle">&bull; bucket-one</text>
-        <text x="255" y="434" class="t-muted" font-size="8" text-anchor="middle">&bull; bucket-two</text>
-        <text x="255" y="448" class="t-muted" font-size="8" text-anchor="middle">&bull; bucket-three</text>
+        <text x="255" y="420" class="t-muted" font-size="8" text-anchor="middle">• bucket-one</text>
+        <text x="255" y="434" class="t-muted" font-size="8" text-anchor="middle">• bucket-two</text>
+        <text x="255" y="448" class="t-muted" font-size="8" text-anchor="middle">• bucket-three</text>
         <text x="255" y="466" class="t-cloud" font-size="7" text-anchor="middle">OAI Protected</text>
 
         <!-- Security Group (dashed boundary). NOTE: extra vertical headroom
@@ -1173,6 +1179,181 @@
       return { toggle: toggle };
     })();
 
+    /* ============================================================
+       Native SVG <title> hover tooltip toggle — suppressed by default
+       in the interactive Viewer so browser popups do not clash with
+       styled hover highlights or cover nearby connectors. Preserves
+       diagram-level <title id="archify-diagram-title">, node aria-label
+       semantics, and canonical SVG export <title> elements.
+       ============================================================ */
+    Archify.hoverTooltips = (function () {
+      var STORAGE_KEY = 'archify-hover-tooltips';
+      var html = document.documentElement;
+      var svg = document.querySelector('.diagram-container > svg');
+      var btn = document.getElementById('btn-tooltips');
+      var diagramTitle = svg && svg.querySelector(':scope > title#archify-diagram-title');
+      var entries = [];
+      var byParent = typeof WeakMap === 'function' ? new WeakMap() : null;
+      var trackedNodes = typeof WeakSet === 'function' ? new WeakSet() : null;
+      var enabled = false;
+
+      function readStored() {
+        try { return localStorage.getItem(STORAGE_KEY); } catch (_) { return null; }
+      }
+      function writeStored(value) {
+        try { localStorage.setItem(STORAGE_KEY, value); } catch (_) {}
+      }
+      function urlOverride() {
+        try {
+          var param = new URLSearchParams(window.location.search).get('tooltips');
+          if (param === 'on' || param === 'off') return param;
+        } catch (_) {}
+        return null;
+      }
+      function resolveInitial() {
+        var fromUrl = urlOverride();
+        if (fromUrl) return fromUrl === 'on';
+        if (html.getAttribute('data-embed') === 'true') return true;
+        var saved = readStored();
+        if (saved === 'on' || saved === 'off') return saved === 'on';
+        return false;
+      }
+
+      function findEntry(parent) {
+        if (!parent) return null;
+        if (byParent) return byParent.get(parent) || null;
+        for (var i = 0; i < entries.length; i += 1) {
+          if (entries[i].parent === parent) return entries[i];
+        }
+        return null;
+      }
+
+      function collect() {
+        if (!svg) return 0;
+        var added = 0;
+        Array.prototype.forEach.call(svg.querySelectorAll('title'), function (node) {
+          if (node.id === 'archify-diagram-title') return;
+          var parent = node.parentNode;
+          if (!parent || parent === svg) return;
+          if (trackedNodes && trackedNodes.has(node)) return;
+          if (!trackedNodes && findEntry(parent)) return;
+          var entry = {
+            parent: parent,
+            node: node,
+            nextSibling: node.nextSibling,
+            text: node.textContent || ''
+          };
+          entries.push(entry);
+          if (byParent && !byParent.has(parent)) byParent.set(parent, entry);
+          if (trackedNodes) trackedNodes.add(node);
+          added += 1;
+        });
+        return added;
+      }
+
+      function applyEntry(entry, show) {
+        if (show) {
+          entry.parent.removeAttribute('data-archify-suppressed-title');
+          if (!entry.node.isConnected && entry.parent.isConnected) {
+            var anchor = entry.nextSibling && entry.nextSibling.parentNode === entry.parent
+              ? entry.nextSibling
+              : entry.parent.firstChild;
+            entry.parent.insertBefore(entry.node, anchor);
+          }
+        } else {
+          if (entry.node.isConnected) {
+            entry.text = entry.node.textContent || '';
+            entry.nextSibling = entry.node.nextSibling;
+            entry.node.remove();
+          }
+          if (entry.parent.isConnected) {
+            entry.parent.setAttribute('data-archify-suppressed-title', entry.text);
+          }
+        }
+      }
+
+      function apply(next) {
+        enabled = Boolean(next);
+        // Chromium falls back to the root title over untitled descendants.
+        // Keep the same aria-labelledby target in place, off the hover path.
+        if (diagramTitle && entries.length) {
+          if (!enabled && diagramTitle.parentNode === svg) {
+            var holder = document.createElementNS(svg.namespaceURI, 'g');
+            holder.setAttribute('data-archify-title-holder', '');
+            diagramTitle.replaceWith(holder);
+            holder.appendChild(diagramTitle);
+          } else if (enabled && diagramTitle.parentNode?.hasAttribute('data-archify-title-holder')) {
+            diagramTitle.parentNode.replaceWith(diagramTitle);
+          }
+        }
+        for (var i = 0; i < entries.length; i += 1) {
+          applyEntry(entries[i], enabled);
+        }
+        html.setAttribute('data-hover-tooltips', enabled ? 'on' : 'off');
+        if (btn) {
+          btn.hidden = entries.length === 0;
+          btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+          btn.setAttribute('aria-label', viewerText('viewer.tooltips.label'));
+          btn.title = viewerText('viewer.tooltips.toggle');
+        }
+        return enabled;
+      }
+
+      function sync() {
+        collect();
+        apply(enabled);
+        return entries.length;
+      }
+
+      function titleText(parent) {
+        var entry = findEntry(parent);
+        if (entry) return entry.node.isConnected ? (entry.node.textContent || '') : entry.text;
+        var live = parent && parent.querySelector ? parent.querySelector(':scope > title') : null;
+        return live ? (live.textContent || '') : null;
+      }
+
+      function setTitleText(parent, value) {
+        if (!parent || value == null) return false;
+        var text = String(value);
+        var entry = findEntry(parent);
+        if (entry) {
+          entry.text = text;
+          entry.node.textContent = text;
+          if (!enabled && entry.parent.isConnected) {
+            entry.parent.setAttribute('data-archify-suppressed-title', text);
+          }
+          return true;
+        }
+        var live = parent.querySelector ? parent.querySelector(':scope > title') : null;
+        if (!live) return false;
+        live.textContent = text;
+        return true;
+      }
+
+      function set(next, options) {
+        options = options || {};
+        if (!entries.length) collect();
+        var applied = apply(next);
+        if (options.persist !== false) writeStored(applied ? 'on' : 'off');
+        return applied;
+      }
+      function toggle() { return set(!enabled); }
+
+      collect();
+      apply(resolveInitial());
+      if (btn) btn.addEventListener('click', toggle);
+
+      return {
+        enabled: function () { return enabled; },
+        set: set,
+        toggle: toggle,
+        sync: sync,
+        titleText: titleText,
+        setTitleText: setTitleText,
+        count: function () { return entries.length; }
+      };
+    })();
+
 /* ARCHIFY:EXPORT */
 
 /* ARCHIFY:MOTION_GOVERNOR */
@@ -1674,7 +1855,7 @@
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         if (e.shiftKey) Archify.directEdit.toggle();
-        else if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open();
+        else if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open(false, document.activeElement);
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         Archify.presentation.toggle();

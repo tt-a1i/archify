@@ -6,7 +6,7 @@ import {
   cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems,
   cleanAmbiguousCorridorProblems, collectArrowheadCollisions, cleanBorderRunProblems, labelPoint,
   frameBorderSegments, measureLabelObstacleFix, cleanLabelRouteClearanceProblems,
-  cleanLabelCanvasContainmentProblems,
+  cleanLabelCanvasContainmentProblems, relationshipSubject, labelPlacementControls, NUMERIC_CLEARANCE_PX,
 } from '../shared/geometry.mjs';
 import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
@@ -18,15 +18,18 @@ import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
+import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
+import { indexSegments } from '../shared/spatial-grid.mjs';
+import { parallelOutlineRuns } from './routing-geometry.mjs';
 import { routeLabelDistance, hasAuthoredLabelPlacement, routeStrokeWidth, connectionLabelBoxAt } from './routing.mjs';
 import { labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { cleanRouteDetourProblems } from '../shared/route-quality.mjs';
 import {
   componentTextRows, componentTextFit, readerMinimumTextPx, meetsDesktopTextFloor, frameEnclosures,
-  pinnedLabelsPreserved, hasAutomaticRouteGeometry,
+  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths,
 } from './architecture-composition.mjs';
-import { rectContains } from './architecture-boundaries.mjs';
+import { boundaryRadius, forRouting, rectContains } from './architecture-boundaries.mjs';
 
 const minimumConnectionDistance = 24;
 const repairLimits = {
@@ -38,6 +41,79 @@ const repairLimits = {
   labelRouteProbes: 8,
   labelAnchorRuns: 4,
 };
+
+// Keep each warning on one line. The evidence retains the original text.
+const caption = text => JSON.stringify(text.replace(/[\s\u0085]+/gu, ' ').trim());
+
+// Rounding to the cutoff would make a warning look like a passing measurement.
+function px(value, cutoff = 0) {
+  const rounded = Number(value.toFixed(1));
+  return rounded === cutoff ? Number(value.toFixed(4)) : rounded;
+}
+
+// Run only after selection. Some layout and repair probes reject any diagnostic.
+export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
+  if (!routes.length) return [];
+  const proximity = 24;
+  const minOverlap = 12;
+  const card = id => caption(boxes.get(id)?.label || id);
+  const endpoints = edge => `${card(edge.from)} → ${card(edge.to)}`;
+  const paths = roundedRoutePaths(routes);
+  const outlines = indexSegments([
+    ...[...boxes.values()].flatMap(box => frameBorderSegments({ ...box, radius: NODE_CARD_RADIUS })
+      .map(side => ({ ...side, owner: { componentId: box.id } }))),
+    ...forRouting(titles.boundaries).flatMap(frame => frameBorderSegments(frame)
+      .map(side => ({ ...side, owner: { frameLabel: frame.label, frameKind: frame.kind, frameIndex: frame.authoredIndex } }))),
+  ]);
+  const diagnostics = [];
+  const subject = ({ relation, relationIndex }) => ({
+    ...relationshipSubject('architecture', 'connections', relationIndex, relation),
+    path: `/connections/${relationIndex}`,
+  });
+  for (const route of routes) {
+    const { relation, relationIndex, points } = route;
+    const runs = [];
+    const parallel = parallelOutlineRuns(paths.get(relationIndex), points, outlines, proximity, minOverlap);
+    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of parallel) {
+      const { owner, side } = peer;
+      if (owner.componentId) {
+        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
+        // Only the outside of each card edge is visible.
+        if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
+      }
+      runs.push({ ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap });
+    }
+    if (!runs.length) continue;
+    const name = relation.label ? `The ${caption(relation.label)} line` : `The line ${endpoints(relation)}`;
+    runs.sort((a, b) => a.distancePx - b.distancePx || b.overlapLengthPx - a.overlapLengthPx);
+    const [nearest] = runs;
+    const outline = nearest.componentId ? card(nearest.componentId) : caption(nearest.frameLabel);
+    diagnostics.push({
+      code: 'architecture/outline-run', severity: 'warning', subject: subject(route),
+      message: `${name} runs ${px(nearest.distancePx)} px from the ${nearest.side} edge of ${outline}`
+        + ` for ${px(nearest.overlapLengthPx, minOverlap)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
+      evidence: { runs, thresholdPx: proximity, minimumOverlapPx: minOverlap },
+      supportedFixes: ['If the line is hard to follow, leave more space between the cards you can move.'],
+    });
+  }
+  const placed = new Map(labels.map(label => [label.relationIndex, label]));
+  for (const route of routes) {
+    const { relation, relationIndex, points } = route;
+    const label = placed.get(relationIndex);
+    if (!label || !hasAuthoredLabelPlacement(relation)) continue;
+    const distance = drawnPathRectClearance(paths.get(relationIndex), label);
+    if (!Number.isFinite(distance) || distance <= proximity + NUMERIC_CLEARANCE_PX) continue;
+    const controls = labelPlacementControls(relation, points);
+    const fix = controls.length ? `adjust ${controls.join(' and ')}` : 'remove labelSegment to allow automatic placement';
+    diagnostics.push({
+      code: 'architecture/label-drift', severity: 'warning', subject: subject(route),
+      message: `The ${caption(label.label)} label is ${px(distance, proximity)} px from its line (${endpoints(relation)}).`,
+      evidence: { label: label.label, distancePx: distance, thresholdPx: proximity },
+      supportedFixes: [`If the label can move, ${fix} on connections[${relationIndex}]. Keep it clear of cards and other lines.`],
+    });
+  }
+  return diagnostics;
+}
 
 // ---- Validation: mechanical correctness, never layout taste -----------------
 function componentDiagnosticBox(component) {
@@ -74,7 +150,7 @@ export function createArchitectureValidator({
       ...boundary,
       id: boundary.id || index,
       kind: boundary.kind || 'boundary',
-      radius: boundary.kind === 'security-group' ? 8 : 12,
+      radius: boundaryRadius(boundary),
     }));
     const problems = [];
     const diagnostics = [];

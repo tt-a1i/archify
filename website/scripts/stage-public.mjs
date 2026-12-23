@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { stageSkillDistribution } from './stage-skill-distribution.mjs';
 import { buildGallery, buildCases, renderedCases } from '../../scripts/build-gallery.mjs';
+import { softwareNoticesHtml } from '../../archify/renderers/shared/software-notices.mjs';
+
+export const VIEWER_TEMPLATE_PUBLIC_PATH = 'mermaid-editor/viewer-template.html';
 
 const generated = new Set(renderedCases.map(entry => entry.artifact));
 const inputs = new Set(renderedCases.map(entry => entry.input));
@@ -86,10 +89,33 @@ export function stagePublic(repo, target) {
   return new Set(files);
 }
 
+export function stageViewerTemplate(repo, target) {
+  const segments = ['archify', 'assets', 'template.html'];
+  let source = repo;
+  for (const segment of segments) {
+    source = path.join(source, segment);
+    if (fs.lstatSync(source).isSymbolicLink()) {
+      throw new Error(`Refusing viewer template symlink: ${segments.join('/')}`);
+    }
+  }
+  const output = path.join(target, VIEWER_TEMPLATE_PUBLIC_PATH);
+  if (fs.existsSync(output)) {
+    throw new Error(`Duplicate public URL: ${VIEWER_TEMPLATE_PUBLIC_PATH}`);
+  }
+  const raw = fs.readFileSync(source, 'utf8');
+  if (!raw.includes('</head>')) {
+    throw new Error('Viewer template missing closing </head> tag.');
+  }
+  const staged = raw.replace('</head>', () => `${softwareNoticesHtml}\n</head>`);
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, staged);
+}
+
 export async function stageSite(repo, target) {
   const tracked = stagePublic(repo, target);
   await buildGallery(target);
   await buildCases(target, repo, renderedCases, { tracked });
+  stageViewerTemplate(repo, target);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
