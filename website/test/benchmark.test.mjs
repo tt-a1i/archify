@@ -5,6 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { parseSitemap } from '../scripts/indexnow.mjs';
+import {
+  CROSS_TOOL_ORDER,
+  CROSS_TOOL_SOURCE_COMMIT,
+  crossToolSummaryRows,
+  crossToolTasks,
+  crossToolTotalEdgesPerTool,
+} from '../src/data/cross-tool-benchmark.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
@@ -53,18 +60,13 @@ for (const lang of ['en', 'zh']) {
       'viewportHeightIssues',
       'routesOverSuggestedBends',
       'routesOverSuggestedStretch',
-      '570.17',
-      '1936.75',
-      '99.02',
-      '13.42',
-      '543.95',
-      '113/113',
-      '129',
+      `${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool}`,
+      String(crossToolSummaryRows.find(row => row.tool === 'mermaid')?.foreignObjectTotal ?? ''),
       '11.4.2',
       'v0.6.9',
       '2.43.0',
       '1.2025.0',
-      'f014257c4',
+      CROSS_TOOL_SOURCE_COMMIT,
       'topology-ordered-edges-no-lifelines',
     ]) {
       assert.ok(visible.includes(fact), `${lang}: missing verified fact ${fact}`);
@@ -73,7 +75,51 @@ for (const lang of ['en', 'zh']) {
     assert.doesNotMatch(fs.readFileSync(path.join(output, file), 'utf8'), /https:\/\/tt-a1i\.github\.io/);
 
     const tables = nodes(article).filter(node => node.tagName === 'table');
-    assert.ok(tables.length >= 7, `${lang}: expected replay and capability tables`);
+    assert.ok(tables.length >= 9, `${lang}: expected 5-tool, replay, and capability tables`);
+
+    const cellTexts = row => nodes(row).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+    const fmt = (value, suffix = '') => value === null || value === undefined ? '—' : `${value}${suffix}`;
+
+    const summaryRows = nodes(tables[0]).filter(node => node.tagName === 'tr').slice(1);
+    assert.equal(summaryRows.length, crossToolSummaryRows.length, `${lang}: 5-tool summary row count`);
+    for (const [index, expected] of crossToolSummaryRows.entries()) {
+      const cells = cellTexts(summaryRows[index]);
+      assert.equal(cells.length, 11, `${lang}: summary row ${expected.tool} column count`);
+      assert.equal(cells[0], expected.label[lang], `${lang}: summary row ${index} engine label`);
+      assert.equal(cells[1], expected.version, `${lang}: summary row ${expected.tool} version`);
+      assert.ok(cells[2].includes(`${expected.passed}/${expected.total}`) && cells[2].includes(`${expected.equivalencePassed}/${expected.total}`), `${lang}: summary row ${expected.tool} pass/equiv`);
+      assert.equal(cells[3], fmt(expected.avgRenderMs), `${lang}: summary row ${expected.tool} avgRenderMs`);
+      assert.equal(cells[4], fmt(expected.avgSvgKb), `${lang}: summary row ${expected.tool} avgSvgKb`);
+      assert.equal(cells[5], `${fmt(expected.avgProperCrossings)} (${expected.crossingsTotal})`, `${lang}: summary row ${expected.tool} crossings`);
+      assert.equal(cells[6], `${fmt(expected.avgTextOverlaps)} (${expected.overlapsTotal})`, `${lang}: summary row ${expected.tool} overlaps`);
+      const expectedFo = expected.foreignObjectTotal > 0 ? `${expected.foreignObjectTotal} (${expected.foreignObjectTasks}/12)` : '0';
+      assert.equal(cells[7], expectedFo, `${lang}: summary row ${expected.tool} foreignObject`);
+      assert.equal(cells[8], `${fmt(expected.avgClippingCount)} (${expected.clipsTotal})`, `${lang}: summary row ${expected.tool} clips`);
+      assert.equal(cells[9], `${fmt(expected.avgProjectedFontDesktopPx, 'px')} (${fmt(expected.minProjectedFontDesktopPx, 'px')})`, `${lang}: summary row ${expected.tool} min font`);
+      assert.equal(cells[10], fmt(expected.avgCanvasUtilization), `${lang}: summary row ${expected.tool} canvas utilization`);
+    }
+
+    const perTaskRows = nodes(tables[1]).filter(node => node.tagName === 'tr').slice(1);
+    assert.equal(perTaskRows.length, crossToolTasks.length * CROSS_TOOL_ORDER.length, `${lang}: per-task row count`);
+    let rowIndex = 0;
+    for (const task of crossToolTasks) {
+      for (const [toolIndex, tool] of CROSS_TOOL_ORDER.entries()) {
+        const run = task.runs[tool];
+        const cells = cellTexts(perTaskRows[rowIndex++]);
+        assert.equal(cells.length, 11, `${lang}: per-task row ${task.taskId}/${tool} column count`);
+        assert.equal(cells[0], toolIndex === 0 ? task.taskId : '', `${lang}: per-task row ${task.taskId}/${tool} taskId`);
+        assert.equal(cells[3], tool, `${lang}: per-task row ${task.taskId}/${tool} engine`);
+        assert.equal(cells[4], fmt(run?.renderMs), `${lang}: per-task row ${task.taskId}/${tool} renderMs`);
+        const expectedVb = run?.metrics?.viewBox ? `${run.metrics.viewBox.width}×${run.metrics.viewBox.height}` : '—';
+        assert.equal(cells[5], expectedVb, `${lang}: per-task row ${task.taskId}/${tool} viewBox`);
+        assert.equal(cells[6], fmt(run?.metrics?.edgeCrossings?.properCrossings), `${lang}: per-task row ${task.taskId}/${tool} crossings`);
+        assert.equal(cells[7], fmt(run?.metrics?.textBoxOverlaps), `${lang}: per-task row ${task.taskId}/${tool} overlaps`);
+        assert.equal(cells[8], String(run?.metrics?.unmeasuredForeignObjectTexts ?? 0), `${lang}: per-task row ${task.taskId}/${tool} foreignObject`);
+        assert.equal(cells[9], fmt(run?.metrics?.clippingCount), `${lang}: per-task row ${task.taskId}/${tool} clips`);
+        assert.equal(cells[10], fmt(run?.metrics?.projectedFontPx?.desktop1440x900?.min, 'px'), `${lang}: per-task row ${task.taskId}/${tool} font@1440`);
+      }
+    }
+
     const capabilityTable = tables[tables.length - 1];
     const capHeaders = nodes(nodes(capabilityTable).filter(node => node.tagName === 'tr')[0]).filter(node => node.tagName === 'th');
     assert.equal(capHeaders.length, 6, `${lang}: capability table has 6 columns`);

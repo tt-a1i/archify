@@ -28,8 +28,8 @@ const fmtRatio = (avg: number | null | undefined, total: number) => `${fmt(avg)}
 
 <p>
   {zh
-    ? `以下数据来自固定 Docker 镜像（benchmarks/cross-tool/Dockerfile）在 ${crossToolRunDate} 实跑的真实命令输出，未经过任何估算、插值或二次修饰。5 套引擎均在同一组 12 项等价工程图任务（覆盖 architecture、workflow、sequence、dataflow、lifecycle、erd 六类图型，easy / medium / hard 三档难度，每套引擎共比对 ${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} 条边）上通过了 --strict 严格模式与 equivalence.mjs 结构等价校验。`
-    : `Every figure below comes directly from executing the pinned Docker harness (benchmarks/cross-tool/Dockerfile) on ${crossToolRunDate} — zero estimates, interpolation, or post-hoc edits. All 5 engines passed --strict mode and equivalence.mjs structural parity across 12 equivalent engineering tasks covering 6 diagram families (architecture, workflow, sequence, dataflow, lifecycle, erd) and 3 difficulty tiers (${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} edges compared per engine).`}
+    ? `以下数据来自固定 Docker 镜像（benchmarks/cross-tool/Dockerfile）在 ${crossToolRunDate} 实跑的真实命令输出，无虚构数据、无插值或二次修饰（静态文本重叠与裁切基于 SVG 字形宽度估算包围盒，详见文末方法边界）。5 套引擎均在同一组 12 项等价工程图任务（覆盖 architecture、workflow、sequence、dataflow、lifecycle、erd 六类图型，easy / medium / hard 三档难度，每套引擎共比对 ${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} 条边）上通过了 --strict 严格模式与 equivalence.mjs 结构等价校验。`
+    : `Every figure below comes directly from executing the pinned Docker harness (benchmarks/cross-tool/Dockerfile) on ${crossToolRunDate} — no fabricated figures, interpolation, or post-hoc edits (static text-box overlap and clipping checks use estimated glyph bounding boxes; see methodology limits below). All 5 engines passed --strict mode and equivalence.mjs structural parity across 12 equivalent engineering tasks covering 6 diagram families (architecture, workflow, sequence, dataflow, lifecycle, erd) and 3 difficulty tiers (${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} edges compared per engine).`}
 </p>
 
 <ul class="benchmark-meta-list">
