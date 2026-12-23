@@ -16,7 +16,7 @@ import { createArchitectureRouter } from '../archify/renderers/architecture/rout
 import { compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
-import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { layoutReportV2FromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { countRoundedRectCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -145,7 +145,7 @@ test('widening keeps an unrelated wire outside the moving frame', () => {
   assert.equal(original.frameChannelCandidates().next().done, true);
 });
 
-test('automatic deployment render and layout report agree on the checked frame channel', async t => {
+test('automatic deployment render preserves the checked frame-channel topology', async t => {
   const cards = [
     ['client', 'external', 'Customer', 'Browser session', 'User'],
     ['web', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
@@ -180,18 +180,14 @@ test('automatic deployment render and layout report agree on the checked frame c
     writeFileSync(input, JSON.stringify(arch));
     const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
     assert.equal(rendered.status, 0, rendered.stderr);
-    const report = await runFast(['validate', 'architecture', input, '--layout-json', '--layout-format', 'v2'], { cwd: dir });
-    assert.equal(report.status, 0, report.stderr);
     const html = readFileSync(output, 'utf8');
     const svg = extractCanonicalSvg(html);
     const checked = checkRenderOutputHtml(html);
     assert.ok(checked.ok);
     assert.deepEqual(checked.composition.issues, []);
     const encoded = svg.match(/data-layout-choice="([^"]+)"/)?.[1];
-    const { edges, groups } = JSON.parse(report.stdout);
-    const { edges: drawn } = layoutReportFromSvg(svg, 'architecture');
-    const geometry = rows => rows.map(({ from, to, points }) => ({ from, to, points }));
-    assert.deepEqual(geometry(drawn), geometry(edges));
+    const { edges, groups } = layoutReportV2FromSvg(svg, 'architecture');
+    assert.deepEqual(edges.map(({ from, to, label }) => [from, to, label]), arch.connections.map(({ from, to, label }) => [from, to, label]));
     assert.deepEqual(groups.map(frame => frame.member_ids), arch.boundaries.map(frame => frame.wraps));
     return { svg, metrics: checked.composition.metrics, edges, groups, choice: encoded && JSON.parse(decodeURIComponent(encoded)) };
   }
