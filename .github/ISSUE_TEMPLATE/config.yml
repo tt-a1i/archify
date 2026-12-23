@@ -3,9 +3,9 @@ contact_links:
   - name: Open Discussions & Ideas (大方向 / 新图例 / 投票共创)
     url: https://github.com/tt-a1i/archify/discussions
     about: Share new diagram ideas, explore open product/architecture questions, or vote in community RFCs and polls before writing code.
-  - name: Ready-for-Agent & Good First Issues (直接认领现成任务)
-    url: https://github.com/tt-a1i/archify/issues?q=is%3Aissue+is%3Aopen+label%3Aready-for-agent
-    about: Pick up scoped, pre-accepted issues with clear source anchors, non-goals, and objective test commands (great for contributors and AI coding agents).
+  - name: Help Wanted & Good First Issues (直接认领现成任务)
+    url: https://github.com/tt-a1i/archify/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22
+    about: Pick up scoped, pre-accepted issues with clear source anchors, non-goals, and objective verification commands.
   - name: Community Packages & Adapters (语言包 / 规则包 / 领域转换器)
     url: https://github.com/tt-a1i/archify/blob/dev/community/README.md
     about: Submit standalone community adapters, SARIF rule mappers, recipe packs, brand-mark packs, or locale packs under community/packages/.

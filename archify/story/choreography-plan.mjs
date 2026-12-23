@@ -510,6 +510,12 @@ export function normalizeChoreographySpec(rawSpec, {
     if (rawSpec.callouts || view.callouts) {
       viewCallouts[view.id] = { ...(rawSpec.callouts || {}), ...(view.callouts || {}) };
     }
+    if (view.pinHeaders && view.type !== 'sequence') {
+      failChoreography('story/pin-headers-type', 'views', `story view "${view.id}" sets pinHeaders, but ${view.type} diagrams have no participant header row.`, {
+        subject: { view: view.id, type: view.type },
+        supportedFixes: ['remove pinHeaders from views that are not sequence diagrams'],
+      });
+    }
   }
 
   return {
@@ -522,6 +528,7 @@ export function normalizeChoreographySpec(rawSpec, {
     statusBadges: rawSpec.statusBadges || 'auto',
     callouts: rawSpec.callouts || null,
     viewCallouts,
+    pinHeaders: (rawSpec.views || []).filter((view) => view.pinHeaders).map((view) => view.id),
     duration,
     loop: rawSpec.loop !== false,
     allowStructuralTrace: Boolean(rawSpec.allowStructuralTrace),
