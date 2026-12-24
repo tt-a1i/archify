@@ -360,8 +360,10 @@ export function classifyPaths(paths, onFullPath) {
   } else if (localeOnly) {
     plan.browserProfile = 'changed';
     const suites = localeBrowser.map(name => `test/${name}.test.mjs`);
-    plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
-    plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
+    const selected = new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))]);
+    plan.changedTests = plan.changedTests.filter(name => !selected.has(name));
+    if (plan.webm) selected.delete(storyTest);
+    plan.browserTests = [...selected];
   } else if (tuningOnly) {
     plan.browserProfile = 'changed';
     plan.browserTests = ['test/archify-tuning.test.mjs'];
