@@ -66,6 +66,7 @@ test('native Viewer inspection finds srcdoc iframes with either CDP parent field
 
 
 documentTest('native step opens the complete Viewer and focuses exact nodes and edges with readable graph text', nativeFocus);
+documentTest('a Viewer that fails to inflate reports the error and opens on the next click', retryFailedViewer);
 documentTest('a hosted Viewer keeps preset controls and blueprint decoration without standalone badges', hostedPreset);
 documentTest('wide frozen native previews keep every node visible at 1280 and reclaim the 1440 text floor on live resize', responsivePreview);
 
@@ -151,6 +152,34 @@ async function nativeFocus(artifact,dir){
   const first=await focusStep(1,['api'],['api-to-redis-1']);await closeNativeDiagram(browser);const second=await focusStep(2,['redis'],['redis-to-api-1']);assert.equal(second.targetId,first.targetId,'The second step must update the existing native iframe');await closeNativeDiagram(browser);const reopened=await focusStep(1,['api'],['api-to-redis-1']);assert.equal(reopened.targetId,first.targetId);await closeNativeDiagram(browser);
   const corrupted=artifact('native-small-text',fs.readFileSync(file,'utf8').replace('</style>','\n.diagram-preview svg{width:100%!important;min-width:0!important}.diagram-preview{width:200px!important}\n</style>'));
   const broken=await inspectExplainerBrowser(browser,{artifactPath:corrupted,width:1440,height:900,theme:'light'});assert.ok(broken.interactionFailures.some(e=>e.name==='diagram-text'),'Actual reduced graph text must fail the 75% gate');
+ }finally{await browser.close();}
+}
+
+async function retryFailedViewer(artifact,dir){
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
+ const doc=formalDocument();doc.meta.id='viewer-retry';doc.meta.quality_profile='showcase';
+ doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'source.json'),quality:'showcase'});
+ const file=artifact('viewer-retry',renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
+ const browser=await pool.acquire();try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
+  const open='[data-open-diagram="native"]';
+  const state=`(()=>{const d=document.querySelector('#diagram-dialog'),t=document.querySelector('#toast');return {open:d.open,loading:!d.querySelector('.dialog-loading').hidden,frames:d.querySelectorAll('iframe').length,ready:d.dataset.nativeReady,toast:t.classList.contains('visible')&&t.textContent};})()`;
+  // Read the gzip payload as zlib: the browser rejects the stream as it does for a damaged one.
+  await pageValue(browser,`(()=>{const Native=window.DecompressionStream;window.__restoreInflate=()=>{window.DecompressionStream=Native;};window.DecompressionStream=class{constructor(){return new Native('deflate');}};return true;})()`);
+  for(const attempt of ['first','second']) {
+   await pageValue(browser,`document.querySelector('#toast').classList.remove('visible')`);
+   await keyboardActivate(browser,open);
+   await waitForPageState(browser,`document.querySelector('#toast').classList.contains('visible')`,`the ${attempt} failure is reported`,0,state);
+   const failed=await pageValue(browser,state);
+   assert.deepEqual({...failed,toast:Boolean(failed.toast)},{open:false,loading:false,frames:0,ready:'false',toast:true},`${attempt} failure: ${JSON.stringify(failed)}`);
+  }
+  await pageValue(browser,'(()=>{window.__restoreInflate();return true;})()');
+  await keyboardActivate(browser,open);
+  await waitForPageState(browser,`document.querySelector('#diagram-dialog').dataset.nativeReady==='true'`,'the next click opens the Viewer',0,state);
+  const opened=await pageValue(browser,state);
+  assert.deepEqual([opened.open,opened.loading,opened.frames],[true,false,1],JSON.stringify(opened));
  }finally{await browser.close();}
 }
 
