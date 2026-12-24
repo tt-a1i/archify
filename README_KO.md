@@ -4,13 +4,15 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">이해하고, 계획하고, 공유할 내용을 인터랙티브한 시각 자료로 만드세요.</h3>
+<h3 align="center">AI 에이전트를 위한 인터랙티브·편집 가능 다이어그램 — 아이디어, 문서, 코드를 오프라인 <code>Shift+E</code> Direct Edit 지원 검증된 HTML 시각 자료로 바꿉니다.</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 다이어그램" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 및 편집 가능한 다이어그램" width="960" /></p>
 
-<p align="center">아이디어, 질문, 계획을 AI 에이전트에게 설명하면 Archify가 탐색하고 수정하고 공유할 수 있는 인터랙티브 HTML을 만듭니다. 여행 일정과 학습 지도부터 복잡한 시스템까지 원하는 형태로 발전시킬 수 있습니다.</p>
+<p align="center">아이디어, 질문, 계획을 AI 에이전트에게 설명하면 Archify가 오프라인 <code>Shift+E</code> Direct Edit를 지원하는 인터랙티브·편집 가능 HTML을 만듭니다(7가지 유형은 드래그 이동 가능, <code>sequence</code>·<code>timeline</code>·<code>waterfall</code>은 <code>labels</code> 모드, 저장소 사용 가능 시 <code>localStorage</code> 임시 저장 복구 및 <code>.patch.json</code> 내보내기 지원). 여행 일정과 학습 지도부터 복잡한 시스템까지 원하는 형태로 발전시킬 수 있습니다.</p>
 
-<p align="center"><strong>10가지 다이어그램 · 4가지 스타일의 한 페이지 답변 · 아키텍처 진단 · 1080p 영상 Story · PR/MR 변경 설명</strong></p>
+<p align="center"><strong>10가지 다이어그램 · 오프라인 Shift+E Direct Edit · .excalidraw 및 CLI 전용 .pptx 내보내기 · 4가지 스타일의 한 페이지 답변 · 아키텍처 진단 · 1080p 영상 Story · PR/MR 변경 설명</strong></p>
+
+<p align="center"><strong>브라우저에서 바로 체험 (설치 불필요):</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid 편집기 열기 →</strong></a> — Mermaid 다이어그램(<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>)을 붙여 넣으면 설치나 업로드 없이 브라우저에서 깔끔한 결정론적 SVG + <code>.excalidraw</code>로 바로 변환할 수 있습니다.</p>
 
 <p align="center">
   <a href="https://archify.si/gallery"><strong>라이브 데모</strong></a> &nbsp;·&nbsp;
@@ -29,6 +31,8 @@
   <a href="#archify-지원하기"><img src="https://img.shields.io/badge/Support-E2500E?style=flat-square" alt="Support Archify" /></a>
 </p>
 
+<p align="center"><a href="#sponsors"><strong>❤️ 파트너 및 후원사: Devin · Modelflare · OpenLux · Yuzuapi</strong></a></p>
+
 ## Archify 살펴보기
 
 <!-- archify-launch-video -->
@@ -43,7 +47,31 @@ https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
 
 <table>
 <tr>
+<td align="center" valign="top">
+  <a href="https://devin.ai"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/Devin_Primary_Logo_Light.svg" />
+    <img src="docs/assets/sponsors/Devin_Primary_Logo.svg" alt="Devin" width="320" />
+  </picture></a><br/>
+  Archify의 개발과 자동 PR 리뷰 상당 부분이 Devin에서 실행되고 있어, 더 많은 개발자가 Devin을 알게 되길 바라는 마음으로 자발적으로 소개합니다.<br/><br/>
+  <strong><a href="https://devin.ai">Devin 방문하기 →</a></strong>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
 <td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-ko.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare: 성능은 그대로, 비용 부담은 가볍게. 세계 최고 수준의 AI 모델을 하나의 API로 이용하세요.</a></strong><br/><br/>Modelflare는 미국 법인 Havenbyte LLC가 운영하는 안정적인 AI 게이트웨이입니다. GPT, Claude, Gemini, Grok뿐 아니라 이미지·영상 생성 모델까지, 80종 이상의 모델을 한곳에서 이용할 수 있습니다. 전 세계 기업의 제휴 및 도입 문의를 환영합니다.<br/><br/><strong>캐시 적중률 보장:</strong> OpenAI의 가격 우선·안정형·프리미엄 일부 그룹에서는 그룹에 따라 일일 캐시 적중률을 65%, 75%, 85% 중 하나로 보장합니다. 보장 대상 요청의 캐시 적중률이 기준에 못 미치면 차액을 보상해 드립니다. 정산이 끝나면 사용량 대시보드에서 확인할 수 있습니다.<br/><br/><strong>특가 혜택:</strong> 한 번에 US$20를 충전하면 요금 배율 0.015배가 적용되는 GPT 특가 그룹을, 한 번에 US$50를 충전하면 요금 배율 0.1배가 적용되는 Claude 특가 그룹을 이용할 수 있습니다. 아래 전용 링크로 가입하면 US$0.25 상당의 크레딧을 받을 수 있습니다.<br/><br/><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare 시작하기 →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
+<td>이 프로젝트를 후원해 주신 OpenLux에 감사드립니다! OpenLux는 전 세계 주요 제공업체의 AI 모델을 하나로 모은 기업용 올인원 AI 플랫폼입니다. 빠르고 안정적인 서비스와 신속한 기술 지원을 제공하며, Claude, OpenAI, Gemini 모델의 기본 요금은 공식 요금의 각각 8.82%, 4%, 8% 수준부터 이용할 수 있습니다.<br/><br/>Archify 사용자 전용 혜택: 전용 링크로 가입하면 크레딧 충전 시 최대 7.5% 할인 혜택을 받을 수 있습니다!<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux 시작하기 →</a></td>
+</tr>
+<tr>
+<td align="center" width="240"><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
+  <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
+</picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
+<td>Yuzu API는 엔터프라이즈급 안정성과 모든 요청을 추적할 수 있는 지원을 갖춘 개발자용 API 중계 서비스입니다. Claude 모델은 공식 가격의 0.2배, Codex 모델은 0.1배부터 시작합니다. 모든 모델의 24시간 연결 상태를 공개하며, 트러블슈팅 가이드로 손쉽게 설정할 수 있습니다. 종량제 과금과 믿을 수 있는 사후 지원을 제공하며, Archify를 통해 가입하면 전용 $0.5 체험 크레딧을 받을 수 있습니다.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi 시작하기 →</a></td>
 </tr>
 </table>
 
@@ -104,7 +132,7 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 
 | 에이전트 워크플로 설명 | 캐시 미스 추적 | 서비스 관계 탐색 |
 |---|---|---|
-| [![Agent workflow tracing everything the planner drives](docs/assets/archify-demo-reach.png)](https://tt-a1i.github.io/archify/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Cache-miss sequence showing the Web App to Postgres route](docs/assets/archify-demo-route.png)](https://tt-a1i.github.io/archify/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![Production architecture comparing backend and database roles](docs/assets/archify-demo-lens.png)](https://tt-a1i.github.io/archify/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
+| [![Agent workflow tracing everything the planner drives](docs/assets/archify-demo-reach.png)](https://archify.si/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Cache-miss sequence showing the Web App to Postgres route](docs/assets/archify-demo-route.png)](https://archify.si/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![Production architecture comparing backend and database roles](docs/assets/archify-demo-lens.png)](https://archify.si/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | 한 단계 이후의 흐름을 모두 따라갑니다. | 웹 앱부터 데이터베이스까지의 경로를 강조합니다. | 작성된 백엔드와 데이터베이스 연결에 집중합니다. |
 
 [Proof Lab](https://archify.si/gallery)에는 저장소에 포함된 시나리오와 JSON 소스, 검증 결과가 있습니다.
@@ -275,8 +303,9 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 | 역할 하나 또는 둘 비교 | `L` 또는 `LENS` |
 | 개요 지도 열기 | `M` 또는 `MAP` |
 | 프레젠테이션 모드 | `F` |
-| 안내 스토리 재생 또는 영상 내보내기(스토리가 있는 다이어그램) | 모션 컨트롤 → `Story` · Export → `Story video` |
-| 시각 스타일, 테마, 내보내기 | `S` / `T` / `E` |
+| 안내 스토리 재생, 영상·편집 가능 슬라이드 내보내기(스토리가 있는 다이어그램) | 모션 컨트롤 → `Story` · Export → `Story video` · CLI 전용 `archify story pptx` |
+| 오프라인으로 레이아웃·스타일 편집(7가지 유형 이동 가능, `sequence`·`timeline`·`waterfall`은 `labels` 모드, 저장소 사용 가능 시 `localStorage` 임시 저장 복구 + `.patch.json` 내보내기) | <kbd>Shift</kbd>+<kbd>E</kbd> 또는 뷰어 도구 모음 → `Direct Edit` |
+| 시각 스타일, 테마, 내보내기(`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | `S` / `T` / `E` |
 | 확대/축소 및 초기화 | `+` / `-` / `0` |
 
 안정적인 링크로 `#focus=<id>`, `#focus=<id>&reach=upstream|downstream`, `#relation=<id>`, `#route=<source>~<target>`, `#lens=<kind>~<kind>` 상태를 복원할 수 있습니다.
@@ -297,7 +326,7 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 - [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 가이드](docs/authoring-cookbook.md)
 - [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://archify.si/gallery)
 
-자동 Mermaid 파싱, 호스팅 공유, WYSIWYG 편집기는 현재 범위에 포함되지 않습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
+Agent Skill 내 자동 Mermaid 파싱, 호스팅 공유, 범용 화이트보드 편집기는 현재 범위에 포함되지 않습니다(설치 없이 브라우저에서 Mermaid `flowchart`, `sequenceDiagram`, `stateDiagram-v2`를 결정론적 SVG + `.excalidraw`로 변환하려면 [`archify.si/mermaid-editor`](https://archify.si/mermaid-editor)를 사용해 보세요). 생성 후 미세 조정에는 뷰어 내장 오프라인 **Direct Edit**(<kbd>Shift</kbd>+<kbd>E</kbd>) 모드를 사용할 수 있습니다(7가지 유형 이동 가능, `sequence`·`timeline`·`waterfall`은 `labels` 모드, 저장소 사용 가능 시 `localStorage` 임시 저장 복구 및 `.patch.json` 내보내기 지원). 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
 
 <a id="community"></a>
 
