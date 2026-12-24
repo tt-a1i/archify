@@ -23,15 +23,15 @@ const descriptions = {
     zh: ['Mermaid、draw.io、D2 与 Archify 怎么选？用同一个 Git PR 实测', '用同一个真实 GitHub PR（pr-lens-demo#5 @ 8bcb443e）横向对比 Mermaid、draw.io、D2 与 Archify：围绕 202 响应语义、幂等锁占位与队列持久化三道可核验代码评审题，拆解四种工具在 Git 架构评审中的真实边界与选型建议。'],
   },
   'agent-diagrams': {
-    en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
+    en: ['Editable AI Agent Architecture Diagram Skill — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 editable interactive HTML diagram types, offline Shift+E Direct Edit, diagnosis & PR walkthroughs.'],
     zh: ['Agent 画图工具推荐：Claude Code、Codex 开源架构图与流程图 Skill — Archify', 'Agent 画图有没有什么工具推荐？在 Claude Code、Codex CLI、Cursor 或 OpenCode 中安装开源 Archify Skill，从自然语言、Mermaid 或代码变更直接生成 10 种防重叠离线交互 HTML、本地静态架构诊断与 PR 变更图。'],
   },
   compare: {
-    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: offline interactive HTML diagrams with browser-verified layout.'],
+    en: ['Mermaid Alternatives for AI Agents: Editable — Archify', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: editable AI architecture diagrams with offline Shift+E Direct Edit.'],
     zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   benchmark: {
-    en: ['Agent Diagram Benchmark — Archify v3.4.0 Deterministic Replay', 'Reproducible deterministic replay benchmark for Archify v3.3.5 to v3.4.0 across 41 diagrams, plus verified workflow comparisons vs Mermaid & D2.'],
+    en: ['Agent Diagram Benchmark — Archify v3.4.0 Replay', 'Reproducible deterministic replay benchmark for Archify v3.3.5 to v3.4.0 across 41 diagrams, plus verified workflow comparisons vs Mermaid & D2.'],
     zh: ['Agent 画图基准测试：Archify v3.4.0 可复现确定性回放与能力对照', '可复现的 Archify v3.3.5 至 v3.4.0 确定性回放基准测试：覆盖 41 份内置示例与 12 节点重试流程图（含几何指标、诊断清零与诚实回归披露），并附与 Mermaid、draw.io、Excalidraw、D2 的文档能力对照及复现命令。'],
   },
   'mermaid-alternative': {
@@ -39,7 +39,7 @@ const descriptions = {
     zh: ['AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点线段 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、离线 Shift+E 微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
   },
   'mermaid-editor': {
-    en: ['Editable Mermaid to Archify Editor — Shift+E HTML & Excalidraw', 'Client-side Mermaid flowchart, sequence & state editor on Archify’s native engine. Drag workflow/lifecycle nodes or edit sequence labels in Shift+E HTML.'],
+    en: ['Editable Mermaid to Archify Editor — Shift+E & Excalidraw', 'Client-side Mermaid flowchart, sequence & state editor on Archify’s native engine. Drag workflow/lifecycle nodes or edit sequence labels in Shift+E HTML.'],
     zh: ['Mermaid 转 Archify 在线编辑器（Shift+E 可编辑 HTML · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，调用 Archify 原生引擎渲染；workflow/lifecycle 支持 Shift+E 拖拽，sequence 锁定列改字，可导出可编辑 HTML 与 .excalidraw。'],
   },
   'claude-code-codex-diagrams': {
@@ -59,8 +59,8 @@ const descriptions = {
     zh: ['内网离线与私有代码仓画架构图指南（代码不上传云端）— Archify', '面向私有与隔离内网的 Archify v3.4.0（Apache-2.0）：零云端上传、8 语言零 Token 静态代码分析（含 Kotlin）、单文件离线 HTML 与 Shift+E 微调，并透明说明 Agent 模型隐私边界及 archify.zip 离线安装。'],
   },
   index: {
-    en: ['Archify — Interactive Diagramming & Architecture Maps for AI Agents', 'Open-source Agent Skill (Apache-2.0): validated HTML diagrams, Direct Edit, hand-drawn presets, .excalidraw/.pptx export, archify-action & Diagnosis.'],
-    zh: ['Archify — AI Agent 交互式架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex、Cursor 与 Devin：生成经过校验的交互式 HTML 架构图与流程图，支持离线 Direct Edit、8 套预设（4 手绘）、.excalidraw 与 .pptx 导出、archify-action 门禁、8 语言架构诊断及一页式解答。'],
+    en: ['Archify — Interactive & Editable AI Architecture Diagrams', 'Open-source Agent Skill (Apache-2.0): editable, interactive HTML architecture diagrams with offline Shift+E Direct Edit, .excalidraw & CLI .pptx export.'],
+    zh: ['Archify — AI Agent 可交互、可编辑的架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex 与 Cursor：生成可交互、可离线编辑的 HTML 架构图，支持 Shift+E 拖拽微调、.excalidraw 与 CLI .pptx 导出、手绘预设与架构诊断。'],
   },
   guide: {
     en: ['Archify Scenario Guide — 10 Diagram Types Beyond Code', 'Choose among 10 interactive diagram types for everyday plans, concepts, and software systems. Copy a starter prompt and inspect a validated example.'],
@@ -90,6 +90,7 @@ const sourceId = `${canonicalOrigin}/#source`;
 const softwareSameAs = [
   'https://github.com/tt-a1i/archify',
   'https://skills.sh/tt-a1i/archify/archify',
+  'https://www.youtube.com/watch?v=rzNSsEfVAq0',
 ];
 const socialImage = `${canonicalOrigin}/assets/archify-social-preview.png`;
 const sourceCasePublishedDates = {
@@ -242,7 +243,7 @@ export function pageMetadata(page, lang, version) {
         { '@type': 'NewsArticle', name: 'GitHub三榜第一背后，一个“专升本”工程师的十年', url: 'https://www.qbitai.com/2026/09/488519.html', datePublished: '2026-09-13', inLanguage: 'zh-Hans', publisher: { '@type': 'Organization', name: 'QbitAI (量子位)' } },
         { '@type': 'VideoObject', name: 'Archify Product Walkthrough', url: 'https://www.youtube.com/watch?v=rzNSsEfVAq0' },
       ] },
-      { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i'] } },
+      { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i', 'https://medium.com/@t20000622yy', 'https://x.com/t20000622yy'] } },
       ...(isArticle ? [{ '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, mainEntityOfPage: canonical, headline: title, description, image: socialImage, inLanguage: language(lang), ...(dates || {}), author: { '@id': organizationId }, publisher: { '@id': organizationId }, isPartOf: { '@id': websiteId }, about: { '@id': softwareId } }] : []),
       ...(page === 'mermaid-editor' ? [{ '@type': 'WebApplication', '@id': `${canonical}#app`, name: lang === 'zh' ? 'Mermaid 转 Archify 在线编辑器' : 'Mermaid to Archify Editor', url: canonical, applicationCategory: 'DeveloperApplication', operatingSystem: 'Any (Web Browser)', isAccessibleForFree: true, browserRequirements: 'Requires JavaScript', inLanguage: language(lang), datePublished: '2026-12-19', dateModified: '2026-12-19', author: { '@id': organizationId }, publisher: { '@id': organizationId }, description, isPartOf: { '@id': websiteId }, about: { '@id': softwareId }, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] : []),
       ...collection,
