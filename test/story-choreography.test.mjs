@@ -8,9 +8,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { captureAtomicOutput } from '../archify/renderers/shared/atomic-output.mjs';
+import { minimumNodeTextWidth } from '../archify/renderers/shared/text-fit.mjs';
 import { excerptTokenSpans, highlightSourceLines } from '../archify/story/code-highlight.mjs';
 import { fromStoryBriefToChoreography, normalizeChoreographySpec } from '../archify/story/choreography-plan.mjs';
 import { writeStoryOutput } from '../archify/story/output.mjs';
+import { attr, parseSvgElement, visitAst } from '../archify/story/component-stage.mjs';
 import { compileStoryStillSvg, compileStorySvg, createCompiledStoryTheme } from '../archify/story/story-svg.mjs';
 import { buildStoryStageHtml } from '../archify/story/story-stage-html.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, bakeSvg, extractCanonicalSvg, loadViewerStyles, resolveThemeVariables } from '../archify/story/svg-bake.mjs';
@@ -1201,6 +1203,260 @@ test('opensView preserves reduced-motion overview framing and holds hop-0 camera
   assert.equal(camEnter.y, cam0.y, `wide camera must hold hop-0 y until step entry (t=0: ${cam0.y}, t=5: ${camEnter.y})`);
   const camLate = parseCam(compiled.renderStillSvg(11).svg);
   assert.ok(camLate.x < camEnter.x - 100, `multi-hop follow pans rightward along the wide chain (${camEnter.x} -> ${camLate.x})`);
+});
+
+// Projects a diagram point through every transformed ancestor of `el` in a still frame.
+function onCanvas(svg, el, x, y) {
+  const rules = (id) => svg.split(`#${id}{`).slice(1).map((rest) => rest.split('}')[0]);
+  // A pinned view keeps its camera as numbers on the view group; the layers' transforms are CSS expressions over them.
+  const numbers = rules('view-seq').find((rule) => rule.includes('--cam-x')) ?? /id="view-seq"[^>]*style="([^"]*)"/.exec(svg)?.[1] ?? '';
+  const camera = Object.fromEntries([...numbers.matchAll(/--cam-(\w):(-?[\d.]+)/g)].map((match) => [match[1], match[2]]));
+  for (let node = el; node; node = node.parentNode) {
+    const id = attr(node, 'id');
+    const css = ((id && rules(id)[0]) || attr(node, 'style') || '')
+      .replace(/calc\(var\(--cam-(\w)\)\*1px\)/g, (_, name) => `${camera[name]}px`).replace(/var\(--cam-(\w)\)/g, (_, name) => camera[name]);
+    const pose = /transform:translate\(([-\d.]+)px,\s*([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(css);
+    if (pose) [x, y] = [Number(pose[1]) + x * Number(pose[3]), Number(pose[2]) + y * Number(pose[3])];
+  }
+  return { x, y };
+}
+
+function cardOnCanvas(svg, group) {
+  const rect = visitAst(group).find((el) => el.tagName === 'rect');
+  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((name) => Number(attr(rect, name)));
+  const start = onCanvas(svg, group, x, y);
+  const end = onCanvas(svg, group, x + width, y + height);
+  return { left: start.x, top: start.y, right: end.x, bottom: end.y, center: (start.x + end.x) / 2, scale: (end.x - start.x) / width };
+}
+
+// Participant cards and message start points of the `seq` view, in canvas pixels.
+function sequenceFrame(svg) {
+  const view = visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === 'view-seq');
+  const headers = {};
+  const messages = {};
+  const notes = {};
+  for (const el of visitAst(view)) {
+    const note = el.tagName === 'g' && attr(el, 'data-edge-key') && el.childNodes.find((child) => child.tagName === 'text');
+    if (note) {
+      const [x, y, size] = ['x', 'y', 'font-size'].map((name) => Number(attr(note, name)));
+      const lines = visitAst(note).filter((line) => line.nodeName === '#text').map((line) => minimumNodeTextWidth(line.value, size));
+      const start = attr(note, 'text-anchor') === 'end' ? x - Math.max(...lines) : x;
+      notes[attr(el, 'data-edge-from')] = { left: onCanvas(svg, note, start, y).x, right: onCanvas(svg, note, start + Math.max(...lines), y).x };
+    }
+    if (el.tagName === 'g' && attr(el, 'data-node-id')) headers[attr(el, 'data-node-id')] = cardOnCanvas(svg, el);
+    const points = el.tagName === 'path' && attr(el, 'data-composition-points');
+    if (points) {
+      messages[attr(el, 'data-composition-edge-id') ?? `${attr(el, 'data-composition-edge-from')}~${attr(el, 'data-composition-edge-to')}`] = onCanvas(svg, el, ...points.split(';')[0].split(',').map(Number));
+    }
+  }
+  return { headers, messages, notes };
+}
+
+async function asyncJobView(dir, styles) {
+  fs.copyFileSync(path.join(skillRoot, 'examples', 'async-job-roundtrip.sequence.json'), path.join(dir, 'job.json'));
+  const html = path.join(dir, 'job.html');
+  assert.equal((await run(['render', 'sequence', path.join(dir, 'job.json'), html], dir)).status, 0);
+  return new Map([['light', bakeSvg(extractCanonicalSvg(fs.readFileSync(html, 'utf8')), { theme: 'light', preset: 'classic', styles })]]);
+}
+
+test('pinHeaders zooms a sequence onto its traced messages and keeps each header above its lifeline', async () => {
+  const dir = scratch();
+  const styles = loadViewerStyles();
+  const bakedViews = new Map([['seq', await asyncJobView(dir, styles)]]);
+  const edges = ['queue~worker', 'worker~provider', 'provider~worker'];
+  const compile = (view) => createCompiledStoryTheme({
+    plan: normalizeChoreographySpec({
+      schema_version: 1,
+      duration: 16,
+      views: [{ id: 'seq', type: 'sequence', input: 'job.json', ...view }],
+      steps: [
+        { view: 'seq', at: 0, title: 'Overview', body: 'The whole exchange.' },
+        { view: 'seq', at: 4, title: 'Work', body: 'The worker calls the provider.', focus: ['queue', 'worker', 'provider'], trace: { edges } },
+      ],
+    }, { declaredViews: ['seq'], baseDir: dir }),
+    bakedViews, viewTypes: new Map([['seq', 'sequence']]), theme: 'light', preset: 'classic', styles,
+  });
+  const pinned = compile({ pinHeaders: true });
+  const plain = compile({});
+  const overview = sequenceFrame(plain.renderStillSvg(0).svg);
+  assert.doesNotMatch(plain.renderAnimatedSvg().svg, /--cam-|headers-seq|pin-seq/, 'a view that does not opt in keeps its plain camera');
+
+  const { headers, messages } = sequenceFrame(pinned.renderStillSvg(10).svg);
+  const before = sequenceFrame(plain.renderStillSvg(10).svg).headers.worker.scale;
+  assert.ok(headers.worker.scale > before * 2, `text grows: ${before} -> ${headers.worker.scale}`);
+  for (const id of ['queue', 'worker', 'provider']) {
+    assert.ok(headers[id].left >= 18 && headers[id].right <= 942, `${id} header is in frame`);
+  }
+  for (const [id, { left, right }] of Object.entries(headers)) {
+    assert.ok((left >= 18 && right <= 942) || right <= 16 || left >= 944, `${id} header is whole or out of frame: ${left} to ${right}`);
+  }
+  for (const id of edges) {
+    assert.ok(messages[id].y > headers.worker.bottom && messages[id].y < 544, `${id} is visible below the headers: ${messages[id].y}`);
+  }
+
+  // The window that clips the messages takes the cards' own transform, so it holds through every pan.
+  const still = pinned.renderStillSvg(10).svg;
+  const tree = parseSvgElement(still);
+  const find = (id) => visitAst(tree).find((el) => attr(el, 'id') === id);
+  assert.match(still, /#pin-window-seq,#headers-seq\{transform:/);
+  const clip = find('pin-window-seq').parentNode;
+  assert.equal(attr(find('camera-seq').parentNode, 'clip-path'), `url(#${attr(clip, 'id')})`);
+  assert.ok(attr(clip, 'id').includes('light'), 'a page that holds both themes gives each its own clip');
+  for (const token of visitAst(tree).filter((el) => attr(el, 'data-story-token') !== undefined)) {
+    assert.ok(visitAst(find('camera-seq')).includes(token), 'trace dots are clipped with the messages');
+  }
+  const cardBottoms = visitAst(find('headers-seq')).filter((el) => el.tagName === 'g' && attr(el, 'data-node-id'))
+    .map((card) => visitAst(card).find((el) => el.tagName === 'rect')).map((rect) => Number(attr(rect, 'y')) + Number(attr(rect, 'height')));
+  assert.ok(Number(attr(find('pin-window-seq'), 'y')) >= Math.max(...cardBottoms), 'messages never show through the pinned row');
+
+  // A message starts within an activation bar of its sender's lifeline, so the header must track it through the pan.
+  for (let t = 3.5; t <= 6.5; t += 0.25) {
+    const frame = sequenceFrame(pinned.renderStillSvg(t).svg);
+    for (const [id, card] of Object.entries(frame.headers)) assert.ok(card.top >= 112, `${id} stays below the captions at ${t}s: ${card.top}`);
+    assert.ok(Math.abs(frame.headers.queue.center - frame.messages['queue~worker'].x) <= 8 * frame.headers.queue.scale, `header follows its lifeline at ${t}s`);
+  }
+
+  assert.deepEqual(sequenceFrame(pinned.renderStillSvg(0).svg), overview, 'the overview is unchanged');
+  const reducedMotion = pinned.renderAnimatedSvg().svg.split('@media(prefers-reduced-motion:reduce)')[1].split(']]>')[0];
+  assert.deepEqual(sequenceFrame(reducedMotion + pinned.renderStillSvg(10).svg), overview, 'reduced motion shows the overview');
+});
+
+// Bakes a made-up nine-participant sequence and returns a compiler for stories about it.
+async function checkoutStories(viewBox, messages) {
+  const dir = scratch();
+  const styles = loadViewerStyles();
+  const participants = ['shop', 'orders', 'pricing', 'stock', 'tax', 'cards', 'ledger', 'post', 'mail'];
+  fs.writeFileSync(path.join(dir, 'checkout.json'), JSON.stringify({
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Checkout', output: 'checkout.html', viewBox },
+    participants: participants.map((id) => ({ id, type: 'backend', label: id })), messages,
+  }));
+  const html = path.join(dir, 'checkout.html');
+  const rendered = await run(['render', 'sequence', path.join(dir, 'checkout.json'), html], dir);
+  assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+  const baked = bakeSvg(extractCanonicalSvg(fs.readFileSync(html, 'utf8')), { theme: 'light', preset: 'classic', styles });
+  const compile = ({ pinHeaders = true, duration = 12, ...step }) => {
+    const plan = normalizeChoreographySpec({
+      schema_version: 1, duration, views: [{ id: 'seq', type: 'sequence', input: 'checkout.json', pinHeaders }],
+      steps: [
+        { view: 'seq', at: 0, title: 'Overview', body: 'The whole exchange.' },
+        { view: 'seq', at: 4, title: 'Checkout', body: 'One part of it.', ...step },
+      ],
+    }, { declaredViews: ['seq'], loadSourceLines: () => ['check(cart);'] });
+    const story = createCompiledStoryTheme({
+      plan, bakedViews: new Map([['seq', new Map([['light', baked]])]]), viewTypes: new Map([['seq', 'sequence']]), theme: 'light', preset: 'classic', styles,
+    });
+    const frameAt = (time) => {
+      const { svg } = story.renderStillSvg(time);
+      const find = (id) => visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === id);
+      // The clip window below the row takes the pose of the header layer.
+      const rowBottom = pinHeaders && onCanvas(svg, find('headers-seq'), 0, Number(attr(find('pin-window-seq'), 'y'))).y;
+      return { ...sequenceFrame(svg), rowBottom };
+    };
+    return { plan, frameAt };
+  };
+  return { participants, compile };
+}
+
+const codePanel = (nodes) => ({ nodes, title: 'check()', path: 'orders.mjs', lines: [1] });
+
+function assertWholeHeaders(headers, right, step) {
+  for (const [name, card] of Object.entries(headers)) {
+    assert.ok((card.left >= 18 && card.right <= right) || card.right <= 16 || card.left >= right, `${step}: ${name} header is whole or out of frame: ${card.left} to ${card.right}`);
+  }
+}
+
+test('a pinned view beside a code panel settles on whole headers and notes, no smaller than unpinned', async () => {
+  const { participants, compile } = await checkoutStories([1200, 900], [
+    { from: 'shop', to: 'orders', y: 180, label: 'order' },
+    { from: 'orders', to: 'orders', y: 240, label: 'check', note: 'rejects an empty cart' },
+    { from: 'orders', to: 'pricing', y: 360, label: 'quote' },
+    { from: 'mail', to: 'mail', y: 440, label: 'render', note: 'one template a shop' },
+  ]);
+  const divider = 506;
+  for (const id of participants) assertWholeHeaders(compile({ focus: [id], detail: codePanel([id]) }).frameAt(10).headers, divider, id);
+  for (const [from, to] of [['shop', 'orders'], ['orders', 'orders'], ['orders', 'pricing'], ['mail', 'mail']]) {
+    const step = { focus: [from, to], trace: { edges: [`${from}~${to}`] }, detail: codePanel([from]) };
+    const { headers, notes } = compile(step).frameAt(10);
+    const unpinned = compile({ ...step, pinHeaders: false }).frameAt(10).headers[from].scale;
+    assertWholeHeaders(headers, divider, `${from} to ${to}`);
+    assert.ok(headers[from].scale >= unpinned, `${from} to ${to}: pinning keeps the text size: ${unpinned} -> ${headers[from].scale}`);
+    if (from === to) assert.ok(notes[from].left >= 16 && notes[from].right <= divider, `${from}: the note is in frame: ${JSON.stringify(notes[from])}`);
+  }
+});
+
+test('a pinned view keeps every message of a long trace below the participant row', async () => {
+  const chain = ['shop', 'orders', 'pricing', 'stock', 'tax', 'cards', 'ledger', 'post', 'mail'];
+  const hops = chain.slice(1).map((to, index) => ({ from: chain[index], to, y: 900 + index * 40, label: `step ${index + 1}` }));
+  const edges = hops.map(({ from, to }) => `${from}~${to}`);
+  const replies = Array.from({ length: 8 }, (_, index) => ({ id: `reply-${index}`, from: index % 2 ? 'orders' : 'shop', to: index % 2 ? 'shop' : 'orders', y: 1260 + index * 40, label: `turn ${index + 1}` }));
+  const { compile } = await checkoutStories([1700, 1700], [...hops, ...replies]);
+  const assertBelowRow = ({ messages, rowBottom }, id) => assert.ok(messages[id].y > rowBottom && messages[id].y < 544, `${id} is in frame below the row: ${messages[id].y}, row ends at ${rowBottom}`);
+
+  const pair = { focus: ['shop', 'orders'], trace: { edges: replies.map(({ id }) => id), action: 'parallel' }, metrics: [{ node: 'orders', label: 'Calls', before: '9', after: '4' }] };
+  const talk = compile(pair).frameAt(11);
+  for (const { id } of replies) assertBelowRow(talk, id);
+  assert.ok(talk.headers.shop.scale > 0.8, `a metric in the row leaves the messages readable: ${talk.headers.shop.scale}`);
+
+  const walk = compile({ duration: 24, focus: ['shop'], trace: { edges, travel: 1.4 }, detail: codePanel(['mail']) });
+  // The camera reaches each message 60% into its travel, or when the opening pan ends, and then moves on.
+  const arrivals = walk.plan.traces[0].times.map((time) => Math.max(4 + 1.45, time + 1.4 * 0.6));
+  for (const [index, time] of [...arrivals, 23].entries()) {
+    const { from, to } = hops[Math.min(index, hops.length - 1)];
+    const frame = walk.frameAt(time);
+    const step = `${from}~${to} at ${time}s`;
+    assertWholeHeaders(frame.headers, 506, step);
+    assert.ok(frame.headers[to].left >= 18 && frame.headers[to].right <= 506, `${step}: the receiver is in frame`);
+    assert.ok(frame.headers[to].scale > 0.49, `${step}: text stays readable: ${frame.headers[to].scale}`);
+    if (time < 23) assertBelowRow(frame, `${from}~${to}`);
+  }
+});
+
+test('a component that morphs into a pinned sequence stays on its header', async () => {
+  const dir = scratch();
+  multiViewFixtures(dir);
+  const styles = loadViewerStyles();
+  const archHtml = path.join(dir, 'arch1.html');
+  assert.equal((await run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir)).status, 0);
+  const arch = bakeSvg(extractCanonicalSvg(fs.readFileSync(archHtml, 'utf8')), { theme: 'light', preset: 'classic', styles });
+  const plan = normalizeChoreographySpec({
+    schema_version: 1,
+    duration: 18,
+    views: [{ id: 'arch', type: 'architecture', input: 'arch1.json' }, { id: 'seq', type: 'sequence', input: 'job.json', pinHeaders: true }],
+    steps: [
+      { view: 'arch', at: 0, title: 'System', body: 'A client calls the gateway.' },
+      { view: 'seq', at: 5, title: 'Sequence', body: 'The client posts a job.', transition: { from: 'arch', shared: [{ id: 'client' }] } },
+      { view: 'seq', at: 10, title: 'Poll', body: 'The client reads the result.', focus: ['client', 'api'], trace: { edges: ['edge:10'] } },
+    ],
+  }, { declaredViews: ['arch', 'seq'], baseDir: dir });
+  const { svg } = createCompiledStoryTheme({
+    plan, theme: 'light', preset: 'classic', styles,
+    bakedViews: new Map([['arch', new Map([['light', arch]])], ['seq', await asyncJobView(dir, styles)]]),
+    viewTypes: new Map([['arch', 'architecture'], ['seq', 'sequence']]),
+  }).renderStillSvg(14);
+  const shared = cardOnCanvas(svg, visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === 'story-shared-client'));
+  const header = sequenceFrame(svg).headers.client;
+  assert.ok(header.top >= 112 && header.scale > 1, `the camera is zoomed in: ${JSON.stringify(header)}`);
+  const middle = ({ top, bottom }) => (top + bottom) / 2;
+  assert.ok(Math.abs(shared.center - header.center) < 1 && Math.abs(middle(shared) - middle(header)) < 1, JSON.stringify({ shared, header }));
+});
+
+test('story validate accepts pinHeaders on a sequence and rejects it on other view types', async () => {
+  const dir = scratch();
+  multiViewFixtures(dir);
+  const validate = (view, spare = []) => {
+    fs.writeFileSync(path.join(dir, 'story.json'), JSON.stringify({
+      schema_version: 1, views: [{ id: 'view', pinHeaders: true, ...view }, ...spare], steps: [{ view: 'view', title: 'One', body: 'One step.' }],
+    }));
+    return run(['story', 'validate', path.join(dir, 'story.json'), '--json'], dir);
+  };
+  const accepted = await validate({ type: 'sequence', input: 'seq2.json' });
+  assert.equal(accepted.status, 0, accepted.stdout || accepted.stderr);
+  const rejected = await validate({ type: 'architecture', input: 'arch1.json' });
+  assert.notEqual(rejected.status, 0);
+  assert.equal(JSON.parse(rejected.stdout).diagnostics[0].code, 'story/pin-headers-type');
+  const unused = await validate({ type: 'sequence', input: 'seq2.json' }, [{ id: 'spare', type: 'architecture', input: 'arch1.json', pinHeaders: true }]);
+  assert.notEqual(unused.status, 0, 'a view that no step shows is checked too');
+  assert.equal(JSON.parse(unused.stdout).diagnostics[0].code, 'story/pin-headers-type');
 });
 
 test('camera framing respects timed focus ops, wide targets, detail backdrop, delayed entrance and single edge dim', async () => {

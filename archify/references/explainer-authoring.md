@@ -195,7 +195,7 @@ Architecture allows twelve columns. Use `@architecture` for components that talk
 | explainer | explainer | root |
 ```
 
-**`@timeline`**: optional lane rows, then events, `id | ISO time with offset | title | lane? | kind?`. Kinds: `default`, `change`, `alert`, `action`, `recovery`.
+**`@timeline`**: optional lane rows, then events, `id | ISO time with offset | title | lane? | kind?`. For milestones without a time of day, write every event's time as a calendar date (`YYYY-MM-DD`). Kinds: `default`, `change`, `alert`, `action`, `recovery`.
 
 ```md
 @timeline id=incident title="Checkout incident"
