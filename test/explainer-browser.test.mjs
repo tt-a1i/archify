@@ -840,11 +840,13 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const session=await browser.sessionPromise;
  const parent=expression=>pageValue(browser,expression);
  let read=parent;
- const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const paintOn=evaluate=>evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const paint=()=>paintOn(read);
  const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
  const click=async (selector,frame=false,nearTop=false)=>{
   await read(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
   await paint();
+  if(frame)await paintOn(parent);
   const point=await read(`(() => {
    const element=document.querySelector(${JSON.stringify(selector)});
    const box=element.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+${nearTop?'2':'box.height/2'};
@@ -853,8 +855,15 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   })()`);
   assert.equal(point.hit,true,`Pointer hit for ${selector}: ${point.actual}`);
   const offset=frame?await parent(`(() => {const box=document.querySelector('iframe').getBoundingClientRect();return {x:box.x,y:box.y};})()`):{x:0,y:0};
+  const x=point.x+offset.x,y=point.y+offset.y;
+  if(frame)await read(`(()=>{window.__archifyClick=new Promise(resolve=>{const done=()=>{clearTimeout(timer);resolve(true);};const timer=setTimeout(()=>{removeEventListener('click',done,true);resolve(false);},4000);addEventListener('click',done,{capture:true,once:true});});return true;})()`);
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y},session);
   for(const [type,buttons] of [['mousePressed',1],['mouseReleased',0]]) {
-   await browser.cdp.send('Input.dispatchMouseEvent',{type,x:point.x+offset.x,y:point.y+offset.y,button:'left',buttons,clickCount:1},session);
+   await browser.cdp.send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons,clickCount:1},session);
+  }
+  if(frame){
+   const delivered=await read('window.__archifyClick.finally(()=>{delete window.__archifyClick;})');
+   assert.equal(delivered,true,`Pointer click was not delivered to sandboxed frame for ${selector}`);
   }
   await paint();
  };
