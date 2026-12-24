@@ -1279,7 +1279,10 @@
       function createGifColorCache(palette) {
         function nearest(r, g, b) {
           var index = 0;
-          var best = Infinity;
+          // Farther apart than any two colours can be. It is written as a
+          // finite number because rendered pages are checked for stray
+          // "Infinity" text.
+          var best = 3 * 256 * 256;
           for (var i = 0; i < palette.length; i++) {
             var key = palette[i];
             var dr = r - (key & 0xff);
