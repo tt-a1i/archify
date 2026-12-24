@@ -110,9 +110,10 @@
     const clamped = Math.max(0, Math.min(meta.duration, time));
     const ms = clamped * 1000;
     for (const anim of allAnims(activeSvg())) {
+      // Pause first: seeking a running animation lets it advance until the pause takes effect.
+      if (!shouldPlay) anim.pause();
       anim.currentTime = captionTime != null && anim.effect.target.matches('.story-caption') ? captionTime * 1000 : ms;
       if (shouldPlay) anim.play();
-      else anim.pause();
     }
     syncUi(clamped);
   }

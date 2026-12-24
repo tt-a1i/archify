@@ -76,6 +76,22 @@ test('Story Stage steps through settled shots, presents, and returns to playback
   await evaluate('StoryStage.seek(0); StoryStage.nextShot()');
   const middle = await checkShot(1, false);
   assert.deepEqual(await evaluate(`['[data-node-id="queue"]', '#story-source-detail'].map(s => getComputedStyle(document.querySelector(s)).opacity)`), ['1', '1']);
+  // Block between frames so a pause that is still pending would settle late and move the shot.
+  const held = await evaluate(`(async () => {
+    StoryStage.play();
+    const animations = document.querySelector('.stage-pane > svg').getAnimations({ subtree: true });
+    await Promise.all(animations.map(a => a.ready));
+    await new Promise(resolve => setTimeout(resolve)); // Leave the frame that resolved ready.
+    StoryStage.seek(0);
+    StoryStage.nextShot();
+    const target = animations.map(a => a.currentTime);
+    const until = performance.now() + 100;
+    while (performance.now() < until);
+    await Promise.all(animations.map(a => a.ready));
+    return { drift: Math.max(...animations.map((a, i) => Math.abs(a.currentTime - target[i]))),
+      detail: getComputedStyle(document.querySelector('#story-source-detail')).opacity };
+  })()`);
+  assert.deepEqual(held, { drift: 0, detail: '1' });
   await evaluate('StoryStage.prevShot(); StoryStage.prevShot()');
   await checkShot(0, false);
   await key('p', 'KeyP');
