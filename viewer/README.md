@@ -156,7 +156,9 @@ The interface includes all nine `Archify.exportMenu` methods: open, close, isOpe
 run, shareCard, downloadRouteShareCard, downloadReachShareCard, syncRouteShare,
 and syncReachShare. The same closure installs
 `Archify.motion.canRecord` and `recordWebm`; this recording capability is distinct
-from Motion Governor. Return values and synchronous/asynchronous failure modes
+from Motion Governor. It also installs `Archify.gif.canExport` and `exportGif`,
+which encode the same motion scene as a looping GIF89a without MediaRecorder.
+Return values and synchronous/asynchronous failure modes
 are part of the interface, not normalized by the extraction.
 
 - Initialization requires the export menu, trigger and Route/Reach menu items;
@@ -213,7 +215,8 @@ are part of the interface, not normalized by the extraction.
   writes format/bytes/canonical and optional dimensions/variant/clean flags. Route/Reach downloads
   return their Blob and mark canonical=false. Their failures report share-card
   errors and alert. Regular run resolves through its existing handlers; failures
-  record an error and alert, except WebM disables its item and shows a toast.
+  record an error and alert, except WebM and GIF disable their item and show a
+  toast.
 - Ordinary PNG copy only toasts on success. Unsupported copy can return undefined.
   ClipboardItem construction with a Promise stays inside the user gesture;
   synchronous rejection falls back to a Blob, asynchronous write rejection does
@@ -228,18 +231,28 @@ are part of the interface, not normalized by the extraction.
 | Download URL/anchor | Anchor appended/clicked/removed synchronously; URL revoked after 1000ms |
 | Raster/card SVG URL | Lives until Image load/draw or error; revoked before toBlob completion, with existing catch cleanup |
 | 录制背景 URL | 从背景加载持续到录制结束，由下文说明的统一终态在成功或失败后释放 |
+| GIF 背景 URL/canvas | 背景加载或首帧绘制失败、以及编码完成时立即释放背景 URL 并把 canvas 归零 |
 | 录制 tracks/rAF | 统一终态停止已创建的 tracks 并取消动画帧回调，晚到事件不重复清理 |
 | 录制定时器 | 统一终态取消录制时长和最终 flush 定时器，防止失败后再次操作编码器 |
+| GIF 逐帧定时器 | 每个 `setTimeout(0)` 边界后检查终态，失败后不再渲染后续帧 |
 | Toast 定时器 | 保留既有有界回调和状态检查，不增加共享 busy 状态或取消协议 |
 
 recordWebm retains duration/fps options, defaults, minimums, MIME selection,
-geometry-driven scene and encoder flush timing. This table describes existing
+geometry-driven scene and encoder flush timing. `exportGif` accepts the same
+optional duration/fps fields plus `maxWidth` and `pixelRatio`, defaults to the six-second motion
+at 15fps, and caps at 150 frames. The diagram is at most 1280px wide (the
+same scene cap as WebM); `pixelRatio` is GIF pixels per diagram pixel and
+defaults to the display's device pixel ratio, capped at 2. Frames after the
+first store only the rectangle that changed. It samples the shared `createMotionScene`/
+`drawMotionFrame` timeline. It yields between frames, quantizes with a
+median-cut palette plus serpentine Floyd–Steinberg dithering, and writes one
+looping GIF89a with NETSCAPE2.0. This table describes existing
 paths; it does not add universal recovery from arbitrary browser API exceptions.
 
 `export-browser.test.mjs` exercises native menu input, unavailable formats,
 auto-open/themes, real semantic cards, clipboard call order/fallback, raster
 failures/retry, synchronous serialization failure, real WebM decode and recorder
-failure cleanup. It intercepts download and clipboard boundaries without changing
+failure cleanup, and real GIF decode with background/canvas/draw failure cleanup. It intercepts download and clipboard boundaries without changing
 production serialization. `excalidraw-export-browser.test.mjs` compares offline
 downloads against the CLI after theme, preset and focus changes.
 `export-cleanup-browser.test.mjs` supplies five-mode
@@ -1065,6 +1078,12 @@ isolated clone tests supplement them for restoration and idempotence.
 菜单沿用原有错误提示、失败回执与 WebM 禁用规则；接口调用之间互不清理对方资源。SVG 序列化发生在录制 Promise 之前，其同步异常契约保持不变。修复后的行为仅存在于重新生成的 HTML 中。
 
 回归入口：在仓库根目录设置 `ARCHIFY_CHROME` 后运行 `node --test test/export-browser.test.mjs`。该套件覆盖真实编码、故障边界、晚到事件、同页重试及并行调用；`node test/webm-artifact.smoke.mjs` 另行验证视频解码与实际帧变化。
+
+## GIF 导出
+
+菜单在 WebM 下方提供 GIF 入口（`data-format="gif"`），导出同一 `trace` 动效场景的循环 GIF89a。GIF 不依赖 `MediaRecorder`、ffmpeg 或网络请求，只要求追踪动画和 canvas 2D；默认 6 秒、15fps，最多 150 帧，图形宽度默认不超过 1280px（与 WebM 相同的场景上限），传入较小的 `maxWidth` 可以缩小画布。每个图形像素默认对应导出所用屏幕的设备像素比个 GIF 像素（最高 2 倍，单帧像素数另设上限），所以高清屏上导出的 GIF 和页面一样清晰，普通屏上也不会多出显示不出来的像素；`pixelRatio` 可手动指定倍率。
+
+`Archify.gif.exportGif(options)` 复用与 WebM 相同的 `createMotionScene`/`drawMotionFrame`，按固定时间步渲染、采样颜色、以中位切分调色板加蛇形 Floyd–Steinberg 抖动量化，并用页内 LZW 编码。调色板先按 5:5:5 合并色桶、再以像素数的平方根作权重切分：浅色主题里占绝大多数面积的近白底面不会耗光 256 个槽位，几百像素的标题、节点描边和文字墨色仍能拿到自己的调色板项（实测同帧深色文字平均映射亮度由约 172 降到约 68）；每帧的直方图按全部像素抽样；每个色桶以其像素最多的颜色作代表、每个色块的颜色按实际像素数加权，因此占大面积的平坦底色在调色板里有自己的精确颜色。量化时每个颜色都取真正的最近调色板项（查找表按颜色空间分格，格内八个角点结论一致才整格复用，跨界格继续细分到单个颜色值），误差只传给应得的相邻像素和通道；本身已落在某个调色板项上的像素直接输出该项并吸收传来的误差，不大于 2 级的误差直接丢弃，所以抖动只发生在渐变和柔和边缘内部，平坦表面保持纯色而不会出现斑点。背景加载失败、canvas 上下文不可用或绘制失败时 Promise 拒绝，背景 URL 在统一终态中释放一次、canvas 归零；菜单路径记录错误回执、禁用 GIF 项并提示，同页恢复后可以直接重试。连续帧只写入相对上一帧变化的矩形，未变化的位置记为透明色，体积随动画实际变化的面积而不是画面大小增长；某一帧里有像素由不透明变为透明时该帧整体写入，因为透明像素无法擦除已显示的内容。编码分两遍进行：第一遍渲染全部帧以采集颜色，第二遍边渲染边量化写入，不在内存里保存整段动画的像素。编码逐帧让出事件循环，因此默认时长导出不会一直阻塞页面。GIF 字节与时间戳不作为回归基线；测试用浏览器解码尺寸、按规范化偏移走完整文件的 GIF89a 块结构（全局色表 256 项、NETSCAPE2.0、每帧 GCE+图像块、结尾 0x3B）与故障清理作为断言；`test/export-gif-quantize.test.mjs` 直接检验量化器：最近色查找与暴力搜索逐色一致、误差到达正确的相邻像素、平坦背景在网格线与柔和边缘旁保持纯色、色桶代表色取像素最多的颜色，以及帧间差分（独立解码器把每个帧块解回来，核对变化矩形、透明填充、整帧回退与清除标志）。
 
 For required browser, output and package evidence, follow
 [Contributing](../CONTRIBUTING.md#local-setup-and-verification).

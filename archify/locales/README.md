@@ -18,7 +18,7 @@ No renderer or schema change is needed. Locale tags match case-insensitively;
 region and script variants (for example `zh-Hant`) are distinct tags and are
 never collapsed onto another catalog.
 
-All 10 bundled catalogs contain the same 600 keys. The i18n tests check
+All 10 bundled catalogs contain the same 606 keys. The i18n tests check
 keys and placeholders against `en.json`.
 
 | Locale | Origin | Review status |

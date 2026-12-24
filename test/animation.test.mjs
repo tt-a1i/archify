@@ -92,14 +92,62 @@ test('webm renders an explicit time-varying canvas scene instead of replaying on
   const html = await render('architecture', CASES.architecture, 'trace', 'signal-flow');
   const recordBlock = html.match(/function recordWebm\(options\)\s*\{[\s\S]*?\nvar menu\s*=/)?.[0] || '';
 
-  assert.match(recordBlock, /var motionScene\s*=\s*createMotionScene\(svg\)/);
-  assert.match(recordBlock, /drawMotionFrame\(ctx,\s*backgroundImage,\s*motionScene,\s*elapsed\)/);
-  assert.match(recordBlock, /getPointAtLength/);
+  assert.match(recordBlock, /var motionScene\s*=\s*createMotionScene\(svg\b/);
+  assert.match(recordBlock, /drawMotionFrame\(ctx,\s*backgroundImage,\s*motionScene,\s*0\)/);
+  assert.match(recordBlock, /drawMotionFrame\(ctx,\s*backgroundImage,\s*motionScene,\s*elapsed\s*\/\s*clockScale\)/);
+  assert.match(html, /getPointAtLength/);
   assert.match(recordBlock, /performance\.now\(\)/);
   assert.doesNotMatch(
     recordBlock,
     /function draw\(\)\s*\{[\s\S]*?ctx\.drawImage\(img,\s*0,\s*0,\s*canvas\.width,\s*canvas\.height\);[\s\S]*?requestAnimationFrame\(draw\)/,
   );
+});
+
+test('gif export reuses the shared motion scene and exposes a loopable menu entry', async () => {
+  const html = await render('workflow', CASES.workflow, 'trace', 'signal-flow');
+  assert.match(html, /data-format="gif"/);
+  assert.match(html, /Archify\.gif\s*=\s*\{\s*canExport:\s*canExportGif,\s*exportGif:\s*exportGif\s*\}/);
+  assert.match(html, /viewer\.export\.error\.gifRequirements/);
+  assert.match(html, /'GIF89a'/);
+  // The global colour table size lives in the low three bits of the packed
+  // field; leaving them at 0 makes every strict decoder read a 2-colour table.
+  assert.match(html, /bytes\.push\(0x80\s*\|\s*0x70\s*\|\s*0x07,\s*0,\s*0\)/);
+  const gifBlock = html.match(/function exportGif\(options\)\s*\{[\s\S]*?\nvar menu\s*=/)?.[0] || '';
+  // The GIF samples the same plan as the WebM recording: a Sequence plan or a
+  // Lifecycle walk, whichever the governor provides.
+  assert.match(gifBlock, /var plan\s*=\s*governor\s*&&\s*governor\.recordingPlan\s*\?\s*governor\.recordingPlan\(\)/);
+  assert.match(gifBlock, /createMotionScene\(svg,\s*plan,\s*secondsPerPlanSecond\)/);
+  assert.match(gifBlock, /drawGifMotionFrame\(ctx,\s*backgroundImage,\s*motionScene,\s*index,\s*interval,\s*clockScale\)/);
+  assert.match(gifBlock, /writeGifHeader\(bytes,\s*width,\s*height,\s*palette\)/);
+  assert.match(gifBlock, /writeGifFrame\(bytes,\s*width,\s*height,\s*delay,\s*indexes,\s*previous,\s*last\s*&&\s*clears\)/);
+  // Every frame is written as it is rendered; no frame pixels are kept.
+  assert.doesNotMatch(gifBlock, /frames\.push\(/);
+  assert.match(gifBlock, /URL\.revokeObjectURL\(sourceUrl\)/);
+  assert.match(html, /function gifLzwEncode\(indexes,\s*minCodeSize\)/);
+  // Light-theme frames are mostly near-white surfaces; the palette merges
+  // 5:5:5 buckets and weights them by area^(1/2) so small ink clusters still
+  // earn slots instead of being washed into white.
+  assert.match(html, /function gifBucketHistogram\(histogram\)/);
+  assert.match(html, /function gifBucketKey\(r,\s*g,\s*b\)/);
+  assert.match(html, /var GIF_RARITY_EXPONENT\s*=\s*0\.5;/);
+  assert.match(html, /function medianCutGifPalette\(entries,maxColors,weightOf\)/);
+  assert.match(html, /colors=medianCutGifPalette\(entries,available,function\(item\)\{\s*return item\.weight;\s*\}\)/);
+  // `maxWidth` (default 1280, the WebM scene cap) bounds the diagram's width;
+  // `pixelRatio` is GIF pixels per diagram pixel and follows the display's
+  // device pixel ratio, capped at 2 and by one frame's pixel budget.
+  assert.match(html, /var GIF_MAX_WIDTH\s*=\s*1280;/);
+  assert.match(html, /var GIF_MAX_PIXEL_RATIO\s*=\s*2;/);
+  assert.match(html, /var maxWidth=Math\.max\(2,\s*Number\(options\.maxWidth\)\s*\|\|\s*GIF_MAX_WIDTH\)/);
+  assert.match(gifBlock, /var sceneScale=Math\.min\(1,\s*maxWidth\/vb\.width\)/);
+  assert.match(gifBlock, /serializeSvg\(sceneScale\s*\*\s*pixelRatio\)/);
+  assert.match(gifBlock, /window\.devicePixelRatio/);
+  // Dithering must stay correct in the shipped bundle: errors go to the
+  // pixel and channel they belong to, each colour picks its true nearest
+  // entry, and pixels already on an entry absorb incoming error.
+  assert.match(html, /var neighbor=3\*\(x\+\(leftToRight\?1:-1\)\)/);
+  assert.match(html, /var below=3\*x;/);
+  assert.match(html, /new Int32Array\(262144\)\.fill\(-1\)/);
+  assert.match(html, /var own=colorCache\.lookup\(data\[offset\],data\[offset\+1\],data\[offset\+2\]\)/);
 });
 
 test('blueprint preset reaches every visual surface without changing the default', async () => {

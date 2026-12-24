@@ -756,8 +756,222 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   });
   };
 
+  const runGifLane = async (st) => {
+    const { run, load, click, record } = await createLane('gif', st);
+    const gifDecode = `(async()=>{const url=URL.createObjectURL(gifBlob),image=new Image();image.src=url;try{await image.decode();return {ok:true,width:image.naturalWidth,height:image.naturalHeight};}catch(e){return {ok:false,error:String(e&&e.message||e)};}finally{URL.revokeObjectURL(url);}})()`;
+    // Walk the whole file the way a strict decoder (Pillow, image viewers) does:
+    // if any header field or block length is wrong, a plain <img> decode still
+    // succeeds but the file fails to open elsewhere.
+    // Walk the whole file the way a strict decoder (Pillow, image viewers) does:
+    // if any header field or block length is wrong, a plain <img> decode still
+    // succeeds but the file fails to open elsewhere. Kept to ES5 syntax because
+    // the string is injected into the page as plain script.
+    const gifStrictParse = `window.parseGifStrict=function(bytes){
+        var p=0;
+        function u16(at){return bytes[at]|(bytes[at+1]<<8);}
+        var header='';
+        for(var i=0;i<6;i++)header+=String.fromCharCode(bytes[i]);
+        if(header!=='GIF89a')throw new Error('bad header');
+        p=6;var width=u16(p);p+=2;var height=u16(p);p+=2;var packed=bytes[p++];
+        var gctEntries=(packed&0x80)?1<<((packed&7)+1):0;
+        p+=2+gctEntries*3;var frames=0,loop=false,delays=[];
+        for(;;){
+          if(p>=bytes.length)throw new Error('missing trailer');
+          var intro=bytes[p++];
+          if(intro===0x3b)break;
+          if(intro===0x21){
+            var label=bytes[p++];
+            if(label===0xf9){delays.push(u16(p+1));p+=6;}
+            else{
+              var appLen=bytes[p];
+              var app='';
+              for(var k=1;k<=appLen;k++)app+=String.fromCharCode(bytes[p+k]);
+              if(app==='NETSCAPE2.0')loop=true;
+              p+=appLen+1;
+              var n=bytes[p++];
+              while(n){p+=n;n=bytes[p++];}
+            }
+          }else if(intro===0x2c){
+            p+=8;var flags=bytes[p++];
+            if(flags&0x80)p+=3*(1<<((flags&7)+1));
+            var mcs=bytes[p++];if(mcs!==8)throw new Error('unexpected minCodeSize '+mcs);
+            var m=bytes[p++];
+            while(m){p+=m;m=bytes[p++];}
+            frames++;
+          }else throw new Error('unexpected block 0x'+intro.toString(16)+' at '+(p-1));
+        }
+        if(p!==bytes.length)throw new Error('trailing bytes '+(bytes.length-p));
+        return {header:header,width:width,height:height,gctEntries:gctEntries,loop:loop,frames:frames,delays:delays};
+      };`;
+
+    await st.test('GIF export encodes a real looping animation and releases its resources', async () => {
+      await load();
+      await run(gifStrictParse);
+      assert.equal(await run('typeof parseGifStrict'), 'function');
+      assert.equal(await run('Archify.gif.canExport()'), true);
+      const result = await run(`(async()=>{
+        const blob=await Archify.gif.exportGif({duration:500,fps:8});
+        window.gifBlob=blob;
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        return {type:blob.type,size:blob.size,head:String.fromCharCode(...bytes.slice(0,6)),
+          width:bytes[6]|(bytes[7]<<8),height:bytes[8]|(bytes[9]<<8),trailer:bytes[bytes.length-1]===0x3b,
+          loop:new TextDecoder().decode(bytes).includes('NETSCAPE2.0')};
+      })()`);
+      assert.equal(result.type, 'image/gif');
+      assert.ok(result.size > 0);
+      assert.equal(result.head, 'GIF89a');
+      assert.equal(result.trailer, true);
+      assert.equal(result.loop, true);
+      assert.ok(result.width > 0 && result.width <= 1280 && result.width % 2 === 0, JSON.stringify(result));
+      assert.ok(result.height > 0 && result.height % 2 === 0, JSON.stringify(result));
+      const decoded = await run(gifDecode);
+      assert.deepEqual(decoded, { ok: true, width: result.width, height: result.height });
+      const parsed = await run('(async()=>parseGifStrict(new Uint8Array(await window.gifBlob.arrayBuffer())))()').catch(error => ({ error: String(error && error.message || error) }));
+      // Rounds to Math.round(duration/1000*fps), floored at the two-frame minimum.
+      assert.ok(!parsed.error, JSON.stringify(parsed));
+      assert.equal(parsed.header, 'GIF89a');
+      assert.equal(parsed.gctEntries, 256, 'global colour table declares all 256 palette entries');
+      assert.equal(parsed.loop, true);
+      assert.equal(parsed.width, result.width);
+      assert.equal(parsed.height, result.height);
+      assert.equal(parsed.frames, Math.max(2, Math.round(500 / 1000 * 8)), 'one image block per sampled frame');
+      assert.ok(parsed.delays.every(delay => delay >= 2), JSON.stringify(parsed.delays));
+      const state = await record('gif-real');
+      assert.ok(state.urls.length > 0);
+      assert.ok(state.urls.every(u => u.revoked));
+      assert.deepEqual(state.tracks, []);
+      assert.deepEqual(state.console, []);
+      // `maxWidth` trades clarity for file size: a 320px cap yields a
+      // narrower canvas and a smaller file than the default 1280px scene.
+      const capped = await run(`(async()=>{
+        const blob=await Archify.gif.exportGif({duration:500,fps:8,maxWidth:320});
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        return {width:bytes[6]|(bytes[7]<<8),height:bytes[8]|(bytes[9]<<8),size:blob.size};
+      })()`);
+      assert.ok(capped.width > 0 && capped.width <= 320 && capped.width % 2 === 0, JSON.stringify(capped));
+      assert.ok(capped.width < result.width, JSON.stringify({ capped, result }));
+      assert.ok(capped.size < result.size, JSON.stringify({ capped, result }));
+      const cappedState = await record('gif-max-width');
+      assert.ok(cappedState.urls.every(u => u.revoked));
+      assert.deepEqual(cappedState.console, []);
+      // `pixelRatio` is GIF pixels per diagram pixel; the default follows the
+      // display (1 here), so asking for 2 doubles the canvas both ways.
+      const dense = await run(`(async()=>{
+        const blob=await Archify.gif.exportGif({duration:500,fps:8,pixelRatio:2});
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        return {width:bytes[6]|(bytes[7]<<8),height:bytes[8]|(bytes[9]<<8),size:blob.size};
+      })()`);
+      assert.equal(dense.width, result.width * 2, JSON.stringify({ dense, result }));
+      assert.equal(dense.height, result.height * 2, JSON.stringify({ dense, result }));
+      const denseState = await record('gif-pixel-ratio');
+      assert.ok(denseState.urls.every(u => u.revoked));
+      assert.deepEqual(denseState.console, []);
+      // The page stays responsive while a longer export runs: the encoder
+      // yields between frames, so timers keep firing until the blob arrives.
+      const responsive = await run(`(async()=>{
+        let ticks=0, stop=false;
+        const timer=()=>{ticks++;if(!stop)setTimeout(timer,0);};
+        setTimeout(timer,0);
+        const started=performance.now();
+        const blob=await Archify.gif.exportGif({duration:1500,fps:8});
+        stop=true;
+        return {ticks,ms:Math.round(performance.now()-started),size:blob.size};
+      })()`);
+      assert.ok(responsive.ticks >= 8, 'timers ran between frames: ' + JSON.stringify(responsive));
+      assert.ok(responsive.size > 0);
+      const responsiveState = await record('gif-responsive');
+      assert.ok(responsiveState.urls.every(u => u.revoked));
+      assert.deepEqual(responsiveState.console, []);
+    });
+
+    await st.test('menu GIF export writes its receipt and downloads the default-duration GIF', async () => {
+      await load();
+      await run('Archify.exportMenu.open()');
+      await click('[data-format="gif"]');
+      await run('exportWait(()=>exportDownloads.length===1,20000)');
+      const state = await record('gif-download');
+      assert.equal(state.active, 'btn-export');
+      assert.equal(state.receipt['data-last-export-format'], 'gif');
+      assert.equal(state.receipt['data-last-export-canonical'], 'true');
+      assert.deepEqual(state.console, []);
+      assert.ok(state.downloads[0].name.endsWith('.gif'));
+      assert.equal(state.downloads[0].type, 'image/gif');
+      assert.equal(await run('Number(document.documentElement.dataset.lastMotionBytes)===exportDownloads[0].blob.size&&exportDownloads[0].blob.size>0'), true);
+      assert.deepEqual(state.tracks, []);
+      assert.deepEqual(state.urls.map(u => u.revoked), [true, false], 'the SVG background is released immediately; the download URL later');
+      await run('exportWait(()=>[...exportUrls.values()].every(u=>u.revoked))');
+      if (evidence) {
+        // A full-size GIF is too many elements for a by-value array over CDP;
+        // hand it back as base64 in 32 KiB slices instead.
+        const base64 = await run(`(async()=>{
+          const bytes=new Uint8Array(await exportDownloads[0].blob.arrayBuffer());
+          let binary='';
+          for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+          return btoa(binary);
+        })()`);
+        fs.writeFileSync(path.join(evidence, 'gif-export.gif'), Buffer.from(base64, 'base64'));
+      }
+    });
+
+    await st.test('GIF export cleans up after background, canvas and draw failures and recovers', async () => {
+      await load();
+      for (const fault of ['image', 'context-null', 'draw']) {
+        await load();
+        await run(`(()=>{
+          window.gifOriginals={Image,context:HTMLCanvasElement.prototype.getContext,draw:CanvasRenderingContext2D.prototype.drawImage};
+          window.gifFault=${JSON.stringify(fault)};
+          window.restoreGifFault=()=>{window.Image=gifOriginals.Image;HTMLCanvasElement.prototype.getContext=gifOriginals.context;
+            CanvasRenderingContext2D.prototype.drawImage=gifOriginals.draw;};
+          if(gifFault==='image')window.Image=class {set src(value){queueMicrotask(()=>this.onerror&&this.onerror());}};
+          if(gifFault==='context-null')HTMLCanvasElement.prototype.getContext=()=>null;
+          if(gifFault==='draw')CanvasRenderingContext2D.prototype.drawImage=()=>{throw new Error('gif draw boundary');};
+        })()`);
+        const outcome = await run(`Promise.race([
+          Archify.gif.exportGif({duration:250,fps:5}).then(blob=>({status:'resolved',bytes:blob.size}),error=>({status:'rejected',message:error.message})),
+          new Promise(resolve=>setTimeout(()=>resolve({status:'pending'}),3000))
+        ])`);
+        assert.equal(outcome.status, 'rejected', JSON.stringify(outcome));
+        if (fault === 'context-null') assert.equal(outcome.message, '2D canvas context unavailable for GIF');
+        if (fault === 'draw') assert.equal(outcome.message, 'gif draw boundary');
+        if (fault === 'image') assert.equal(outcome.message, 'SVG background could not be loaded for GIF export');
+        const state = await record('gif-boundary-' + fault);
+        assert.deepEqual(state.downloads, []);
+        assert.ok(state.urls.length > 0);
+        assert.ok(state.urls.every(u => u.revoked));
+        assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), [1]);
+      }
+
+      await load();
+      await run(`(()=>{
+        window.gifOriginals={context:HTMLCanvasElement.prototype.getContext};
+        HTMLCanvasElement.prototype.getContext=()=>null;
+        window.restoreGifFault=()=>{HTMLCanvasElement.prototype.getContext=gifOriginals.context;};
+      })()`);
+      const failed = await run(`Archify.exportMenu.run('gif').then(()=>true,()=>false)`);
+      assert.equal(failed, true, 'menu handles the failure and resolves');
+      assert.equal(await run(`exportWait(()=>{const el=document.querySelector('.archify-toast');return Boolean(el&&el.textContent.trim()==='GIF unavailable in this browser');})`), undefined);
+      const failedState = await record('gif-menu-boundary');
+      assert.equal(failedState.receipt['data-last-export-error-format'], 'gif');
+      assert.equal(failedState.receipt['data-last-export-error'], '2D canvas context unavailable for GIF');
+      assert.equal(failedState.receipt['data-last-export-format'], undefined);
+      assert.deepEqual(failedState.downloads, []);
+      assert.deepEqual(await run(`(()=>{const b=document.querySelector('[data-format="gif"]');return {disabled:b.disabled,opacity:b.style.opacity,title:b.title};})()`),
+        { disabled: true, opacity: '0.5', title: 'GIF unavailable in this browser' });
+      assert.ok(failedState.urls.every(u => u.revoked));
+
+      await run('restoreGifFault()');
+      const retry = await run(`Archify.gif.exportGif({duration:250,fps:5}).then(blob=>({status:'resolved',bytes:blob.size}),error=>({status:'rejected',message:error.message}))`);
+      assert.equal(retry.status, 'resolved', JSON.stringify(retry));
+      assert.ok(retry.bytes > 0);
+      const retried = await record('gif-recovered');
+      assert.ok(retried.urls.every(u => u.revoked));
+      assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), [1, 1]);
+    });
+  };
+
   await Promise.all([
     t.test('menu, clipboard, semantic cards, SVG/raster sizing and presets', runMenuAndStaticLane),
     t.test('WebM recording lifecycles, receipts and fault cleanup', runRecordingLane),
+    t.test('GIF export lifecycles, receipts and fault cleanup', runGifLane),
   ]);
 });
