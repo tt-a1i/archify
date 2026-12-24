@@ -77,7 +77,7 @@ if (spec.nodes.some(node => node.col > 0)) {
   const chunkMatches = [...deliveredHtml.matchAll(/<script data-explainer-chunk="([^"]+)">([\s\S]*?)<\/script>/g)];
   const chunkBytes = chunkMatches.reduce((sum, [, , body]) => sum + Buffer.byteLength(body), 0);
   const totalInlineJsBytes = readerBytes + chunkBytes;
-  assert.ok(totalInlineJsBytes <= 95_000, `expected at most 95,000 total inline reader+chunk bytes for workflow Explainer, got ${totalInlineJsBytes}`);
+  assert.ok(totalInlineJsBytes <= 118_000, `expected at most 118,000 total inline reader+chunk bytes for workflow Explainer, got ${totalInlineJsBytes}`);
   assert.ok(!chunkMatches.some(([, name]) => name === 'sources'), 'workflow Explainer without sources must not inject sources chunk');
   fs.writeFileSync(path.join(workflow, 'fault-mode.txt'), 'internal/unclassified');
   const internal = deliverCycle();

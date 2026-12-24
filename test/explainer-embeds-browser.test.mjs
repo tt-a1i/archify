@@ -339,7 +339,7 @@ test('Explainer follow-ups keep authored anchors through walkthrough and referen
   })`),true,'the authored diagram still launches the native Viewer');
   await closeNativeDiagram(browser);
 
-  await activate('#audit-steps .walk-start');
+  await activate('#ask-title .walk-start');
   assert.equal(await read('document.querySelector(".walk-count").textContent'),'1 / 2');
   await read(`(() => {
    const step=document.querySelector('#read-audit'), range=document.createRange();
@@ -403,25 +403,27 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   const result=await pageValue(browser,`(function(){
    const terms=[...document.querySelectorAll('#why .term')].map(t=>t.textContent);
+   const defaultOverview=!document.querySelector('#native .diagram-preview').classList.contains('focusing')&&!document.querySelector('#flow .diagram-preview').classList.contains('focusing');
    const redis=document.querySelector('#why .term[data-node="redis"]');redis.dispatchEvent(new MouseEvent('mouseenter'));
    const lit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);redis.dispatchEvent(new MouseEvent('mouseleave'));
-   const step=document.querySelector('#return-step');step.dispatchEvent(new MouseEvent('mouseenter'));const stepHover=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);step.dispatchEvent(new MouseEvent('mouseleave'));const cleared=!document.querySelector('#native .reader-highlight');
-   const steps=document.querySelector('ol.steps').previousElementSibling;steps.click();
-   const firstCurrent=document.querySelector('.walk-current')?.id,firstStepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId),firstFlowLit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
-   document.querySelector('.walk-bar [data-walk=next]').click();
-   const current=document.querySelector('.walk-current')?.id,stepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
-   document.querySelector('.walk-bar [data-walk=end]').click();const ended=!document.querySelector('.walk-bar')&&!document.querySelector('.walk-current');
-   const messages=document.querySelector('#native figcaption .walk-start');messages.click();
-   const text=document.querySelector('.walk-text').textContent;
-   return {terms,lit,stepHover,cleared,firstCurrent,firstStepLit,firstFlowLit,current,stepLit,ended,text};})()`);
+   const dirItem=document.querySelector('#how [data-dir="1"]');dirItem.dispatchEvent(new MouseEvent('mouseenter'));const stepHover=[...document.querySelectorAll('#native .walk-soft-preview')].map(e=>e.dataset.nodeId||e.dataset.edgeId);dirItem.dispatchEvent(new MouseEvent('mouseleave'));const cleared=!document.querySelector('#native .walk-soft-preview')&&!document.querySelector('#native .reader-highlight');
+   document.querySelector('#how .walk-start').click();
+   const firstCurrent=document.querySelector('#how .walk-current')?.id,firstStepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId),firstFlowLit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
+   document.querySelector('#how .walk-bar [data-walk=next]').click();
+   const current=document.querySelector('#how .walk-current')?.id,stepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
+   document.querySelector('#how [data-walk-gran=message]').click();
+   const text=document.querySelector('#how .walk-text').textContent;
+   document.querySelector('#how .walk-bar [data-walk=end]').click();const ended=!document.querySelector('#how .walk-bar')&&!document.querySelector('#how .walk-current')&&!document.querySelector('#native .diagram-preview').classList.contains('focusing');
+   return {defaultOverview,terms,lit,stepHover,cleared,firstCurrent,firstStepLit,firstFlowLit,current,stepLit,ended,text};})()`);
+  assert.equal(result.defaultOverview,true,'diagrams start in 100% un-dimmed full-diagram overview');
   assert.deepEqual(result.terms,['API','Redis'],'each name is linked once per panel');
   assert.deepEqual(result.lit,['redis']);
-  const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#flow figcaption .walk-start');start.click();const hidden=start.hidden;document.querySelector('.walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('.walk-text').textContent;document.querySelector('.walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:!start.hidden&&!document.querySelector('.walk-bar')};})()`);
-  assert.equal(flowWalk.hidden,true,'the walk bar replaces the start button');
+  const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#triage .walk-start');start.click();const hidden=!document.querySelector('#triage .walk-start');document.querySelector('#triage .walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('#triage .walk-text').textContent;document.querySelector('#triage .walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:Boolean(document.querySelector('#triage .walk-start'))&&!document.querySelector('#triage .walk-bar')};})()`);
+  assert.equal(flowWalk.hidden,true,'the gallery capsule replaces the overview start pill while stepping');
   assert.equal(flowWalk.text,'Check signal');
   assert.ok(flowWalk.lit.includes('check')&&flowWalk.lit.includes('alert')&&flowWalk.lit.length>=3,JSON.stringify(flowWalk.lit));
   assert.equal(flowWalk.restored,true);
-  assert.deepEqual(result.stepHover.sort(),['redis','redis-to-api-1'],'hovering anywhere in a step lights its node and edge');
+  assert.ok(result.stepHover.includes('redis')&&result.stepHover.includes('redis-to-api-1'),'hovering a directory step softly previews its node and edge without dimming the full diagram');
   assert.equal(result.cleared,true);
   assert.equal(result.firstCurrent,'read-step');
   assert.ok(result.firstStepLit.includes('api-to-redis-1'),'step walkthrough follows explicit target over prose link');
@@ -429,15 +431,17 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   assert.equal(result.current,'return-step');
   assert.ok(result.stepLit.includes('redis-to-api-1'));
   assert.equal(result.ended,true);
-  assert.equal(result.text,'API → Redis: Read cache');
-  const placement=`(function(){const guide=document.querySelector('#how .guided'),figure=guide.querySelector('.guide-figure').getBoundingClientRect(),text=guide.querySelector('.guide-text').getBoundingClientRect();return {beside:guide.classList.contains('beside'),right:figure.left>=text.right,above:figure.bottom<=text.top,fit:guide.querySelector('.diagram-preview').dataset.diagramFit};})()`;
-  assert.deepEqual(await pageValue(browser,placement),{beside:true,right:true,above:false,fit:'fit'},'steps read beside the diagram they walk through');
+  assert.equal(result.text,'Redis → API: Return cache');
+  const placement=`(function(){const stage=document.querySelector('#how .guide-stage'),figure=stage.querySelector('.block-diagram').getBoundingClientRect(),tray=stage.querySelector('.walk-tray').getBoundingClientRect();return {above:figure.bottom<=tray.top+2,fit:stage.querySelector('.diagram-preview').dataset.diagramFit};})()`;
+  assert.deepEqual(await pageValue(browser,placement),{above:true,fit:'fit'},'the gallery tray sits directly below the full-width diagram');
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
   await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-  assert.deepEqual(await pageValue(browser,placement),{beside:false,right:false,above:true,fit:'fit'},'without room for both, the diagram wraps above its steps');
-  await pageValue(browser,`document.querySelector('#native .diagram-preview [data-node-id="redis"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
+  assert.deepEqual(await pageValue(browser,placement),{above:true,fit:'fit'},'responsive narrow viewports preserve the integrated vertical stage');
+  const canvasClickExit=await pageValue(browser,`(function(){const pv=document.querySelector('#native .diagram-preview');pv.querySelector('[data-node-id="redis"]').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));const entered=pv.classList.contains('focusing');pv.querySelector('svg').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));const exited=!pv.classList.contains('focusing');return {entered,exited};})()`);
+  assert.deepEqual(canvasClickExit,{entered:true,exited:true},'clicking a node enters step focus and clicking blank canvas exits back to full diagram');
+  await pageValue(browser,`document.querySelector('#native .diagram-preview [data-node-id="redis"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
   let focused;for(let attempt=0;attempt<40;attempt++){focused=await inspectNativeViewer(browser);if(focused.available&&focused.nodes.includes('redis'))break;await new Promise(resolve=>setTimeout(resolve,50));}
-  assert.deepEqual(focused.nodes,['redis'],'a node clicked in the preview opens the interactive view focused on it');
+  assert.deepEqual(focused.nodes,['redis'],'double-clicking a node in the gallery preview opens the interactive view focused on it');
   await keyboardActivate(browser,'[data-close-diagram]');
   const style=await pageValue(browser,`(function(){const toggle=document.querySelector('[data-style-toggle]');toggle.click();const open=!document.querySelector('.style-options').hidden&&toggle.getAttribute('aria-expanded')==='true';document.querySelector('[data-style-choice=swiss]').click();return {open,closed:document.querySelector('.style-options').hidden,style:document.documentElement.dataset.style,label:document.querySelector('[data-style-label]').textContent,checked:document.querySelector('[data-style-choice=swiss]').getAttribute('aria-checked'),saved:localStorage.getItem('archify-explainer-style')};})()`);
   assert.deepEqual(style,{open:true,closed:true,style:'swiss',label:'Swiss',checked:'true',saved:'swiss'});

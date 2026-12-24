@@ -56,7 +56,7 @@ export const EXPLAINER_EXPORT_OMIT = Object.freeze({
     'walk-start', 'interactive', 'diagram-fit-status', 'source-card',
   ]),
   attrs: Object.freeze([
-    'data-archify-update-notice', 'data-archify-update-notice-style', 'data-follow-up-ui',
+    'data-archify-update-notice', 'data-archify-update-notice-style', 'data-follow-up-ui', 'data-walk-ui',
   ]),
 });
 
