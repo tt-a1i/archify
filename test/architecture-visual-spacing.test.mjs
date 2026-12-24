@@ -11,7 +11,7 @@ import {
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
 import { frameChannelPlacement, improvesOutlineRuns } from '../archify/renderers/architecture/frame-lane-placement.mjs';
-import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
+import { automaticGeometry, layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { tryFrameChannel } from '../archify/renderers/architecture/render-architecture.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { diagramTemplate, renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
@@ -357,6 +357,45 @@ test('automatic deployment render preserves the checked frame-channel topology',
   const original = await render();
   assert.ok(original.choice, 'the fallback must still report the selected layout');
   assert.equal(original.choice.postSelectionAdjustment, undefined);
+});
+
+test('an automatic layout winner omits the selected-layout metadata', async t => {
+  const cards = [
+    ['client', 'external', 'Customer', 'Browser session', 'User'],
+    ['web', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
+    ['agent', 'backend', 'Assistant', 'Internal ingress', 'App'],
+    ['db', 'database', 'Account database', 'Private network', 'Data'],
+    ['model', 'cloud', 'Model service', 'Private endpoint', 'AI'],
+    ['index', 'database', 'Catalog search', 'Private endpoint', 'Data'],
+  ];
+  // Five connections leave no layered tier plan, so only the automatic placement competes.
+  const arch = diagram(cards.map(([id]) => id), [
+    ['client', 'web', 'HTTPS'], ['web', 'agent', 'Internal HTTPS'], ['agent', 'db', 'SQL'],
+    ['agent', 'model', 'Inference'], ['agent', 'index', 'Search'],
+  ], [cards.map(([id]) => id), ['db', 'model', 'index']]);
+  arch.meta.engineering_profile = 'deployment-ownership';
+  arch.components = cards.map(([id, type, label, sublabel, tag]) => ({ id, type, label, sublabel, tag }));
+  assert.equal(automaticGeometry(arch), true);
+  assert.deepEqual(layeredPlans(arch), []);
+  const dir = mkdtempSync(join(tmpdir(), 'archify-automatic-winner-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
+  writeFileSync(input, JSON.stringify(arch));
+  const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = readFileSync(output, 'utf8');
+  const svg = extractCanonicalSvg(html);
+  const checked = checkRenderOutputHtml(html);
+  assert.ok(checked.ok);
+  assert.deepEqual(checked.composition.issues, []);
+  // Prove the automatic candidate is accepted, so the omission comes from the
+  // automatic strategy guard and not from a rejected candidate falling back.
+  const plan = compileArchitecture(arch, { discoverFixes: false });
+  plan.validateArchitecture();
+  const artifact = { diagram: arch, meta: arch.meta, diagramType: 'architecture', template: diagramTemplate(skillRoot) };
+  assert.ok(checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: plan.renderSvg() })).ok);
+  assert.deepEqual([...plan.frameChannelCandidates()], []);
+  assert.equal(svg.includes('data-layout-choice'), false);
 });
 
 test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
