@@ -657,4 +657,130 @@ export const pageFaqs = {
       ],
     },
   ],
+  'drawio-alternative': [
+    {
+      question: [
+        'Is draw.io the only AI-generated diagram tool that stays editable after generation?',
+        '是不是只有 draw.io 生成的架构图在交付后还能继续编辑？',
+      ],
+      answer: [
+        'No. Every native Archify HTML diagram includes built-in offline Shift+E Direct Edit with zero server or LLM calls. Seven diagram families (architecture, workflow, dataflow, lifecycle, erd, class, tree) support movable node dragging with magnetic alignment guides, while three time-locked families (sequence, timeline, waterfall) support inline label and style edits without breaking axis proportions.',
+        '不是。每份 Archify 原生 HTML 架构图都内置免服务端、免大模型调用的离线 Shift+E Direct Edit 模式。其中 7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持 movable 磁吸拖拽移动，3 类时序/时间轴图型（sequence、timeline、waterfall）支持行内标签与样式微调并锁定比例几何。',
+      ],
+    },
+    {
+      question: [
+        'Does clicking Done in Archify Direct Edit overwrite my original HTML or JSON source?',
+        '在 Archify Direct Edit 中点击 Done 会覆盖磁盘上的原 HTML 或 JSON 吗？',
+      ],
+      answer: [
+        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible. Because draft saving requires working browser localStorage and fails silently if storage is blocked or full, download .patch.json before closing to keep a portable browser-side record of your visual edits (note: this Viewer export uses a separate schema from CLI build --patch and is not replayed by it).',
+        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 localStorage 可写且失败时不会提示，请在关闭前下载 .patch.json 留存浏览器侧微调记录（注意：查看器导出的 schema 与 CLI build --patch 不同，不能直接传给 build --patch 重放）。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify export editable .excalidraw or PowerPoint (.pptx) files?',
+        'Archify 支持导出可编辑的 .excalidraw 或 PowerPoint（.pptx）吗？',
+      ],
+      answer: [
+        'Yes to both, with clear scope: native .excalidraw export is available in both the browser Viewer Export menu and the CLI (archify export-excalidraw), preserving ERD field change markers. Editable .pptx Story decks are CLI-only via archify story pptx and are not inside the browser Viewer Export menu.',
+        '两者都支持，但入口边界清晰：原生 .excalidraw 导出同时内置于浏览器查看器 Export 菜单与 CLI（archify export-excalidraw），并保留 ERD 字段变更标记；可编辑 .pptx Story 演示稿仅通过 CLI 的 archify story pptx 提供，不在浏览器查看器菜单中。',
+      ],
+    },
+    {
+      question: [
+        'When should I still choose draw.io or drawio-skill over Archify?',
+        '什么情况下依然应该选择 draw.io 或 drawio-skill 而不是 Archify？',
+      ],
+      answer: [
+        'Choose draw.io (diagrams.net) or drawio-skill when you want Visio-style blank-canvas freeform drawing, specialized vendor icon stencils (AWS/GCP/Azure/Cisco/BPMN), unrestricted dragging on sequence or timeline charts, or when your team already maintains .drawio XML files as its canonical documentation format.',
+        '如果你需要 Visio 式空白画布自由绘图、海量行业专用图元库（AWS/GCP/Azure/Cisco/BPMN）、在时序/时间轴图上无限制自由拖动，或者团队已将 .drawio XML 作为规范文档资产，请直接选择 draw.io（diagrams.net）或 drawio-skill。',
+      ],
+    },
+  ],
+  'excalidraw-alternative': [
+    {
+      question: [
+        'Why do raw LLM-generated Excalidraw JSON diagrams often overlap or drift?',
+        '为什么大模型直接生成的 Excalidraw JSON 经常重叠或箭头跑偏？',
+      ],
+      answer: [
+        'Excalidraw JSON encodes raw x, y, width, height, and point arrays. Without real text-width measurement or a deterministic layout solver, LLMs guess coordinates and fail to update every connected arrow when loops or CJK labels are added. Archify avoids this by letting the agent emit typed semantic JSON, solving routing deterministically, and verifying layout in a real browser before delivery.',
+        'Excalidraw JSON 存储的是绝对像素坐标（x、y、宽高与折线点数组）。缺少真实字宽测量与确定性布局求解器时，大模型只能靠猜测排布，一旦出现回边或中文标签就容易碰撞错位。Archify 让 Agent 只输出类型化语义 JSON，由确定性引擎负责布线并在真实浏览器校验后再交付。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify produce a hand-drawn look and export directly to Excalidraw?',
+        'Archify 能生成手绘风格并直接导出原生 .excalidraw 吗？',
+      ],
+      answer: [
+        'Yes. Press S in any generated Archify HTML Viewer to switch among 8 SVG presets, including 4 hand-drawn styles (sketch, pastel, playbook, notebook). When you want editable canvas elements, export native .excalidraw in one click from the Viewer Export menu or via archify export-excalidraw — preserving ERD field change markers.',
+        '可以。在任意生成的 Archify HTML 查看器中按 S 键，即可在 8 套 SVG 预设（含 4 套手绘风：sketch、pastel、playbook、notebook）间即时切换。如需在白板里继续自由编辑，可通过查看器 Export 菜单或 CLI 的 archify export-excalidraw 一键导出原生 .excalidraw，并保留 ERD 字段变更标记。',
+      ],
+    },
+    {
+      question: [
+        'Can I tweak an Archify diagram offline without leaving the HTML file?',
+        '不离开离线 HTML 文件也能直接微调 Archify 图表吗？',
+      ],
+      answer: [
+        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); download .patch.json before closing to keep a browser-side record of those visual tweaks.',
+        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示），关闭前请先下载 .patch.json 留存浏览器侧微调记录。',
+      ],
+    },
+    {
+      question: [
+        'When does Excalidraw or Excalidraw MCP still win over Archify?',
+        '什么场景下 Excalidraw 或 Excalidraw MCP 依然比 Archify 更合适？',
+      ],
+      answer: [
+        'Excalidraw wins whenever live multiplayer whiteboard brainstorming, sticky-note ideation, rough UI wireframes, or embedded personal note canvases (such as Obsidian Excalidraw) are the goal. Archify complements it by producing clean, pre-routed architecture diagrams that export cleanly to .excalidraw when collaboration starts.',
+        '当核心需求是多人实时白板头脑风暴、便利贴共创、粗糙 UI 线框图，或嵌在 Obsidian 等个人知识库里随手涂鸦时，Excalidraw 依然更合适。Archify 与它互补：先用确定性引擎排准复杂架构，需要团队共创时再一键导出 .excalidraw 接力。',
+      ],
+    },
+  ],
+  'codebase-architecture-diagram': [
+    {
+      question: [
+        'How does Archify generate an architecture diagram from a codebase without uploading code?',
+        'Archify 如何在不上传代码的情况下从本地代码库生成架构图？',
+      ],
+      answer: [
+        'Run archify code-analysis prepare locally on your working tree or two local Git commit SHAs. It statically parses imports, calls, cycles, and boundaries with zero LLM tokens, zero Archify cloud backend, and without executing target repository code, hooks, or package scripts. When you optionally ask Claude Code, Codex, or Cursor to explain the findings, prompts go only to the LLM provider you configure (including local Ollama/vLLM).',
+        '在本地工作目录或任意两个本地 Git commit SHA 上运行 archify code-analysis prepare。它以零 LLM Token、零 Archify 云端上传静态解析导入、调用、循环依赖与分层边界，绝不执行目标仓库代码、hook 或构建脚本。若再让 Claude Code、Codex 或 Cursor 生成说明，提示词仅发往你自己配置的模型服务（支持本地 Ollama/vLLM）。',
+      ],
+    },
+    {
+      question: [
+        'Which languages are supported locally vs inside archify-action CI?',
+        '本地代码分析与 CI 中的 archify-action 分别支持哪些语言？',
+      ],
+      answer: [
+        'Local code-analysis prepare supports 8 language adapters: ts (JS/TS), py (Python 3.8–3.15), java, and kotlin (Node.js only — no JDK or kotlinc needed for kotlin), plus go, rust, c, and cpp using local toolchains. The official GitHub Action archify-action (integrations/github-action/action.yml) currently bundles ts, py, java, and kotlin for fail-on-drift CI checks.',
+        '本地 code-analysis prepare 支持 8 种语言适配器：ts（JS/TS）、py（Python 3.8–3.15）、java 与 kotlin（仅需 Node.js，kotlin 无需 JDK/kotlinc），以及依赖本地工具链的 go、rust、c 与 cpp。官方 GitHub Action archify-action（integrations/github-action/action.yml）目前内置 ts、py、java 与 kotlin 防漂移检查。',
+      ],
+    },
+    {
+      question: [
+        'Are the generated codebase diagrams backed by clickable file:line provenance?',
+        '生成的代码库架构图是否带有可点击的 file:line 源码溯源？',
+      ],
+      answer: [
+        'Yes. Archify attaches repository-relative paths, line ranges, and commit SHAs directly to nodes and edges. Public repositories can link straight to pinned-commit GitHub permalinks, while private repositories keep paths local. You can inspect verified examples across Dify, Ollama, Gemini CLI, LangGraph, MCP TS SDK, and Codex in the Cases library.',
+        '是。Archify 会把相对文件路径、行号范围与提交 SHA 直接绑定到节点与连线上。公开仓库可生成固定提交的 GitHub 永久链接，私有仓库则完全保留在本地路径中。你可以在案例库中直接核验 Dify、Ollama、Gemini CLI、LangGraph、MCP TS SDK 与 Codex 等真实开源案例。',
+      ],
+    },
+    {
+      question: [
+        'How does Archify compare with SaaS tools like GitDiagram or DeepWiki?',
+        'Archify 与 GitDiagram、DeepWiki 等云端 SaaS 工具相比如何取舍？',
+      ],
+      answer: [
+        'GitDiagram and DeepWiki are faster when you want zero-setup browsing of an unfamiliar public GitHub repository directly in a cloud browser. Archify wins for private or air-gapped repos, zero-token 8-language static analysis, clickable file:line provenance, offline Shift+E Direct Edit with .excalidraw and CLI .pptx exports, and automated PR drift gates via archify-action.',
+        '如果你想零安装速览一个陌生的公开 GitHub 仓库，GitDiagram 或 DeepWiki 更快捷。一旦涉及私有仓或隔离内网、零 Token 8 语言静态分析、可点击 file:line 源码溯源、离线 Shift+E 编辑与 .excalidraw / CLI .pptx 导出，或 PR 自动防漂移门禁（archify-action），Archify 更胜一筹。',
+      ],
+    },
+  ],
 };

@@ -33,16 +33,22 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
   try {
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
-    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 106, '66 localized pages, 16 gallery artifacts and 24 standalone cases');
-    for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
+    const indexableContributors = contributors.filter(route => !/^\/(?:zh\/)?c\//.test(route));
+    const cardRoutes = contributors.filter(route => /^\/(?:zh\/)?c\//.test(route));
+    assert.equal(indexableContributors.length, 2, 'keep /contributors and /zh/contributors in sitemap');
+    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + indexableContributors.length);
+    assert.equal(urls.length - indexableContributors.length, 112, '72 localized pages, 16 gallery artifacts and 24 standalone cases');
+    for (const route of indexableContributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
+    for (const route of cardRoutes) assert.ok(!urls.includes(`https://archify.si${route}`), `${route} excluded from sitemap`);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
     const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
     assert.doesNotMatch(sitemap, /priority|changefreq|\.json|\.html|tt-a1i\.github/);
     assert.equal((sitemap.match(/<loc>/g) || []).length, urls.length);
-    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length - contributors.length);
-    assert.doesNotMatch(sitemap, /\/c\/[^<]+<\/loc><lastmod>/);
+    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length, 'every sitemap URL has <lastmod>');
+    assert.doesNotMatch(sitemap, /\/(?:zh\/)?c\//);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/contributors<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/zh\/contributors<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     assert.match(sitemap, /<loc>https:\/\/archify\.si\/cases\/mco-runtime<\/loc><lastmod>2026-11-21<\/lastmod>/);
     for (const { entry, presentation } of selectedArtifacts(root)) {
       const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
@@ -96,7 +102,65 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
       assert.equal(isBlocked(allowed), false, `expected robots.txt to keep ${allowed} crawlable`);
     }
     assert.equal(fs.existsSync(path.join(root, '_headers')), name === 'cloudflare');
-    if (name === 'cloudflare') assert.equal(fs.readFileSync(path.join(root, '_headers'), 'utf8'), '/*.json\n  X-Robots-Tag: noindex\n/*.archify.md\n  X-Robots-Tag: noindex\n');
+    if (name === 'cloudflare') {
+      const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
+      assert.match(headers, /\/\*\.json\n  X-Robots-Tag: noindex\n\/\*\.archify\.md\n  X-Robots-Tag: noindex/);
+      const effectiveHeaders = requestPath => {
+        const rules = [];
+        let current = null;
+        for (const raw of headers.split('\n')) {
+          if (!raw.trim()) continue;
+          if (!/^\s/.test(raw)) {
+            current = { pattern: raw.trim(), directives: [] };
+            rules.push(current);
+          } else if (current) {
+            current.directives.push(raw.trim());
+          }
+        }
+        const matchPattern = (pattern, pathname) => {
+          const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+          return new RegExp(`^${escaped}$`).test(pathname);
+        };
+        const out = new Map();
+        for (const rule of rules) {
+          if (!matchPattern(rule.pattern, requestPath)) continue;
+          for (const directive of rule.directives) {
+            if (directive.startsWith('! ')) {
+              out.delete(directive.slice(2).trim().toLowerCase());
+            } else {
+              const colon = directive.indexOf(':');
+              const key = directive.slice(0, colon).trim().toLowerCase();
+              const value = directive.slice(colon + 1).trim();
+              out.set(key, [...(out.get(key) ?? []), value]);
+            }
+          }
+        }
+        return out;
+      };
+      const expectedCache = [
+        ['/', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/index.html', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/sitemap.xml', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/_astro/app.js', ['public, max-age=31536000, immutable']],
+        ['/fonts/fonts.css', ['public, max-age=604800, stale-while-revalidate=86400']],
+        ['/assets/archify-social-preview.png', ['public, max-age=86400, stale-while-revalidate=604800']],
+        ['/skill-updates/archify/stable.json', ['public, max-age=0, s-maxage=300, stale-while-revalidate=600']],
+        ['/gallery/sources/foo.json', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/cases/foo.archify.md', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+      ];
+      for (const [requestPath, cacheValues] of expectedCache) {
+        const merged = effectiveHeaders(requestPath);
+        assert.deepEqual(merged.get('cache-control'), cacheValues, `${requestPath}: effective Cache-Control must not inherit duplicates`);
+        assert.deepEqual(merged.get('x-frame-options'), ['SAMEORIGIN'], `${requestPath}: X-Frame-Options`);
+        assert.deepEqual(merged.get('x-content-type-options'), ['nosniff'], `${requestPath}: X-Content-Type-Options`);
+        assert.deepEqual(merged.get('referrer-policy'), ['strict-origin-when-cross-origin'], `${requestPath}: Referrer-Policy`);
+        assert.deepEqual(merged.get('strict-transport-security'), ['max-age=31536000; includeSubDomains'], `${requestPath}: HSTS`);
+        assert.deepEqual(merged.get('permissions-policy'), ['camera=(), microphone=(), geolocation=(), payment=(), usb=()'], `${requestPath}: Permissions-Policy`);
+      }
+      for (const noindexPath of ['/skill-updates/archify/stable.json', '/gallery/sources/foo.json', '/cases/foo.archify.md']) {
+        assert.deepEqual(effectiveHeaders(noindexPath).get('x-robots-tag'), ['noindex'], `${noindexPath}: X-Robots-Tag`);
+      }
+    }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

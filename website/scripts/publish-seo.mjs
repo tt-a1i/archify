@@ -10,6 +10,7 @@ import { contributorRoutes, validateContributors } from '../src/data/contributor
 import { taskCases, galleryManifest } from '../src/data/task-cases.mjs';
 import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
 import { articleDates } from '../src/data/site-metadata.mjs';
+import contributorsData from '../src/data/contributors.json' with { type: 'json' };
 
 export const CANONICAL_ORIGIN = canonicalOrigin;
 export const SOCIAL_IMAGE = `${CANONICAL_ORIGIN}/assets/archify-social-preview.png`;
@@ -18,6 +19,7 @@ export const SEO_BLOCK_END = '<!-- archify:published-artifact-metadata:end -->';
 export const SEO_NAV_START = '<!-- archify:published-artifact-nav:start -->';
 export const SEO_NAV_END = '<!-- archify:published-artifact-nav:end -->';
 const DEFAULT_LASTMOD = '2026-12-19';
+const CONTRIBUTORS_LASTMOD = contributorsData.timeline?.end ?? DEFAULT_LASTMOD;
 const PAGE_LASTMOD = Object.fromEntries(
   Object.entries(articleDates).map(([page, dates]) => [page, dates.dateModified]),
 );
@@ -212,6 +214,12 @@ export function contributorPaths() {
   return contributorRoutes(validateContributors(JSON.parse(fs.readFileSync(new URL('../src/data/contributors.json', import.meta.url), 'utf8'))));
 }
 
+// Keep the bilingual contributor directory in discovery feeds while excluding
+// individual /c/* card pages from sitemap.xml and IndexNow to avoid thin-page dilution.
+export function sitemapContributorPaths() {
+  return contributorPaths().filter(route => !/^\/(?:zh\/)?c\//.test(route));
+}
+
 export function publishSeo(root, target) {
   const contributors = contributorPaths();
   const paths = [...sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalPath(page, lang).slice(1))), ...contributors.map(route => route.slice(1))];
@@ -258,11 +266,12 @@ export function publishSeo(root, target) {
     }
     fs.writeFileSync(file, updated);
   }
+  const indexableContributors = sitemapContributorPaths();
   const urlEntries = [
     ...sitePages.flatMap(page => ['en', 'zh'].map(lang => ({ url: canonicalUrl(page, lang), lastmod: PAGE_LASTMOD[page] ?? DEFAULT_LASTMOD }))),
     ...selected.map(({ entry }) => ({ url: `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`, lastmod: DEFAULT_LASTMOD })),
     ...PUBLISHED_CASES.map(entry => ({ url: `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`, lastmod: DEFAULT_LASTMOD })),
-    ...contributors.map(route => ({ url: `${CANONICAL_ORIGIN}${route}`, lastmod: null })),
+    ...indexableContributors.map(route => ({ url: `${CANONICAL_ORIGIN}${route}`, lastmod: CONTRIBUTORS_LASTMOD })),
   ];
   const urls = urlEntries.map(item => item.url);
   fs.writeFileSync(path.join(root, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries.map(({ url, lastmod }) => `  <url><loc>${escape(url)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
@@ -276,7 +285,40 @@ export function publishSeo(root, target) {
   );
   // Static Pages supports these response headers; GitHub Pages does not.
   if (target.name === 'cloudflare') {
-    fs.writeFileSync(path.join(root, '_headers'), `/*.json\n  X-Robots-Tag: noindex\n/*.archify.md\n  X-Robots-Tag: noindex\n`);
+    fs.writeFileSync(
+      path.join(root, '_headers'),
+      [
+        '/*.json',
+        '  X-Robots-Tag: noindex',
+        '/*.archify.md',
+        '  X-Robots-Tag: noindex',
+        '',
+        '/*',
+        '  X-Frame-Options: SAMEORIGIN',
+        '  X-Content-Type-Options: nosniff',
+        '  Referrer-Policy: strict-origin-when-cross-origin',
+        '  Strict-Transport-Security: max-age=31536000; includeSubDomains',
+        '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+        '  Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
+        '',
+        '/_astro/*',
+        '  ! Cache-Control',
+        '  Cache-Control: public, max-age=31536000, immutable',
+        '',
+        '/fonts/*',
+        '  ! Cache-Control',
+        '  Cache-Control: public, max-age=604800, stale-while-revalidate=86400',
+        '',
+        '/assets/*',
+        '  ! Cache-Control',
+        '  Cache-Control: public, max-age=86400, stale-while-revalidate=604800',
+        '',
+        '/skill-updates/*',
+        '  ! Cache-Control',
+        '  Cache-Control: public, max-age=0, s-maxage=300, stale-while-revalidate=600',
+        '',
+      ].join('\n'),
+    );
   }
   return urls;
 }

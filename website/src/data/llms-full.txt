@@ -479,6 +479,12 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/compare — Chinese comparison guide covering draw.io, ProcessOn, Mermaid, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io.
 - https://archify.si/mermaid-alternative — honest rubric for keeping Mermaid vs switching to Archify, 12-node retry-loop replay (4→1 short segs, 8→12 px, honest 8.00→7.37 px trade-off), offline Shift+E Direct Edit, and .excalidraw / CLI .pptx handoff.
 - https://archify.si/zh/mermaid-alternative — 中文 Mermaid 替代方案指南：继续用 Mermaid 与切换 Archify 的边界、12 节点重试回路回放实测、离线 Shift+E 微调与 .excalidraw / CLI .pptx 导出。
+- https://archify.si/drawio-alternative — Archify vs draw.io & drawio-skill for AI coding agents: offline Shift+E Direct Edit (7 movable, 3 locked), localStorage drafts, .patch.json browser override export, .excalidraw export & honest draw.io stencil advantages.
+- https://archify.si/zh/drawio-alternative — 中文 draw.io 替代方案：对比 Archify 与 draw.io / drawio-skill，详解离线 Shift+E 拖拽微调、localStorage 草稿、.patch.json 浏览器微调导出与 .excalidraw 导出，诚实标注 draw.io 占优场景。
+- https://archify.si/excalidraw-alternative — Archify vs Excalidraw & Excalidraw MCP: deterministic routing fixing raw LLM JSON overlaps, 4 hand-drawn sketch presets, 1-click native .excalidraw export & honest multiplayer whiteboard boundary.
+- https://archify.si/zh/excalidraw-alternative — 中文 Excalidraw 替代与协作方案：确定性布局避免大模型直出 Excalidraw JSON 重叠跑偏，4 套手绘预设与一键导出原生 .excalidraw，诚实保留多人实时白板场景。
+- https://archify.si/codebase-architecture-diagram — local-first zero-upload codebase architecture diagrams across 8 languages (incl. Kotlin without JDK), pinned-commit file:line provenance, archify-action CI drift checks & honest comparison vs GitDiagram/DeepWiki.
+- https://archify.si/zh/codebase-architecture-diagram — 中文代码库架构图本地生成指南：8 语言零 Token 静态分析（含 Kotlin 无需 JDK）、零云端上传、固定提交 file:line 溯源、archify-action CI 防漂移与对比 GitDiagram/DeepWiki。
 - https://archify.si/claude-code-codex-diagrams — verified install matrix for Claude Code, Codex CLI, and Cursor plus 3 end-to-end workflows (flowcharts, source-cited codebase maps, PR/MR diffs with archify-action and GitLab Story SVGs), draw.io vs Excalidraw vs Mermaid vs Archify comparison, and troubleshooting.
 - https://archify.si/zh/claude-code-codex-diagrams — 中文 Claude Code、Codex 与 Cursor 画架构图及流程图实战指南（安装矩阵、archify / archify-pr 分工、三大工作流、draw.io/Excalidraw/Mermaid 对比与排障清单）。
 - https://archify.si/offline-edit-excalidraw-pptx — single-tool v3.4.0 offline Shift+E Direct Edit (7 movable types, 3 locked layout), 8 SVG presets (4 hand-drawn: sketch, pastel, playbook, notebook), native .excalidraw export (Viewer + CLI), and CLI-only editable .pptx Story decks (archify story pptx); no third-party editor fork needed.
@@ -487,8 +493,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/pr-diff-ci-drift — 中文官方 archify-action CI 防漂移门禁（无官方 archify-pr-action）：可复制 YAML、analysis-path: .、fail-on-drift、黏性 PR 评论与 GitLab MR 动态 Story SVG 指南。
 - https://archify.si/local-offline-private-codebase — Apache-2.0 zero-Archify-cloud architecture diagramming for private/air-gapped repos: 8-language zero-token static Code Analysis (incl. Kotlin), offline HTML with source provenance & Shift+E Direct Edit, and honest LLM provider boundary.
 - https://archify.si/zh/local-offline-private-codebase — 中文内网离线与私有代码仓画架构图指南（Apache-2.0，零 Archify 云端上传、8 语言零 Token 静态诊断含 Kotlin 与透明 Agent 模型边界）。
-- https://archify.si/benchmark — reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) with honest trade-offs and documented capability matrix.
-- https://archify.si/zh/benchmark — 中文可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图、诊断清零与回归披露）及跨工具文档能力对照。
+- https://archify.si/benchmark — real 5-tool × 12-task Docker SVG benchmark (Archify, Mermaid CLI, D2, Graphviz, PlantUML) with honest trade-offs, plus reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) and documented capability matrix.
+- https://archify.si/zh/benchmark — 中文五引擎横向几何基准实测（固定 Docker 下 Archify、Mermaid CLI、D2、Graphviz 与 PlantUML × 12 项等价任务）及可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图）与文档能力对照。
 - https://archify.si/cases/explainer/first-rental — everyday one-page explainer: first-time apartment rental checklist.
 - https://archify.si/cases/life/leave-plan.workflow — everyday planning workflow: annual leave schedule.
 - https://archify.si/cases/life/renting.sequence — everyday negotiation sequence: renting walkthrough.

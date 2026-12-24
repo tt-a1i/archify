@@ -1,0 +1,188 @@
+---
+import {
+  CROSS_TOOL_ORDER,
+  CROSS_TOOL_SOURCE_COMMIT,
+  crossToolHeadingText,
+  crossToolReport,
+  crossToolRunDate,
+  crossToolSummaryByTool,
+  crossToolSummaryRows,
+  crossToolTasks,
+  crossToolTotalEdgesPerTool,
+} from '../data/cross-tool-benchmark.mjs';
+
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const { environment } = crossToolReport;
+const mermaid = crossToolSummaryByTool.mermaid;
+const d2 = crossToolSummaryByTool.d2;
+const graphviz = crossToolSummaryByTool.graphviz;
+const plantuml = crossToolSummaryByTool.plantuml;
+const archify = crossToolSummaryByTool.archify;
+const archifyOutlier = crossToolTasks.find(task => task.taskId === 'microservice-incident-escalation')?.runs.archify;
+const fmt = (value: number | string | null | undefined, suffix = '') => value === null || value === undefined ? '—' : `${value}${suffix}`;
+const fmtRatio = (avg: number | null | undefined, total: number) => `${fmt(avg)} (${total})`;
+---
+<span id="cross-tool-5" class="section-anchor" aria-hidden="true"></span>
+<h2>{crossToolHeadingText(lang)}</h2>
+
+<p>
+  {zh
+    ? `以下数据来自固定 Docker 镜像（benchmarks/cross-tool/Dockerfile）在 ${crossToolRunDate} 实跑的真实命令输出，无虚构数据、无插值或二次修饰（静态文本重叠与裁切基于 SVG 字形宽度估算包围盒，详见文末方法边界）。5 套引擎均在同一组 12 项等价工程图任务（覆盖 architecture、workflow、sequence、dataflow、lifecycle、erd 六类图型，easy / medium / hard 三档难度，每套引擎共比对 ${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} 条边）上通过了 --strict 严格模式与 equivalence.mjs 结构等价校验。`
+    : `Every figure below comes directly from executing the pinned Docker harness (benchmarks/cross-tool/Dockerfile) on ${crossToolRunDate} — no fabricated figures, interpolation, or post-hoc edits (static text-box overlap and clipping checks use estimated glyph bounding boxes; see methodology limits below). All 5 engines passed --strict mode and equivalence.mjs structural parity across 12 equivalent engineering tasks covering 6 diagram families (architecture, workflow, sequence, dataflow, lifecycle, erd) and 3 difficulty tiers (${crossToolTotalEdgesPerTool}/${crossToolTotalEdgesPerTool} edges compared per engine).`}
+</p>
+
+<ul class="benchmark-meta-list">
+  <li><strong>{zh ? '运行环境：' : 'Runtime:'}</strong> <code>Node {environment.nodeVersion} ({environment.platform}/{environment.arch})</code></li>
+  <li><strong>{zh ? '源码提交：' : 'Source commit:'}</strong> <code>origin/dev@{CROSS_TOOL_SOURCE_COMMIT}</code>{zh ? '（容器内 detached worktree .git 指针无法解析，故 report.json 中 gitSha 记录为 null）' : ' (container detached worktree pointer cannot resolve host .git, so report.json records gitSha: null)'}</li>
+  <li><strong>{zh ? '生成时间：' : 'Generated at:'}</strong> <code>{crossToolReport.generatedAt}</code></li>
+  <li><strong>{zh ? '数据来源：' : 'Source artifact:'}</strong> <code>benchmarks/cross-tool/results/report.json</code> &amp; <code>report.md</code></li>
+</ul>
+
+<div class="benchmark-table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>{zh ? '引擎' : 'Engine'}</th>
+        <th>{zh ? '锁定版本' : 'Pinned version'}</th>
+        <th>{zh ? '通过 / 等价' : 'Pass / Equiv'}</th>
+        <th>{zh ? '均耗 (ms)' : 'Avg ms'}</th>
+        <th>{zh ? '均 SVG (KB)' : 'Avg KB'}</th>
+        <th>{zh ? '交叉均值 (总计)' : 'Crossings avg (tot)'}</th>
+        <th>{zh ? '文本重叠 (总计)' : 'Overlaps avg (tot)'}</th>
+        <th>{zh ? '未测 foreignObject' : 'Unmeasured FO'}</th>
+        <th>{zh ? '裁切 (总计)' : 'Clips avg (tot)'}</th>
+        <th>{zh ? '最小字号@1440 (下限)' : 'Min font@1440 (floor)'}</th>
+        <th>{zh ? '画布利用率' : 'Util.'}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {crossToolSummaryRows.map(row => (
+        <tr class={row.tool === 'archify' ? 'benchmark-row--archify' : undefined}>
+          <td><strong>{row.label[lang]}</strong></td>
+          <td><code>{row.version}</code></td>
+          <td>{row.passed}/{row.total} · {row.equivalencePassed}/{row.total}</td>
+          <td>{fmt(row.avgRenderMs)}</td>
+          <td>{fmt(row.avgSvgKb)}</td>
+          <td>{fmtRatio(row.avgProperCrossings, row.crossingsTotal)}</td>
+          <td>{fmtRatio(row.avgTextOverlaps, row.overlapsTotal)}</td>
+          <td>{row.foreignObjectTotal > 0 ? `${row.foreignObjectTotal} (${row.foreignObjectTasks}/12)` : '0'}</td>
+          <td>{fmtRatio(row.avgClippingCount, row.clipsTotal)}</td>
+          <td>{fmt(row.avgProjectedFontDesktopPx, 'px')} ({fmt(row.minProjectedFontDesktopPx, 'px')})</td>
+          <td>{fmt(row.avgCanvasUtilization)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>
+
+<div class="benchmark-callout">
+  <strong>{zh ? '诚实看各自赢在哪、输在哪：' : 'Honest strengths and losses by engine:'}</strong>
+  <ul>
+    <li>
+      <strong>{zh ? 'Graphviz（dot 2.43.0）速度与体积碾压：' : 'Graphviz (dot 2.43.0) dominates speed and payload:'}</strong>
+      {' '}
+      {zh
+        ? `平均 ${graphviz.avgRenderMs} ms（比 Archify 快 ${Math.round(archify.avgRenderMs / graphviz.avgRenderMs)}×，比 Mermaid CLI 快 ${Math.round(mermaid.avgRenderMs / graphviz.avgRenderMs)}×）、平均 SVG 仅 ${graphviz.avgSvgKb} KB（仅为 Archify 的约 1/${Math.round(archify.avgSvgBytes / graphviz.avgSvgBytes)}），且投影字号最高（均值 ${graphviz.avgProjectedFontDesktopPx}px / 下限 ${graphviz.minProjectedFontDesktopPx}px）；代价是交叉最多（${graphviz.crossingsTotal} 处，含 checkout-retry-loop 的 5 处）、估算文本重叠最多（${graphviz.overlapsTotal} 处，含 saas-tenancy-erd 的 12 处），且 2 份时序图以拓扑有序边渲染（无原生 UML 生命线，标记为 topology-ordered-edges-no-lifelines）。`
+        : `${graphviz.avgRenderMs} ms avg (${Math.round(archify.avgRenderMs / graphviz.avgRenderMs)}× faster than Archify, ${Math.round(mermaid.avgRenderMs / graphviz.avgRenderMs)}× faster than Mermaid CLI), ${graphviz.avgSvgKb} KB avg SVG (~1/${Math.round(archify.avgSvgBytes / graphviz.avgSvgBytes)} of Archify), and largest projected fonts (${graphviz.avgProjectedFontDesktopPx}px avg / ${graphviz.minProjectedFontDesktopPx}px floor). Trade-off: most crossings (${graphviz.crossingsTotal} total, 5 on checkout-retry-loop), most estimated text overlaps (${graphviz.overlapsTotal} total, 12 on saas-tenancy-erd), and the 2 sequence tasks render as ordered edges without native lifelines (topology-ordered-edges-no-lifelines).`}
+    </li>
+    <li>
+      <strong>{zh ? 'PlantUML（1.2025.0）实现 12 任务零交叉：' : 'PlantUML (1.2025.0) achieved zero crossings across all 12 tasks:'}</strong>
+      {' '}
+      {zh
+        ? `全部 ${plantuml.totalEdges} 条边 0 交叉、平均体积仅 ${plantuml.avgSvgKb} KB、渲染 ${plantuml.avgRenderMs} ms（含单次 JVM 冷启动，略快于 Archify 的 ${archify.avgRenderMs} ms），投影字号 ${plantuml.avgProjectedFontDesktopPx}px；仅在 rate-limiter-state 有 ${plantuml.overlapsTotal} 处估算重叠、在 saas-tenancy-erd 有 ${plantuml.clipsTotal} 处裁切。`
+        : `${plantuml.crossingsTotal} proper crossings across all ${plantuml.totalEdges} edges, compact ${plantuml.avgSvgKb} KB SVGs, ${plantuml.avgRenderMs} ms avg render (including per-call JVM startup, slightly faster than Archify's ${archify.avgRenderMs} ms), and ${plantuml.avgProjectedFontDesktopPx}px avg min font — with just ${plantuml.overlapsTotal} estimated overlap (rate-limiter-state) and ${plantuml.clipsTotal} clipped label (saas-tenancy-erd).`}
+    </li>
+    <li>
+      <strong>{zh ? 'D2（v0.6.9）轻快简洁且零裁切：' : 'D2 (v0.6.9) is fast, concise, and clip-free:'}</strong>
+      {' '}
+      {zh
+        ? `平均 ${d2.avgRenderMs} ms（比 Archify 快 ${(archify.avgRenderMs / d2.avgRenderMs).toFixed(1)}×）、${d2.avgSvgKb} KB、0 裁切；代价是 ${d2.crossingsTotal} 处交叉、${d2.overlapsTotal} 处重叠（均在 saas-tenancy-erd）、最低均字号（${d2.avgProjectedFontDesktopPx}px / 下限 ${d2.minProjectedFontDesktopPx}px）与最低画布利用率（${d2.avgCanvasUtilization}）。`
+        : `${d2.avgRenderMs} ms avg (${(archify.avgRenderMs / d2.avgRenderMs).toFixed(1)}× faster than Archify), ${d2.avgSvgKb} KB avg SVG, and ${d2.clipsTotal} clips — trading ${d2.crossingsTotal} crossings, ${d2.overlapsTotal} overlaps (all on saas-tenancy-erd), the lowest avg min font (${d2.avgProjectedFontDesktopPx}px / ${d2.minProjectedFontDesktopPx}px floor), and lowest canvas utilization (${d2.avgCanvasUtilization}).`}
+    </li>
+    <li>
+      <strong>{zh ? 'Mermaid CLI（11.4.2）原生 Markdown 嵌入无敌，但有 foreignObject 测量盲区：' : 'Mermaid CLI (11.4.2) wins native Markdown embedding — with a foreignObject caveat:'}</strong>
+      {' '}
+      {zh
+        ? `GitHub / GitLab / Notion 零构建原生渲染。实跑中 SVG <text> 重叠为 0，但即便显式传入 htmlLabels: false，Mermaid 11.4.2 仍在 ${mermaid.foreignObjectTasks}/12 份任务中输出了共 ${mermaid.foreignObjectTotal} 个未计入几何碰撞检测的 <foreignObject> HTML 标签（如 saas-tenancy-erd 占 55 个，仅 2 份时序图为 0）；同时裁切最多（${mermaid.clipsTotal} 处，分布于 4 份任务），且每次 CLI 冷启动 Chromium 导致均耗 ${mermaid.avgRenderMs} ms。`
+        : `Zero-build native rendering in GitHub, GitLab, and Notion. While measured SVG <text> overlaps were 0, even with htmlLabels: false Mermaid 11.4.2 still emitted ${mermaid.foreignObjectTotal} unmeasured <foreignObject> HTML labels across ${mermaid.foreignObjectTasks}/12 tasks (55 on saas-tenancy-erd; only the 2 sequence diagrams had 0). It also logged the most clipped labels (${mermaid.clipsTotal} across 4 tasks) and highest CLI avg latency (${mermaid.avgRenderMs} ms, driven by per-call Chromium startup).`}
+    </li>
+    <li>
+      <strong>{zh ? 'Archify（3.4.1-dev.1）主打确定性零重叠/零裁切与可交付交互产物，但 SVG 最重：' : 'Archify (3.4.1-dev.1) delivers zero overlaps/clips and interactive artifacts — with the heaviest SVG:'}</strong>
+      {' '}
+      {zh
+        ? `唯一同时达成 0 文本重叠（且 0 未测 foreignObject）、0 裁切的引擎，workflow/architecture/sequence/lifecycle/erd 共 10 份任务 0 交叉；代价是 2 份 dataflow（kafka-retry-dlq、rag-pipeline）各出现 1 处交叉，因内嵌字体与语义元数据使平均 SVG 体积达 ${archify.avgSvgKb} KB（约 Graphviz 的 ${Math.round(archify.avgSvgBytes / graphviz.avgSvgBytes)}×），均耗 ${archify.avgRenderMs} ms（其中 microservice-incident-escalation 单例异常耗时 ${archifyOutlier?.renderMs} ms），且 JSON IR 编写成本高于纯文本 DSL。`
+        : `The only engine with ${archify.overlapsTotal} text overlaps (and 0 unmeasured foreignObject labels) plus ${archify.clipsTotal} clipped labels across all 12 tasks, with zero crossings on all 10 non-dataflow tasks. Trade-offs: 1 crossing each in kafka-retry-dlq and rag-pipeline (${archify.crossingsTotal} total), largest avg SVG payload at ${archify.avgSvgKb} KB (~${Math.round(archify.avgSvgBytes / graphviz.avgSvgBytes)}× Graphviz due to embedded fonts and semantic metadata), ${archify.avgRenderMs} ms avg render (with microservice-incident-escalation as a ${archifyOutlier?.renderMs} ms outlier), and heavier JSON IR authoring than plain-text DSLs.`}
+    </li>
+  </ul>
+</div>
+
+<details class="benchmark-details">
+  <summary>
+    {zh
+      ? `展开全部 12 项任务 × 5 引擎逐项实测明细（共 ${crossToolReport.runs.length} 条记录）`
+      : `Expand all 12 tasks × 5 engines per-task measurements (${crossToolReport.runs.length} recorded runs)`}
+  </summary>
+  <div class="benchmark-table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>{zh ? '任务' : 'Task'}</th>
+          <th>{zh ? '图型 / 难度' : 'Family / Tier'}</th>
+          <th>{zh ? '节点/边' : 'N/E'}</th>
+          <th>{zh ? '引擎' : 'Engine'}</th>
+          <th>{zh ? '耗时 (ms)' : 'Render ms'}</th>
+          <th>ViewBox</th>
+          <th>{zh ? '交叉' : 'Cross'}</th>
+          <th>{zh ? '重叠' : 'Overlap'}</th>
+          <th>{zh ? '未测 FO' : 'FO'}</th>
+          <th>{zh ? '裁切' : 'Clips'}</th>
+          <th>{zh ? '字号@1440' : 'Font@1440'}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {crossToolTasks.flatMap(task =>
+          CROSS_TOOL_ORDER.map((tool, index) => {
+            const run = task.runs[tool];
+            const vb = run?.metrics?.viewBox ? `${run.metrics.viewBox.width}×${run.metrics.viewBox.height}` : '—';
+            const fo = run?.metrics?.unmeasuredForeignObjectTexts ?? 0;
+            return (
+              <tr class={index === 0 ? 'benchmark-task-start' : undefined}>
+                <td>{index === 0 ? <code>{task.taskId}</code> : ''}</td>
+                <td>{index === 0 ? `${task.diagramFamily} · ${task.difficulty}` : ''}</td>
+                <td>{index === 0 ? `${task.nodeCount}/${task.edgeCount}` : ''}</td>
+                <td>{tool === 'archify' ? <strong>{tool}</strong> : tool}</td>
+                <td>{fmt(run?.renderMs)}</td>
+                <td>{vb}</td>
+                <td>{fmt(run?.metrics?.edgeCrossings?.properCrossings)}</td>
+                <td>{fmt(run?.metrics?.textBoxOverlaps)}</td>
+                <td>{fo > 0 ? fo : '0'}</td>
+                <td>{fmt(run?.metrics?.clippingCount)}</td>
+                <td>{fmt(run?.metrics?.projectedFontPx?.desktop1440x900?.min, 'px')}</td>
+              </tr>
+            );
+          })
+        )}
+      </tbody>
+    </table>
+  </div>
+</details>
+
+<h3>{zh ? '一键复现 5 引擎容器基准与方法边界' : 'Reproduce the 5-tool container run & methodology limits'}</h3>
+
+<p>
+  {zh
+    ? '说明：main 分支仅随网站发布实测结果产物（benchmarks/cross-tool/results/report.json 与 report.md）；完整的 Dockerfile 与基准脚本位于 dev 分支（本次实跑源码提交为 origin/dev@f014257c4）。请先切换到 dev（或该提交）后再构建镜像：'
+    : 'Note: main publishes only the captured result artifacts (benchmarks/cross-tool/results/report.json and report.md); the Dockerfile and runner harness live on dev (captured run built from origin/dev@f014257c4). Check out dev (or that commit) before building:'}
+</p>
+
+<pre><code>{`git checkout dev # or origin/dev@f014257c4
+docker build -f benchmarks/cross-tool/Dockerfile -t archify-cross-tool-bench .
+docker run --rm -v "$PWD/benchmarks/cross-tool/results:/out" archify-cross-tool-bench --tools all --out /out --strict`}</code></pre>
+
+<ul>
+  <li>{zh ? '静态 SVG 几何评估（evaluate-svg.mjs）不启动无头浏览器，字形包围盒为估算值；像素级 DOM/遮挡复核请使用 benchmarks/diagram-quality/browser.mjs。' : 'Static SVG evaluation (evaluate-svg.mjs) estimates glyph bounding boxes without a browser; use benchmarks/diagram-quality/browser.mjs for pixel-exact DOM/paint occlusion checks.'}</li>
+  <li>{zh ? '交叉边检测复用 archify/renderers/shared/route-crossings.mjs，将 Mermaid、Graphviz、PlantUML 输出的三次贝塞尔与圆弧路径展平为折线后统一求交。' : 'Crossing detection reuses archify/renderers/shared/route-crossings.mjs; cubic Bezier and arc commands from Mermaid, Graphviz, and PlantUML are flattened to polylines before intersection testing.'}</li>
+  <li>{zh ? '单次 CLI 墙钟耗时包含进程启动开销（Archify 含 Node 启动，PlantUML 含 JVM 启动，Mermaid CLI 含无头 Chromium 启动）。' : 'Single-run wall-clock render times include CLI startup overhead (Node for Archify, JVM for PlantUML, headless Chromium for Mermaid CLI).'}</li>
+  <li>{zh ? '与下文方法的严格区分：本节评测的是 5 套独立引擎的等价 SVG 几何输出（benchmarks/cross-tool/）；下文评测的是 Archify 自身版本间的确定性回放回归（scripts/replay-corpus.mjs），两者输入与指标不可混用。' : 'Methodology separation: this section benchmarks 5 external engines on equivalent SVG tasks (benchmarks/cross-tool/); the sections below track Archify-to-Archify deterministic replay regressions across tags (scripts/replay-corpus.mjs). Do not mix the two datasets.'}</li>
+</ul>

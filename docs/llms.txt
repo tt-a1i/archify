@@ -1,6 +1,6 @@
 # Archify
 
-> Turn ideas, Mermaid drafts, or code into offline interactive HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`/`.pptx`/1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
+> Turn ideas, Mermaid drafts, or code into Interactive & Editable offline HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`, CLI-only `.pptx` (`archify story pptx`), 1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
 
 Version: 3.4.0
 Repository: https://github.com/tt-a1i/archify
@@ -45,5 +45,5 @@ If only asked to install, stop here.
 ## Documentation and verified examples
 
 - [Full reference](https://archify.si/llms-full.txt): Product facts, 10 diagram types, 4-style explainers, and FAQ.
-- [Compare](https://archify.si/compare) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Mermaid alt](https://archify.si/mermaid-alternative) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
+- [Compare](https://archify.si/compare) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Mermaid alt](https://archify.si/mermaid-alternative) · [draw.io alt](https://archify.si/drawio-alternative) · [Excalidraw alt](https://archify.si/excalidraw-alternative) · [Codebase diagrams](https://archify.si/codebase-architecture-diagram) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
 - [Cases Hub](https://archify.si/cases) ([中文](https://archify.si/zh/cases)) · [Leave](https://archify.si/cases/life/leave-plan.workflow) · [CityWalk](https://archify.si/cases/community/shanghai-citywalk) · [P99](https://archify.si/cases/explainer/p99-tail-latency) · [MCO](https://archify.si/cases/mco-runtime) · [Tour](https://www.youtube.com/watch?v=rzNSsEfVAq0) · [Dev.to](https://dev.to/tta1i)
