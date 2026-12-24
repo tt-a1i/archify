@@ -95,8 +95,11 @@ export function parseInline(value, options = {}) {
           while (index > start && text[--index] === '\\') slashes++;
           return slashes % 2 === 1;
         };
-        while (close > -1 && escaped(close)) close=text.indexOf(marker,close+marker.length);
-        if (close < 0 || close >= end || close === i+marker.length || depth >= 6) {
+        // As in Markdown, a marker cannot open before a space or close after one.
+        // Otherwise the operators in `3 * 4 * 5` would pair up and disappear.
+        const spaced = index => /\s/u.test(text[index] ?? ' ');
+        while (close > -1 && (escaped(close) || spaced(close-1))) close=text.indexOf(marker,close+marker.length);
+        if (spaced(i+marker.length) || close < 0 || close >= end || close === i+marker.length || depth >= 6) {
           problem('emphasis',i,'Emphasis needs matching nonempty delimiters. Escape a literal asterisk.','**important** or \\*');literal(marker);i+=marker.length;continue;
         }
         tokens.push({type:marker.length===2?'strong':'em',children:segment(i+marker.length,close,depth+1)});i=close+marker.length;continue;
