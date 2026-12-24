@@ -403,6 +403,16 @@ test('locale catalog changes keep i18n, golden, package and website checks witho
   assert.ok(story.webm && story.webmProfile === 'story');
   assert.deepEqual(story.browserTests, browser);
   assert.deepEqual(story.changedTests, ['test/browser-gate.test.mjs']);
+  for (const files of [['archify/locales/en.json'], ['archify/locales/en.json', 'archify/locales/ja.json'],
+    ['archify/locales/en.json', 'test/i18n-browser.test.mjs', 'test/story-browser.test.mjs']]) {
+    const english = classifyPaths(files);
+    assert.equal(english.scope, 'core', files.join());
+    assert.deepEqual(english.owners, ['locales']);
+    assert.ok(english.generated && english.browser && english.package && english.website, files.join());
+    assert.equal(english.browserProfile, 'full', files.join());
+    assert.deepEqual(english.browserTests, []);
+    assert.deepEqual(english.changedTests, files.length === 3 ? ['test/browser-gate.test.mjs'] : []);
+  }
   const renderer = classifyPaths(['archify/locales/ja.json', 'archify/renderers/erd/erd-svg.mjs']);
   assert.equal(renderer.scope, 'core');
   assert.equal(renderer.browserProfile, 'full');

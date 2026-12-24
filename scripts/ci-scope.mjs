@@ -52,6 +52,7 @@ const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
 ]);
 const localeCatalog = /^archify\/locales\/[^/]+\.json$/;
+const defaultLocaleCatalog = 'archify/locales/en.json';
 const localeBrowser = ['i18n-browser', 'i18n-locales-browser'];
 const packagedDocs = new Set([
   'archify/schemas/README.md', 'archify/locales/README.md', 'archify/renderers/shared/atomic-output.md',
@@ -358,12 +359,15 @@ export function classifyPaths(paths, onFullPath) {
     plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
   } else if (localeOnly) {
-    plan.browserProfile = 'changed';
     const suites = localeBrowser.map(name => `test/${name}.test.mjs`);
     const selected = new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))]);
     plan.changedTests = plan.changedTests.filter(name => !selected.has(name));
-    if (plan.webm) selected.delete(storyTest);
-    plan.browserTests = [...selected];
+    // English is the default copy in every browser suite, so it keeps the full profile.
+    if (!paths.includes(defaultLocaleCatalog)) {
+      if (plan.webm) selected.delete(storyTest);
+      plan.browserProfile = 'changed';
+      plan.browserTests = [...selected];
+    }
   } else if (tuningOnly) {
     plan.browserProfile = 'changed';
     plan.browserTests = ['test/archify-tuning.test.mjs'];
