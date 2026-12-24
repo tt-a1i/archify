@@ -49,6 +49,7 @@ const COMMAND_USAGE = {
   validate: '<type> <input.json> [--json [--with-layout]] [--layout-json [--layout-format v1|v2]] [--quality standard|showcase] [--repo-root path]',
   'export-svg': '<type> <input.json> <output.svg|stem> [--theme both|light|dark] [--preset name] [--animate-flow] [--json] [--quality standard|showcase] [--repo-root path]',
   pr: ['preflight [--repo-root path] [--base ref] [--head ref] [--init dir] [--mode ask|on-demand|proactive] [--target body|comment] [--global-rules path] [--json]', 'validate <manifest.json> [--repo-root path] [--json]', 'build <manifest.json> --out-dir <dir> [--repo-root path] [--platform github|gitlab|generic] [--no-html] [--animate-flow] [--quality standard|showcase] [--json]', 'attach <pr-number-or-url|gitlab-mr-url> --manifest <build-receipt.json> [--target body|comment] [--repo owner/name] [--pr-artifacts|--no-pr-artifacts] [--allow-stale] [--dry-run] [--json]'],
+  changes: '--base <sha> --head <sha> [--first-parent] [--json]',
   migrate: 'workflow <old.json> <new.json> --to-schema 2 [--output portable.html] [--json] [--repo-root path]',
   inspect: ['architecture <input.json>', '<native-type> --repo-root path --question text [--cover text] [--out-dir dir] [--json]', '--session file --resolve term-or-path:start-end [--resolve ...] [--json]'],
   draft: ['<type> --repo-root path --brief text-or-file [--scope dir] [--terms text] [--entry symbol-or-path ...] [--out-dir dir]', '--session file --expand dir [--offset n]', '--session file --expand symbol-or-path:start-end ...'],
@@ -71,8 +72,7 @@ ${commands.join('\n')}
   (start and code-analysis require --ir when using --map.)
   (For task, --format json selects the task body. --json prints only the receipt.
    Single-entry questions outside JS/TS need matching saved analysis.
-   Use --context for C/C++ headers. --base-root captures both roots afresh.
-   Neither question mode accepts Kotlin.)
+   Use --context for C/C++ headers. --base-root captures both roots afresh.)
   (finalize --out-dir relocates browser-check and default finalize receipts; HTML and its delivery receipt stay at the requested output path)
 
 Types:

@@ -9,7 +9,7 @@ import venn from './vendor/pele/diagrams/venn.js';
 
 register(pie, xychart, quadrantChart, sankey, radar, venn);
 
-const NATIVE = { flowchart: 'workflow or architecture', sequence: 'sequence', class: 'class', er: 'erd', state: 'lifecycle', timeline: 'timeline', gantt: 'timeline or waterfall', mindmap: 'tree', treeView: 'tree' };
+const NATIVE = { flowchart: 'workflow or architecture', sequence: 'sequence', class: 'class', er: 'erd', state: 'lifecycle', timeline: 'timeline', gantt: 'timeline', mindmap: 'tree', treeView: 'tree' };
 
 // Retain the multiline pie tokens accepted by the original wrapper. Keep line breaks so
 // a later parse error still points to the authored line; configuration prefixes need no rewrite.
@@ -507,6 +507,8 @@ function annotateChartSeries(svg) {
 /** Render a Mermaid chart to SVG, or return a located diagnostic reason. */
 export function compileExplainerChart(text) {
   const type = detectType(text);
+  // Waterfall measures spans in us, ms or s, so it cannot hold a project schedule.
+  if (type === 'gantt') return { error: 'Mermaid gantt has no native equivalent with duration bars yet. Draw its dated milestones with the native timeline shorthand, using calendar dates (YYYY-MM-DD), which Archify validates and lets readers explore.', example: '@timeline id=...' };
   if (type && NATIVE[type]) return { error: `Mermaid ${type} is drawn with the native ${NATIVE[type]} shorthand, which Archify validates and lets readers explore.`, example: `@${NATIVE[type].split(' ')[0]} id=...` };
   try {
     const input = type === 'pie' ? pieLegend(parse(pieInput(text))) : text;

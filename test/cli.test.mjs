@@ -62,6 +62,9 @@ test('cli: help lists commands and diagram types', async () => {
   assert.match(result.stdout, /--draft <native-type>/);
   assert.match(result.stdout, /archify doctor/);
   assert.match(result.stdout, /archify demo \[output-directory\]/);
+  assert.match(result.stdout, /archify changes --base <sha> --head <sha> \[--first-parent\] \[--json\]/);
+  // Kotlin question mode is supported (kotlin-static-lexical-v2), so help must not exclude it.
+  assert.doesNotMatch(result.stdout, /question mode accepts Kotlin/);
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 

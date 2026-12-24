@@ -90,13 +90,23 @@ window.__archifyRegisterChunk('viewer', ctx => {
       if (headMatch) html = html.slice(0, headMatch.index) + `<script>document.documentElement.dataset.preset=${JSON.stringify(preset)};<\/script>` + html.slice(headMatch.index);
       const end = html.toLowerCase().lastIndexOf('<\/body>');
       frame.srcdoc = end < 0 ? html + script : html.slice(0,end) + script + html.slice(end);
-    },()=>notify(messages.diagramOpenFailed));
+    },()=>{
+      if (viewer?.frame !== frame) return;
+      // Forget the failed Viewer so the next click starts over. The modal would cover the toast.
+      frame.remove(); viewer = null;
+      viewerDialog.querySelector('.dialog-loading').hidden = true;
+      closeViewer();
+      notify(messages.diagramOpenFailed);
+    });
   }
-  // The page stores each native Viewer gzip-compressed; inflate it once, on first open.
+  // The page stores each native Viewer gzip-compressed; inflate it once, and again only after a failure.
   function nativeHtml(diagram) {
     if (typeof diagram.html === 'string') return Promise.resolve(diagram.html);
-    const bytes = Uint8Array.from(atob(diagram.htmlGzip),character=>character.charCodeAt(0));
-    return diagram.inflating ||= new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return diagram.inflating ||= inflate(diagram.htmlGzip).catch(error=>{ diagram.inflating = null; throw error; });
+  }
+  async function inflate(payload) {
+    const bytes = Uint8Array.from(atob(payload),character=>character.charCodeAt(0));
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   }
   function closeViewer() { if(viewerDialog.open) viewerDialog.close(); }
   document.querySelector('[data-close-diagram]').addEventListener('click',closeViewer);

@@ -153,7 +153,7 @@
   reader.appendChild(overview);
   var findingById = {}; (data.findings || []).forEach(function (f) { findingById[f.id] = f; });
   var overviewMode = 'summary', listScroll = 0, findingReturn = null, reading = { kind: 'overview' };
-  var filters = { source: 'all', category: 'all', severity: 'all', status: 'open', search: '', unverified: false, page: 0 };
+  var filters = { source: 'all', category: 'all', severity: 'all', status: 'open', search: '', rule: '', unverified: false, page: 0 };
   var filterKey = 'archify-findings:' + (data.repository.root || '') + ':' + location.pathname;
   try { var restored = JSON.parse(sessionStorage.getItem(filterKey)); if (restored) Object.keys(filters).forEach(function (key) { if (typeof restored[key] === typeof filters[key]) filters[key] = restored[key]; }); } catch (error) { /* Storage is optional for offline reports. */ }
   var entryById = {}; ((data.overview && data.overview.findings) || []).forEach(function (e) { entryById[e.id] = e; });
@@ -732,7 +732,7 @@
   function showFindings(source) {
     findingReturn = null;
     reading = { kind: 'findings' };
-    if (typeof source === 'string') { filters.source = source; filters.category = 'all'; filters.severity = 'all'; filters.status = 'open'; filters.unverified = false; filters.search = ''; filters.page = 0; listScroll = 0; }
+    if (typeof source === 'string') { filters.source = source; filters.category = 'all'; filters.severity = 'all'; filters.status = 'open'; filters.unverified = false; filters.search = ''; filters.rule = ''; filters.page = 0; listScroll = 0; }
     overviewMode = 'findings'; clearPick(); readerPage(tr("Findings")); root.removeAttribute('data-bauify-source');
     panel.hidden = detail.hidden = codePane.hidden = true; overview.hidden = false; setFocus([]);
     renderFindingList(); overview.scrollTop = listScroll;
@@ -747,12 +747,13 @@
       (dimensions.length > 1 ? ("<select aria-label=\"" + tr("Finding category") + "\">") + option('all', tr("All categories")) + dimensions.map(function (d) { return option(d, CATEGORIES[d] || d); }).join('') + '</select>' : '') +
       ("<select aria-label=\"" + tr("Finding severity") + "\">") + option('all', tr("All levels")) + option('error', tr("Error")) + option('warning', tr("Warning")) + option('info', tr("Info")) + '</select>' +
       ("<select aria-label=\"" + tr("Finding review status") + "\">") + option('open', tr("Open")) + option('accepted', tr("Accepted")) + option('changed', tr("Needs re-review")) + option('all', tr("All statuses")) + '</select></div>' +
-      '<div class="finding-list-count"><span role="status" aria-live="polite"></span>' + (sources.length ? '<label><input type="checkbox" class="unverified-filter"' + (filters.unverified ? ' checked' : '') + (">" + " " + tr("Unverified reports only") + "</label>") : '') + '</div><div class="finding-list"></div><div class="finding-pagination"></div>';
+      '<div class="finding-list-count"><span role="status" aria-live="polite"></span>' + (filters.rule ? '<button type="button" class="text-action clear-rule">' + esc(tr("Rule {rule} · show all", { rule: filters.rule })) + '</button>' : '') + (sources.length ? '<label><input type="checkbox" class="unverified-filter"' + (filters.unverified ? ' checked' : '') + (">" + " " + tr("Unverified reports only") + "</label>") : '') + '</div><div class="finding-list"></div><div class="finding-pagination"></div>';
     overview.querySelector('.findings-back').addEventListener('click', showOverview);
     var sourcesButton = overview.querySelector('.view-sources'); if (sourcesButton) sourcesButton.addEventListener('click', showSources);
     var controls = [[tr("Finding source"), 'source'], [tr("Finding category"), 'category'], [tr("Finding severity"), 'severity'], [tr("Finding review status"), 'status']];
     controls.forEach(function (pair) { var control = overview.querySelector('[aria-label="' + pair[0] + '"]'); if (!control) { filters[pair[1]] = 'all'; return; } control.value = filters[pair[1]]; if (!control.value) filters[pair[1]] = control.value = pair[1] === 'status' ? 'open' : 'all'; control.addEventListener('change', function () { filters[pair[1]] = control.value; filters.page = 0; renderFindingRows(); }); });
     overview.querySelector('#finding-search').addEventListener('input', function (event) { filters.search = event.target.value; filters.page = 0; renderFindingRows(); });
+    var clearRule = overview.querySelector('.clear-rule'); if (clearRule) clearRule.addEventListener('click', function () { filters.rule = ''; filters.page = 0; renderFindingList(); });
     var checkbox = overview.querySelector('.unverified-filter'); if (checkbox) checkbox.addEventListener('change', function () { filters.unverified = checkbox.checked; filters.page = 0; renderFindingRows(); });
     renderFindingRows();
   }
@@ -764,19 +765,42 @@
         (filters.category === 'all' || filters.category === f.dimension) && (filters.severity === 'all' || filters.severity === f.severity) &&
         (filters.status === 'all' || filters.status === 'open' && !accepted || filters.status === 'accepted' && accepted || filters.status === 'changed' && changed) &&
         (!filters.unverified || f.external && f.external.binding !== 'verified') &&
+        (!filters.rule || f.external && (f.external.ruleId === filters.rule || String(f.external.ruleId || '').startsWith(filters.rule + '/'))) &&
         (!query || [f.code, f.message, findingTitle(f), findingWhat(f), findingWhere(f), f.external && f.external.ruleId, f.external && f.external.tool].join(' ').toLowerCase().includes(query));
     });
     filters.page = Math.max(0, Math.min(filters.page, Math.ceil(matches.length / 40) - 1));
     var start = filters.page * 40, end = Math.min(start + 40, matches.length);
     overview.querySelector('.finding-list-count > span').textContent = plural(matches.length, 'finding') + (matches.length > 40 ? ' · ' + (start + 1) + '–' + end : '');
     var selectedSources = externalSources().filter(function (source) { return filters.source === 'external' || filters.source === 'source:' + source.id; });
-    var emptyReports = !query && selectedSources.length && selectedSources.every(function (source) { return !data.findings.some(function (f) { return f.external && f.external.sourceId === source.id; }); });
+    var emptyReports = !query && !filters.rule && selectedSources.length && selectedSources.every(function (source) { return !data.findings.some(function (f) { return f.external && f.external.sourceId === source.id; }); });
     overview.querySelector('.finding-list').innerHTML = matches.length ? matches.slice(start, end).map(findingListRow).join('') : '<div class="finding-empty"><b>' + (emptyReports ? tr("No diagnostics in this report") : data.findings.length ? tr("No matching findings") : tr("No diagnostics in this analysis")) + '</b><p>' + (emptyReports || !data.findings.length ? tr("See Sources and Coverage for what was checked.") : tr("Change a filter or search term to see more.")) + ("</p>" + "<button type=\"button\" class=\"text-action reset-filters\">" + tr("Reset filters") + "</button>" + "</div>");
     overview.querySelectorAll('[data-finding]').forEach(function (button) { button.addEventListener('click', function () { listScroll = overview.scrollTop; showFinding(button.getAttribute('data-finding'), 'findings'); }); });
-    var reset = overview.querySelector('.reset-filters'); if (reset) reset.addEventListener('click', function () { filters.source = filters.category = filters.severity = 'all'; filters.status = 'all'; filters.search = ''; filters.unverified = false; filters.page = 0; renderFindingList(); });
+    var reset = overview.querySelector('.reset-filters'); if (reset) reset.addEventListener('click', function () { filters.source = filters.category = filters.severity = 'all'; filters.status = 'all'; filters.search = ''; filters.rule = ''; filters.unverified = false; filters.page = 0; renderFindingList(); });
     var pagination = overview.querySelector('.finding-pagination');
     pagination.innerHTML = matches.length > 40 ? '<button type="button" data-page="-1"' + (!filters.page ? ' disabled' : '') + (">" + tr("Previous") + "</button>" + "<span>" + tr("Page ")) + (filters.page + 1) + tr(" of ") + Math.ceil(matches.length / 40) + '</span><button type="button" data-page="1"' + (end === matches.length ? ' disabled' : '') + (">" + tr("Next") + "</button>") : '';
     pagination.querySelectorAll('button').forEach(function (button) { button.addEventListener('click', function () { filters.page += Number(button.getAttribute('data-page')); renderFindingRows(); overview.scrollTop = 0; }); });
+  }
+  // What the report states about each rule. Passed and not-applicable come only
+  // from explicit results; declared rules without a result are only counted.
+  var RULE_OUTCOMES = { failed: tr("Failed"), suppressed: tr("Suppressed in source"), notApplicable: tr("Not applicable"), passed: tr("Passed") };
+  function ruleOutcomesHtml(source) {
+    var o = source.ruleOutcomes; if (!o) return '';
+    var c = o.counts || {}, total = (c.failed || 0) + (c.suppressed || 0) + (c.notApplicable || 0) + (c.passed || 0);
+    var parts = [tr("{count} reported", { count: total })];
+    if (c.failed) parts.push(tr("{count} failed", { count: c.failed }));
+    if (c.suppressed) parts.push(tr("{count} suppressed", { count: c.suppressed }));
+    if (c.passed) parts.push(tr("{count} passed", { count: c.passed }));
+    if (c.notApplicable) parts.push(tr("{count} not applicable", { count: c.notApplicable }));
+    if (o.unreported) parts.push(tr("{count} declared without a result", { count: o.unreported }));
+    return '<details class="rule-outcomes"><summary>' + esc(tr("Rules · ") + parts.join(' · ')) + '</summary>' +
+      (o.reported || []).map(function (r) {
+        var label = esc(RULE_OUTCOMES[r.outcome] || r.outcome);
+        return '<div class="rule-outcome ' + esc(r.outcome) + '"><code>' + esc(r.ruleId) + '</code>' + (r.outcome === 'failed'
+          ? '<button type="button" class="text-action rule-findings" data-source="' + esc(source.id) + '" data-rule="' + esc(r.ruleId) + '">' + label + '</button>' : '<span>' + label + '</span>') + '</div>';
+      }).join('') +
+      (o.truncated ? '<p class="ev">' + esc(tr("{count} more reported rules are counted above but not listed.", { count: o.truncated })) + '</p>' : '') +
+      (o.unreported ? '<p class="ev">' + esc(tr("Rules declared without a result are not shown as passed: the report does not say they were checked.")) + '</p>' : '') +
+      (!c.passed && !c.notApplicable ? '<p class="ev">' + esc(tr("No rule here resolved to passed or not applicable.")) + '</p>' : '') + '</details>';
   }
   function showSources() {
     findingReturn = null;
@@ -787,11 +811,12 @@
       var count = data.findings.filter(function (f) { return f.external && f.external.sourceId === source.id; }).length;
       var coverage = source.coverage || {}, complete = coverage.complete === true ? 'complete' : coverage.complete === false ? 'incomplete' : tr("not declared");
       return '<section class="external-source"><div class="findings-heading"><h4>' + esc(source.tool + ' · ' + source.id) + '</h4><span class="ev">' + esc(source.toolVersion || tr("Version not supplied")) + '</span></div><div class="ev">' + plural(count, 'diagnostic') + ' · ' + esc(source.format) + ("</div>" + "<dl class=\"external-facts\">" + "<div>" + "<dt>" + tr("Import") + "</dt>" + "<dd>") + (source.status === 'partial' ? tr("Partial · review import notices") : tr("Imported")) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Report binding") + "</dt>" + "<dd>") + esc(bindingLabel(source.binding)) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Declared scope") + "</dt>" + "<dd>") + (coverage.files && coverage.files.length ? plural(coverage.files.length, 'file') + ' · ' : '') + esc(complete) + '</dd></div></dl>' +
-        (count === 0 ? ("<p class=\"ev\">" + tr("This report contains no diagnostics. Coverage is limited to its declared scope.") + "</p>") : '') +
+        (count === 0 ? ("<p class=\"ev\">" + tr("This report contains no diagnostics. Coverage is limited to its declared scope.") + "</p>") : '') + ruleOutcomesHtml(source) +
         ("<details>" + "<summary>" + tr("Import details") + "</summary>" + "<dl class=\"external-facts\">" + "<div>" + "<dt>" + tr("Source ID") + "</dt>" + "<dd>") + esc(source.id) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Report") + "</dt>" + "<dd>") + esc(source.reportFile || tr("Not recorded")) + ("</dd>" + "</div>" + "<div>" + "<dt>" + tr("Suppressed") + "</dt>" + "<dd>") + (source.suppressed || 0) + '</dd></div></dl>' + (source.notices || []).map(function (n) { return '<p class="ev">' + esc(n.message) + '</p>'; }).join('') + '</details><button type="button" class="text-action source-findings" data-source="' + esc(source.id) + ("\">" + tr("View findings") + "</button>" + "</section>");
     }).join('') + ("<p class=\"ev\">" + tr("Run the source tool to update its report, then re-analyze. Importing a report does not rerun its rules.") + "</p>");
     overview.querySelector('.sources-back').addEventListener('click', function () { if (parent === 'findings') showFindings(); else showOverview(); });
     overview.querySelectorAll('.source-findings').forEach(function (button) { button.addEventListener('click', function () { showFindings('source:' + button.getAttribute('data-source')); }); });
+    overview.querySelectorAll('.rule-findings').forEach(function (button) { button.addEventListener('click', function () { showFindings('source:' + button.getAttribute('data-source')); filters.rule = button.getAttribute('data-rule'); filters.status = 'all'; renderFindingList(); }); });
     overview.scrollTop = 0;
   }
   function coverageHtml(c) {
