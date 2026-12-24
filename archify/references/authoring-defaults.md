@@ -187,7 +187,7 @@ Choose representative branches across the relevant directories. Give ambiguous f
 
 Reserve a single-event track for a meaningful distinction. With few distinct timestamps, check the compressed axis and compare a narrower `layout.width`. Preserve timestamp precision and offsets.
 
-Use an explicit offset or `Z` in every event's ISO 8601 `at`. Keep time zone notes consistent with the display zone in `meta.timezone` (UTC by default). Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
+Use an explicit offset or `Z` in every event's ISO 8601 `at`, or write every `at` as a calendar date (`YYYY-MM-DD`, without `meta.timezone`) for milestones that have no time of day. Keep time zone notes consistent with the display zone in `meta.timezone` (UTC by default). Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
 
 ## Waterfall
 
