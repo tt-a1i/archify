@@ -33,16 +33,22 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
   try {
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
-    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 106, '66 localized pages, 16 gallery artifacts and 24 standalone cases');
-    for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
+    const indexableContributors = contributors.filter(route => !/^\/(?:zh\/)?c\//.test(route));
+    const cardRoutes = contributors.filter(route => /^\/(?:zh\/)?c\//.test(route));
+    assert.equal(indexableContributors.length, 2, 'keep /contributors and /zh/contributors in sitemap');
+    assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + indexableContributors.length);
+    assert.equal(urls.length - indexableContributors.length, 112, '72 localized pages, 16 gallery artifacts and 24 standalone cases');
+    for (const route of indexableContributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
+    for (const route of cardRoutes) assert.ok(!urls.includes(`https://archify.si${route}`), `${route} excluded from sitemap`);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
     const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
     assert.doesNotMatch(sitemap, /priority|changefreq|\.json|\.html|tt-a1i\.github/);
     assert.equal((sitemap.match(/<loc>/g) || []).length, urls.length);
-    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length - contributors.length);
-    assert.doesNotMatch(sitemap, /\/c\/[^<]+<\/loc><lastmod>/);
+    assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length, 'every sitemap URL has <lastmod>');
+    assert.doesNotMatch(sitemap, /\/(?:zh\/)?c\//);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/contributors<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/zh\/contributors<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     assert.match(sitemap, /<loc>https:\/\/archify\.si\/cases\/mco-runtime<\/loc><lastmod>2026-11-21<\/lastmod>/);
     for (const { entry, presentation } of selectedArtifacts(root)) {
       const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
@@ -96,7 +102,24 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
       assert.equal(isBlocked(allowed), false, `expected robots.txt to keep ${allowed} crawlable`);
     }
     assert.equal(fs.existsSync(path.join(root, '_headers')), name === 'cloudflare');
-    if (name === 'cloudflare') assert.equal(fs.readFileSync(path.join(root, '_headers'), 'utf8'), '/*.json\n  X-Robots-Tag: noindex\n/*.archify.md\n  X-Robots-Tag: noindex\n');
+    if (name === 'cloudflare') {
+      const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
+      assert.match(headers, /\/\*\.json\n  X-Robots-Tag: noindex\n\/\*\.archify\.md\n  X-Robots-Tag: noindex/);
+      for (const expected of [
+        'X-Frame-Options: SAMEORIGIN',
+        'X-Content-Type-Options: nosniff',
+        'Referrer-Policy: strict-origin-when-cross-origin',
+        'Strict-Transport-Security: max-age=31536000; includeSubDomains',
+        'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+        'Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
+        '/_astro/*\n  Cache-Control: public, max-age=31536000, immutable',
+        '/fonts/*\n  Cache-Control: public, max-age=604800, stale-while-revalidate=86400',
+        '/assets/*\n  Cache-Control: public, max-age=86400, stale-while-revalidate=604800',
+        '/skill-updates/*\n  Cache-Control: public, max-age=0, s-maxage=300, stale-while-revalidate=600',
+      ]) {
+        assert.ok(headers.includes(expected), `missing _headers directive: ${expected}`);
+      }
+    }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

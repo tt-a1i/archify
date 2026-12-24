@@ -29,6 +29,7 @@ export function createCommunityFixture() {
     'archify/renderers/', 'archify/locales/', 'archify/assets/template.html', 'archify/story/vendor/html-parser.mjs',
     'archify/NOTICE', 'archify/LICENSE', 'archify/LICENSE-MIT', 'archify/THIRD_PARTY_NOTICES.md',
     'scripts/site-copy.mjs', 'scripts/check-community-packages.mjs',
+    'benchmarks/cross-tool/results/report.json',
     'docs/gallery/', 'docs/assets/', ...PUBLISHED_CASES.flatMap(entry => [entry.artifact, entry.input].filter(file => file !== null).map(file => `docs/${file}`))], { cwd: repoRoot, encoding: 'utf8' })
     .split('\0').filter(Boolean);
   for (const relative of tracked) copy(relative);
