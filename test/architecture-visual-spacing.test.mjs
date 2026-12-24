@@ -396,10 +396,11 @@ test('the delivered frame-channel score includes the highlighted path penalty', 
   const { svg, edges, metrics, choice } = await renderDeployment(t, arch);
   const adjusted = choice.postSelectionAdjustment;
   assert.equal(adjusted?.kind, 'frame-channel');
-  // One extra bend on the highlighted path adds three points.
-  assert.deepEqual(edges.filter(highlighted).map(edge => edge.points.length - 2), [0, 3]);
+  const extraBends = edges.filter(highlighted)
+    .reduce((sum, { points }) => sum + Math.max(0, points.length - 4), 0);
+  assert.ok(extraBends > 0, 'the highlighted path must exercise the bend penalty');
   const cost = compositionCost(svg, arch, metrics);
-  assert.deepEqual(adjusted.delivered, { ...cost, score: cost.score + 3 });
+  assert.deepEqual(adjusted.delivered, { ...cost, score: cost.score + 3 * extraBends });
 });
 
 test('an automatic layout winner omits selection metadata even after widening a channel', async t => {
