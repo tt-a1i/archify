@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">理解したいこと、計画したいこと、共有したいことを、触れるビジュアルに変えます。</h3>
+<h3 align="center">AI エージェント向け・インタラクティブかつ編集可能な図表ツール — アイデアやドキュメント、コードを、オフライン <code>Shift+E</code> Direct Edit 対応の検証済み HTML ビジュアルに変換します。</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — インタラクティブな図" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — インタラクティブで編集可能な図" width="960" /></p>
 
 <p align="center"><strong>公式リンク：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify は無料のオープンソースプロジェクトです。第三者のオンラインサービスや有料プランは各運営者が提供するもので、Archify の公式サービスではありません。 <a href="#official-services">詳細 →</a></p>
 
-<p align="center">アイデア、疑問、計画のどれから始めても構いません。AI エージェントに説明すれば、Archify が探索・カスタマイズ・共有できるインタラクティブな HTML を生成します。旅行の行程や学習マップから複雑なシステムまで、あなた自身のものに作り込めます。</p>
+<p align="center">アイデア、疑問、計画のどれから始めても構いません。AI エージェントに説明すれば、Archify がオフライン <code>Shift+E</code> Direct Edit 対応のインタラクティブかつ編集可能な HTML を生成します（7 種類の図はドラッグ移動可能、<code>sequence</code>・<code>timeline</code>・<code>waterfall</code> は <code>labels</code> モード。ストレージ利用時は <code>localStorage</code> 下書き復元と <code>.patch.json</code> 書き出しに対応）。旅行の行程や学習マップから複雑なシステムまで、あなた自身のものに作り込めます。</p>
 
-<p align="center"><strong>10 種類の図 · 4 スタイルの 1 ページ解説 · アーキテクチャ診断 · 1080p 動画付き Story · PR/MR 変更ウォークスルー</strong></p>
+<p align="center"><strong>10 種類の図 · オフライン Shift+E Direct Edit · .excalidraw・CLI 専用 .pptx 出力 · 4 スタイルの 1 ページ解説 · アーキテクチャ診断 · 1080p 動画付き Story · PR/MR 変更ウォークスルー</strong></p>
+
+<p align="center"><strong>ブラウザで試す（インストール不要）：</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid エディタを開く →</strong></a> — Mermaid 図（<code>flowchart</code>・<code>sequenceDiagram</code>・<code>stateDiagram-v2</code>）を貼り付けるだけで、インストールやアップロード不要でクリーンな決定論的 SVG + <code>.excalidraw</code> にブラウザ内で変換できます。</p>
 
 <p align="center">コミュニティが何を作っているかを見て、自分なら次に何を作れるかを考えてみてください。</p>
 
@@ -87,7 +89,7 @@ https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
   <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
 </picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
-<td>Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x. We show 24-hour connectivity for every model, and our troubleshooting guide helps you get set up smoothly. Pay-as-you-go billing with dependable after-sales support. Sign up through Archify to get an exclusive $0.5 trial credit.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Get started with Yuzuapi →</a></td>
+<td>Yuzu API は、エンタープライズ級の安定性とリクエスト単位で追跡可能なサポートを備えた、開発者向けの API 中継サービスです。Claude モデルは公式料金の 0.2 倍から、Codex モデルは 0.1 倍から利用できます。すべてのモデルで 24 時間の接続状況を公開しており、トラブルシューティングガイドでスムーズに導入できます。従量課金と信頼できるアフターサポートを提供し、Archify 経由での登録で限定の $0.5 トライアルクレジットを受け取れます。<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi を始める →</a></td>
 </tr>
 </table>
 
@@ -493,8 +495,9 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 1〜2 個のセマンティックロールを比較 | <kbd>L</kbd> または `LENS` |
 | ライブの全体レーダーを開く | <kbd>M</kbd> または `MAP` |
 | プレゼンテーションステージに入る | <kbd>F</kbd> |
-| ガイド付きストーリーを再生、または動画に書き出す（ストーリー付きの図） | モーション操作 → `Story` · Export → `Story video` |
-| ビジュアルスタイルを選択（`S` で循環）/ テーマ切り替え / Export を開く | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
+| ガイド付きストーリーを再生、動画・編集可能なスライドに書き出し（ストーリー付きの図） | モーション操作 → `Story` · Export → `Story video` · CLI 専用 `archify story pptx` |
+| オフラインでレイアウトやスタイルを編集（7 種類は移動可能、`sequence`・`timeline`・`waterfall` は `labels` モード。ストレージ利用時は `localStorage` 下書き復元と `.patch.json` 書き出し） | <kbd>Shift</kbd>+<kbd>E</kbd> またはビューアツールバー → `Direct Edit` |
+| ビジュアルスタイルを選択（`S` で循環）/ テーマ切り替え / Export を開く（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | ズーム / リセット | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
 安定したリンクで `#focus=<id>`、`#focus=<id>&reach=upstream|downstream`、`#relation=<id>`、`#route=<source>~<target>`、`#lens=<kind>~<kind>` を復元できます。Live は一時停止するまで接続の流れを繰り返し、意味的なプレビューは有限のままです。モーションは `prefers-reduced-motion` を尊重し、正規のエクスポートには含まれません。
@@ -522,7 +525,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [ロードマップ](ROADMAP.md)
 - [生成された Proof Lab](https://archify.si/gallery)
 
-Mermaid の自動パース、ホスティング型の共有、WYSIWYG 編集は、現時点では意図的にスコープ外としています。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
+Agent Skill 内での Mermaid 自動パース、ホスティング型の共有、汎用ホワイトボード編集は、現時点ではスコープ外です（インストール不要で Mermaid の `flowchart`・`sequenceDiagram`・`stateDiagram-v2` を決定論的 SVG + `.excalidraw` に変換したい場合は、ブラウザ版 [`archify.si/mermaid-editor`](https://archify.si/mermaid-editor) をお試しください）。生成後の微調整には、ビューア内蔵のオフライン **Direct Edit**（<kbd>Shift</kbd>+<kbd>E</kbd>）が利用できます（7 種類は移動可能、`sequence`・`timeline`・`waterfall` は `labels` モード。ストレージ利用時は `localStorage` 下書き復元と `.patch.json` 書き出しに対応）。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
 
 ## コミュニティ
 

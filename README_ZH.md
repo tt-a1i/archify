@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI Agent 交互式绘图工具 —— 把想法、文档或代码仓库变成经过校验的可交互 HTML 图表。</h3>
+<h3 align="center">AI Agent 可交互、可编辑的绘图工具 —— 把想法、文档或代码仓库变成支持离线 <code>Shift+E</code> Direct Edit 的可校验 HTML 图表。</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive and editable diagrams" width="960" /></p>
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互 HTML 图表，支持离线编辑与分享；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互、可编辑 HTML 图表，支持离线 <code>Shift+E</code> Direct Edit（7 种图型可拖拽；<code>sequence</code>、<code>timeline</code> 与 <code>waterfall</code> 保持 <code>labels</code> 模式；存储可用时支持恢复 <code>localStorage</code> 草稿与导出 <code>.patch.json</code>）；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
-<p align="center"><strong>10 种原生图型 · 离线 Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与 .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+<p align="center"><strong>10 种原生图型 · 离线 Shift+E Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与仅 CLI .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+
+<p align="center"><strong>浏览器免安装体验：</strong> <a href="https://archify.si/zh/mermaid-editor"><strong>打开 Mermaid 编辑器 →</strong></a> —— 粘贴 Mermaid 图表（<code>flowchart</code>、<code>sequenceDiagram</code> 或 <code>stateDiagram-v2</code>），全程纯前端本地转为确定性 SVG 与 <code>.excalidraw</code>，无需安装、不上传代码或图表数据。</p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 
@@ -177,7 +179,7 @@ Archify 追踪 [`mco-org/mco`](https://github.com/mco-org/mco) 的 `9f1a1cf` 版
 
 <sub>STORY · PR 导览</sub>
 
-- **Story 演示稿与视频。** 让 Agent 给任意一张图加上导览故事。页面会多出 Story 模式，带时间轴、字幕和 Stage 逐步演练模式；**导出 → Story video** 可录成 1080p、60 fps 的视频（WebM 或 MP4），`archify story pptx` 可导出可编辑的 PowerPoint（`.pptx`）演示稿。也可以把多张图编排进同一个舞台页面或视频。[Story 编写说明](archify/references/story-authoring.md)
+- **Story 演示稿与视频。** 让 Agent 给任意一张图加上导览故事。页面会多出 Story 模式，带时间轴、字幕和 Stage 逐步演练模式；**导出 → Story video** 可录成 1080p、60 fps 的视频（WebM 或 MP4），并仅通过 CLI `archify story pptx` 导出可编辑的 PowerPoint（`.pptx`）演示稿。也可以把多张图编排进同一个舞台页面或视频。[Story 编写说明](archify/references/story-authoring.md)
 - **PR 导览与 CI 防漂移门禁。** 让 Agent 讲解一个 PR 或分支：Archify 直接在图上标出改动，还能把深浅两版图附到 GitHub PR 或 GitLab MR。可使用 `archify-action` GitHub Action（`integrations/github-action/action.yml`，支持 `fail-on-drift` 与置顶 PR 评论）做自动化 CI 检查；默认安装的 `archify-pr` Skill 会在你准备 PR 且有实质性改动时主动询问。[PR 审阅说明](archify/references/pr-review.md)
 
 ```text
@@ -503,7 +505,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 打开实时全局雷达 | <kbd>M</kbd> 或“地图” |
 | 进入 Presentation Stage | <kbd>F</kbd> |
 | 播放导览故事或导出视频 / 可编辑演示稿（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` · CLI `archify story pptx` |
-| 离线编辑布局与样式（磁吸对齐、多选、JSON 补丁恢复） | Viewer 工具栏 → `Direct Edit` |
+| 离线编辑布局与样式（7 种图型可拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 模式；存储可用时恢复 `localStorage` 草稿并导出 `.patch.json`） | <kbd>Shift</kbd>+<kbd>E</kbd> 或 Viewer 工具栏 → `Direct Edit` |
 | 选择视觉预设（<kbd>S</kbd> 循环全部 8 套）/ 切换主题 / 打开 Export（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | 缩放或复位 | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -535,7 +537,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [路线图](ROADMAP.md)
 - [自动生成的 Proof Lab](https://archify.si/zh/gallery)
 
-自动 Mermaid Parser、托管分享服务和完整的通用白板编辑器目前不在产品范围内；针对生成后的微调，Viewer 内置按需启用的离线 **Direct Edit** 模式，支持磁吸对齐线、多选、样式控制与 JSON 补丁恢复。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
+Agent Skill 内的自动 Mermaid Parser、托管分享服务和完整的通用白板编辑器目前不在产品范围内（若需免安装将 Mermaid `flowchart`、`sequenceDiagram` 与 `stateDiagram-v2` 转为确定性 SVG 与 `.excalidraw`，可使用浏览器端 [`archify.si/zh/mermaid-editor`](https://archify.si/zh/mermaid-editor)）。针对生成后的微调，Viewer 内置按需启用的离线 **Direct Edit**（<kbd>Shift</kbd>+<kbd>E</kbd>）模式，支持磁吸对齐线、多选、样式控制，以及在存储可用时恢复浏览器本地（`localStorage`）草稿与导出 `.patch.json`（7 种图型可拖拽；`sequence`、`timeline` 与 `waterfall` 保持 `labels` 模式）。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
 
 ## 社区交流
 
