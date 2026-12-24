@@ -105,19 +105,60 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     if (name === 'cloudflare') {
       const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
       assert.match(headers, /\/\*\.json\n  X-Robots-Tag: noindex\n\/\*\.archify\.md\n  X-Robots-Tag: noindex/);
-      for (const expected of [
-        'X-Frame-Options: SAMEORIGIN',
-        'X-Content-Type-Options: nosniff',
-        'Referrer-Policy: strict-origin-when-cross-origin',
-        'Strict-Transport-Security: max-age=31536000; includeSubDomains',
-        'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-        'Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
-        '/_astro/*\n  Cache-Control: public, max-age=31536000, immutable',
-        '/fonts/*\n  Cache-Control: public, max-age=604800, stale-while-revalidate=86400',
-        '/assets/*\n  Cache-Control: public, max-age=86400, stale-while-revalidate=604800',
-        '/skill-updates/*\n  Cache-Control: public, max-age=0, s-maxage=300, stale-while-revalidate=600',
-      ]) {
-        assert.ok(headers.includes(expected), `missing _headers directive: ${expected}`);
+      const effectiveHeaders = requestPath => {
+        const rules = [];
+        let current = null;
+        for (const raw of headers.split('\n')) {
+          if (!raw.trim()) continue;
+          if (!/^\s/.test(raw)) {
+            current = { pattern: raw.trim(), directives: [] };
+            rules.push(current);
+          } else if (current) {
+            current.directives.push(raw.trim());
+          }
+        }
+        const matchPattern = (pattern, pathname) => {
+          const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+          return new RegExp(`^${escaped}$`).test(pathname);
+        };
+        const out = new Map();
+        for (const rule of rules) {
+          if (!matchPattern(rule.pattern, requestPath)) continue;
+          for (const directive of rule.directives) {
+            if (directive.startsWith('! ')) {
+              out.delete(directive.slice(2).trim().toLowerCase());
+            } else {
+              const colon = directive.indexOf(':');
+              const key = directive.slice(0, colon).trim().toLowerCase();
+              const value = directive.slice(colon + 1).trim();
+              out.set(key, [...(out.get(key) ?? []), value]);
+            }
+          }
+        }
+        return out;
+      };
+      const expectedCache = [
+        ['/', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/index.html', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/sitemap.xml', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/_astro/app.js', ['public, max-age=31536000, immutable']],
+        ['/fonts/fonts.css', ['public, max-age=604800, stale-while-revalidate=86400']],
+        ['/assets/archify-social-preview.png', ['public, max-age=86400, stale-while-revalidate=604800']],
+        ['/skill-updates/archify/stable.json', ['public, max-age=0, s-maxage=300, stale-while-revalidate=600']],
+        ['/gallery/sources/foo.json', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+        ['/cases/foo.archify.md', ['public, max-age=0, s-maxage=3600, stale-while-revalidate=86400']],
+      ];
+      for (const [requestPath, cacheValues] of expectedCache) {
+        const merged = effectiveHeaders(requestPath);
+        assert.deepEqual(merged.get('cache-control'), cacheValues, `${requestPath}: effective Cache-Control must not inherit duplicates`);
+        assert.deepEqual(merged.get('x-frame-options'), ['SAMEORIGIN'], `${requestPath}: X-Frame-Options`);
+        assert.deepEqual(merged.get('x-content-type-options'), ['nosniff'], `${requestPath}: X-Content-Type-Options`);
+        assert.deepEqual(merged.get('referrer-policy'), ['strict-origin-when-cross-origin'], `${requestPath}: Referrer-Policy`);
+        assert.deepEqual(merged.get('strict-transport-security'), ['max-age=31536000; includeSubDomains'], `${requestPath}: HSTS`);
+        assert.deepEqual(merged.get('permissions-policy'), ['camera=(), microphone=(), geolocation=(), payment=(), usb=()'], `${requestPath}: Permissions-Policy`);
+      }
+      for (const noindexPath of ['/skill-updates/archify/stable.json', '/gallery/sources/foo.json', '/cases/foo.archify.md']) {
+        assert.deepEqual(effectiveHeaders(noindexPath).get('x-robots-tag'), ['noindex'], `${noindexPath}: X-Robots-Tag`);
       }
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

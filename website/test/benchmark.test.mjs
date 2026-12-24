@@ -150,6 +150,7 @@ for (const lang of ['en', 'zh']) {
     }
 
     const codeBlocks = nodes(article).filter(node => node.tagName === 'pre').map(text).join('\n');
+    assert.ok(codeBlocks.includes('git checkout dev') && codeBlocks.includes('origin/dev@f014257c4'), `${lang}: reproducible 5-tool dev checkout prerequisite`);
     assert.ok(codeBlocks.includes('docker build -f benchmarks/cross-tool/Dockerfile'), `${lang}: reproducible 5-tool docker command`);
     assert.ok(codeBlocks.includes('node scripts/replay-corpus.mjs'), `${lang}: reproducible replay command`);
     assert.ok(codeBlocks.includes('--corpus docs/cases/mermaid-migration.workflow.json'), `${lang}: separate mermaid-migration replay command`);

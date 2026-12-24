@@ -39,6 +39,8 @@ node <installed-path>/bin/archify.mjs code-analysis prepare /path/to/repo \
   --out ./out/pr-review
 ```
 
+**Privacy boundary before agent authoring:** `code-analysis prepare` above is 100% local with zero uploads and zero tokens. The next step sends `./out/analysis` and any cited source code to the LLM provider configured in your coding agent — to keep source code strictly inside a private network, configure a local or internal provider (such as Ollama or a self-hosted vLLM gateway) before running it.
+
 Then ask your coding agent:
 
 > Read `./out/analysis` and the cited `file:line` locations, then generate a verified Archify interactive architecture HTML diagram for the core request path. Preserve exact file paths, line numbers, and commit SHA, and flag any circular dependencies or boundary breaks.

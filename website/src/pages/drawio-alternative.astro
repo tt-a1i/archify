@@ -19,13 +19,13 @@ const kpis = lang === 'zh'
   ? [
       { value: 'Shift+E', label: '离线 Direct Edit', sub: '7 类可移 · 3 类锁几何' },
       { value: 'localStorage', label: '按编辑提交保存草稿', sub: '关闭前建议下载 .patch.json' },
-      { value: '.patch.json', label: '补丁回写确定性构建', sub: 'CLI build --patch 复用' },
+      { value: '.patch.json', label: '浏览器侧微调记录', sub: '导出留存 · 非 build --patch' },
       { value: '.excalidraw', label: '原生白板导出', sub: '另支持 CLI .pptx 演示稿' },
     ]
   : [
       { value: 'Shift+E', label: 'Offline Direct Edit', sub: '7 movable · 3 labels-only' },
       { value: 'localStorage', label: 'Per-edit browser drafts', sub: 'Download .patch.json to keep' },
-      { value: '.patch.json', label: 'Deterministic round-trip', sub: 'CLI build --patch replay' },
+      { value: '.patch.json', label: 'Browser override export', sub: 'Save record · not build --patch' },
       { value: '.excalidraw', label: 'Native whiteboard export', sub: 'Plus CLI-only .pptx decks' },
     ];
 ---
@@ -37,7 +37,7 @@ const kpis = lang === 'zh'
       <p>{lang === 'zh' ? '选型与迁移 · draw.io 替代方案' : 'Decision & migration · draw.io alternative'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 打破“只有 draw.io 可编辑”误区，并诚实保留 draw.io 自由画布优势边界。` : `Archify v${productVersion} · ${channel} · Counters the “only draw.io is editable” myth while honestly stating where draw.io still wins.`}</p>
       <div class="benchmark-scope">
-        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '离线 Shift+E + .patch.json 回写' : 'Offline Shift+E + .patch.json replay'}</span>
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '离线 Shift+E + .patch.json 导出' : 'Offline Shift+E + .patch.json export'}</span>
         <span class="benchmark-badge">{lang === 'zh' ? 'Apache-2.0 · 零云端上传' : 'Apache-2.0 · Zero cloud upload'}</span>
       </div>
       <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? 'Archify 可编辑能力概览' : 'Archify editability highlights'}>

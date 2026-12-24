@@ -5,7 +5,7 @@
 - **Runtime:** Node v22.14.0 (linux/arm64)
 - **Tasks evaluated:** 12 (archify, mermaid, d2, graphviz, plantuml)
 
-> **Honesty notice:** This report records only commands actually executed in this environment. Missing external renderers (`mmdc`, `d2`, `dot`, `plantuml`) are marked `skipped` — never estimated or fabricated. Run the included `benchmarks/cross-tool/Dockerfile` for a complete 5-tool comparison.
+> **Honesty notice:** This report records only commands actually executed in this environment. Missing external renderers (`mmdc`, `d2`, `dot`, `plantuml`) are marked `skipped` — never estimated or fabricated. Check out `dev` (or `origin/dev@f014257c4`, where `benchmarks/cross-tool/Dockerfile` and runner harness live) to reproduce the complete 5-tool comparison; `main` carries only these captured result artifacts.
 
 ## Tool Availability & Summary
 

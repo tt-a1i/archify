@@ -1,12 +1,12 @@
 # AI Agent 画图的 draw.io 替代方案（Archify vs draw.io / `drawio-skill`）
 
-**简短结论——是不是只有 draw.io 生成的架构图才能编辑？** 不是。官方 **Archify（`tt-a1i/archify`，严格 `Apache-2.0` 协议）** 输出的每份单文件离线 HTML 都内置 **`Shift+E` Direct Edit 直接编辑**（7 类图型支持拖拽移动、3 类时间轴/时序图锁定几何仅改标签）、**浏览器存储可用时按次编辑写入 `localStorage` 草稿**、**`.patch.json` 补丁回写**确定性构建，以及 **原生 `.excalidraw` 导出**，并自带确定性布线与源码防漂移校验。只有当团队需要 Visio 式自由手动画布或长期维护 `.drawio` XML 源文件时，**draw.io**（`diagrams.net`）或 **`drawio-skill`** 才更合适。
+**简短结论——是不是只有 draw.io 生成的架构图才能编辑？** 不是。官方 **Archify（`tt-a1i/archify`，严格 `Apache-2.0` 协议）** 输出的每份单文件离线 HTML 都内置 **`Shift+E` Direct Edit 直接编辑**（7 类图型支持拖拽移动、3 类时间轴/时序图锁定几何仅改标签）、**浏览器存储可用时按次编辑写入 `localStorage` 草稿**、**可导出的 `.patch.json` 浏览器侧微调记录**，以及 **原生 `.excalidraw` 导出**，并自带确定性布线与源码防漂移校验。只有当团队需要 Visio 式自由手动画布或长期维护 `.drawio` XML 源文件时，**draw.io**（`diagrams.net`）或 **`drawio-skill`** 才更合适。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
 ## 快速选型结论：什么时候换到 Archify，什么时候留用 draw.io
 
-- **选 Archify：** 由 Claude Code、Codex、Cursor 等 Agent 从需求、Mermaid 或真实代码仓生成图表，需要**确定性布线与真实浏览器校验**、**离线 `Shift+E` 拖拽微调**、**`.patch.json` 可复现回写**、**`.excalidraw` 白板导出**、**CLI 导出可编辑 `.pptx`（`archify story pptx`）**，以及 **`archify-action` CI 防漂移门禁**。
+- **选 Archify：** 由 Claude Code、Codex、Cursor 等 Agent 从需求、Mermaid 或真实代码仓生成图表，需要**确定性布线与真实浏览器校验**、**离线 `Shift+E` 拖拽微调**、**可导出 `.patch.json` 微调记录**、**`.excalidraw` 白板导出**、**CLI 导出可编辑 `.pptx`（`archify story pptx`）**，以及 **`archify-action` CI 防漂移门禁**。
 - **选 draw.io（`diagrams.net`）或 `drawio-skill`：** 团队需要从空白画布手工搭建 Visio 风格图表、依赖海量云厂商/BPMN/网络拓扑图标库，或者仓库与 Confluence 流程早已将 `.drawio` XML 作为唯一数据源。
 - **更稳的组合用法：** 先用 Archify 从代码或文本生成结构清晰、无重叠且带源码溯源的交互 HTML，审阅人离线按 `Shift+E` 做局部排版微调；只有需要从零自由拼图的场景才打开 draw.io。
 
@@ -25,17 +25,13 @@
 
 <span id="patch-roundtrip" class="section-anchor" aria-hidden="true"></span>
 
-## `.patch.json` 补丁回写、`.excalidraw` 与 CLI `.pptx` 导出
+## `.patch.json` 微调记录导出、`.excalidraw` 与 CLI `.pptx` 导出
 
-在手工 `.drawio` XML 工作流中，仅仅拖动一个矩形，就可能在 Git diff 里制造大量压缩或坐标噪声。Archify 将**语义拓扑**（类型化 JSON）与**视觉微调补丁**（`.patch.json`）彻底解耦：
+在手工 `.drawio` XML 工作流中，仅仅拖动一个矩形，就可能在 Git diff 里制造大量压缩或坐标噪声。Archify 将**语义拓扑**（类型化 JSON）与**浏览器侧视觉微调记录**（`.patch.json`）分开管理：
 
 1. **离线微调并导出：** 在浏览器打开离线 HTML，按 `Shift+E` 拖拽 7 类 `movable` 图型节点（或编辑 3 类 `labels` 图型标签）。每次编辑提交时会在 `localStorage` 可写的前提下尝试保存草稿；点击 **Done** 仅退出编辑模式，存储失败时不会提示，建议关闭前先导出补丁。
-2. **导出轻量补丁：** 在 Direct Edit 工具栏点击 **Patch (`.json`)** 复制或下载 `<diagram>.patch.json`。
-3. **确定性回放构建：** 将补丁重新应用到 CLI 构建中，确保重新生成时保留你的排版调整：
-
-```bash
-node <installed-path>/bin/archify.mjs build --session <latest-file> --patch patch.json
-```
+2. **导出轻量微调记录：** 在 Direct Edit 工具栏点击 **Patch (`.json`)** 复制或下载 `<diagram>.patch.json`（含 `schemaVersion`、`diagramTitle`、`nodes`、`edges`、`groups`）。
+3. **明确格式边界（仅浏览器侧）：** Direct Edit 导出的 `.patch.json` 与 CLI `archify build --session <draft> --patch` 接受的撰写补丁 schema 不同，**不能**直接传给 `build --patch`，也不会在重新构建时自动重放。请将它作为浏览器微调记录随 HTML 留存或分享，需要长期固化时再同步更新类型化 JSON 源文件。
 
 微调之后还需要手绘白板或汇报 PPT？
 
@@ -80,6 +76,6 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 *（支持的 `<agent>`：`claude-code`、`codex`、`cursor`、`opencode`、`github-copilot`、`devin`。项目级安装去掉 `--global` 即可。）*
 
-> 请用 Archify 为 [服务或 PR] 生成交互式架构图，保留类型化 JSON 源文件并执行 `finalize` 真实浏览器校验确保连线清晰。并在结果中提示审阅人：可离线按 `Shift+E` 使用 Direct Edit 微调（浏览器 `localStorage` 可写时每次提交尝试保存草稿，建议关闭前下载 `.patch.json`）、用 CLI 回放补丁、从查看器或 CLI 导出 `.excalidraw`，或用 `archify story pptx` 生成演示稿。
+> 请用 Archify 为 [服务或 PR] 生成交互式架构图，保留类型化 JSON 源文件并执行 `finalize` 真实浏览器校验确保连线清晰。并在结果中提示审阅人：可离线按 `Shift+E` 使用 Direct Edit 微调（浏览器 `localStorage` 可写时每次提交尝试保存草稿，建议关闭前下载 `.patch.json` 作为浏览器侧微调记录，该文件不直接用于 `build --patch`）、从查看器或 CLI 导出 `.excalidraw`，或用 `archify story pptx` 生成演示稿。
 
 延伸阅读：[Excalidraw 替代与协作导出](excalidraw-alternative.html)、[从任意代码库本地生成架构图](codebase-architecture-diagram.html)、[离线编辑、`.excalidraw` 与 `.pptx` 指南](offline-edit-excalidraw-pptx.html)、[Git PR 评审四方实测](cases/git-architecture-review.html)，或返回 [工具对比总览](compare.html)。

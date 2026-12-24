@@ -9,7 +9,7 @@
 - **零上传、无 Archify 云端后端：** 静态分析、布局布线、真实浏览器校验、查看以及 `Shift+E` 离线微调全部在本机完成。*（当你主动让 Agent 总结架构时，提示词仅发往你自己配置的 LLM 服务商，支持本地 Ollama/vLLM。）*
 - **8 语言零 Token 静态分析：** 在消耗任何大模型 Token 之前，确定性提取依赖图、循环依赖、耦合热点与分层违规。
 - **可点击 `file:line` 源码溯源：** 每个组件和箭头都能绑定到精确的相对文件路径、行号范围与提交 SHA，拒绝“幻觉架构图”。
-- **离线可编辑与多格式导出：** 审阅人可按 `Shift+E` 离线微调（7 类可移、3 类锁几何；每次编辑提交时尝试写入 `localStorage` 草稿，建议关闭前下载 `.patch.json` 以便回写）、导出 `.excalidraw`（查看器 + CLI），或用 CLI 导出可编辑 `.pptx`（`archify story pptx`）。
+- **离线可编辑与多格式导出：** 审阅人可按 `Shift+E` 离线微调（7 类可移、3 类锁几何；每次编辑提交时尝试写入 `localStorage` 草稿，建议关闭前下载 `.patch.json` 作为浏览器侧微调记录留存）、导出 `.excalidraw`（查看器 + CLI），或用 CLI 导出可编辑 `.pptx`（`archify story pptx`）。
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 
@@ -39,7 +39,9 @@ node <installed-path>/bin/archify.mjs code-analysis prepare /path/to/repo \
   --out ./out/pr-review
 ```
 
-接着直接让你的 Agent 执行：
+**生成前的隐私边界：** 上面的 `code-analysis prepare` 100% 在本机运行，零上传、零 Token。下一步会把 `./out/analysis` 与所引用的源码发往你当前 Coding Agent 配置的 LLM 服务商——如需将源码完全留在私有内网，请先将 Agent 指向本地或内部模型服务（如 Ollama 或自建 vLLM 网关）。
+
+接着再让你的 Agent 执行：
 
 > 读取 `./out/analysis` 与其中引用的 `file:line` 源码位置，使用 Archify 生成一份经过浏览器校验的交互式核心请求链路架构图。保留精确文件路径、行号与提交 SHA，并标注循环依赖和分层边界突破点。
 

@@ -43,8 +43,8 @@ const descriptions = {
     zh: ['Mermaid 转 Archify 在线编辑器（纯前端 · 原生布线 · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，调用 Archify 原生确定性引擎实时渲染，支持 8 套预设（4 手绘）、导出 SVG 与 .excalidraw；完整 Skill 支持离线 Shift+E 微调 HTML。'],
   },
   'drawio-alternative': {
-    en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json round-trips, .excalidraw export & drift checks.'],
-    zh: ['AI Agent 画图的 draw.io 替代方案：离线拖拽、补丁回写与防漂移 — Archify', '还在以为只有 draw.io 可编辑？对比 Archify 与 draw.io / drawio-skill：详解离线 Shift+E 拖拽（7 类可移、3 类锁几何）、localStorage 草稿恢复、.patch.json 回写与 .excalidraw 导出，诚实说明 draw.io 占优场景。'],
+    en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json export, .excalidraw & drift checks.'],
+    zh: ['AI Agent 画图的 draw.io 替代方案：离线拖拽、微调导出与防漂移 — Archify', '还在以为只有 draw.io 可编辑？对比 Archify 与 draw.io / drawio-skill：详解离线 Shift+E 拖拽（7 类可移、3 类锁几何）、localStorage 草稿恢复、.patch.json 导出与 .excalidraw，诚实说明 draw.io 占优场景。'],
   },
   'excalidraw-alternative': {
     en: ['Excalidraw Alternative for AI Coding Agents — Archify', 'Archify vs Excalidraw & Excalidraw MCP: fix raw LLM JSON overlaps with deterministic routing, 4 hand-drawn sketch presets & 1-click .excalidraw export.'],

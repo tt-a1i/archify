@@ -170,7 +170,14 @@ const fmtRatio = (avg: number | null | undefined, total: number) => `${fmt(avg)}
 
 <h3>{zh ? '一键复现 5 引擎容器基准与方法边界' : 'Reproduce the 5-tool container run & methodology limits'}</h3>
 
-<pre><code>{`docker build -f benchmarks/cross-tool/Dockerfile -t archify-cross-tool-bench .
+<p>
+  {zh
+    ? '说明：main 分支仅随网站发布实测结果产物（benchmarks/cross-tool/results/report.json 与 report.md）；完整的 Dockerfile 与基准脚本位于 dev 分支（本次实跑源码提交为 origin/dev@f014257c4）。请先切换到 dev（或该提交）后再构建镜像：'
+    : 'Note: main publishes only the captured result artifacts (benchmarks/cross-tool/results/report.json and report.md); the Dockerfile and runner harness live on dev (captured run built from origin/dev@f014257c4). Check out dev (or that commit) before building:'}
+</p>
+
+<pre><code>{`git checkout dev # or origin/dev@f014257c4
+docker build -f benchmarks/cross-tool/Dockerfile -t archify-cross-tool-bench .
 docker run --rm -v "$PWD/benchmarks/cross-tool/results:/out" archify-cross-tool-bench --tools all --out /out --strict`}</code></pre>
 
 <ul>

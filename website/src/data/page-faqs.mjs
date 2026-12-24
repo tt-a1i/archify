@@ -674,8 +674,8 @@ export const pageFaqs = {
         '在 Archify Direct Edit 中点击 Done 会覆盖磁盘上的原 HTML 或 JSON 吗？',
       ],
       answer: [
-        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible. Because draft saving requires working browser localStorage and fails silently if storage is blocked or full, download .patch.json before closing and reapply it with node bin/archify.mjs build --session <latest-file> --patch patch.json.',
-        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 localStorage 可写且失败时不会提示，请在关闭前下载 .patch.json，并执行 node bin/archify.mjs build --session <latest-file> --patch patch.json 确定性回写。',
+        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible. Because draft saving requires working browser localStorage and fails silently if storage is blocked or full, download .patch.json before closing to keep a portable browser-side record of your visual edits (note: this Viewer export uses a separate schema from CLI build --patch and is not replayed by it).',
+        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 localStorage 可写且失败时不会提示，请在关闭前下载 .patch.json 留存浏览器侧微调记录（注意：查看器导出的 schema 与 CLI build --patch 不同，不能直接传给 build --patch 重放）。',
       ],
     },
     {
@@ -726,8 +726,8 @@ export const pageFaqs = {
         '不离开离线 HTML 文件也能直接微调 Archify 图表吗？',
       ],
       answer: [
-        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); download .patch.json before closing for reliable CLI replay.',
-        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示），关闭前请先下载 .patch.json 以便可靠回写构建。',
+        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); download .patch.json before closing to keep a browser-side record of those visual tweaks.',
+        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示），关闭前请先下载 .patch.json 留存浏览器侧微调记录。',
       ],
     },
     {
