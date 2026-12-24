@@ -41,6 +41,13 @@ function mainPathCost({ boxes, routes }) {
   return Math.max(penalty, advance < 0 ? 2 : 0);
 }
 
+function architectureCost(arch, { svg, plan, checked }) {
+  const cost = compositionCost(svg, arch, checked.composition.metrics);
+  const pathCost = mainPathCost(plan.composition);
+  cost.score += pathCost;
+  return { cost, pathCost };
+}
+
 function needsLandscape({ plan, row, pathCost }) {
   const { viewBox, boxes } = plan.composition;
   const [width, height] = viewBox;
@@ -98,9 +105,7 @@ function chooseArchitecture(artifact) {
         if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
         return;
       }
-      const rowFields = compositionCost(result.svg, arch, checked.composition.metrics);
-      const pathCost = mainPathCost(result.plan.composition);
-      rowFields.score += pathCost;
+      const { cost: rowFields, pathCost } = architectureCost(arch, { ...result, checked });
       Object.assign(row, rowFields);
       if (!Number.isFinite(row.score)) {
         row.rejected = 'invalid-cost';
@@ -265,7 +270,7 @@ function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPat
         layoutChoice.postSelectionAdjustment = {
           kind: 'frame-channel',
           baseline: choice.row,
-          delivered: compositionCost(adjusted.svg, arch, adjusted.checked.composition.metrics),
+          delivered: architectureCost(arch, adjusted).cost,
         };
       }
       const encoded = encodeURIComponent(JSON.stringify(layoutChoice));

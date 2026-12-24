@@ -116,11 +116,17 @@ test('rounded frame crossings follow the SVG rectangle through corner joins', ()
   // The narrow rect clamps rx to 5. Its ry stays at 12.
   assert.equal(countRoundedRectCrossings(path('M 101 80 L 101 103'), { ...frame, width: 10 }), 0);
 
-  // The flat edge of a translated frame is still a contact, not an exit and entry.
-  const translated = { ...frame, y: 500.2 };
-  assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.2 L 140 500.2 L 140 510.2'), translated), 0);
-  assert.equal(countRoundedRectCrossings(path('M 130 510.2 L 130 500.1 L 140 500.1 L 140 510.2'), translated), 2);
+  // Adding the frame radius can round up across a power of two.
+  for (const radius of [8, 12]) {
+    for (const y of [0.1, 248.1, 500.2, 508.2, 999.9]) {
+      const runs = t => path(`M 130 ${y + 10} V ${t} H 140 V ${y + 10}`);
+      const translated = { ...frame, y, radius };
+      assert.equal(countRoundedRectCrossings(runs(y), translated), 0);
+      assert.equal(countRoundedRectCrossings(runs(y - 0.1), translated), 2);
+    }
+  }
   // At t = 0.5, the quadratic reaches the arc-to-flat join at (112, 500.2).
+  const translated = { ...frame, y: 500.2 };
   assert.equal(countRoundedRectCrossings(path('M 104 507.2 Q 112 493.2 120 507.2'), translated), 0);
   assert.equal(countRoundedRectCrossings(path('M 104 507.1 Q 112 493.1 120 507.1'), translated), 2);
 });

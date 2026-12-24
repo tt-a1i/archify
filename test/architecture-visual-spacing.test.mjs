@@ -143,6 +143,20 @@ test('an obstacle inside the channel blocks widening, while a distant card stays
   assert.deepEqual([...occupied.frameChannelCandidates()], []);
 });
 
+test('widening keeps the private frame clear of an unrelated card', () => {
+  const layout = { gap: 28, obstacleX: 350 };
+  const original = framedChannel({ ...layout, obstacleY: 308 });
+  original.validateArchitecture();
+  const { composition } = original;
+  const { frame, shift } = frameChannelPlacement(composition, [...architectureOutlineRuns(composition)]);
+  const card = composition.boxes.get('obstacle');
+  const bottom = frame.y + frame.height;
+  assert.ok(card.cx > frame.x && card.cx < frame.x + frame.width);
+  assert.ok(card.y > bottom && card.cy <= bottom + shift);
+  assert.equal(original.frameChannelCandidates().next().done, true);
+  assert.equal(framedChannel({ ...layout, obstacleY: 324 }).frameChannelCandidates().next().done, false);
+});
+
 test('widening keeps an unrelated wire outside the moving frame', () => {
   const original = framedChannel({ bypassY: 314 });
   original.validateArchitecture();
@@ -287,10 +301,34 @@ test('changing a frame channel preserves the typography of a wrapped caption', (
   assert.deepEqual(caption(adjusted)?.match(/(?:font-size|dy)="[^"]+"/g), original.match(/(?:font-size|dy)="[^"]+"/g));
 });
 
-test('automatic deployment render preserves the checked frame-channel topology', async t => {
+async function renderDeployment(t, arch) {
+  const dir = mkdtempSync(join(tmpdir(), 'archify-deployment-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
+  writeFileSync(input, JSON.stringify(arch));
+  const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const html = readFileSync(output, 'utf8');
+  const checked = checkRenderOutputHtml(html);
+  assert.ok(checked.ok);
+  assert.deepEqual(checked.composition.issues, []);
+  const svg = extractCanonicalSvg(html);
+  const { nodes, edges, groups } = layoutReportV2FromSvg(svg, 'architecture');
+  assert.deepEqual(nodes.map(node => node.id), arch.components.map(card => card.id));
+  const identity = ({ from, to, label }) => [from, to, label];
+  assert.deepEqual(edges.map(identity), arch.connections.map(identity));
+  assert.deepEqual(groups.map(group => group.member_ids), arch.boundaries.map(frame => frame.wraps));
+  const encoded = svg.match(/data-layout-choice="([^"]+)"/)?.[1];
+  const choice = encoded && JSON.parse(decodeURIComponent(encoded));
+  return { dir, input, svg, edges, groups, metrics: checked.composition.metrics, choice };
+}
+
+const edgeGeometry = edges => edges.map(({ from, to, label, points }) => ({ from, to, label, points }));
+
+function catalogDeployment() {
   const cards = [
     ['client', 'external', 'Customer', 'Browser session', 'User'],
-    ['web', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
+    ['access', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
     ['agent', 'backend', 'Assistant', 'Internal ingress', 'App'],
     ['reader', 'backend', 'Catalog', 'Read-only internal API', 'App'],
     ['writer', 'backend', 'Catalog imports', 'Background ingestion worker', 'App'],
@@ -302,11 +340,11 @@ test('automatic deployment render preserves the checked frame-channel topology',
     ['identity', 'external', 'Identity provider', 'OIDC applications', 'Identity'],
   ];
   const arch = diagram(cards.map(([id]) => id), [
-    ['client', 'web', 'HTTPS'], ['web', 'agent', 'Internal HTTPS'], ['agent', 'reader', 'Lookup'],
+    ['client', 'access', 'HTTPS'], ['access', 'agent', 'Internal HTTPS'], ['agent', 'reader', 'Lookup'],
     ['agent', 'db', 'SQL'], ['reader', 'index', 'Search'], ['writer', 'index', 'Index'],
-    ['writer', 'model', 'Embed'], ['agent', 'model', 'Inference'], ['web', 'identity', 'Authenticate'],
-    ['web', 'images', 'Pull images'], ['web', 'secrets', 'Secret references'],
-    ['web', 'writer', 'Rebuild catalog'], ['reader', 'model', 'Query embedding'],
+    ['writer', 'model', 'Embed'], ['agent', 'model', 'Inference'], ['access', 'identity', 'Authenticate'],
+    ['access', 'images', 'Pull images'], ['access', 'secrets', 'Secret references'],
+    ['access', 'writer', 'Rebuild catalog'], ['reader', 'model', 'Query embedding'],
   ]);
   arch.meta.engineering_profile = 'deployment-ownership';
   arch.components = cards.map(([id, type, label, sublabel, tag]) => ({ id, type, label, sublabel, tag }));
@@ -315,87 +353,79 @@ test('automatic deployment render preserves the checked frame-channel topology',
     { kind: 'security-group', label: 'Catalog data', wraps: ['db', 'index', 'model', 'images', 'secrets'] },
     { kind: 'security-group', label: 'Catalog services', wraps: ['agent', 'reader', 'writer'] },
   ];
-  const dir = mkdtempSync(join(tmpdir(), 'archify-frame-channel-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
-  async function render(withLayoutOracle = false) {
-    writeFileSync(input, JSON.stringify(arch));
-    const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
-    assert.equal(rendered.status, 0, rendered.stderr);
-    const oracle = withLayoutOracle
-      ? await runFast(['validate', 'architecture', input, '--layout-json', '--layout-format', 'v2'], { cwd: dir })
-      : null;
-    if (oracle) assert.equal(oracle.status, 0, oracle.stderr);
-    const html = readFileSync(output, 'utf8');
-    const svg = extractCanonicalSvg(html);
-    const checked = checkRenderOutputHtml(html);
-    assert.ok(checked.ok);
-    assert.deepEqual(checked.composition.issues, []);
-    const encoded = svg.match(/data-layout-choice="([^"]+)"/)?.[1];
-    const { edges, groups } = layoutReportV2FromSvg(svg, 'architecture');
-    if (oracle) {
-      const expected = JSON.parse(oracle.stdout);
-      const geometry = rows => rows.map(({ from, to, label, points }) => ({ from, to, label, points }));
-      assert.deepEqual(geometry(edges), geometry(expected.edges));
-      assert.deepEqual(groups.map(frame => frame.member_ids), expected.groups.map(frame => frame.member_ids));
-    }
-    assert.deepEqual(edges.map(({ from, to, label }) => [from, to, label]), arch.connections.map(({ from, to, label }) => [from, to, label]));
-    assert.deepEqual(groups.map(frame => frame.member_ids), arch.boundaries.map(frame => frame.wraps));
-    return { svg, metrics: checked.composition.metrics, edges, groups, choice: encoded && JSON.parse(decodeURIComponent(encoded)) };
-  }
-  const delivered = await render(true);
-  const { strategy, candidates, postSelectionAdjustment: adjusted } = delivered.choice;
+  return arch;
+}
+
+test('automatic deployment render preserves the checked frame-channel topology', async t => {
+  const arch = catalogDeployment();
+  const delivered = await renderDeployment(t, arch);
+  const { dir, input, edges, groups, choice } = delivered;
+  const oracle = await runFast(['validate', 'architecture', input, '--layout-json', '--layout-format', 'v2'], { cwd: dir });
+  assert.equal(oracle.status, 0, oracle.stderr);
+  const expected = JSON.parse(oracle.stdout);
+  assert.deepEqual(edgeGeometry(edges), edgeGeometry(expected.edges));
+  assert.deepEqual(groups.map(group => group.member_ids), expected.groups.map(group => group.member_ids));
+
+  const { strategy, candidates, postSelectionAdjustment: adjusted } = choice;
   assert.equal(adjusted?.kind, 'frame-channel');
   assert.deepEqual(adjusted.baseline, candidates.find(row => row.strategy === strategy));
   assert.deepEqual(adjusted.delivered, compositionCost(delivered.svg, arch, delivered.metrics));
-  const [, data, runtime] = delivered.groups;
-  const edge = delivered.edges.find(({ label }) => label === 'Inference');
+  const [, data, runtime] = groups;
+  const edge = edges.find(({ label }) => label === 'Inference');
   const y = edge.points[1][1];
   assert.ok(y - runtime.y - runtime.height > 24 && data.y - y > 24);
 
-  arch.connections.find(edge => edge.label === 'Inference').label = 'Run the model with the retrieved catalog records.';
-  const original = await render();
-  assert.ok(original.choice, 'the fallback must still report the selected layout');
-  assert.equal(original.choice.postSelectionAdjustment, undefined);
+  // Widening the channel for Index would lengthen SQL's run along the region.
+  arch.connections.find(e => e.label === 'Inference').label = 'Infer from catalog data';
+  const fallback = await renderDeployment(t, arch);
+  assert.ok(fallback.choice, 'the fallback must still report the selected layout');
+  assert.notEqual(fallback.choice.strategy, 'automatic');
+  assert.equal(fallback.choice.postSelectionAdjustment, undefined);
+  // The same input without the deployment profile bypasses the trial.
+  delete arch.meta.engineering_profile;
+  const original = await renderDeployment(t, arch);
+  assert.equal(fallback.choice.strategy, original.choice.strategy);
+  assert.deepEqual(edgeGeometry(fallback.edges), edgeGeometry(original.edges));
+  assert.deepEqual(fallback.groups, original.groups);
 });
 
-test('an automatic layout winner omits the selected-layout metadata', async t => {
-  const cards = [
-    ['client', 'external', 'Customer', 'Browser session', 'User'],
-    ['web', 'frontend', 'Public gateway', 'Regional HTTPS ingress', 'App'],
-    ['agent', 'backend', 'Assistant', 'Internal ingress', 'App'],
-    ['db', 'database', 'Account database', 'Private network', 'Data'],
-    ['model', 'cloud', 'Model service', 'Private endpoint', 'AI'],
-    ['index', 'database', 'Catalog search', 'Private endpoint', 'Data'],
-  ];
-  // Five connections leave no layered tier plan, so only the automatic placement competes.
-  const arch = diagram(cards.map(([id]) => id), [
-    ['client', 'web', 'HTTPS'], ['web', 'agent', 'Internal HTTPS'], ['agent', 'db', 'SQL'],
-    ['agent', 'model', 'Inference'], ['agent', 'index', 'Search'],
-  ], [cards.map(([id]) => id), ['db', 'model', 'index']]);
+test('the delivered frame-channel score includes the highlighted path penalty', async t => {
+  const arch = catalogDeployment();
+  const highlighted = edge => edge.label === 'Index' || edge.label === 'Inference';
+  for (const edge of arch.connections.filter(highlighted)) edge.variant = 'emphasis';
+  const { svg, edges, metrics, choice } = await renderDeployment(t, arch);
+  const adjusted = choice.postSelectionAdjustment;
+  assert.equal(adjusted?.kind, 'frame-channel');
+  // One extra bend on the highlighted path adds three points.
+  assert.deepEqual(edges.filter(highlighted).map(edge => edge.points.length - 2), [0, 3]);
+  const cost = compositionCost(svg, arch, metrics);
+  assert.deepEqual(adjusted.delivered, { ...cost, score: cost.score + 3 });
+});
+
+test('an automatic layout winner omits selection metadata even after widening a channel', async t => {
+  const apps = ['web', 'auth', 'api'], data = ['job', 'queue', 'worker'];
+  const arch = diagram([...apps, ...data], [
+    ['web', 'auth', 'Login'], ['auth', 'api', 'Check'], ['api', 'job', 'Start'],
+    ['job', 'queue', 'Submit'], ['queue', 'worker', 'Claim'], ['api', 'queue', 'Push'],
+  ]);
   arch.meta.engineering_profile = 'deployment-ownership';
-  arch.components = cards.map(([id, type, label, sublabel, tag]) => ({ id, type, label, sublabel, tag }));
+  for (const component of arch.components) component.tag = 'Team';
+  arch.boundaries = [
+    { kind: 'region', label: 'Apps', wraps: apps },
+    { kind: 'region', label: 'Data', wraps: data },
+    { kind: 'security-group', label: 'Private', wraps: ['web'] },
+  ];
   assert.equal(automaticGeometry(arch), true);
   assert.deepEqual(layeredPlans(arch), []);
-  const dir = mkdtempSync(join(tmpdir(), 'archify-automatic-winner-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const input = join(dir, 'deployment.json'), output = join(dir, 'deployment.html');
-  writeFileSync(input, JSON.stringify(arch));
-  const rendered = await runFast(['render', 'architecture', input, output], { cwd: dir });
-  assert.equal(rendered.status, 0, rendered.stderr);
-  const html = readFileSync(output, 'utf8');
-  const svg = extractCanonicalSvg(html);
-  const checked = checkRenderOutputHtml(html);
-  assert.ok(checked.ok);
-  assert.deepEqual(checked.composition.issues, []);
-  // Prove the automatic candidate is accepted, so the omission comes from the
-  // automatic strategy guard and not from a rejected candidate falling back.
+
   const plan = compileArchitecture(arch, { discoverFixes: false });
   plan.validateArchitecture();
-  const artifact = { diagram: arch, meta: arch.meta, diagramType: 'architecture', template: diagramTemplate(skillRoot) };
-  assert.ok(checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: plan.renderSvg() })).ok);
-  assert.deepEqual([...plan.frameChannelCandidates()], []);
-  assert.equal(svg.includes('data-layout-choice'), false);
+  const [upper, lower] = plan.buildLayoutReport({ format: 'v2' }).groups;
+  assert.ok(lower.y - upper.y - upper.height < 2 * 24);
+  const { svg, edges, groups: [top, bottom] } = await renderDeployment(t, arch);
+  const y = edges.find(edge => edge.label === 'Push').points[1][1];
+  assert.ok(y - top.y - top.height > 24 && bottom.y - y > 24);
+  assert.doesNotMatch(svg, /\bdata-layout-choice=/);
 });
 
 test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
