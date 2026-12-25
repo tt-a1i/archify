@@ -1228,3 +1228,32 @@ test('explainer finalize guards declared image paths, invalid UTF-8, preparation
   assert.match(plainFail.stderr, /\[explainer\/chart-data\].*Column "value" in data row 1/);
   assert.match(plainFail.stderr, /Fix: Confirm the recorded number in the source/);
 });
+
+test('deliver explainer emits Traditional Chinese chrome for zh-TW, zh-Hant and zh-HK (#1125)',async t=>{
+  const dir=temporary(t);
+  for(const locale of ['zh-TW','zh-Hant','zh-HK']) {
+    const input=path.join(dir,`${locale}.md`),output=path.join(dir,`${locale}.html`);
+    fs.writeFileSync(input,`# 快取策略\n\n使用短 TTL 控制記憶體。\n\n@meta locale=${locale}\n\n## 為什麼選擇 TTL？\n\n避免過期資料佔用空間。\n`);
+    const result=await run(['deliver','explainer',input,output,'--quality','standard','--json']);
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    const receipt=JSON.parse(result.stdout);
+    assert.equal(receipt.ok,true,`${locale} receipt must be ok`);
+    const checked=await run(['check',output,'--json']);
+    assert.equal(checked.status,0,checked.stdout+checked.stderr);
+    const html=fs.readFileSync(output,'utf8');
+    for(const expected of ['結論','來源','列印 / PDF','匯出','樣式','1 個面板','跳至本文','檢視追問']) {
+      assert.ok(html.includes(expected),`${locale} missing "${expected}"`);
+    }
+    for(const leaked of ['结论','个面板','个来源','打印 / PDF','导出','样式','跳至正文','查看追问']) {
+      assert.ok(!html.includes(leaked),`${locale} leaked Simplified "${leaked}"`);
+    }
+  }
+  const zhInput=path.join(dir,'zh-CN.md'),zhOutput=path.join(dir,'zh-CN.html');
+  fs.writeFileSync(zhInput,'# 缓存策略\n\n使用短 TTL 控制内存。\n\n@meta locale=zh-CN\n\n## 为什么选择 TTL？\n\n避免过期数据占用空间。\n');
+  const zhResult=await run(['deliver','explainer',zhInput,zhOutput,'--quality','standard','--json']);
+  assert.equal(zhResult.status,0,zhResult.stdout+zhResult.stderr);
+  const zhHtml=fs.readFileSync(zhOutput,'utf8');
+  for(const expected of ['结论','来源','打印 / PDF','导出','样式','1 个面板','跳至正文','查看追问']) {
+    assert.ok(zhHtml.includes(expected),`zh-CN missing "${expected}"`);
+  }
+});

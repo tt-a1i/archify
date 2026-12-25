@@ -9,7 +9,7 @@ import {
 import { parseExplainer } from './parse.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import {
-  EXPLAINER_EXPORT_OMIT, EXPLAINER_READER_WORDS, unpackPageBundle,
+  EXPLAINER_EXPORT_OMIT, EXPLAINER_READER_WORDS, explainerLocaleKey, unpackPageBundle,
 } from './page-bundle.mjs';
 
 export {
@@ -491,7 +491,7 @@ function matchesKnownReaderWordsLocale(val, langAttr, requiresMessages) {
   if (!isPlainObject(val)) return false;
   const { facts, messages, ...rest } = val;
   if (facts !== undefined && (!isPlainObject(facts) || Object.keys(facts).length > 0)) return false;
-  const expectedKey = String(langAttr || '').startsWith('zh') ? 'zh' : 'en';
+  const expectedKey = explainerLocaleKey(langAttr);
   const { messages: expected, ...legacy } = EXPLAINER_READER_WORDS[expectedKey];
   return deepEqualPlainJson(rest, legacy)
     && (messages === undefined ? !requiresMessages : deepEqualPlainJson(messages, expected));
