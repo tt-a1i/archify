@@ -555,6 +555,89 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await key('E', shift);
     assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
   });
+  await t.test('dismissing or restoring an offered draft never deletes another live tab draft, while stale drafts still clean up', async () => {
+    // Tab A owns a live unsaved draft.
+    assert.equal(await run('Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {api: {dx: 10}}})'), true);
+    const liveKeys = await run(`Object.keys(localStorage).filter(k => k.startsWith('archify:direct-edit:1:'))`);
+    assert.equal(liveKeys.length, 1);
+    const liveKey = liveKeys[0];
+    const liveRaw = await run(`localStorage.getItem(${JSON.stringify(liveKey)})`);
+    assert.ok(await run(`Number(localStorage.getItem('archify:direct-edit:lease:' + ${JSON.stringify(liveKey)})) > 0`), 'live tab holds an active lease');
+
+    // Tab B opens while Tab A stays live, dismisses the offer, and re-enters Edit.
+    const { targetId: tabB } = await browser.cdp.send('Target.createTarget', {
+      url: 'about:blank', browserContextId: browser.browserContextId,
+    });
+    try {
+      const { sessionId: sessionB } = await browser.cdp.send('Target.attachToTarget', { targetId: tabB, flatten: true });
+      await browser.cdp.send('Page.enable', {}, sessionB);
+      let loaded = browser.cdp.waitFor('Page.loadEventFired', sessionB);
+      await browser.cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionB);
+      await loaded;
+      assert.equal(await run('Archify.directEdit.enter()', sessionB), true);
+      assert.equal(await run("document.getElementById('direct-edit-draft').hidden", sessionB), false);
+      await run("document.getElementById('edit-discard').click()", sessionB);
+      assert.equal(await run("document.getElementById('direct-edit-draft').hidden", sessionB), true);
+      // Tab A's persisted draft stays intact in localStorage.
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), liveRaw, 'discarding in Tab B must not delete live Tab A draft');
+      // Re-entering Edit in Tab B stays quiet for the same dismissed live snapshot.
+      assert.equal(await run('Archify.directEdit.exit(); Archify.directEdit.enter()', sessionB), true);
+      assert.equal(await run("document.getElementById('direct-edit-draft').hidden", sessionB), true);
+
+      // Reloading Tab B and clicking Restore + Reset also preserves live Tab A's slot.
+      loaded = browser.cdp.waitFor('Page.loadEventFired', sessionB);
+      await browser.cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionB);
+      await loaded;
+      assert.equal(await run('Archify.directEdit.enter()', sessionB), true);
+      assert.equal(await run("document.getElementById('direct-edit-draft').hidden", sessionB), false);
+      await run("document.getElementById('edit-restore').click()", sessionB);
+      assert.deepEqual(await run('Archify.directEdit.patch().nodes', sessionB), { api: { dx: 10, dy: 0 } });
+      await run("document.getElementById('edit-reset').click()", sessionB);
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), liveRaw, 'restoring and resetting in Tab B must not delete live Tab A draft');
+
+      // If Tab A sleeps past the lease TTL (even after exiting Edit with edits intact)
+      // and Tab B discards the stale slot, waking Tab A rewrites its draft and lease.
+      assert.equal(await run('Archify.directEdit.exit()'), false);
+      await run(`localStorage.setItem('archify:direct-edit:lease:' + ${JSON.stringify(liveKey)}, String(Date.now() - 120000)); void 0`);
+      loaded = browser.cdp.waitFor('Page.loadEventFired', sessionB);
+      await browser.cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionB);
+      await loaded;
+      assert.equal(await run('Archify.directEdit.enter()', sessionB), true);
+      await run("document.getElementById('edit-discard').click()", sessionB);
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), null, 'stale draft removed while Tab A was frozen');
+      await run(`window.dispatchEvent(new Event('focus')); void 0`);
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), liveRaw, 'resuming Tab A rewrites its in-memory draft');
+      assert.ok(await run(`Date.now() - Number(localStorage.getItem('archify:direct-edit:lease:' + ${JSON.stringify(liveKey)})) < 5000`), 'resuming Tab A renews its lease');
+      await run(`localStorage.removeItem(${JSON.stringify(liveKey)}); localStorage.removeItem('archify:direct-edit:lease:' + ${JSON.stringify(liveKey)}); window.dispatchEvent(new Event('pageshow')); void 0`);
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), liveRaw, 'pageshow also restores an edited tab draft');
+    } finally {
+      await browser.cdp.send('Target.closeTarget', { targetId: tabB });
+    }
+
+    // Reloading Tab A releases its lease on pagehide and recovers its untouched draft.
+    await open();
+    assert.equal(await run(`localStorage.getItem('archify:direct-edit:lease:' + ${JSON.stringify(liveKey)})`), null, 'pagehide releases the closing tab lease');
+    await key('E', shift);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), false);
+    await click('#edit-restore');
+    assert.deepEqual((await edits()).nodes, { api: { dx: 10, dy: 0 } });
+    assert.equal(await run(`localStorage.getItem(${JSON.stringify(liveKey)})`), null, 'restoring a closed tab draft cleans up its old slot');
+    await click('#edit-reset');
+
+    // A crashed tab whose lease timestamp expired is cleaned up on discard.
+    const staleKey = liveKey.replace(/:[^:]+$/, ':stale-crashed-tab');
+    const staleLease = 'archify:direct-edit:lease:' + staleKey;
+    await run(`localStorage.setItem(${JSON.stringify(staleKey)}, ${JSON.stringify(liveRaw)});
+      localStorage.setItem(${JSON.stringify(staleLease)}, String(Date.now() - 120000)); void 0`);
+    await open();
+    await key('E', shift);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), false);
+    await click('#edit-discard');
+    assert.equal(await run(`localStorage.getItem(${JSON.stringify(staleKey)})`), null, 'expired draft is removed on discard');
+    assert.equal(await run(`localStorage.getItem(${JSON.stringify(staleLease)})`), null, 'expired lease is cleaned up with its draft');
+    await run(`window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('pageshow')); void 0`);
+    assert.deepEqual(await run(`Object.keys(localStorage).filter(k => k.startsWith('archify:direct-edit:'))`), [], 'a clean tab writes neither draft nor lease on resume');
+  });
   await t.test('a new edge label and a solid override stay attached through sketch repaint and reset', async () => {
     await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
     const sketch = await download('svg');
