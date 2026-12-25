@@ -573,20 +573,30 @@ test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and
   const rootFontSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="font-family:Excalifont"><text x="10" y="25">Hello</text></svg>', { theme: 'light', styles });
   assert.ok(fontFaces(rootFontSvg).some((f) => f.family === 'Excalifont'), 'root style Excalifont reference must keep Excalifont');
 
-  // Root-level theme variable references are baked before dropping the variable block.
+  // Root-level theme variable references (including style, leading whitespace, and color-mix) are baked before dropping the variable block.
   const expectedLightText = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' }).get('--text');
   const rootVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="color:var(--text)"><text x="10" y="25" fill="currentColor">A</text></svg>', { theme: 'light', styles });
   assert.equal(rootAttributes(rootVarSvg).style, `color: ${expectedLightText}`);
   assert.doesNotMatch(styleText(rootVarSvg), /svg\[data-theme="light"\]\s*\{/, 'resolved root var does not require variable block');
+  const rootSpaceVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill=" var(--text)"><text x="10" y="25">A</text></svg>', { theme: 'light', styles });
+  assert.equal(rootAttributes(rootSpaceVarSvg).fill, expectedLightText);
+  assert.doesNotMatch(styleText(rootSpaceVarSvg), /svg\[data-theme="light"\]\s*\{/, 'trimmed root presentation var does not require variable block');
+  const rootMixSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill="color-mix(in srgb, var(--text) 50%, transparent)"><text x="10" y="25">A</text></svg>', { theme: 'light', styles });
+  assert.doesNotMatch(rootAttributes(rootMixSvg).fill, /var\(|color-mix\(/);
+  assert.doesNotMatch(styleText(rootMixSvg), /svg\[data-theme="light"\]\s*\{/, 'compiled root color-mix does not require variable block');
 
-  // Unresolved theme variable references in a body fallback retain the variable block.
-  const unresolvedVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--missing-custom, var(--bg))"/></svg>', { theme: 'light', styles });
-  assert.match(unresolvedVarSvg, /fill:\s*#/, 'nested fallback resolves cleanly');
+  // Nested fallback resolves cleanly and drops the variable block; an unbaked theme variable reference retains it.
+  const resolvedFallbackSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--missing-custom, var(--bg))"/></svg>', { theme: 'light', styles });
+  assert.match(resolvedFallbackSvg, /fill:\s*#/, 'nested fallback resolves cleanly');
+  assert.doesNotMatch(styleText(resolvedFallbackSvg), /svg\[data-theme="light"\]\s*\{/, 'resolved nested fallback does not require variable block');
+  const retainedVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--text)" data-raw="var(--bg)"/></svg>', { theme: 'light', styles });
+  assert.match(styleText(retainedVarSvg), /svg\[data-theme="light"\]\s*\{/, 'unbaked theme variable reference retains variable block');
 
   // Inline-stage guard falls back to subprocess when host-read env keys differ from invocation env.
   const { canInlineStage } = await import('../archify/renderers/shared/artifact-stages.mjs');
   const seqRenderer = path.join(skillRoot, 'renderers', 'sequence', 'render-sequence.mjs');
   assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_BRAND_ALLOW_PRIVATE: '0' }), (process.env.ARCHIFY_BRAND_ALLOW_PRIVATE ?? undefined) === '0');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_BRAND_CAPTURE_TIMEOUT_MS: '500' }), (process.env.ARCHIFY_BRAND_CAPTURE_TIMEOUT_MS ?? undefined) === '500');
   assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS: '100' }), false);
   assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '1000' }), false);
 });

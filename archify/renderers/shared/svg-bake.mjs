@@ -859,8 +859,8 @@ function bakeRootAttributes(attributes, variables) {
       const baked = declarations.join('; ');
       if (baked) attributes.set(name, baked);
       else attributes.delete(name);
-    } else if (/^(?:fill|stroke|stop-color|flood-color|color)$/.test(name) && value.startsWith('var(')) {
-      const resolved = substituteVariables(value, lookup);
+    } else if (/^(?:fill|stroke|stop-color|flood-color|color)$/.test(name) && /(?:var\(|color-mix\()/.test(value)) {
+      const resolved = substituteVariables(value.trim(), lookup);
       if (resolved !== null) attributes.set(name, compileColorMix(resolved));
     }
   }
@@ -903,7 +903,7 @@ export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = 
   const includeExcalifont = HAND_DRAWN_PRESETS.has(resolvedPreset) || /\bExcalifont\b/.test(body) || /\bExcalifont\b/.test(rootAttributeText);
   const includeBrandMarks = /\bbrand-mark-|\bdata-brand-mark\b/.test(body);
   const embeddedFonts = switchable ? '' : subsetFontCss(styles.fontCss, { body, includeExcalifont });
-  const keepVariableBlock = !switchable && (hasThemeVarReference(body, variables) || hasThemeVarReference(rootAttributeText, variables));
+  const keepVariableBlock = !switchable && (hasThemeVarReference(body, variables) || hasThemeVarReference(rootAttributeText, variables) || hasThemeVarReference(css, variables));
   const variableBlock = keepVariableBlock ? `\nsvg[data-theme="${theme}"] { ${[...variables].map(([name, value]) => `${name}: ${value};`).join(' ')} }` : '';
   const stylesheet = switchable ? css : `${embeddedFonts}\n${css}${variableBlock}`;
   const background = `<rect class="archify-bake-background" x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeAttribute(variables.get('--bg') || '#ffffff')}"/>`;
