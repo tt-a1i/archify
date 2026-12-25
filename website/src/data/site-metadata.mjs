@@ -54,6 +54,18 @@ const descriptions = {
     en: ['Generate Architecture Diagrams from Any Codebase — Archify', 'Generate interactive architecture diagrams locally in Claude Code, Codex & Cursor: zero-upload 8-language analysis, file:line links & archify-action drift CI.'],
     zh: ['从任意代码库本地生成交互式架构图（Claude Code / Codex / Cursor）— Archify', '在 Claude Code、Codex、Cursor 中 100% 本地从代码库生成交互式架构图：零上传 8 语言静态分析（含 Kotlin）、file:line 源码溯源、固定提交开源案例与 archify-action 防漂移门禁，客观对比 GitDiagram 与 DeepWiki。'],
   },
+  'cursor-diagrams': {
+    en: ['Architecture Diagrams in Cursor (Skill Guide) — Archify', 'Install Archify in Cursor (--agent cursor): .agents/skills setup, real prompts, Shift+E offline editing, troubleshooting, /mermaid-editor & MCP comparison.'],
+    zh: ['用 Cursor 画可交互架构图与流程图（Skill 实战指南）— Archify', '在 Cursor 中安装开源 Archify Skill（--agent cursor）：详解 .agents/skills 发现路径、3 组可复制提示词、离线 Shift+E 微调、排障清单、免安装 /mermaid-editor，并客观对比 Mermaid 与 Excalidraw MCP。'],
+  },
+  'architecture-diagram-examples': {
+    en: ['18+ Architecture Diagram Examples (Real Code) — Archify', 'Browse 18+ interactive software architecture diagram examples: 13 pinned-commit OSS repos, 10 native types on /gallery, JSON sources & /mermaid-editor.'],
+    zh: ['18+ 真实开源架构图与 10 种原生图型示例库 — Archify', '浏览 18+ 可交互软件架构图示例：13 篇固定提交开源源码架构图（Dify、Ollama、LangGraph、OpenCode、Gemini CLI 等）、10 种原生图型（/gallery）、JSON 源稿与 /mermaid-editor 在线转换。'],
+  },
+  'ai-sequence-diagram': {
+    en: ['AI Sequence Diagram Generator (Benchmark) — Archify', 'AI sequence diagram generator for coding agents: 5-tool Docker benchmark (oauth2-pkce, redis-cache-aside), honest labels-mode limits & /mermaid-editor.'],
+    zh: ['AI 时序图生成器对比：Archify、Mermaid 与 PlantUML — Archify', '面向 Coding Agent 的 AI 时序图生成器：基于 5 引擎 Docker 实测（oauth2-pkce 与 redis-cache-aside），详解零重叠/零裁切、labels 模式限制、Mermaid 与 PlantUML 权衡及 /mermaid-editor。'],
+  },
   'claude-code-codex-diagrams': {
     en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
     zh: ['用 Claude Code、Codex、Cursor 画架构图与流程图实战指南 — Archify', '面向 Claude Code、Codex 与 Cursor 的 Archify 实战指南：对比安装路径与 archify / archify-pr 职责，串联流程图、8 语言静态架构诊断与 GitHub archify-action / GitLab MR 变更图解三大工程工作流。'],
@@ -120,7 +132,7 @@ const sourceCasePublishedDates = {
   'cases/gemini-cli-policy-trust-sandbox': '2026-12-10',
   'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
 };
-const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
@@ -129,6 +141,9 @@ export const articleDates = {
   'drawio-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'excalidraw-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'codebase-architecture-diagram': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
+  'cursor-diagrams': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
+  'architecture-diagram-examples': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
+  'ai-sequence-diagram': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'claude-code-codex-diagrams': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'offline-edit-excalidraw-pptx': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'pr-diff-ci-drift': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
@@ -162,6 +177,9 @@ const breadcrumbNames = {
   'drawio-alternative': { en: 'draw.io Alternative', zh: 'draw.io 替代方案' },
   'excalidraw-alternative': { en: 'Excalidraw Alternative', zh: 'Excalidraw 替代方案' },
   'codebase-architecture-diagram': { en: 'Codebase Architecture Diagram', zh: '代码库架构图' },
+  'cursor-diagrams': { en: 'Cursor Diagrams', zh: 'Cursor 架构图指南' },
+  'architecture-diagram-examples': { en: 'Architecture Diagram Examples', zh: '架构图示例库' },
+  'ai-sequence-diagram': { en: 'AI Sequence Diagram', zh: 'AI 时序图对比' },
   'claude-code-codex-diagrams': { en: 'Claude Code, Codex & Cursor', zh: 'Claude Code / Codex / Cursor 指南' },
   'offline-edit-excalidraw-pptx': { en: 'Offline Edit & Exports', zh: '离线编辑与导出' },
   'pr-diff-ci-drift': { en: 'PR Diff & CI Drift', zh: 'PR Diff 与 CI 门禁' },
