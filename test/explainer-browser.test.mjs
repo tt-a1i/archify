@@ -840,11 +840,14 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const session=await browser.sessionPromise;
  const parent=expression=>pageValue(browser,expression);
  let read=parent;
- const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const paint=(run=read)=>run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
  const click=async (selector,frame=false,nearTop=false)=>{
   await read(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
   await paint();
+  // An OOPIF's rAF does not wait for the parent compositor to aggregate its surface
+  // and hit-test region; sync the parent before dispatching parent-session input.
+  if(frame)await paint(parent);
   const point=await read(`(() => {
    const element=document.querySelector(${JSON.stringify(selector)});
    const box=element.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+${nearTop?'2':'box.height/2'};
@@ -857,6 +860,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
    await browser.cdp.send('Input.dispatchMouseEvent',{type,x:point.x+offset.x,y:point.y+offset.y,button:'left',buttons,clickCount:1},session);
   }
   await paint();
+  return {point,offset};
  };
  const typeQuestion=body=>browser.cdp.send('Input.insertText',{text:body},session);
  const save=async(frame,body,shortcut=false)=>{
@@ -936,8 +940,13 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   }
   assert.equal(await parent("document.querySelector('iframe').getAttribute('sandbox')"),'allow-scripts');
   assert.equal(await read("try {window.localStorage; 'allowed'} catch (error) {error.name}"),'SecurityError');
-  await click(toggle,true);
-  assert.match(await read(`document.querySelector('${list}').innerText`),/This page only.*Lost on reload or close/);
+  const initialClick=await click(toggle,true);
+  const initialList=await read(`(() => {
+   const el=document.querySelector('${list}'), button=document.querySelector('${toggle}');
+   return {hidden:el.hidden,text:el.innerText,expanded:button.getAttribute('aria-expanded'),toggleBox:button.getBoundingClientRect().toJSON()};
+  })()`);
+  assert.equal(initialList.hidden,false,`Follow-up list stayed hidden after OOPIF pointer click: ${JSON.stringify({...initialList,click:initialClick})}`);
+  assert.match(initialList.text,/This page only.*Lost on reload or close/);
   await click('#answer .ask-button',true,true);
   await save(true,'First temporary question');
   assert.match(await read('document.querySelector("#toast").textContent'),/This page only/);
