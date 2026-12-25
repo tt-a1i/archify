@@ -1,0 +1,65 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import { Content as English, getHeadings as englishHeadings } from '../content/architecture-diagram-examples.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../content/architecture-diagram-examples.zh.md';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import head from '../data/agent-diagrams-head.html?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['verdict', 'oss-cases', 'ten-types', 'deep-and-task', 'try-live'];
+const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
+const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
+const kpis = lang === 'zh'
+  ? [
+      { value: '18 案例', label: '真实可核验专题文章', sub: '13 开源源码 + 2 深度 + 3 任务' },
+      { value: '10 图型', label: '原生交互 HTML 成品', sub: '16 份 Gallery 校验示范' },
+      { value: '40 位 SHA', label: '固定提交永久链接', sub: '静态分析 · 非运行时 trace' },
+      { value: 'JSON + HTML', label: '源稿与成品并排公开', sub: '离线 Shift+E 微调' },
+    ]
+  : [
+      { value: '18 cases', label: 'Verifiable case articles', sub: '13 OSS + 2 deep + 3 task' },
+      { value: '10 types', label: 'Native interactive HTML', sub: '16 validated Gallery demos' },
+      { value: '40-char SHA', label: 'Pinned permalink evidence', sub: 'Static analysis · not traces' },
+      { value: 'JSON + HTML', label: 'Source beside artifact', sub: 'Offline Shift+E editable' },
+    ];
+---
+<SiteLayout page="architecture-diagram-examples" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="architecture-diagram-examples" />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? '示例总览 · 真实开源架构图与 10 种原生图型' : 'Examples hub · Real OSS codebases & 10 native diagram types'}</p>
+      <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 全部案例与成品均已上线于 origin/main，附固定提交源码锚点与离线交互 HTML。` : `Archify v${productVersion} · ${channel} · Every linked OSS case and Gallery demo is live on origin/main with pinned commits and offline interactive HTML.`}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '13 开源源码图 · 16 Gallery 成品' : '13 OSS source cases · 16 Gallery demos'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? 'Apache-2.0 · 免登录离线查看' : 'Apache-2.0 · Offline no-login viewer'}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? '示例库数量概览' : 'Architecture diagram example counts'}>
+        {kpis.map(item => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{item.value}</span>
+            <span class="benchmark-kpi-label">{item.label}</span>
+            <span class="benchmark-kpi-sub">{item.sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <Content />
+        <PageFaq page="architecture-diagram-examples" lang={lang} />
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="cases.html">{lang === 'zh' ? '全部 18 个案例 →' : 'All 18 cases →'}</a><a href="gallery.html">{lang === 'zh' ? '验证作品集 (/gallery) →' : 'Proof Lab (/gallery) →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+</SiteLayout>

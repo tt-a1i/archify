@@ -192,6 +192,106 @@ const specs = [
       'Ollama',
     ],
   },
+  {
+    page: 'cursor-diagrams',
+    sectionIds: ['verdict', 'install-setup', 'prompts', 'edit-and-bridge', 'comparison', 'troubleshooting', 'faq'],
+    expectedCols: [2, 4, 2],
+    requiredFacts: [
+      'Apache-2.0',
+      '--agent cursor',
+      '.agents/skills',
+      '~/.cursor/skills',
+      'archify-pr',
+      'doctor',
+      'code-analysis prepare',
+      'Ollama',
+      'Shift+E',
+      'movable',
+      'labels',
+      'localStorage',
+      '.patch.json',
+      'build --patch',
+      'archify story pptx',
+      '/mermaid-editor',
+      'Excalidraw MCP',
+      'visual_review: skipped',
+      'archify-action',
+    ],
+  },
+  {
+    page: 'architecture-diagram-examples',
+    sectionIds: ['verdict', 'oss-cases', 'ten-types', 'deep-and-task', 'try-live', 'faq'],
+    expectedCols: [4, 4],
+    requiredFacts: [
+      'Apache-2.0',
+      'langgenius/dify',
+      'ollama/ollama',
+      'google-gemini/gemini-cli',
+      'langchain-ai/langgraph',
+      'anomalyco/opencode',
+      'modelcontextprotocol/typescript-sdk',
+      'openai/codex',
+      'n8n-io/n8n',
+      'open-webui/open-webui',
+      'cline/cline',
+      'browser-use/browser-use',
+      'iflytek/astron-agent',
+      'spf13/cobra',
+      'architecture',
+      'workflow',
+      'sequence',
+      'dataflow',
+      'lifecycle',
+      'erd',
+      'class',
+      'tree',
+      'timeline',
+      'waterfall',
+      'Shift+E',
+      'movable',
+      'labels',
+      'localStorage',
+      '.patch.json',
+      'archify story pptx',
+      '/mermaid-editor',
+      'code-analysis prepare',
+      'Ollama',
+    ],
+  },
+  {
+    page: 'ai-sequence-diagram',
+    sectionIds: ['verdict', 'sequence-benchmark', 'comparison', 'edit-and-limits', 'live-examples', 'faq'],
+    expectedCols: [8, 8, 7, 3],
+    requiredFacts: [
+      'Apache-2.0',
+      'oauth2-pkce-sequence',
+      'redis-cache-aside',
+      '326.19',
+      '334.16',
+      '1831.95',
+      '1877.33',
+      '550.58',
+      '493.7',
+      '44.4',
+      '43.59',
+      '14.52',
+      '12.22',
+      'topology-ordered-edges-no-lifelines',
+      'kafka-retry-dlq',
+      'rag-pipeline',
+      '129',
+      '8.13 px',
+      'Shift+E',
+      'labels',
+      'localStorage',
+      '.patch.json',
+      'build --patch',
+      'archify story pptx',
+      '/mermaid-editor',
+      'PlantUML',
+      'Mermaid',
+    ],
+  },
 ];
 
 for (const spec of specs) {
@@ -293,6 +393,9 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     'drawio-alternative',
     'excalidraw-alternative',
     'codebase-architecture-diagram',
+    'cursor-diagrams',
+    'architecture-diagram-examples',
+    'ai-sequence-diagram',
     'claude-code-codex-diagrams',
     'offline-edit-excalidraw-pptx',
     'pr-diff-ci-drift',
@@ -303,6 +406,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     assert.ok(urls.includes(`https://archify.si/zh/${slug}`), `sitemap includes zh/${slug}`);
   }
   const wave15Slugs = ['drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram'];
+  const wave17Slugs = ['cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram'];
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
@@ -310,12 +414,19 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
       for (const target of slugs) {
         if (hub === target) continue;
         if (wave15Slugs.includes(target) && ['benchmark', 'cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
+        if (wave17Slugs.includes(target) && hub === 'cases/git-architecture-review') continue;
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
     for (const hub of ['compare', 'agent-diagrams', 'mermaid-alternative', 'mermaid-editor']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
-      for (const target of wave15Slugs) {
+      for (const target of [...wave15Slugs, ...wave17Slugs]) {
+        assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
+      }
+    }
+    for (const hub of ['cases', 'benchmark', 'claude-code-codex-diagrams']) {
+      const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
+      for (const target of wave17Slugs) {
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
