@@ -285,6 +285,7 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
     'archify_get_template',
     'archify_validate',
     'archify_render',
+    'archify_finalize',
     'archify_export_excalidraw',
     'archify_code_analysis',
     'archify_story_pptx',
