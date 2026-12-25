@@ -562,8 +562,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
     );
     const exitedCleanlyBeforeKill = evidence.status === 0 && !('signal' in evidence);
     const terminatedBySigterm = evidence.status === null && evidence.signal === 'SIGTERM';
+    const terminatedOnWindows = process.platform === 'win32'
+      && Number.isInteger(evidence.status) && evidence.status !== 0 && !('signal' in evidence);
     assert.ok(
-      exitedCleanlyBeforeKill || terminatedBySigterm,
+      exitedCleanlyBeforeKill || terminatedBySigterm || terminatedOnWindows,
       `${label}: unexpected termination evidence ${JSON.stringify(evidence)}`,
     );
     const { signal, status, receivedBytes, ...stableEvidence } = evidence;

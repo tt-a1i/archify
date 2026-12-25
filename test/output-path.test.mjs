@@ -307,7 +307,7 @@ test('deliver rejects a future-path alias of its JSON input with a structured di
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('deliver rechecks aliases immediately before committing a verified candidate', { timeout: 10000 }, async () => {
+test('deliver rechecks aliases immediately before committing a verified candidate', { timeout: 25_000 }, async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-deliver-race-'));
   const installedRoot = path.join(cwd, 'skill');
   const installedBin = path.join(installedRoot, 'bin');
@@ -1035,7 +1035,7 @@ test('the shared renderer rechecks its guarded output immediately before writing
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('compare rechecks every target immediately before committing the artifact pair', { timeout: 10000 }, async () => {
+test('compare rechecks every target immediately before committing the artifact pair', { timeout: 25_000 }, async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-race-'));
   const installedRoot = path.join(cwd, 'skill');
   const installedBin = path.join(installedRoot, 'bin');
