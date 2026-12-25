@@ -11,15 +11,18 @@ This editor takes the opposite path: a zero-dependency JavaScript parser transla
 | `flowchart` / `graph` (`LR`, `RL`, `TD`, `TB`, `BT`) | `workflow` (`layout.mode: "auto"`) | `subgraph ... end` (lanes), node shapes `[]`, `()`, `([])`, `[[]]`, `[()]`, `{}`, `{{}}`, `(())`, `>]`, edges `-->`, `-.->`, `==>`, `-- label -->`, `-->\|label\|`, chained arrows, `A & B --> C`, `%%` comments |
 | `sequenceDiagram` | `sequence` | `participant` / `actor`, `as` aliases, `->>`, `-->>`, `->`, `-->`, `-x`, `+`/`-` activations, `alt`/`else`/`opt`/`loop`/`par`/`critical`/`break` blocks, `title`, `%%` comments |
 | `stateDiagram-v2` / `stateDiagram` | `lifecycle` | `[*]` start & end states, `state "Label" as id`, `A --> B : label`, state descriptions `id : note`, automatic main-path step numbering, `%%` comments |
+| `erDiagram` | `erd` | Entity attribute blocks (`PK`, `FK`, `UK`, parameterized types), crow's-foot cardinalities (`\|\|`, `\|o`, `o\|`, `}\|`, `\|{`, `}o`, `o{`), identifying `--` & non-identifying `..` links, automatic FK `references` inference, `%%` comments |
+| `classDiagram` | `class` | Stereotypes (`<<interface>>`, `<<abstract>>`, `<<enum>>`, `<<record>>`), visibility (`+`, `-`, `#`, `~`), static `$` / abstract `*` members, inheritance `<\|--`, realization `<\|..`, composition `*--`, aggregation `o--`, association `-->`, dependency `..>`, `%%` comments |
+| `timeline` | `timeline` | `title`, `section` lanes, date-only `YYYY-MM-DD` milestones and ISO timestamps, coarse periods (`YYYY`, `YYYY-MM`, `Q1 2026`, `Jan 2026`), continuation `: event` lines, automatic event kind styling |
 
-Unsupported Mermaid headers (`erDiagram`, `classDiagram`, `gantt`, `pie`, `mindmap`, `gitGraph`, `journey`, `C4`) return a clear diagnostic telling you what works in the browser versus the full Archify Agent Skill. Styling directives (`classDef`, `style`, `linkStyle`) are ignored with a note because Archify applies deterministic presets instead.
+Unsupported Mermaid headers (`gantt`, `pie`, `mindmap`, `gitGraph`, `journey`, `C4`) return a clear diagnostic telling you what works in the browser versus the full Archify Agent Skill. Styling directives (`classDef`, `style`, `linkStyle`) are ignored with a note because Archify applies deterministic presets instead.
 
 ## Browser editor vs full Archify Agent Skill
 
 | Capability | Browser `/mermaid-editor` | Full Archify Agent Skill (Apache-2.0) |
 | --- | --- | --- |
 | Zero install, runs 100% locally in browser | Yes | Local Node.js CLI via Claude Code, Codex, Cursor, or OpenCode |
-| Diagram types | 3 (`workflow`, `sequence`, `lifecycle`) | All 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`) |
+| Diagram types | 6 (`workflow`, `sequence`, `lifecycle`, `erd`, `class`, `timeline`) | All 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`) |
 | Visual presets | All 8 presets (4 engineering + 4 hand-drawn) | All 8 presets + 10 bundled Viewer locales |
 | Export formats | Standalone offline editable `.html` (`Shift+E`), `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI editable `.pptx` Story decks, Story video export |
 | Source-backed codebase maps & PR diffs | Not included | 8-language static Code Analysis & `archify-action` CI drift checks |
