@@ -222,16 +222,69 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     return lines;
   }
 
+  // Find the matching closing quote for a literal starting at `start`, ignoring
+  // Rust lifetime apostrophes (e.g. `&'a str`) and returning -1 when unclosed.
+  function findClosingQuote(text, start) {
+    const quote = text[start];
+    if (quote === "'" && start > 0 && text[start - 1] === '&') return -1;
+    let escaped = false;
+    for (let i = start + 1; i < text.length; i += 1) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === quote) {
+        if (quote === "'" && text[i - 1] === '&') continue;
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // Split text on `,` outside single- or double-quoted literals, respecting
+  // backslash escapes and preserving the exact authored whitespace after `,`.
+  function splitOutsideQuotes(text, { requireTrailingSpace = false } = {}) {
+    const parts = [];
+    let start = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === '"' || ch === "'") {
+        const close = findClosingQuote(text, i);
+        if (close !== -1) {
+          i = close;
+          continue;
+        }
+      }
+      if (ch === ',' && (!requireTrailingSpace || text[i + 1] === ' ')) {
+        if (requireTrailingSpace) {
+          parts.push({ text: text.slice(start, i + 2), isDelimiter: false });
+          i += 1;
+          start = i + 1;
+        } else {
+          if (i > start) parts.push({ text: text.slice(start, i), isDelimiter: false });
+          let end = i + 1;
+          while (end < text.length && /\s/.test(text[end])) end += 1;
+          parts.push({ text: text.slice(i, end), isDelimiter: true });
+          i = end - 1;
+          start = end;
+        }
+      }
+    }
+    if (start < text.length) parts.push({ text: text.slice(start), isDelimiter: false });
+    return parts;
+  }
+
   function wrapMember(text, availablePx) {
     const limit = Math.max(8, Math.floor(availablePx / MEMBER_ADVANCE));
     if (textUnits(text) <= limit) return [{ text, indent: 0 }];
     const open = text.indexOf('(');
     const close = text.lastIndexOf(')');
     if (open === -1 || close < open) {
-      return fillLines(text.split(/(?<=, )/), limit, 0, CONTINUATION_INDENT);
+      return fillLines(splitOutsideQuotes(text, { requireTrailingSpace: true }).map((part) => part.text), limit, 0, CONTINUATION_INDENT);
     }
     const head = text.slice(0, open + 1);
-    const parameters = text.slice(open + 1, close).split(/(?<=, )/);
+    const parameters = splitOutsideQuotes(text.slice(open + 1, close), { requireTrailingSpace: true }).map((part) => part.text);
     const tail = text.slice(close);
     return [
       ...fillLines([head], limit, 0, CONTINUATION_INDENT),
@@ -1841,11 +1894,28 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       out += `<tspan class="t-muted cl-vis cl-vis-${VISIBILITY_CLASS[glyph[1]]}">${esc(glyph[1])}</tspan> `;
       rest = rest.slice(2);
     }
-    const annotation = /:(\s*)([^,()]+)/g;
     let last = 0;
-    for (const match of rest.matchAll(annotation)) {
-      out += `${punctuated(rest.slice(last, match.index))}<tspan class="t-muted cl-punct">:</tspan>${esc(match[1])}<tspan class="t-muted cl-type-ref">${esc(match[2])}</tspan>`;
-      last = match.index + match[0].length;
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] !== ':') continue;
+      let spaceEnd = i + 1;
+      while (spaceEnd < rest.length && /\s/.test(rest[spaceEnd])) spaceEnd += 1;
+      let typeEnd = spaceEnd;
+      while (typeEnd < rest.length) {
+        const ch = rest[typeEnd];
+        if (ch === '"' || ch === "'") {
+          const close = findClosingQuote(rest, typeEnd);
+          if (close !== -1) {
+            typeEnd = close + 1;
+            continue;
+          }
+        }
+        if (ch === ',' || ch === '(' || ch === ')') break;
+        typeEnd += 1;
+      }
+      if (typeEnd === spaceEnd) continue;
+      out += `${punctuated(rest.slice(last, i))}<tspan class="t-muted cl-punct">:</tspan>${esc(rest.slice(i + 1, spaceEnd))}<tspan class="t-muted cl-type-ref">${esc(rest.slice(spaceEnd, typeEnd))}</tspan>`;
+      last = typeEnd;
+      i = typeEnd - 1;
     }
     return out + punctuated(rest.slice(last));
   }
@@ -1858,14 +1928,29 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     return `<rect x="${x}" y="${baseline - 10.5}" width="${VIS_CHIP}" height="${VIS_CHIP}" rx="4" class="cl-vis-chip cl-vis-${kind}"/><text x="${x + VIS_CHIP / 2}" y="${baseline}" class="t-muted cl-vis cl-vis-${kind}" font-size="${layout.memberFont}" text-anchor="middle">${esc(glyph)}</text>`;
   }
 
+  function findColonOutsideQuotes(text) {
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === '"' || ch === "'") {
+        const close = findClosingQuote(text, i);
+        if (close !== -1) {
+          i = close;
+          continue;
+        }
+      }
+      if (ch === ':') return i;
+    }
+    return -1;
+  }
+
   function memberColumns(member, kind) {
     if (kind === 'attributes') return { left: punctuated(member.name), right: attributeTypeText(member) };
     const parameters = member.parameters
-      ? String(member.parameters).split(/(,\s*)/).map((part) => {
-        if (/^,\s*$/.test(part)) return `<tspan class="t-muted cl-punct">,</tspan> `;
-        const [name, ...annotation] = part.split(':');
-        return annotation.length
-          ? `<tspan class="cl-param">${esc(name)}</tspan><tspan class="t-muted cl-punct">:</tspan><tspan class="t-muted cl-type-ref">${esc(annotation.join(':'))}</tspan>`
+      ? splitOutsideQuotes(String(member.parameters)).map(({ text: part, isDelimiter }) => {
+        if (isDelimiter) return `<tspan class="t-muted cl-punct">,</tspan>${esc(part.slice(1))}`;
+        const colon = findColonOutsideQuotes(part);
+        return colon !== -1
+          ? `<tspan class="cl-param">${esc(part.slice(0, colon))}</tspan><tspan class="t-muted cl-punct">:</tspan><tspan class="t-muted cl-type-ref">${esc(part.slice(colon + 1))}</tspan>`
           : `<tspan class="cl-param">${esc(part)}</tspan>`;
       }).join('')
       : '';

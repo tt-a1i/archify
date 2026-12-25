@@ -214,6 +214,7 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   assert.match(initModern.result.instructions, /archify_get_template/);
   assert.match(initModern.result.instructions, /archify_validate/);
   assert.match(initModern.result.instructions, /archify_render/);
+  assert.match(initModern.result.instructions, /archify_finalize/);
   assert.match(initModern.result.instructions, /archify_export_excalidraw/);
   assert.match(initModern.result.instructions, /archify_code_analysis/);
   assert.match(initModern.result.instructions, /cwd/);
@@ -239,6 +240,7 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
       'archify_get_template',
       'archify_validate',
       'archify_render',
+      'archify_finalize',
       'archify_export_excalidraw',
       'archify_code_analysis',
       'archify_story_pptx',
@@ -256,10 +258,14 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   assert.equal(templateTool.inputSchema.properties.type.enum.length, 10);
   assert.equal(templateTool.inputSchema.properties.type.enum.includes('explainer'), false);
   assert.deepEqual(templateTool.inputSchema.properties.detail.enum, ['minimal', 'full']);
-  for (const toolName of ['archify_validate', 'archify_render', 'archify_export_excalidraw']) {
+  for (const toolName of ['archify_validate', 'archify_render', 'archify_finalize', 'archify_export_excalidraw']) {
     const tool = list.result.tools.find((entry) => entry.name === toolName);
     assert.match(tool.description, /mutually exclusive/i);
   }
+  const finalizeTool = list.result.tools.find((tool) => tool.name === 'archify_finalize');
+  assert.deepEqual(finalizeTool.inputSchema.required, ['type', 'outputPath']);
+  assert.equal(finalizeTool.inputSchema.properties.type.enum.includes('explainer'), true);
+  assert.deepEqual(finalizeTool.inputSchema.properties.writing.enum, ['warn', 'strict', 'off']);
   assert.match(list.result.tools.find((entry) => entry.name === 'archify_story_pptx').description, /mutually exclusive/i);
   assert.match(list.result.tools.find((entry) => entry.name === 'archify_compare').description, /mutually exclusive/i);
 
@@ -349,6 +355,28 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   });
   assert.equal(badTemplateDetail.result.isError, true);
   assert.match(parseToolJson(badTemplateDetail.result).error, /detail must be one of/);
+
+  // archify_finalize input & flag-injection validation
+  for (const [idx, args, pattern] of [
+    [15, { type: '--help', inputPath: 'x.json', outputPath: 'out.html' }, /type must be one of/],
+    [16, { type: 'workflow', outputPath: 'out.html' }, /Provide exactly one/],
+    [17, { type: 'workflow', inputPath: 'a.json', diagram: {}, outputPath: 'out.html' }, /Provide exactly one/],
+    [18, { type: 'explainer', diagram: {}, markdown: '# hi', outputPath: 'out.html' }, /Provide exactly one/],
+    [19, { type: 'workflow', markdown: '# hi', outputPath: 'out.html' }, /markdown is only supported for "explainer"/],
+    [20, { type: 'workflow', diagram: {}, writing: 'strict', outputPath: 'out.html' }, /writing is only supported for "explainer"/],
+    [21, { type: 'explainer', markdown: '# hi', writing: 'loud', outputPath: 'out.html' }, /writing must be one of/],
+    [22, { type: 'workflow', diagram: {}, candidateSha256: '--receipt=/tmp/x', outputPath: 'out.html' }, /candidateSha256 must be 64 lowercase/],
+    [23, { type: 'workflow', diagram: {}, outputPath: 'out.html', unexpected: true }, /Unknown argument "unexpected"/],
+  ]) {
+    const res = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: idx,
+      method: 'tools/call',
+      params: { name: 'archify_finalize', arguments: args },
+    });
+    assert.equal(res.result.isError, true, `case ${idx} must fail`);
+    assert.match(parseToolJson(res.result).error, pattern, `case ${idx} error mismatch`);
+  }
 
   // JSON-RPC 2.0 batching (required by MCP 2025-03-26).
   const batchMixed = await server.handleMessage([
@@ -589,6 +617,133 @@ test('archify_render reports the completed HTML when the optional SVG export fai
   assert.ok(fs.readFileSync(body.outputPath, 'utf8').includes('<svg'));
 });
 
+test('archify_finalize delivers native workflow and explainer markdown, and preserves last-good output on failure', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-finalize-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const server = createMcpServer({ cwd: scratch });
+
+  // 1. Native diagram finalize (full validate -> deliver -> check -> browser-check)
+  const wfOut = path.join(scratch, 'wf.html');
+  const wfReceipts = path.join(scratch, 'wf-receipts');
+  const wfRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'fin-wf',
+    method: 'tools/call',
+    params: {
+      name: 'archify_finalize',
+      arguments: {
+        type: 'workflow',
+        inputPath: path.join(examplesDir, 'agent-tool-call.workflow.json'),
+        outputPath: wfOut,
+        outDir: wfReceipts,
+      },
+    },
+  });
+  assert.ok(!wfRes.result.isError, wfRes.result.content[0].text);
+  const wfBody = parseToolJson(wfRes.result);
+  assert.equal(wfBody.ok, true);
+  assert.equal(wfBody.command, 'finalize');
+  assert.equal(wfBody.status, 'pass');
+  assert.equal(wfBody.type, 'workflow');
+  assert.equal(wfBody.gates.validate, 'pass');
+  assert.equal(wfBody.gates.deliver, 'pass');
+  assert.equal(wfBody.gates.check, 'pass');
+  assert.equal(wfBody.gates['browser-check'], 'pass');
+  assert.equal(wfBody.artifact.path, wfOut);
+  assert.ok(fs.readFileSync(wfOut, 'utf8').includes('<svg'));
+  assert.ok(fs.existsSync(wfBody.evidence.receipt));
+
+  // 2. Explainer inline markdown finalize with explicit receiptPath
+  const expOut = path.join(scratch, 'note.html');
+  const expReceipt = path.join(scratch, 'note.finalize.json');
+  const expRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'fin-exp',
+    method: 'tools/call',
+    params: {
+      name: 'archify_finalize',
+      arguments: {
+        type: 'explainer',
+        markdown: [
+          '# Why cache misses are slower',
+          '',
+          'A cache miss adds a database read and a synchronous cache write before responding.',
+          '',
+          '## Timeline',
+          '',
+          '1. Read Redis: empty value returned.',
+          '2. Query PostgreSQL: wait for SQL execution.',
+          '3. Set Redis: write back synchronously before response.',
+          '',
+        ].join('\n'),
+        outputPath: expOut,
+        receiptPath: expReceipt,
+        writing: 'warn',
+      },
+    },
+  });
+  assert.ok(!expRes.result.isError, expRes.result.content[0].text);
+  const expBody = parseToolJson(expRes.result);
+  assert.equal(expBody.ok, true);
+  assert.equal(expBody.command, 'finalize');
+  assert.equal(expBody.status, 'pass');
+  assert.equal(expBody.type, 'explainer');
+  assert.equal(expBody.gates.validate, 'pass');
+  assert.equal(expBody.gates.deliver, 'pass');
+  assert.equal(expBody.gates.check, 'pass');
+  assert.equal(expBody.artifact.path, expOut);
+  assert.equal(expBody.evidence.receipt, expReceipt);
+  assert.ok(fs.readFileSync(expOut, 'utf8').length > 0);
+  assert.ok(fs.existsSync(expReceipt));
+
+  // 3. Invalid input leaves existing last-good output untouched
+  const guardedOut = path.join(scratch, 'last-good.html');
+  const guardedContent = 'LAST GOOD ARTIFACT';
+  fs.writeFileSync(guardedOut, guardedContent, 'utf8');
+  const failRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'fin-fail',
+    method: 'tools/call',
+    params: {
+      name: 'archify_finalize',
+      arguments: {
+        type: 'workflow',
+        diagram: { diagram_type: 'workflow' },
+        outputPath: guardedOut,
+        outDir: path.join(scratch, 'fail-receipts'),
+      },
+    },
+  });
+  assert.equal(failRes.result.isError, true);
+  const failBody = parseToolJson(failRes.result);
+  assert.equal(failBody.ok, false);
+  assert.equal(failBody.status, 'fail');
+  assert.ok(Array.isArray(failBody.diagnostics) && failBody.diagnostics.length > 0);
+  assert.equal(fs.readFileSync(guardedOut, 'utf8'), guardedContent);
+
+  // 4. candidateSha256 mismatch fails cleanly without modifying last-good output
+  const shaRes = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'fin-sha',
+    method: 'tools/call',
+    params: {
+      name: 'archify_finalize',
+      arguments: {
+        type: 'workflow',
+        inputPath: path.join(examplesDir, 'agent-tool-call.workflow.json'),
+        outputPath: guardedOut,
+        candidateSha256: '0'.repeat(64),
+        outDir: path.join(scratch, 'sha-receipts'),
+      },
+    },
+  });
+  assert.equal(shaRes.result.isError, true);
+  const shaBody = parseToolJson(shaRes.result);
+  assert.equal(shaBody.ok, false);
+  assert.equal(shaBody.diagnostics[0].code, 'finalize/candidate-changed');
+  assert.equal(fs.readFileSync(guardedOut, 'utf8'), guardedContent);
+});
+
 test('startMcpServer rejects limits that disable protection or prevent progress', () => {
   for (const [option, value] of [['timeoutMs', 0], ['timeoutMs', 2 ** 31], ['maxConcurrency', 0], ['maxLineBytes', Infinity]]) {
     assert.throws(() => startTestServer({ [option]: value }), RangeError, option);
@@ -744,7 +899,7 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.deepEqual(ping.result, {});
 
   const list = await client.request('tools/list');
-  assert.equal(list.result.tools.length, 7);
+  assert.equal(list.result.tools.length, 8);
   assert.equal(list.result.tools[0].name, 'archify_get_template');
 
   // 0. archify_get_template (minimal -> validate -> render on try #1; full; invalid type)

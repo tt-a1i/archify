@@ -179,8 +179,11 @@ and `compatibility (24)`. Even a change selecting both optional matrices
 therefore needs fresh checks after retargeting to `main`.
 
 Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
-dispatch. The scheduled workflow must be on the default branch. It resolves
-`dev` once and uses that commit for every checkout and archive check. Each
+dispatch. The scheduled workflow must be on the default branch. It dispatches
+`ci.yml` on `refs/heads/dev` via `workflow_dispatch` so scheduled runs always
+execute `dev`'s current workflow definition and scripts instead of `main`'s
+copy; `ci.yml` then resolves `dev` once and uses that commit for every
+checkout and archive check. Each
 fresh push to `dev` (`github.run_attempt == 1`) cancels the previous `dev` push
 run; manual retries stay isolated so retrying an older run never cancels the
 current `dev` tip. CI compares the new tree
@@ -276,8 +279,7 @@ external inputs can force a rerun. Renderer tests can depend on the entire
 
 Only ordinary PRs targeting `dev` can restore and reuse Node results. CI
 keeps separate keys for each root shard and for affected core tests. Pushes
-to `dev` and scheduled Nightly runs on `main` checking out `dev` seed those
-keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
+to `dev` seed those keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
 and `ARCHIFY_TEST_CACHE_WRITE_ONLY=1`, execute every selected file cold and
 save eligible results only after success. Root shards start from a fresh
 private directory; core seeds restore the prior trusted `dev`/`main` core

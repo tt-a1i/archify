@@ -5,7 +5,7 @@ import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '.
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from './arrowhead.mjs';
 import {
   decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isNumericSvgAttribute, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
-  parseSvgLength, parseSvgNumberList, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
+  parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from './svg-tags.mjs';
 import { textUnits } from './utils.mjs';
 import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from './geometry.mjs';
@@ -674,8 +674,10 @@ export function checkNativeOutputHtml(html, { file = '<memory>', artifact, maxSv
 // Check only the underlay's own explicit presentation attributes. A hidden
 // mask cannot separate the crossing; this is not a CSS cascade analysis.
 function explicitZeroOpacity(value) {
-  const numbers = parseSvgNumberList(decodeNumericReferences(value ?? '').trim().replace(/%$/, ''));
-  return numbers?.length === 1 && numbers[0] <= 0;
+  const token = decodeNumericReferences(value ?? '').replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+  const match = token.match(/^([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)%?$/i);
+  const number = match ? Number(match[1]) : NaN;
+  return Number.isFinite(number) && number <= 0;
 }
 
 function explicitlyHiddenHalo(underlay) {

@@ -16,8 +16,10 @@ function fixture(t) {
 }
 test('standalone arguments reject mapping without a diagram and invalid explicit locales',()=>{
   assert.deepEqual(parseArgs(['repo','--out','out','--locale','zh-CN']).options,{'--out':'out','--locale':'zh-CN'});
+  assert.deepEqual(parseArgs(['repo','--out','out','--locale','zh-TW']).options,{'--out':'out','--locale':'zh-TW'});
   assert.throws(()=>parseArgs(['repo','--out','out','--map','map.json']),/--map requires --ir/);
   assert.throws(()=>parseArgs(['repo','--out','out','--locale','fr']),/--locale/);
+  assert.throws(()=>parseArgs(['repo','--out','out','--locale','zh']),/--locale/);
 });
 test('prepare without IR is portable; explicit locale overrides an untouched authored IR without changing analysis',async t=>{
   const {dir,root}=fixture(t);
@@ -37,6 +39,12 @@ test('prepare without IR is portable; explicit locale overrides an untouched aut
   assert.equal(b.ui.locale,'zh-CN');assert.equal(b.ui.mode,'diagram');assert.ok(fs.existsSync(diagram.diagram));
   assert.equal(fs.readFileSync(ir,'utf8'),bytes);
   for(const file of ['raw-facts.json','module-graph.json','findings.json']) assert.equal(fs.readFileSync(path.join(dir,'standalone/analysis',file),'utf8'),fs.readFileSync(path.join(dir,'diagram/analysis',file),'utf8'),file);
+  const irHant=path.join(dir,'input-hant.json');
+  fs.writeFileSync(irHant,JSON.stringify({schema_version:1,diagram_type:'architecture',meta:{title:'Diagram',output:'architecture.html',locale:'zh-Hant'},components:[{id:'app',type:'backend',label:'App',pos:[40,40],size:[170,64]}],connections:[]}));
+  const autoTw=await prepareAnalysisView([root,'--ir',irHant,'--out',path.join(dir,'diagram-hant')]);
+  const twPayload=payload(fs.readFileSync(autoTw.html,'utf8'));
+  assert.equal(twPayload.ui.locale,'zh-TW');
+  assert.equal(twPayload.ui.messages['Code Analysis'],'架構診斷');
 });
 test('standalone service keeps authorization, current-source tasks, review rendering and real re-analysis',async t=>{
   const {dir,root}=fixture(t);
