@@ -5,7 +5,7 @@ import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '.
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from './arrowhead.mjs';
 import {
   decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isNumericSvgAttribute, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
-  parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
+  parseSvgLength, parseSvgNumberList, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from './svg-tags.mjs';
 import { textUnits } from './utils.mjs';
 import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from './geometry.mjs';
@@ -671,6 +671,21 @@ export function checkNativeOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
+// Check only the underlay's own explicit presentation attributes. A hidden
+// mask cannot separate the crossing; this is not a CSS cascade analysis.
+function explicitZeroOpacity(value) {
+  const numbers = parseSvgNumberList(decodeNumericReferences(value ?? '').trim().replace(/%$/, ''));
+  return numbers?.length === 1 && numbers[0] <= 0;
+}
+
+function explicitlyHiddenHalo(underlay) {
+  const keyword = value => decodeNumericReferences(value ?? '').trim().toLowerCase();
+  return keyword(underlay.display) === 'none'
+    || ['hidden', 'collapse'].includes(keyword(underlay.visibility))
+    || explicitZeroOpacity(underlay.opacity)
+    || explicitZeroOpacity(underlay['stroke-opacity']);
+}
+
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequence, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
@@ -709,6 +724,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       && precedingUnderlay?.fill === 'none'
       && precedingUnderlay?.stroke === 'var(--mask)'
       && precedingUnderlay?.['pointer-events'] === 'none'
+      && !explicitlyHiddenHalo(precedingUnderlay)
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
