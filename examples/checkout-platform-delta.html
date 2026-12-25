@@ -3319,11 +3319,12 @@ var vb=exportBounds(svg);
 var scale=Math.min(1,1280/vb.width);
 var data=serializeSvg(scale);
 var governor=Archify.motionGovernor;
-var sequence=governor&amp;&amp;governor.sequenceRecordingPlan?governor.sequenceRecordingPlan():null;
+var plan=governor&amp;&amp;governor.recordingPlan?governor.recordingPlan()
+:(governor&amp;&amp;governor.sequenceRecordingPlan?governor.sequenceRecordingPlan():null);
 var timeScale=(governor&amp;&amp;governor.timeScale)||1;
-var duration=Math.max(250,Number(options.duration)||(sequence?sequence.cycle*1000:MOTION_DURATION)*timeScale);
-var secondsPerPlanSecond=sequence?duration/(1000*sequence.cycle):1;
-var clockScale=sequence?1:timeScale;
+var duration=Math.max(250,Number(options.duration)||(plan?plan.cycle*1000:MOTION_DURATION)*timeScale);
+var secondsPerPlanSecond=plan?duration/(1000*plan.cycle):1;
+var clockScale=plan?1:timeScale;
 function createMotionScene(root){
 var rootMatrix=root.getCTM?root.getCTM():null;
 function pointInRoot(element,point){
@@ -3360,8 +3361,8 @@ var value=Number(raw);
 return Number.isFinite(value)?value:fallback;
 }
 var edges=Array.prototype.slice.call(root.querySelectorAll(&#39;[data-animate=&quot;edge&quot;]&#39;)).map(function(element,index){
-var cue=sequence&amp;&amp;sequence.edges.get(element);
-if(sequence&amp;&amp;!cue)return null;
+var cue=plan&amp;&amp;plan.edges.get(element);
+if(plan&amp;&amp;!cue)return null;
 var computed=getComputedStyle(element);
 return{
 points:samplesFor(element),
@@ -3371,23 +3372,25 @@ delay:cue?cue.depart*secondsPerPlanSecond:Math.min(12,authoredStep(element,index
 travel:cue?cue.travel*secondsPerPlanSecond:1.75
 };
 }).filter(function(edge){return edge&amp;&amp;edge.points.length&gt;1;});
-var nodeSelector=sequence?&#39;[data-animate=&quot;node&quot;]&#39;:&#39;[data-node-id][data-animate=&quot;node&quot;]&#39;;
+var nodeSelector=plan?&#39;[data-animate=&quot;node&quot;]&#39;:&#39;[data-node-id][data-animate=&quot;node&quot;]&#39;;
 var nodes=Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function(element,index){
-var wrapper=sequence?element.closest(&#39;[data-node-id]&#39;):element;
+var wrapper=plan?element.closest(&#39;[data-node-id]&#39;):element;
 if(!wrapper)return null;
+var windows=plan&amp;&amp;plan.nodes[wrapper.getAttribute(&#39;data-node-id&#39;)];
+if(plan&amp;&amp;!(windows&amp;&amp;windows.length))return null;
 var box;
 try{box=element.getBBox();}catch(_){return null;}
 var painted=element.querySelector(&#39;[class*=&quot;c-&quot;]&#39;)||element;
 var computed=getComputedStyle(painted);
-var windows=sequence&amp;&amp;sequence.nodes[wrapper.getAttribute(&#39;data-node-id&#39;)];
 return{
 x:box.x,
 y:box.y,
 width:box.width,
 height:box.height,
 color:computed.stroke&amp;&amp;computed.stroke!==&#39;none&#39;?computed.stroke:&#39;#22d3ee&#39;,
-pulses:sequence?(windows||[]).map(function(window){
-return{delay:window.start*secondsPerPlanSecond,duration:0.35*secondsPerPlanSecond};
+pulses:plan?windows.map(function(window){
+var span=Math.max(0.35,Number.isFinite(window.end)?window.end-window.start:0);
+return{delay:window.start*secondsPerPlanSecond,duration:span*secondsPerPlanSecond};
 }):[{delay:Math.min(12,authoredStep(element,index))*0.16,duration:2.6}]
 };
 }).filter(Boolean);
@@ -3983,7 +3986,7 @@ var lastEffectivePaused=null;
 var entryStarted=false;
 var entryPending=new Set();
 var flowCount=0;
-var sequencePlan=null;
+var recordingPlan=null;
 var AMBIENT_TIME_SCALE=1/0.55;
 var SVG_NS=&#39;http://www.w3.org/2000/svg&#39;;
 var choreography=svg?(svg.getAttribute(&#39;data-motion-choreography&#39;)||&#39;relay&#39;):&#39;relay&#39;;
@@ -4387,8 +4390,9 @@ if(record.ripple)record.ripple.remove();
 var active=records.filter(function(record){return record.active;});
 if(!active.length&amp;&amp;!extras.length)return;
 var cycle=Math.max(RELAY.minCycle,span+RELAY.land+RELAY.rest);
-if(choreography===&#39;sequence&#39;){
-sequencePlan={
+if(choreography===&#39;sequence&#39;||choreography===&#39;walk&#39;){
+recordingPlan={
+choreography:choreography,
 cycle:cycle,
 edges:new Map(active.map(function(record){
 return[record.shape,{depart:record.depart,travel:record.travel}];
@@ -4591,6 +4595,8 @@ html.removeAttribute(&#39;data-ambient-motion&#39;);
 html.removeAttribute(&#39;data-ambient-entry&#39;);
 return{
 capable:false,
+recordingPlan:function(){return null;},
+sequenceRecordingPlan:function(){return null;},
 pause:function(){return false;},
 resume:function(){return false;},
 toggle:function(){return false;},
@@ -4635,7 +4641,10 @@ render();
 return{
 capable:true,
 timeScale:AMBIENT_TIME_SCALE,
-sequenceRecordingPlan:function(){return sequencePlan;},
+recordingPlan:function(){return recordingPlan;},
+sequenceRecordingPlan:function(){
+return recordingPlan&amp;&amp;recordingPlan.choreography===&#39;sequence&#39;?recordingPlan:null;
+},
 pause:function(){return setPaused(true);},
 resume:function(){return setPaused(false);},
 toggle:function(){return setPaused(!readerPaused);},
@@ -16998,11 +17007,12 @@ var vb=exportBounds(svg);
 var scale=Math.min(1,1280/vb.width);
 var data=serializeSvg(scale);
 var governor=Archify.motionGovernor;
-var sequence=governor&amp;&amp;governor.sequenceRecordingPlan?governor.sequenceRecordingPlan():null;
+var plan=governor&amp;&amp;governor.recordingPlan?governor.recordingPlan()
+:(governor&amp;&amp;governor.sequenceRecordingPlan?governor.sequenceRecordingPlan():null);
 var timeScale=(governor&amp;&amp;governor.timeScale)||1;
-var duration=Math.max(250,Number(options.duration)||(sequence?sequence.cycle*1000:MOTION_DURATION)*timeScale);
-var secondsPerPlanSecond=sequence?duration/(1000*sequence.cycle):1;
-var clockScale=sequence?1:timeScale;
+var duration=Math.max(250,Number(options.duration)||(plan?plan.cycle*1000:MOTION_DURATION)*timeScale);
+var secondsPerPlanSecond=plan?duration/(1000*plan.cycle):1;
+var clockScale=plan?1:timeScale;
 function createMotionScene(root){
 var rootMatrix=root.getCTM?root.getCTM():null;
 function pointInRoot(element,point){
@@ -17039,8 +17049,8 @@ var value=Number(raw);
 return Number.isFinite(value)?value:fallback;
 }
 var edges=Array.prototype.slice.call(root.querySelectorAll(&#39;[data-animate=&quot;edge&quot;]&#39;)).map(function(element,index){
-var cue=sequence&amp;&amp;sequence.edges.get(element);
-if(sequence&amp;&amp;!cue)return null;
+var cue=plan&amp;&amp;plan.edges.get(element);
+if(plan&amp;&amp;!cue)return null;
 var computed=getComputedStyle(element);
 return{
 points:samplesFor(element),
@@ -17050,23 +17060,25 @@ delay:cue?cue.depart*secondsPerPlanSecond:Math.min(12,authoredStep(element,index
 travel:cue?cue.travel*secondsPerPlanSecond:1.75
 };
 }).filter(function(edge){return edge&amp;&amp;edge.points.length&gt;1;});
-var nodeSelector=sequence?&#39;[data-animate=&quot;node&quot;]&#39;:&#39;[data-node-id][data-animate=&quot;node&quot;]&#39;;
+var nodeSelector=plan?&#39;[data-animate=&quot;node&quot;]&#39;:&#39;[data-node-id][data-animate=&quot;node&quot;]&#39;;
 var nodes=Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function(element,index){
-var wrapper=sequence?element.closest(&#39;[data-node-id]&#39;):element;
+var wrapper=plan?element.closest(&#39;[data-node-id]&#39;):element;
 if(!wrapper)return null;
+var windows=plan&amp;&amp;plan.nodes[wrapper.getAttribute(&#39;data-node-id&#39;)];
+if(plan&amp;&amp;!(windows&amp;&amp;windows.length))return null;
 var box;
 try{box=element.getBBox();}catch(_){return null;}
 var painted=element.querySelector(&#39;[class*=&quot;c-&quot;]&#39;)||element;
 var computed=getComputedStyle(painted);
-var windows=sequence&amp;&amp;sequence.nodes[wrapper.getAttribute(&#39;data-node-id&#39;)];
 return{
 x:box.x,
 y:box.y,
 width:box.width,
 height:box.height,
 color:computed.stroke&amp;&amp;computed.stroke!==&#39;none&#39;?computed.stroke:&#39;#22d3ee&#39;,
-pulses:sequence?(windows||[]).map(function(window){
-return{delay:window.start*secondsPerPlanSecond,duration:0.35*secondsPerPlanSecond};
+pulses:plan?windows.map(function(window){
+var span=Math.max(0.35,Number.isFinite(window.end)?window.end-window.start:0);
+return{delay:window.start*secondsPerPlanSecond,duration:span*secondsPerPlanSecond};
 }):[{delay:Math.min(12,authoredStep(element,index))*0.16,duration:2.6}]
 };
 }).filter(Boolean);
@@ -17662,7 +17674,7 @@ var lastEffectivePaused=null;
 var entryStarted=false;
 var entryPending=new Set();
 var flowCount=0;
-var sequencePlan=null;
+var recordingPlan=null;
 var AMBIENT_TIME_SCALE=1/0.55;
 var SVG_NS=&#39;http://www.w3.org/2000/svg&#39;;
 var choreography=svg?(svg.getAttribute(&#39;data-motion-choreography&#39;)||&#39;relay&#39;):&#39;relay&#39;;
@@ -18066,8 +18078,9 @@ if(record.ripple)record.ripple.remove();
 var active=records.filter(function(record){return record.active;});
 if(!active.length&amp;&amp;!extras.length)return;
 var cycle=Math.max(RELAY.minCycle,span+RELAY.land+RELAY.rest);
-if(choreography===&#39;sequence&#39;){
-sequencePlan={
+if(choreography===&#39;sequence&#39;||choreography===&#39;walk&#39;){
+recordingPlan={
+choreography:choreography,
 cycle:cycle,
 edges:new Map(active.map(function(record){
 return[record.shape,{depart:record.depart,travel:record.travel}];
@@ -18270,6 +18283,8 @@ html.removeAttribute(&#39;data-ambient-motion&#39;);
 html.removeAttribute(&#39;data-ambient-entry&#39;);
 return{
 capable:false,
+recordingPlan:function(){return null;},
+sequenceRecordingPlan:function(){return null;},
 pause:function(){return false;},
 resume:function(){return false;},
 toggle:function(){return false;},
@@ -18314,7 +18329,10 @@ render();
 return{
 capable:true,
 timeScale:AMBIENT_TIME_SCALE,
-sequenceRecordingPlan:function(){return sequencePlan;},
+recordingPlan:function(){return recordingPlan;},
+sequenceRecordingPlan:function(){
+return recordingPlan&amp;&amp;recordingPlan.choreography===&#39;sequence&#39;?recordingPlan:null;
+},
 pause:function(){return setPaused(true);},
 resume:function(){return setPaused(false);},
 toggle:function(){return setPaused(!readerPaused);},
