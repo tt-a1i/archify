@@ -1093,7 +1093,7 @@ export function* chainReflowCandidates({ boxes, routes, viewBox: [width, height]
   const midpoint = Math.ceil(order.length / 2);
   for (const split of [midpoint, midpoint + 1, midpoint - 1]) {
     for (const laneGap of [sideGap + 32, sideGap + chainReflowWideLaneExtra]) {
-      for (const usePeerRank of [true, false]) {
+      for (const usePeerRank of sides.length ? [true, false] : [true]) {
         const step = slotDepth + (horizontal ? labelGap : 56);
         const moved = new Map(boxes);
         for (const [index, box] of order.entries()) {
