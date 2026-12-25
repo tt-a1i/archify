@@ -540,9 +540,49 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   const plain = run(['validate', 'workflow', input, '--json'], { env: gateEnv });
   const combined = run(['validate', 'workflow', input, '--json', '--with-layout'], { env: gateEnv });
   assert.equal(plain.status, 1, plain.stderr || plain.stdout);
-  assert.equal(JSON.parse(plain.stdout).stage, 'check');
   assert.equal(combined.status, plain.status, combined.stderr || combined.stdout);
-  assert.equal(combined.stdout, plain.stdout);
+  const normalizeOutputLimitReceipt = (stdout, label) => {
+    const receipt = JSON.parse(stdout);
+    assert.equal(receipt.ok, false, `${label}: expected ok=false`);
+    assert.equal(receipt.stage, 'check', `${label}: expected stage=check`);
+    assert.equal(receipt.diagnostics.length, 1, `${label}: expected one diagnostic`);
+    const [entry] = receipt.diagnostics;
+    const { evidence } = entry;
+    assert.equal(entry.code, 'artifact/check-output-limit', label);
+    assert.equal(evidence.systemCode, 'ENOBUFS', label);
+    assert.equal(evidence.limitBytes, 1024, label);
+    assert.ok(
+      Number.isInteger(evidence.receivedBytes) && evidence.receivedBytes > evidence.limitBytes,
+      `${label}: unexpected receivedBytes=${evidence.receivedBytes}`,
+    );
+    assert.equal(
+      entry.message,
+      `The artifact checker exceeded the ${evidence.limitBytes} byte output buffer and was terminated before reporting a verdict (${evidence.receivedBytes} stdout bytes received); the artifact was not judged.`,
+      label,
+    );
+    const exitedCleanlyBeforeKill = evidence.status === 0 && !('signal' in evidence);
+    const terminatedBySigterm = evidence.status === null && evidence.signal === 'SIGTERM';
+    assert.ok(
+      exitedCleanlyBeforeKill || terminatedBySigterm,
+      `${label}: unexpected termination evidence ${JSON.stringify(evidence)}`,
+    );
+    const { signal, status, receivedBytes, ...stableEvidence } = evidence;
+    return {
+      ...receipt,
+      diagnostics: [{
+        ...entry,
+        message: entry.message.replace(
+          `(${receivedBytes} stdout bytes received)`,
+          '(<receivedBytes> stdout bytes received)',
+        ),
+        evidence: stableEvidence,
+      }],
+    };
+  };
+  assert.deepEqual(
+    normalizeOutputLimitReceipt(combined.stdout, 'combined'),
+    normalizeOutputLimitReceipt(plain.stdout, 'plain'),
+  );
   assert.deepEqual(fs.readdirSync(validateTemp), [], 'a failed check must leave no temporary files');
 });
 
