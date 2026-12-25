@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
@@ -484,4 +485,16 @@ test('renderer and checker: zh-TW family emits Traditional Chinese chrome while 
   assert.ok(enHtml.includes('Print / PDF'));
   assert.ok(enHtml.includes('1 panel'));
   assert.ok(!checkExplainerHtml(enHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
+});
+
+test('an ordered list renders the number it starts from', () => {
+  const lists = content => renderExplainer(parseExplainer(`# Steps {#steps}\n\nAnswer.\n\n## Which? {#which}\n\n${content}\n`).document).match(/<ol class="text-list".*?<\/ol>/gs);
+  assert.deepEqual(lists('1. One\n\nText.\n\n2. Two\n3. Three'), [
+    '<ol class="text-list"><li>One</li></ol>',
+    '<ol class="text-list" start="2"><li>Two</li><li>Three</li></ol>'
+  ]);
+  assert.deepEqual(lists('0. Zero'), ['<ol class="text-list" start="0"><li>Zero</li></ol>']);
+  // The visible numbers come from CSS. Only the built-in counter follows `start`.
+  const css = fs.readFileSync(new URL('../archify/explainer/reader.css', import.meta.url), 'utf8');
+  assert.match(css, /ol\.text-list li::before\{content:counter\(list-item\)/);
 });
