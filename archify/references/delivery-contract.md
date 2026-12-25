@@ -362,12 +362,12 @@ sentence. Start only after the user agrees.
 Reply "yes" and I'll start it. The **Code Analysis** button at the top right of the diagram shows this anytime.
 (If dependencies are missing, the closing line becomes: The analysis components are missing; reinstall Archify to use it.)
 
-After consent, run `start.argv`. Add `--locale zh-CN` for Chinese or
-`--locale en` for English if needed. For a repository with several supported
+After consent, run `start.argv`. Add `--locale zh-CN`, `--locale zh-TW`, or
+`--locale en` if needed. For a repository with several supported
 languages, select the adapter with `--language` as described in the
 [Code Analysis guide](../modules/code-analysis/docs/USAGE.md#agent-entry-and-investigation).
 Share the printed local URL. The original architecture diagram appears first.
-Click **Code Analysis** (**架构诊断** in Chinese) to run analysis and open the
+Click **Code Analysis** (**架构诊断** / **架構診斷** in Chinese) to run analysis and open the
 component findings, radial star map, and Atlas 3D views.
 
 ## Comparison presentation changes
