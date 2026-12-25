@@ -9,7 +9,7 @@
 - **Choose Archify** when an AI coding agent (**Claude Code**, **Codex**, or **Cursor**) generates time-ordered API/auth flows that reviewers explore offline — click-to-focus lifelines, message step tracing, light/dark themes, 8 SVG presets (4 hand-drawn), `.excalidraw` export, and CLI-only `.pptx` decks (`archify story pptx`).
 - **Choose Mermaid (`sequenceDiagram`)** when the diagram is compact and must render **natively inline inside GitHub, GitLab, or Notion Markdown** without exporting a separate HTML file.
 - **Choose PlantUML** when your team relies on established UML sequence notation across enterprise wikis/IDE plugins — it achieved **`0` crossings across all 12 benchmark tasks** (with `1` overlap and `1` clip on non-sequence tasks) and compact `9.3 KB` avg SVGs.
-- **Try Archify's sequence renderer live (zero install):** Paste any Mermaid `sequenceDiagram` into [`/mermaid-editor`](mermaid-editor.html) — 100% client-side, zero upload, powered by Archify's native engine.
+- **Try Archify's sequence renderer live (zero install):** Paste a supported Mermaid `sequenceDiagram` (at least two participants and one message; single-participant self-calls return `EMPTY_SEQUENCE` and `Note` annotations are omitted with a warning) into [`/mermaid-editor`](mermaid-editor.html#supported-mermaid-syntax-in-the-browser) — 100% client-side, zero upload, powered by Archify's native engine. See [supported Mermaid syntax](mermaid-editor.html#supported-mermaid-syntax-in-the-browser).
 
 <span id="sequence-benchmark" class="section-anchor" aria-hidden="true"></span>
 
@@ -77,7 +77,7 @@ Full per-task matrix & methodology limits: [5-Tool Geometric Benchmark](benchmar
 
 Explore validated offline sequence artifacts right now:
 
-- **Zero-install browser editor:** Paste any Mermaid `sequenceDiagram` into [`/mermaid-editor`](mermaid-editor.html) — live Archify native engine, 8 presets, SVG & `.excalidraw` download.
+- **Zero-install browser editor:** Paste a supported Mermaid `sequenceDiagram` (requires `>= 2` participants and `>= 1` message; self-calls on a single participant fail with `EMPTY_SEQUENCE`, and `Note` annotations are omitted with a warning) into [`/mermaid-editor`](mermaid-editor.html#supported-mermaid-syntax-in-the-browser) — live Archify native engine, 8 presets, SVG & `.excalidraw` download. Check the [supported syntax reference](mermaid-editor.html#supported-mermaid-syntax-in-the-browser) before converting complex UML blocks.
 - **Gallery sequence examples:** [Cache miss request (`cache-miss.sequence.html`)](gallery/artifacts/cache-miss.sequence.html) · [Async job roundtrip (`async-job-roundtrip.sequence.html`)](gallery/artifacts/async-job-roundtrip.sequence.html)
 - **Everyday negotiation sequence:** [Apartment renting walkthrough (`renting.sequence.html`)](cases/life/renting.sequence.html)
 

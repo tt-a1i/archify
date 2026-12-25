@@ -9,7 +9,7 @@
 - **选 Archify：** 当 **Claude Code**、**Codex** 或 **Cursor** 生成 API/鉴权时序图，且评审者需要离线可交互 HTML（点击高亮生命线、消息步骤追踪、深浅主题、8 套预设含 4 套手绘、`.excalidraw` 与仅 CLI 的 `archify story pptx` 演示稿）。
 - **选 Mermaid（`sequenceDiagram`）：** 当时序图规模很小，且必须**直接在 GitHub、GitLab 或 Notion 的 Markdown 正文中原生渲染**，无需交付独立 HTML 文件。
 - **选 PlantUML：** 当团队在企业 Wiki / IDE 插件中已有成熟 UML 生态——它在全部 12 项实测任务中实现 **0 交叉**（非时序任务含 1 处重叠、1 处裁切），平均 SVG 仅 `9.3 KB`。
-- **免安装实时体验：** 直接打开 [`/mermaid-editor`](mermaid-editor.html) 粘贴任意 Mermaid `sequenceDiagram`，100% 纯前端零上传调用 Archify 原生引擎渲染。
+- **免安装实时体验：** 直接打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法) 粘贴受支持的 Mermaid `sequenceDiagram` 子集（需至少 2 个参与者与 1 条消息；单参与者自调用会返回 `EMPTY_SEQUENCE`，`Note` 注释会被忽略并给出警告），100% 纯前端零上传调用 Archify 原生引擎渲染。详见[浏览器端支持的 Mermaid 语法](mermaid-editor.html#浏览器端支持的-mermaid-语法)。
 
 <span id="sequence-benchmark" class="section-anchor" aria-hidden="true"></span>
 
@@ -75,7 +75,7 @@
 
 ## 在线时序图示例、`/mermaid-editor` 与提示词
 
-- **免安装浏览器转换器：** 打开 [`/mermaid-editor`](mermaid-editor.html) 粘贴任意 Mermaid `sequenceDiagram`——纯前端原生引擎渲染，支持 8 套预设、下载 SVG 与导出 `.excalidraw`。
+- **免安装浏览器转换器：** 打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法) 粘贴受支持的 Mermaid `sequenceDiagram` 子集（至少 2 个参与者与 1 条消息；单参与者自调用会触发 `EMPTY_SEQUENCE`，`Note` 注释会被省略并提示警告）——纯前端原生引擎渲染，支持 8 套预设、下载 SVG 与导出 `.excalidraw`。完整范围见[浏览器端支持的 Mermaid 语法](mermaid-editor.html#浏览器端支持的-mermaid-语法)。
 - **Gallery 实测时序图示例：** [缓存未命中请求（`cache-miss.sequence.html`）](gallery/artifacts/cache-miss.sequence.html) · [异步任务往返（`async-job-roundtrip.sequence.html`）](gallery/artifacts/async-job-roundtrip.sequence.html)
 - **生活协商时序图：** [租房流程时序图（`renting.sequence.html`）](cases/life/renting.sequence.html)
 

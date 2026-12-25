@@ -68,7 +68,7 @@
 
 ## 在线体验引擎或为自己的仓库生成架构图
 
-- **免安装浏览器沙盒：** 打开 [`/mermaid-editor`](mermaid-editor.html)，粘贴 Mermaid `flowchart`/`graph`、`sequenceDiagram` 或 `stateDiagram-v2`，直接在浏览器内运行 Archify 原生确定性引擎，支持 8 套预设（4 手绘）、下载 SVG 与导出 `.excalidraw`。
+- **免安装浏览器沙盒：** 打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法)，粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）或 `stateDiagram-v2` 子集，直接在浏览器内运行 Archify 原生确定性引擎，支持 8 套预设（4 手绘）、下载 SVG 与导出 `.excalidraw`。
 - **本地代码库流程（明确隐私边界）：** 运行 `node <installed-path>/bin/archify.mjs code-analysis prepare . --out ./out/analysis --language ts` 完成 **8 语言零上传、零 Token 静态分析**（含无需 JDK 的 Kotlin）。将 `./out/analysis` 交给 Coding Agent 撰写交互图时，提示词仅发往你配置的模型提供方（私有内网请使用本地 Ollama 或自建 vLLM）。
 - **离线微调与导出：** 在任意独立 HTML 中按 **`Shift+E`**（`localStorage` 可写时按编辑提交保存草稿；`Done` 仅关闭编辑器；关闭前请下载 `.patch.json` 留存，注意它仅用于浏览器侧恢复/导出，不会被 `build --patch` 回放）；查看器或 CLI 导出 `.excalidraw`，可编辑 `.pptx` 演示稿仅通过 CLI `archify story pptx` 导出。
 

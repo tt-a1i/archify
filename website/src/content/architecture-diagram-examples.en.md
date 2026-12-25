@@ -68,7 +68,7 @@ Rounding out all **18 case articles** on [`/cases`](cases.html):
 
 ## Try the engine live or generate a map of your own repo
 
-- **Instant browser sandbox (zero install):** Paste any Mermaid `flowchart`/`graph`, `sequenceDiagram`, or `stateDiagram-v2` into [`/mermaid-editor`](mermaid-editor.html) to test Archify's native deterministic layout engine, 8 presets (4 hand-drawn), SVG download, and `.excalidraw` export directly in your browser.
+- **Instant browser sandbox (zero install):** Paste a supported Mermaid `flowchart`/`graph`, `sequenceDiagram` (`>= 2` participants; `Note` omitted with a warning), or `stateDiagram-v2` subset into [`/mermaid-editor`](mermaid-editor.html#supported-mermaid-syntax-in-the-browser) to test Archify's native deterministic layout engine, 8 presets (4 hand-drawn), SVG download, and `.excalidraw` export directly in your browser.
 - **Local codebase workflow (privacy boundary):** Run `node <installed-path>/bin/archify.mjs code-analysis prepare . --out ./out/analysis --language ts` for **100% zero-upload, zero-token static analysis** across 8 languages (including Kotlin without JDK). Passing `./out/analysis` to your coding agent sends prompts only to the LLM provider you configure (use local Ollama or self-hosted vLLM for private networks).
 - **Offline edits & exports:** Inside any standalone HTML diagram, press **`Shift+E`** (drafts attempt to save to browser `localStorage` on each edit commit if writable; `Done` closes the editor; download `.patch.json` for browser-side restore/export only — not accepted by `build --patch`), export `.excalidraw` from Viewer/CLI, or build `.pptx` decks via CLI-only `archify story pptx`.
 
