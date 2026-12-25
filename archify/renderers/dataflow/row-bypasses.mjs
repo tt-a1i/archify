@@ -384,7 +384,7 @@ export function skipStageCrossingStats(routable, pathFor, viewBox) {
 // on pinned grids or single-crossing layouts. Offer unobstructed exterior
 // bottom-channel / top-channel bypasses without moving any node.
 export function findSkipStageVerticalBypasses({
-  routable, nodes, pathFor, flowSides, viewBox, frames, intrudesNode, skipBypasses, hasAuthoredViewBox,
+  routable, nodes, pathFor, flowSides, viewBox, frames, intrudesNode, skipBypasses, canGrowHeight = false,
 }) {
   const triggers = [];
   for (const flow of routable) {
@@ -424,7 +424,7 @@ export function findSkipStageVerticalBypasses({
         ? Math.max(...spanned.map(n => n.y + n.height)) + SKIP_STAGE_BOTTOM_OFFSET
         : Math.min(...spanned.map(n => n.y)) - SKIP_STAGE_TOP_OFFSET;
       if (side === 'top' && channelY < diagramAreaTop) continue;
-      if (side === 'bottom' && hasAuthoredViewBox && channelY > viewBox[1] - layout.stageBottomPad) continue;
+      if (side === 'bottom' && !canGrowHeight && channelY > viewBox[1] - layout.stageBottomPad) continue;
       const start = anchor(from, side), end = anchor(to, side);
       const nextPoints = normalizeRoutePoints([start, [start[0], channelY], [end[0], channelY], end]);
       if (nextPoints.length - 2 > 2 || !routeHonorsEndpointSides(nextPoints, side, side)) continue;
@@ -457,11 +457,11 @@ export function findSkipStageVerticalBypasses({
     .slice(0, 8);
 }
 
-export function acceptSkipStageBypass(before, after, flowIndex, afterPoints, { hasAuthoredViewBox } = {}) {
+export function acceptSkipStageBypass(before, after, flowIndex, afterPoints, { canGrowHeight = false } = {}) {
   if (!before || !after || after.total >= before.total) return false;
   if (after.corridors > before.corridors) return false;
   if (after.width > before.width) return false;
-  if (after.height > (hasAuthoredViewBox ? before.height : before.height + 64)) return false;
+  if (after.height > (canGrowHeight ? before.height + 64 : before.height)) return false;
   for (const [key, count] of after.pairs) {
     if (count > (before.pairs.get(key) ?? 0)) return false;
     if (flowIndex >= 0) {
@@ -471,6 +471,7 @@ export function acceptSkipStageBypass(before, after, flowIndex, afterPoints, { h
   }
   const normalized = normalizeRoutePoints(afterPoints);
   if (normalized.length - 2 > 2) return false;
+  if (normalized.some(([, y]) => y > after.height - layout.stageBottomPad)) return false;
   const start = normalized[0], end = normalized.at(-1);
   const direct = Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]);
   const dist = manhattanLength(normalized);

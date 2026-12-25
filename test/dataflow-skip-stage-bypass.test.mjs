@@ -215,6 +215,10 @@ test('skip-stage bypass eliminates single crossing in showcase mode with pinned 
   const svg = compileDataflow({ dataflow: diagram, qualityProfile: 'showcase' });
   const edges = extractEdges(svg);
   assert.equal(countCrossings(edges), 0);
+  const skip = edges.find(edge => edge.from === 'worker' && edge.to === 'sink');
+  const frameBottom = Math.max(...[...svg.matchAll(/<rect [^>]*data-composition-frame-kind="stage"[^>]*>/g)]
+    .map(([tag]) => Number(tag.match(/\by="([^"]+)"/)[1]) + Number(tag.match(/\bheight="([^"]+)"/)[1])));
+  assert.ok(skip.points.every(([, y]) => y <= frameBottom), 'bypass channel must stay inside grown stage frames');
 });
 
 test('skip-stage bypass leaves no crossings when two independent skip-stage edges cross verticals', () => {

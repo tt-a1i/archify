@@ -774,9 +774,9 @@ function compileAtRows(input, geometry, compareRows = false) {
       getCompositionFrames: () => compositionFrames,
     });
     if (capture && !probe && routable.length <= 48) {
-      const hasAuthoredViewBox = Boolean(dataflow.meta?.viewBox);
+      const canGrowHeight = automaticShowcase && !dataflow.meta?.viewBox;
       capture.findSkipStageBypasses = () => findSkipStageVerticalBypasses({
-        routable, nodes, pathFor, flowSides, viewBox, frames: compositionFrames, intrudesNode, skipBypasses, hasAuthoredViewBox,
+        routable, nodes, pathFor, flowSides, viewBox, frames: compositionFrames, intrudesNode, skipBypasses, canGrowHeight,
       });
       capture.measureSkipStage = (flow) => ({
         stats: skipStageCrossingStats(routable, pathFor, viewBox),
@@ -881,7 +881,7 @@ function compileAtRows(input, geometry, compareRows = false) {
     // Eliminate avoidable crossings where an unpinned skip-stage flow cuts
     // through an intermediate stage's intra-stage vertical flow using an
     // unobstructed exterior bottom-channel / top-channel (no node movement).
-    const hasAuthoredViewBox = Boolean(dataflow.meta?.viewBox);
+    const canGrowHeight = automaticShowcase && !dataflow.meta?.viewBox;
     for (let pass = 0; pass < 4; pass++) {
       const bypasses = baseline.findSkipStageBypasses?.();
       if (!bypasses?.length) break;
@@ -897,7 +897,7 @@ function compileAtRows(input, geometry, compareRows = false) {
           const nextSvg = withIsolatedDiagnosticRecording(() => attempt(nextPlan, null, candidate));
           if (!nextSvg || !candidate.measureSkipStage) continue;
           const after = candidate.measureSkipStage(option.flow);
-          if (!acceptSkipStageBypass(before, after.stats, after.flowIndex, after.points, { hasAuthoredViewBox })) continue;
+          if (!acceptSkipStageBypass(before, after.stats, after.flowIndex, after.points, { canGrowHeight })) continue;
           svg = nextSvg;
           baseline = candidate;
           portPlan = nextPlan;
