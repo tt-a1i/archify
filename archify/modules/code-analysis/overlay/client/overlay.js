@@ -354,7 +354,7 @@
     return parts.join(' · ') + tr(" across ") + plural(checks.length, 'check') + tr(". Open one for its findings.");
   }
   function indicatorValue(c, indicator) {
-    if (locale !== 'zh-CN') return indicator.value;
+    if (!Object.keys(data.ui && data.ui.messages || {}).length) return indicator.value;
     var findings = (indicator.findings || []).map(function (id) { return findingById[id]; }).filter(Boolean);
     if (indicator.key === 'cycle') {
       if (!findings.length) return tr(indicator.value === 'none' ? 'No recorded cycle; runtime behavior is unverified.' : indicator.value);
@@ -365,7 +365,7 @@
     }
     if (indicator.key === 'instability') return indicator.instability == null ? tr('No edges') : tr('{value} · fan-in {incoming} / fan-out {outgoing}', { value: indicator.instability, incoming: indicator.fanIn, outgoing: indicator.fanOut });
     if (indicator.key === 'conventions' || indicator.key === 'external-review' || indicator.key === 'imported-boundary') return tr('{count} findings from {tools}', { count: findings.length, tools: [...new Set(findings.map(function (f) { return f.external.tool; }))].join(', ') });
-    return findings.length ? findings.map(findingWhat).join('；') : tr(indicator.value);
+    return findings.length ? findings.map(findingWhat).join(tr('; ')) : tr(indicator.value);
   }
   function show(id) {
     findingReturn = null;
@@ -643,10 +643,8 @@
   var LANGS = { py: 'Python', ts: 'JS/TS', java: 'Java', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' };
   function fmt(n) { return Number(n).toLocaleString('en-US'); }
   function plural(n, word) {
-    if (locale === 'zh-CN') {
-      var units = { file: ' 个文件', module: ' 个模块', function: ' 个函数', finding: ' 条发现', import: ' 条导入', line: ' 行', check: ' 项检查', source: ' 个来源', layer: ' 个层', rule: ' 条规则', entry: ' 个条目', 'other module': ' 个其他模块', 'internal file': ' 个内部文件', 'matching token': ' 个匹配词元', 'dependency record': ' 条依赖记录', 'error-level finding': ' 条错误级发现' };
-      return n + (units[word] || ' ' + tr(word));
-    }
+    var unit = tr('unit:' + word);
+    if (unit !== 'unit:' + word) return n + unit;
     return n + ' ' + word + (n === 1 ? '' : 's');
   }
   function toneOf(severity) { return severity === 'error' ? 'red' : severity === 'warning' ? 'amber' : 'blue'; }
@@ -826,8 +824,8 @@
     var lines = [];
     var files = c.files || {};
     lines.push((LANGS[c.language] || c.language || tr("Unknown language")) + (files.analyzed !== null && files.analyzed !== undefined ? ' · ' + plural(files.analyzed, 'file') + tr(" analyzed") : '') +
-      (files.excludedByRole ? ' · ' + files.excludedByRole + ' ' + (files.excludedRoles || []).map(function (role) { return locale === 'zh-CN' ? tr(role) : role; }).join('/') + tr(" files left out") : ''));
-    (c.otherLanguages || []).forEach(function (x) { lines.push(tr("Not analyzed: ") + plural(x.files, (LANGS[x.adapter] || x.adapter) + tr(" file")) + tr(" (one language per run)")); });
+      (files.excludedByRole ? ' · ' + files.excludedByRole + ' ' + (files.excludedRoles || []).map(function (role) { return tr(role); }).join('/') + tr(" files left out") : ''));
+    (c.otherLanguages || []).forEach(function (x) { lines.push(tr("Not analyzed: ") + tr('{count} {language} ' + (x.files === 1 ? 'file' : 'files'), { count: x.files, language: LANGS[x.adapter] || x.adapter }) + tr(" (one language per run)")); });
     if (files.translationUnits !== undefined) lines.push(plural(files.translationUnits, 'translation unit') + tr(' in the compilation database') + (files.notCompiled ? ' · ' + plural(files.notCompiled, 'source file') + tr(' without a command') : ''));
     var pe = files.parseErrors || [];
     if (pe.length) lines.push(plural(pe.length, 'file') + tr(" could not be parsed: ") + pe.slice(0, 3).join(', ') + (pe.length > 3 ? ' …' : ''));

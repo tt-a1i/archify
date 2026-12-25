@@ -26,7 +26,7 @@ with the same analysis.
 
 Its review workflows share the same extraction and graph pipeline:
 
-- **A prepared investigation** (`prepare`): `code-analysis prepare <repo-root> --out out/project [--locale zh-CN] [--ir architecture.json]` writes `out/project/analysis/repo.analysis.html` with captured AI tasks and exits. Open the file to start on the overview. The reader follows `--locale`, then optional `meta.locale` (`zh-CN` or English fallback); no server stays running. See [Agent entry and investigation](docs/USAGE.md#agent-entry-and-investigation) for natural Skill delivery and restarting for comparison after edits.
+- **A prepared investigation** (`prepare`): `code-analysis prepare <repo-root> --out out/project [--locale zh-CN|zh-TW] [--ir architecture.json]` writes `out/project/analysis/repo.analysis.html` with captured AI tasks and exits. Open the file to start on the overview. The reader follows `--locale`, then optional `meta.locale` (`zh-CN`, `zh-TW` / `zh-Hant` / `zh-HK` / `zh-MO`, or English fallback); no server stays running. See [Agent entry and investigation](docs/USAGE.md#agent-entry-and-investigation) for natural Skill delivery and restarting for comparison after edits.
 
 - **On the diagram** (`start --ir` or `serve --ir`; `npm start` in a source checkout):
   1. **Archify delivers the authored diagram** (`archify deliver architecture …`),
