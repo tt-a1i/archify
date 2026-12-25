@@ -444,6 +444,7 @@ test('a compare timeout during pair commit leaves existing HTML and receipt unto
   const cwd = fs.mkdtempSync(path.join(tmp, 'timeout-'));
   const outputPath = path.join(cwd, 'report.html');
   const receiptPath = path.join(cwd, 'receipt.json');
+  const marker = path.join(cwd, 'commit-started');
   fs.writeFileSync(outputPath, 'previous HTML');
   fs.writeFileSync(receiptPath, 'previous receipt');
   const env = withPreload('stall-compare.mjs', `
@@ -455,16 +456,54 @@ test('a compare timeout during pair commit leaves existing HTML and receipt unto
       // commitComparePair has moved any prior files aside at this point.
       if (path.basename(to) === path.basename(process.argv[6])) {
         fs.writeFileSync('commit-started', to);
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
       }
       return link(from, to);
     };
   `);
-  const server = createMcpServer({ cwd, env, timeoutMs: 3_000 });
-  const { result } = await server.handleMessage(compareRequest({ outputPath, receiptPath }));
+  // Give rendering generous headroom under host load; fire the real CLI timeout
+  // as soon as commit-started appears so the test stays fast and deterministic.
+  const timeoutMs = 15_000;
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let fireCliTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    if (ms === timeoutMs && !fireCliTimeout && typeof fn === 'function') {
+      const timer = realSetTimeout(fn, ms, ...rest);
+      fireCliTimeout = () => {
+        realClearTimeout(timer);
+        fn(...rest);
+      };
+      return timer;
+    }
+    return realSetTimeout(fn, ms, ...rest);
+  };
+  let settled = false;
+  let watchTimer;
+  let result;
+  try {
+    const server = createMcpServer({ cwd, env, timeoutMs });
+    const pending = server.handleMessage(compareRequest({ outputPath, receiptPath })).finally(() => {
+      settled = true;
+      realClearTimeout(watchTimer);
+    });
+    const poll = () => {
+      if (settled) return;
+      if (fs.existsSync(marker)) {
+        fireCliTimeout?.();
+        return;
+      }
+      watchTimer = realSetTimeout(poll, 20);
+    };
+    watchTimer = realSetTimeout(poll, 20);
+    ({ result } = await pending);
+  } finally {
+    realClearTimeout(watchTimer);
+    globalThis.setTimeout = realSetTimeout;
+  }
   assert.equal(result.isError, true);
   assert.match(parseToolJson(result).error, /timed out/i);
-  assert.ok(fs.existsSync(path.join(cwd, 'commit-started')), 'the CLI reached pair publication');
+  assert.ok(fs.existsSync(marker), 'the CLI reached pair publication');
   assert.equal(fs.readFileSync(outputPath, 'utf8'), 'previous HTML');
   assert.equal(fs.readFileSync(receiptPath, 'utf8'), 'previous receipt');
   assert.deepEqual(fs.readdirSync(cwd).sort(), ['commit-started', 'receipt.json', 'report.html']);
