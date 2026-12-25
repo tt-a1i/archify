@@ -909,4 +909,194 @@ export const pageFaqs = {
       ],
     },
   ],
+  'diagram-design-alternative': [
+    {
+      question: [
+        'What is the core difference between Archify and cathrynlavery/diagram-design?',
+        'Archify 与 cathrynlavery/diagram-design 的核心区别是什么？',
+      ],
+      answer: [
+        'Archify (Apache-2.0) compiles typed JSON through deterministic native renderers with automated overlap/crossing/clipping validation and real-browser checks, so the same JSON produces the same layout every time. diagram-design (MIT) uses prompt templates that ask the LLM to write HTML/SVG directly; its README notes that output quality depends on the model and the same prompt can lay out differently.',
+        'Archify（Apache-2.0）通过确定性原生渲染器编译类型化 JSON，并内置重叠/交叉/裁切自动校验与真实浏览器复检，同输入必出同布局。diagram-design（MIT）通过提示词模板让大模型直接编写 HTML/SVG，其 README 自认输出质量依赖模型且同一提示词可能排出不同布局。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify support editing diagrams offline without re-prompting the model?',
+        'Archify 是否支持不重跑大模型、直接离线手动微调图表？',
+      ],
+      answer: [
+        'Yes. Every native HTML diagram embeds offline Shift+E Direct Edit (movable dragging with magnetic alignment guides on 7 diagram families; labels-only editing on sequence, timeline, and waterfall to keep axes locked). Per-edit localStorage drafts are attempted when storage works, and you can export browser-only .patch.json records (separate from CLI build --patch). diagram-design has no built-in canvas editor.',
+        '支持。每份原生 HTML 图表都内置离线 Shift+E Direct Edit（7 类图型支持带磁吸参考线的 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式保持等比坐标）。存储可写时按提交自动保存 localStorage 草稿，并可导出浏览器侧 .patch.json（与 CLI build --patch 格式不同）。diagram-design 无内置画布编辑器。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify export .excalidraw and editable .pptx decks?',
+        'Archify 能否导出 .excalidraw 和可编辑 .pptx 演示稿？',
+      ],
+      answer: [
+        'Yes. Native .excalidraw export works offline in both the Viewer and CLI (archify export-excalidraw). Editable PowerPoint (.pptx) Story decks are CLI-only via archify story pptx (not inside the browser Viewer menu). diagram-design supports Excalidraw import-only redrawing without .excalidraw or .pptx export, and needs local Python + Playwright for PNG/PDF rasterization.',
+        '可以。原生 .excalidraw 导出在查看器与 CLI（archify export-excalidraw）均可用。可编辑 PowerPoint（.pptx）Story 演示稿仅通过 CLI archify story pptx 提供（不在浏览器查看器菜单中）。diagram-design 对 Excalidraw 仅支持单向导入重绘，不支持导出 .excalidraw 或 .pptx，且 PNG/PDF 导出依赖本地 Python + Playwright。',
+      ],
+    },
+    {
+      question: [
+        'When should I still choose diagram-design instead of Archify?',
+        '什么情况下仍然应该选 diagram-design 而不是 Archify？',
+      ],
+      answer: [
+        'Choose diagram-design if you want its catalog of 54 stylized editorial prompt patterns, ultra-minimal static HTML/SVG with zero interactive toolbar chrome, or prefer MIT over Apache-2.0. Choose Archify for repeatable layout compilation, offline editing, 10 bundled Viewer locales, 8-language local static analysis, and archify-action PR drift checks.',
+        '如果你正需要它 54 种编辑风提示词模板里的特定插图样式、不含交互工具栏的极简静态 HTML/SVG，或更偏好 MIT 而非 Apache-2.0，选 diagram-design。若需要可重复编译布局、离线微调、10 套查看器语言、8 语言本地静态分析与 archify-action PR 防漂移门禁，选 Archify。',
+      ],
+    },
+  ],
+  'd2-alternative': [
+    {
+      question: [
+        'How does Archify compare to D2 v0.6.9 in the 5-tool Docker benchmark?',
+        '在五引擎 Docker 基准实测中，Archify 与 D2 v0.6.9 表现如何？',
+      ],
+      answer: [
+        'In the 2026-12-23 pinned Docker run (12 equivalent tasks), D2 v0.6.9 was 5.8× faster (99.02 ms vs 570.17 ms mean) and produced 7.7× smaller SVGs (26.5 KiB vs 203.4 KiB with embedded fonts and license notices). Archify scored higher strict zero-defect tasks (10/12 vs 9/12), half the edge crossings (2 vs 4), zero text overlaps (0 vs 4), higher canvas utilization (0.77 vs 0.51), and larger minimum desktop font (7.32 px vs 5.88 px at 1440×900).',
+        '在 2026-12-23 固定 Docker 12 项等价任务实测中，D2 v0.6.9 速度领先 5.8 倍（均值 99.02 ms vs 570.17 ms），SVG 小 7.7 倍（26.5 KiB vs 含内嵌字体和许可证的 203.4 KiB）。Archify 严格全零缺陷任务更多（10/12 vs 9/12）、交叉减半（2 vs 4）、文字重叠归零（0 vs 4）、画布利用率更高（0.77 vs 0.51），且 1440×900 最低投影字号更大（7.32 px vs 5.88 px）。',
+      ],
+    },
+    {
+      question: [
+        'Why do D2 diagrams sometimes render with tiny text on desktop screens?',
+        '为什么 D2 图表在桌面屏幕上有时显得字特别小？',
+      ],
+      answer: [
+        'Wide linear flows can stretch D2 aspect ratios sharply. On checkout-retry-loop (12 nodes, 15 edges), D2 v0.6.9 emitted a 3483×535 ribbon (6.51:1), scaling 16 px labels down to 5.88 px at 1440×900 and 5.29 px at 1280×720. On cicd-release-delivery, D2 output 2827×327 (8.65:1) with 0.357 canvas utilization. Archify kept both near 2.2–2.4:1 with 0.73 canvas utilization.',
+        '横向链路较长时，D2 容易拉出极宽带状画布。在 checkout-retry-loop（12 节点 / 15 边）上，D2 v0.6.9 输出了 3483×535（6.51:1），将 16 px 文字缩小至 5.88 px（@1440×900）与 5.29 px（@1280×720）；在 cicd-release-delivery 上输出 2827×327（8.65:1），画布利用率仅 0.357。Archify 将两图均保持在 2.2–2.4:1 与 0.73 画布利用率。',
+      ],
+    },
+    {
+      question: [
+        'Why are Archify baseline SVGs larger than D2 SVGs?',
+        '为什么 Archify 基线导出的 SVG 体积比 D2 大？',
+      ],
+      answer: [
+        'In the 2026-12-23 baseline run, Archify averaged 203.4 KiB (208,260 B) per standalone SVG because it embedded full offline WOFF2 fonts and full open-source license notices for cross-platform consistency. D2’s 26.5 KiB SVGs omit embedded fonts and license texts.',
+        '在 2026-12-23 基线实测中，Archify 独立 SVG 均值 203.4 KiB（208,260 B），主要因为内嵌了跨平台像素一致所需的完整离线 WOFF2 字体与开源许可证全文。D2 的 26.5 KiB SVG 不包含内嵌字体与许可证文本。',
+      ],
+    },
+    {
+      question: [
+        'When should I keep D2 instead of switching to Archify?',
+        '什么时候应该继续用 D2 而不是切换到 Archify？',
+      ],
+      answer: [
+        'Keep D2 when you write concise diagram-as-code files by hand, need sub-100 ms CLI builds in tight doc pipelines, or already standardize on .d2 syntax. Switch to Archify when coding agents author diagrams and teams need interactive offline HTML, Shift+E Direct Edit, 8-language local Code Analysis, .excalidraw export, or CLI .pptx Story decks.',
+        '当你习惯手写简洁 DSL、需要 <100 ms 的极速文档构建 CLI，或团队已统一 .d2 规范时，继续用 D2。当由 Coding Agent 出图且需要离线交互 HTML、Shift+E 微调、8 语言本地代码分析、.excalidraw 导出或 CLI .pptx 演示稿时，切换至 Archify。',
+      ],
+    },
+  ],
+  'plantuml-alternative': [
+    {
+      question: [
+        'How does Archify compare to PlantUML 1.2025.0 in the 5-tool Docker benchmark?',
+        '在五引擎 Docker 基准实测中，Archify 与 PlantUML 1.2025.0 表现如何？',
+      ],
+      answer: [
+        'Both tied at 10/12 strict zero-defect tasks with similar mean render times (Archify 570.17 ms vs PlantUML 543.95 ms). PlantUML was the sole engine with 0 edge crossings across all 12 tasks and averaged tiny 9.3 KiB SVGs, but recorded 1 text overlap (rate-limiter-state) and 1 clip (saas-tenancy-erd). Archify recorded 0 overlaps and 0 clips, with 2 crossings on pinned-grid dataflow tasks.',
+        '双方并列 10/12 严格全零缺陷，平均耗时接近（Archify 570.17 ms vs PlantUML 543.95 ms）。PlantUML 是全部 12 题中唯一达成 0 交叉的引擎，且 SVG 均值仅 9.3 KiB，但出现 1 处文字重叠（rate-limiter-state）与 1 处裁切（saas-tenancy-erd）。Archify 实测 0 重叠、0 裁切，2 处交叉均发生在固定格 dataflow 任务。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify require Java, JVM, or Graphviz like PlantUML?',
+        'Archify 是否像 PlantUML 一样依赖 Java、JVM 或 Graphviz？',
+      ],
+      answer: [
+        'No. Archify runs on Node.js with zero JVM or Graphviz requirement, making it much lighter to run inside coding agent containers (Claude Code, Codex, Cursor) and CI runners.',
+        '不需要。Archify 基于 Node.js 运行，零 JVM 与 Graphviz 依赖，更适合轻量化的 Coding Agent 容器（Claude Code、Codex、Cursor）与 CI Runner。',
+      ],
+    },
+    {
+      question: [
+        'Can PlantUML output interactive HTML or Shift+E Direct Edit like Archify?',
+        'PlantUML 能像 Archify 一样输出可交互 HTML 和 Shift+E 离线微调吗？',
+      ],
+      answer: [
+        'No. PlantUML outputs static SVG/PNG/text from .puml source files; adjusting layout requires editing skinparam directives and re-running the JVM. Archify outputs self-contained interactive HTML with Search, Reach, Route, offline Shift+E Direct Edit (7 movable families, 3 labels-only), browser-only .patch.json export, .excalidraw export, and CLI-only .pptx Story decks.',
+        '不能。PlantUML 从 .puml 生成静态 SVG/PNG/文本，调整布局需改 skinparam 并重跑 JVM。Archify 输出自带搜索、Reach、Route 的单文件交互 HTML，内置离线 Shift+E Direct Edit（7 类可移、3 类 labels 锁定）、浏览器侧 .patch.json 导出、.excalidraw 导出与仅 CLI .pptx 演示稿。',
+      ],
+    },
+    {
+      question: [
+        'When should teams stay on PlantUML?',
+        '什么情况下团队应该继续留在 PlantUML？',
+      ],
+      answer: [
+        'Stay on PlantUML if you rely on decades of IDE/Confluence/AsciiDoc plugins, write UML use-case/deployment/timing specs not covered by Archify’s 10 native types, or prioritize 9.3 KiB static SVGs and zero-crossing Graphviz/Smetana layouts.',
+        '如果团队高度依赖成熟的 IDE/Confluence/AsciiDoc 插件、需要用例图/部署图/定时图等 Archify 10 种原生图型之外的 UML 记法，或把 9.3 KiB 静态 SVG 与零交叉布局排在首位，请继续使用 PlantUML。',
+      ],
+    },
+  ],
+  benchmark: [
+    {
+      question: [
+        'Which engine won the 5-tool × 12-task pinned Docker benchmark?',
+        '在 5 引擎 × 12 任务固定 Docker 基准实测中，哪个工具得分最高？',
+      ],
+      answer: [
+        'In the 2026-12-23 baseline run (report.json, equivalencePassed: 12/12), Archify and PlantUML tied for the highest strict zero-defect score at 10/12 (ahead of D2 9/12, Graphviz 9/12, and Mermaid CLI 2/12 when counting unmeasured foreignObject texts). Each tool led a different dimension: Graphviz won speed (13.42 ms) and SVG size (8.2 KiB); PlantUML won zero crossings (0); Archify won zero overlaps (0) and zero clips (0) with interactive HTML.',
+        '在 2026-12-23 基线实测（report.json，equivalencePassed: 12/12）中，Archify 与 PlantUML 以 10/12 并列严格全零缺陷第一（领先 D2 9/12、Graphviz 9/12，以及计入 foreignObject 盲区后的 Mermaid CLI 2/12）。各引擎各有所长：Graphviz 赢得速度（13.42 ms）与最小体积（8.2 KiB）；PlantUML 唯一 0 交叉；Archify 达成 0 重叠、0 裁切并提供交互式 HTML。',
+      ],
+    },
+    {
+      question: [
+        'Why did Mermaid CLI score only 2/12 strict zero-defect despite 0 measured text overlaps?',
+        '为什么 Mermaid CLI 实测文字重叠为 0，严格全零缺陷却只有 2/12？',
+      ],
+      answer: [
+        'Static SVG bounding-box checks only measure <text> elements. Despite passing htmlLabels: false, Mermaid 11.4.2 emitted 129 <foreignObject> HTML label boxes across 10 of 12 diagrams (plus 6 clips and 4 crossings), leaving only its 2 sequence diagrams free of blind spots and geometry defects.',
+        '静态 SVG 几何检测只测量 <text> 元素。尽管传入了 htmlLabels: false，Mermaid 11.4.2 仍在 10/12 张图中输出了 129 个 <foreignObject> HTML 文本框（另含 6 处裁切与 4 处交叉），仅 2 张时序图没有盲区与几何缺陷。',
+      ],
+    },
+    {
+      question: [
+        'How can I reproduce the 5-tool benchmark and replay results locally?',
+        '如何在本地复现五引擎基准与版本回放测试？',
+      ],
+      answer: [
+        'Both benchmarks are open-source in tt-a1i/archify. Use benchmarks/cross-tool/ in Docker to re-run all 5 engines across the 12 equivalent tasks (report.json), and run replay-corpus.mjs to verify Archify’s deterministic v3.3.5 → v3.4.0 replay across the 41 built-in examples.',
+        '两组基准均在 tt-a1i/archify 仓库开源：使用 benchmarks/cross-tool/ 的 Docker 环境可重跑 5 大引擎 × 12 项等价任务（生成 report.json），运行 replay-corpus.mjs 可复现 Archify v3.3.5 → v3.4.0 在 41 份内置示例上的确定性回放。',
+      ],
+    },
+  ],
+  compare: [
+    {
+      question: [
+        'Which open-source AI architecture diagram tool supports offline editing after generation?',
+        '哪款开源 AI 架构图工具支持在生成后直接离线手动编辑？',
+      ],
+      answer: [
+        'Archify (tt-a1i/archify, Apache-2.0) embeds offline Shift+E Direct Edit directly inside every generated native HTML diagram (movable node dragging on 7 families; labels-only editing on sequence, timeline, and waterfall to lock axes), with per-edit localStorage drafts when writable and browser-only .patch.json export. For full blank-canvas manual authoring, pair it with draw.io or export native .excalidraw.',
+        'Archify（tt-a1i/archify，Apache-2.0）在每份原生 HTML 图表内都内置了离线 Shift+E Direct Edit（7 类图型支持 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式），存储可写时按提交保存 localStorage 草稿并支持浏览器侧 .patch.json 导出。若需空白画布自由手绘，可搭配 draw.io 或直接导出原生 .excalidraw。',
+      ],
+    },
+    {
+      question: [
+        'How does Archify compare to Mermaid, draw.io, Excalidraw, D2, PlantUML, and diagram-design?',
+        'Archify 与 Mermaid、draw.io、Excalidraw、D2、PlantUML 及 diagram-design 怎么选？',
+      ],
+      answer: [
+        'Keep Mermaid for inline GitHub/Notion Markdown; draw.io for Visio-style manual XML canvases; Excalidraw for real-time multiplayer whiteboards; D2 for ultra-fast hand-authored DSLs; PlantUML for mature JVM/UML plugins and tiny zero-crossing SVGs; and diagram-design for prompt-driven editorial templates. Pick Archify when coding agents generate diagrams from prompts or codebases and teams need deterministic routing, interactive HTML, Shift+E editing, .excalidraw/CLI .pptx exports, and CI drift checks.',
+        '内嵌 GitHub/Notion Markdown 选 Mermaid；Visio 式手动画布选 draw.io；多人实时白板选 Excalidraw；极速手写 DSL 选 D2；成熟 JVM/UML 插件与极小零交叉 SVG 选 PlantUML；纯提示词编辑风模板选 diagram-design。由 Coding Agent 从需求或代码库出图，并要求确定性布线、交互 HTML、Shift+E 微调、.excalidraw/CLI .pptx 导出及 CI 防漂移时，选 Archify。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify upload private source code to an Archify cloud service?',
+        'Archify 会把私有源码上传到 Archify 云端吗？',
+      ],
+      answer: [
+        'No. Archify is Apache-2.0 open source with no Archify cloud backend; its 8-language static Code Analysis runs locally on your machine. When you run Archify inside a coding agent (such as Claude Code, Codex, or Cursor), any context sent to that model follows your configured provider’s privacy policy.',
+        '不会。Archify 采用 Apache-2.0 开源协议，没有任何 Archify 云端后端，8 语言静态代码分析 100% 在本地运行。当你通过 Claude Code、Codex 或 Cursor 等 Agent 调用时，发送给模型的上下文遵循你所配置模型服务商的隐私政策。',
+      ],
+    },
+  ],
 };

@@ -1,0 +1,65 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import { Content as English, getHeadings as englishHeadings } from '../content/diagram-design-alternative.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../content/diagram-design-alternative.zh.md';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import head from '../data/agent-diagrams-head.html?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['verdict', 'architecture-difference', 'editability-and-exports', 'comparison', 'when-diagram-design-wins', 'workflow'];
+const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
+const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
+const kpis = lang === 'zh'
+  ? [
+      { value: 'JSON IR', label: '确定性布局编译', sub: '同输入同输出 · 真实浏览器校验' },
+      { value: 'Shift+E', label: '离线 Direct Edit', sub: '7 类可移 · 3 类 labels 模式' },
+      { value: '.excalidraw', label: '双向白板与 CLI .pptx', sub: '查看器 + CLI · 无需 Playwright' },
+      { value: '10 语种', label: '内置查看器 UI', sub: 'Apache-2.0 · 含 CJK 换行' },
+    ]
+  : [
+      { value: 'JSON IR', label: 'Deterministic compiler', sub: 'Repeatable layout · browser checks' },
+      { value: 'Shift+E', label: 'Offline Direct Edit', sub: '7 movable · 3 labels-only' },
+      { value: '.excalidraw', label: 'Native export + CLI .pptx', sub: 'Viewer + CLI · no Playwright needed' },
+      { value: '10 locales', label: 'Bundled Viewer UI', sub: 'Apache-2.0 · CJK wrapping' },
+    ];
+---
+<SiteLayout page="diagram-design-alternative" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="diagram-design-alternative" />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? '选型与对比 · diagram-design 替代方案' : 'Decision & comparison · diagram-design alternative'}</p>
+      <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 客观对比确定性 JSON 编译器与纯提示词编辑风模板。` : `Archify v${productVersion} · ${channel} · Objective comparison between deterministic JSON compilation and prompt-driven editorial templates.`}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '基于双方仓库公开 README 与能力边界' : 'Grounded in documented READMEs & capabilities'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? 'Apache-2.0 · 零云端后端' : 'Apache-2.0 · Zero cloud backend'}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? 'Archify 与 diagram-design 核心差异' : 'Key differences vs diagram-design'}>
+        {kpis.map(item => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{item.value}</span>
+            <span class="benchmark-kpi-label">{item.label}</span>
+            <span class="benchmark-kpi-sub">{item.sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <Content />
+        <PageFaq page="diagram-design-alternative" lang={lang} />
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="compare.html">{lang === 'zh' ? '工具对比总览 →' : 'Compare overview →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="d2-alternative.html">{lang === 'zh' ? 'D2 替代方案 →' : 'D2 alternative →'}</a><a href="plantuml-alternative.html">{lang === 'zh' ? 'PlantUML 替代方案 →' : 'PlantUML alternative →'}</a><a href="drawio-alternative.html">{lang === 'zh' ? 'draw.io 替代方案 →' : 'draw.io alternative →'}</a><a href="excalidraw-alternative.html">{lang === 'zh' ? 'Excalidraw 替代方案 →' : 'Excalidraw alternative →'}</a><a href="benchmark.html">{lang === 'zh' ? '五引擎基准实测 →' : '5-tool benchmark →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+</SiteLayout>

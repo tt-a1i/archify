@@ -2,11 +2,13 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import CrossToolBenchmark from '../components/CrossToolBenchmark.astro';
+import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/benchmark.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/benchmark.zh.md';
 import head from '../data/agent-diagrams-head.html?raw';
 import agentCss from '../styles/agent-diagrams.css?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 import { crossToolHeadingText, crossToolKpis, crossToolRunDate } from '../data/cross-tool-benchmark.mjs';
 const { lang = 'en' } = Astro.props;
@@ -16,7 +18,7 @@ const replaySectionIds = ['summary', 'corpus-41', 'mermaid-migration', 'tradeoff
 const replayHeadings = (zh ? chineseHeadings() : englishHeadings())
   .filter(heading => heading.depth === 2)
   .map((heading, index) => ({ ...heading, slug: replaySectionIds[index] }));
-const headings = [{ slug: 'cross-tool-5', text: crossToolHeadingText(lang), depth: 2 }, ...replayHeadings];
+const headings = [{ slug: 'cross-tool-5', text: crossToolHeadingText(lang), depth: 2 }, ...replayHeadings, { slug: 'faq', text: zh ? '常见问题' : 'Frequently asked questions', depth: 2 }];
 const channel = productChannel === 'development' ? (zh ? '开发版' : 'development') : (zh ? '稳定版' : 'stable');
 const kpis = crossToolKpis(lang);
 const pageTitle = zh
@@ -26,7 +28,7 @@ const pageLead = zh
   ? '本页同时公开两组相互独立、可本地复现的实测证据：（1）固定 Docker 环境下 Archify、Mermaid CLI、D2、Graphviz 与 PlantUML 在 12 项等价工程图任务上的真实 SVG 几何基准（2026-12-23）；（2）Archify v3.3.5 → v3.4.0 在 41 份内置示例与 12 节点重试流程图上的确定性回放回归。'
   : 'This page publishes two distinct, locally reproducible benchmarks side by side: (1) a real 5-engine × 12-task SVG geometric benchmark across Archify, Mermaid CLI, D2, Graphviz, and PlantUML executed in pinned Docker (2026-12-23); and (2) Archify’s internal v3.3.5 → v3.4.0 deterministic replay regression suite across 41 built-in examples plus the 12-node retry workflow.';
 ---
-<SiteLayout page="benchmark" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss}>
+<SiteLayout page="benchmark" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="benchmark" />
   <main class="agent-guide">
@@ -58,8 +60,9 @@ const pageLead = zh
         <p>{pageLead}</p>
         <CrossToolBenchmark lang={lang} />
         <Content />
+        <PageFaq page="benchmark" lang={lang} />
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="cases.html">{zh ? '全部 18 个案例 →' : 'All 18 cases →'}</a><a href="architecture-diagram-examples.html">{zh ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="ai-sequence-diagram.html">{zh ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="cursor-diagrams.html">{zh ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="mermaid-alternative.html">{zh ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="claude-code-codex-diagrams.html">{zh ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="offline-edit-excalidraw-pptx.html">{zh ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{zh ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{zh ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="compare.html">{zh ? '阅读工具对比 →' : 'Read tool comparison →'}</a><a href="start.html">{zh ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="cases.html">{zh ? '全部 18 个案例 →' : 'All 18 cases →'}</a><a href="architecture-diagram-examples.html">{zh ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="ai-sequence-diagram.html">{zh ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="cursor-diagrams.html">{zh ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="diagram-design-alternative.html">{zh ? 'diagram-design 替代 →' : 'diagram-design alternative →'}</a><a href="d2-alternative.html">{zh ? 'D2 替代方案 →' : 'D2 alternative →'}</a><a href="plantuml-alternative.html">{zh ? 'PlantUML 替代方案 →' : 'PlantUML alternative →'}</a><a href="mermaid-alternative.html">{zh ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="claude-code-codex-diagrams.html">{zh ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="offline-edit-excalidraw-pptx.html">{zh ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{zh ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{zh ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="compare.html">{zh ? '阅读工具对比 →' : 'Read tool comparison →'}</a><a href="start.html">{zh ? '安装 Archify →' : 'Install Archify →'}</a></footer>
 </SiteLayout>
