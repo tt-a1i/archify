@@ -1,5 +1,7 @@
-import { layout, rowTops } from './dataflow-layout.mjs';
+import { anchor, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, normalizeRoutePoints, properSegmentIntersection, routeHonorsEndpointSides } from '../shared/geometry.mjs';
+import { diagramAreaTop, layout, rowTops } from './dataflow-layout.mjs';
 import { detachedFlowLabels, verticalExchanges } from './dataflow-tracks.mjs';
+import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 
 const between = (row, a, b) => (row - a) * (row - b) < 0;
@@ -333,4 +335,144 @@ export function clearsRowCrossing(before, after, outside) {
   }
   const prior = detachedFlowLabels(a.routes, 4);
   return [...detachedFlowLabels(b.routes, 4)].every(flow => prior.has(flow));
+}
+
+const SKIP_STAGE_MAX_STRETCH = 1.35;
+const SKIP_STAGE_BOTTOM_OFFSET = 26;
+const SKIP_STAGE_TOP_OFFSET = 24;
+
+function properIntersectionCount(a, b) {
+  let count = 0;
+  for (let i = 0; i < a.length - 1; i += 1) {
+    for (let j = 0; j < b.length - 1; j += 1) {
+      if (properSegmentIntersection(a[i], a[i + 1], b[j], b[j + 1])) count += 1;
+    }
+  }
+  return count;
+}
+
+function manhattanLength(points) {
+  let sum = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    sum += Math.abs(points[i][0] - points[i - 1][0]) + Math.abs(points[i][1] - points[i - 1][1]);
+  }
+  return sum;
+}
+
+export function skipStageCrossingStats(routable, pathFor, viewBox) {
+  const normalized = routable.map(flow => normalizeRoutePoints(pathFor(flow).points));
+  const pairs = new Map();
+  let total = 0;
+  for (let i = 0; i < routable.length; i += 1) {
+    for (let j = i + 1; j < routable.length; j += 1) {
+      const count = properIntersectionCount(normalized[i], normalized[j]);
+      if (count) {
+        pairs.set(`${i}:${j}`, count);
+        total += count;
+      }
+    }
+  }
+  const corridors = collectAmbiguousCorridors({
+    routedRelations: routable.map((relation, i) => ({ relation, points: normalized[i] })),
+    includeSharedEndpoints: () => true,
+  }).length;
+  return { total, pairs, corridors, width: viewBox[0], height: viewBox[1] };
+}
+
+// When an unpinned skip-stage flow cuts straight through an intermediate
+// stage's intra-stage vertical flow, existing row/fan repairs can skip it
+// on pinned grids or single-crossing layouts. Offer unobstructed exterior
+// bottom-channel / top-channel bypasses without moving any node.
+export function findSkipStageVerticalBypasses({
+  routable, nodes, pathFor, flowSides, viewBox, frames, intrudesNode, skipBypasses, hasAuthoredViewBox,
+}) {
+  const triggers = [];
+  for (const flow of routable) {
+    if (skipBypasses?.has(flow) || hasPinnedFlowGeometry(flow) || flow.from === flow.to) continue;
+    const from = nodes.get(flow.from), to = nodes.get(flow.to);
+    if (!from || !to || Math.abs(from.stage - to.stage) < 2) continue;
+    const points = normalizeRoutePoints(pathFor(flow).points);
+    const minStage = Math.min(from.stage, to.stage);
+    const maxStage = Math.max(from.stage, to.stage);
+    const crossesVertical = routable.some(peer => {
+      if (peer === flow) return false;
+      const pFrom = nodes.get(peer.from), pTo = nodes.get(peer.to);
+      if (!pFrom || !pTo || pFrom.stage !== pTo.stage || pFrom.row === pTo.row) return false;
+      if (pFrom.stage <= minStage || pFrom.stage >= maxStage) return false;
+      return properIntersectionCount(points, normalizeRoutePoints(pathFor(peer).points)) > 0;
+    });
+    if (crossesVertical) triggers.push({ flow, from, to, points, minStage, maxStage });
+  }
+  if (!triggers.length) return [];
+
+  const sideUsed = (nodeId, side, ignore) => routable.some(other => {
+    if (other === ignore) return false;
+    const sides = flowSides(other);
+    return (other.from === nodeId && sides.fromSide === side)
+      || (other.to === nodeId && sides.toSide === side);
+  });
+  const candidates = [];
+  for (const { flow, from, to, points: oldPoints, minStage, maxStage } of triggers) {
+    const spanned = [...nodes.values()].filter(n => n.stage >= minStage && n.stage <= maxStage);
+    const others = routable.filter(other => other !== flow).map(other => ({
+      flow: other, points: normalizeRoutePoints(pathFor(other).points),
+    }));
+    const oldCrossings = others.reduce((sum, other) => sum + properIntersectionCount(oldPoints, other.points), 0);
+    for (const side of ['bottom', 'top']) {
+      if (sideUsed(from.id, side, flow) || sideUsed(to.id, side, flow)) continue;
+      const channelY = side === 'bottom'
+        ? Math.max(...spanned.map(n => n.y + n.height)) + SKIP_STAGE_BOTTOM_OFFSET
+        : Math.min(...spanned.map(n => n.y)) - SKIP_STAGE_TOP_OFFSET;
+      if (side === 'top' && channelY < diagramAreaTop) continue;
+      if (side === 'bottom' && hasAuthoredViewBox && channelY > viewBox[1] - layout.stageBottomPad) continue;
+      const start = anchor(from, side), end = anchor(to, side);
+      const nextPoints = normalizeRoutePoints([start, [start[0], channelY], [end[0], channelY], end]);
+      if (nextPoints.length - 2 > 2 || !routeHonorsEndpointSides(nextPoints, side, side)) continue;
+      const direct = Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]);
+      const dist = manhattanLength(nextPoints);
+      const stretch = direct > 0 ? dist / direct : Infinity;
+      if (stretch > SKIP_STAGE_MAX_STRETCH + 0.0001) continue;
+      if (intrudesNode(flow, nextPoints)) continue;
+      if (collectRouteRhythmIssues({ routedRelations: [{ points: nextPoints }] }).length) continue;
+      if (collectBorderRuns({ routedRelations: [{ points: nextPoints }], frames }).length) continue;
+
+      let nextCrossings = 0;
+      let regressed = false;
+      for (const other of others) {
+        const beforeCount = properIntersectionCount(oldPoints, other.points);
+        const afterCount = properIntersectionCount(nextPoints, other.points);
+        if (afterCount > beforeCount) { regressed = true; break; }
+        nextCrossings += afterCount;
+      }
+      if (regressed || nextCrossings > 0 || nextCrossings >= oldCrossings) continue;
+      candidates.push({
+        flow, fromSide: side, toSide: side, channelY,
+        saved: oldCrossings - nextCrossings, stretch, dist,
+        sideRank: side === 'bottom' ? 0 : 1,
+      });
+    }
+  }
+  return candidates
+    .sort((a, b) => b.saved - a.saved || a.stretch - b.stretch || a.dist - b.dist || a.sideRank - b.sideRank)
+    .slice(0, 8);
+}
+
+export function acceptSkipStageBypass(before, after, flowIndex, afterPoints, { hasAuthoredViewBox } = {}) {
+  if (!before || !after || after.total >= before.total) return false;
+  if (after.corridors > before.corridors) return false;
+  if (after.width > before.width) return false;
+  if (after.height > (hasAuthoredViewBox ? before.height : before.height + 64)) return false;
+  for (const [key, count] of after.pairs) {
+    if (count > (before.pairs.get(key) ?? 0)) return false;
+    if (flowIndex >= 0) {
+      const [i, j] = key.split(':').map(Number);
+      if (i === flowIndex || j === flowIndex) return false;
+    }
+  }
+  const normalized = normalizeRoutePoints(afterPoints);
+  if (normalized.length - 2 > 2) return false;
+  const start = normalized[0], end = normalized.at(-1);
+  const direct = Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]);
+  const dist = manhattanLength(normalized);
+  return direct > 0 && dist / direct <= SKIP_STAGE_MAX_STRETCH + 0.0001;
 }

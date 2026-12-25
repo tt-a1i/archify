@@ -15,7 +15,7 @@ import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs
 import { hasPinnedFlowGeometry, hasPinnedFlowPosition } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
 import { blockedReturn, clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
-import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
+import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid, findSkipStageVerticalBypasses, skipStageCrossingStats, acceptSkipStageBypass } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
 import { orderedGrids } from './ordered-lanes.mjs';
@@ -649,7 +649,7 @@ function compileAtRows(input, geometry, compareRows = false) {
   }
 
   function build({
-    mode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass,
+    mode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass, skipBypasses,
   }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
@@ -718,7 +718,7 @@ function compileAtRows(input, geometry, compareRows = false) {
     }
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, skipBypasses, compareTies, verticalPairs,
       automaticSourceSides, stageFrame, trackMode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits,
       wideInlet: input.wideInlet });
     if (capture) capture.hasDenseSplit = routing.hasDenseSplit;
@@ -773,6 +773,17 @@ function compileAtRows(input, geometry, compareRows = false) {
       resolvedCrossoverFlows, getResolvedLabelRects: () => resolvedLabelRects,
       getCompositionFrames: () => compositionFrames,
     });
+    if (capture && !probe && routable.length <= 48) {
+      const hasAuthoredViewBox = Boolean(dataflow.meta?.viewBox);
+      capture.findSkipStageBypasses = () => findSkipStageVerticalBypasses({
+        routable, nodes, pathFor, flowSides, viewBox, frames: compositionFrames, intrudesNode, skipBypasses, hasAuthoredViewBox,
+      });
+      capture.measureSkipStage = (flow) => ({
+        stats: skipStageCrossingStats(routable, pathFor, viewBox),
+        flowIndex: flow ? routable.indexOf(flow) : -1,
+        points: flow ? pathFor(flow).points : null,
+      });
+    }
     return createDataflowProposals({
       dataflow, nodes, viewBox, probe, capture, automaticShowcase, automaticTracks, verifyNodeRowEdit, measurePresentationEdit,
       measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows: compareRows || measureFans,
@@ -866,6 +877,37 @@ function compileAtRows(input, geometry, compareRows = false) {
     for (let pass = 0; pass < 2; pass++) {
       if (!tryOptions(baseline.compactOptions, candidate =>
         candidate.crossings <= originalCrossings && candidate.bends < baseline.bends)) break;
+    }
+    // Eliminate avoidable crossings where an unpinned skip-stage flow cuts
+    // through an intermediate stage's intra-stage vertical flow using an
+    // unobstructed exterior bottom-channel / top-channel (no node movement).
+    const hasAuthoredViewBox = Boolean(dataflow.meta?.viewBox);
+    for (let pass = 0; pass < 4; pass++) {
+      const bypasses = baseline.findSkipStageBypasses?.();
+      if (!bypasses?.length) break;
+      const before = baseline.measureSkipStage().stats;
+      if (!before.total) break;
+      let accepted = false;
+      for (const option of bypasses) {
+        const skipBypasses = new Map(portPlan.skipBypasses);
+        skipBypasses.set(option.flow, { fromSide: option.fromSide, toSide: option.toSide, channelY: option.channelY });
+        const nextPlan = { ...portPlan, skipBypasses };
+        const candidate = {};
+        try {
+          const nextSvg = withIsolatedDiagnosticRecording(() => attempt(nextPlan, null, candidate));
+          if (!nextSvg || !candidate.measureSkipStage) continue;
+          const after = candidate.measureSkipStage(option.flow);
+          if (!acceptSkipStageBypass(before, after.stats, after.flowIndex, after.points, { hasAuthoredViewBox })) continue;
+          svg = nextSvg;
+          baseline = candidate;
+          portPlan = nextPlan;
+          accepted = true;
+          break;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
+      }
+      if (!accepted) break;
     }
     return { svg, baseline, portPlan };
   }
