@@ -36,6 +36,22 @@ function interference(route, other) {
   return cost;
 }
 
+// A caption slot belongs to one path, so it also identifies that path's segments.
+// Interference is zero, Infinity, or a whole number of crossings, so 32-bit floats hold it exactly.
+function interferenceLookup(edge, peers) {
+  const rows = peers.map(({ choice: { slot, segments } }) => {
+    const key = slot ?? segments;
+    let row = edge.interferenceRows.get(key);
+    if (!row) edge.interferenceRows.set(key, row = new Float32Array(edge.routes.length).fill(NaN));
+    return row;
+  });
+  return (routeIndex, peerIndex) => {
+    const row = rows[peerIndex];
+    if (Number.isNaN(row[routeIndex])) row[routeIndex] = interference(edge.routes[routeIndex], peers[peerIndex].choice);
+    return row[routeIndex];
+  };
+}
+
 function blocked(slot, other) {
   return (other.slot && near(slot, other.slot, 6))
     || (near(slot, other.bounds, slot.verticalTrackGap) && other.segments.some(s => crowdsCaption(s, slot)));
@@ -47,14 +63,17 @@ function blocked(slot, other) {
 function replacements(edge, plan, fixed, limit, exchange = false) {
   const alternatives = new Map();
   const peers = plan.filter(p => p !== edge && p.choice);
+  const interferenceAt = interferenceLookup(edge, peers);
   const penalty = exchange ? 0 : 1000;
   let best = Infinity;
-  route: for (const r of edge.routes) {
+  route: for (let i = 0; i < edge.routes.length; i++) {
+    const r = edge.routes[i];
     if (r.cost >= best) break;
     let cost = r.cost;
     const lost = [];
-    for (const peer of peers) {
-      const value = interference(r, peer.choice);
+    for (let j = 0; j < peers.length; j++) {
+      const peer = peers[j];
+      const value = interferenceAt(i, j);
       if (!Number.isFinite(value)) {
         if (lost.length >= limit || fixed.has(peer)) continue route;
         lost.push(peer);
@@ -85,20 +104,26 @@ function replacements(edge, plan, fixed, limit, exchange = false) {
   return [...alternatives.values()].sort((a, b) => a.score - b.score);
 }
 
-function price(route, peers, ceiling = Infinity) {
+function price(route, peers) {
   let cost = route.cost + (route.slot?.cost ?? 0);
   for (const p of peers) {
     cost += interference(route, p.choice);
-    if (cost >= ceiling) break;
+    if (cost === Infinity) break;
   }
   return cost;
 }
 
 function options(edge, peers, ceiling) {
   const result = [];
-  for (const route of edge.routes) {
+  const interferenceAt = interferenceLookup(edge, peers);
+  for (let i = 0; i < edge.routes.length; i++) {
+    const route = edge.routes[i];
     if (route.cost >= ceiling) break;
-    const cost = price(route, peers, ceiling);
+    let cost = route.cost;
+    for (let j = 0; j < peers.length; j++) {
+      cost += interferenceAt(i, j);
+      if (cost >= ceiling) break;
+    }
     if (cost >= ceiling) continue;
     let count = 0;
     for (const slot of route.slots) {
@@ -174,7 +199,10 @@ export function assignRoutes(plan, neighbors) {
   // number of retries, including every branch of a failed port exchange.
   const rank = p => Math.cbrt(p.routes.length) / (neighbors.get(p.edge.from).length * neighbors.get(p.edge.to).length);
   plan.sort((a, b) => rank(a) - rank(b) || (b.edge.variant === 'emphasis') - (a.edge.variant === 'emphasis'));
-  plan.forEach((edge, i) => { edge.index = i; });
+  plan.forEach((edge, i) => {
+    edge.index = i;
+    edge.interferenceRows = new Map();
+  });
   let budget = Math.min(240, plan.length * 10);
   const fixed = new Set();
   function assign(edge, depth) {
