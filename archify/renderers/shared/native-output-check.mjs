@@ -671,6 +671,23 @@ export function checkNativeOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
+// Check only the underlay's own explicit presentation attributes. A hidden
+// mask cannot separate the crossing; this is not a CSS cascade analysis.
+function explicitZeroOpacity(value) {
+  const token = decodeNumericReferences(value ?? '').replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+  const match = token.match(/^([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)%?$/i);
+  const number = match ? Number(match[1]) : NaN;
+  return Number.isFinite(number) && number <= 0;
+}
+
+function explicitlyHiddenHalo(underlay) {
+  const keyword = value => decodeNumericReferences(value ?? '').trim().toLowerCase();
+  return keyword(underlay.display) === 'none'
+    || ['hidden', 'collapse'].includes(keyword(underlay.visibility))
+    || explicitZeroOpacity(underlay.opacity)
+    || explicitZeroOpacity(underlay['stroke-opacity']);
+}
+
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequence, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
@@ -709,6 +726,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       && precedingUnderlay?.fill === 'none'
       && precedingUnderlay?.stroke === 'var(--mask)'
       && precedingUnderlay?.['pointer-events'] === 'none'
+      && !explicitlyHiddenHalo(precedingUnderlay)
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
