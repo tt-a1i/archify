@@ -19,6 +19,8 @@ function interference(route, other) {
   let cost = 0;
   for (const a of route.segments) {
     if (slot && crowdsCaption(a, slot)) return Infinity;
+    // The bounds enclose every segment, so a segment clear of them is clear of each one.
+    if (!near(a, other.bounds, 13)) continue;
     for (const b of other.segments) {
       if (a.vertical === b.vertical) {
         if (near(a, b, a.tip && b.tip ? 13 : 9)) return Infinity;
