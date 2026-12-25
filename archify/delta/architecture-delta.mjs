@@ -363,7 +363,7 @@ function esc(value) {
 const safeJson = (value) => JSON.stringify(value, null, 2).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
 
 export function extractArchitectureSvg(html) {
-  const match = html.match(/<svg viewBox="0 0 [^"]+" role="img"[\s\S]*?<\/svg>/);
+  const match = html.match(/<svg\b[^>]*\sviewBox="0 0 [^"]+"[^>]*\srole="img"[\s\S]*?<\/svg>/);
   if (!match) fail('delta/svg-missing', 'A validated Architecture artifact did not contain its primary SVG.');
   return match[0];
 }
