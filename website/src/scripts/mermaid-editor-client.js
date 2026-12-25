@@ -104,10 +104,10 @@ const COPY = {
     fit: 'Fit',
     ctaText: 'Need all 10 diagram types, 8-language codebase analysis, offline Shift+E HTML editing, or CLI .pptx decks?',
     ctaLink: 'Install Archify Skill →',
-    placeholder: 'Paste flowchart, sequenceDiagram, or stateDiagram-v2 here…',
+    placeholder: 'Paste flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline here…',
     parseErrorTitle: 'Unsupported or invalid Mermaid syntax',
     renderErrorTitle: 'Archify layout engine could not render this graph',
-    supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2',
+    supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, timeline',
     statsPrefix: 'Rendered with native Archify',
     reportTitle: 'Conversion report',
     reportClean: 'Clean conversion',
@@ -173,10 +173,10 @@ const COPY = {
     fit: '适应',
     ctaText: '需要全部 10 种图型、8 语言源码架构诊断、离线 Shift+E 画布微调或 CLI .pptx 演示稿？',
     ctaLink: '安装 Archify Skill →',
-    placeholder: '在此粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2…',
+    placeholder: '在此粘贴 flowchart、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline…',
     parseErrorTitle: '暂不支持或存在语法问题',
     renderErrorTitle: 'Archify 原生布局引擎未能渲染此图',
-    supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2',
+    supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram、timeline',
     statsPrefix: '已由原生 Archify 渲染',
     reportTitle: '转换报告',
     reportClean: '无损转换',
@@ -267,6 +267,14 @@ function buildAdjacency(diagram) {
   } else if (diagram?.diagram_type === 'lifecycle') {
     for (const s of diagram.states || []) addNode(s.id, s.label);
     for (const tr of diagram.transitions || []) addEdge(tr.from, tr.to);
+  } else if (diagram?.diagram_type === 'erd') {
+    for (const e of diagram.entities || []) addNode(e.id, e.label);
+    for (const r of diagram.relationships || []) addEdge(r.from, r.to);
+  } else if (diagram?.diagram_type === 'class') {
+    for (const tp of diagram.types || []) addNode(tp.id, tp.label);
+    for (const r of diagram.relationships || []) addEdge(r.from, r.to);
+  } else if (diagram?.diagram_type === 'timeline') {
+    for (const ev of diagram.events || []) addNode(ev.id, ev.title);
   }
   return { labels, incoming, outgoing };
 }

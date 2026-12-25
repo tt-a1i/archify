@@ -11,14 +11,14 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '9325b516f838bfdf1ab0ea630814f2e40b740a080b55a416b2f85e9f77ba8067'],
-  ['renderers/architecture/render-architecture.mjs', '20701e20251a845547363e01b9a52bb59412fa540e5124eb17c4ae488c21d161'],
-  ['renderers/class/render-class.mjs', 'c4bb98d7ce65d187aba5c87346e2c5ca8052c167459454272857a2d7444e9413'],
+  ['renderers/architecture/render-architecture.mjs', '203d429cd0bf3137c6ceb187406129afe2bd7444378a9ebc7186db35ec257453'],
+  ['renderers/class/render-class.mjs', '24fca56a10689d97ee21c6d5f796c2528e3486a47d929f4f98eddee144336130'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', 'd00c834c4b92ce42acb66895397ff70a563b33b91d749d2a45c9c85b9012ebe1'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
   ['renderers/lifecycle/render-lifecycle.mjs', '3421d1553434a5762211ac2ba5a3ee187b98010901aa99d58e4af0945f78ebb5'],
   ['renderers/sequence/render-sequence.mjs', 'f40f97708cd97eb6c37ce6b11d7f88734749f0d2c9a2e3ddf281f70cdd520587'],
-  ['renderers/timeline/render-timeline.mjs', '374e69816ba9940d50c3541c18e678e87cfc8442a6426f68038537c6c0ffb20b'],
+  ['renderers/timeline/render-timeline.mjs', '6147685461cdbfe001356d77594bacc10081cd0cccca84f8e0f5dc619cb8b7f8'],
   ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
   ['renderers/workflow/render-workflow.mjs', 'a4a4916310536d2d71dfbe1b1bd55c5d93612181eb4f186a9567323fe020175a'],

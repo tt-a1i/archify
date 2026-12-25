@@ -1,6 +1,18 @@
+import { ZH_TW } from './i18n-zh-tw.mjs';
+
 // UI text only. Finding ids, source, rule messages and task evidence stay canonical.
-export function analysisLocale(value) { return value === 'zh-CN' ? 'zh-CN' : 'en'; }
-export function messagesFor(value) { return analysisLocale(value) === 'zh-CN' ? ZH_CN : {}; }
+const ZH_TW_TAGS = new Set(['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo']);
+export function analysisLocale(value) {
+  if (typeof value !== 'string') return 'en';
+  const normalized = value.toLowerCase();
+  if (normalized === 'zh-cn') return 'zh-CN';
+  if (ZH_TW_TAGS.has(normalized) || /^zh-hant-(?:tw|hk|mo)$/.test(normalized)) return 'zh-TW';
+  return 'en';
+}
+export function messagesFor(value) {
+  const locale = analysisLocale(value);
+  return locale === 'zh-CN' ? ZH_CN : locale === 'zh-TW' ? ZH_TW : {};
+}
 // Serialized into the standalone view and the service entry; keep it closure-free.
 export function createTranslator(messages = {}) {
   return function t(message, values = {}) {
@@ -536,6 +548,19 @@ const ZH_CN = {
   "Review again by ": "复核期限 ",
   "(optional)": "（可选）",
   "{count} due for review as of {date}": "截至 {date} 有 {count} 项待复核",
+  "Suppressed in source": "已在源码中抑制",
+  "Not applicable": "不适用",
+  "{count} reported": "报告 {count} 条",
+  "{count} failed": "{count} 条未通过",
+  "{count} suppressed": "{count} 条已抑制",
+  "{count} passed": "{count} 条已通过",
+  "{count} not applicable": "{count} 条不适用",
+  "{count} declared without a result": "{count} 条已声明但无结果",
+  "Rules · ": "规则 · ",
+  "{count} more reported rules are counted above but not listed.": "另有 {count} 条已报告的规则计入上方统计，但未逐条列出。",
+  "Rules declared without a result are not shown as passed: the report does not say they were checked.": "已声明但无结果的规则不会显示为已通过：报告并未说明它们已被检查。",
+  "No rule here resolved to passed or not applicable.": "此处没有规则最终判定为已通过或不适用。",
+  "Rule {rule} · show all": "规则 {rule} · 显示全部",
   "Dependencies": "依赖关系",
   "Complexity": "复杂度",
   "Architecture": "架构",
@@ -1017,5 +1042,70 @@ const ZH_CN = {
   "reported": "有发现",
   "Dependency layers": "依赖层",
   "click a module to select it": "点模块选中",
-  "Selected {name} · {layer}": "选中 {name} · {layer}"
+  "Selected {name} · {layer}": "选中 {name} · {layer}",
+  // plural units and client literals
+  "unit:file": " 个文件",
+  "unit:module": " 个模块",
+  "unit:function": " 个函数",
+  "unit:import": " 条导入",
+  "unit:file dependency": " 条文件依赖",
+  "unit:dependency": " 条依赖",
+  "unit:line": " 行",
+  "unit:internal file": " 个内部文件",
+  "unit:more": " 项其他文件",
+  "unit:finding": " 项发现",
+  "unit:branch": " 条分枝",
+  "unit:thread": " 条连线",
+  "unit:more function": " 个其他函数",
+  "unit:check": " 项检查",
+  "unit:source": " 个来源",
+  "unit:layer": " 个层",
+  "unit:rule": " 条规则",
+  "unit:entry": " 个条目",
+  "unit:other module": " 个其他模块",
+  "unit:matching token": " 个匹配词元",
+  "unit:dependency record": " 条依赖记录",
+  "unit:error-level finding": " 条错误级发现",
+  "unit:diagnostic": " 项诊断",
+  "unit:translation unit": " 个编译单元",
+  "unit:source file": " 个源文件",
+  "{count} {language} file": "{count} 个 {language} 文件",
+  "{count} {language} files": "{count} 个 {language} 文件",
+  "; ": "；",
+  // architecture drift overlay
+  "New, not declared": "新增，图上未声明",
+  "New, already declared": "新增，图上已声明",
+  "Previously observed": "此前已观测",
+  "Analyzer changed": "分析器变化",
+  "Edge evidence could not be verified": "关系证据无法核验",
+  "Component ownership is ambiguous": "组件归属不唯一",
+  "Component is not mapped on both sides": "组件未同时映射到两个版本",
+  "Unresolved imports differ": "未解析导入有变化",
+  "Compiler or package resolution inputs changed": "编译或包解析输入有变化",
+  "A relevant source file failed to parse": "相关源文件解析失败",
+  "Skipped symlink or submodule entries changed": "被跳过的符号链接或子模块有变化",
+  "Architecture drift": "架构漂移",
+  "{files} files · {mapped} mapped components · {unmapped} unmapped modules · {ambiguous} ambiguous · {parseErrors} scoped parse errors · {unresolved} unresolved · {skipped} skipped links": "{files} 个文件 · {mapped} 个组件已映射 · {unmapped} 个模块未映射 · {ambiguous} 个归属不明 · {parseErrors} 个范围内解析失败 · {unresolved} 个未解析 · {skipped} 个跳过的链接",
+  "Only static value imports between mapped components. This is not a runtime or whole-repository assessment.": "仅检查已映射组件之间的静态值导入。结论不代表运行时行为或全仓库覆盖。",
+  "Base": "基线",
+  "Head": "当前版本",
+  "{newUndeclared} new undeclared · {inconclusive} inconclusive": "{newUndeclared} 条新增且未声明 · {inconclusive} 条无法判断",
+  "Pins and coverage": "版本与覆盖范围",
+  "Show relationships": "显示关系",
+  "Changes and inconclusive": "变动与无法判断",
+  "All observed pairs": "所有已观测关系",
+  "No relationships in this view.": "此筛选下没有关系。",
+  "Showing first {count}": "仅显示前 {count}",
+  "Download verification task .json": "下载验证任务 .json",
+  "Back to relationship": "返回关系",
+  "Resolves to: {target}": "解析到：{target}",
+  "Observed sites": "观测到的导入位置数",
+  "Authored IR SHA-256": "架构 IR SHA-256",
+  "Mapping SHA-256": "映射 SHA-256",
+  "Effective config SHA-256": "配置 SHA-256",
+  "Analyzer": "分析器",
+  "Follow-up": "变更后复核",
+  "Task": "任务",
+  "Use the separately downloaded verification task JSON. Capture from this report’s head to a new Git commit with the same IR, mapping and configuration. Pass `--from-report original/architecture-drift.json` to the capture, then run:": "使用另行下载的验证任务 JSON，以此报告的当前版本为基线，使用相同的 IR、映射和配置生成到新提交的报告。生成时传入 `--from-report original/architecture-drift.json`，然后运行：",
+  "Evidence list truncated.": "证据列表已截断。"
 };

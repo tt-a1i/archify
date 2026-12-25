@@ -35,6 +35,40 @@ console.log(JSON.stringify({
 `);
 }
 
+async function waitForMarker(marker, child, getStderr, timeoutMs = 15_000) {
+  let exitInfo = null;
+  let notifyExit;
+  const closed = new Promise((resolve) => { notifyExit = resolve; });
+  const onClose = (code, signal) => {
+    exitInfo = { code, signal };
+    notifyExit();
+  };
+  child.once('close', onClose);
+  try {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(marker)) return;
+      if (exitInfo !== null) {
+        if (fs.existsSync(marker)) return;
+        assert.fail(
+          `renderer exited before writing marker (code=${exitInfo.code}, signal=${exitInfo.signal}); stderr=${getStderr()}`,
+        );
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      let timer;
+      await Promise.race([
+        closed,
+        new Promise((resolve) => { timer = setTimeout(resolve, Math.min(20, remaining)); }),
+      ]).finally(() => clearTimeout(timer));
+    }
+    if (fs.existsSync(marker)) return;
+    assert.fail(`renderer did not start within ${timeoutMs}ms; stderr=${getStderr()}`);
+  } finally {
+    child.off('close', onClose);
+  }
+}
+
 function run(args, cwd) {
   return runFast(args, { cwd });
 }
@@ -273,7 +307,7 @@ test('deliver rejects a future-path alias of its JSON input with a structured di
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('deliver rechecks aliases immediately before committing a verified candidate', { timeout: 10000 }, async () => {
+test('deliver rechecks aliases immediately before committing a verified candidate', { timeout: 25_000 }, async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-deliver-race-'));
   const installedRoot = path.join(cwd, 'skill');
   const installedBin = path.join(installedRoot, 'bin');
@@ -363,18 +397,19 @@ fs.writeFileSync(output, '<!doctype html><title>verified candidate</title><svg><
   child.stdout.on('data', (chunk) => { stdout += chunk; });
   child.stderr.on('data', (chunk) => { stderr += chunk; });
 
-  const started = Date.now();
-  while (!fs.existsSync(marker) && Date.now() - started < 3000) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.equal(fs.existsSync(marker), true, `renderer did not start; stderr=${stderr}`);
-  // Staging stays in the physical output directory when this alias is retargeted.
-  fs.unlinkSync(linkedDirectory);
-  fs.symlinkSync(inputDirectory, linkedDirectory, 'dir');
-  assert.equal(fs.realpathSync(linkedDirectory), fs.realpathSync(inputDirectory));
-  fs.writeFileSync(release, 'release');
+  let status;
+  try {
+    await waitForMarker(marker, child, () => stderr);
+    // Staging stays in the physical output directory when this alias is retargeted.
+    fs.unlinkSync(linkedDirectory);
+    fs.symlinkSync(inputDirectory, linkedDirectory, 'dir');
+    assert.equal(fs.realpathSync(linkedDirectory), fs.realpathSync(inputDirectory));
+    fs.writeFileSync(release, 'release');
 
-  const status = await close;
+    status = await close;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
 
   assert.equal(status, 1, stderr);
   const receipt = JSON.parse(stdout);
@@ -1000,7 +1035,7 @@ test('the shared renderer rechecks its guarded output immediately before writing
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('compare rechecks every target immediately before committing the artifact pair', { timeout: 10000 }, async () => {
+test('compare rechecks every target immediately before committing the artifact pair', { timeout: 25_000 }, async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-race-'));
   const installedRoot = path.join(cwd, 'skill');
   const installedBin = path.join(installedRoot, 'bin');
@@ -1046,7 +1081,12 @@ if (path.basename(output) === 'head.html') {
   const markerCandidate = marker + '.tmp';
   fs.writeFileSync(markerCandidate, output);
   fs.renameSync(markerCandidate, marker);
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  const release = process.env.ARCHIFY_TEST_RENDER_RELEASE;
+  const deadline = Date.now() + 10_000;
+  while (!fs.existsSync(release) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (!fs.existsSync(release)) throw new Error('timed out waiting for output-path race release');
 }
 fs.writeFileSync(output, '<!doctype html><svg role="img"></svg>');
 `);
@@ -1083,6 +1123,7 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
   fs.writeFileSync(base, source);
   fs.writeFileSync(head, '{"meta":{"output":"head.html"},"side":"head"}');
   const marker = path.join(cwd, 'renderer-started');
+  const release = path.join(cwd, 'renderer-release');
 
   const child = spawn(process.execPath, [
     path.join(installedBin, 'archify.mjs'),
@@ -1090,9 +1131,14 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
   ], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_TEST_RENDER_STARTED: marker },
+    env: {
+      ...process.env,
+      ARCHIFY_TEST_RENDER_STARTED: marker,
+      ARCHIFY_TEST_RENDER_RELEASE: release,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const close = new Promise((resolve) => child.once('close', resolve));
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8');
@@ -1100,16 +1146,19 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
   child.stdout.on('data', (chunk) => { stdout += chunk; });
   child.stderr.on('data', (chunk) => { stderr += chunk; });
 
-  const started = Date.now();
-  while (!fs.existsSync(marker) && Date.now() - started < 3000) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.equal(fs.existsSync(marker), true, `renderer did not start; stderr=${stderr}`);
-  // Staging stays in the physical output directory when this alias is retargeted.
-  fs.unlinkSync(linkedDirectory);
-  fs.symlinkSync(inputDirectory, linkedDirectory, 'dir');
+  let status;
+  try {
+    await waitForMarker(marker, child, () => stderr);
+    // Staging stays in the physical output directory when this alias is retargeted.
+    fs.unlinkSync(linkedDirectory);
+    fs.symlinkSync(inputDirectory, linkedDirectory, 'dir');
+    assert.equal(fs.realpathSync(linkedDirectory), fs.realpathSync(inputDirectory));
+    fs.writeFileSync(release, 'release');
 
-  const status = await new Promise((resolve) => child.once('close', resolve));
+    status = await close;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
 
   assert.equal(status, 1, stderr);
   const receipt = JSON.parse(stdout);

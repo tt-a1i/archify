@@ -70,10 +70,12 @@ test('review: baselines without dates review exactly as before', () => {
 });
 
 test('review: the reference day defaults to today in UTC and must be a real date', () => {
-  const today = new Date().toISOString().slice(0, 10);
   const baseline = { schema_version: 1, accepted: [entry(A, { reviewBy: '2000-01-01' })] };
+  // Sample the clock on both sides so a run across UTC midnight still passes.
+  const before = new Date().toISOString().slice(0, 10);
   const r = reviewFindings([A], { baseline });
-  assert.equal(r.baseline.asOf, today);
+  const after = new Date().toISOString().slice(0, 10);
+  assert.ok([before, after].includes(r.baseline.asOf), `${r.baseline.asOf} is the UTC day of the run`);
   assert.equal(r.findings[A.id].status, 'accepted-due');
   assert.equal(diagnosticCode(() => reviewFindings([A], { baseline, asOf: '2026-02-30' })), 'review/as-of-invalid');
 });

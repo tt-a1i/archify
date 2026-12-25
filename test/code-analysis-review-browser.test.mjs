@@ -247,7 +247,8 @@ async function dueReview(t) {
   const ir = path.join(scratch, 'input.json');
   fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Due review', output: 'architecture.html' },
     components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
-  const view = await startAnalysisView([root, '--ir', ir, '--baseline', baseline, '--out', path.join(scratch, 'view'), '--language', 'ts']);
+  const out = path.join(scratch, 'view');
+  const view = await startAnalysisView([root, '--ir', ir, '--baseline', baseline, '--out', out, '--language', 'ts']);
   const sockets = new Set();
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
@@ -275,8 +276,13 @@ async function dueReview(t) {
   await run("document.getElementById('code-analysis-start').click()");
   await wait("document.documentElement.getAttribute('data-bauify') === 'on' && document.getElementById('bauify-overview').innerText.trim()");
 
-  const today = new Date().toISOString().slice(0, 10);
-  assert.match(await run("document.getElementById('bauify-overview').innerText"), new RegExp(`Baseline: 0 accepted · 2 due for review as of ${today}`));
+  // The overview shows the reference day the run recorded, which can differ
+  // from the clock now if the run finished before UTC midnight.
+  const reviews = fs.readdirSync(out, { recursive: true }).filter(name => path.basename(name) === 'review.json');
+  assert.equal(reviews.length, 1, `one review.json under the output: ${reviews.join(', ')}`);
+  const asOf = JSON.parse(fs.readFileSync(path.join(out, reviews[0]), 'utf8')).baseline.asOf;
+  assert.match(asOf, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(await run("document.getElementById('bauify-overview').innerText"), new RegExp(`Baseline: 0 accepted · 2 due for review as of ${asOf}`));
   const row = `#bauify-overview [data-finding="${id}"]`;
   await wait(`document.querySelector('${row}')`);
   assert.match(await run(`document.querySelector('${row}').textContent`), /accepted · review due/);
