@@ -3,9 +3,14 @@ import { changeEdgeLabelExtraWidth, renderChangeEdgePrefix } from './change-mark
 import { esc, textUnits } from './utils.mjs';
 
 const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
-// Keep identifiers, flags and counts whole. Match the rest at grapheme
-// boundaries, including combining marks and joiners adjacent to ASCII.
-const atom = /(?:\d+(?:\.\d+)?\s*\p{Script=Han}|[-\w]+(?:[./:][\w-]+)*|\s+)/uy;
+// Keep words, identifiers, flags and counts whole. \w is ASCII only, so match
+// the letters, digits and joiners of other alphabets too. East and Southeast
+// Asian scripts may break inside a run: like any other character, they stay at
+// grapheme boundaries, including keycaps, combining marks and joiners adjacent
+// to ASCII.
+const breakable = String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}`;
+const word = String.raw`(?:(?![${breakable}\ufe0f\u20e3])[-\w\p{L}\p{M}\p{Nd}\u200c\u200d])+`;
+const atom = new RegExp(String.raw`\d+(?:\.\d+)?\s*\p{Script=Han}|${word}(?:[./:'’]${word})*|\s+`, 'uy');
 const pathPrefix = /(?:\.{0,2}\/|\.)(?=[\w-])/uy;
 
 // When wrapping mixed-script titles, keep /api, ./file and .config
