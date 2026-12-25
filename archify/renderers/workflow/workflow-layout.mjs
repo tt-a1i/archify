@@ -1614,6 +1614,15 @@ export function compareWorkflowEdges(left, right) {
     || stableCompare(stableValueKey(left), stableValueKey(right));
 }
 
+export function canonicalWorkflowGroups(workflow) {
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  return [...asArray(workflow.groups)].sort((left, right) => (
+    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
+    || left.fromCol - right.fromCol || left.toCol - right.toCol
+    || stableCompare(left.id, right.id)
+  ));
+}
+
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
   if (workflow.schema_version !== 2) return workflow;
   for (const node of asArray(workflow.nodes)) {
@@ -1634,11 +1643,7 @@ export function canonicalReadableWorkflow(workflow, widthOverrides) {
     left.fromCol - right.fromCol || left.toCol - right.toCol
     || stableCompare(left.id, right.id)
   ));
-  const groups = workflow.groups === undefined ? undefined : [...asArray(workflow.groups)].sort((left, right) => (
-    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
-    || left.fromCol - right.fromCol || left.toCol - right.toCol
-    || stableCompare(left.id, right.id)
-  ));
+  const groups = workflow.groups === undefined ? undefined : canonicalWorkflowGroups(workflow);
   return {
     ...workflow,
     nodes,
@@ -1660,6 +1665,10 @@ export const groupFrame = (workflow, group) => ({
     .filter((node) => node.lane === group.lane && node.col >= group.fromCol && node.col <= group.toCol)
     .map((node) => node.id),
 });
+
+export const resolvedNodeGroup = (workflow, node) => asArray(workflow.groups).find((group) => (
+  group.lane === node.lane && node.col >= group.fromCol && node.col <= group.toCol
+));
 
 export function workflowChangeReview(workflow) {
   return changeReviewFor({
@@ -1755,9 +1764,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   const initialViewBox = workflow.meta?.viewBox || [minimumCanvasWidth, autoHeight];
 
   function nodeContext(node) {
-    const group = asArray(workflow.groups).find((candidate) => (
-      candidate.lane === node.lane && node.col >= candidate.fromCol && node.col <= candidate.toCol
-    ));
+    const group = resolvedNodeGroup(workflow, node);
     const phase = asArray(workflow.phases).find((candidate) => (
       node.col >= candidate.fromCol && node.col <= candidate.toCol
     ));

@@ -596,6 +596,16 @@ export function createWorkflowRouteCandidates(scene, {
       const obstacle = [...nodes.values()].find((node) => rectsOverlap(labelRect, node, -2));
       return { invariant, labelRect, obstacleNode: obstacle?.id };
     }
+    if (invariant === 'lane/phase/group label clearance') {
+      const labelRect = candidateLabelRect(edge, points);
+      for (const compositionObstacle of sceneLabelObstacles()) {
+        const segmentIndex = points.slice(0, -1).findIndex((start, index) => (
+          segmentIntersectsRect({ start, end: points[index + 1] }, compositionObstacle)
+        ));
+        if (segmentIndex >= 0) return { invariant, segmentIndex, compositionObstacle };
+        if (labelRect && rectsOverlap(labelRect, compositionObstacle)) return { invariant, labelRect, compositionObstacle };
+      }
+    }
     return { invariant };
   }
 
