@@ -6,6 +6,9 @@ export const SUPPORTED_MERMAID_TYPES = Object.freeze([
   'flowchart / graph',
   'sequenceDiagram',
   'stateDiagram-v2 / stateDiagram',
+  'erDiagram',
+  'classDiagram',
+  'timeline',
 ]);
 
 export const PARSER_LIMITS = Object.freeze({
@@ -15,17 +18,19 @@ export const PARSER_LIMITS = Object.freeze({
   maxFanoutProduct: 200,
   maxSequenceMessages: 300,
   maxStateTransitions: 300,
+  maxErdEntities: 60,
+  maxErdRelationships: 120,
+  maxClassTypes: 60,
+  maxClassRelationships: 120,
+  maxTimelineEvents: 100,
 });
 
 const UNSUPPORTED_HEADER_PATTERNS = [
-  { re: /^erDiagram\b/i, name: 'erDiagram' },
-  { re: /^classDiagram\b/i, name: 'classDiagram' },
   { re: /^gantt\b/i, name: 'gantt' },
   { re: /^pie\b/i, name: 'pie' },
   { re: /^mindmap\b/i, name: 'mindmap' },
   { re: /^gitGraph\b/i, name: 'gitGraph' },
   { re: /^journey\b/i, name: 'journey' },
-  { re: /^timeline\b/i, name: 'timeline' },
   { re: /^quadrantChart\b/i, name: 'quadrantChart' },
   { re: /^requirementDiagram\b/i, name: 'requirementDiagram' },
   { re: /^C4(?:Context|Container|Component|Dynamic|Deployment)\b/i, name: 'C4' },
@@ -1791,6 +1796,1158 @@ function parseStateDiagram(lines, { title = 'Mermaid State Machine' } = {}) {
 }
 
 // ============================================================================
+// ER DIAGRAM -> ARCHIFY ERD IR
+// ============================================================================
+
+const ERD_LEFT_MARKER_MAP = {
+  '||': { cardinality: 'one', optional: false },
+  '|o': { cardinality: 'one', optional: true },
+  'o|': { cardinality: 'one', optional: true },
+  '}|': { cardinality: 'many', optional: false },
+  '|{': { cardinality: 'many', optional: false },
+  '}o': { cardinality: 'many', optional: true },
+  'o{': { cardinality: 'many', optional: true },
+};
+
+const ERD_RIGHT_MARKER_MAP = {
+  '||': { cardinality: 'one', optional: false },
+  'o|': { cardinality: 'one', optional: true },
+  '|o': { cardinality: 'one', optional: true },
+  '|{': { cardinality: 'many', optional: false },
+  '}|': { cardinality: 'many', optional: false },
+  'o{': { cardinality: 'many', optional: true },
+  '}o': { cardinality: 'many', optional: true },
+};
+
+function parseErdAttributeLine(text) {
+  let rest = text.trim().replace(/;+$/, '').trim();
+  if (!rest) return null;
+  // Extract optional trailing quoted comment.
+  let comment = '';
+  const commentMatch = rest.match(/\s+"((?:\\.|[^"\\])*)"\s*$/);
+  if (commentMatch) {
+    comment = unquote(`"${commentMatch[1]}"`);
+    rest = rest.slice(0, commentMatch.index).trim();
+  }
+  // Match: <type> <name> [PK, FK, UK...]
+  // Keep parameterized types like decimal(10,2) or varchar(255) together.
+  const match = rest.match(/^([A-Za-z0-9_.\[\]<>]+(?:\([^)]*\))?)\s+([A-Za-z0-9_$-]+)(?:\s+([A-Za-z,\s]+))?$/);
+  if (!match) return null;
+  const type = match[1].trim();
+  const name = match[2].trim();
+  const rawKeys = (match[3] || '')
+    .split(/[,\s]+/)
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+  const keys = [];
+  for (const k of rawKeys) {
+    if ((k === 'pk' || k === 'fk' || k === 'uk') && !keys.includes(k)) keys.push(k);
+  }
+  return { type, name, keys, comment };
+}
+
+function normalizeEntityName(raw) {
+  return String(raw ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function resolveErdFkReference(attr, entityId, entitiesById, rawToId, relationships) {
+  // 1. Check explicit entity.attr mention inside comment (e.g. "references USER.id" or "USER.id").
+  if (attr.comment) {
+    const refMatch = attr.comment.match(/([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)/);
+    if (refMatch) {
+      const targetId = rawToId.get(refMatch[1])
+        || [...entitiesById.keys()].find((id) => normalizeEntityName(id) === normalizeEntityName(refMatch[1]));
+      const targetEntity = targetId ? entitiesById.get(targetId) : null;
+      const targetAttr = targetEntity?.attributes?.find((a) => a.name.toLowerCase() === refMatch[2].toLowerCase());
+      if (targetEntity && targetAttr) return `${targetEntity.id}.${targetAttr.name}`;
+    }
+  }
+
+  // 2. Match attribute prefix like user_id / orderId / customer_uuid against declared entities.
+  const attrStem = attr.name.toLowerCase().replace(/(_?(id|uuid|key|ref))$/i, '');
+  const normStem = normalizeEntityName(attrStem);
+  if (normStem) {
+    const candidates = [...entitiesById.values()].filter((e) => {
+      if (e.id === entityId) return false;
+      const ne = normalizeEntityName(e.id);
+      const nl = normalizeEntityName(e.label);
+      return ne === normStem || nl === normStem || ne === `${normStem}s` || `${ne}s` === normStem
+        || nl === `${normStem}s` || `${nl}s` === normStem;
+    });
+    if (candidates.length === 1) {
+      const target = candidates[0];
+      const pkAttr = target.attributes.find((a) => {
+        const k = a._keys || [];
+        return k.includes('pk');
+      }) || target.attributes.find((a) => a.name.toLowerCase() === 'id');
+      if (pkAttr) return `${target.id}.${pkAttr.name}`;
+    }
+  }
+
+  // 3. Check related entities from parsed relationships for a unique PK match matching attr name.
+  const relatedIds = new Set();
+  for (const rel of relationships) {
+    if (rel.from === entityId && rel.to !== entityId) relatedIds.add(rel.to);
+    if (rel.to === entityId && rel.from !== entityId) relatedIds.add(rel.from);
+  }
+  const exactMatches = [];
+  for (const rid of relatedIds) {
+    const target = entitiesById.get(rid);
+    if (!target) continue;
+    const matchAttr = target.attributes.find((a) => a.name.toLowerCase() === attr.name.toLowerCase() && (a._keys || []).includes('pk'));
+    if (matchAttr) exactMatches.push(`${target.id}.${matchAttr.name}`);
+  }
+  if (exactMatches.length === 1) return exactMatches[0];
+
+  return null;
+}
+
+function parseErDiagram(lines, { title = 'Mermaid ER Diagram', titleOverride = false } = {}) {
+  const usedEntityIds = new Set();
+  const usedRelIds = new Set();
+  const rawToId = new Map();
+  const entities = [];
+  const entitiesById = new Map();
+  const relationships = [];
+  const warnings = [];
+  const report = createReportTracker();
+  let diagramTitle = title;
+  let activeEntity = null;
+  let blockStartLine = null;
+
+  function ensureEntity(rawName, displayLabel = null) {
+    const key = unquote(rawName).trim();
+    if (!key) return null;
+    if (!rawToId.has(key)) {
+      if (entities.length >= PARSER_LIMITS.maxErdEntities) {
+        return { _budgetExceeded: true, limit: PARSER_LIMITS.maxErdEntities };
+      }
+      const id = sanitizeId(key, usedEntityIds, 'entity');
+      const entity = {
+        id,
+        label: '',
+        attributes: [],
+        _attrNames: new Set(),
+      };
+      applyTruncateWithDetail(entity, 'label', displayLabel || key, 32, { kind: 'entity', id, warnings, report });
+      rawToId.set(key, id);
+      entitiesById.set(id, entity);
+      entities.push(entity);
+      return entity;
+    }
+    const existing = entitiesById.get(rawToId.get(key));
+    if (displayLabel) {
+      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'entity' && r.id === existing.id));
+      applyTruncateWithDetail(existing, 'label', displayLabel, 32, { kind: 'entity', id: existing.id, warnings, report });
+    }
+    return existing;
+  }
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const { text, line } = lines[i];
+
+    if (activeEntity) {
+      if (text === '}') {
+        activeEntity = null;
+        blockStartLine = null;
+        continue;
+      }
+      const parsedAttr = parseErdAttributeLine(text);
+      if (!parsedAttr) {
+        report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized erDiagram attribute.' });
+        warnings.push(`Line ${line}: skipped unrecognized attribute "${text.slice(0, 36)}".`);
+        continue;
+      }
+      const normAttr = parsedAttr.name.toLowerCase();
+      if (activeEntity._attrNames.has(normAttr)) {
+        report.omittedAnnotations.push({ line, kind: 'duplicate-attribute', text: `${activeEntity.id}.${parsedAttr.name}` });
+        warnings.push(`Line ${line}: skipped duplicate attribute "${parsedAttr.name}" on entity "${activeEntity.label}".`);
+        continue;
+      }
+      activeEntity._attrNames.add(normAttr);
+      activeEntity.attributes.push({
+        name: parsedAttr.name,
+        type: parsedAttr.type,
+        _keys: parsedAttr.keys,
+        comment: parsedAttr.comment,
+        _line: line,
+      });
+      continue;
+    }
+
+    const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
+    if (titleMatch) {
+      if (!titleOverride) {
+        const holder = { label: '' };
+        diagramTitle = applyTruncateWithDetail(holder, 'label', titleMatch[1], 48, {
+          kind: 'title', id: 'title', warnings, report, detailField: null,
+        });
+      }
+      continue;
+    }
+    if (/^(accTitle|accDescr)\s*[:{]/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
+      continue;
+    }
+    if (/^direction\s+(?:LR|RL|TD|TB|BT)$/i.test(text)) {
+      const dir = text.split(/\s+/)[1].toUpperCase();
+      report.transformedDirections.push({ from: dir, to: 'auto-grid', reason: `erDiagram direction "${dir}" uses Archify automatic grid layout.` });
+      warnings.push(`Line ${line}: ignored direction "${dir}"; Archify places ERD entities with automatic grid layout.`);
+      continue;
+    }
+    if (/^(classDef|class|style)\s+/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'style', text: text.slice(0, 80) });
+      warnings.push(`Line ${line}: ignored styling directive ("${text.split(/\s+/)[0]}"); Archify applies deterministic presets.`);
+      continue;
+    }
+
+    // Entity block open: USER {  or  USER["User Account"] {  or  "ORDER ITEM" {}
+    const blockMatch = text.match(/^("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)(?:\s*\[\s*("[^"]+"|'[^']+'|[^\]]+)\s*\])?\s*\{(\s*\})?$/);
+    if (blockMatch) {
+      const entity = ensureEntity(blockMatch[1], blockMatch[2] ? unquote(blockMatch[2]) : null);
+      if (entity?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `ER diagram exceeds the browser editor limit of ${entity.limit} entities.`, {
+          line, detectedType: 'erDiagram', hint: 'Split the schema into smaller domain diagrams or use the full Archify CLI.',
+        });
+      }
+      if (!blockMatch[3]) {
+        activeEntity = entity;
+        blockStartLine = line;
+      }
+      continue;
+    }
+
+    // Relationship: ENTITY_A ||--o{ ENTITY_B : places
+    const relMatch = text.match(/^("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*(\|\||\|o|o\||\}\||\|\{|\}o|o\{)(--|\.\.)(\|\||o\||\|o|\|\{|\}\||o\{|\}o)\s*("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)(?:\s*:\s*(.*))?$/);
+    if (relMatch) {
+      if (relationships.length >= PARSER_LIMITS.maxErdRelationships) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `ER diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxErdRelationships} relationships.`, {
+          line, detectedType: 'erDiagram', hint: 'Split the schema into smaller domain diagrams or use the full Archify CLI.',
+        });
+      }
+      const left = ensureEntity(relMatch[1]);
+      if (left?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `ER diagram exceeds the browser editor limit of ${left.limit} entities.`, {
+          line, detectedType: 'erDiagram', hint: 'Split the schema into smaller domain diagrams or use the full Archify CLI.',
+        });
+      }
+      const right = ensureEntity(relMatch[5]);
+      if (right?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `ER diagram exceeds the browser editor limit of ${right.limit} entities.`, {
+          line, detectedType: 'erDiagram', hint: 'Split the schema into smaller domain diagrams or use the full Archify CLI.',
+        });
+      }
+      if (left.id === right.id) {
+        report.omittedAnnotations.push({ line, kind: 'self-relationship', text: `${left.label} -> ${right.label}` });
+        warnings.push(`Line ${line}: skipped self-referencing relationship on "${left.label}"; Archify's ERD renderer connects two distinct entities.`);
+        continue;
+      }
+      const fromCard = ERD_LEFT_MARKER_MAP[relMatch[2]];
+      const lineStyle = relMatch[3];
+      const toCard = ERD_RIGHT_MARKER_MAP[relMatch[4]];
+      const rawLabel = relMatch[6] != null ? unquote(relMatch[6]) : '';
+      const relId = sanitizeId(`${left.id}_${right.id}`, usedRelIds, 'rel');
+      const identifying = lineStyle === '--';
+      const relObj = {
+        id: relId,
+        from: left.id,
+        to: right.id,
+        fromCardinality: fromCard.cardinality,
+        toCardinality: toCard.cardinality,
+        ...(fromCard.optional ? { fromOptional: true } : {}),
+        ...(toCard.optional ? { toOptional: true } : {}),
+        ...(identifying ? {} : { identifying: false, variant: 'dashed' }),
+      };
+      const label = applyTruncateWithDetail(relObj, 'label', rawLabel, 28, { kind: 'relationship', id: relId, warnings, report });
+      if (!label) delete relObj.label;
+      relationships.push(relObj);
+      continue;
+    }
+
+    // Standalone entity declaration: USER or USER["User"]
+    const standaloneMatch = text.match(/^("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)(?:\s*\[\s*("[^"]+"|'[^']+'|[^\]]+)\s*\])?$/);
+    if (standaloneMatch && !/^\}$/.test(text)) {
+      const entity = ensureEntity(standaloneMatch[1], standaloneMatch[2] ? unquote(standaloneMatch[2]) : null);
+      if (entity?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `ER diagram exceeds the browser editor limit of ${entity.limit} entities.`, {
+          line, detectedType: 'erDiagram', hint: 'Split the schema into smaller domain diagrams or use the full Archify CLI.',
+        });
+      }
+      continue;
+    }
+
+    report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized erDiagram statement.' });
+    warnings.push(`Line ${line}: skipped unrecognized erDiagram statement "${text.slice(0, 36)}".`);
+  }
+
+  if (activeEntity) {
+    return fail('UNSUPPORTED_SYNTAX', `Line ${blockStartLine}: unterminated entity block "${activeEntity.label}".`, {
+      line: blockStartLine,
+      detectedType: 'erDiagram',
+      hint: 'Close the entity attribute block with `}` before ending the diagram.',
+    });
+  }
+
+  if (!entities.length) {
+    return fail('EMPTY_ERD', 'No entities were found in this erDiagram.', {
+      line: lines[0].line,
+      detectedType: 'erDiagram',
+      hint: 'Example: "USER ||--o{ ORDER : places"',
+    });
+  }
+
+  // Finalize entity attributes, resolving FK `references` against declared entities/attributes.
+  for (const entity of entities) {
+    const cleanAttrs = [];
+    for (const rawAttr of entity.attributes) {
+      const keys = rawAttr._keys || [];
+      let finalKeys = [...keys];
+      let references = null;
+      if (keys.includes('fk')) {
+        references = resolveErdFkReference(rawAttr, entity.id, entitiesById, rawToId, relationships);
+        if (!references) {
+          finalKeys = finalKeys.filter((k) => k !== 'fk');
+          report.omittedAnnotations.push({
+            line: rawAttr._line,
+            kind: 'unresolved-fk',
+            text: `${entity.id}.${rawAttr.name}`,
+          });
+          warnings.push(`Line ${rawAttr._line}: omitted FK badge on "${entity.label}.${rawAttr.name}" because no unique target PK column could be resolved.`);
+        }
+      }
+      const attrObj = { name: rawAttr.name };
+      if (rawAttr.type) attrObj.type = rawAttr.type;
+      if (finalKeys.length === 1) attrObj.key = finalKeys[0];
+      else if (finalKeys.length > 1) attrObj.key = finalKeys;
+      if (references) attrObj.references = references;
+      cleanAttrs.push(attrObj);
+    }
+    entity.attributes = cleanAttrs;
+  }
+
+  disambiguateCollidingLabels(entities, { field: 'label', max: 32, kind: 'entity', report, warnings });
+  disambiguateCollidingLabels(relationships, { field: 'label', max: 28, kind: 'relationship', report, warnings });
+
+  const cleanEntities = entities.map(({ _attrNames, _origLabels, ...rest }) => {
+    if (!rest.attributes.length) delete rest.attributes;
+    return rest;
+  });
+  const cleanRelationships = relationships.map(({ _origLabels, ...rest }) => rest);
+
+  const erd = {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: {
+      title: diagramTitle,
+      output: 'mermaid-preview.html',
+      animation: 'trace',
+      visual_preset: 'signal-flow',
+      quality_profile: 'standard',
+    },
+    entities: cleanEntities,
+    ...(cleanRelationships.length ? { relationships: cleanRelationships } : {}),
+  };
+
+  const stats = { entities: cleanEntities.length, relationships: cleanRelationships.length };
+  return {
+    ok: true,
+    diagramType: 'erd',
+    sourceType: 'erDiagram',
+    diagram: erd,
+    warnings: [...new Set(warnings)],
+    stats,
+    report: report.finalize(stats),
+  };
+}
+
+// ============================================================================
+// CLASS DIAGRAM -> ARCHIFY CLASS IR
+// ============================================================================
+
+const CLASS_VISIBILITY_MAP = {
+  '+': 'public',
+  '-': 'private',
+  '#': 'protected',
+  '~': 'package',
+};
+
+function mapClassStereotype(raw) {
+  const norm = String(raw ?? '').trim().toLowerCase();
+  if (norm === 'interface') return { kind: 'interface' };
+  if (norm === 'abstract') return { kind: 'abstract' };
+  if (norm === 'enum' || norm === 'enumeration') return { kind: 'enum' };
+  if (norm === 'record' || norm === 'dataclass' || norm === 'struct') return { kind: 'record' };
+  if (!norm || norm === 'class') return { kind: 'class' };
+  return { kind: 'class', sublabel: `«${raw.trim()}»` };
+}
+
+function formatClassLabel(raw) {
+  return String(raw ?? '')
+    .trim()
+    .replace(/~([^~]+)~/g, '<$1>');
+}
+
+function parseClassMember(rawMember) {
+  let text = String(rawMember ?? '').trim();
+  if (!text) return null;
+
+  let visibility;
+  if (CLASS_VISIBILITY_MAP[text[0]]) {
+    visibility = CLASS_VISIBILITY_MAP[text[0]];
+    text = text.slice(1).trim();
+  }
+  if (!text) return null;
+
+  let isAbstract = false;
+  let isStatic = false;
+  const openIdx = text.indexOf('(');
+  if (openIdx !== -1) {
+    // Method: name(params)[*|$][: ]ReturnType
+    const closeIdx = text.lastIndexOf(')');
+    if (closeIdx === -1 || closeIdx < openIdx) return null;
+    const name = text.slice(0, openIdx).trim();
+    if (!name) return null;
+    const parameters = text.slice(openIdx + 1, closeIdx).trim();
+    let tail = text.slice(closeIdx + 1).trim();
+    // Trailing classifier markers immediately after `)`
+    while (tail.startsWith('*') || tail.startsWith('$')) {
+      if (tail[0] === '*') isAbstract = true;
+      else isStatic = true;
+      tail = tail.slice(1).trim();
+    }
+    if (tail.startsWith(':')) tail = tail.slice(1).trim();
+    if (tail.endsWith('*')) { isAbstract = true; tail = tail.slice(0, -1).trim(); }
+    else if (tail.endsWith('$')) { isStatic = true; tail = tail.slice(0, -1).trim(); }
+    const returns = formatClassLabel(tail);
+    const method = { name };
+    if (parameters) method.parameters = formatClassLabel(parameters);
+    if (returns) method.returns = returns;
+    if (visibility) method.visibility = visibility;
+    if (isStatic) method.static = true;
+    if (isAbstract) method.abstract = true;
+    return { memberKind: 'method', member: method };
+  }
+
+  // Attribute / enum constant
+  if (text.endsWith('$')) { isStatic = true; text = text.slice(0, -1).trim(); }
+  else if (text.endsWith('*')) { text = text.slice(0, -1).trim(); }
+  if (!text) return null;
+
+  const colonIdx = text.indexOf(':');
+  let name = '';
+  let type = '';
+  if (colonIdx !== -1) {
+    name = text.slice(0, colonIdx).trim();
+    type = formatClassLabel(text.slice(colonIdx + 1));
+  } else {
+    const parts = text.split(/\s+/);
+    if (parts.length === 1) {
+      name = parts[0];
+    } else if (parts[0].endsWith('$') || parts[0].endsWith('*')) {
+      // Mermaid style: +count$ number  (classifier attached to member name before type)
+      name = parts[0];
+      type = formatClassLabel(parts.slice(1).join(' '));
+    } else {
+      name = parts.pop();
+      type = formatClassLabel(parts.join(' '));
+    }
+  }
+  if (name.endsWith('$')) { isStatic = true; name = name.slice(0, -1).trim(); }
+  else if (name.endsWith('*')) { name = name.slice(0, -1).trim(); }
+  if (!name) return null;
+  const attr = { name };
+  if (type) attr.type = type;
+  if (visibility) attr.visibility = visibility;
+  if (isStatic) attr.static = true;
+  return { memberKind: 'attribute', member: attr };
+}
+
+function parseClassRelationshipOp(op) {
+  switch (op) {
+    case '<|--': return { kind: 'inheritance', reverse: true };
+    case '--|>': return { kind: 'inheritance', reverse: false };
+    case '<|..': return { kind: 'realization', reverse: true };
+    case '..|>': return { kind: 'realization', reverse: false };
+    case '*--': return { kind: 'composition', reverse: false };
+    case '--*': return { kind: 'composition', reverse: true };
+    case 'o--': return { kind: 'aggregation', reverse: false };
+    case '--o': return { kind: 'aggregation', reverse: true };
+    case '-->': return { kind: 'association', reverse: false };
+    case '<--': return { kind: 'association', reverse: true };
+    case '--': return { kind: 'association', reverse: false };
+    case '..>': return { kind: 'dependency', reverse: false };
+    case '<..': return { kind: 'dependency', reverse: true };
+    case '..': return { kind: 'dependency', reverse: false };
+    default: return null;
+  }
+}
+
+function detectInheritanceCycle(relationships) {
+  const adj = new Map();
+  for (const r of relationships) {
+    if (r.kind !== 'inheritance') continue;
+    const list = adj.get(r.from) || [];
+    list.push(r.to);
+    adj.set(r.from, list);
+  }
+  const color = new Map();
+  function dfs(u, path) {
+    color.set(u, 1);
+    for (const v of adj.get(u) || []) {
+      const c = color.get(v) || 0;
+      if (c === 1) return [...path.slice(path.indexOf(v)), v];
+      if (c === 0) {
+        const found = dfs(v, [...path, v]);
+        if (found) return found;
+      }
+    }
+    color.set(u, 2);
+    return null;
+  }
+  for (const u of adj.keys()) {
+    if (!color.get(u)) {
+      const cycle = dfs(u, [u]);
+      if (cycle) return cycle;
+    }
+  }
+  return null;
+}
+
+function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverride = false } = {}) {
+  const usedTypeIds = new Set();
+  const usedRelIds = new Set();
+  const rawToId = new Map();
+  const types = [];
+  const typesById = new Map();
+  const relationships = [];
+  const warnings = [];
+  const report = createReportTracker();
+  let diagramTitle = title;
+  let activeType = null;
+  let activeNamespace = null;
+  let blockStartLine = null;
+
+  function ensureType(rawName, labelOverride = null) {
+    const cleanRaw = unquote(String(rawName ?? '')).replace(/~([^~]+)~/g, '_$1').trim();
+    const display = formatClassLabel(labelOverride || unquote(rawName));
+    if (!cleanRaw) return null;
+    if (!rawToId.has(cleanRaw)) {
+      if (types.length >= PARSER_LIMITS.maxClassTypes) {
+        return { _budgetExceeded: true, limit: PARSER_LIMITS.maxClassTypes };
+      }
+      const id = sanitizeId(cleanRaw, usedTypeIds, 'type');
+      const typeObj = {
+        id,
+        label: '',
+        kind: 'class',
+        attributes: [],
+        methods: [],
+        _explicitKind: false,
+      };
+      if (activeNamespace) typeObj.sublabel = activeNamespace;
+      applyTruncateWithDetail(typeObj, 'label', display, 32, { kind: 'type', id, warnings, report });
+      rawToId.set(cleanRaw, id);
+      typesById.set(id, typeObj);
+      types.push(typeObj);
+      return typeObj;
+    }
+    const existing = typesById.get(rawToId.get(cleanRaw));
+    if (labelOverride) {
+      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'type' && r.id === existing.id));
+      applyTruncateWithDetail(existing, 'label', display, 32, { kind: 'type', id: existing.id, warnings, report });
+    }
+    return existing;
+  }
+
+  function applyStereotype(typeObj, rawStereo) {
+    const mapped = mapClassStereotype(rawStereo);
+    typeObj.kind = mapped.kind;
+    typeObj._explicitKind = true;
+    if (mapped.sublabel && !typeObj.sublabel) {
+      typeObj.sublabel = mapped.sublabel;
+    }
+  }
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const { text, line } = lines[i];
+
+    if (activeType) {
+      if (text === '}') {
+        activeType = null;
+        blockStartLine = null;
+        continue;
+      }
+      const stereoMatch = text.match(/^<<\s*([^>]+?)\s*>>$/);
+      if (stereoMatch) {
+        applyStereotype(activeType, stereoMatch[1]);
+        continue;
+      }
+      const parsed = parseClassMember(text);
+      if (!parsed) {
+        report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized class member.' });
+        warnings.push(`Line ${line}: skipped unrecognized class member "${text.slice(0, 36)}".`);
+        continue;
+      }
+      if (parsed.memberKind === 'method') activeType.methods.push(parsed.member);
+      else activeType.attributes.push(parsed.member);
+      continue;
+    }
+
+    if (text === '}' && activeNamespace) {
+      activeNamespace = null;
+      continue;
+    }
+
+    const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
+    if (titleMatch) {
+      if (!titleOverride) {
+        const holder = { label: '' };
+        diagramTitle = applyTruncateWithDetail(holder, 'label', titleMatch[1], 48, {
+          kind: 'title', id: 'title', warnings, report, detailField: null,
+        });
+      }
+      continue;
+    }
+    if (/^(accTitle|accDescr)\s*[:{]/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
+      continue;
+    }
+    if (/^direction\s+(?:LR|RL|TD|TB|BT)$/i.test(text)) {
+      const dir = text.split(/\s+/)[1].toUpperCase();
+      report.transformedDirections.push({ from: dir, to: 'auto-grid', reason: `classDiagram direction "${dir}" uses Archify automatic grid layout.` });
+      warnings.push(`Line ${line}: ignored direction "${dir}"; Archify places class types with automatic grid layout.`);
+      continue;
+    }
+    if (/^note\s+/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'note', text: text.slice(0, 80) });
+      warnings.push(`Line ${line}: note annotation skipped in preview.`);
+      continue;
+    }
+    if (/^(classDef|class\s+[A-Za-z0-9_,-]+\s+[A-Za-z0-9_-]+|cssClass|style|link|click)\b/i.test(text) && !/^class\s+[^{]+\{/.test(text) && !/<</.test(text) && !/\["/.test(text)) {
+      // Distinguish `class Foo` (declaration) from `class Foo styleName` (class assignment).
+      const classAssign = text.match(/^class\s+([A-Za-z0-9_,-]+)\s+([A-Za-z0-9_-]+)$/);
+      if (classAssign || /^(classDef|cssClass|style|link|click)\b/i.test(text)) {
+        report.omittedAnnotations.push({ line, kind: 'style', text: text.slice(0, 80) });
+        warnings.push(`Line ${line}: ignored "${text.split(/\s+/)[0]}" directive; Archify applies deterministic presets.`);
+        continue;
+      }
+    }
+
+    const nsMatch = text.match(/^namespace\s+("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*\{$/i);
+    if (nsMatch) {
+      activeNamespace = unquote(nsMatch[1]);
+      report.omittedAnnotations.push({ line, kind: 'namespace', text: activeNamespace });
+      continue;
+    }
+
+    // Standalone stereotype: <<interface>> Foo
+    const standaloneStereo = text.match(/^<<\s*([^>]+?)\s*>>\s+([A-Za-z0-9_~.-]+)$/);
+    if (standaloneStereo) {
+      const t = ensureType(standaloneStereo[2]);
+      if (t?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${t.limit} types.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      if (t) applyStereotype(t, standaloneStereo[1]);
+      continue;
+    }
+
+    // Class block declaration: class Foo~T~ ["Label"] [<<interface>>] {
+    const classBlock = text.match(/^class\s+([A-Za-z0-9_~.-]+)(?:\s*\[\s*("[^"]+"|'[^']+'|[^\]]+)\s*\])?(?:\s*<<\s*([^>]+?)\s*>>)?\s*(\{\s*\}|\{)?$/i);
+    if (classBlock) {
+      const t = ensureType(classBlock[1], classBlock[2] ? unquote(classBlock[2]) : null);
+      if (t?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${t.limit} types.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      if (classBlock[3]) applyStereotype(t, classBlock[3]);
+      if (classBlock[4] === '{') {
+        activeType = t;
+        blockStartLine = line;
+      }
+      continue;
+    }
+
+    // Relationship: ClassA "1" <|-- "*" ClassB : label
+    const relMatch = text.match(/^([A-Za-z0-9_~.-]+)(?:\s+"([^"]*)")?\s*(<\|--|--\|>|<\|\.\.|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|\<\.\.|--|\.\.)\s*(?:"([^"]*)"\s+)?([A-Za-z0-9_~.-]+)(?:\s*:\s*(.*))?$/);
+    if (relMatch) {
+      if (relationships.length >= PARSER_LIMITS.maxClassRelationships) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${PARSER_LIMITS.maxClassRelationships} relationships.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      const left = ensureType(relMatch[1]);
+      if (left?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${left.limit} types.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      const right = ensureType(relMatch[5]);
+      if (right?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${right.limit} types.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      const opInfo = parseClassRelationshipOp(relMatch[3]);
+      if (!opInfo) continue;
+      const fromType = opInfo.reverse ? right : left;
+      const toType = opInfo.reverse ? left : right;
+      if (fromType.id === toType.id) {
+        report.omittedAnnotations.push({ line, kind: 'self-relationship', text: `${fromType.label} -> ${toType.label}` });
+        warnings.push(`Line ${line}: skipped self-referencing relationship on "${fromType.label}"; Archify's class renderer connects two distinct types.`);
+        continue;
+      }
+      const cardParts = [relMatch[2], relMatch[4]].filter(Boolean);
+      const rawLabel = [
+        relMatch[6] != null ? unquote(relMatch[6]) : '',
+        cardParts.length ? `(${cardParts.join(' : ')})` : '',
+      ].filter(Boolean).join(' ');
+      const relId = sanitizeId(`${fromType.id}_${toType.id}`, usedRelIds, 'rel');
+      const relObj = {
+        id: relId,
+        from: fromType.id,
+        to: toType.id,
+        kind: opInfo.kind,
+        _line: line,
+      };
+      const label = applyTruncateWithDetail(relObj, 'label', rawLabel, 28, { kind: 'relationship', id: relId, warnings, report });
+      if (!label) delete relObj.label;
+      relationships.push(relObj);
+      continue;
+    }
+
+    // Inline member statement: ClassName : +method() Return
+    const memberLine = text.match(/^([A-Za-z0-9_~.-]+)\s*:\s*(.+)$/);
+    if (memberLine) {
+      const t = ensureType(memberLine[1]);
+      if (t?._budgetExceeded) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Class diagram exceeds the browser editor limit of ${t.limit} types.`, {
+          line, detectedType: 'classDiagram', hint: 'Split the diagram into smaller modules or use the full Archify CLI.',
+        });
+      }
+      const parsed = parseClassMember(memberLine[2]);
+      if (parsed) {
+        if (parsed.memberKind === 'method') t.methods.push(parsed.member);
+        else t.attributes.push(parsed.member);
+      } else {
+        report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized class member.' });
+        warnings.push(`Line ${line}: skipped unrecognized class member "${memberLine[2].slice(0, 36)}".`);
+      }
+      continue;
+    }
+
+    report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized classDiagram statement.' });
+    warnings.push(`Line ${line}: skipped unrecognized classDiagram statement "${text.slice(0, 36)}".`);
+  }
+
+  if (activeType) {
+    return fail('UNSUPPORTED_SYNTAX', `Line ${blockStartLine}: unterminated class block "${activeType.label}".`, {
+      line: blockStartLine,
+      detectedType: 'classDiagram',
+      hint: 'Close the class block with `}` before ending the diagram.',
+    });
+  }
+
+  if (!types.length) {
+    return fail('EMPTY_CLASS_DIAGRAM', 'No classes or interfaces were found in this classDiagram.', {
+      line: lines[0].line,
+      detectedType: 'classDiagram',
+      hint: 'Example: "class Order { +String id }"',
+    });
+  }
+
+  // Enforce Archify semantic rules for realization & inheritance so the renderer succeeds cleanly.
+  for (const rel of relationships) {
+    const fromT = typesById.get(rel.from);
+    const toT = typesById.get(rel.to);
+    if (!fromT || !toT) continue;
+    if (rel.kind === 'realization') {
+      if (fromT.kind === 'interface' && toT.kind === 'interface') {
+        rel.kind = 'inheritance';
+        warnings.push(`Line ${rel._line}: interface-to-interface realization "${fromT.label} -> ${toT.label}" converted to inheritance.`);
+      } else if (toT.kind !== 'interface') {
+        if (!toT._explicitKind) {
+          toT.kind = 'interface';
+          warnings.push(`Line ${rel._line}: promoted "${toT.label}" to <<interface>> because it is the target of a realization relationship.`);
+        } else if (fromT.kind !== 'interface') {
+          rel.kind = 'inheritance';
+          warnings.push(`Line ${rel._line}: realization target "${toT.label}" is declared as ${toT.kind}; converted to inheritance.`);
+        }
+      }
+    } else if (rel.kind === 'inheritance') {
+      if (fromT.kind !== 'interface' && toT.kind === 'interface') {
+        rel.kind = 'realization';
+        warnings.push(`Line ${rel._line}: "${fromT.label}" extends interface "${toT.label}"; converted to realization.`);
+      } else if (fromT.kind === 'interface' && toT.kind !== 'interface') {
+        if (!toT._explicitKind) {
+          toT.kind = 'interface';
+          warnings.push(`Line ${rel._line}: promoted "${toT.label}" to <<interface>> to match interface inheritance from "${fromT.label}".`);
+        } else {
+          rel.kind = 'dependency';
+          warnings.push(`Line ${rel._line}: interface "${fromT.label}" cannot inherit from ${toT.kind} "${toT.label}"; converted to dependency.`);
+        }
+      }
+    }
+  }
+
+  const cycle = detectInheritanceCycle(relationships);
+  if (cycle) {
+    return fail('INVALID_CLASS_HIERARCHY', `Inheritance cycle detected: ${cycle.map((id) => typesById.get(id)?.label || id).join(' -> ')}.`, {
+      line: lines[0].line,
+      detectedType: 'classDiagram',
+      hint: 'Remove one inheritance edge so the type hierarchy forms a directed acyclic graph.',
+    });
+  }
+
+  disambiguateCollidingLabels(types, { field: 'label', max: 32, kind: 'type', report, warnings });
+  disambiguateCollidingLabels(relationships, { field: 'label', max: 28, kind: 'relationship', report, warnings });
+
+  const cleanTypes = types.map(({ _explicitKind, _origLabels, ...rest }) => {
+    if (!rest.attributes.length) delete rest.attributes;
+    if (!rest.methods.length) delete rest.methods;
+    return rest;
+  });
+  const cleanRelationships = relationships.map(({ _line, _origLabels, ...rest }) => rest);
+
+  const classDiagram = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: {
+      title: diagramTitle,
+      output: 'mermaid-preview.html',
+      animation: 'trace',
+      visual_preset: 'signal-flow',
+      quality_profile: 'standard',
+    },
+    types: cleanTypes,
+    ...(cleanRelationships.length ? { relationships: cleanRelationships } : {}),
+  };
+
+  const stats = { types: cleanTypes.length, relationships: cleanRelationships.length };
+  return {
+    ok: true,
+    diagramType: 'class',
+    sourceType: 'classDiagram',
+    diagram: classDiagram,
+    warnings: [...new Set(warnings)],
+    stats,
+    report: report.finalize(stats),
+  };
+}
+
+// ============================================================================
+// TIMELINE -> ARCHIFY TIMELINE IR
+// ============================================================================
+
+const MONTH_INDEX = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function isValidCalendarDate(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+function formatDateYmd(year, month, day) {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function addDaysYmd(ymd, days) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return formatDateYmd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+function parseTimelinePeriod(raw) {
+  const text = String(raw ?? '').trim();
+  // Full ISO timestamp with explicit Z or ±HH:MM offset.
+  const isoTs = text.match(/^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/);
+  if (isoTs) {
+    const [y, m, d] = [Number(isoTs[1]), Number(isoTs[2]), Number(isoTs[3])];
+    if (!isValidCalendarDate(y, m, d)) return { invalid: true, raw: text };
+    return { at: text, precision: 'timestamp', approximate: false };
+  }
+  // Exact calendar date YYYY-MM-DD (Archify #2095 native date-only support).
+  const ymd = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) {
+    const [y, m, d] = [Number(ymd[1]), Number(ymd[2]), Number(ymd[3])];
+    if (!isValidCalendarDate(y, m, d)) return { invalid: true, raw: text };
+    return { at: formatDateYmd(y, m, d), precision: 'date', approximate: false };
+  }
+  // YYYY-MM
+  const ym = text.match(/^(\d{4})-(\d{2})$/);
+  if (ym) {
+    const [y, m] = [Number(ym[1]), Number(ym[2])];
+    if (!isValidCalendarDate(y, m, 1)) return { invalid: true, raw: text };
+    return { at: formatDateYmd(y, m, 1), precision: 'date', approximate: true };
+  }
+  // YYYY
+  const yr = text.match(/^(\d{4})$/);
+  if (yr) {
+    return { at: formatDateYmd(Number(yr[1]), 1, 1), precision: 'date', approximate: true };
+  }
+  // Quarter: Q1 2026 or 2026 Q1 or 2026-Q1
+  const q1 = text.match(/^Q([1-4])\s*[- ]?\s*(\d{4})$/i);
+  if (q1) {
+    return { at: formatDateYmd(Number(q1[2]), (Number(q1[1]) - 1) * 3 + 1, 1), precision: 'date', approximate: true };
+  }
+  const q2 = text.match(/^(\d{4})\s*[- ]?\s*Q([1-4])$/i);
+  if (q2) {
+    return { at: formatDateYmd(Number(q2[1]), (Number(q2[2]) - 1) * 3 + 1, 1), precision: 'date', approximate: true };
+  }
+  // Month YYYY or YYYY Month
+  const my = text.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (my && MONTH_INDEX[my[1].toLowerCase()]) {
+    return { at: formatDateYmd(Number(my[2]), MONTH_INDEX[my[1].toLowerCase()], 1), precision: 'date', approximate: true };
+  }
+  const ymWord = text.match(/^(\d{4})\s+([A-Za-z]+)$/);
+  if (ymWord && MONTH_INDEX[ymWord[2].toLowerCase()]) {
+    return { at: formatDateYmd(Number(ymWord[1]), MONTH_INDEX[ymWord[2].toLowerCase()], 1), precision: 'date', approximate: true };
+  }
+  return null;
+}
+
+function inferTimelineEventKind(text) {
+  const hay = String(text ?? '').toLowerCase();
+  if (/(recover|restore|resolve|mitigat|patch|fix|stable|恢复|修复|解决|止损)/.test(hay)) return 'recovery';
+  if (/(incident|outage|alert|error|fail|crash|rollback|breach|degrad|故障|告警|回滚|失败|宕机)/.test(hay)) return 'alert';
+  if (/(release|launch|deploy|ship|upgrade|migrat|cutover|rollout|ga\b|beta|发布|上线|部署|升级|迁移)/.test(hay)) return 'change';
+  if (/(review|audit|approve|sign-?off|plan|kickoff|rfc|design|评审|审批|规划|设计)/.test(hay)) return 'action';
+  return 'default';
+}
+
+function splitTimelineColonParts(line) {
+  // Split on `:` that are NOT part of an ISO timestamp HH:MM(:SS) or URL scheme (http://, https://).
+  const parts = [];
+  let start = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] !== ':') continue;
+    const before = line.slice(Math.max(0, i - 6), i);
+    const after = line.slice(i + 1, i + 4);
+    if (/\d{2}T\d{2}$/.test(before) || /T\d{2}:\d{2}$/.test(before) || /:\d{2}$/.test(before)) continue;
+    if (/\+\d{2}$/.test(before) || /-\d{2}$/.test(before)) continue;
+    if (/https?$/i.test(before) && after.startsWith('//')) continue;
+    if (/^\d{2}(?:[:.Z+-]|$)/.test(after) && /\d{2}$/.test(before)) continue;
+    parts.push(line.slice(start, i).trim());
+    start = i + 1;
+  }
+  parts.push(line.slice(start).trim());
+  return parts;
+}
+
+function parseTimeline(lines, { title = 'Mermaid Timeline', titleOverride = false } = {}) {
+  const usedLaneIds = new Set();
+  const usedEventIds = new Set();
+  const lanes = [];
+  const rawEvents = [];
+  const warnings = [];
+  const report = createReportTracker();
+  let diagramTitle = title;
+  let activeLaneId = null;
+  let lastPeriod = null;
+  let syntheticDayOffset = 0;
+  let unsectionedSeen = false;
+  let hasTimestamp = false;
+  let hasDateOnly = false;
+  let approxCount = 0;
+  let syntheticCount = 0;
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const { text, line } = lines[i];
+
+    const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
+    if (titleMatch) {
+      if (!titleOverride) {
+        const holder = { label: '' };
+        diagramTitle = applyTruncateWithDetail(holder, 'label', titleMatch[1], 48, {
+          kind: 'title', id: 'title', warnings, report, detailField: null,
+        });
+      }
+      continue;
+    }
+    if (/^(accTitle|accDescr)\s*[:{]/i.test(text)) {
+      report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
+      continue;
+    }
+
+    const sectionMatch = text.match(/^section\s+(.+)$/i);
+    if (sectionMatch) {
+      const laneId = sanitizeId(sectionMatch[1], usedLaneIds, 'lane');
+      const laneObj = { id: laneId, label: '' };
+      applyTruncateWithDetail(laneObj, 'label', sectionMatch[1], 28, { kind: 'lane', id: laneId, warnings, report, detailField: null });
+      lanes.push(laneObj);
+      activeLaneId = laneId;
+      continue;
+    }
+
+    // Continuation line starting with `: event text` inherits previous period.
+    const isContinuation = text.startsWith(':');
+    const parts = splitTimelineColonParts(isContinuation ? text.slice(1) : text);
+    let periodInfo = null;
+    let eventTexts = [];
+
+    if (isContinuation) {
+      if (!lastPeriod) {
+        return fail('UNSUPPORTED_SYNTAX', `Line ${line}: continuation event ": ${text.slice(1, 32)}" has no preceding period or date.`, {
+          line,
+          detectedType: 'timeline',
+          hint: 'Place a period/date line before continuation items, e.g. "2026-03-01 : Launch".',
+        });
+      }
+      periodInfo = lastPeriod;
+      eventTexts = parts.filter(Boolean);
+    } else if (parts.length >= 2) {
+      const parsedPeriod = parseTimelinePeriod(parts[0]);
+      if (parsedPeriod?.invalid) {
+        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date.`, {
+          line,
+          detectedType: 'timeline',
+          hint: 'Use a valid YYYY-MM-DD date or ISO 8601 timestamp with Z or ±HH:MM offset.',
+        });
+      }
+      if (parsedPeriod) {
+        periodInfo = parsedPeriod;
+        if (parsedPeriod.approximate) approxCount += 1;
+      } else {
+        const syntheticAt = addDaysYmd('2026-01-01', syntheticDayOffset * 30);
+        syntheticDayOffset += 1;
+        syntheticCount += 1;
+        periodInfo = { at: syntheticAt, precision: 'date', approximate: true, periodLabel: parts[0] };
+      }
+      lastPeriod = periodInfo;
+      eventTexts = parts.slice(1).filter(Boolean);
+    } else {
+      // Bare period line with no events yet (events may follow on continuation `: ...` lines).
+      const parsedPeriod = parseTimelinePeriod(text);
+      if (parsedPeriod?.invalid) {
+        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date.`, {
+          line,
+          detectedType: 'timeline',
+          hint: 'Use a valid YYYY-MM-DD date or ISO 8601 timestamp with Z or ±HH:MM offset.',
+        });
+      }
+      if (parsedPeriod) {
+        lastPeriod = parsedPeriod;
+        if (parsedPeriod.approximate) approxCount += 1;
+        continue;
+      }
+      report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized timeline line.' });
+      warnings.push(`Line ${line}: skipped unrecognized timeline line "${text.slice(0, 36)}".`);
+      continue;
+    }
+
+    if (!eventTexts.length) continue;
+    if (!activeLaneId) unsectionedSeen = true;
+
+    for (const rawTitle of eventTexts) {
+      if (rawEvents.length >= PARSER_LIMITS.maxTimelineEvents) {
+        return fail('TOPOLOGY_BUDGET_EXCEEDED', `Timeline exceeds the browser editor limit of ${PARSER_LIMITS.maxTimelineEvents} events.`, {
+          line, detectedType: 'timeline', hint: 'Split the timeline into smaller milestones or use the full Archify CLI.',
+        });
+      }
+      if (periodInfo.precision === 'timestamp') hasTimestamp = true;
+      else hasDateOnly = true;
+
+      const id = sanitizeId(rawTitle.slice(0, 24), usedEventIds, 'evt');
+      const kind = inferTimelineEventKind(rawTitle);
+      const evt = {
+        id,
+        at: periodInfo.at,
+        title: '',
+        ...(activeLaneId ? { lane: activeLaneId } : {}),
+        ...(kind !== 'default' ? { kind } : {}),
+      };
+      applyTruncateWithDetail(evt, 'title', rawTitle, 44, { kind: 'event', id, warnings, report, detailField: 'detail' });
+      if (periodInfo.periodLabel) {
+        const fullTitle = shortLabel(rawTitle, id);
+        evt.detail = evt.detail ? `${periodInfo.periodLabel} — ${evt.detail}` : `${periodInfo.periodLabel} — ${fullTitle}`;
+      }
+      rawEvents.push({ evt, precision: periodInfo.precision });
+    }
+  }
+
+  if (!rawEvents.length) {
+    return fail('EMPTY_TIMELINE', 'No events were found in this timeline.', {
+      line: lines[0].line,
+      detectedType: 'timeline',
+      hint: 'Example: "2026-03-01 : Public beta launch"',
+    });
+  }
+
+  // Per Archify #2095: every event in a timeline must use the same precision (all YYYY-MM-DD or all ISO timestamps).
+  const mixedPrecision = hasTimestamp && hasDateOnly;
+  if (mixedPrecision) {
+    for (const item of rawEvents) {
+      if (item.precision === 'date') {
+        item.evt.at = `${item.evt.at}T00:00:00Z`;
+      }
+    }
+    warnings.push('Mixed dates and timestamps detected; date-only milestones were normalized to UTC midnight (T00:00:00Z) to match Archify timeline precision rules.');
+  }
+
+  if (approxCount > 0) {
+    warnings.push(`${approxCount} coarse period label${approxCount === 1 ? '' : 's'} (year/quarter/month) mapped to canonical start dates (YYYY-MM-DD).`);
+  }
+  if (syntheticCount > 0) {
+    warnings.push(`${syntheticCount} non-date period label${syntheticCount === 1 ? '' : 's'} mapped to illustrative monthly spacing starting 2026-01-01 (original labels kept in event detail).`);
+  }
+
+  // If any sections were declared, ensure every event sits in a declared lane.
+  if (lanes.length > 0 && unsectionedSeen) {
+    const overviewId = sanitizeId('overview', usedLaneIds, 'lane');
+    lanes.unshift({ id: overviewId, label: 'Overview' });
+    for (const item of rawEvents) {
+      if (!item.evt.lane) item.evt.lane = overviewId;
+    }
+  }
+
+  const events = rawEvents.map((item) => {
+    const { _origLabels, ...clean } = item.evt;
+    return clean;
+  });
+
+  const timeline = {
+    schema_version: 1,
+    diagram_type: 'timeline',
+    meta: {
+      title: diagramTitle,
+      output: 'mermaid-preview.html',
+      animation: 'trace',
+      visual_preset: 'signal-flow',
+      quality_profile: 'standard',
+      evidence: 'illustrative',
+    },
+    ...(lanes.length ? { lanes } : {}),
+    events,
+  };
+
+  const stats = { events: events.length, ...(lanes.length ? { lanes: lanes.length } : {}) };
+  return {
+    ok: true,
+    diagramType: 'timeline',
+    sourceType: 'timeline',
+    diagram: timeline,
+    warnings: [...new Set(warnings)],
+    stats,
+    report: report.finalize(stats),
+  };
+}
+
+// ============================================================================
 // PUBLIC ENTRY POINT
 // ============================================================================
 
@@ -1804,7 +2961,7 @@ export function parseMermaidToArchify(source, options = {}) {
   const lines = preprocessLines(raw);
   if (!lines.length) {
     return fail('EMPTY_INPUT', 'Paste a Mermaid diagram to render it with Archify.', {
-      hint: 'Supported right now in the browser: flowchart / graph, sequenceDiagram, and stateDiagram-v2.',
+      hint: 'Supported right now in the browser: flowchart / graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, and timeline.',
     });
   }
 
@@ -1820,6 +2977,15 @@ export function parseMermaidToArchify(source, options = {}) {
   if (/^stateDiagram(?:-v2)?\s*;?$/i.test(header)) {
     return parseStateDiagram(lines, options);
   }
+  if (/^erDiagram\s*;?$/i.test(header)) {
+    return parseErDiagram(lines, options);
+  }
+  if (/^classDiagram(?:-v2)?\s*;?$/i.test(header)) {
+    return parseClassDiagram(lines, options);
+  }
+  if (/^timeline\s*;?$/i.test(header)) {
+    return parseTimeline(lines, options);
+  }
 
   const unsupported = UNSUPPORTED_HEADER_PATTERNS.find((entry) => entry.re.test(header));
   if (unsupported) {
@@ -1829,7 +2995,7 @@ export function parseMermaidToArchify(source, options = {}) {
       {
         line: lines[0].line,
         detectedType: unsupported.name,
-        hint: 'Use flowchart / graph, sequenceDiagram, or stateDiagram-v2 in the browser — or install the full Archify Agent Skill for all 10 native diagram types (architecture, workflow, sequence, dataflow, lifecycle, erd, class, tree, timeline, waterfall).',
+        hint: 'Use flowchart / graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline in the browser — or install the full Archify Agent Skill for all 10 native diagram types (architecture, workflow, sequence, dataflow, lifecycle, erd, class, tree, timeline, waterfall).',
       },
     );
   }
@@ -1839,7 +3005,7 @@ export function parseMermaidToArchify(source, options = {}) {
     `Could not recognize Mermaid diagram header "${truncateText(header, 48)}".`,
     {
       line: lines[0].line,
-      hint: 'Start your input with "flowchart LR", "graph TD", "sequenceDiagram", or "stateDiagram-v2".',
+      hint: 'Start your input with "flowchart LR", "graph TD", "sequenceDiagram", "stateDiagram-v2", "erDiagram", "classDiagram", or "timeline".',
     },
   );
 }

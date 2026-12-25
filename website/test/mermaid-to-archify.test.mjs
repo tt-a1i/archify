@@ -13,19 +13,55 @@ import {
   encodeShareFragmentSync,
   slugifyTitle,
 } from '../src/lib/mermaid-share.mjs';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
 import { renderSequence } from '../../archify/renderers/sequence/render-sequence.mjs';
+import { compileErd } from '../../archify/renderers/erd/render-erd.mjs';
+import { compileTimeline } from '../../archify/renderers/timeline/render-timeline.mjs';
+import {
+  erd as validateErdSchema,
+  class as validateClassSchema,
+  timeline as validateTimelineSchema,
+} from '../../archify/renderers/shared/generated-validators.mjs';
 
-test('supported Mermaid types list covers flowchart, sequence, and state diagrams', () => {
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CLASS_RENDERER_PATH = path.join(REPO_ROOT, 'archify', 'renderers', 'class', 'render-class.mjs');
+
+function renderClassViaCli(diagram) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mermaid-class-'));
+  try {
+    const inPath = path.join(dir, 'input.class.json');
+    const outPath = path.join(dir, 'output.html');
+    fs.writeFileSync(inPath, JSON.stringify(diagram, null, 2), 'utf8');
+    execFileSync(process.execPath, [CLASS_RENDERER_PATH, inPath, outPath], { stdio: 'pipe' });
+    return fs.readFileSync(outPath, 'utf8');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function assertSchemaValid(validator, diagram, label) {
+  const ok = validator(diagram);
+  assert.equal(ok, true, `${label} failed schema validation: ${JSON.stringify(validator.errors)}`);
+}
+
+test('supported Mermaid types list covers flowchart, sequence, state, erDiagram, classDiagram, and timeline', () => {
   assert.deepEqual(SUPPORTED_MERMAID_TYPES, [
     'flowchart / graph',
     'sequenceDiagram',
     'stateDiagram-v2 / stateDiagram',
+    'erDiagram',
+    'classDiagram',
+    'timeline',
   ]);
 });
 
-test('all four starter presets parse cleanly into valid Archify IR', () => {
-  assert.equal(MERMAID_PRESETS.length, 4);
+test('all seven starter presets parse cleanly into valid Archify IR', () => {
+  assert.equal(MERMAID_PRESETS.length, 7);
   const byId = Object.fromEntries(MERMAID_PRESETS.map((p) => [p.id, p]));
 
   const checkout = parseMermaidToArchify(byId['checkout-retry'].code, { title: 'Checkout Retry' });
@@ -67,6 +103,35 @@ test('all four starter presets parse cleanly into valid Archify IR', () => {
   assert.ok(order.stats.states >= 10);
   assert.ok(order.stats.transitions >= 12);
   assert.ok(order.diagram.mainPath.length >= 4);
+
+  const ecommerceErd = parseMermaidToArchify(byId['ecommerce-erd'].code, { title: 'Commerce Schema' });
+  assert.equal(ecommerceErd.ok, true);
+  assert.equal(ecommerceErd.diagramType, 'erd');
+  assert.equal(ecommerceErd.stats.entities, 4);
+  assert.equal(ecommerceErd.stats.relationships, 3);
+  assertSchemaValid(validateErdSchema, ecommerceErd.diagram, 'ecommerce-erd');
+  const erdCompiled = compileErd(ecommerceErd.diagram, { template: '', discoverFixes: false });
+  erdCompiled.validate();
+  assert.match(erdCompiled.renderSvg(), /<svg\b/);
+
+  const paymentClass = parseMermaidToArchify(byId['payment-class'].code, { title: 'Payment Processors' });
+  assert.equal(paymentClass.ok, true);
+  assert.equal(paymentClass.diagramType, 'class');
+  assert.equal(paymentClass.stats.types, 4);
+  assert.equal(paymentClass.stats.relationships, 3);
+  assertSchemaValid(validateClassSchema, paymentClass.diagram, 'payment-class');
+  const classHtml = renderClassViaCli(paymentClass.diagram);
+  assert.match(classHtml, /<svg\b/);
+
+  const releaseTimeline = parseMermaidToArchify(byId['release-timeline'].code, { title: 'Platform v2 Release Plan' });
+  assert.equal(releaseTimeline.ok, true);
+  assert.equal(releaseTimeline.diagramType, 'timeline');
+  assert.equal(releaseTimeline.stats.events, 5);
+  assert.equal(releaseTimeline.stats.lanes, 3);
+  assert.equal(releaseTimeline.diagram.meta.timezone, undefined);
+  assertSchemaValid(validateTimelineSchema, releaseTimeline.diagram, 'release-timeline');
+  const tlCompiled = compileTimeline(releaseTimeline.diagram, { template: '', qualityProfile: 'standard', discoverFixes: false });
+  assert.match(tlCompiled.renderSvg(), /<svg\b/);
 });
 
 test('flowchart supports shapes, subgraphs, dashed/thick arrows, labels, chaining, fan-out, and comments', () => {
@@ -177,15 +242,15 @@ test('graceful errors for empty, unrecognized, and unsupported Mermaid types', (
   assert.equal(empty.ok, false);
   assert.equal(empty.code, 'EMPTY_INPUT');
 
-  const erd = parseMermaidToArchify('erDiagram\n  USER ||--o{ ORDER : places');
-  assert.equal(erd.ok, false);
-  assert.equal(erd.code, 'UNSUPPORTED_DIAGRAM_TYPE');
-  assert.equal(erd.detectedType, 'erDiagram');
-  assert.match(erd.hint, /10 native diagram types/);
+  const gantt = parseMermaidToArchify('gantt\n  title Plan\n  section S\n  Task :a1, 2026-01-01, 3d');
+  assert.equal(gantt.ok, false);
+  assert.equal(gantt.code, 'UNSUPPORTED_DIAGRAM_TYPE');
+  assert.equal(gantt.detectedType, 'gantt');
+  assert.match(gantt.hint, /10 native diagram types/);
 
-  const cls = parseMermaidToArchify('classDiagram\n  class Order');
-  assert.equal(cls.ok, false);
-  assert.equal(cls.detectedType, 'classDiagram');
+  const pie = parseMermaidToArchify('pie\n  "A" : 60\n  "B" : 40');
+  assert.equal(pie.ok, false);
+  assert.equal(pie.detectedType, 'pie');
 
   const bad = parseMermaidToArchify('not a mermaid diagram');
   assert.equal(bad.ok, false);
@@ -976,4 +1041,249 @@ test('stateDiagram records skipped accTitle and accDescr as omitted annotations'
   assert.equal(res.report.omittedAnnotations.length, 2);
   assert.equal(res.report.omittedAnnotations.every((a) => a.kind === 'accessibility'), true);
   assert.equal(res.report.isLossy, true);
+});
+
+test('erDiagram converts entities, attributes, crow-foot cardinalities, FK refs, and non-identifying links', () => {
+  const source = `erDiagram
+    title Billing Schema
+    direction LR
+    accTitle: Billing ER
+    ORG {
+      uuid id PK
+      string name UK
+    }
+    USER {
+      uuid id PK
+      uuid org_id FK "references ORG.id"
+      uuid mystery_id FK
+      string email UK
+      string email UK
+      decimal(10,2) balance
+    }
+    EMPTY_LOG {}
+    "ORDER ITEM" {
+      uuid order_id PK
+    }
+    ORG ||--o{ USER : employs
+    USER |o..}| "ORDER ITEM" : drafts
+    USER ||--o{ USER : manages`;
+  const res = parseMermaidToArchify(source);
+  assert.equal(res.ok, true);
+  assert.equal(res.diagramType, 'erd');
+  assert.equal(res.diagram.meta.title, 'Billing Schema');
+  assert.equal(res.stats.entities, 4);
+  assert.equal(res.stats.relationships, 2);
+  assertSchemaValid(validateErdSchema, res.diagram, 'erDiagram-full');
+
+  const user = res.diagram.entities.find((e) => e.id === 'USER');
+  assert.ok(user);
+  assert.equal(user.attributes.find((a) => a.name === 'org_id')?.key, 'fk');
+  assert.equal(user.attributes.find((a) => a.name === 'org_id')?.references, 'ORG.id');
+  assert.equal(user.attributes.find((a) => a.name === 'mystery_id')?.key, undefined);
+  assert.equal(user.attributes.filter((a) => a.name === 'email').length, 1);
+
+  const employs = res.diagram.relationships.find((r) => r.from === 'ORG' && r.to === 'USER');
+  assert.equal(employs?.fromCardinality, 'one');
+  assert.equal(employs?.fromOptional, undefined);
+  assert.equal(employs?.toCardinality, 'many');
+  assert.equal(employs?.toOptional, true);
+
+  const drafts = res.diagram.relationships.find((r) => r.from === 'USER' && r.to === 'ORDER_ITEM');
+  assert.equal(drafts?.fromCardinality, 'one');
+  assert.equal(drafts?.fromOptional, true);
+  assert.equal(drafts?.toCardinality, 'many');
+  assert.equal(drafts?.toOptional, undefined);
+  assert.equal(drafts?.identifying, false);
+  assert.equal(drafts?.variant, 'dashed');
+
+  assert.ok(res.warnings.some((w) => w.includes('self-referencing')));
+  assert.ok(res.warnings.some((w) => w.includes('mystery_id')));
+  assert.ok(res.warnings.some((w) => w.includes('duplicate attribute')));
+
+  const compiled = compileErd(res.diagram, { template: '', discoverFixes: false });
+  compiled.validate();
+  assert.match(compiled.renderSvg(), /<svg\b/);
+});
+
+test('erDiagram handles empty, unterminated blocks, and titleOverride', () => {
+  const empty = parseMermaidToArchify('erDiagram\n  %% empty');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, 'EMPTY_ERD');
+
+  const unterm = parseMermaidToArchify('erDiagram\n  USER {\n    uuid id PK');
+  assert.equal(unterm.ok, false);
+  assert.equal(unterm.code, 'UNSUPPORTED_SYNTAX');
+
+  const titled = parseMermaidToArchify('erDiagram\n  title Source ER\n  A ||--|| B : links', {
+    title: 'Override ER',
+    titleOverride: true,
+  });
+  assert.equal(titled.ok, true);
+  assert.equal(titled.diagram.meta.title, 'Override ER');
+  assertSchemaValid(validateErdSchema, titled.diagram, 'erDiagram-title-override');
+});
+
+test('classDiagram converts stereotypes, members, all 6 relationship kinds, and semantic guards', () => {
+  const source = `classDiagram
+    title Domain Model
+    namespace Billing {
+      class Payable {
+        <<interface>>
+        +charge(amount: number) Receipt
+      }
+      class BaseAccount {
+        <<abstract>>
+        #String id
+        +validate()* boolean
+        +count$ number
+      }
+      class Status {
+        <<enum>>
+        ACTIVE
+        CLOSED
+      }
+    }
+    class Wallet {
+      -balance: number
+      +topUp(amount: number): void
+    }
+    class Ledger {
+      +record(entry)
+    }
+    class Box~T~ {
+      +value: T
+    }
+    Payable <|.. BaseAccount : implements
+    BaseAccount <|-- Wallet : extends
+    Wallet *-- Ledger : owns
+    Ledger o-- Status : tracks
+    Wallet "1" --> "*" Box~T~ : holds
+    BaseAccount ..> Status : checks
+    Wallet --> Wallet : self
+    BaseAccount --|> Payable : promote
+    Wallet ..|> ImplicitPort : autoInterface`;
+  const res = parseMermaidToArchify(source);
+  assert.equal(res.ok, true);
+  assert.equal(res.diagramType, 'class');
+  assert.equal(res.diagram.meta.title, 'Domain Model');
+  assertSchemaValid(validateClassSchema, res.diagram, 'classDiagram-full');
+
+  const byId = Object.fromEntries(res.diagram.types.map((t) => [t.id, t]));
+  assert.equal(byId.Payable.kind, 'interface');
+  assert.equal(byId.Payable.sublabel, 'Billing');
+  assert.equal(byId.BaseAccount.kind, 'abstract');
+  assert.equal(byId.Status.kind, 'enum');
+  assert.equal(byId.Box_T.label, 'Box<T>');
+  assert.equal(byId.ImplicitPort.kind, 'interface');
+
+  const validateMethod = byId.BaseAccount.methods.find((m) => m.name === 'validate');
+  assert.equal(validateMethod?.abstract, true);
+  assert.equal(validateMethod?.returns, 'boolean');
+  assert.equal(byId.BaseAccount.attributes.find((a) => a.name === 'count')?.static, true);
+  assert.equal(byId.Wallet.attributes.find((a) => a.name === 'balance')?.visibility, 'private');
+
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'BaseAccount' && r.to === 'Payable' && r.kind === 'realization'));
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'Wallet' && r.to === 'BaseAccount' && r.kind === 'inheritance'));
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'Wallet' && r.to === 'Ledger' && r.kind === 'composition'));
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'Ledger' && r.to === 'Status' && r.kind === 'aggregation'));
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'Wallet' && r.to === 'Box_T' && r.kind === 'association' && r.label?.includes('1 : *')));
+  assert.ok(res.diagram.relationships.some((r) => r.from === 'BaseAccount' && r.to === 'Status' && r.kind === 'dependency'));
+  assert.ok(res.warnings.some((w) => w.includes('self-referencing')));
+  assert.ok(res.warnings.some((w) => w.includes('ImplicitPort')));
+
+  const html = renderClassViaCli(res.diagram);
+  assert.match(html, /<svg\b/);
+});
+
+test('classDiagram reports inheritance cycles, empty input, and unterminated blocks', () => {
+  const cycle = parseMermaidToArchify('classDiagram\n  A --|> B\n  B --|> A');
+  assert.equal(cycle.ok, false);
+  assert.equal(cycle.code, 'INVALID_CLASS_HIERARCHY');
+
+  const empty = parseMermaidToArchify('classDiagram\n  %% none');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, 'EMPTY_CLASS_DIAGRAM');
+
+  const unterm = parseMermaidToArchify('classDiagram\n  class Order {\n    +id');
+  assert.equal(unterm.ok, false);
+  assert.equal(unterm.code, 'UNSUPPORTED_SYNTAX');
+});
+
+test('timeline uses #2095 date-only milestones without timezone and handles sections, continuations, and kinds', () => {
+  const source = `timeline
+    title Service Roadmap
+    2026-01-05 : Charter drafted
+    section Build
+      2026-02 : Core API beta
+      : Security review sign-off
+      Q2 2026 : Public launch : Incident rollback test
+    section Recovery
+      May 2026 : Outage resolved`;
+  const res = parseMermaidToArchify(source);
+  assert.equal(res.ok, true);
+  assert.equal(res.diagramType, 'timeline');
+  assert.equal(res.diagram.meta.title, 'Service Roadmap');
+  assert.equal(res.diagram.meta.evidence, 'illustrative');
+  assert.equal(res.diagram.meta.timezone, undefined);
+  assert.equal(res.stats.events, 6);
+  assert.equal(res.stats.lanes, 3); // Overview + Build + Recovery
+  assertSchemaValid(validateTimelineSchema, res.diagram, 'timeline-date-only');
+
+  assert.equal(res.diagram.events[0].at, '2026-01-05');
+  assert.equal(res.diagram.events[0].lane, 'overview');
+  assert.equal(res.diagram.events[1].at, '2026-02-01');
+  assert.equal(res.diagram.events[2].at, '2026-02-01');
+  assert.equal(res.diagram.events[2].kind, 'action');
+  assert.equal(res.diagram.events[3].at, '2026-04-01');
+  assert.equal(res.diagram.events[3].kind, 'change');
+  assert.equal(res.diagram.events[4].kind, 'alert');
+  assert.equal(res.diagram.events[5].at, '2026-05-01');
+  assert.equal(res.diagram.events[5].kind, 'recovery');
+
+  const compiled = compileTimeline(res.diagram, { template: '', qualityProfile: 'standard', discoverFixes: false });
+  assert.match(compiled.renderSvg(), /<svg\b/);
+});
+
+test('timeline normalizes mixed date/timestamp precision and rejects impossible dates', () => {
+  const mixed = parseMermaidToArchify(`timeline
+    2026-03-01 : Release freeze
+    2026-03-02T14:30:00+08:00 : Production deploy`);
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.diagram.events[0].at, '2026-03-01T00:00:00Z');
+  assert.equal(mixed.diagram.events[1].at, '2026-03-02T14:30:00+08:00');
+  assert.ok(mixed.warnings.some((w) => w.includes('Mixed dates and timestamps')));
+  assertSchemaValid(validateTimelineSchema, mixed.diagram, 'timeline-mixed');
+  const compiled = compileTimeline(mixed.diagram, { template: '', qualityProfile: 'standard', discoverFixes: false });
+  assert.match(compiled.renderSvg(), /<svg\b/);
+
+  const nonDate = parseMermaidToArchify(`timeline
+    Phase 1 : Discovery
+    Phase 2 : Delivery`);
+  assert.equal(nonDate.ok, true);
+  assert.equal(nonDate.diagram.events[0].detail, 'Phase 1 — Discovery');
+  assert.equal(nonDate.diagram.lanes, undefined);
+  assertSchemaValid(validateTimelineSchema, nonDate.diagram, 'timeline-synthetic');
+
+  const badDate = parseMermaidToArchify('timeline\n  2026-02-30 : Impossible day');
+  assert.equal(badDate.ok, false);
+  assert.equal(badDate.code, 'INVALID_DATE');
+
+  const orphanCont = parseMermaidToArchify('timeline\n  : Missing period');
+  assert.equal(orphanCont.ok, false);
+  assert.equal(orphanCont.code, 'UNSUPPORTED_SYNTAX');
+
+  const empty = parseMermaidToArchify('timeline\n  title Empty');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, 'EMPTY_TIMELINE');
+});
+
+test('erDiagram, classDiagram, and timeline enforce topology budgets', () => {
+  const manyEntities = ['erDiagram', ...Array.from({ length: PARSER_LIMITS.maxErdEntities + 1 }, (_, i) => `E${i}`)].join('\n');
+  assert.equal(parseMermaidToArchify(manyEntities).code, 'TOPOLOGY_BUDGET_EXCEEDED');
+
+  const manyTypes = ['classDiagram', ...Array.from({ length: PARSER_LIMITS.maxClassTypes + 1 }, (_, i) => `class C${i}`)].join('\n');
+  assert.equal(parseMermaidToArchify(manyTypes).code, 'TOPOLOGY_BUDGET_EXCEEDED');
+
+  const manyEvents = ['timeline', ...Array.from({ length: PARSER_LIMITS.maxTimelineEvents + 1 }, (_, i) => `2026-01-01 : Event ${i}`)].join('\n');
+  assert.equal(parseMermaidToArchify(manyEvents).code, 'TOPOLOGY_BUDGET_EXCEEDED');
 });
