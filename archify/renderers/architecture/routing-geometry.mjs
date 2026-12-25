@@ -37,6 +37,8 @@ export const SIDE_ORDER = ['right', 'bottom', 'left', 'top'];
 export const READABLE_PORT_GAP = 22;
 export const MIN_PARALLEL_DEPARTURE = 48;
 export const READABLE_FRAME_GAP = 12;
+export const OUTLINE_RUN_GAP = 24;
+export const OUTLINE_RUN_LENGTH = 12;
 export const BYPASS_CLEARANCE = 16;
 export const AUTOMATIC_PORT_CORNER_GUTTER = 16;
 

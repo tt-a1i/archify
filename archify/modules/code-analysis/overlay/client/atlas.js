@@ -32,7 +32,8 @@
     return '<svg class="atlas-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths[name] + '</svg>';
   }
   function plural(n, one, many) {
-    if (ui.locale === 'zh-CN') return fmt(n) + ({ file: ' 个文件', module: ' 个模块', function: ' 个函数', import: ' 条导入', 'file dependency': ' 条文件依赖', dependency: ' 条依赖', line: ' 行', 'internal file': ' 个内部文件', more: ' 项其他文件', finding: ' 项发现' }[one] || ' ' + tr(one));
+    var unit = tr('unit:' + one);
+    if (unit !== 'unit:' + one) return fmt(n) + unit;
     return fmt(n) + ' ' + (n === 1 ? one : many || one + 's');
   }
   var fnsByFile = F.map(function () { return []; }), fnSlot = [];

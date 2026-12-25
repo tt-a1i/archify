@@ -18,16 +18,14 @@ import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
-import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
-import { indexSegments } from '../shared/spatial-grid.mjs';
-import { parallelOutlineRuns } from './routing-geometry.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH } from './routing-geometry.mjs';
 import { routeLabelDistance, hasAuthoredLabelPlacement, routeStrokeWidth, connectionLabelBoxAt } from './routing.mjs';
 import { labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { cleanRouteDetourProblems } from '../shared/route-quality.mjs';
 import {
   componentTextRows, componentTextFit, readerMinimumTextPx, meetsDesktopTextFloor, frameEnclosures,
-  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths,
+  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths, architectureOutlineRuns,
 } from './architecture-composition.mjs';
 import { boundaryRadius, forRouting, rectContains } from './architecture-boundaries.mjs';
 
@@ -55,35 +53,21 @@ function px(value, cutoff = 0) {
 export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
   if (!routes.length) return [];
   const proximity = 24;
-  const minOverlap = 12;
   const card = id => caption(boxes.get(id)?.label || id);
   const endpoints = edge => `${card(edge.from)} → ${card(edge.to)}`;
   const paths = roundedRoutePaths(routes);
-  const outlines = indexSegments([
-    ...[...boxes.values()].flatMap(box => frameBorderSegments({ ...box, radius: NODE_CARD_RADIUS })
-      .map(side => ({ ...side, owner: { componentId: box.id } }))),
-    ...forRouting(titles.boundaries).flatMap(frame => frameBorderSegments(frame)
-      .map(side => ({ ...side, owner: { frameLabel: frame.label, frameKind: frame.kind, frameIndex: frame.authoredIndex } }))),
-  ]);
+  const runsByRoute = new Map();
+  for (const { route, ...run } of architectureOutlineRuns({ boxes, titles, routes }, paths)) {
+    if (!runsByRoute.has(route)) runsByRoute.set(route, []);
+    runsByRoute.get(route).push(run);
+  }
   const diagnostics = [];
   const subject = ({ relation, relationIndex }) => ({
     ...relationshipSubject('architecture', 'connections', relationIndex, relation),
     path: `/connections/${relationIndex}`,
   });
-  for (const route of routes) {
-    const { relation, relationIndex, points } = route;
-    const runs = [];
-    const parallel = parallelOutlineRuns(paths.get(relationIndex), points, outlines, proximity, minOverlap);
-    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of parallel) {
-      const { owner, side } = peer;
-      if (owner.componentId) {
-        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
-        // Only the outside of each card edge is visible.
-        if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
-      }
-      runs.push({ ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap });
-    }
-    if (!runs.length) continue;
+  for (const [route, runs] of runsByRoute) {
+    const { relation } = route;
     const name = relation.label ? `The ${caption(relation.label)} line` : `The line ${endpoints(relation)}`;
     runs.sort((a, b) => a.distancePx - b.distancePx || b.overlapLengthPx - a.overlapLengthPx);
     const [nearest] = runs;
@@ -91,8 +75,8 @@ export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
     diagnostics.push({
       code: 'architecture/outline-run', severity: 'warning', subject: subject(route),
       message: `${name} runs ${px(nearest.distancePx)} px from the ${nearest.side} edge of ${outline}`
-        + ` for ${px(nearest.overlapLengthPx, minOverlap)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
-      evidence: { runs, thresholdPx: proximity, minimumOverlapPx: minOverlap },
+        + ` for ${px(nearest.overlapLengthPx, OUTLINE_RUN_LENGTH)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
+      evidence: { runs, thresholdPx: OUTLINE_RUN_GAP, minimumOverlapPx: OUTLINE_RUN_LENGTH },
       supportedFixes: ['If the line is hard to follow, leave more space between the cards you can move.'],
     });
   }
