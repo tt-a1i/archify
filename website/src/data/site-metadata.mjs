@@ -50,6 +50,18 @@ const descriptions = {
     en: ['Excalidraw Alternative for AI Coding Agents — Archify', 'Archify vs Excalidraw & Excalidraw MCP: fix raw LLM JSON overlaps with deterministic routing, 4 hand-drawn sketch presets & 1-click .excalidraw export.'],
     zh: ['AI Agent 画图的 Excalidraw 替代与协作方案：确定性布局 + 原生导出 — Archify', '对比 Archify 与 Excalidraw / Excalidraw MCP：为什么大模型直出 Excalidraw JSON 易重叠跑偏？看 Archify 如何用确定性布线、4 套手绘预设与一键原生 .excalidraw 导出实现二者协作，并诚实说明多人实时白板仍应选 Excalidraw。'],
   },
+  'diagram-design-alternative': {
+    en: ['diagram-design Alternative: Deterministic — Archify', 'Compare Archify (Apache-2.0) vs cathrynlavery/diagram-design (MIT): deterministic JSON IR, offline Shift+E Direct Edit, .excalidraw, CLI .pptx & 10 locales.'],
+    zh: ['diagram-design 替代方案：确定性布局与离线微调 — Archify', '对比 Archify（Apache-2.0）与 cathrynlavery/diagram-design（MIT）：详解确定性 JSON IR、离线 Shift+E Direct Edit、.excalidraw 与 CLI .pptx 导出、10 套查看器语言与双方适用边界。'],
+  },
+  'd2-alternative': {
+    en: ['D2 Alternative: Benchmark & AI Agent Guide — Archify', 'Archify vs D2 v0.6.9 in pinned Docker (12 tasks): 10/12 vs 9/12 zero-defect, 0.77 vs 0.51 canvas use, 7.32 vs 5.88 px font, vs D2’s 99 ms speed & 26.5 KiB SVG.'],
+    zh: ['D2 替代方案：五引擎基准实测与 AI Agent 选型 — Archify', '基于 2026-12-23 固定 Docker 12 任务实测对比 Archify 与 D2 v0.6.9：公开 10/12 vs 9/12 全零缺陷、画布利用率（0.77 vs 0.51）、桌面投影字号（7.32 vs 5.88 px）与 D2 的 99 ms 速度及 26.5 KiB 体积优势。'],
+  },
+  'plantuml-alternative': {
+    en: ['PlantUML Alternative: No-JVM AI Diagrams — Archify', 'Archify vs PlantUML 1.2025.0 (12-task Docker run): both 10/12 zero-defect; PlantUML leads 0 crossings & 9.3 KiB SVG, Archify adds 0 overlaps, no JVM & Shift+E.'],
+    zh: ['PlantUML 替代方案：免 JVM 的 AI 架构图与实测 — Archify', '基于 2026-12-23 固定 Docker 12 任务实测对比 Archify 与 PlantUML 1.2025.0：双方并列 10/12 全零缺陷；如实认可 PlantUML 0 交叉与 9.3 KiB 体积优势，详解 Archify 免 JVM、零重叠与离线 Shift+E 微调。'],
+  },
   'codebase-architecture-diagram': {
     en: ['Generate Architecture Diagrams from Any Codebase — Archify', 'Generate interactive architecture diagrams locally in Claude Code, Codex & Cursor: zero-upload 8-language analysis, file:line links & archify-action drift CI.'],
     zh: ['从任意代码库本地生成交互式架构图（Claude Code / Codex / Cursor）— Archify', '在 Claude Code、Codex、Cursor 中 100% 本地从代码库生成交互式架构图：零上传 8 语言静态分析（含 Kotlin）、file:line 源码溯源、固定提交开源案例与 archify-action 防漂移门禁，客观对比 GitDiagram 与 DeepWiki。'],
@@ -132,14 +144,17 @@ const sourceCasePublishedDates = {
   'cases/gemini-cli-policy-trust-sandbox': '2026-12-10',
   'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
 };
-const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
-  compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
-  benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-23' },
+  compare: { datePublished: '2026-11-15', dateModified: '2026-12-25' },
+  benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-25' },
   'mermaid-alternative': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'drawio-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'excalidraw-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
+  'diagram-design-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
+  'd2-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
+  'plantuml-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'codebase-architecture-diagram': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'cursor-diagrams': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'architecture-diagram-examples': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
@@ -176,6 +191,9 @@ const breadcrumbNames = {
   'mermaid-editor': { en: 'Mermaid Editor', zh: 'Mermaid 在线编辑器' },
   'drawio-alternative': { en: 'draw.io Alternative', zh: 'draw.io 替代方案' },
   'excalidraw-alternative': { en: 'Excalidraw Alternative', zh: 'Excalidraw 替代方案' },
+  'diagram-design-alternative': { en: 'diagram-design Alternative', zh: 'diagram-design 替代方案' },
+  'd2-alternative': { en: 'D2 Alternative', zh: 'D2 替代方案' },
+  'plantuml-alternative': { en: 'PlantUML Alternative', zh: 'PlantUML 替代方案' },
   'codebase-architecture-diagram': { en: 'Codebase Architecture Diagram', zh: '代码库架构图' },
   'cursor-diagrams': { en: 'Cursor Diagrams', zh: 'Cursor 架构图指南' },
   'architecture-diagram-examples': { en: 'Architecture Diagram Examples', zh: '架构图示例库' },

@@ -132,7 +132,7 @@ for (const lang of ['en', 'zh']) {
       assert.ok(text(capabilityTable).includes(option), `${lang}: capability table includes ${option}`);
     }
 
-    const sectionIds = ['cross-tool-5', 'summary', 'corpus-41', 'mermaid-migration', 'tradeoffs', 'capabilities', 'reproduce'];
+    const sectionIds = ['cross-tool-5', 'summary', 'corpus-41', 'mermaid-migration', 'tradeoffs', 'capabilities', 'reproduce', 'faq'];
     const toc = all.find(node => attr(node, 'class') === 'article-toc');
     const tocLinks = nodes(toc).filter(node => node.tagName === 'a');
     assert.deepEqual(tocLinks.map(link => new URL(attr(link, 'href'), base).hash.slice(1)), sectionIds);

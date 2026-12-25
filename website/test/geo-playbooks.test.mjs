@@ -292,6 +292,74 @@ const specs = [
       'Mermaid',
     ],
   },
+  {
+    page: 'diagram-design-alternative',
+    sectionIds: ['verdict', 'architecture-difference', 'editability-and-exports', 'comparison', 'when-diagram-design-wins', 'workflow', 'faq'],
+    expectedCols: [3],
+    requiredFacts: [
+      'Apache-2.0',
+      'MIT',
+      'cathrynlavery/diagram-design',
+      'JSON IR',
+      'Shift+E',
+      'localStorage',
+      '.patch.json',
+      'build --patch',
+      '.excalidraw',
+      'archify story pptx',
+      'Playwright',
+      'archify-action',
+      '/mermaid-editor',
+    ],
+  },
+  {
+    page: 'd2-alternative',
+    sectionIds: ['verdict', 'benchmark', 'wide-canvas-tradeoff', 'feature-comparison', 'when-d2-wins', 'workflow', 'faq'],
+    expectedCols: [4, 3],
+    requiredFacts: [
+      'Apache-2.0',
+      'v0.6.9',
+      '99.02 ms',
+      '570.17 ms',
+      '26.5 KiB',
+      '203.4 KiB',
+      '10 / 12',
+      '9 / 12',
+      '0.77',
+      '0.51',
+      '5.88 px',
+      '3483×535',
+      '0.357',
+      'Shift+E',
+      '.patch.json',
+      '.excalidraw',
+      'archify story pptx',
+      '/mermaid-editor',
+    ],
+  },
+  {
+    page: 'plantuml-alternative',
+    sectionIds: ['verdict', 'benchmark', 'tradeoffs', 'feature-comparison', 'when-plantuml-wins', 'workflow', 'faq'],
+    expectedCols: [4, 3],
+    requiredFacts: [
+      'Apache-2.0',
+      '1.2025.0',
+      '543.95 ms',
+      '570.17 ms',
+      '9.3 KiB',
+      '203.4 KiB',
+      '10 / 12',
+      'rate-limiter-state',
+      'saas-tenancy-erd',
+      '1836×137',
+      'JVM',
+      'Shift+E',
+      '.patch.json',
+      '.excalidraw',
+      'archify story pptx',
+      '/mermaid-editor',
+    ],
+  },
 ];
 
 for (const spec of specs) {
@@ -392,6 +460,9 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     'mermaid-alternative',
     'drawio-alternative',
     'excalidraw-alternative',
+    'diagram-design-alternative',
+    'd2-alternative',
+    'plantuml-alternative',
     'codebase-architecture-diagram',
     'cursor-diagrams',
     'architecture-diagram-examples',
@@ -407,6 +478,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
   }
   const wave15Slugs = ['drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram'];
   const wave17Slugs = ['cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram'];
+  const wave18Slugs = ['diagram-design-alternative', 'd2-alternative', 'plantuml-alternative'];
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
@@ -415,6 +487,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
         if (hub === target) continue;
         if (wave15Slugs.includes(target) && ['benchmark', 'cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         if (wave17Slugs.includes(target) && hub === 'cases/git-architecture-review') continue;
+        if (wave18Slugs.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
@@ -424,11 +497,23 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
+    for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'mermaid-alternative']) {
+      const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
+      for (const target of wave18Slugs) {
+        assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
+      }
+    }
     for (const hub of ['cases', 'benchmark', 'claude-code-codex-diagrams']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
       for (const target of wave17Slugs) {
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
+    }
+    // Verify benchmark and compare render visible FAQ sections matching FAQPage JSON-LD.
+    for (const faqHub of ['benchmark', 'compare']) {
+      const html = fs.readFileSync(path.join(output, `${prefix}${faqHub}.html`), 'utf8');
+      assert.match(html, /class="page-faq"/, `${prefix}${faqHub} renders visible FAQ`);
+      assert.match(html, /"@type":"FAQPage"/, `${prefix}${faqHub} includes FAQPage JSON-LD`);
     }
   }
 });

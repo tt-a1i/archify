@@ -1,18 +1,21 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/compare.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/compare.zh.md';
 import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
 const sectionIds = ['answer', 'matrix', 'boundaries', 'workflows', 'limits'];
-const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
 ---
-<SiteLayout page="compare" lang={lang} head={head} css={css}>
+<SiteLayout page="compare" lang={lang} head={head} css={css + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="compare" />
   <main class="agent-guide">
@@ -25,8 +28,8 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
         <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
         <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
       </nav>
-      <article class="article-body"><Content /></article>
+      <article class="article-body"><Content /><PageFaq page="compare" lang={lang} /></article>
     </div>
   </main>
-  <footer class="article-footer"><a href="cases.html">{lang === 'zh' ? '全部 18 个案例 →' : 'All 18 cases →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="drawio-alternative.html">{lang === 'zh' ? 'draw.io 替代方案 →' : 'draw.io alternative →'}</a><a href="excalidraw-alternative.html">{lang === 'zh' ? 'Excalidraw 替代方案 →' : 'Excalidraw alternative →'}</a><a href="codebase-architecture-diagram.html">{lang === 'zh' ? '本地代码库架构图 →' : 'Codebase architecture diagram →'}</a><a href="benchmark.html">{lang === 'zh' ? '查看可复现基准测试 →' : 'View reproducible benchmark →'}</a><a href="start.html">{lang === 'zh' ? '开始安装 →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="cases.html">{lang === 'zh' ? '全部 18 个案例 →' : 'All 18 cases →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="diagram-design-alternative.html">{lang === 'zh' ? 'diagram-design 替代 →' : 'diagram-design alternative →'}</a><a href="d2-alternative.html">{lang === 'zh' ? 'D2 替代方案 →' : 'D2 alternative →'}</a><a href="plantuml-alternative.html">{lang === 'zh' ? 'PlantUML 替代方案 →' : 'PlantUML alternative →'}</a><a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="drawio-alternative.html">{lang === 'zh' ? 'draw.io 替代方案 →' : 'draw.io alternative →'}</a><a href="excalidraw-alternative.html">{lang === 'zh' ? 'Excalidraw 替代方案 →' : 'Excalidraw alternative →'}</a><a href="codebase-architecture-diagram.html">{lang === 'zh' ? '本地代码库架构图 →' : 'Codebase architecture diagram →'}</a><a href="benchmark.html">{lang === 'zh' ? '查看可复现基准测试 →' : 'View reproducible benchmark →'}</a><a href="start.html">{lang === 'zh' ? '开始安装 →' : 'Install Archify →'}</a></footer>
 </SiteLayout>
