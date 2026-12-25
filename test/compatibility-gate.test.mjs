@@ -125,11 +125,19 @@ test('dev branch protection has four stable checks even if optional jobs skip or
 
 test('main, full-ci, manual, nightly and release events force the complete matrix even for prose', () => {
   const nightly = parse(fs.readFileSync(new URL('../.github/workflows/nightly.yml', import.meta.url), 'utf8'));
+  const verifyDev = nightly.jobs['verify-dev'];
   assert.deepEqual(nightly.on.schedule, [{ cron: '0 19 * * *' }]);
   assert.ok('workflow_dispatch' in nightly.on && 'workflow_dispatch' in ci.on);
-  assert.equal(nightly.jobs['verify-dev'].uses, './.github/workflows/ci.yml');
-  assert.equal(nightly.jobs['verify-dev'].if, undefined);
-  assert.equal(nightly.jobs['verify-dev'].with.ref, 'refs/heads/dev');
+  assert.deepEqual(nightly.permissions, {});
+  assert.equal(verifyDev.uses, undefined);
+  assert.equal(verifyDev.if, undefined);
+  assert.deepEqual(verifyDev.permissions, { actions: 'write' });
+  assert.equal(verifyDev['timeout-minutes'], 5);
+  assert.equal(verifyDev.env.GH_TOKEN, '${{ github.token }}');
+  assert.equal(verifyDev.env.GH_REPO, '${{ github.repository }}');
+  assert.equal(verifyDev.steps.length, 1);
+  assert.equal(verifyDev.steps[0].uses, undefined);
+  assert.match(verifyDev.steps[0].run, /^gh workflow run ci\.yml --ref dev$/m);
   assert.equal(ci.on.workflow_call.inputs.ref.type, 'string');
   assert.ok(ci.on.push.branches.includes('main'));
   for (const type of ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled', 'edited']) {
