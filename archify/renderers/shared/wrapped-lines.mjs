@@ -8,7 +8,10 @@ const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 // Asian scripts may break inside a run: like any other character, they stay at
 // grapheme boundaries, including keycaps, combining marks and joiners adjacent
 // to ASCII.
-const breakable = String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}`;
+// Script_Extensions (scx) also covers marks of decomposed Latin letters, such
+// as U+0303, and Script leaves out shared Japanese marks, such as U+30FC: match
+// Script and add those by code point.
+const breakable = String.raw`\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u30ff\uff70\uff9e\uff9f`;
 const word = String.raw`(?:(?![${breakable}\ufe0f\u20e3])[-\w\p{L}\p{M}\p{Nd}\u200c\u200d])+`;
 const atom = new RegExp(String.raw`\d+(?:\.\d+)?\s*\p{Script=Han}|${word}(?:[./:'’]${word})*|\s+`, 'uy');
 const pathPrefix = /(?:\.{0,2}\/|\.)(?=[\w-])/uy;
@@ -34,7 +37,14 @@ function tokens(text, limit, measure, identifiers, words) {
     const token = text.slice(i, end);
     if (measure(token) <= limit) parts.push(token);
     else {
-      const components = identifiers ? token.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u) : [token];
+      const components = [];
+      let start = i;
+      for (const piece of identifiers ? token.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u) : [token]) {
+        // A mark after a separator stays with it: cut only between graphemes.
+        if (segments.containing(start).index === start) components.push(piece);
+        else components[components.length - 1] += piece;
+        start += piece.length;
+      }
       for (const part of components) {
         if (measure(part) <= limit) parts.push(part);
         else for (const { segment } of glyphs.segment(part)) parts.push(segment);

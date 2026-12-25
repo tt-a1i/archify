@@ -192,6 +192,23 @@ test('English identifiers, keycaps and East and Southeast Asian captions keep th
   }
 });
 
+test('decomposed Latin words stay whole beside marks shared with Thai and Japanese', () => {
+  // Thai or Katakana share U+0303, U+0305, U+0323 and U+0331 with Latin.
+  for (const word of ['niño'.normalize('NFD'), 'nx\u0305no', 'nạno'.normalize('NFD'), 'nḏno'.normalize('NFD')]) {
+    assert.deepEqual(stationLines(`Envía ${word} mañana`, 12), [`Envía ${word} `, 'mañana']);
+  }
+  for (const lines of [
+    ['ส่งคำขอที่', 'ยืนยันแล้', 'วไปที่นี่'],
+    ['サーバー', 'APIへ予約', 'リクエスト'],
+  ]) {
+    assert.deepEqual(stationLines(lines.join(''), 12), lines);
+  }
+});
+
+test('identifier separators keep their combining marks', () => {
+  assert.deepEqual(identifierLines('éé_\u0301ééé', 3, 4), ['éé', '_\u0301é', 'éé']);
+});
+
 test('Workflow cards and edge labels keep accented words whole', () => {
   const sublabel = 'Créneau souhaité et coordonnées vérifiées par téléphone';
   const label = 'Déclenche la réévaluation des créneaux libérés à la clôture';
