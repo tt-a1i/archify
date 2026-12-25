@@ -1081,7 +1081,12 @@ if (path.basename(output) === 'head.html') {
   const markerCandidate = marker + '.tmp';
   fs.writeFileSync(markerCandidate, output);
   fs.renameSync(markerCandidate, marker);
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  const release = process.env.ARCHIFY_TEST_RENDER_RELEASE;
+  const deadline = Date.now() + 10_000;
+  while (!fs.existsSync(release) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  if (!fs.existsSync(release)) throw new Error('timed out waiting for output-path race release');
 }
 fs.writeFileSync(output, '<!doctype html><svg role="img"></svg>');
 `);
@@ -1118,6 +1123,7 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
   fs.writeFileSync(base, source);
   fs.writeFileSync(head, '{"meta":{"output":"head.html"},"side":"head"}');
   const marker = path.join(cwd, 'renderer-started');
+  const release = path.join(cwd, 'renderer-release');
 
   const child = spawn(process.execPath, [
     path.join(installedBin, 'archify.mjs'),
@@ -1125,7 +1131,11 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
   ], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_TEST_RENDER_STARTED: marker },
+    env: {
+      ...process.env,
+      ARCHIFY_TEST_RENDER_STARTED: marker,
+      ARCHIFY_TEST_RENDER_RELEASE: release,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const close = new Promise((resolve) => child.once('close', resolve));
@@ -1142,6 +1152,8 @@ export const validateArchitectureDeltaHtml = () => ({ checksPassed: 1, checkCoun
     // Staging stays in the physical output directory when this alias is retargeted.
     fs.unlinkSync(linkedDirectory);
     fs.symlinkSync(inputDirectory, linkedDirectory, 'dir');
+    assert.equal(fs.realpathSync(linkedDirectory), fs.realpathSync(inputDirectory));
+    fs.writeFileSync(release, 'release');
 
     status = await close;
   } finally {
