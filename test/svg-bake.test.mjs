@@ -503,7 +503,7 @@ test('export-svg rejects bad arguments and renderer failures with structured rec
   assert.ok(!fs.existsSync(path.join(scratch, 'broken-light.svg')), 'no partial output on failure');
 });
 
-test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and unrelated notices while keeping required glyphs and licenses', () => {
+test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and unrelated notices while keeping required glyphs and licenses', async () => {
   const oflLicense = fs.readFileSync(path.join(skillRoot, 'assets', 'JetBrainsMono-OFL.txt'), 'utf8').trim();
   const makeSvg = (text, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" data-preset="classic"><text x="10" y="30" class="t-primary">${text}</text>${extra}</svg>`;
   const fontFaces = (svg) => [...styleText(svg).matchAll(/@font-face\s*\{[^}]*\}/g)].map((m) => ({
@@ -561,6 +561,34 @@ test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and
   const diffSvg = bakeSvg(makeSvg('Added', '<g data-node-id="a" data-change="added"><rect width="20" height="20"/></g>'), { theme: 'light', styles });
   assert.match(styleText(diffSvg), /\[data-change="added"\]/);
   assert.match(styleText(diffSvg), /\.c-change-swatch-added/);
+
+  // CDATA text contributes code points for font subsetting without decoding literal entity text.
+  const cdataSvg = bakeSvg(makeSvg('<![CDATA[Привет]]>'), { theme: 'light', styles });
+  assert.doesNotThrow(() => parseXml(cdataSvg));
+  assert.ok(fontFaces(cdataSvg).some((f) => f.family === 'JetBrains Mono' && /U\+0400-045F/.test(f.range)), 'CDATA Cyrillic must include Cyrillic JetBrains Mono subset');
+  const cdataLiteralEntitySvg = bakeSvg(makeSvg('<![CDATA[&#x041F;]]>'), { theme: 'light', styles });
+  assert.ok(!fontFaces(cdataLiteralEntitySvg).some((f) => f.family === 'JetBrains Mono' && /U\+0400-045F/.test(f.range)), 'literal entity text inside CDATA must not trigger Cyrillic subset');
+
+  // Root-level style Excalifont references keep Excalifont even on the classic preset.
+  const rootFontSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="font-family:Excalifont"><text x="10" y="25">Hello</text></svg>', { theme: 'light', styles });
+  assert.ok(fontFaces(rootFontSvg).some((f) => f.family === 'Excalifont'), 'root style Excalifont reference must keep Excalifont');
+
+  // Root-level theme variable references are baked before dropping the variable block.
+  const expectedLightText = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' }).get('--text');
+  const rootVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="color:var(--text)"><text x="10" y="25" fill="currentColor">A</text></svg>', { theme: 'light', styles });
+  assert.equal(rootAttributes(rootVarSvg).style, `color: ${expectedLightText}`);
+  assert.doesNotMatch(styleText(rootVarSvg), /svg\[data-theme="light"\]\s*\{/, 'resolved root var does not require variable block');
+
+  // Unresolved theme variable references in a body fallback retain the variable block.
+  const unresolvedVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--missing-custom, var(--bg))"/></svg>', { theme: 'light', styles });
+  assert.match(unresolvedVarSvg, /fill:\s*#/, 'nested fallback resolves cleanly');
+
+  // Inline-stage guard falls back to subprocess when host-read env keys differ from invocation env.
+  const { canInlineStage } = await import('../archify/renderers/shared/artifact-stages.mjs');
+  const seqRenderer = path.join(skillRoot, 'renderers', 'sequence', 'render-sequence.mjs');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_BRAND_ALLOW_PRIVATE: '0' }), (process.env.ARCHIFY_BRAND_ALLOW_PRIVATE ?? undefined) === '0');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS: '100' }), false);
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '1000' }), false);
 });
 
 test('export-svg produces identical Camo-safe SVG both in-process and via subprocess fallback', async () => {

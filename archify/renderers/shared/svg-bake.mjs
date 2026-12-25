@@ -449,12 +449,17 @@ function parseFontCss(fontCss) {
 const XML_ENTITY_MAP = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 function collectSvgCodePoints(body) {
-  const stripped = body
+  const codePoints = new Set();
+  const withoutIgnored = body
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]*>/g, '');
+    .replace(/<!--[\s\S]*?-->/g, '');
+  const withoutCdata = withoutIgnored.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, text) => {
+    for (const ch of text) codePoints.add(ch.codePointAt(0));
+    return '';
+  });
+  const stripped = withoutCdata.replace(/<[^>]*>/g, '');
   const decoded = stripped.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g, (match, dec, hex, named) => {
     if (dec) {
       const code = Number.parseInt(dec, 10);
@@ -466,7 +471,6 @@ function collectSvgCodePoints(body) {
     }
     return XML_ENTITY_MAP[named] ?? match;
   });
-  const codePoints = new Set();
   for (const ch of decoded) codePoints.add(ch.codePointAt(0));
   return codePoints;
 }
@@ -839,11 +843,42 @@ function withoutDrilldownNavigation(svg) {
   return parts.join('') + svg.slice(offset);
 }
 
+function bakeRootAttributes(attributes, variables) {
+  const lookup = (name) => variables.get(name) ?? null;
+  for (const [name, value] of attributes) {
+    if (name === 'style' && /(?:var\(|color-mix\()/.test(value)) {
+      const declarations = [];
+      for (const entry of splitTopLevel(value, ';')) {
+        const colon = entry.indexOf(':');
+        if (colon === -1) continue;
+        const property = entry.slice(0, colon).trim();
+        const rawValue = entry.slice(colon + 1).trim();
+        const resolved = substituteVariables(rawValue, lookup);
+        declarations.push(`${property}: ${resolved === null ? rawValue : compileColorMix(resolved)}`);
+      }
+      const baked = declarations.join('; ');
+      if (baked) attributes.set(name, baked);
+      else attributes.delete(name);
+    } else if (/^(?:fill|stroke|stop-color|flood-color|color)$/.test(name) && value.startsWith('var(')) {
+      const resolved = substituteVariables(value, lookup);
+      if (resolved !== null) attributes.set(name, compileColorMix(resolved));
+    }
+  }
+}
+
+function hasThemeVarReference(markup, variables) {
+  for (const match of markup.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+    if (variables.has(match[1])) return true;
+  }
+  return false;
+}
+
 export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = false, styles = loadViewerStyles(), switchable = false, feedbackLinks = true }) {
   if (!BAKE_THEMES.includes(theme)) throw new Error(`svg-bake: unsupported theme ${JSON.stringify(theme)}`);
   const { attributes, body: rawBody } = splitRootTag(withoutDrilldownNavigation(svg));
   const resolvedPreset = preset || attributes.get('data-preset') || 'classic';
   const variables = resolveThemeVariables(styles.rules, { theme, preset: resolvedPreset });
+  if (!switchable) bakeRootAttributes(attributes, variables);
   const body = switchable ? rawBody : bakeBodyStyles(rawBody, variables);
   const viewBox = parseViewBox(attributes.get('viewBox'));
   attributes.set('xmlns', 'http://www.w3.org/2000/svg');
@@ -853,6 +888,7 @@ export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = 
   attributes.set('data-preset', resolvedPreset);
   attributes.set('data-archify-bake', 'static');
   attributes.delete('data-animation');
+  const rootAttributeText = [...attributes.values()].join('\n');
   const presentAttributes = switchable ? null : collectPresentDataAttributes(body);
   if (presentAttributes) {
     for (const key of attributes.keys()) {
@@ -864,10 +900,12 @@ export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = 
     `svg { font-family: ${FONT_FALLBACK}; }`,
     ...collectSvgRules(styles.rules, { theme, preset: resolvedPreset, variables, switchable, presentAttributes }),
   ].join('\n');
-  const includeExcalifont = HAND_DRAWN_PRESETS.has(resolvedPreset) || /\bExcalifont\b/.test(body);
+  const includeExcalifont = HAND_DRAWN_PRESETS.has(resolvedPreset) || /\bExcalifont\b/.test(body) || /\bExcalifont\b/.test(rootAttributeText);
   const includeBrandMarks = /\bbrand-mark-|\bdata-brand-mark\b/.test(body);
   const embeddedFonts = switchable ? '' : subsetFontCss(styles.fontCss, { body, includeExcalifont });
-  const stylesheet = switchable ? css : `${embeddedFonts}\n${css}`;
+  const keepVariableBlock = !switchable && (hasThemeVarReference(body, variables) || hasThemeVarReference(rootAttributeText, variables));
+  const variableBlock = keepVariableBlock ? `\nsvg[data-theme="${theme}"] { ${[...variables].map(([name, value]) => `${name}: ${value};`).join(' ')} }` : '';
+  const stylesheet = switchable ? css : `${embeddedFonts}\n${css}${variableBlock}`;
   const background = `<rect class="archify-bake-background" x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeAttribute(variables.get('--bg') || '#ffffff')}"/>`;
   const pulse = animateFlow && FLOW_PULSE_TYPES.has(diagramType) ? flowPulseMarkup(body, variables) : '';
   if (pulse) attributes.set('data-archify-bake', 'animate-flow');
