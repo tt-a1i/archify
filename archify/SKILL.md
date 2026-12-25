@@ -241,10 +241,10 @@ Read [Code Analysis entry and investigation](modules/code-analysis/docs/USAGE.md
 for adapter prerequisites, coverage, headless checks and re-analysis.
 
 ```sh
-node bin/archify.mjs code-analysis prepare <repo-root> --out <analysis-dir> [--locale zh-CN|en] [--language ts|py|java|kotlin|go|rust|c|cpp]
+node bin/archify.mjs code-analysis prepare <repo-root> --out <analysis-dir> [--locale en|zh-CN|zh-TW] [--language ts|py|java|kotlin|go|rust|c|cpp]
 ```
 
-Use `--locale zh-CN` for Chinese conversations. Add `--ir <architecture.json>` only for an existing
+Use `--locale zh-CN` or `--locale zh-TW` for Chinese conversations. Add `--ir <architecture.json>` only for an existing
 relevant diagram or requested boundary alignment. Keep working-tree evidence (including uncommitted
 source) separate from authored commit evidence. Deliver `analysis/repo.analysis.html` with scoped
 observations and task-copy controls, or continue investigating here.
