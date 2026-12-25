@@ -1287,3 +1287,48 @@ test('erDiagram, classDiagram, and timeline enforce topology budgets', () => {
   const manyEvents = ['timeline', ...Array.from({ length: PARSER_LIMITS.maxTimelineEvents + 1 }, (_, i) => `2026-01-01 : Event ${i}`)].join('\n');
   assert.equal(parseMermaidToArchify(manyEvents).code, 'TOPOLOGY_BUDGET_EXCEEDED');
 });
+
+test('regression: timeline ignores prototype keys in MONTH_INDEX and preserves HH:MM followed by whitespace', () => {
+  const protoKey = parseMermaidToArchify('timeline\n  constructor 2026 : Init\n  2026 toString : Next');
+  assert.equal(protoKey.ok, true);
+  assert.equal(protoKey.diagram.events[0].at, '2026-01-01');
+  assert.equal(protoKey.diagram.events[0].detail, 'constructor 2026 — Init');
+  assert.equal(protoKey.diagram.events[1].at, '2026-01-31');
+  assert.equal(protoKey.diagram.events[1].detail, '2026 toString — Next');
+  assertSchemaValid(validateTimelineSchema, protoKey.diagram, 'timeline-proto-key');
+
+  const inlineClock = parseMermaidToArchify('timeline\n  2026-03-02T14:30:00Z : Event with 12:34 time : Follow-up');
+  assert.equal(inlineClock.ok, true);
+  assert.equal(inlineClock.stats.events, 2);
+  assert.equal(inlineClock.diagram.events[0].title, 'Event with 12:34 time');
+  assert.equal(inlineClock.diagram.events[1].title, 'Follow-up');
+  assertSchemaValid(validateTimelineSchema, inlineClock.diagram, 'timeline-inline-clock');
+});
+
+test('regression: classDiagram deduplicates attributes and converts interface realization of explicit class/abstract', () => {
+  const source = `classDiagram
+    class Iface {
+      <<interface>>
+      +id: string
+    }
+    class Impl {
+      <<abstract>>
+      +id: string
+      +id: string
+    }
+    Impl : +id: string
+    Iface ..|> Impl : uses`;
+  const res = parseMermaidToArchify(source);
+  assert.equal(res.ok, true);
+  assertSchemaValid(validateClassSchema, res.diagram, 'class-dup-and-realize');
+
+  const impl = res.diagram.types.find((t) => t.id === 'Impl');
+  assert.equal(impl.attributes.length, 1);
+  assert.equal(res.report.omittedAnnotations.filter((a) => a.kind === 'duplicate-attribute').length, 2);
+  assert.equal(res.diagram.relationships[0].kind, 'dependency');
+  assert.ok(res.warnings.some((w) => w.includes('cannot realize')));
+  assert.ok(res.warnings.some((w) => w.includes('duplicate attribute')));
+
+  const html = renderClassViaCli(res.diagram);
+  assert.match(html, /<svg\b/);
+});

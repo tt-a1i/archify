@@ -2042,9 +2042,10 @@ function parseErDiagram(lines, { title = 'Mermaid ER Diagram', titleOverride = f
         warnings.push(`Line ${line}: skipped self-referencing relationship on "${left.label}"; Archify's ERD renderer connects two distinct entities.`);
         continue;
       }
-      const fromCard = ERD_LEFT_MARKER_MAP[relMatch[2]];
+      const fromCard = Object.hasOwn(ERD_LEFT_MARKER_MAP, relMatch[2]) ? ERD_LEFT_MARKER_MAP[relMatch[2]] : null;
       const lineStyle = relMatch[3];
-      const toCard = ERD_RIGHT_MARKER_MAP[relMatch[4]];
+      const toCard = Object.hasOwn(ERD_RIGHT_MARKER_MAP, relMatch[4]) ? ERD_RIGHT_MARKER_MAP[relMatch[4]] : null;
+      if (!fromCard || !toCard) continue;
       const rawLabel = relMatch[6] != null ? unquote(relMatch[6]) : '';
       const relId = sanitizeId(`${left.id}_${right.id}`, usedRelIds, 'rel');
       const identifying = lineStyle === '--';
@@ -2192,7 +2193,7 @@ function parseClassMember(rawMember) {
   if (!text) return null;
 
   let visibility;
-  if (CLASS_VISIBILITY_MAP[text[0]]) {
+  if (Object.hasOwn(CLASS_VISIBILITY_MAP, text[0])) {
     visibility = CLASS_VISIBILITY_MAP[text[0]];
     text = text.slice(1).trim();
   }
@@ -2342,6 +2343,7 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
         kind: 'class',
         attributes: [],
         methods: [],
+        _attrNames: new Set(),
         _explicitKind: false,
       };
       if (activeNamespace) typeObj.sublabel = activeNamespace;
@@ -2357,6 +2359,20 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
       applyTruncateWithDetail(existing, 'label', display, 32, { kind: 'type', id: existing.id, warnings, report });
     }
     return existing;
+  }
+
+  function addClassMember(typeObj, parsed, line) {
+    if (parsed.memberKind === 'method') {
+      typeObj.methods.push(parsed.member);
+      return;
+    }
+    if (typeObj._attrNames.has(parsed.member.name)) {
+      report.omittedAnnotations.push({ line, kind: 'duplicate-attribute', text: `${typeObj.id}.${parsed.member.name}` });
+      warnings.push(`Line ${line}: skipped duplicate attribute "${parsed.member.name}" on type "${typeObj.label}".`);
+      return;
+    }
+    typeObj._attrNames.add(parsed.member.name);
+    typeObj.attributes.push(parsed.member);
   }
 
   function applyStereotype(typeObj, rawStereo) {
@@ -2388,8 +2404,7 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
         warnings.push(`Line ${line}: skipped unrecognized class member "${text.slice(0, 36)}".`);
         continue;
       }
-      if (parsed.memberKind === 'method') activeType.methods.push(parsed.member);
-      else activeType.attributes.push(parsed.member);
+      addClassMember(activeType, parsed, line);
       continue;
     }
 
@@ -2529,8 +2544,7 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
       }
       const parsed = parseClassMember(memberLine[2]);
       if (parsed) {
-        if (parsed.memberKind === 'method') t.methods.push(parsed.member);
-        else t.attributes.push(parsed.member);
+        addClassMember(t, parsed, line);
       } else {
         report.unsupportedSyntax.push({ line, text: text.slice(0, 80), reason: 'Skipped unrecognized class member.' });
         warnings.push(`Line ${line}: skipped unrecognized class member "${memberLine[2].slice(0, 36)}".`);
@@ -2564,14 +2578,23 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
     const toT = typesById.get(rel.to);
     if (!fromT || !toT) continue;
     if (rel.kind === 'realization') {
-      if (fromT.kind === 'interface' && toT.kind === 'interface') {
-        rel.kind = 'inheritance';
-        warnings.push(`Line ${rel._line}: interface-to-interface realization "${fromT.label} -> ${toT.label}" converted to inheritance.`);
+      if (fromT.kind === 'interface') {
+        if (toT.kind === 'interface') {
+          rel.kind = 'inheritance';
+          warnings.push(`Line ${rel._line}: interface-to-interface realization "${fromT.label} -> ${toT.label}" converted to inheritance.`);
+        } else if (!toT._explicitKind) {
+          toT.kind = 'interface';
+          rel.kind = 'inheritance';
+          warnings.push(`Line ${rel._line}: promoted "${toT.label}" to <<interface>> and converted realization from interface "${fromT.label}" to inheritance.`);
+        } else {
+          rel.kind = 'dependency';
+          warnings.push(`Line ${rel._line}: interface "${fromT.label}" cannot realize ${toT.kind} "${toT.label}"; converted to dependency.`);
+        }
       } else if (toT.kind !== 'interface') {
         if (!toT._explicitKind) {
           toT.kind = 'interface';
           warnings.push(`Line ${rel._line}: promoted "${toT.label}" to <<interface>> because it is the target of a realization relationship.`);
-        } else if (fromT.kind !== 'interface') {
+        } else {
           rel.kind = 'inheritance';
           warnings.push(`Line ${rel._line}: realization target "${toT.label}" is declared as ${toT.kind}; converted to inheritance.`);
         }
@@ -2604,7 +2627,7 @@ function parseClassDiagram(lines, { title = 'Mermaid Class Diagram', titleOverri
   disambiguateCollidingLabels(types, { field: 'label', max: 32, kind: 'type', report, warnings });
   disambiguateCollidingLabels(relationships, { field: 'label', max: 28, kind: 'relationship', report, warnings });
 
-  const cleanTypes = types.map(({ _explicitKind, _origLabels, ...rest }) => {
+  const cleanTypes = types.map(({ _attrNames, _explicitKind, _origLabels, ...rest }) => {
     if (!rest.attributes.length) delete rest.attributes;
     if (!rest.methods.length) delete rest.methods;
     return rest;
@@ -2711,11 +2734,11 @@ function parseTimelinePeriod(raw) {
   }
   // Month YYYY or YYYY Month
   const my = text.match(/^([A-Za-z]+)\s+(\d{4})$/);
-  if (my && MONTH_INDEX[my[1].toLowerCase()]) {
+  if (my && Object.hasOwn(MONTH_INDEX, my[1].toLowerCase())) {
     return { at: formatDateYmd(Number(my[2]), MONTH_INDEX[my[1].toLowerCase()], 1), precision: 'date', approximate: true };
   }
   const ymWord = text.match(/^(\d{4})\s+([A-Za-z]+)$/);
-  if (ymWord && MONTH_INDEX[ymWord[2].toLowerCase()]) {
+  if (ymWord && Object.hasOwn(MONTH_INDEX, ymWord[2].toLowerCase())) {
     return { at: formatDateYmd(Number(ymWord[1]), MONTH_INDEX[ymWord[2].toLowerCase()], 1), precision: 'date', approximate: true };
   }
   return null;
@@ -2741,7 +2764,7 @@ function splitTimelineColonParts(line) {
     if (/\d{2}T\d{2}$/.test(before) || /T\d{2}:\d{2}$/.test(before) || /:\d{2}$/.test(before)) continue;
     if (/\+\d{2}$/.test(before) || /-\d{2}$/.test(before)) continue;
     if (/https?$/i.test(before) && after.startsWith('//')) continue;
-    if (/^\d{2}(?:[:.Z+-]|$)/.test(after) && /\d{2}$/.test(before)) continue;
+    if (/^\d{2}(?:[:.Z+\-\s]|$)/.test(after) && /\d{2}$/.test(before)) continue;
     parts.push(line.slice(start, i).trim());
     start = i + 1;
   }
