@@ -4,14 +4,14 @@ export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, v
 export const gridStationGaps = { start: 10, tip: 16, border: 6, verticalStart: 8, verticalTip: 15 };
 // Wrap at the ordinary gap. Allow an indivisible path segment up to
 // one extra departure inset before asking the router for a detour.
-const preferredGapX = 116;
-export const maxGapX = preferredGapX + gridStationGaps.start;
+const preferredGapX = 108;
+export const maxGapX = preferredGapX + 14;
 export const gridMargin = 40;
 export const gridTopMargin = 20;
 
 export function gridBoundaryInsets(pad) {
-  return pad === undefined ? { side: 20, top: 26, bottom: 16 }
-    : { side: pad, top: Math.max(pad, 24), bottom: 16 };
+  return pad === undefined ? { side: 18, top: 26, bottom: 18 }
+    : { side: pad, top: Math.max(pad, 24), bottom: 18 };
 }
 
 export function cardHeight(c) {
@@ -33,15 +33,16 @@ function advance(text, font) {
   return em * font;
 }
 
-export function gridCardSize(c, { dense = false, compactRows = false } = {}) {
+export function gridCardSize(c, { dense = false, fourCol = false, compactRows = false } = {}) {
   const drilldown = c.href || c.drilldowns?.length;
   const rich = Boolean(c.sublabel || c.tag);
   // Rich adaptive-grid cards pair a 36px rounded-square icon tile with
   // an aligned single-line title + subtitle column (~74px horizontal chrome).
   const chrome = rich ? (dense ? (drilldown ? 80 : 66) : (drilldown ? 88 : 74)) : (drilldown ? 62 : 48);
   const subtitle = advance(c.sublabel, dense ? 11 : 11.5);
-  const richFloor = dense ? 192 : 220;
-  const subtitleCap = dense ? 198 : 244;
+  const richFloor = dense ? 192 : (fourCol ? 216 : 220);
+  const subtitleCap = dense ? 198 : (fourCol ? 226 : 244);
+  const maxWidth = fourCol ? 228 : 256;
   const width = Math.max(
     rich ? richFloor : 120,
     advance(c.label, 14) + (c.brand ? chrome + 20 : chrome),
@@ -50,7 +51,7 @@ export function gridCardSize(c, { dense = false, compactRows = false } = {}) {
   );
   const baseSublabelH = compactRows ? 70 : 76;
   const height = c.tag ? (compactRows ? 80 : 86) : c.sublabel ? (drilldown ? baseSublabelH + 2 : baseSublabelH) : 60;
-  return [Math.min(Math.ceil(width), 256), height];
+  return [Math.min(Math.ceil(width), maxWidth), height];
 }
 
 let words;

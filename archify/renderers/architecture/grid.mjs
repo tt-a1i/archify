@@ -50,8 +50,10 @@ export function planGrid(arch) {
   const colCount = new Set(gridCells.map(c => c.col)).size;
   const rowCount = new Set(gridCells.map(c => c.row)).size;
   const dense = colCount >= 5;
+  const fourCol = colCount === 4;
   const compactRows = rowCount >= 4;
-  const entries = gridCells.map(c => [c, c.size ?? gridCardSize(c, { dense, compactRows })]);
+  const entries = gridCells.map(c => [c, c.size ?? gridCardSize(c, { dense, fourCol, compactRows })]);
+  const hasRichRows = entries.some(([, [, h]]) => h >= 72);
   const cells = new Map(entries.map(([c]) => [c.id, c]));
   const stations = new Map();
   for (const edge of arch.connections ?? []) {
@@ -109,7 +111,7 @@ export function planGrid(arch) {
       // Harmonize near-equal rich columns and non-tag rows so cards align into
       // crisp, uniform tracks without inflating narrow label-only or tagged tracks.
       const richFloor = axis ? 66 : 200;
-      const cap = axis ? 84 : (indices.length >= 5 ? 228 : 252);
+      const cap = axis ? 84 : (indices.length >= 5 ? 228 : (fourCol ? 228 : 252));
       const tolerance = axis ? 14 : 18;
       const taggedRow = axis ? new Set(entries.filter(([c]) => c.tag).map(([c]) => c.row)) : null;
       const eligible = indices.filter(i => (!taggedRow || !taggedRow.has(i)) && result[i].size >= richFloor && result[i].size <= cap);
@@ -129,7 +131,7 @@ export function planGrid(arch) {
       // so the full diagram renders at ~100% 1:1 scale inside 1440x900.
       const baseMargin = axis
         ? (topInset ? 38 : (compactRows ? gridTopMargin : 28))
-        : (colCount >= 4 && topInset ? 24 : gridMargin);
+        : (colCount >= 4 && topInset ? 22 : gridMargin);
       grid.origin[axis] = baseMargin + topInset;
     }
     const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
@@ -144,7 +146,7 @@ export function planGrid(arch) {
       const rim = beforeRim === undefined && afterRim === undefined
         ? undefined
         : (beforeRim ?? 0) + (afterRim ?? 0);
-      const minRim = axis ? 28 : (colCount >= 4 ? 20 : 30);
+      const minRim = axis ? 28 : (colCount >= 4 ? 18 : 30);
       track.gap = raw[gap] !== undefined
         ? raw[gap] + cellPitchBuffer
         : track.gap + (rim === undefined ? 0 : Math.max(minRim, rim));
@@ -153,8 +155,8 @@ export function planGrid(arch) {
     }
     return result;
   }
-  grid.columns = tracks(0, 'col', 'cellW', 'gapX', colCount >= 4 ? 82 : 90);
-  grid.rows = tracks(1, 'row', 'cellH', 'gapY', compactRows ? 70 : 76);
+  grid.columns = tracks(0, 'col', 'cellW', 'gapX', fourCol ? 74 : (colCount >= 5 ? 82 : 90));
+  grid.rows = tracks(1, 'row', 'cellH', 'gapY', compactRows ? 70 : (hasRichRows ? 104 : 74));
   return { grid, stations };
 }
 

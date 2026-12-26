@@ -136,9 +136,9 @@ export function edgeCaptionBox(edge, [lx, ly], { wrap = true, spacious = false }
   const longest = parts ? Math.max(...parts.map(textUnits)) : units;
   if (spacious) {
     const leading = 15;
-    const width = Math.max(40, Math.ceil(longest * 5.6 + 16)) + changeEdgeLabelExtraWidth(edge);
+    const width = Math.max(44, Math.ceil(longest * 5.6 + 18)) + changeEdgeLabelExtraWidth(edge);
     const extra = parts ? (parts.length - 1) * leading : 0;
-    const height = 20 + extra;
+    const height = 22 + extra;
     return {
       x: lx - width / 2, y: ly - height / 2 - 3, width, height, lx, ly,
       parts, ...(parts ? { leading } : {}),

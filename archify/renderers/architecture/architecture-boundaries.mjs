@@ -220,7 +220,7 @@ export function createBoundaryLayout({
         maxY = Math.max(maxY, rect.y + rect.height);
       }
     }
-    const rightMargin = adaptiveGrid && candidateBoundaries.length ? 26 : layout.margin;
+    const rightMargin = adaptiveGrid && candidateBoundaries.length ? 22 : layout.margin;
     let width = Math.ceil(maxX + rightMargin);
     let footprint = legendFootprint(architectureLegendEntries, {
       width: Math.max(1, width - layout.margin * 2),

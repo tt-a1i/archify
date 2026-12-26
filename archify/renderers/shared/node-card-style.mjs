@@ -47,13 +47,14 @@ export function adaptiveGridStyle() {
   const frameLabel = '[data-graph-role="structural-frame-label-mask"]';
   const edgePill = 'g[data-edge-from] > rect.c-pill';
   return `        <style>
-          ${darkModern} { --frontend-stroke: #38bdf8; --cloud-stroke: #fbbf24; --security-stroke: #fb7185; --canvas-dot: rgba(148,163,184,0.09); }
+          ${darkModern} { --frontend-stroke: #38bdf8; --cloud-stroke: #f59e0b; --security-stroke: #fb7185; --canvas-dot: rgba(148,163,184,0.09); }
           ${root} [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
           ${root} [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
           ${root} [data-frame-tone="frontend"] { --cloud-stroke: var(--frontend-stroke); }
           ${root} [data-frame-tone="security"] { --cloud-stroke: var(--security-stroke); }
-          ${modern} .c-region { fill: color-mix(in srgb, var(--cloud-stroke) 4%, transparent); stroke: color-mix(in srgb, var(--cloud-stroke) 58%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.15px; }
-          ${modern} ${frameLabel} { rx: 8px; fill: color-mix(in srgb, var(--cloud-stroke) 15%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 48%, var(--mask)); stroke-width: .95px; }
+          ${modern} .c-region { fill: color-mix(in srgb, var(--cloud-stroke) 3.5%, transparent); stroke: color-mix(in srgb, var(--cloud-stroke) 48%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.15px; }
+          ${modern} .c-region:is([data-frame-tone="database"], [data-frame-tone="frontend"], [data-frame-tone="security"]) { stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke)); }
+          ${modern} ${frameLabel} { rx: 8px; fill: color-mix(in srgb, var(--cloud-stroke) 14%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 44%, var(--mask)); stroke-width: .95px; }
           ${lightModern} ${frameLabel} { fill: color-mix(in srgb, var(--cloud-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 36%, var(--mask)); }
           ${modern} [data-composition-frame-kind="security-group"] > ${frameLabel} { fill: color-mix(in srgb, var(--security-stroke) 12%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask)); }
 ${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 78%, var(--mask)); stroke-width: 1.3px; }`).join('\n')}
@@ -66,7 +67,7 @@ ${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-bad
           ${modern} .a-default { stroke-width: 1.25px; opacity: .88; }
           ${modern} .a-security { stroke-width: 1.55px; stroke-dasharray: 5 4; }
           ${modern} .a-dashed { stroke-width: 1.4px; stroke-dasharray: 4 4; }
-          ${modern} ${edgePill} { rx: 10px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
+          ${modern} ${edgePill} { rx: 11px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
           ${modern} ${edgePill}[data-pill-multiline] { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
           ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .64; }
           ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .66; }
