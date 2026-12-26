@@ -158,7 +158,7 @@ Never install or update on your own initiative.
 
 | Type | Use for | Schema | Example |
 |---|---|---|---|
-| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-auto.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
+| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-grid.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
 | `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
 | `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |

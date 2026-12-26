@@ -291,7 +291,7 @@ test('cli: doctor detects missing or invalid draft guide dependencies', () => {
     },
     {
       name: 'missing architecture draft example',
-      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-auto.architecture.json')),
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-grid.architecture.json')),
       stdout: /\[missing\] Draft guide \(architecture:/,
       stderr: /1 required file missing\./,
     },
@@ -374,7 +374,7 @@ test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and re
     {
       name: 'empty object draft example',
       mutate: (root) => {
-        fs.writeFileSync(path.join(root, 'examples/web-app-auto.architecture.json'), '{}');
+        fs.writeFileSync(path.join(root, 'examples/web-app-grid.architecture.json'), '{}');
       },
       stdout: /\[invalid\] Draft guide \(architecture: invalid architecture draft example/,
       stderr: /1 runtime check failed\./,

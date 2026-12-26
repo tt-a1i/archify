@@ -52,6 +52,10 @@ test('draft schemas resolve every local and transitive common $ref from the guid
     ajv.addSchema({ $id: common.$id, $defs: definitions });
     const validate = ajv.compile(schema);
     assert.ok(validate(example), `${type}: ${JSON.stringify(validate.errors)}`);
+    if (type === 'architecture') {
+      assert.deepEqual(example.layout, { mode: 'grid' });
+      assert.ok(example.components.every(c => Number.isInteger(c.row) && Number.isInteger(c.col)));
+    }
   }
 });
 

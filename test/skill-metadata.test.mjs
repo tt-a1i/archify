@@ -50,7 +50,7 @@ test('literal packaged-skill path references resolve inside the installed skill 
   }
 });
 
-test('native routes use matching schemas and examples, with automatic Architecture layout', () => {
+test('native routes use matching schemas and examples, with zero-pixel Architecture layouts', () => {
   const router = skill.split(/^## Type router\r?$/m)[1]?.split(/^## /m)[0] ?? '';
   const rows = router.split('\n');
   for (const type of NATIVE_DIAGRAM_TYPES) {
@@ -61,17 +61,26 @@ test('native routes use matching schemas and examples, with automatic Architectu
     for (const file of examples) {
       const diagram = JSON.parse(readFileSync(path.join(skillRoot, file), 'utf8'));
       assert.equal(diagram.diagram_type, type, file);
-      if (type === 'architecture') assertAutomaticLayout(diagram, file);
+      if (type === 'architecture') {
+        assertZeroPixelArchitecture(diagram, file, file.includes('-grid.') ? 'grid' : 'auto');
+      }
     }
   }
 
-  function assertAutomaticLayout(diagram, file) {
-    assert.deepEqual(diagram.layout, { mode: 'auto' }, file);
+  function assertZeroPixelArchitecture(diagram, file, expectedMode) {
+    assert.deepEqual(diagram.layout, { mode: expectedMode }, file);
     function assertOmitted(object, fields) {
       for (const field of fields) assert.ok(!Object.hasOwn(object, field), `${file} must omit ${field}`);
     }
+    assertOmitted(diagram.layout, ['origin', 'gapX', 'gapY', 'cellW', 'cellH']);
     assertOmitted(diagram.meta, ['viewBox', 'animation', 'visual_preset', 'subtitle']);
-    for (const node of diagram.components) assertOmitted(node, ['pos', 'row', 'col', 'size']);
+    for (const node of diagram.components) {
+      assertOmitted(node, expectedMode === 'grid' ? ['pos', 'size'] : ['pos', 'row', 'col', 'size']);
+      if (expectedMode === 'grid') {
+        assert.ok(Number.isInteger(node.row) && node.row >= 0, `${file}: ${node.id} needs integer row`);
+        assert.ok(Number.isInteger(node.col) && node.col >= 0, `${file}: ${node.id} needs integer col`);
+      }
+    }
     for (const boundary of diagram.boundaries ?? []) assertOmitted(boundary, ['pad']);
     for (const edge of diagram.connections ?? []) {
       assertOmitted(edge, [

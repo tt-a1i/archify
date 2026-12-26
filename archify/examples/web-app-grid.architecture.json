@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Checkout and receipt delivery",
+    "locale": "en",
+    "output": "web-app-grid.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "grid" },
+  "components": [
+    { "id": "shop", "type": "frontend", "label": "Storefront", "sublabel": "Browser checkout", "row": 1, "col": 0 },
+    { "id": "api", "type": "backend", "label": "Orders API", "sublabel": "Prices and totals", "row": 0, "col": 1 },
+    { "id": "queue", "type": "messagebus", "label": "Receipt queue", "sublabel": "Order snapshots", "row": 1, "col": 1 },
+    { "id": "worker", "type": "backend", "label": "Receipt worker", "sublabel": "Email templates", "row": 2, "col": 1 },
+    { "id": "catalog", "type": "database", "label": "Catalog", "sublabel": "Current prices", "row": 0, "col": 3 },
+    { "id": "orders", "type": "database", "label": "Order ledger", "sublabel": "PostgreSQL", "row": 1, "col": 3 },
+    { "id": "mail", "type": "external", "label": "Mail provider", "sublabel": "Transactional email", "row": 2, "col": 3 }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Checkout runtime", "wraps": ["api", "queue", "worker"] },
+    { "kind": "security-group", "label": "Order storage", "wraps": ["catalog", "orders"] }
+  ],
+  "connections": [
+    { "id": "checkout", "from": "shop", "to": "api", "label": "Submit cart", "variant": "emphasis" },
+    { "id": "prices", "from": "api", "to": "catalog", "label": "Read prices" },
+    { "id": "commit", "from": "api", "to": "orders", "label": "Save order", "variant": "emphasis" },
+    { "id": "confirmation", "from": "api", "to": "shop", "label": "Order ID" },
+    { "id": "enqueue", "from": "api", "to": "queue", "label": "Queue on commit", "variant": "dashed" },
+    { "id": "consume", "from": "queue", "to": "worker", "label": "Receipt job", "variant": "dashed" },
+    { "id": "send", "from": "worker", "to": "mail", "label": "Send email" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Order confirmation", "items": ["The API calculates the total from catalog prices.", "The browser gets an order ID once the order is saved."] },
+    { "dot": "emerald", "title": "Receipt delivery", "items": ["The worker uses the prices recorded at checkout.", "Mail retries do not create new orders."] }
+  ]
+}

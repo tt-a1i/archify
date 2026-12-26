@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // Native examples can contain pins. Use the checklist for fresh drafts.
 const examples = {
-  architecture: 'web-app-auto',
+  architecture: 'web-app-grid',
   workflow: 'agent-tool-call',
   sequence: 'cache-miss-request',
   dataflow: 'product-analytics',
