@@ -25,7 +25,7 @@ for (const lang of ['en', 'zh']) {
     for (const term of lang === 'en' ? ['Mermaid'] : ['Mermaid', '架构图', 'draw.io', 'D2', 'ProcessOn']) {
       assert.ok(title.includes(term), `${lang}: compare title includes ${term}`);
     }
-    if (lang === 'en') assert.match(title, /^Mermaid Alternatives for AI Coding Agents/);
+    if (lang === 'en') assert.match(title, /^Mermaid Alternatives for AI Agents/);
     const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
     const article = all.find(node => node.tagName === 'article');
     assert.ok(article, file);

@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI Agent 交互式绘图工具 —— 把想法、文档或代码仓库变成经过校验的可交互 HTML 图表。</h3>
+<h3 align="center">AI Agent 可交互、可编辑的绘图工具 —— 把想法、文档或代码仓库变成支持离线 <code>Shift+E</code> Direct Edit 的可校验 HTML 图表。</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive and editable diagrams" width="960" /></p>
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互 HTML 图表，支持离线编辑与分享；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互、可编辑 HTML 图表，支持离线 <code>Shift+E</code> Direct Edit（7 种图型可拖拽；<code>sequence</code>、<code>timeline</code> 与 <code>waterfall</code> 保持 <code>labels</code> 模式；存储可用时支持恢复 <code>localStorage</code> 草稿与导出 <code>.patch.json</code>）；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
-<p align="center"><strong>10 种原生图型 · 离线 Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与 .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+<p align="center"><strong>10 种原生图型 · 离线 Shift+E Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与仅 CLI .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+
+<p align="center"><strong>浏览器免安装体验：</strong> <a href="https://archify.si/zh/mermaid-editor"><strong>打开 Mermaid 编辑器 →</strong></a> —— 粘贴 Mermaid 图表（<code>flowchart</code>、<code>sequenceDiagram</code>、<code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>），全程纯前端本地转为可编辑 HTML、确定性 SVG 与 <code>.excalidraw</code>，无需安装、不上传代码或图表数据。</p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 
