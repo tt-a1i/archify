@@ -75,20 +75,7 @@ snapshot in four ways.
   `archify-pr-action`; the shipped GitHub Action for automated CI PR architecture
   diffs and drift checks is **`archify-action`** at
   `integrations/github-action/action.yml`).
-- **Current capabilities**: opt-in offline **Direct Edit mode** (`#1807`:
-  magnetic alignment guides, multi-select, inline styling, undo/reset, JSON patch
-  recovery); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`,
-  `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors,
-  +28 semantic icons, and Tree Style V2 (`#1810`, `#1835`, `#1865`, `#1867`);
-  native offline **`.excalidraw` export** (`archify export-excalidraw` CLI &
-  Viewer, `#1809`) and editable **`.pptx` Story decks** (`archify story pptx`,
-  `#1791`, `#1792`) with Stage presenter step mode; **`archify-action`**
-  (`#1790`, `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`,
-  `fail-on-drift`, sticky PR comments) and GitLab MR Story walkthroughs (`#1604`);
-  **Kotlin** Code Analysis (`#1509`, 8 language adapters total); **10 bundled
-  Viewer locales** (`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`); CJK
-  wrapping & Slices 1–6 automatic layout/routing overhaul; and repository
-  `inspect` / `draft` / `build` CLI workflows with arrow source provenance.
+- **Current capabilities**: **editable AI architecture diagrams** with opt-in offline **`Shift+E` Direct Edit** built into every generated standalone HTML diagram and gallery demo (7 movable types: `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` with magnetic alignment guides, multi-select, inline styling, undo/reset; `sequence`, `timeline`, and `waterfall` stay in `labels` mode to lock coordinate geometry; clicking **Done** keeps current edits without overwriting disk files, with recoverable browser-local drafts (`localStorage` when available) — export `.patch.json` to save back); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`, `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors, +28 semantic icons, and Tree Style V2 (`#1810`, `#1835`, `#1865`, `#1867`); native offline **`.excalidraw` export** (`archify export-excalidraw` CLI & Viewer, `#1809`) and CLI-only editable **`.pptx` Story decks** (`archify story pptx`, `#1791`, `#1792`) with Stage presenter step mode; **`archify-action`** (`#1790`, `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`, `fail-on-drift`, sticky PR comments) and GitLab MR Story walkthroughs (`#1604`); **Kotlin** Code Analysis (`#1509`, 8 language adapters total); **10 bundled Viewer locales** (`en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR`); CJK wrapping & Slices 1–6 automatic layout/routing overhaul; and repository `inspect` / `draft` / `build` CLI workflows with arrow source provenance.
   Treat older articles citing "five diagram types" or legacy shorthand install
   snippets as describing early September 2026 snapshots rather than the current
   release.
@@ -97,8 +84,8 @@ snapshot in four ways.
 “五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
 首发阶段。Archify 现已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
 `tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**、
-可选离线 **Direct Edit** 直接编辑模式、**8 套 SVG 预设**（含 `sketch`/`pastel`/
-`playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与可编辑 **`.pptx`
+可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿并导出 `.patch.json`）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
+`playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与仅 CLI 可编辑 **`.pptx`
 Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分析（共 8 个语言适配器）、
 **10 套内置查看器语言**、Slices 1–6 自动布局/路由与中文换行重构、`inspect`/`draft`/
 `build` 仓库调查 CLI 与箭头源码溯源，以及随仓库发布的 GitHub Action **`archify-action`**
@@ -153,15 +140,18 @@ unless the reader has saved a Live preference.
   Stripe/Linear connectors and Tree Style V2 haloed junctions.
 - In standalone HTML, opt into offline **Direct Edit** (`Shift+E`) to adjust
   text and styles, select multiple nodes or drag them with magnetic alignment
-  guides. Sequence, Timeline and Waterfall lock positions. You can undo or
-  reset edits. **Done** keeps changes in the current session. Reopening shows
-  the original. Copy or download the JSON patch to reapply it later in Edit.
-  The HTML file and typed source stay unchanged.
+  guides. Seven types (`architecture`, `workflow`, `dataflow`, `lifecycle`,
+  `erd`, `class`, `tree`) are `movable`; `sequence`, `timeline`, and
+  `waterfall` stay in `labels` mode to lock coordinate geometry. You can undo
+  or reset edits. Clicking **Done** keeps current edits without overwriting
+  disk files, with recoverable browser-local drafts (`localStorage` when
+  available). Export or copy `.patch.json` to commit or reapply changes later;
+  the HTML file and typed source stay unchanged.
 - Use **Export → Excalidraw** or `archify export-excalidraw` to save an editable
   `.excalidraw` scene offline, preserving ERD field change markers. Other
-  exports include PNG, JPEG, WebP, SVG, WebM/MP4 and editable `.pptx` Story
-  decks where supported. Agents can extend the HTML with links or custom
-  interactions such as the check-ins in the Shanghai CityWalk guide.
+  exports include PNG, JPEG, WebP, SVG, WebM/MP4 and CLI-only editable `.pptx`
+  Story decks (`archify story pptx`). Agents can extend the HTML with links or
+  custom interactions such as the check-ins in the Shanghai CityWalk guide.
 
 Keep the typed source for revisions. Validation covers the artifact (schema,
 geometry, routing and inspection output). It does not prove every real-world
@@ -178,9 +168,9 @@ retry once with that evidence and report any remaining gap.
 8 套 SVG 预设，默认从静止模式（Still）开始，除非读者已保存动态模式（Live）偏好。
 架构图、工作流、时序图、数据流和生命周期图可选 49 个可见语义图标（另含 `none`）。独立页面中按
 `Shift+E` 可开启离线 Direct Edit，支持磁吸对齐、多选、改文字和样式、撤销与重置。
-时序图、时间线和瀑布图锁定位置。点「完成」后改动保留在当前页面，重新打开仍显示原图。
-复制或下载 JSON 补丁即可稍后重新应用，HTML 和源稿保持不变。还可离线导出
-PNG/JPEG/WebP/SVG/WebM/MP4、可编辑的 `.excalidraw` 文件和 `.pptx` Story 幻灯片。
+时序图、时间线和瀑布图保持 `labels` 模式锁定坐标，其余 7 种图型支持拖拽移动。点 **Done**（完成）后修改保留且不覆写源文件，浏览器本地草稿（支持 `localStorage` 时）可再次恢复。
+复制或下载 `.patch.json` 补丁即可稍后重新应用或提交写回，HTML 和源稿保持不变。还可离线导出
+PNG/JPEG/WebP/SVG/WebM/MP4、可编辑的 `.excalidraw` 文件和仅 CLI 提供的 `.pptx` Story 幻灯片。
 
 ### 2.2 One-page explainer (4 visual styles + synced diagram panels)
 
@@ -547,8 +537,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
 - https://archify.si/cases/git-architecture-review — four-tool Git architecture review comparison (Mermaid vs draw.io vs D2 vs Archify) on real PR tt-a1i/pr-lens-demo#5.
 - https://archify.si/zh/cases/git-architecture-review — 中文四方 Git 架构评审实测（Mermaid、draw.io、D2 与 Archify 对比同一真实 PR）。
-- https://archify.si/mermaid-editor — 100% client-side Mermaid to Archify editor (flowchart/graph, sequenceDiagram, stateDiagram-v2) powered by Archify's native layout engine (not Dagre), with 8 presets (4 hand-drawn), SVG download, and .excalidraw export.
-- https://archify.si/zh/mermaid-editor — 纯前端 Mermaid 转 Archify 在线编辑器（支持 flowchart/graph、sequenceDiagram、stateDiagram-v2），浏览器端直接运行 Archify 原生确定性布局引擎（非 Dagre），支持 8 套预设、SVG 下载与 .excalidraw 导出。
+- https://archify.si/mermaid-editor — 100% client-side Mermaid to Archify editor (flowchart/graph, sequenceDiagram, stateDiagram-v2) powered by Archify's native layout engine (not Dagre), with live Shift+E Direct Edit (movable drag for workflow/lifecycle; labels mode for sequence), 1-click standalone editable HTML download, 8 presets (4 hand-drawn), SVG download, and .excalidraw export.
+- https://archify.si/zh/mermaid-editor — 纯前端 Mermaid 转 Archify 在线编辑器（支持 flowchart/graph、sequenceDiagram、stateDiagram-v2），浏览器端直接运行 Archify 原生确定性布局引擎（非 Dagre），内置 Shift+E 在线微调（workflow/lifecycle 支持拖拽，sequence 锁定列改字）、一键下载离线可编辑 HTML、8 套预设、SVG 下载与 .excalidraw 导出。
 
 ### 7.1 Task-level answers bound to verified Gallery artifacts
 

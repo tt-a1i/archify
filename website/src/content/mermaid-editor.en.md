@@ -24,10 +24,10 @@ Unsupported Mermaid headers (`gantt`, `pie`, `mindmap`, `gitGraph`, `journey`, `
 | Zero install, runs 100% locally in browser | Yes | Local Node.js CLI via Claude Code, Codex, Cursor, or OpenCode |
 | Diagram types | 6 (`workflow`, `sequence`, `lifecycle`, `erd`, `class`, `timeline`) | All 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`) |
 | Visual presets | All 8 presets (4 engineering + 4 hand-drawn) | All 8 presets + 10 bundled Viewer locales |
-| Export formats | Standalone offline editable `.html` (`Shift+E`), `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI editable `.pptx` Story decks, Story video export |
+| Export formats | Standalone offline editable `.html` (`Shift+E`), `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI-only editable `.pptx` Story decks, Story video export |
 | Source-backed codebase maps & PR diffs | Not included | 8-language static Code Analysis & `archify-action` CI drift checks |
-| Offline `Shift+E` Direct Edit | Live in browser (`movable` drag for `workflow`/`lifecycle`; `labels` mode for `sequence`) | Full drag, label edit, connector adjustment & undo/redo across editable types |
+| Offline `Shift+E` Direct Edit | Live in browser (`movable` drag for `workflow`/`lifecycle`; `labels` mode for `sequence`) | Built into every generated standalone HTML & Gallery demo: 7 `movable` types with magnetic guides; `sequence`/`timeline`/`waterfall` stay in `labels` mode; **Done** keeps edits without overwriting source files, with recoverable local drafts & `.patch.json` export |
 
 ## Next steps
 
-Compare when to keep inline Mermaid versus switch on the [Mermaid Alternative guide](mermaid-alternative.html), inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), weigh Archify against draw.io, Excalidraw, and D2 on [Compare](compare.html), or explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html).
+Try live `Shift+E` Direct Edit right above in this browser editor (or in any standalone [Gallery demo](gallery.html)), compare when to keep inline Mermaid versus switch on the [Mermaid Alternative guide](mermaid-alternative.html), inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), weigh Archify against draw.io, Excalidraw, and D2 on [Compare](compare.html), or explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html).
