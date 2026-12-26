@@ -31,8 +31,8 @@ const descriptions = {
     zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   benchmark: {
-    en: ['Agent Diagram Benchmark — Archify v3.4.0 Deterministic Replay', 'Reproducible deterministic replay benchmark for Archify v3.3.5 to v3.4.0 across 41 diagrams, plus verified workflow comparisons vs Mermaid & D2.'],
-    zh: ['Agent 画图基准测试：Archify v3.4.0 可复现确定性回放与能力对照', '可复现的 Archify v3.3.5 至 v3.4.0 确定性回放基准测试：覆盖 41 份内置示例与 12 节点重试流程图（含几何指标、诊断清零与诚实回归披露），并附与 Mermaid、draw.io、Excalidraw、D2 的文档能力对照及复现命令。'],
+    en: ['Diagram Benchmark: Archify vs Mermaid, D2, Graphviz & PlantUML', 'Real 5-tool × 12-task SVG benchmark (Archify, Mermaid, D2, Graphviz, PlantUML) in pinned Docker, plus Archify v3.4.0 replay & honest trade-offs.'],
+    zh: ['画图工具基准实测：Archify 对比 Mermaid、D2、Graphviz 与 PlantUML', '固定 Docker 环境下 5 大引擎 × 12 项等价任务的真实 SVG 几何基准实测（Archify、Mermaid CLI、D2、Graphviz 与 PlantUML），公开交叉、重叠、裁切、foreignObject 盲区与耗时权衡，并列 Archify v3.4.0 确定性回放。'],
   },
   'mermaid-alternative': {
     en: ['Mermaid Alternative for AI Coding Agents | Archify', 'When to keep Mermaid vs switch to Archify: 12-node retry replay (4→1 short segs, 8→12 px), offline Shift+E Direct Edit, source provenance & .excalidraw.'],
@@ -114,7 +114,7 @@ const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'cla
 export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
-  benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-23' },
   'mermaid-alternative': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'claude-code-codex-diagrams': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'offline-edit-excalidraw-pptx': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
