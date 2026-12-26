@@ -40,14 +40,16 @@ export function layeredGraph(arch, { offsets }) {
 
 // A frame occupies consecutive ranks. Unframed callers and dependencies can
 // then sit immediately above and below it, facing the services they use.
-function regions(nodes, root) {
+function regions(nodes, root, callers) {
   if (!nodes.some(n => n.frame)) return [nodes];
   const above = [], below = [];
   for (const node of nodes) {
     if (node.frame) continue;
     const calls = node.out.filter(peer => peer.frame).length;
     const receives = node.in.filter(peer => peer.frame).length;
-    const source = calls > receives || (calls === receives && node.out.length && (!node.in.length || node.out[0].index > node.index));
+    // Replies from several services can outnumber the highlighted request.
+    const source = callers.includes(node) || calls > receives
+      || (calls === receives && node.out.length && (!node.in.length || node.out[0].index > node.index));
     (source ? above : below).push(node);
   }
   // Rank only siblings against one another. Direct members form one
@@ -103,7 +105,12 @@ export function architectureGraph(arch) {
   }
   const main = directed.filter(link => link.main);
   const entries = nodes.filter(n => main.some(e => e.a === n) && !main.some(e => e.b === n));
-  return { nodes, links, directed, main, entries, groups: regions(nodes, root), nested: nodes.some(n => n.parent.parent?.frame) };
+  const callers = entries.filter(n => !n.frame && main.some(({ a, b }) => a === n && b.frame));
+  return {
+    nodes, links, directed, main, entries, groups: regions(nodes, root, callers),
+    nested: nodes.some(n => n.parent.parent?.frame),
+    hasCallbacks: callers.some(n => n.in.some(peer => peer.frame)),
+  };
 }
 
 // Two callers of the same pair of services cannot both run straight down
@@ -340,6 +347,54 @@ function orderedFrames({ groups, links, nodes, main }, tie = () => 0) {
     rows.push([...pending.shift()].sort((a, b) => byExternalInputs(a, b, proximity(a) - proximity(b) || tie(a, b))));
   }
   return rows;
+}
+
+// When all traffic between frames goes through one service, put its
+// busiest request/reply peers on opposite faces. Stacking those frames
+// makes their return paths compete for the same outside track.
+export function hubFrameRanks(graph) {
+  if (graph.nested || graph.groups.some(row => !row[0].frame)) return;
+  // Seed each band with the least dependent cards first, independent of
+  // the order in which the components were declared.
+  const groups = graph.groups.map(row => [...row].sort((a, b) => byExternalInputs(b, a)));
+  const traffic = graph.links.filter(({ a, b }) => a.frame !== b.frame);
+  const hub = groups.find(([n]) => traffic.every(({ a, b }) => a.frame === n.frame || b.frame === n.frame));
+  if (!hub) return;
+  const replies = ([n]) => traffic.filter(({ a, b, reciprocal }) =>
+    reciprocal && (a.frame === n.frame || b.frame === n.frame)).length;
+  const [left, right, ...others] = groups.filter(row => row !== hub).sort((a, b) => replies(b) - replies(a));
+  if (!right || !replies(right)) return;
+  const middle = entryLanes.slice(1, -1);
+  const height = Math.max(left.length, right.length, Math.ceil(hub.length / middle.length));
+  const top = others.length;
+  if (height + top > landscapeRows || others.some(row => row.length > entryLanes.length)) return;
+  const bands = frameBands(others, entryLanes, 0);
+  bands.push(cells(hub, middle, height, top), cells(left, [0], height, top), cells(right, [entryLanes.at(-1)], height, top));
+  return exchangeRanks(withEntry(graph, primaryEntry(graph)), bands, entryLanes.length, 1, 0, { anchor: true });
+}
+
+// A full service row has no spare cell for its upstream path. Reserve
+// the approach first and let the smaller downstream frames share rows
+// with their relays, keeping their enclosures disjoint.
+export function approachRanks(graph) {
+  const start = primaryEntry(graph);
+  if (!start?.source || start.frame || graph.nested) return;
+  const path = mainChain(start, graph.main);
+  const depth = path.findIndex(n => n.frame);
+  const cols = entryLanes.length;
+  if (depth < 1 || depth > cols) return;
+  const [first, ...rest] = orderedFrames(graph);
+  if (first?.length !== cols || !first.includes(path[depth])) return;
+  const entry = path.slice(0, depth);
+  const loose = graph.nodes.filter(n => !n.frame && !entry.includes(n)).sort(byExternalInputs);
+  const tail = [...rest.flat(), ...loose];
+  const height = Math.ceil(tail.length / cols);
+  if (!height || height + 2 > landscapeRows) return;
+  cells(entry, entryLanes, 1, 0);
+  const bands = [cells(first, entryLanes, 1, 1), cells(tail, entryLanes, height, 2)];
+  return exchangeRanks(withEntry(graph, start), bands, cols, 0.5, 2, {
+    anchor: true, entryRow: true, eligible: separateFrames(tail),
+  });
 }
 
 // Use one row per frame and exchange loose cards in the spare columns.
