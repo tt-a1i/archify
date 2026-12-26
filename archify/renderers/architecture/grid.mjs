@@ -34,7 +34,9 @@ export function usesAdaptiveGrid(arch) {
   return arch.layout?.mode === 'grid'
     && ['cellW', 'cellH', 'gapX', 'gapY'].some(key => arch.layout[key] === undefined)
     && arch.components?.some(hasGridCell)
-    && !arch.components.some(c => c.pos !== undefined);
+    && !arch.meta?.viewBox
+    && !arch.components.some(c => c.pos !== undefined)
+    && !arch.connections?.some(e => (Array.isArray(e.via) && e.via.length > 0) || Array.isArray(e.labelAt));
 }
 
 // Position helpers and routing use the same track measurements. A pinned
@@ -64,14 +66,20 @@ export function planGrid(arch) {
     for (const [c, size] of entries) {
       result[c[key]].size = raw[cell] ?? Math.max(result[c[key]].size, size[axis]);
     }
-    const insets = new Map();
+    const beforeInsets = new Map();
+    const afterInsets = new Map();
     for (const { members, inset } of frames) {
       if (!members.length) continue;
-      const values = members.map(c => c[key]);
-      const first = Math.min(...values), last = Math.max(...values);
+      let first = Infinity;
+      let last = -Infinity;
+      for (const c of members) {
+        const value = c[key];
+        if (value < first) first = value;
+        if (value > last) last = value;
+      }
       const before = axis ? inset.top : inset.side, after = axis ? inset.bottom : inset.side;
-      insets.set(first - 1, Math.max(insets.get(first - 1) ?? 0, before));
-      insets.set(last, Math.max(insets.get(last) ?? 0, after));
+      beforeInsets.set(first - 1, Math.max(beforeInsets.get(first - 1) ?? 0, before));
+      afterInsets.set(last, Math.max(afterInsets.get(last) ?? 0, after));
     }
     for (const [edge, label] of stations) {
       const a = cells.get(edge.from), b = cells.get(edge.to);
@@ -91,14 +99,23 @@ export function planGrid(arch) {
       result[low].gap = Math.max(result[low].gap, room);
     }
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
-      grid.origin[axis] = gridMargin + (insets.get(-1) ?? 0);
+      grid.origin[axis] = gridMargin + (beforeInsets.get(-1) ?? 0);
     }
+    const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
+      ? DEFAULT_GRID[cell] - (axis ? 60 : 120)
+      : 0;
     let offset = grid.origin[axis], next = 0;
     for (const i of indices) {
       const track = result[i];
       track.start = offset + (i - next) * ((raw[cell] ?? DEFAULT_GRID[cell]) + (raw[gap] ?? breathingRoom));
-      const rim = insets.get(i);
-      track.gap = raw[gap] ?? track.gap + (rim === undefined ? 0 : Math.max(axis ? 36 : 32, rim));
+      const beforeRim = beforeInsets.get(i);
+      const afterRim = afterInsets.get(i);
+      const rim = beforeRim === undefined && afterRim === undefined
+        ? undefined
+        : (beforeRim ?? 0) + (afterRim ?? 0);
+      track.gap = raw[gap] !== undefined
+        ? raw[gap] + cellPitchBuffer
+        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 36 : 32, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
     }

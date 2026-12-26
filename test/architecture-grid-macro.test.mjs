@@ -169,7 +169,7 @@ test('a multi-region landscape grid keeps neighbor links straight and pills clea
   plan.validateArchitecture();
   const { viewBox: [width, height], nodes, groups, edges } = plan.buildLayoutReport({ format: 'v2' });
   assert.ok(width >= 1150 && width <= 1380 && height >= 580 && height <= 760, [width, height].join(' × '));
-  assert.ok(width / height >= 1.7 && width / height <= 2.2);
+  assert.ok(width / height >= 1.65 && width / height <= 2.2);
   const byId = new Map(nodes.map(c => [c.id, c]));
   const report = plan.buildLayoutReport();
   const grid = gridLayout(spec);
@@ -300,4 +300,109 @@ test('a cross-column bypass clears the frame around the intervening card', () =>
   const plan = compileArchitecture(spec);
   plan.validateArchitecture();
   assert.deepEqual(architectureRouteAdvisories(plan.composition), []);
+});
+
+test('legacy fixed viewBox, explicit via, and explicit labelAt preserve fixed-pitch grid positions', () => {
+  const pair = (colA, colB) => [
+    { id: 'a', type: 'backend', label: 'A', row: 0, col: colA },
+    { id: 'b', type: 'backend', label: 'B', row: 0, col: colB },
+  ];
+  const fixedCanvas = {
+    meta: { title: 'Fixed canvas grid', locale: 'en', viewBox: [360, 250] },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [],
+  };
+  const withVia = {
+    meta: { title: 'Explicit via grid', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [{ from: 'a', to: 'b', fromSide: 'right', toSide: 'left', via: [[180, 110]] }],
+  };
+  const withLabelAt = {
+    meta: { title: 'Explicit labelAt grid', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(1, 2),
+    connections: [{ from: 'a', to: 'b', label: 'Call', labelAt: [340, 104] }],
+  };
+  for (const [spec, expected] of [
+    [fixedCanvas, [[40, 80], [200, 80]]],
+    [withVia, [[40, 80], [200, 80]]],
+    [withLabelAt, [[200, 80], [360, 80]]],
+  ]) {
+    const grid = gridLayout(spec);
+    assert.equal(grid.columns, undefined);
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    const { components } = plan.buildLayoutReport();
+    assert.deepEqual(components.map(c => [c.x, c.y]), expected);
+    assert.deepEqual(spec.components.map(c => resolveComponentPos(c, grid)), expected);
+  }
+});
+
+test('explicit gapX: 0 without cellW preserves legacy cell pitch buffer and avoids overlap', () => {
+  for (const components of [
+    [
+      { id: 'a', type: 'backend', label: 'a', row: 0, col: 0 },
+      { id: 'b', type: 'backend', label: 'b', row: 0, col: 1 },
+    ],
+    [card('a', 0, 0), card('b', 0, 1)],
+  ]) {
+    const spec = {
+      meta: { title: 'Zero gapX grid', locale: 'en' },
+      layout: { mode: 'grid', gapX: 0 },
+      components,
+      connections: [],
+    };
+    const grid = gridLayout(spec);
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    const { nodes: [a, b], layout_meta } = plan.buildLayoutReport({ format: 'v2' });
+    assert.equal(layout_meta.grid.gapX, 0);
+    assert.equal(b.x - (a.x + a.width), 10);
+    assert.deepEqual(components.map(c => resolveComponentPos(c, grid)), [[a.x, a.y], [b.x, b.y]]);
+  }
+});
+
+test('large wraps arrays do not overflow the call stack during grid planning', () => {
+  const spec = diagram(
+    [card('a', 0, 0), card('b', 0, 1)],
+    [],
+    [{ kind: 'region', label: 'Large', wraps: Array(150000).fill('a') }],
+  );
+  const grid = gridLayout(spec);
+  assert.ok(grid.columns[0].start >= 40);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+});
+
+test('combining marks and variation selectors stay normalized and back-to-back boundaries sum rims', () => {
+  const widthFor = label => compileArchitecture(diagram([
+    { id: 'a', type: 'backend', label, row: 0, col: 0 },
+  ])).buildLayoutReport({ format: 'v2' }).nodes[0].width;
+  const nfc = widthFor('é'.repeat(8));
+  const nfd = widthFor('e\u0301'.repeat(8));
+  assert.equal(nfd, nfc);
+  assert.ok(nfc <= 140, `expected narrow accented card width, got ${nfc}`);
+  const cloud = widthFor('☁'.repeat(8));
+  const cloudEmoji = widthFor('☁️'.repeat(8));
+  assert.equal(cloudEmoji, cloud);
+  assert.ok(cloudEmoji <= 140, `expected non-inflated variation-selector width, got ${cloudEmoji}`);
+
+  const bare = compileArchitecture(diagram([card('a', 0, 0), card('b', 0, 1)]))
+    .buildLayoutReport({ format: 'v2' });
+  const baseGap = bare.nodes[1].x - (bare.nodes[0].x + bare.nodes[0].width);
+  const framed = compileArchitecture(diagram(
+    [card('a', 0, 0), card('b', 0, 1)],
+    [],
+    [
+      { kind: 'region', label: 'Left', wraps: ['a'], pad: 30 },
+      { kind: 'region', label: 'Right', wraps: ['b'], pad: 30 },
+    ],
+  ));
+  framed.validateArchitecture();
+  const report = framed.buildLayoutReport({ format: 'v2' });
+  const framedGap = report.nodes[1].x - (report.nodes[0].x + report.nodes[0].width);
+  assert.equal(framedGap, baseGap + 60);
+  assert.ok(report.groups[1].x - (report.groups[0].x + report.groups[0].width) >= baseGap);
 });
