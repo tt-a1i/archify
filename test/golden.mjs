@@ -177,6 +177,14 @@ for (const tag of ['style', 'script']) {
     'examples/web-app.html was generated from a stale template — re-derive it');
 }
 
+// The export menu markup is copied into the example rather than injected, so
+// a format added to the template has to reach the example's own menu too.
+const exportFormats = (html) => (html.match(/<button[^>]*data-format="([a-z-]+)"/g) || [])
+  .map((button) => button.match(/data-format="([a-z-]+)"/)[1]);
+check('web-app.html export menu matches template',
+  JSON.stringify(exportFormats(template)) === JSON.stringify(exportFormats(webApp)),
+  'examples/web-app.html is missing an export entry that the template has — refresh its menu markup');
+
 // ---------------------------------------------------------------------------
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) {

@@ -931,6 +931,8 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
           new Promise(resolve=>setTimeout(()=>resolve({status:'pending'}),3000))
         ])`);
         assert.equal(outcome.status, 'rejected', JSON.stringify(outcome));
+        // A browser that cannot create a 2D context reports GIF as unavailable.
+        if (fault === 'context-null') assert.equal(await run('Archify.gif.canExport()'), false);
         if (fault === 'context-null') assert.equal(outcome.message, 'GIF motion export requires a trace animation and canvas 2D support');
         if (fault === 'draw') assert.equal(outcome.message, 'gif draw boundary');
         if (fault === 'image') assert.equal(outcome.message, 'SVG background could not be loaded for GIF export');
