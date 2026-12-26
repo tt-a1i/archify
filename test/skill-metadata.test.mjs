@@ -210,7 +210,8 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
 
 test('repository layout defaults distinguish compact build patches from native finalize inputs', () => {
   const compact = section(repositoryAuthoring, '## Compact graphs');
-  assert.match(compact, /compact graph patch.*build --session.*omit `layout`.*"mode": "auto".*without `col`/i);
+  assert.match(compact, /compact Architecture patch.*"mode": "auto".*omit `row` and `col`/i);
+  assert.match(compact, /compact Workflow v2 patch without `layout`.*integer `col`.*preserves explicit `lane` \+ `col`.*omitting `col`.*"mode": "auto"/i);
   const native = section(repositoryAuthoring, '## Author from evidence');
   assert.match(native, /full native JSON.*`finalize`.*Architecture.*`layout.mode: "grid"`.*`row`.*`col`/i);
   assert.match(native, /Workflow v2.*`lane`.*`col`.*omit `layout.mode: "auto"`/i);

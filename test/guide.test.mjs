@@ -124,6 +124,17 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
       assert.match(index, /componentType.*frontend\|backend\|database.*external/);
       assert.match(index, /variant.*default\|emphasis\|security\|dashed/);
     }
+    if (type === 'architecture') {
+      const openingParagraphs = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
+      assert.match(openingParagraphs, /compact `build` patches that omit `layout`, omit `row`\/`col`/);
+    }
+    if (type === 'workflow') {
+      assert.doesNotMatch(text, /Only auto v2 accepts edge condition/i);
+      assert.match(text, /Edge condition is accepted in all workflow modes; only auto v2 requires phases\[\]\.nodeIds/);
+      // MCP minimal returns only the first two paragraphs of checklist.
+      const mcpMinimalOpening = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
+      assert.match(mcpMinimalOpening, /normal validation\/auth checks.*`backend`.*reserving `type: "security"` strictly for rejections and failures in `EX`/i);
+    }
   }
 });
 

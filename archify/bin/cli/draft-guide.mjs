@@ -145,7 +145,7 @@ function firstDraft({ instructions, type }) {
   const core = instructions.split(/^## |^### Deployment ownership$/m, 1)[0].trimEnd();
   const notes = [core];
   if (type === 'architecture') notes.push('For deployment ownership and README diagrams see references/authoring-defaults.md#architecture.');
-  if (type === 'workflow') notes.push('Without layout, nodes require col (0..5) and phases require fromCol/toCol. Only auto v2 accepts edge condition and requires nodeIds instead of column ranges on phases. Omit groups in auto.');
+  if (type === 'workflow') notes.push('Without layout, nodes require col (0..5) and phases require fromCol/toCol. Edge condition is accepted in all workflow modes; only auto v2 requires phases[].nodeIds instead of fromCol/toCol and omits groups.');
   if (type === 'erd') notes.push('For identifying: false, omit variant or use dashed.');
   return [
     ...notes,

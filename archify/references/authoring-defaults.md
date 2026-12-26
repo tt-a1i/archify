@@ -27,7 +27,7 @@ The text budgets in `guide --draft` and `inspect` are estimates in text units. K
 
 ## Architecture
 
-Start fresh Architecture with `"layout": {"mode": "grid"}` and integer 0-indexed `row`/`col` (3–5 cols × 3–4 rows, landscape). Mark the primary path `variant: "emphasis"`, and use one `database` node per physical database (list table groups in `sublabel` or `detail`).
+Start fresh native Architecture with `"layout": {"mode": "grid"}` and integer 0-indexed `row`/`col` (3–5 cols × 3–4 rows, landscape); in compact `build` patches that omit `layout`, omit `row`/`col`. Mark the primary path `variant: "emphasis"`, and use one `database` node per physical database (list table groups in `sublabel` or `detail`).
 
 - Group components spatially by domain: clients/entry on top or left, core backend as an aligned sub-grid in the center, persistence/storage together, and workers/subprocesses together.
 - Use 2–3 clean, non-overlapping rectangular `boundaries` (`kind: "region"` or `"security-group"`) when genuinely distinct runtime, storage or process domains exist. Leave external actors outside unless they share real isolation or deployment ownership, and wrap a single component only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
@@ -109,7 +109,7 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow v2, use explicit `lane` + `col` (`0..5`, 4–6 cols; omit `layout.mode: "auto"`). Supply `mainPath` for a clear primary route, branch each exception from its triggering step, and label every edge with its action or guard.
+For a fresh Workflow v2, use explicit `lane` + `col` (`0..5`, 4–6 cols; omit `layout.mode: "auto"`). Supply `mainPath` for a clear primary route, branch each exception from its triggering step, and label every edge with its action or guard. Keep normal validation/auth checks in active roles (`backend`, or `external` for an IdP), reserving `type: "security"` strictly for rejections and failures in `EX`.
 
 Keep validation, authentication, authorization, rate limiting and policy checks on the normal path in their actual roles. Use `backend` for internal checks and `external` for an outside IdP. Never mark a normal check as `type: "security"`. The bundled `agent-tool-call` example shows field shapes only. In a fresh draft, keep its Approval Gate in the normal agent lane as `backend` and branch to a separate denial in `EX`.
 
