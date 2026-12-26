@@ -5,7 +5,7 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks,
+  approachRanks, callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks, hubFrameRanks,
   foldedPathRanks, forwardForkRanks, layeredGraph, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
   sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
@@ -334,6 +334,12 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     add('mixed-frames-clear', 78, () => compactRanks(mixed, wide, 0, 0.5, 0, { anchor: true, clearSpans: true }));
   }
   if (canMix && (manyFrames || mixedFrames)) {
+    if (manyFrames) {
+      const hub = hubFrameRanks(graph);
+      if (hub) add('hub-frames', 78, () => hub, { outerLane: true, compact: true });
+      const approach = approachRanks(graph);
+      if (approach) add('approach', compactPitch, () => approach, { keepPitch: true, compact: true });
+    }
     const ranks = sharedSinkRanks(graph, wide);
     if (ranks) add('shared-sink', 78, () => ranks, { outerLane: true });
     else {
@@ -363,7 +369,9 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     fold(2, wide, 1, 2.5, 104);
     fold(5, wide + 1, 1, 1, 78);
     fold(7, narrow, 1, 0.25, 78);
-    fold(3, narrow, 0, 0.5, 94, { anchor: true });
+    // Keep callbacks close to the caller. The frame insets already
+    // separate the entry tier from the services answering it.
+    fold(3, narrow, 0, 0.5, canMix && graph.hasCallbacks ? compactPitch : 94, { anchor: true });
   }
   fold(8, wide, 1, 0.5, 78, { anchor: true });
   // An extra row in every narrow region quickly adds a screenful of height.

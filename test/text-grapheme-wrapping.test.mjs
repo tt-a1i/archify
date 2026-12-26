@@ -205,6 +205,28 @@ test('decomposed Latin words stay whole beside marks shared with Thai and Japane
   }
 });
 
+test('wrapped stations and cards break paths between fitting components', () => {
+  const text = '启用时挂载 /notifications/hub';
+  for (const lines of [stationLines(text), balancedLines(text, 90, 11)]) {
+    assert.equal(lines.join(''), text);
+    assert.ok(lines.some(line => line.includes('notifications')), lines.join(' | '));
+  }
+  assert.deepEqual(balancedLines(text, 160, 11), ['启用时挂载 ', '/notifications/hub']);
+  assert.deepEqual(identifierLines('api/école', 5), ['api/', 'école']);
+});
+
+test('mixed captions avoid stranding the last Han character before an identifier', () => {
+  for (const text of ['读取用户访问 token', '重新配置域名 token', '读取用户消息 token']) {
+    for (const lines of [identifierLines(text, 10), stationLines(text, 10), balancedLines(text, 64, 11)]) {
+      assert.equal(lines.length, 2);
+      assert.equal(lines.join(''), text);
+      assert.doesNotMatch(lines[1], /^\p{Script=Han} /u);
+    }
+  }
+  const lines = identifierLines('将启动请求交给生命周期管理器', 10);
+  assert.ok(lines.some(line => line.includes('周期')), lines.join(' | '));
+});
+
 test('identifier separators keep their combining marks', () => {
   assert.deepEqual(identifierLines('éé_\u0301ééé', 3, 4), ['éé', '_\u0301é', 'éé']);
 });
