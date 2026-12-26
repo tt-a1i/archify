@@ -463,7 +463,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       // Place sibling recoveries before their join so a return cannot
       // cut across the next sibling's only downward approach. A shared
       // exit needs to follow the last of its inputs, not the first.
-      if (recoveries.size || (alignHandoffs && localForks.size)) nextInLane = laneRevisits(mainPath, rowOf);
+      if (recoveries.size || alignHandoffs) nextInLane = laneRevisits(mainPath, rowOf);
       const returningExits = new Map();
       const lastLane = lanes.at(-1);
       const anchors = new Map();
@@ -691,6 +691,21 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       if (joinProbe?.recoveryJoins?.has(join)) continue;
       const prior = spine.get(step?.id);
       const parents = incoming.get(join) ?? [];
+      // A return to the very next step resumes forward progress. Keep
+      // the intermediate card under the shortcut, without treating
+      // genuine retries as dependencies.
+      if (joinProbe && alignHandoffs && step && localForks.has(step.id)
+          && step.lane === byId.get(join)?.lane && !beforeStep.has(join)) {
+        const resumes = outgoing.get(step.id).filter(({ to }) => {
+          const links = outgoing.get(to);
+          return branchParents.get(to) === step && byId.get(to).lane === step.lane
+            && links.length === 1 && links[0].role === 'return' && links[0].to === join;
+        });
+        if (resumes.length === 1) {
+          beforeStep.set(join, [resumes[0].to]);
+          joinProbe.used = true;
+        }
+      }
       if (joinProbe && step && parents.length === 2) {
         const side = parents.find(id => branchParents.get(id) === step);
         const next = mainPath[stepIndex.get(join) + 1];
@@ -796,6 +811,15 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       if (joinProbe && alignColumns && rowOf(join) > rowOf(step.id) && parents.includes(prior.id)) {
         splitHandoffs.add(join);
         joinProbe.used = true;
+        // A straight retry across the skipped lane cuts the descent.
+        // Reserve the shortcut first and turn back above its entry.
+        const retry = nextInLane?.get(step.id);
+        if (retry && rowOf(prior.id) === 0 && !joinProbe.topBypass && !joinProbe.rising
+            && outgoing.get(retry).some(e => e.role === 'return' && e.to === step.id)) {
+          splitHandoffs.add(retry);
+          joinProbe.topBypass = { entry: prior.id, side: join, from: retry, to: step.id,
+            turns: new Map([[retry, spine.get(retry).id]]) };
+        }
       }
       const destination = byId.get(join)?.lane;
       const above = laneIndex.get(destination) < laneIndex.get(step.lane);
@@ -864,12 +888,14 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         const upper = dropsFrom(prior.id), lower = dropsFrom(step.id);
         if (upper.length && lower.length) {
           const approach = spine.get(previous?.id);
-          const exit = upper[0].to;
-          if (upper.length === 1 && !outgoing.get(exit).length && !joinRanks.has(exit)
-              && approach && approach.lane === previous.lane && rowOf(previous.id) < rowOf(prior.id)
-              && !dropsFrom(approach.id).length && !dropsFrom(previous.id).length) {
-            joinRanks.set(exit, { anchor: approach.id, offset: 0 });
-          } else splitHandoffs.add(step.id);
+          // Two terminals can share the approach and the column directly
+          // below the upper step. Leave the next column for the lower exit.
+          const reuse = approach && approach.lane === previous.lane && rowOf(previous.id) < rowOf(prior.id)
+            && !dropsFrom(approach.id).length && !dropsFrom(previous.id).length
+            && upper.length <= 2 && upper.every(({ to }) => rowOf(to) === rowOf(upper[0].to)
+              && !outgoing.get(to).length && !joinRanks.has(to));
+          if (reuse) joinRanks.set(upper.sort(compareWorkflowEdges)[0].to, { anchor: approach.id, offset: 0 });
+          if (!reuse || upper.length > 1) splitHandoffs.add(step.id);
           for (const { to } of [...upper, ...lower]) (joinProbe.drops ??= new Set()).add(to);
         }
       }

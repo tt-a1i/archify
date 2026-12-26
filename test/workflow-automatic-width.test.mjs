@@ -864,6 +864,28 @@ test('sibling recoveries before a descending join leave direct drops and a local
   assert.ok(retry.length <= 4 && retry.every(([, y]) => y <= source.y + source.height));
 });
 
+test('a local resume stays under its shortcut while a retry clears the cross-lane descent', () => {
+  const workflow = pathWithExceptions(
+    ['desk', 'desk', 'core', 'work', 'work', 'work', 'core', 'core', 'work', 'desk', 'ex', 'ex', 'ex', 'ex'],
+    8, [[1, 3], [3, 8], [8, 4], [5, 9], [6, 2], [2, 10], [2, 11], [3, 12], [3, 13], [4, 13]]);
+  labelDenseWorkflow(workflow);
+  workflow.edges[6].label = '填写完毕并确认审核结果';
+  workflow.edges[8].label = '暂存等待审批';
+  Object.assign(workflow.edges[9], { role: 'return', label: '恢复后提交' });
+  workflow.edges[11].role = 'return';
+  workflow.edges[4].label = '审核已通过';
+
+  const result = compileStableHandoffs(workflow);
+  const { nodes, edges, viewBox: [width, height] } = result.receipt;
+  assert.ok(width > height && width <= 1240 && height <= 900);
+  assertInsideLanes(result);
+  assert.equal(edges.length, workflow.edges.length);
+  const col = id => nodes.find(node => node.id === id).col;
+  assert.ok(col('n3') < col('n8') && col('n8') < col('n4'));
+  const shortcut = edges.find(edge => edge.from === 'n1' && edge.to === 'n3');
+  assert.ok(shortcut.points.length <= 4, 'the descent should not wrap around the exception lane');
+});
+
 test('a free earlier exception slot preserves single-line cards across successive failing handoffs', () => {
   const workflow = pathWithExceptions(['a', 'a', 'b', 'c', 'c', 'c', 'c', 'd', 'd', ...Array(7).fill('ex')],
     9, [[3, 9], [4, 10], [6, 11], [7, 12], [4, 13], [5, 14], [2, 15]]);

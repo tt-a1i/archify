@@ -1308,13 +1308,15 @@ function compileWithRouteOrderFeedback(options) {
   // while keeping all overlap, crossing and border-run checks enforced.
   if (errorCount(best) > 0 && options.workflow.layout?.mode === 'auto'
       && !options.layoutFeedback?.relaxExceptionOutline && !options.layoutFeedback?.relaxLaneEscape) {
-    for (const relax of [{ relaxExceptionOutline: true }, { relaxExceptionOutline: true, relaxLaneEscape: true }]) {
+    // Without an exception frame, relaxing its outline repeats the same solve.
+    const hasOutline = asArray(options.workflow.lanes).some(lane => lane?.variant === 'exception');
+    for (const relaxLaneEscape of hasOutline ? [false, true] : [true]) {
       if (trialBudget && trialBudget.remaining <= 0) break;
       try {
         const relaxed = withIsolatedDiagnosticRecording(() => compileWithRouteOrderFeedback({
           ...options,
           trialBudget: trialBudget && { remaining: Math.min(trialBudget.remaining, 6) },
-          layoutFeedback: { ...options.layoutFeedback, ...relax },
+          layoutFeedback: { ...options.layoutFeedback, relaxExceptionOutline: true, relaxLaneEscape },
         }));
         if (errorCount(relaxed) < errorCount(best)) best = relaxed;
         if (errorCount(best) === 0) break;

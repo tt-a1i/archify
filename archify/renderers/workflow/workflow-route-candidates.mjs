@@ -1392,15 +1392,21 @@ export function createWorkflowRouteCandidates(scene, {
     const branch = branchApproach(edge, from, to, fromSide, toSide);
     if (branch) rawCandidates.push(branch);
     const rising = layoutFeedback.joinProbe?.rising;
-    const entering = edge === layout.topTracks?.[0] || (rising?.entry === from.id && rising.from === to.id);
+    const entering = (edge === layout.topTracks?.[0] && from.lane === to.lane)
+      || (rising?.entry === from.id && rising.from === to.id);
     const enclosing = edge === layout.topTracks?.[1] || (rising?.from === from.id && rising.to === to.id);
-    if (fromSide === 'top' && toSide === 'top' && (entering || enclosing)) {
-      const center = (layout.laneY + Math.min(...[...nodes.values()].map(node => node.y))) / 2;
-      const y = center + (entering ? 1 : -1) * layout.topPitch / 2;
-      const points = [start, [start[0], y], [end[0], y], end];
+    // A retry within the skipped lane must clear the whole entry row
+    // and approach from the left, leaving the top port for the descent.
+    const aroundEntry = enclosing && from.lane === to.lane;
+    if ((entering || enclosing) && fromSide === 'top' && toSide === (aroundEntry ? 'left' : 'top')) {
+      const first = Math.min(...[...nodes.values()].map(node => node.y));
+      const y = aroundEntry ? first - HARD_ROUTE_RHYTHM.interior
+        : (layout.laneY + first + (entering ? 1 : -1) * layout.topPitch) / 2;
+      const x = aroundEntry ? layout.laneX + OUTER_TRACK_INSET : end[0];
+      const points = [start, [start[0], y], [x, y], ...(aroundEntry ? [[x, end[1]]] : []), end];
       if (!rising) reservedApproaches.add(points);
       if (edge.label) candidateLabels.set(points,
-        [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+        [(start[0] + x) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
       rawCandidates.push({ family: 'top-corridor', points });
     }
     // Diagnostics also inspect the geometry of rejected candidates.
