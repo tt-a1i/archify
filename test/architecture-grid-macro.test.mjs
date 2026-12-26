@@ -192,7 +192,7 @@ test('a multi-region landscape grid keeps neighbor links straight and pills clea
     assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 8), `${from} → ${to}`);
     assert.ok(edges.every(e => e.label_rect === pill || !rectsOverlap(pill, e.label_rect, 4)));
     for (const { title_rect: title, y } of groups) {
-      assert.ok(title.y >= y + 6 && title.y < y + 32);
+      assert.ok(title.y < y && title.y + title.height > y, `expected straddling pill around y=${y}, got ${title.y}..${title.y + title.height}`);
       assert.ok(polylineSegments(points).every(line => segmentRectClearance(line, title) >= 8));
     }
   }
@@ -405,4 +405,44 @@ test('combining marks and variation selectors stay normalized and back-to-back b
   const framedGap = report.nodes[1].x - (report.nodes[0].x + report.nodes[0].width);
   assert.equal(framedGap, baseGap + 60);
   assert.ok(report.groups[1].x - (report.groups[0].x + report.groups[0].width) >= baseGap);
+});
+
+test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles, and styles dashed straddling regions', () => {
+  const spec = diagram([
+    { id: 'ui', type: 'frontend', icon: 'globe', label: 'Web UI', sublabel: 'React workbench', row: 0, col: 0 },
+    { id: 'api', type: 'backend', icon: 'server', label: 'HTTP API', sublabel: 'Routes & static', row: 1, col: 0 },
+    { id: 'ws', type: 'backend', icon: 'sync', label: 'WS Hub', sublabel: 'Terminal streams', row: 1, col: 1 },
+    { id: 'db', type: 'database', icon: 'database', label: 'SQLite', sublabel: 'WAL ledger', row: 1, col: 2 },
+  ], [
+    { from: 'ui', to: 'api', label: 'HTTP', variant: 'emphasis' },
+    { from: 'api', to: 'ws', label: 'Broadcast' },
+    { from: 'ws', to: 'db', label: 'Persist', variant: 'emphasis' },
+  ], [
+    region('Frontend client', 'ui'),
+    region('Core runtime', 'api', 'ws'),
+    region('Local storage', 'db'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { nodes, groups } = plan.buildLayoutReport({ format: 'v2' });
+  const widths = new Set(nodes.map(n => n.width));
+  const heights = new Set(nodes.map(n => n.height));
+  assert.equal(widths.size, 1, `expected uniform harmonized column width, got ${[...widths]}`);
+  assert.equal(heights.size, 1, `expected uniform harmonized row height, got ${[...heights]}`);
+  assert.ok(nodes[0].width >= 212 && nodes[0].width <= 244, `unexpected width ${nodes[0].width}`);
+  assert.ok(nodes[0].height >= 72 && nodes[0].height <= 80, `unexpected height ${nodes[0].height}`);
+  for (const frame of groups) {
+    assert.ok(frame.title_rect.y < frame.y && frame.title_rect.y + frame.title_rect.height > frame.y,
+      `expected straddling pill on ${frame.label}`);
+  }
+  const svg = plan.renderSvg();
+  assert.match(svg, /data-grid-craft=""/);
+  assert.match(svg, /stroke-dasharray: 5 4/);
+  assert.match(svg, /data-frame-tone="frontend"/);
+  assert.match(svg, /data-frame-tone="cloud"/);
+  assert.match(svg, /data-frame-tone="database"/);
+  assert.match(svg, /scale\(1\.25\)/);
+  assert.match(svg, /rx="10" class="c-frontend"/);
+  assert.doesNotMatch(svg, /data-sigil-anchor=""/);
+  assert.match(svg, /data-boundary-label=""[^>]*text-anchor="middle"/);
 });

@@ -134,12 +134,13 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   return results.filter(clearOfCorners).sort((a, b) => a.cost - b.cost);
 }
 
-function axisTracks(cards, horizontal) {
+function axisTracks(cards, horizontal, grid) {
   const tracks = new Set();
+  const offsets = horizontal ? (grid ? [26, 40, 54, 68] : [20, 35, 50, 65]) : (grid ? [26, 40, 54] : [20, 40, 54]);
   for (const c of cards) {
     const start = horizontal ? c.y : c.x;
     const end = horizontal ? c.bottom : c.x + c.width;
-    for (const d of (horizontal ? [20, 35, 50, 65] : [20, 40, 54])) {
+    for (const d of offsets) {
       tracks.add(start - d);
       tracks.add(end + d);
     }
@@ -227,7 +228,7 @@ function routes(a, b, label, scene, edge, paired) {
         const source = c.left === a.x && c.top === a.y;
         const target = c.left === b.x && c.top === b.y;
         if ((i === 1 && source) || (i === points.length - 1 && target)) continue;
-        if (near(c, s, source || target ? 10 : scene.bypassClearance)) return;
+        if (near(c, s, !scene.grid && (source || target) ? 10 : scene.bypassClearance)) return;
       }
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
@@ -477,8 +478,8 @@ export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, f
     grid,
     bypassClearance: grid ? OUTLINE_RUN_GAP + 1 : BYPASS_CLEARANCE,
     peers,
-    xTracks: axisTracks(boxes.values(), false),
-    yTracks: axisTracks(rows, true),
+    xTracks: axisTracks(boxes.values(), false, grid),
+    yTracks: axisTracks(rows, true, grid),
   };
   if (outerLane) {
     scene.outerLane = {

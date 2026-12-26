@@ -153,7 +153,10 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   // ---- Measure components from resolved coordinates ----------------------------
   function measureComponent(c, [w, h], positions = automaticPositions) {
     const [x, y] = positions ? positions.get(c.id) : resolveComponentPos(c, grid);
-    return { ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 };
+    return {
+      ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2,
+      ...(adaptiveGrid && !c.size ? { spaciousCard: true } : {}),
+    };
   }
 
   const initialComponents = prepared?.boxes ?? new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));

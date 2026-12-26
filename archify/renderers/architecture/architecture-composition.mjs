@@ -430,8 +430,11 @@ export function connectionLabelTextFit(conn, width, parts, leading) {
 
 export function componentTextRows(c, drilldowns) {
   if (c.channelRows) return c.channelRows;
-  const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
-    ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
+  const spaciousTile = Boolean(c.spaciousCard);
+  const sublabelPreferred = spaciousTile
+    ? (scalableComponentText.test(c.sublabel ?? '') ? 11 : componentTextFit.sublabelPreferred)
+    : (scalableComponentText.test(c.sublabel ?? '')
+      ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred);
   const fonts = {
     ...componentTextFit,
     labelPreferred: scalableComponentText.test(c.label) ? 14 : 11,
@@ -439,15 +442,36 @@ export function componentTextRows(c, drilldowns) {
     sublabelPreferred,
     tagPreferred: c.height >= 56 ? 10 : componentTextFit.tagPreferred,
   };
-  let layout = nodeLabelLayout(c, fonts, { drilldowns });
+  let layout = nodeLabelLayout(c, fonts, { drilldowns, spaciousTile });
   // Reclaim space from the decorative tile before compressing a fixed title.
   if (layout.rows.title.length && c.icon !== 'none') {
     const need = cardTextWidth(c.label, fonts.labelMinimum);
     const maxTileScale = Math.max(0.4, (c.width - layout.topInset - need - 2) / 46);
-    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale });
+    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale, spaciousTile });
   }
   const { rows, sigil, lines } = layout;
   if (lines === 3 && rows.tag.font >= 10) rows.tag.y += 1;
+  // On spacious cards, wrap an unusually long subtitle inside the right text
+  // column while keeping the 30px icon tile vertically centered on the left.
+  if (spaciousTile && !sigil.titleAnchor && c.height >= 72) {
+    const details = [rows.sublabel, rows.tag].filter(Boolean);
+    if (details.length) {
+      const row = details.reduce((a, b) => a.preferredWidth / a.limit > b.preferredWidth / b.limit ? a : b);
+      if (row.preferredWidth > row.limit && row.preferredWidth <= 2 * row.limit) {
+        const font = row === rows.tag ? fonts.tagPreferred : sublabelPreferred;
+        const parts = balancedLines(row.text, row.limit, font);
+        if (parts.length === 2 && Math.max(...parts.map(part => cardTextWidth(part, font))) <= row.limit) {
+          const leading = Math.ceil(font * 1.2);
+          const shift = Math.min(leading / 2, rows.title.y - Math.min(18, c.height / 2 - 16));
+          rows.title.y -= shift;
+          if (row === rows.tag && rows.sublabel) rows.sublabel.y -= shift;
+          if (row === rows.sublabel && rows.tag) rows.tag.y += shift;
+          Object.assign(row, { parts, leading, font, advance: Math.max(...parts.map(part => cardTextWidth(part, font))), length: null });
+        }
+      }
+    }
+    return layout;
+  }
   // Spend the extra baseline on the row that would otherwise shrink most.
   // Keep both lines clear of the title tile and inside the authored card.
   if (!sigil.titleAnchor || c.height < (lines === 3 ? 60 : 52)) return layout;

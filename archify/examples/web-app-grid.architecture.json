@@ -9,13 +9,13 @@
   },
   "layout": { "mode": "grid" },
   "components": [
-    { "id": "shop", "type": "frontend", "label": "Storefront", "sublabel": "Browser checkout", "row": 1, "col": 0 },
-    { "id": "api", "type": "backend", "label": "Orders API", "sublabel": "Prices and totals", "row": 0, "col": 1 },
-    { "id": "queue", "type": "messagebus", "label": "Receipt queue", "sublabel": "Order snapshots", "row": 1, "col": 1 },
-    { "id": "worker", "type": "backend", "label": "Receipt worker", "sublabel": "Email templates", "row": 2, "col": 1 },
-    { "id": "catalog", "type": "database", "label": "Catalog", "sublabel": "Current prices", "row": 0, "col": 3 },
-    { "id": "orders", "type": "database", "label": "Order ledger", "sublabel": "PostgreSQL", "row": 1, "col": 3 },
-    { "id": "mail", "type": "external", "label": "Mail provider", "sublabel": "Transactional email", "row": 2, "col": 3 }
+    { "id": "shop", "type": "frontend", "icon": "globe", "label": "Storefront", "sublabel": "Browser checkout", "row": 1, "col": 0 },
+    { "id": "api", "type": "backend", "icon": "server", "label": "Orders API", "sublabel": "Prices and totals", "row": 0, "col": 1 },
+    { "id": "queue", "type": "messagebus", "icon": "queue", "label": "Receipt queue", "sublabel": "Order snapshots", "row": 1, "col": 1 },
+    { "id": "worker", "type": "backend", "icon": "bot", "label": "Receipt worker", "sublabel": "Email templates", "row": 2, "col": 1 },
+    { "id": "catalog", "type": "database", "icon": "search", "label": "Catalog", "sublabel": "Current prices", "row": 0, "col": 2 },
+    { "id": "orders", "type": "database", "icon": "database", "label": "Order ledger", "sublabel": "PostgreSQL", "row": 1, "col": 2 },
+    { "id": "mail", "type": "external", "icon": "mail", "label": "Mail provider", "sublabel": "Transactional email", "row": 2, "col": 2 }
   ],
   "boundaries": [
     { "kind": "region", "label": "Checkout runtime", "wraps": ["api", "queue", "worker"] },

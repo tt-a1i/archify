@@ -532,7 +532,13 @@ export function createArchitectureValidator({
           + 'shorten the boundary label, increase pad, or widen the wrapped component layout.',
         );
       }
-      if (!rectContains(boundary, boundary.title)) {
+      const titleFitsFrame = boundary.title.straddlesTop
+        ? boundary.title.x >= boundary.x - 1e-9
+          && boundary.title.x + boundary.title.width <= boundary.x + boundary.width + 1e-9
+          && boundary.title.y >= boundary.y - boundary.title.height / 2 - 1e-9
+          && boundary.title.y + boundary.title.height <= boundary.y + boundary.height + 1e-9
+        : rectContains(boundary, boundary.title);
+      if (!titleFitsFrame) {
         problems.push(
           `Boundary label "${boundary.label}" extends outside its final frame — shorten the label or increase boundary pad.`,
         );

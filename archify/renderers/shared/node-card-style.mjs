@@ -31,3 +31,32 @@ ${TONES.map((tone) => `          ${dark} ${node}.c-${tone} { fill: color-mix(in 
           ${editorial} :is(${frameLabel}, ${edgeLabel}, .phase-chip) { rx: 3px; }
         </style>`;
 }
+
+export const GRID_CRAFT_ATTR = 'data-grid-craft=""';
+
+// Studio visual-craft rules scoped exclusively to adaptive macro-grid
+// architecture diagrams so legacy, fixed-layout, workflow, and golden SVGs
+// remain byte-for-byte intact.
+export function adaptiveGridStyle() {
+  const root = 'svg[data-node-ui][data-grid-craft]';
+  const modern = `${root}:is([data-preset="classic"], [data-preset="signal-flow"])`;
+  const dark = `:is([data-theme="dark"] ${root}, ${root}[data-theme="dark"])`;
+  const light = `:is([data-theme="light"] ${root}, ${root}[data-theme="light"])`;
+  const darkModern = `:is([data-theme="dark"] ${modern}, ${modern}[data-theme="dark"])`;
+  const frameLabel = '[data-graph-role="structural-frame-label-mask"]';
+  return `        <style>
+          ${root} [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
+          ${root} [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
+          ${root} [data-frame-tone="frontend"] { --cloud-stroke: var(--frontend-stroke); }
+          ${root} [data-frame-tone="security"] { --cloud-stroke: var(--security-stroke); }
+          ${modern} .c-region { fill: color-mix(in srgb, var(--cloud-stroke) 3.5%, transparent); stroke: color-mix(in srgb, var(--cloud-stroke) 44%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.1px; }
+          ${modern} ${frameLabel} { rx: 8px; fill: color-mix(in srgb, var(--cloud-stroke) 12%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 36%, var(--mask)); stroke-width: .9px; }
+          ${light}:is([data-preset="classic"], [data-preset="signal-flow"]) ${frameLabel} { fill: color-mix(in srgb, var(--cloud-stroke) 9%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 32%, var(--mask)); }
+          ${modern} [data-composition-frame-kind="security-group"] > ${frameLabel} { fill: color-mix(in srgb, var(--security-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 36%, var(--mask)); }
+${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 70%, var(--mask)); }`).join('\n')}
+          ${root} [data-node-card] .semantic-sigil { stroke-width: 1.35; }
+${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 16%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 38%, transparent); stroke-width: .85px; vector-effect: non-scaling-stroke; }`).join('\n')}
+${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 28%, transparent); stroke-width: .85px; vector-effect: non-scaling-stroke; }`).join('\n')}
+          ${modern} g[data-edge-from] > rect.c-pill { rx: 8px; stroke-width: .9px; stroke-opacity: .45; }
+        </style>`;
+}

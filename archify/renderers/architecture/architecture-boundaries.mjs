@@ -32,22 +32,41 @@ export const layout = {
   legendH: 28,
 };
 
-function boundaryLabelWidth(label, fontSize) {
-  return Math.max(30, textUnits(label) * fontSize * 0.6 + 10);
+function boundaryLabelWidth(label, fontSize, padding = 10) {
+  return Math.max(30, textUnits(label) * fontSize * 0.6 + padding);
 }
 
 export function measureBoundaryTitle(boundary, minimumFontSize) {
+  const straddlesTop = Boolean(boundary.straddlesTop);
+  const pillPad = straddlesTop ? 28 : 10;
   const availableWidth = Math.max(0, boundary.width - layout.boundaryLabelFrameInset * 2);
   const units = textUnits(boundary.label);
   const fitted = units > 0
-    ? (availableWidth - 10) / (units * 0.6)
+    ? (availableWidth - pillPad) / (units * 0.6)
     : layout.boundaryLabelFontPreferred;
   const preferredFontSize = Math.max(boundary.titleFont ?? layout.boundaryLabelFontPreferred, minimumFontSize);
   const fontSize = Math.max(
     minimumFontSize,
     Math.min(preferredFontSize, fitted),
   );
-  const desiredWidth = boundaryLabelWidth(boundary.label, fontSize);
+  const desiredWidth = boundaryLabelWidth(boundary.label, fontSize, pillPad);
+  const width = Math.min(availableWidth, desiredWidth);
+  if (straddlesTop) {
+    const height = Math.max(24, Math.ceil(fontSize + 11));
+    const centeredX = boundary.x + Math.max(layout.boundaryLabelFrameInset, (boundary.width - width) / 2);
+    return {
+      x: centeredX,
+      y: boundary.y - height / 2,
+      width,
+      height,
+      fontSize,
+      minimumFontSize,
+      baselineOffset: height / 2 + fontSize * 0.35,
+      availableWidth,
+      minimumWidth: boundaryLabelWidth(boundary.label, minimumFontSize, pillPad),
+      straddlesTop: true,
+    };
+  }
   const height = Math.max(layout.boundaryLabelMaskHeight, Math.ceil(fontSize + 7));
   // Spend spare title-rail space above the first card without moving the
   // frame into a neighboring lane when the desktop font floor grows.
@@ -56,7 +75,7 @@ export function measureBoundaryTitle(boundary, minimumFontSize) {
   return {
     x: boundary.x + layout.boundaryLabelFrameInset,
     y: boundary.memberTop - gap - height,
-    width: Math.min(availableWidth, desiredWidth),
+    width,
     height,
     fontSize,
     minimumFontSize,
@@ -103,7 +122,9 @@ export const forRouting = boundaries => boundaries.map(boundary => ({
 
 // ---- Boundaries computed from the `wraps` id list ---------------------------
 
-function boundaryRect(boundary, boxes, { enforcesBoundaryTitleComposition, whollyInferred, internalRoutes, adaptiveGrid, fitCanvas }) {
+function boundaryRect(boundary, boxes, {
+  enforcesBoundaryTitleComposition, whollyInferred, internalRoutes, adaptiveGrid, fitCanvas, changeMarkedDiagram,
+}) {
   const members = asArray(boundary.wraps).map((id) => boxes.get(id)).filter(Boolean);
   if (!members.length || members.some(({ x, y, width, height }) => !isFinitePoint(x, y, width, height))) return null;
   let minX = Infinity;
@@ -134,12 +155,16 @@ function boundaryRect(boundary, boxes, { enforcesBoundaryTitleComposition, wholl
   }
   const x = fitCanvas ? Math.max(0, minX - pad) : minX - pad;
   const y = fitCanvas ? Math.max(0, minY - top) : minY - top;
+  const straddlesTop = Boolean(
+    adaptiveGrid && boundary.kind === 'region' && boundary.pad === undefined && !changeMarkedDiagram && y >= 14,
+  );
   return {
     ...boundary, x, y,
     width: maxX + pad - x,
     height: maxY + bottom - y,
     memberTop: minY,
-    ...(adaptiveGrid && boundary.pad === undefined ? { titleFont: 11 } : {}),
+    ...(adaptiveGrid && boundary.pad === undefined ? { titleFont: straddlesTop ? 11.5 : 11 } : {}),
+    ...(straddlesTop ? { straddlesTop: true } : {}),
     titleGap: (whollyInferred || adaptiveGrid) && boundary.pad === undefined ? layout.automaticTitleGap : layout.boundaryLabelClearance,
   };
 }
@@ -311,6 +336,7 @@ export function createBoundaryLayout({
     if (bottomX !== undefined) {
       title.x = bottomX;
       title.y = bottomRail;
+      delete title.straddlesTop;
       return;
     }
     if (!clearsInk || changeMarkedDiagram) return;
@@ -371,8 +397,9 @@ export function createBoundaryLayout({
       const bottom = boundary.y + boundary.height;
       // Profile-less schema-v1 inputs keep their legacy boundary geometry. A
       // quality profile opts into the stricter title-composition contract and
-      // may expand the frame to contain an adapted title rail.
-      const y = enforcesBoundaryTitleComposition
+      // may expand the frame to contain an adapted title rail. A straddling
+      // region title intentionally centers on the top border line.
+      const y = enforcesBoundaryTitleComposition && !title.straddlesTop
         ? Math.min(boundary.y, title.y - layout.boundaryLabelFrameInset)
         : boundary.y;
       return {
@@ -404,7 +431,8 @@ export function createBoundaryLayout({
   // automatic route never borrows a frame border as its corridor), never the
   // title-expanded frames or the viewBox.
   const boundsFor = (boxes, internalRoutes) => frameBounds(asArray(arch.boundaries), boxes, {
-    enforcesBoundaryTitleComposition, whollyInferred, requiresNestedBoundaryMembership, internalRoutes, adaptiveGrid, fitCanvas,
+    enforcesBoundaryTitleComposition, whollyInferred, requiresNestedBoundaryMembership, internalRoutes,
+    adaptiveGrid, fitCanvas, changeMarkedDiagram,
   });
 
   function resolveBoundaryTitles(scene, connectionGeometry, rawBoundaries) {

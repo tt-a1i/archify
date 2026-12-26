@@ -46,7 +46,9 @@ export function planGrid(arch) {
   if (raw?.mode !== 'grid') return { grid: null };
   const cols = raw.cols ?? inferGridCols(arch.components);
   if (!usesAdaptiveGrid(arch)) return { grid: { ...DEFAULT_GRID, ...raw, cols } };
-  const entries = arch.components.filter(hasGridCell).map(c => [c, c.size ?? gridCardSize(c)]);
+  const colCount = new Set(arch.components.filter(hasGridCell).map(c => c.col)).size;
+  const dense = colCount >= 5;
+  const entries = arch.components.filter(hasGridCell).map(c => [c, c.size ?? gridCardSize(c, { dense })]);
   const cells = new Map(entries.map(([c]) => [c.id, c]));
   const stations = new Map();
   for (const edge of arch.connections ?? []) {
@@ -98,6 +100,24 @@ export function planGrid(arch) {
         : Math.min(maxGapX, label.width + 2 * stationGaps.tip);
       result[low].gap = Math.max(result[low].gap, room);
     }
+    if (raw[cell] === undefined && indices.length > 1) {
+      // Harmonize near-equal rich columns and rows so cards align into crisp,
+      // uniform tracks without inflating narrow label-only or extra-wide tracks.
+      const richFloor = axis ? 70 : 200;
+      const cap = axis ? 80 : (indices.length >= 5 ? 228 : 244);
+      const tolerance = axis ? 14 : 20;
+      const richSizes = indices
+        .map(i => result[i].size)
+        .filter(size => size >= richFloor && size <= cap);
+      if (richSizes.length > 1) {
+        const target = Math.max(...richSizes);
+        for (const i of indices) {
+          if (result[i].size >= richFloor && result[i].size < target && target - result[i].size <= tolerance) {
+            result[i].size = target;
+          }
+        }
+      }
+    }
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
       grid.origin[axis] = gridMargin + (beforeInsets.get(-1) ?? 0);
     }
@@ -121,8 +141,8 @@ export function planGrid(arch) {
     }
     return result;
   }
-  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 100);
-  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 84);
+  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 96);
+  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 80);
   return { grid, stations };
 }
 
