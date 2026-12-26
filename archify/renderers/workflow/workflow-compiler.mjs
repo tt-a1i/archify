@@ -9,6 +9,7 @@ import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
+import { MIN_PROJECTED_NODE_TEXT_PX, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import {
   recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording,
 } from '../shared/diagnostics.mjs';
@@ -1572,19 +1573,50 @@ function tryColumnTracks(original, options) {
   if (workflow?.schema_version !== 2 || workflow.layout?.mode === 'auto'
       || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
       || !original.receipt?.nodes || preservesWorkflowAbsoluteGeometry(workflow)) return;
-  const tooWide = result => result.receipt.requiredViewBox?.[0] > SUBLABEL_CANVAS_LIMIT;
+  const widthOf = result => result.receipt?.requiredViewBox?.[0] ?? result.receipt?.viewBox?.[0] ?? Infinity;
+  const heightOf = result => result.receipt?.requiredViewBox?.[1] ?? result.receipt?.viewBox?.[1] ?? Infinity;
+  const tooWide = result => widthOf(result) > SUBLABEL_CANVAS_LIMIT;
   if (original.ok ? !tooWide(original) : !original.diagnostics.every(d =>
     ROUTE_ORDER_CODES.has(d.code) || exceedsReaderWidth(d))) return;
+
+  const isBetter = (candidate, best) => {
+    if (!best) return true;
+    const candidateWide = tooWide(candidate);
+    const bestWide = tooWide(best);
+    if (candidateWide !== bestWide) return !candidateWide;
+    const candidateWidth = widthOf(candidate);
+    const bestWidth = widthOf(best);
+    if (candidateWidth !== bestWidth) return candidateWidth < bestWidth;
+    return heightOf(candidate) < heightOf(best);
+  };
+  const meetsFallbackReadability = candidate => {
+    if (!tooWide(candidate) || options.verifyRenderedSvg) return true;
+    const viewBoxWidth = candidate.receipt.viewBox?.[0];
+    if (!Number.isFinite(viewBoxWidth)) return false;
+    if (candidate.receipt.labels?.length || workflow.nodes.some(node => node.sublabel)) return false;
+    const labelFonts = [...candidate.svg.matchAll(/data-node-label=""[^>]*\bfont-size="([\d.]+)"/g)]
+      .map(match => Number.parseFloat(match[1]));
+    const minNodeFont = labelFonts.length ? Math.min(...labelFonts) : 11;
+    return projectedNodeTextPx(minNodeFont, viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX;
+  };
+
+  let best;
+  const consider = candidate => {
+    if (!candidate.ok || (original.ok && tooWide(candidate)) || !isBetter(candidate, best)) return;
+    if (!meetsFallbackReadability(candidate) || !verifiedWorkflowPlan(candidate, options)) return;
+    best = candidate;
+  };
 
   const retry = feedback => withIsolatedDiagnosticRecording(() => compileWithAutomaticSizing({
     ...options, discoverFixes: false,
     layoutFeedback: { ...options.layoutFeedback, parallelTracks: MAX_PARALLEL_TRACKS, fanInLabelClearance: true, ...feedback },
   }));
-  let candidate = retry({ cardProbe: {} });
-  if (tooWide(candidate) || (!candidate.ok && tooWide(original))) {
-    candidate = retry({ balanceMargins: true, compactLabels: true });
+  const first = retry({ cardProbe: {} });
+  consider(first);
+  if (tooWide(first) || (!first.ok && tooWide(original))) {
+    consider(retry({ balanceMargins: true, compactLabels: true }));
   }
-  if (!tooWide(candidate) && verifiedWorkflowPlan(candidate, options)) return candidate;
+  return best;
 }
 
 function compileRanked(options) {

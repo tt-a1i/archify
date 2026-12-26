@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,6 +82,59 @@ test('parallel drops past an occupied row keep their tracks separate and inside 
       tracks.push({ axis, lo, hi, at: a[axis] });
     }
   }
+});
+
+test('parallel-track retries keep the narrowest verified wide plan when readability passes', () => {
+  const columns = [...'abcde'];
+  const rows = ['', 'm', 't'];
+  const make = (nodeExtra = {}, edgeExtra = {}) => ({
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Checks', output: 'checks.html' },
+    lanes: rows.map((_, i) => ({ id: `l${i}`, label: `Lane ${i}` })),
+    nodes: rows.flatMap((prefix, i) => columns.map((key, col) => ({
+      id: prefix + key, label: prefix + key, ...nodeExtra, col, lane: `l${i}`, type: 'backend', width: 196,
+    }))),
+    edges: [
+      ...columns.map(from => ({ from, to: 't' + from, role: 'error', ...edgeExtra })),
+      ...rows.slice(0, 2).flatMap(prefix => columns.slice(1).map((key, i) =>
+        ({ from: prefix + columns[i], to: prefix + key, ...edgeExtra }))),
+    ],
+  });
+
+  // Without edge labels or sublabels, the original plan fails with an ambiguous
+  // corridor while both parallel-track retries pass full HTML readability.
+  // Retry 1 (1268x528) must win over the wider retry 2 (1276x528).
+  const plain = make();
+  const result = compileWorkflow({ workflow: plain, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.requiredViewBox, [1268, 528]);
+  const template = fs.readFileSync(path.resolve(__dirname, '..', 'archify', 'assets', 'template.html'), 'utf8');
+  const checked = checkRenderOutputHtml(renderDiagramHtml({
+    template, diagramType: 'workflow', meta: plain.meta, cards: plain.cards, diagram: plain, svg: result.svg,
+  }));
+  assert.equal(checked.ok, true, JSON.stringify(checked.composition?.issues));
+  assert.equal(checked.composition.metrics.desktopReadabilityIssues, 0);
+  assert.equal(checked.composition.issues.length, 0);
+
+  // Adding 8px sublabels or edge labels beyond 1240px must still be rejected
+  // when standalone compilation runs without verifyRenderedSvg.
+  const sublabeled = compileWorkflow({ workflow: make({ sublabel: 'entry' }), qualityProfile: 'showcase' });
+  assert.equal(sublabeled.ok, false);
+  assert.ok(sublabeled.diagnostics.some(d => d.code === 'composition/ambiguous-corridor'));
+  const sublabeledRetry = compileWorkflow({
+    workflow: make({ sublabel: 'entry' }), qualityProfile: 'showcase',
+    layoutFeedback: { parallelTracks: 4, fanInLabelClearance: true, cardProbe: {} },
+  });
+  assert.equal(sublabeledRetry.ok, false);
+  assert.ok(sublabeledRetry.diagnostics.some(d => d.code === 'workflow/sublabel-readability'));
+
+  // Adding even one 8px edge label makes a >1240px retry fail the desktop
+  // readability floor when standalone compilation runs without verifyRenderedSvg.
+  const oneLabeled = make();
+  oneLabeled.edges.find(edge => edge.from === 'a' && edge.to === 'b').label = 'go';
+  const labeled = compileWorkflow({ workflow: oneLabeled, qualityProfile: 'showcase' });
+  assert.equal(labeled.ok, false);
+  assert.ok(labeled.diagnostics.some(d => d.code === 'composition/ambiguous-corridor'));
 });
 
 test('a local resume and its reverse use the free side of a straight handoff', () => {
