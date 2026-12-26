@@ -988,6 +988,29 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       assert.ok(transientState.urls.every(u => u.revoked));
       await run('CanvasRenderingContext2D.prototype.drawImage=gifOriginals.draw');
     });
+
+    await st.test('GIF export does not depend on WebM recording support', async () => {
+      await load();
+      // The reason for the format: a browser without MediaRecorder or
+      // canvas.captureStream cannot record WebM, and can still export GIF.
+      await run(`(()=>{window.recordingSupport={MediaRecorder:window.MediaRecorder,
+        captureStream:HTMLCanvasElement.prototype.captureStream};
+        window.MediaRecorder=undefined;HTMLCanvasElement.prototype.captureStream=undefined;})()`);
+      assert.equal(await run('Archify.motion.canRecord()'), false);
+      assert.equal(await run('Archify.gif.canExport()'), true);
+      const result = await run(`(async()=>{
+        const blob=await Archify.gif.exportGif({duration:250,fps:5});
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        let header='';for(let i=0;i<6;i++)header+=String.fromCharCode(bytes[i]);
+        return {type:blob.type,size:blob.size,header,width:bytes[6]|(bytes[7]<<8),height:bytes[8]|(bytes[9]<<8)};
+      })()`);
+      assert.equal(result.type, 'image/gif');
+      assert.equal(result.header, 'GIF89a');
+      assert.ok(result.size > 0 && result.width > 0 && result.height > 0, JSON.stringify(result));
+      await run(`(()=>{window.MediaRecorder=recordingSupport.MediaRecorder;
+        HTMLCanvasElement.prototype.captureStream=recordingSupport.captureStream;})()`);
+      assert.equal(await run('Archify.motion.canRecord()'), true);
+    });
   };
 
   await Promise.all([
