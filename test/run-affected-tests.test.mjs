@@ -32,7 +32,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
     'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', 'benchmarks/cross-tool/evaluate-svg.mjs', '.claude-plugin/plugin.json',
     '.github/ISSUE_TEMPLATE/showcase.yml',
-    'scripts/build-npm-packages.mjs',
+    'scripts/build-npm-packages.mjs', 'archify/locales/en.json',
   ];
   const owned = new Set(sources.flatMap(affected));
 
@@ -115,6 +115,7 @@ test('source changes select their cross-cutting consumers without unrelated suit
     ['CONTRIBUTING.md', ['ci-scope', 'run-affected-tests']],
     ['README_KO.md', ['release-identity', 'docs-contract']],
     ['scripts/package-archive.mjs', ['stable-update-manifest', 'clean-skill-staging']],
+    ['archify/locales/zh-CN.json', ['i18n', 'erd-i18n', 'new-type-translations', 'action-mirror-bundle']],
     ['.claude-plugin/plugin.json', ['plugin-manifest']],
     ['.claude-plugin/marketplace.json', ['plugin-manifest']],
     ['archify/SKILL.md', ['plugin-manifest']],
@@ -124,5 +125,6 @@ test('source changes select their cross-cutting consumers without unrelated suit
   }
   assert.ok(!affected('README_KO.md').includes('test/update-notifier.test.mjs'));
   assert.ok(!affected('viewer/export.js').includes('test/ci-scope.test.mjs'));
+  assert.ok(!affected('archify/locales/zh-CN.json').some(file => /code-analysis|architecture-layers/.test(file)));
   assert.ok(!affected('archify/bin/cli/maintenance-commands.mjs').includes('test/start.test.mjs'));
 });
