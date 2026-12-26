@@ -75,6 +75,7 @@ const testsByOwner = {
   readme: ['readme-showcase', 'readme-support', 'cursor-onboarding', 'llms-txt', 'skill-metadata', 'preview-contract',
     'community-proof-intake', 'real-repository-proof', 'release-identity', 'docs-contract'],
   llms: ['llms-txt'],
+  locales: ['i18n', 'erd-i18n', 'new-type-translations', 'architecture-delta-translations', 'action-mirror-bundle'],
   'release-identity': ['release-identity'],
   explainer: [/^explainer-/, 'feedback-links'],
   changelog: ['release-identity'],
