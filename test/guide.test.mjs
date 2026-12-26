@@ -16,7 +16,8 @@ import {
 
 test('draft instructions, checklists and evidence books surface type-specific choices in the first 600 characters', () => {
   const cues = {
-    workflow: [/mainPath/, /"auto"/, /exception.*step/i],
+    architecture: [/"mode":\s*"grid"/, /`row`.*`col`/i],
+    workflow: [/mainPath/, /`lane`.*`col`/i, /exception.*step/i],
     sequence: [/28[–-]30.*labels/i, /notes.*phase/i, /preserve supplied times/i],
     dataflow: [/omit.*`row`/i, /contributor.*join.*input/i, /bypass.*crossing/i],
     lifecycle: [/transition guards/i, /terminal outcome/i, /same attempt/i, /new attempt/i, /never invent retries/i],

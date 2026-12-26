@@ -160,10 +160,12 @@ function section(source, heading) {
   return source.split(heading)[1]?.split(/^##+ /m)[0].replace(/\s+/g, ' ') ?? '';
 }
 
-test('Architecture drafts restrain gratuitous boundaries and keep edge labels concise', () => {
+test('Architecture drafts default to semantic macro-grid, clean domain boundaries and concise edge labels', () => {
   const arch = section(defaults, '## Architecture');
-  assert.match(arch, /one boundary around the core service or trust zone/i);
-  assert.match(arch, /leave clients, external actors and standalone stores outside/i);
+  assert.match(arch, /"layout":\s*\{"mode":\s*"grid"\}/);
+  assert.match(arch, /2–3 clean, non-overlapping rectangular `boundaries`/i);
+  assert.match(arch, /leave external actors outside/i);
+  assert.match(arch, /`layout:\s*\{"mode":\s*"auto"\}` only as a fallback/i);
   assert.match(arch, /long route paths or extra qualifiers into `detail`/i);
   const composition = section(defaults, '## Composition and meaning');
   assert.doesNotMatch(composition, /runtime, or persistence facts/i);
@@ -187,7 +189,9 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /rejection[^.]*cancellation[^.]*rollback[^.]*recovery/i);
   assert.match(workflow, /`evidence\.verifiedRepair`[^.]*before[^.]*route/i);
   assert.match(workflow, /only if[^.]*positions can change/i);
-  assert.match(workflow, /keep automatic `col` placement and entry-first lane order/i);
+  assert.match(workflow, /keep clean grid `col` alignment and entry-first lane order/i);
+  assert.match(workflow, /omit `layout\.mode: "auto"`/i);
+  assert.match(workflow, /aligning each failure under its triggering step/i);
 });
 
 test('repository guidance follows task identity through the recipient’s read', () => {
