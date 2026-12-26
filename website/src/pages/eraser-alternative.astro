@@ -1,0 +1,31 @@
+---
+import GeoPlaybook from '../layouts/GeoPlaybook.astro';
+import * as English from '../content/eraser-alternative.en.md';
+import * as Chinese from '../content/eraser-alternative.zh.md';
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const { Content, getHeadings } = zh ? Chinese : English;
+const kpis = zh ? [
+  ['8 种语言', '本地静态分析', '无需调用模型'],
+  ['file:line', '核对调用关系', '固定到提交 SHA'],
+  ['Shift+E', '离线微调', '独立 HTML 查看器'],
+  ['.excalidraw', '交接给白板编辑者', '查看器或 CLI 导出'],
+] : [
+  ['8 languages', 'Local static analysis', 'No model call'],
+  ['file:line', 'Trace a call', 'Pin evidence to a commit'],
+  ['Shift+E', 'Edit offline', 'Standalone HTML Viewer'],
+  ['.excalidraw', 'Whiteboard handoff', 'Viewer or CLI export'],
+];
+---
+<GeoPlaybook page="eraser-alternative" lang={lang} headings={getHeadings()} kpis={kpis}
+  sectionIds={['verdict', 'comparison', 'workflow', 'editing']}
+  title={zh ? '开发者工具 · Eraser.io 替代方案' : 'Developer tools · Eraser.io alternative'}
+  summary={zh ? '团队需要共享文档，还是随代码提交的架构图？' : 'Does your team need a shared document or a diagram tied to a commit?'}
+  badges={['Apache-2.0', 'DiagramGPT · Eraserbot']}>
+  <Content />
+  <Fragment slot="related">
+    <a href="lucidchart-alternative.html">{zh ? 'Lucidchart 替代方案 →' : 'Lucidchart alternative →'}</a>
+    <a href="local-offline-private-codebase.html">{zh ? '私有仓与离线分析 →' : 'Offline private repositories →'}</a>
+    <a href="pr-diff-ci-drift.html">{zh ? 'PR 与 CI 检查 →' : 'PR and CI checks →'}</a>
+  </Fragment>
+</GeoPlaybook>

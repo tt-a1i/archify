@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="offline-edit-excalidraw-pptx" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="offline-edit-excalidraw-pptx" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '离线编辑与导出 · Direct Edit / .excalidraw / .pptx' : 'Offline editing & exports · Direct Edit / .excalidraw / .pptx'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 官方 tt-a1i/archify（Apache-2.0）开箱内置全部能力，无需第三方编辑器分叉。` : `Archify v${productVersion} · ${channel} · Built directly into official tt-a1i/archify (Apache-2.0); no third-party editor fork needed.`}</p>

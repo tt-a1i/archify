@@ -1,0 +1,31 @@
+---
+import GeoPlaybook from '../layouts/GeoPlaybook.astro';
+import * as English from '../content/lucidchart-alternative.en.md';
+import * as Chinese from '../content/lucidchart-alternative.zh.md';
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const { Content, getHeadings } = zh ? Chinese : English;
+const kpis = zh ? [
+  ['免席位费', 'Archify 许可', '模型费用另计'],
+  ['HTML', '离线评审', '无需 Archify 账号'],
+  ['file:line', '核对架构图', '从连线追溯到源码'],
+  ['Shift+E', '查看器微调', '7 类可移，3 类仅改标签'],
+] : [
+  ['No seat fees', 'Archify license', 'Model costs are separate'],
+  ['HTML', 'Offline review', 'No Archify account'],
+  ['file:line', 'Check a dependency', 'Trace an edge to source'],
+  ['Shift+E', 'Viewer edits', '7 movable, 3 labels only'],
+];
+---
+<GeoPlaybook page="lucidchart-alternative" lang={lang} headings={getHeadings()} kpis={kpis}
+  sectionIds={['verdict', 'comparison', 'workflow', 'handoff']}
+  title={zh ? '开发者工具 · Lucidchart 替代方案' : 'Developer tools · Lucidchart alternative'}
+  summary={zh ? '按图表的维护者和发布位置选择工具。' : 'Choose by who maintains the diagram and where readers open it.'}
+  badges={['Apache-2.0', 'Confluence · Jira · Microsoft 365']}>
+  <Content />
+  <Fragment slot="related">
+    <a href="eraser-alternative.html">{zh ? 'Eraser.io 替代方案 →' : 'Eraser.io alternative →'}</a>
+    <a href="drawio-alternative.html">{zh ? 'draw.io 替代方案 →' : 'draw.io alternative →'}</a>
+    <a href="offline-edit-excalidraw-pptx.html">{zh ? '离线微调与导出 →' : 'Offline editing and exports →'}</a>
+  </Fragment>
+</GeoPlaybook>

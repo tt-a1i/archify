@@ -1,0 +1,66 @@
+---
+import type { MarkdownHeading } from 'astro';
+import SiteLayout from './SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import head from '../data/agent-diagrams-head.html?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+import type { pageFaqs } from '../data/page-faqs.mjs';
+
+interface Props {
+  page: keyof typeof pageFaqs;
+  lang: 'en' | 'zh';
+  headings: MarkdownHeading[];
+  sectionIds: string[];
+  title: string;
+  summary: string;
+  badges: string[];
+  kpis: string[][];
+}
+const { page, lang, headings, sectionIds, title, summary, badges, kpis } = Astro.props;
+const zh = lang === 'zh';
+const channel = productChannel === 'development' ? (zh ? '开发版' : 'development') : (zh ? '稳定版' : 'stable');
+const sections = headings.filter(heading => heading.depth === 2).map((heading, index) => ({ slug: sectionIds[index], text: heading.text }));
+sections.push({ slug: 'faq', text: zh ? '常见问题' : 'Frequently asked questions' });
+---
+<SiteLayout page={page} lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page={page} />
+  <main class="agent-guide agent-guide--wide-tables">
+    <header class="article-meta">
+      <p>{title}</p>
+      <p>Archify v{productVersion} · {channel} · {summary}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{badges[0]}</span>
+        <span class="benchmark-badge">{badges[1]}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={title}>
+        {kpis.map(([value, label, sub]) => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{value}</span>
+            <span class="benchmark-kpi-label">{label}</span>
+            <span class="benchmark-kpi-sub">{sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={zh ? '本页目录' : 'On this page'}>
+        <p>{zh ? '本页目录' : 'On this page'}</p>
+        <ol>{sections.map(section => <li><a href={`#${section.slug}`}>{section.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <slot />
+        <PageFaq page={page} lang={lang} />
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer">
+    <slot name="related" />
+    <a href="compare.html">{zh ? '工具对比总览 →' : 'Compare tools →'}</a>
+    <a href="start.html">{zh ? '安装 Archify →' : 'Install Archify →'}</a>
+  </footer>
+</SiteLayout>

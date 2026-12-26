@@ -18,13 +18,13 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
 const kpis = lang === 'zh'
   ? [
       { value: '8 语言', label: '零 Token 本地静态分析', sub: '含 Kotlin（无需 JDK）' },
-      { value: '0 上传', label: '不上传私有代码到云端', sub: '不执行仓库代码与脚本' },
+      { value: '0 上传', label: '本地静态扫描', sub: '不执行仓库代码与脚本' },
       { value: 'file:line', label: '固定提交可点击溯源', sub: '绑定 commit SHA 验证' },
       { value: '4 语言 CI', label: 'archify-action 防漂移', sub: 'ts · py · java · kotlin' },
     ]
   : [
       { value: '8 langs', label: 'Zero-token static scan', sub: 'Incl. Kotlin (no JDK)' },
-      { value: '0 upload', label: '100% local private repos', sub: 'Never executes repo code' },
+      { value: '0 upload', label: 'Local static scan', sub: 'Never executes repo code' },
       { value: 'file:line', label: 'Clickable provenance', sub: 'Pinned commit SHA links' },
       { value: '4-lang CI', label: 'archify-action drift guard', sub: 'ts · py · java · kotlin' },
     ];
@@ -32,13 +32,13 @@ const kpis = lang === 'zh'
 <SiteLayout page="codebase-architecture-diagram" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="codebase-architecture-diagram" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '代码库实战 · 本地生成交互式架构图' : 'Codebase workflow · Local architecture diagrams'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 面向 Claude Code、Codex 与 Cursor 的本地零上传代码分析、源码溯源与 CI 防漂移方案。` : `Archify v${productVersion} · ${channel} · Local zero-upload static analysis, clickable provenance & CI drift checks for Claude Code, Codex & Cursor.`}</p>
       <div class="benchmark-scope">
         <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '8 语言本地分析 · file:line 溯源' : '8-language local scan · file:line links'}</span>
-        <span class="benchmark-badge">{lang === 'zh' ? 'Apache-2.0 · 客观对比 GitDiagram / DeepWiki' : 'Apache-2.0 · vs GitDiagram / DeepWiki'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? 'Apache-2.0 · 模型与数据边界' : 'Apache-2.0 · Model and data boundaries'}</span>
       </div>
       <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? '本地代码库架构图核心能力' : 'Local codebase diagram capabilities'}>
         {kpis.map(item => (

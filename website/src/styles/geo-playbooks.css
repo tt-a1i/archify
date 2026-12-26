@@ -18,6 +18,8 @@
 .agent-guide--wide-tables .article-body th { font-size:.73rem; line-height:1.35; }
 .agent-guide--wide-tables .article-body td code { font-size:.74rem; white-space:nowrap; }
 .agent-guide--wide-tables .article-body td:first-child { min-width:7.5rem; }
+/* Let long benchmark file paths wrap at separators before the table scrolls. */
+.agent-guide--wide-tables .article-body td:first-child code { white-space:normal; }
 @media(max-width:960px) {
   .agent-guide--wide-tables .article-grid { grid-template-columns:1fr; gap:2rem; }
   .agent-guide--wide-tables .article-body th,

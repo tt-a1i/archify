@@ -741,6 +741,102 @@ export const pageFaqs = {
       ],
     },
   ],
+  'eraser-alternative': [
+    {
+      question: [
+        'Is Archify a free open source alternative to Eraser.io?',
+        'Archify 是免费开源的 Eraser.io 替代方案吗？',
+      ],
+      answer: [
+        'Yes, for developers who want diagrams they can keep alongside code. Archify uses Apache-2.0 and charges no seat fee. An AI provider may charge for authoring.',
+        '是的，适合想把图表和代码一起维护的开发者。Archify 采用 Apache-2.0 许可，免席位费。用 AI 制图时，模型服务商可能收费。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify replace DiagramGPT and Eraserbot?',
+        'Archify 能替代 DiagramGPT 和 Eraserbot 吗？',
+      ],
+      answer: [
+        'Keep Eraser.io for DiagramGPT drafts in shared cloud documents, live coediting and hosted Eraserbot monitors. With Archify, your agent authors the diagram and you manage review automation in your own CI.',
+        '需要在云端文档中用 DiagramGPT 起草、多人实时编辑或托管的 Eraserbot 监控时，建议保留 Eraser.io。使用 Archify 时，由编程助手制图，团队在自己的 CI 中管理自动评审。',
+      ],
+    },
+    {
+      question: [
+        'Does scanning my repository send code to an AI service?',
+        '扫描仓库会把代码发送给 AI 服务吗？',
+      ],
+      answer: [
+        'No. The code-analysis prepare step runs locally without a model. When you ask an agent to draw the diagram, its configured model may receive source excerpts and analysis results.',
+        '不会。code-analysis prepare 在本地运行，无需模型。随后让助手画图时，所配置的模型可能收到源码片段和分析结果。',
+      ],
+    },
+  ],
+  'lucidchart-alternative': [
+    {
+      question: [
+        'Can I share an Archify diagram without buying a seat for each reviewer?',
+        '分享 Archify 图表需要为每位评审人购买席位吗？',
+      ],
+      answer: [
+        'Yes. Send the standalone HTML file. Each reviewer can open it offline and press Shift+E to make local edits. Changes do not sync between copies.',
+        '不需要。发送独立 HTML 文件后，每位评审人都可离线打开，按 Shift+E 在本地修改。各份文件的改动不会自动同步。',
+      ],
+    },
+    {
+      question: [
+        'When is Lucidchart a better fit for a mixed team?',
+        '跨部门团队在什么情况下更适合 Lucidchart？',
+      ],
+      answer: [
+        'Choose Lucidchart when colleagues maintain org charts, use stencil libraries or need embedded documents in Confluence, Jira or Microsoft Teams. Archify suits engineers reviewing a specific code revision.',
+        '同事需要维护组织架构图、使用图形库，或将文档嵌入 Confluence、Jira、Microsoft Teams 时，可选 Lucidchart。Archify 适合工程师评审特定版本的代码。',
+      ],
+    },
+    {
+      question: [
+        'Can I send an editable diagram to someone who needs PowerPoint?',
+        '能把可编辑的图交给使用 PowerPoint 的同事吗？',
+      ],
+      answer: [
+        'Use archify story pptx on the CLI to export editable Story slides. The HTML Viewer can export .excalidraw for a whiteboard handoff. PowerPoint export requires the CLI.',
+        '用 CLI 命令 archify story pptx 导出可编辑的 Story 幻灯片。HTML 查看器可导出 .excalidraw 交给白板用户，导出 PowerPoint 需要 CLI。',
+      ],
+    },
+  ],
+  'ai-uml-diagram-generator': [
+    {
+      question: [
+        'Which Archify types should I request for UML diagrams?',
+        '用 Archify 生成 UML 图时应该指定哪些图型？',
+      ],
+      answer: [
+        'Use class for class structure, sequence for messages, lifecycle for state transitions and architecture for component dependencies. Use erd for a separate entity relationship model.',
+        '类的结构用 class，消息时序用 sequence，状态转换用 lifecycle，组件依赖用 architecture。单独画实体关系模型时用 erd。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify implement the complete UML 2.5 catalog?',
+        'Archify 覆盖 UML 2.5 全部图型吗？',
+      ],
+      answer: [
+        'No. PlantUML is a better fit for dedicated activity, use-case and timing diagrams. The Docker benchmark measures rendering and layout, not UML compliance.',
+        '没有。专门的活动图、用例图和时间图更适合用 PlantUML。Docker 基准评估渲染和布局，无法证明 UML 合规性。',
+      ],
+    },
+    {
+      question: [
+        'Can I drag lifelines after generating a sequence diagram?',
+        '生成时序图后可以拖动生命线吗？',
+      ],
+      answer: [
+        'Sequence geometry is fixed in Direct Edit. Press Shift+E to edit labels. Change participant order in the source and regenerate the diagram to rearrange lifelines.',
+        '离线微调时，时序图的布局固定。按 Shift+E 可以修改标签。要重新排列生命线，请在源文件中调整参与者顺序后重新生成。',
+      ],
+    },
+  ],
   'codebase-architecture-diagram': [
     {
       question: [
@@ -748,8 +844,8 @@ export const pageFaqs = {
         'Archify 如何在不上传代码的情况下从本地代码库生成架构图？',
       ],
       answer: [
-        'Run archify code-analysis prepare locally on your working tree or two local Git commit SHAs. It statically parses imports, calls, cycles, and boundaries with zero LLM tokens, zero Archify cloud backend, and without executing target repository code, hooks, or package scripts. When you optionally ask Claude Code, Codex, or Cursor to explain the findings, prompts go only to the LLM provider you configure (including local Ollama/vLLM).',
-        '在本地工作目录或任意两个本地 Git commit SHA 上运行 archify code-analysis prepare。它以零 LLM Token、零 Archify 云端上传静态解析导入、调用、循环依赖与分层边界，绝不执行目标仓库代码、hook 或构建脚本。若再让 Claude Code、Codex 或 Cursor 生成说明，提示词仅发往你自己配置的模型服务（支持本地 Ollama/vLLM）。',
+        'Run archify code-analysis prepare locally on your working tree or two local Git commit SHAs. It statically parses imports, calls, cycles, and boundaries with zero LLM tokens, zero Archify cloud backend, and without executing target repository code, hooks, or package scripts. An agent may send analysis results and source excerpts to its configured model. Use a local model for private authoring.',
+        '在本地工作目录或任意两个本地 Git commit SHA 上运行 archify code-analysis prepare。它以零 LLM Token、零 Archify 云端上传静态解析导入、调用、循环依赖与分层边界，绝不执行目标仓库代码、hook 或构建脚本。助手制图时可能把分析结果和源码片段发送给所配置的模型。如需全程留在本机，请使用本地模型。',
       ],
     },
     {
@@ -774,12 +870,12 @@ export const pageFaqs = {
     },
     {
       question: [
-        'How does Archify compare with SaaS tools like GitDiagram or DeepWiki?',
-        'Archify 与 GitDiagram、DeepWiki 等云端 SaaS 工具相比如何取舍？',
+        'Which tool should I use to explore an unfamiliar repository?',
+        '初次接触一个仓库，应该用什么工具？',
       ],
       answer: [
-        'GitDiagram and DeepWiki are faster when you want zero-setup browsing of an unfamiliar public GitHub repository directly in a cloud browser. Archify wins for private or air-gapped repos, zero-token 8-language static analysis, clickable file:line provenance, offline Shift+E Direct Edit with .excalidraw and CLI .pptx exports, and automated PR drift gates via archify-action.',
-        '如果你想零安装速览一个陌生的公开 GitHub 仓库，GitDiagram 或 DeepWiki 更快捷。一旦涉及私有仓或隔离内网、零 Token 8 语言静态分析、可点击 file:line 源码溯源、离线 Shift+E 编辑与 .excalidraw / CLI .pptx 导出，或 PR 自动防漂移门禁（archify-action），Archify 更胜一筹。',
+        'Try GitDiagram for a GitHub overview, Repowise for dependency-based C4 views, CodeViz for VS Code exploration or DeepWiki for a wiki. Choose Archify for a local scan followed by offline Shift+E Direct Edit and .excalidraw export.',
+        '在浏览器里概览 GitHub 仓库可用 GitDiagram，根据依赖生成 C4 视图可用 Repowise，在 VS Code 中探索可用 CodeViz，阅读 Wiki 可用 DeepWiki。需要本地扫描、离线 Shift+E 微调和 .excalidraw 导出时可选 Archify。',
       ],
     },
   ],

@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="ai-sequence-diagram" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="ai-sequence-diagram" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '选型与实测 · AI 时序图生成器' : 'Decision & benchmark · AI sequence diagram generator'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 基于固定 Docker 五引擎实测（2026-12-23），公开时序图优势与 labels 模式 / 字号 / 体积权衡。` : `Archify v${productVersion} · ${channel} · Grounded in the pinned 5-tool Docker benchmark (2026-12-23) with honest trade-offs on labels mode, font scale & SVG size.`}</p>
