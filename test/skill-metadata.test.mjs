@@ -201,6 +201,19 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /keep clean grid `col` alignment and entry-first lane order/i);
   assert.match(workflow, /omit `layout\.mode: "auto"`/i);
   assert.match(workflow, /aligning each failure under its triggering step/i);
+  assert.match(workflow, /validation.*authentication.*authorization.*rate limiting.*policy checks.*normal path.*`backend`.*`external`.*IdP/i);
+  assert.match(workflow, /never mark a normal check as `type: "security"`/i);
+  assert.match(workflow, /reserve rose `type: "security"` exclusively for .*rejections.*4xx\/5xx.*terminal failures in `EX`/i);
+  assert.match(workflow, /failure edge `role: "error"` and `variant: "security"`/i);
+  assert.match(workflow, /Semantic Honesty Rule.*NEVER move a normal step \(such as progress reporting or normal completion\) into the `EX` exception lane or rename a lane to evade a geometry crossing\./);
+});
+
+test('repository layout defaults distinguish compact build patches from native finalize inputs', () => {
+  const compact = section(repositoryAuthoring, '## Compact graphs');
+  assert.match(compact, /compact graph patch.*build --session.*omit `layout`.*"mode": "auto".*without `col`/i);
+  const native = section(repositoryAuthoring, '## Author from evidence');
+  assert.match(native, /full native JSON.*`finalize`.*Architecture.*`layout.mode: "grid"`.*`row`.*`col`/i);
+  assert.match(native, /Workflow v2.*`lane`.*`col`.*omit `layout.mode: "auto"`/i);
 });
 
 test('repository guidance follows task identity through the recipient’s read', () => {

@@ -19,7 +19,7 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 ## Schema lookup
 
-Use the mode schema and referenced definitions in `guide --draft <type>`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
+Use the mode schema and referenced definitions in `guide --draft <type> --json`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
 
 For raw lookup follow the [fallback rules](../SKILL.md#native-diagram-authoring).
 Use the [schema index](../schemas/README.md#files) to locate a collection.

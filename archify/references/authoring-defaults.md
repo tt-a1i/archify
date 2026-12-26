@@ -1,6 +1,6 @@
 # Authoring defaults
 
-For fresh drafts, `node bin/archify.mjs guide --draft <type>` includes the [first draft checks](#first-draft-checks), [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes) and your type's section. Consult those sections here only if the CLI is unavailable, output is truncated, a `$ref` is missing or a diagnostic needs investigation. Frozen inputs need these only for authorized edits.
+For fresh drafts, `node bin/archify.mjs guide --draft <type>` summarizes the core checks and schema alongside your type's guidance and example. Add `--json` for the complete [first draft checks](#first-draft-checks), [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes), type section, schema and referenced definitions. Frozen inputs need these only for authorized edits.
 
 [Architecture](#architecture) · [Workflow](#workflow) · [Sequence](#sequence) · [Dataflow](#dataflow) · [Lifecycle](#lifecycle) · [ERD](#erd) · [Class](#class) · [Tree](#tree) · [Timeline](#timeline) · [Waterfall](#waterfall)
 
@@ -111,14 +111,18 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 For a fresh Workflow v2, use explicit `lane` + `col` (`0..5`, 4–6 cols; omit `layout.mode: "auto"`). Supply `mainPath` for a clear primary route, branch each exception from its triggering step, and label every edge with its action or guard.
 
+Keep validation, authentication, authorization, rate limiting and policy checks on the normal path in their actual roles. Use `backend` for internal checks and `external` for an outside IdP. Never mark a normal check as `type: "security"`. The bundled `agent-tool-call` example shows field shapes only. In a fresh draft, keep its Approval Gate in the normal agent lane as `backend` and branch to a separate denial in `EX`.
+
 Keep each main lane to 1 horizontal row progressing left-to-right, start independent parallel entry flows at `col: 0`, and align cross-lane handoffs vertically (same `col` or `col + 1`). Omit pixel and routing controls (`via`, `channelX`, `channelY`, `labelAt`, `meta.viewBox`, `width`, `height`) unless fixing a measured diagnostic; do not add empty canvas just to satisfy a viewport ratio. Use `layout.mode: "auto"` (omitting `col`) only as a fallback for compact or legacy graphs. Preserve supplied fixed geometry and v1 sources.
 
 Choose lanes by responsibility or meaningful phase, ordered from entry to execution (keep final outcomes at the right or in their phase, never in a top lane above the entry). Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
+**Semantic Honesty Rule.** NEVER move a normal step (such as progress reporting or normal completion) into the `EX` exception lane or rename a lane to evade a geometry crossing.
+
 - Mark every edge between consecutive `mainPath` steps with `variant: "emphasis"`. Give every failure edge `role: "error"` and `variant: "security"`.
-- Put rejection and failure lanes last (`EX`), below all main-path lanes, with `variant: "exception"`, aligning each failure under its triggering step. Use `type: "security"` for rejections, 4xx/5xx and other failures.
+- Put the `EX` lane last, below all main-path lanes, with `variant: "exception"`, aligning each failure under its triggering step. Reserve rose `type: "security"` exclusively for actual rejections, 4xx/5xx responses and other terminal failures in `EX`.
 - Connect each fallback, retry or recovery step to the step it resumes or feeds. Only a clearly labeled terminal outcome may have no outgoing edge.
-- Match `type` to the actual role. Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
+- Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
 - If a default legend name does not fit the steps, set `meta.legend.entries.<kind>.label` (e.g. “Agent logic” for planners and routers). Use edge labels for actions or conditions without repeating the destination card’s title.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
