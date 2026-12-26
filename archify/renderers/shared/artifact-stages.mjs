@@ -18,8 +18,8 @@ const entryHashes = new Map([
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
   ['renderers/lifecycle/render-lifecycle.mjs', '3421d1553434a5762211ac2ba5a3ee187b98010901aa99d58e4af0945f78ebb5'],
   ['renderers/sequence/render-sequence.mjs', '95415717cdfd8d8d3ca33f42eecb94c3723e436b98f417652f30cee6f1f85312'],
-  ['renderers/timeline/render-timeline.mjs', '6147685461cdbfe001356d77594bacc10081cd0cccca84f8e0f5dc619cb8b7f8'],
-  ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
+  ['renderers/timeline/render-timeline.mjs', '26dc5ef320fb5484a78e23fb80fffe6c3f93bc173f7c56c9997e019ace6113a3'],
+  ['renderers/tree/render-tree.mjs', 'ddacbc6dd15ab2a6e869b23c7bf691b4b9b1fc79ff876ad2388e2c4861700b28'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
   ['renderers/workflow/render-workflow.mjs', 'a4a4916310536d2d71dfbe1b1bd55c5d93612181eb4f186a9567323fe020175a'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
