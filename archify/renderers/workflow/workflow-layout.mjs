@@ -928,7 +928,14 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       // a detour and its label outside the stack.
       return centerDistance - combinedHalfHeights + 0.0001 < HARD_ROUTE_RHYTHM.direct;
     });
-  const nodeClearance = preservesWorkflowAbsoluteGeometry(workflow) ? 8 : 32;
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const nodeClearance = keepsAbsoluteGeometry ? 8 : 32;
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  const rowOffsets = automatic && !chain && !layoutFeedback.grid && !layoutFeedback.wrap
+    && !workflow.groups?.length && !workflow.phases?.length && !keepsAbsoluteGeometry
+    ? bypassRowOffsets(workflow, nodesById, laneOrder) : undefined;
+  const tracks = layoutFeedback.cardGrid && !keepsAbsoluteGeometry && !nodeOffsets && !rowOffsets
+    ? rankedTrackSpace(workflow, nodesById, laneOrder, columnCount - 1) : undefined;
 
   const { sharedDrops, rising, recoveryJoins, bottomBypass, topBypass, finalJoin, branchTracks, forkRows }
     = layoutFeedback.joinProbe ?? {};
@@ -1072,8 +1079,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       && !edge.toSide
       && edge.channelX === undefined
       && edge.channelY === undefined;
+    // A shortcut already uses the arch over its intermediate steps.
+    // Lifting the inner labels onto that arch would double back over it.
     const preferLabelChannel = canUseAutomaticLabelChannel
-      && directLabelExpansionCost > channelDetourBudgetPx;
+      && directLabelExpansionCost > channelDetourBudgetPx
+      && !(layoutFeedback.compactLabels && tracks?.skips.get(earlier.lane)?.some(([lo, hi]) =>
+        lo <= earlier.col && later.col <= hi && (lo < earlier.col || later.col < hi)));
     if (preferLabelChannel) channelLabelEdgeKeys.add(stableValueKey(edge));
     constraints.push({
       from: earlier.col,
@@ -1207,18 +1218,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
-  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
-  // Only actual stacks use width-first reader fitting and stack validation.
-  const rowOffsets = automatic && !chain && !layoutFeedback.grid && !layoutFeedback.wrap
-    && !workflow.groups?.length && !workflow.phases?.length && !preservesWorkflowAbsoluteGeometry(workflow)
-    ? bypassRowOffsets(workflow, nodesById, laneOrder) : undefined;
   const verticalCenter = (node) => (nodeOffsets ?? rowOffsets)?.get(node.id) ?? (Number(node.yOffset) || 0);
   // The top port of an inward same-column gap faces the other card, not the
   // lane title. Reserve heading clearance only for the remaining top ports.
   // A document with absolute geometry already keeps its historical plan, and
   // its authored points are placed against those column positions, so leave
   // the shift in place there instead of relocating its columns.
-  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
   const sameColumnInwardGap = (edge) => (
     !keepsAbsoluteGeometry
     && !layoutFeedback.keepLaneTitleShift
@@ -1396,8 +1401,6 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
-  const tracks = layoutFeedback.cardGrid && !keepsAbsoluteGeometry && !nodeOffsets && !rowOffsets
-    ? rankedTrackSpace(workflow, nodesById, laneOrder, columnCount - 1) : undefined;
   const rightInset = tracks?.right ? 2 * HARD_ROUTE_RHYTHM.interior
     : laneInset + (tracks?.drop ? HARD_ROUTE_RHYTHM.interior : 0);
   const rightmostLaneWidth = Math.ceil(rightmost - LANE_LEFT_MARGIN + rightInset);
