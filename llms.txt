@@ -1,6 +1,6 @@
 # Archify
 
-> Turn ideas, Mermaid drafts, or code into offline interactive HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`/`.pptx`/1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
+> Turn ideas, Mermaid drafts, or code into Interactive & Editable offline HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`, CLI-only `.pptx` (`archify story pptx`), 1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
 
 Version: 3.4.1-dev.1
 Repository: https://github.com/tt-a1i/archify

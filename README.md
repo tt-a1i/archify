@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">Interactive diagramming for AI agents — turn ideas, docs, or codebases into validated HTML visuals.</h3>
+<h3 align="center">Interactive &amp; editable diagramming for AI agents — turn ideas, docs, or codebases into validated HTML visuals with offline <code>Shift+E</code> Direct Edit.</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive and editable diagrams" width="960" /></p>
 
 <p align="center"><strong>Official channels：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify is free and open source. Third-party online services and paid plans are operated by their respective providers and do not represent Archify. <a href="#official-services">Service details →</a></p>
 
-<p align="center">Describe an idea, doc, or repository to Claude Code, Codex, Cursor, or Devin, and Archify generates a validated, standalone interactive HTML diagram you can explore, refine offline, and share — plus one-page explainers for deep dives, travel itineraries, and learning maps.</p>
+<p align="center">Describe an idea, doc, or repository to Claude Code, Codex, Cursor, or Devin, and Archify generates a validated, standalone interactive &amp; editable HTML diagram you can refine offline with <code>Shift+E</code> Direct Edit (7 movable types; <code>sequence</code>, <code>timeline</code> &amp; <code>waterfall</code> stay in <code>labels</code> mode; recoverable <code>localStorage</code> drafts when storage is available + <code>.patch.json</code> export) — plus one-page explainers for deep dives, travel itineraries, and learning maps.</p>
 
-<p align="center"><strong>10 diagram types · Offline Direct Edit · 8 presets (4 hand-drawn) · .excalidraw &amp; .pptx export · 8-language Diagnosis (incl. Kotlin) · archify-action CI drift guard · 10 Viewer locales · One-page answers</strong></p>
+<p align="center"><strong>10 diagram types · Offline Shift+E Direct Edit · 8 presets (4 hand-drawn) · .excalidraw &amp; CLI-only .pptx export · 8-language Diagnosis (incl. Kotlin) · archify-action CI drift guard · 10 Viewer locales · One-page answers</strong></p>
+
+<p align="center"><strong>Try in browser (zero install):</strong> <a href="https://archify.si/mermaid-editor"><strong>Open the Mermaid Editor →</strong></a> — paste a Mermaid diagram (<code>flowchart</code>, <code>sequenceDiagram</code>, or <code>stateDiagram-v2</code>) and convert it to clean, deterministic SVG + <code>.excalidraw</code> right in your browser with no install or upload.</p>
 
 <p align="center">See what the community is creating—and imagine what you could make next.</p>
 
@@ -177,7 +179,7 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR WALKTHROUGH</sub>
 
-- **Story decks & video.** Add a guided walkthrough with a timeline and captions. Combine diagrams on a Stage page and step through them in presenter mode. **Export → Story video** records 1080p WebM or MP4 at 60 fps by default. The CLI accepts integer frame rates for `story video` (`--fps 1..120`) and exports editable PowerPoint decks with `archify story pptx` (`.pptx`). [Story authoring](archify/references/story-authoring.md)
+- **Story decks & video.** Add a guided walkthrough with a timeline and captions. Combine diagrams on a Stage page and step through them in presenter mode. **Export → Story video** records 1080p WebM or MP4 at 60 fps by default. The CLI accepts integer frame rates for `story video` (`--fps 1..120`) and exports editable PowerPoint decks with CLI-only `archify story pptx` (`.pptx`). [Story authoring](archify/references/story-authoring.md)
 - **PR walkthrough & CI drift guard.** Ask your agent to mark changes from a PR or branch in a local diagram pack. With your approval, it can attach light and dark SVGs to a GitHub PR or a single-theme SVG per view to a GitLab MR. The `archify-pr` Skill can offer a walkthrough for material changes. For automated CI checks, the [`archify-action` GitHub Action](integrations/github-action/action.yml) supports `fail-on-drift` and sticky PR comments. [PR review](archify/references/pr-review.md)
 
 ```text
@@ -497,7 +499,7 @@ Omit `meta.animation`. The Viewer starts in Still unless the reader has saved a 
 
 Set `meta.visual_preset` for the initial style or press `S` to cycle through **8 visual presets**. Choose `classic` (default), `signal-flow`, `blueprint` or `editorial`, or try a hand-drawn or illustrated style with `sketch`, `pastel`, `playbook` or `notebook`. Architecture, Workflow, Sequence, Dataflow and Lifecycle also support **49 visible semantic icons** (plus `none`).
 
-For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes. Sequence, Timeline and Waterfall keep positions locked. **Done** keeps changes in the current session. Reopening shows the original, so copy or download the JSON patch to reapply it later. The source stays unchanged.
+For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes (7 movable types; `sequence`, `timeline` & `waterfall` stay in `labels` mode). **Done** keeps changes in the current session. Reopening shows the original; where browser storage is available, re-enter Edit to restore a local `localStorage` draft, or copy/download the `.patch.json` file to reapply it later. The source stays unchanged.
 
 Use **Export → Excalidraw** or the `export-excalidraw` CLI to save an editable `.excalidraw` file offline.
 
@@ -511,7 +513,7 @@ Use **Export → Excalidraw** or the `export-excalidraw` CLI to save an editable
 | Open the live overview radar | <kbd>M</kbd> or `MAP` |
 | Enter Presentation Stage | <kbd>F</kbd> |
 | Play a guided story or export video / editable slides (diagrams with a story) | Motion control → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Direct Edit with alignment guides and JSON patch recovery | Viewer toolbar → `Edit` or <kbd>Shift+E</kbd> |
+| Offline layout & style editing (7 movable types; `sequence`/`timeline`/`waterfall` stay in `labels` mode; recoverable `localStorage` drafts when available + `.patch.json` export) | Viewer toolbar → `Edit` or <kbd>Shift</kbd>+<kbd>E</kbd> |
 | Choose visual preset (`S` cycles all 8) / toggle theme / open Export (`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | Zoom or reset | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -540,7 +542,7 @@ For manual upload, download the `archify.zip` asset from the latest stable Archi
 - [Roadmap](ROADMAP.md)
 - [Generated Proof Lab](https://archify.si/gallery)
 
-Automatic Mermaid parsing, hosted sharing and a full WYSIWYG drawing suite are outside the current scope. For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
+Automatic Mermaid parsing inside the Agent Skill, hosted sharing and a full WYSIWYG drawing suite are outside the current scope (for zero-install conversion of Mermaid `flowchart`, `sequenceDiagram`, and `stateDiagram-v2` into deterministic SVG and `.excalidraw`, use the browser-based [`archify.si/mermaid-editor`](https://archify.si/mermaid-editor)). For post-generation adjustments, opt-in **Offline Direct Edit** (<kbd>Shift</kbd>+<kbd>E</kbd>) supports magnetic alignment guides, multi-select, styling controls, recoverable `localStorage` drafts when browser storage is available, and `.patch.json` export (7 movable types; `sequence`, `timeline` & `waterfall` stay in `labels` mode). Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
 
 ## Community
 

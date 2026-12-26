@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI 에이전트와 함께 아이디어, 문서, 코드로 검증된 인터랙티브 HTML 다이어그램을 만드세요.</h3></h3>
+<h3 align="center">AI 에이전트와 함께 아이디어, 문서, 코드로 오프라인 <code>Shift+E</code> Direct Edit를 지원하는 검증된 인터랙티브·편집 가능 HTML 다이어그램을 만드세요.</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 다이어그램" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브·편집 가능 다이어그램" width="960" /></p>
 
 <p align="center"><strong>공식 채널</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify는 무료 오픈 소스 프로젝트입니다. 외부 온라인 서비스와 유료 요금제는 각 제공업체가 독립적으로 운영합니다. <a href="#official-services">서비스 안내 →</a></p>
 
-<p align="center">Claude Code, Codex, Cursor, Devin에 아이디어를 설명하거나 문서나 저장소를 건네세요. Archify가 다이어그램을 만들고 검증해 독립형 HTML 파일 하나로 저장합니다. 오프라인에서도 내용을 살펴보고 수정한 뒤 공유할 수 있습니다. 복잡한 주제를 깊이 있게 다룬 해설, 여행 일정, 학습 지도도 한 페이지로 정리할 수 있습니다.</p>
+<p align="center">Claude Code, Codex, Cursor, Devin에 아이디어를 설명하거나 문서나 저장소를 건네세요. Archify가 다이어그램을 만들고 검증해 독립형 인터랙티브·편집 가능 HTML 파일 하나로 저장합니다. 오프라인 <code>Shift+E</code> Direct Edit로 세부를 다듬고(7종 이동 가능, <code>sequence</code>·<code>timeline</code>·<code>waterfall</code>은 <code>labels</code> 모드 유지, 저장소 사용 가능 시 <code>localStorage</code> 임시 저장 복원 + <code>.patch.json</code> 내보내기), 복잡한 주제를 깊이 있게 다룬 해설, 여행 일정, 학습 지도도 한 페이지로 정리할 수 있습니다.</p>
 
-<p align="center"><strong>10가지 다이어그램 · 오프라인 Direct Edit · 프리셋 8종(손그림 스타일 4종 포함) · .excalidraw 및 .pptx 내보내기 · Kotlin을 포함한 8개 언어 코드 진단(Code Analysis) · archify-action으로 CI에서 변경 감지 · Viewer 10개 언어 지원 · 한 페이지 답변</strong></p>
+<p align="center"><strong>10가지 다이어그램 · 오프라인 Shift+E Direct Edit · 프리셋 8종(손그림 스타일 4종 포함) · .excalidraw 및 CLI 전용 .pptx 내보내기 · Kotlin을 포함한 8개 언어 코드 진단(Code Analysis) · archify-action으로 CI에서 변경 감지 · Viewer 10개 언어 지원 · 한 페이지 답변</strong></p>
+
+<p align="center"><strong>브라우저에서 바로 체험(설치 불필요):</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid 에디터 열기 →</strong></a> — Mermaid 다이어그램(<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>)을 붙여 넣으면 설치나 업로드 없이 브라우저에서 바로 결정론적 SVG와 <code>.excalidraw</code>로 변환합니다.</p>
 
 <p align="center">커뮤니티가 만든 예시를 보며 다음에 만들 다이어그램을 구상해 보세요.</p>
 
@@ -175,7 +177,7 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR 워크스루</sub>
 
-- **Story 영상과 슬라이드.** 타임라인과 자막을 추가한 뒤 **Export → Story video**로 1080p 영상(WebM 또는 MP4, 기본 60 fps)을 내보낼 수 있습니다. 여러 다이어그램을 한 무대에서 재생할 수도 있습니다. CLI의 `story video`는 정수 프레임 속도(`--fps 1..120`)를 지원하며 `archify story pptx`는 편집 가능한 PowerPoint 파일(`.pptx`)을 만듭니다. [Story 작성 가이드](archify/references/story-authoring.md)
+- **Story 영상과 슬라이드.** 타임라인과 자막을 추가한 뒤 **Export → Story video**로 1080p 영상(WebM 또는 MP4, 기본 60 fps)을 내보낼 수 있습니다. 여러 다이어그램을 한 무대에서 재생할 수도 있습니다. CLI의 `story video`는 정수 프레임 속도(`--fps 1..120`)를 지원하며 CLI 전용 `archify story pptx`는 편집 가능한 PowerPoint 파일(`.pptx`)을 만듭니다. [Story 작성 가이드](archify/references/story-authoring.md)
 - **PR 워크스루와 CI 변경 감지.** 에이전트가 PR이나 브랜치의 변경 사항을 표시한 다이어그램을 로컬에서 만듭니다. 승인을 받으면 GitHub PR에는 라이트와 다크 테마 SVG를 모두, GitLab MR에는 다이어그램당 한 테마의 SVG를 첨부할 수 있습니다. `archify-pr` Skill은 실질적인 변경이 있을 때 워크스루를 제안합니다. GitHub Actions에서는 [`archify-action`](integrations/github-action/action.yml)의 `fail-on-drift`로 차이가 생기면 검사를 실패 처리하고, 같은 PR 댓글에 최신 결과를 반영할 수 있습니다. [PR 리뷰](archify/references/pr-review.md)
 
 ```text
@@ -484,7 +486,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `meta.visual_preset`으로 초기 스타일을 정하고 `S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **49개의 표시용 의미 아이콘**(숨김용 `none` 포함 총 50개 값)도 사용할 수 있습니다.
 
-HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 남습니다. 원본 파일은 바뀌지 않아 다시 열면 원래 그림이 표시됩니다. 나중에 다시 적용하려면 JSON 패치를 복사하거나 다운로드하세요.
+HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다(7종 이동 가능, `sequence`·`timeline`·`waterfall`은 `labels` 모드 유지). **Done**을 누르면 변경 사항이 현재 페이지에 남습니다. 원본 파일은 바뀌지 않아 다시 열면 원래 그림이 표시되며, 브라우저 저장소를 사용할 수 있으면 Edit를 다시 열어 `localStorage` 임시 저장을 복원하거나 `.patch.json`을 복사/다운로드해 나중에 다시 적용할 수 있습니다.
 
 **Export → Excalidraw** 또는 CLI의 `export-excalidraw`로 편집 가능한 `.excalidraw` 파일을 오프라인에서 저장할 수 있습니다.
 
@@ -498,7 +500,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 | 개요 지도 열기 | `M` 또는 `MAP` |
 | 프레젠테이션 모드 | `F` |
 | 스토리가 있는 다이어그램에서 스토리 재생, 영상이나 편집 가능한 슬라이드 내보내기 | 모션 컨트롤 → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Direct Edit에서 정렬 안내선 사용 및 JSON 패치로 변경 복원 | Viewer 도구 모음 → `Edit` 또는 <kbd>Shift+E</kbd> |
+| 오프라인 레이아웃·스타일 편집(7종 이동 가능, `sequence`/`timeline`/`waterfall`은 `labels` 모드 유지, 저장소 사용 가능 시 `localStorage` 임시 저장 복원 + `.patch.json` 내보내기) | Viewer 도구 모음 → `Edit` 또는 <kbd>Shift</kbd>+<kbd>E</kbd> |
 | 시각 프리셋 전환, 테마 전환, 내보내기(`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | `S` / `T` / `E` |
 | 확대/축소 및 초기화 | `+` / `-` / `0` |
 
@@ -525,7 +527,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 - [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 기본 규칙](archify/references/authoring-defaults.md)
 - [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://archify.si/gallery)
 
-자동 Mermaid 파싱, 호스팅 공유, 범용 WYSIWYG 그리기 도구는 현재 범위에 포함되지 않습니다. 생성 후에는 **오프라인 Direct Edit**에서 자동으로 맞춰지는 정렬 안내선, 다중 선택, 스타일 조정, JSON 패치 복원 기능으로 다듬을 수 있습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
+Agent Skill 내부의 자동 Mermaid 파싱, 호스팅 공유, 범용 WYSIWYG 그리기 도구는 현재 범위에 포함되지 않습니다(설치 없이 Mermaid `flowchart`, `sequenceDiagram`, `stateDiagram-v2`를 결정론적 SVG와 `.excalidraw`로 변환하려면 브라우저용 [`archify.si/mermaid-editor`](https://archify.si/mermaid-editor)를 사용하세요). 생성 후에는 **오프라인 Direct Edit**(<kbd>Shift</kbd>+<kbd>E</kbd>)에서 자동으로 맞춰지는 정렬 안내선, 다중 선택, 스타일 조정, 저장소 사용 가능 시 `localStorage` 임시 저장 복원, `.patch.json` 내보내기로 다듬을 수 있습니다(7종 이동 가능, `sequence`·`timeline`·`waterfall`은 `labels` 모드 유지). 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
 
 <a id="community"></a>
 

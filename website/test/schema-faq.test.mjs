@@ -33,6 +33,7 @@ test('every page graph binds the software entity, public source, and license wit
     assert.deepEqual(app.sameAs, [
       'https://github.com/tt-a1i/archify',
       'https://skills.sh/tt-a1i/archify/archify',
+      'https://www.youtube.com/watch?v=rzNSsEfVAq0',
     ]);
     const org = nodeOf(schema, 'Organization');
     assert.equal(org['@id'], 'https://archify.si/#organization');
@@ -40,7 +41,7 @@ test('every page graph binds the software entity, public source, and license wit
     assert.equal(org.url, 'https://archify.si');
     assert.equal(org.sameAs, undefined);
     assert.equal(org.founder['@type'], 'Person');
-    assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i']);
+    assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i', 'https://medium.com/@t20000622yy', 'https://x.com/t20000622yy']);
     assert.ok(!app.sameAs.includes(org.founder.url));
     assert.equal(app.author['@id'], org['@id']);
     assert.equal(app.publisher['@id'], org['@id']);
