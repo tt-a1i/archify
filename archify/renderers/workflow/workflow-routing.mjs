@@ -12,8 +12,8 @@ import {
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, stableValueKey, workflowEdgeName,
-  workflowEdgeStrokeWidth, workflowLabelWidth,
+  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, canonicalWorkflowGroups, groupFrame,
+  resolvedNodeGroup, stableValueKey, workflowEdgeName, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { nestedReturnPoints } from './workflow-return-fan.mjs';
@@ -560,6 +560,31 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }]);
   }
 
+  function verifiedGroupPlacementFix(edgeName, groupId) {
+    const groupIndex = workflow.groups.findIndex(({ id }) => id === groupId);
+    const group = workflow.groups[groupIndex];
+    const members = (candidate) => groupFrame(workflow, candidate).members.join();
+    const columns = Array.from({ length: group.toCol + 1 }, (_, col) => col)
+      .filter((col) => col !== group.fromCol)
+      .sort((a, b) => Math.abs(a - group.fromCol) - Math.abs(b - group.fromCol));
+    for (const fromCol of columns) {
+      const moved = { ...group, fromCol };
+      // An overlapping group can own a newly framed node and hide the absorption.
+      if (members(moved) !== members(group)) continue;
+      const groups = canonicalWorkflowGroups({
+        ...workflow, groups: workflow.groups.map((entry) => (entry === group ? moved : entry)),
+      });
+      // Distinct groups can share a label.
+      if (workflow.nodes.some((node) => (
+        resolvedNodeGroup(workflow, node)?.id !== resolvedNodeGroup({ groups }, node)?.id
+      ))) continue;
+      if (acceptsFix((document) => { document.groups[groupIndex].fromCol = fromCol; })) {
+        return `set fromCol on group "${groupId}" to ${fromCol} so its label clears edge "${edgeName}"`;
+      }
+    }
+    return null;
+  }
+
   function readablePresetVia(edge, from, to, start, end, fromSide, toSide) {
     const preset = edge.route;
     let via;
@@ -635,6 +660,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       delete document.edges[edgeIndex].route;
     })) {
       supportedFixes.push(`remove route from edge "${edgeName}" so readable-v2 can use its verified automatic candidate`);
+    }
+    if (rejection.compositionObstacle?.kind === 'group-label') {
+      const fix = verifiedGroupPlacementFix(edgeName, rejection.compositionObstacle.id);
+      if (fix) supportedFixes.push(fix);
     }
     throwDiagnosticError(message, [{
       code: 'workflow/route-preset-conflict',
