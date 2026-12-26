@@ -1,10 +1,12 @@
 /** Grid placement for architecture IR. This module is also part of the browser-safe core. */
 
+import { gridBoundaryInsets, gridCardSize, gridMargin, gridStation, maxGapX, stationGaps } from './grid-metrics.mjs';
+
 const defaultGridCellWidth = 130;
 
 export const DEFAULT_GRID = {
   mode: 'grid',
-  origin: [40, 80],
+  origin: [gridMargin, 80],
   cols: 4,
   gapX: 30,
   gapY: 40,
@@ -15,18 +17,13 @@ export const DEFAULT_GRID = {
 function inferGridCols(components) {
   let maxCol = -1;
   for (const c of components ?? []) {
-    const hasPos = Array.isArray(c.pos) && c.pos.length === 2;
-    if (!hasPos && Number.isInteger(c.row) && Number.isInteger(c.col) && c.col > maxCol) {
-      maxCol = c.col;
-    }
+    if (hasGridCell(c)) maxCol = Math.max(maxCol, c.col);
   }
-  return Math.max(DEFAULT_GRID.cols, maxCol + 1);
+  return Math.min(12, Math.max(DEFAULT_GRID.cols, maxCol + 1));
 }
 
 export function gridLayout(arch) {
-  const raw = arch.layout;
-  if (!raw || raw.mode !== 'grid') return null;
-  return { ...DEFAULT_GRID, ...raw, cols: raw.cols ?? inferGridCols(arch.components) };
+  return planGrid(arch).grid;
 }
 
 export function hasGridCell(c) {
@@ -36,20 +33,29 @@ export function hasGridCell(c) {
 export function usesAdaptiveGrid(arch) {
   return arch.layout?.mode === 'grid'
     && ['cellW', 'cellH', 'gapX', 'gapY'].some(key => arch.layout[key] === undefined)
-    && arch.components?.some(hasGridCell);
+    && arch.components?.some(hasGridCell)
+    && !arch.components.some(c => c.pos !== undefined);
 }
 
-// Only the compiler has measured captions and card sizes. Keep the public
-// fixed-pitch defaults separate from the fields actually supplied by the author.
-export function measureGrid(arch, sizedComponents, { stations, stationGaps, margin, frameInsets }) {
+// Position helpers and routing use the same track measurements. A pinned
+// neighbor depends on the original fixed pitch even on the unspecified axes.
+export function planGrid(arch) {
   const raw = arch.layout;
-  const entries = sizedComponents.filter(([c]) => hasGridCell(c));
+  if (raw?.mode !== 'grid') return { grid: null };
+  const cols = raw.cols ?? inferGridCols(arch.components);
+  if (!usesAdaptiveGrid(arch)) return { grid: { ...DEFAULT_GRID, ...raw, cols } };
+  const entries = arch.components.filter(hasGridCell).map(c => [c, c.size ?? gridCardSize(c)]);
   const cells = new Map(entries.map(([c]) => [c.id, c]));
+  const stations = new Map();
+  for (const edge of arch.connections ?? []) {
+    const a = cells.get(edge.from), b = cells.get(edge.to);
+    if (edge.label && a && b) stations.set(edge, gridStation(edge, a.row === b.row && Math.abs(a.col - b.col) === 1));
+  }
   const labeled = new Set([...stations.keys()].map(edge => `${edge.from}>${edge.to}`));
-  const grid = { ...raw, cols: raw.cols ?? inferGridCols(arch.components), origin: [...(raw.origin ?? DEFAULT_GRID.origin)] };
+  const grid = { ...raw, cols, origin: [...(raw.origin ?? DEFAULT_GRID.origin)] };
   const frames = (arch.boundaries ?? []).map(frame => ({
     members: frame.wraps.map(id => cells.get(id)).filter(Boolean),
-    inset: frameInsets(frame.pad),
+    inset: gridBoundaryInsets(frame.pad),
   }));
   function tracks(axis, key, cell, gap, breathingRoom) {
     // Rows may be sparse. Do not allocate or iterate to a user-supplied row number.
@@ -69,39 +75,38 @@ export function measureGrid(arch, sizedComponents, { stations, stationGaps, marg
     }
     for (const [edge, label] of stations) {
       const a = cells.get(edge.from), b = cells.get(edge.to);
-      if (!a || !b) continue;
       const low = Math.min(a[key], b[key]), high = Math.max(a[key], b[key]);
       // A request and reply also need room across the corridor. Widen
       // the common column or raise the common row to fit the two pills.
-      if (low === high && raw[cell] === undefined && a !== b && labeled.has(`${edge.to}>${edge.from}`)) {
+      const paired = a !== b && labeled.has(`${edge.to}>${edge.from}`);
+      if (low === high && raw[cell] === undefined && paired) {
         const span = 2 * ((axis ? label.height : label.width) + stationGaps.border);
         result[low].size = Math.max(result[low].size, span);
       }
-      const room = axis ? label.height + 2 * stationGaps.verticalTip : label.width + 2 * stationGaps.tip;
-      for (const i of indices) {
-        if (low <= i && i < high) result[i].gap = Math.max(result[i].gap, room);
-      }
+      // A bypass has the entire span for its caption. Only adjacent
+      // tracks need to fit a pill in a single gutter.
+      if (high !== low + 1 || (!axis && a.row !== b.row)) continue;
+      const room = axis ? label.height + 2 * (stationGaps.verticalTip + (paired ? stationGaps.border : 0))
+        : Math.min(maxGapX, label.width + 2 * stationGaps.tip);
+      result[low].gap = Math.max(result[low].gap, room);
     }
-    if (!raw.origin && !arch.meta?.viewBox && cells.size === sizedComponents.length) {
-      grid.origin[axis] = margin + (insets.get(-1) ?? 0);
+    if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
+      grid.origin[axis] = gridMargin + (insets.get(-1) ?? 0);
     }
     let offset = grid.origin[axis], next = 0;
     for (const i of indices) {
       const track = result[i];
       track.start = offset + (i - next) * ((raw[cell] ?? DEFAULT_GRID[cell]) + (raw[gap] ?? breathingRoom));
       const rim = insets.get(i);
-      track.gap = raw[gap] ?? track.gap + (rim === undefined ? 0 : Math.max(36, rim));
+      track.gap = raw[gap] ?? track.gap + (rim === undefined ? 0 : Math.max(axis ? 36 : 32, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
-    }
-    for (const [c, size] of entries) {
-      if (!c.size && raw[cell] === undefined) size[axis] = result[c[key]].size;
     }
     return result;
   }
   grid.columns = tracks(0, 'col', 'cellW', 'gapX', 100);
   grid.rows = tracks(1, 'row', 'cellH', 'gapY', 84);
-  return grid;
+  return { grid, stations };
 }
 
 export function resolveComponentPos(component, grid) {
@@ -148,7 +153,7 @@ export function validateGridPlacement(arch, grid, problems) {
       problems.push(`Component "${c.id}" row/col must be non-negative integers.`);
       continue;
     }
-    if (arch.layout?.cols !== undefined && c.col >= grid.cols) {
+    if (c.col >= grid.cols) {
       problems.push(`Component "${c.id}" col ${c.col} exceeds layout.cols ${grid.cols} (valid: 0..${grid.cols - 1}).`);
     }
     const key = `${c.row},${c.col}`;

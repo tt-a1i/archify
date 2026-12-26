@@ -1,10 +1,10 @@
-import { baseTierWidth, cardHeight, labelStation, stackCardRows } from './layered-text.mjs';
-import { routeLayers, stationGaps } from './layered-routing.mjs';
+import { stackCardRows } from './layered-text.mjs';
+import { routeLayers } from './layered-routing.mjs';
 import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPath, connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
-import { gridLayout, hasGridCell, measureGrid, resolveComponentPos, usesAdaptiveGrid } from './grid.mjs';
+import { planGrid, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
@@ -31,7 +31,7 @@ import {
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
   createArchitectureComposition, refitBoxesToMargin, frameConflicts, addsCrossings, addsFrameCrossings, architectureOutlineRuns,
 } from './architecture-composition.mjs';
-import { layout, forRouting, rectContains, createBoundaryLayout, gridBoundaryInsets } from './architecture-boundaries.mjs';
+import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
 import { measuredCrossingPairs } from './automatic-placement-candidates.mjs';
 import { frameChannelPlacement, improvesOutlineRuns } from './frame-lane-placement.mjs';
 import { createPlacementPasses } from './architecture-placement.mjs';
@@ -49,20 +49,20 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     'external',
   ].map((kind) => ({ kind, label: i18nText(arch.meta.locale, `legend.architecture.${kind}`) }));
 
-  const adaptiveGrid = usesAdaptiveGrid(arch);
+  const { grid, stations } = planGrid(arch);
+  const adaptiveGrid = Boolean(grid?.columns);
   function automaticComponentSize(c) {
     const hasDrilldown = resolveNodeDrilldowns(c).length > 0;
-    const titleFont = adaptiveGrid ? 14 : scalableComponentText.test(c.label) ? 12 : 11;
-    const sublabelFont = adaptiveGrid ? 11 : scalableComponentText.test(c.sublabel ?? '')
+    const titleFont = scalableComponentText.test(c.label) ? 12 : 11;
+    const sublabelFont = scalableComponentText.test(c.sublabel ?? '')
       ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
     const titleInset = Math.max(componentTextFit.titleCornerClearance,
       layout.defaultW - brandLabelFitWidth(c, layout.defaultW));
-    // Grid rows leave a full icon column and side margins at reading size.
-    const padding = adaptiveGrid ? 24 : nodeTextFit.horizontalPadding;
+    const padding = nodeTextFit.horizontalPadding;
     const width = Math.ceil(Math.max(
-      adaptiveGrid && (c.sublabel || c.tag) ? baseTierWidth : layout.defaultW,
+      layout.defaultW,
       minimumNodeTextWidth(c.label, titleFont) + titleInset + padding,
-      minimumNodeTextWidth(c.sublabel, sublabelFont) + (adaptiveGrid ? titleInset : 0) + padding,
+      minimumNodeTextWidth(c.sublabel, sublabelFont) + padding,
       minimumNodeTextWidth(c.tag, componentTextFit.tagPreferred)
         + (hasDrilldown ? 2 * componentTextFit.drilldownInset : nodeTextFit.horizontalPadding),
     ));
@@ -70,7 +70,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     // legible minimum within this width still gets the usual overflow diagnostics.
     const maxAutomaticComponentWidth = 256;
     const height = c.sublabel && (c.tag || hasDrilldown) ? 72 : layout.defaultH;
-    return [Math.min(width, maxAutomaticComponentWidth), adaptiveGrid ? Math.max(height, cardHeight(c)) : height];
+    return [Math.min(width, maxAutomaticComponentWidth), height];
   }
 
   const auto = arch.layout?.mode === 'auto';
@@ -82,18 +82,13 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     if (c.size) return [c, c.size];
     if (auto) return [c, automaticComponentSize(c)];
     const size = [layout.defaultW, layout.defaultH];
-    if (adaptiveGrid && hasGridCell(c)) {
-      const [width, height] = automaticComponentSize(c);
-      if (arch.layout.cellW === undefined) size[0] = width;
-      if (arch.layout.cellH === undefined) size[1] = height;
+    if (adaptiveGrid) {
+      if (grid.cellW === undefined) size[0] = grid.columns[c.col]?.size ?? size[0];
+      if (grid.cellH === undefined) size[1] = grid.rows[c.row]?.size ?? size[1];
     }
     return [c, size];
   });
   const connections = asArray(arch.connections);
-  const stations = adaptiveGrid && new Map(connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, baseTierWidth)]));
-  const grid = adaptiveGrid ? measureGrid(arch, sizedComponents, {
-    stations, stationGaps, margin: layout.margin, frameInsets: gridBoundaryInsets,
-  }) : gridLayout(arch);
   const automaticRoutes = connections.every(conn => hasAutomaticRouteGeometry(conn)
     && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
     && !hasAuthoredLabelPlacement(conn));
@@ -362,7 +357,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   // the general router when a lane cannot be assigned or validated.
   function tryGridRoutes() {
     if (!adaptiveGrid || !automaticRoutes || !connections.length || connections.length > 64
-        || components.size > 40 || routable.size !== arch.components.length || arch.components.some(c => c.pos)
+        || components.size > 40 || routable.size !== arch.components.length
         || connections.some(c => c.width || c.from === c.to || !canRoute(c))) return;
     const boxes = new Map([...components].map(([id, c]) => [id, { ...c, rank: c.row }]));
     const rows = Object.values(grid.rows).map(({ start, size }) => ({ y: start, bottom: start + size }));

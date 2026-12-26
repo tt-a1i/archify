@@ -5,8 +5,9 @@ import { frameBounds, layout, measureBoundaryTitle } from './architecture-bounda
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs';
 import { BYPASS_CLEARANCE, OUTLINE_RUN_GAP, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
+import { stationGaps } from './grid-metrics.mjs';
 
-export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
+export { stationGaps };
 const outerGap = 24;
 
 export function hasReplyCaption(edge, edges) {
@@ -111,7 +112,11 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
         if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight && !obstacles.grid ? 1 : 0);
       }
     }
-    if (straight && obstacles.grid) tryAt((s.left + s.right) / 2, (s.top + s.bottom) / 2, 0);
+    if (straight && obstacles.grid) {
+      // Keep paired masks centered unless that would cover an arrow tip.
+      const middle = Math.max(low, Math.min(high, (min + max) / 2));
+      tryAt(horizontal ? middle : x, horizontal ? y : middle, 0);
+    }
     tryAt(x, y, 0);
     if (high > low && (high - low >= 28 || straight || !results.length)) {
       tryAt(horizontal ? low : x, horizontal ? y : low, 3);
@@ -144,14 +149,14 @@ function axisTracks(cards, horizontal) {
 
 // Retain a tight lane when a row track just misses a rim. Move only the
 // nearest track to each clearance limit so other port choices keep their rank.
-function stepTracks(tracks, frames) {
+function stepTracks(tracks, frames, clearance) {
   if (!frames.length) return tracks;
   return new Set(tracks.map(track => {
     let y = track;
     for (const frame of frames) {
       const bottom = frame.y + frame.height;
-      if (y < frame.y) y = Math.min(y, frame.y - BYPASS_CLEARANCE);
-      else if (y > bottom) y = Math.max(y, bottom + BYPASS_CLEARANCE);
+      if (y < frame.y) y = Math.min(y, frame.y - clearance);
+      else if (y > bottom) y = Math.max(y, bottom + clearance);
     }
     const shift = Math.abs(y - track);
     return shift && tracks.some(t => Math.abs(t - y) < shift) ? track : y;
@@ -314,9 +319,9 @@ function routes(a, b, label, scene, edge, paired) {
       if (distance > 0 && distance < 80) yTracks.push(y);
     }
   }
-  const walls = scene.frames.filter(f => !shared.includes(f)
+  const walls = scene.frames.filter(f => (scene.grid || !shared.includes(f))
     && f.x < Math.max(a.cx, b.cx) && f.x + f.width > Math.min(a.cx, b.cx));
-  for (const y of stepTracks(yTracks, walls)) {
+  for (const y of stepTracks(yTracks, walls, scene.bypassClearance)) {
     const from = Math.sign(y - a.cy);
     const to = Math.sign(y - b.cy);
     for (const x of xs) for (const u of xs) {
@@ -437,10 +442,10 @@ function side(tip, next) {
   return tip[0] < next[0] ? 'right' : 'left';
 }
 
-function clearsFrameWalls({ segments }, edge, frames) {
+function clearsFrameWalls({ segments }, edge, { frames, bypassClearance, grid }) {
   return frames.every(frame => {
     const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
-    if (from && to) return true;
+    if (from && to && !grid) return true;
     return segments.every(s => {
       if (s.vertical ? s.bottom <= frame.y || s.top >= frame.y + frame.height
           : s.right <= frame.x || s.left >= frame.x + frame.width) return true;
@@ -448,7 +453,7 @@ function clearsFrameWalls({ segments }, edge, frames) {
         : Math.min(s.top - frame.y, frame.y + frame.height - s.top);
       // Only an endpoint can enter this frame. Its approach must be
       // clearly inside or outside, never along the edge of the wall.
-      return inset <= -BYPASS_CLEARANCE || ((from || to) && inset >= BYPASS_CLEARANCE);
+      return inset <= -bypassClearance || ((from || to) && inset >= BYPASS_CLEARANCE);
     });
   });
 }
@@ -499,10 +504,10 @@ export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, f
   if (!assignRoutes(plan, peers)) return;
   // Removing alternatives changes hub priority. Preserve a clear assignment
   // and only reallocate ports if an actual bypass borrows a frame's inset.
-  if (scene.frames.length && plan.some(p => !clearsFrameWalls(p.choice, p.edge, scene.frames))) {
+  if (scene.frames.length && plan.some(p => !clearsFrameWalls(p.choice, p.edge, scene))) {
     for (const item of plan) {
       item.choice = null;
-      item.routes = item.routes.filter(r => clearsFrameWalls(r, item.edge, scene.frames));
+      item.routes = item.routes.filter(r => clearsFrameWalls(r, item.edge, scene));
       if (!item.routes.length) return;
     }
     if (!assignRoutes(plan, peers)) return;
