@@ -26,7 +26,7 @@ function rejects(records, pattern, root = docs) {
 }
 
 test('source-case publication accepts all real bilingual fixed-commit bindings', () => {
-  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner', 'fastapi-dependency-injection', 'vllm-paged-attention-scheduler', 'ragflow-document-chunking-pipeline']);
+  assert.deepEqual(sourceCases.map(item => item.slug), ['astron-agent-runtime', 'cobra-genman', 'dify-plugin-sandbox', 'browser-use-repl-guard', 'cline-plugin-hook-sandbox', 'opencode-permission-policy-auth', 'mcp-ts-sdk-http-auth-session', 'langgraph-pregel-interrupt-checkpoint', 'codex-approval-guardian-sandbox', 'n8n-task-runner-broker-sandbox', 'open-webui-tool-approval-monty-sandbox', 'gemini-cli-policy-trust-sandbox', 'ollama-host-proxy-scheduler-runner', 'fastapi-dependency-injection', 'vllm-paged-attention-scheduler', 'ragflow-document-chunking-pipeline', 'nextjs-app-router-rsc-cache', 'redis-event-loop-persistence', 'kubernetes-apiserver-scheduler-controller', 'litellm-proxy-router-guardrails', 'supabase-realtime-wal-broadcast']);
   assert.deepEqual(sourceCases.map(item => item.repository.revision), [
     'a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1',
     'e392f3204db0445f1f4ad47448b04d8c8ad04c2a',
@@ -44,8 +44,13 @@ test('source-case publication accepts all real bilingual fixed-commit bindings',
     '48f3584d8bf2326e26b5ccd4fc26156a49e6937b',
     'cde8b75cbcdb2f8b434468b9b739845c24c6863a',
     '99b71423cfb31fbd251592837c3c4bc8c7ff2cbb',
+    '55373feb878d74901a7a7d3b9d8139c4c169dfe7',
+    'a4bb3543834eb6a0625fb77f182d424a7a05c1c0',
+    '8bee682f9af5b0dfe47a353d6256d6b6231cf65d',
+    '0f6696029bfac15bc9dfe443f3799a8932c5ae35',
+    '78572de56f110471d6e53fd0ab9ed7d97ff5e1c2',
   ]);
-  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.deepEqual(sourceCases.map(item => item.en.evidence.length), [11, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]);
   validateSourceCases(clone(sourceCases));
 });
 
@@ -119,7 +124,7 @@ test('source-case publication fails closed for missing, empty, or revision-misma
 test('all built source articles publish static evidence, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
-  assert.equal(sitemapUrls.length, 321);
+  assert.equal(sitemapUrls.length, 336);
   assert.doesNotMatch(llms, /\[\[SOURCE_CASE_ARTICLES\]\]/);
   for (const item of sourceCases) for (const lang of ['en', 'zh']) {
     const file = `${lang === 'zh' ? 'zh/' : ''}${item.page}.html`;

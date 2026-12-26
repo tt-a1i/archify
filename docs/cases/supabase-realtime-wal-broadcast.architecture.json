@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Supabase Realtime: WAL/CDC, Tenant Pool & Broadcast/Presence",
+    "subtitle": "supabase/realtime @ 78572de · fixed-commit ReplicationPoller, CDC-RLS, TenantRateLimiters & Phoenix channels",
+    "output": "docs/cases/supabase-realtime-wal-broadcast.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/supabase/realtime",
+      "revision": "78572de56f110471d6e53fd0ab9ed7d97ff5e1c2"
+    }
+  },
+  "components": [
+    {
+      "id": "tenants",
+      "type": "security",
+      "label": "Tenants & Rate Limiters",
+      "sublabel": "get_tenant_by_external_id · TenantRateLimiters",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "multi-tenant",
+      "sources": [
+        {
+          "path": "lib/realtime/tenants.ex",
+          "line": 376,
+          "label": "Read tenant config from replica repo"
+        },
+        {
+          "path": "lib/realtime/tenants.ex",
+          "line": 194,
+          "label": "Build per-tenant RateCounter args"
+        },
+        {
+          "path": "lib/realtime_web/channels/tenant_rate_limiters.ex",
+          "line": 11,
+          "label": "Enforce concurrent users & NodeJoinBudget"
+        }
+      ]
+    },
+    {
+      "id": "channel",
+      "type": "frontend",
+      "label": "RealtimeChannel WebSocket",
+      "sublabel": "join(\"realtime:...\") · handle_in broadcast/presence",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "Phoenix WS",
+      "sources": [
+        {
+          "path": "lib/realtime_web/channels/realtime_channel.ex",
+          "line": 60,
+          "label": "join validates topic and attaches tenant"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel.ex",
+          "line": 388,
+          "label": "handle_in broadcast dispatches fan-out"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel.ex",
+          "line": 414,
+          "label": "handle_in presence updates CRDT state"
+        }
+      ]
+    },
+    {
+      "id": "cdc_bridge",
+      "type": "backend",
+      "label": "PostgresCdc & RLS Extension",
+      "sublabel": "PostgresCdc.subscribe · Extensions.PostgresCdcRls",
+      "pos": [
+        520,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "CDC driver",
+      "sources": [
+        {
+          "path": "lib/realtime/postgres_cdc.ex",
+          "line": 35,
+          "label": "Subscribe channel to down_topic for restarts"
+        },
+        {
+          "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+          "line": 18,
+          "label": "handle_connect locates/starts CDC tree"
+        },
+        {
+          "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+          "line": 154,
+          "label": "Subscribe via Rls.FastlaneSender"
+        }
+      ]
+    },
+    {
+      "id": "wal_poller",
+      "type": "database",
+      "label": "ReplicationPoller & SubMgr",
+      "sublabel": "Replications.list_changes · check_no_users idle stop",
+      "pos": [
+        520,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "WAL drain",
+      "sources": [
+        {
+          "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+          "line": 154,
+          "label": "Skip poll timer when oids map is empty"
+        },
+        {
+          "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+          "line": 192,
+          "label": "Drain slot via Replications.list_changes"
+        },
+        {
+          "path": "lib/extensions/postgres_cdc_rls/subscription_manager.ex",
+          "line": 270,
+          "label": "check_no_users tears down idle CDC tree"
+        }
+      ]
+    },
+    {
+      "id": "broadcast",
+      "type": "backend",
+      "label": "BroadcastHandler Fan-Out",
+      "sublabel": "TenantBroadcaster · RateCounter · broadcast_persistence",
+      "pos": [
+        1000,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "PubSub",
+      "sources": [
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+          "line": 225,
+          "label": "pubsub_broadcast when self-echo is enabled"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+          "line": 232,
+          "label": "pubsub_broadcast_from excludes sender PID"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+          "line": 349,
+          "label": "Gate persistence via feature flag"
+        }
+      ]
+    },
+    {
+      "id": "presence",
+      "type": "backend",
+      "label": "PresenceHandler & CRDT Track",
+      "sublabel": "Presence.track · TokenBucket per-window limits",
+      "pos": [
+        1000,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "state sync",
+      "sources": [
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+          "line": 70,
+          "label": "Build per-tenant TokenBucket limits"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+          "line": 228,
+          "label": "Presence.untrack removes client entry"
+        },
+        {
+          "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+          "line": 277,
+          "label": "Presence.track registers CRDT metadata"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Multi-tenant limits & Phoenix WebSocket channel",
+      "wraps": [
+        "tenants",
+        "channel"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Distributed CDC-RLS tree & Postgres WAL slot polling",
+      "wraps": [
+        "cdc_bridge",
+        "wal_poller"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Distributed Broadcast PubSub & Presence CRDT",
+      "wraps": [
+        "broadcast",
+        "presence"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ten-to-chan",
+      "from": "tenants",
+      "to": "channel",
+      "label": "admit join & rate budget",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "ten-to-cdc",
+      "from": "tenants",
+      "to": "cdc_bridge",
+      "label": "tenant pool & extensions",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "cdc-to-poller",
+      "from": "cdc_bridge",
+      "to": "wal_poller",
+      "label": "start slot poller & sub mgr",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "cdc-to-bcast",
+      "from": "cdc_bridge",
+      "to": "broadcast",
+      "label": "FastlaneSender fan-out",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "chan-to-pres",
+      "from": "channel",
+      "to": "presence",
+      "label": "track / untrack presence",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bcast-to-pres",
+      "from": "broadcast",
+      "to": "presence",
+      "label": "shared tenant PubSub scope",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Channels restart dead CDC trees via postgres_cdc_down",
+      "items": [
+        "postgres_cdc.ex:30-36: the CDC supervisor never restarts its own tree; channels subscribe to Syn down_topic and trigger re-subscribe",
+        "cdc_rls.ex:18-29: handle_connect returns nil while starting or waiting on the distributed tree"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "ReplicationPoller pauses automatically when no OIDs are subscribed",
+      "items": [
+        "replication_poller.ex:154-157: cancels the poll timer immediately when map_size(oids) == 0",
+        "replication_poller.ex:192: drains changes via :timer.tc(Replications, :list_changes, args) with telemetry"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Broadcast and Presence enforce distinct tenant rate controls",
+      "items": [
+        "broadcast_handler.ex:333-349: skips rate counter increments when broadcast write policy is false and gates persistence by feature flag",
+        "presence_handler.ex:70-81: builds a per-client TokenBucket per window alongside tenant RateCounter"
+      ]
+    }
+  ]
+}

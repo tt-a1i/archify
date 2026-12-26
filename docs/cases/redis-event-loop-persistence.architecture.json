@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Redis: Event Loop, Command Dispatch & AOF/RDB Persistence",
+    "subtitle": "redis/redis @ a4bb354 · fixed-commit aeMain, networking I/O, processCommand, BIO fsync & CoW fork",
+    "output": "docs/cases/redis-event-loop-persistence.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/redis/redis",
+      "revision": "a4bb3543834eb6a0625fb77f182d424a7a05c1c0"
+    }
+  },
+  "components": [
+    {
+      "id": "ae_loop",
+      "type": "frontend",
+      "label": "ae Event Loop Core",
+      "sublabel": "aeMain · aeProcessEvents · beforesleep / aftersleep",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "multiplexer",
+      "sources": [
+        {
+          "path": "src/ae.c",
+          "line": 499,
+          "label": "aeMain loops until eventLoop->stop"
+        },
+        {
+          "path": "src/ae.c",
+          "line": 367,
+          "label": "aeProcessEvents runs timers and file events"
+        },
+        {
+          "path": "src/ae.c",
+          "line": 405,
+          "label": "aeApiPoll waits for ready descriptors"
+        }
+      ]
+    },
+    {
+      "id": "networking",
+      "type": "backend",
+      "label": "Client Networking & RESP",
+      "sublabel": "readQueryFromClient · processInputBuffer · writeToClient",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "socket I/O",
+      "sources": [
+        {
+          "path": "src/networking.c",
+          "line": 4062,
+          "label": "readQueryFromClient reads socket bytes"
+        },
+        {
+          "path": "src/networking.c",
+          "line": 3857,
+          "label": "processInputBuffer parses RESP frames"
+        },
+        {
+          "path": "src/networking.c",
+          "line": 2970,
+          "label": "writeToClient flushes reply buffers"
+        }
+      ]
+    },
+    {
+      "id": "cmd_dispatch",
+      "type": "backend",
+      "label": "Command Dispatch Engine",
+      "sublabel": "processCommand · call · moduleCallCommandFilters",
+      "pos": [
+        520,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "main thread",
+      "sources": [
+        {
+          "path": "src/server.c",
+          "line": 4766,
+          "label": "processCommand validates and gates commands"
+        },
+        {
+          "path": "src/server.c",
+          "line": 4228,
+          "label": "call executes command on main thread"
+        },
+        {
+          "path": "src/server.c",
+          "line": 8839,
+          "label": "main() enters aeMain(server.el)"
+        }
+      ]
+    },
+    {
+      "id": "aof_buffer",
+      "type": "security",
+      "label": "AOF Append & Flush Gate",
+      "sublabel": "feedAppendOnlyFile · flushAppendOnlyFile · 2s delay",
+      "pos": [
+        520,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "durability",
+      "sources": [
+        {
+          "path": "src/aof.c",
+          "line": 1722,
+          "label": "feedAppendOnlyFile formats RESP mutations"
+        },
+        {
+          "path": "src/aof.c",
+          "line": 1455,
+          "label": "flushAppendOnlyFile writes aof_buf to disk"
+        },
+        {
+          "path": "src/aof.c",
+          "line": 1509,
+          "label": "Postpone write up to 2000ms during fsync"
+        }
+      ]
+    },
+    {
+      "id": "bio_threads",
+      "type": "security",
+      "label": "BIO Background Workers",
+      "sublabel": "BIO_AOF_FSYNC · BIO_CLOSE_FILE · BIO_LAZY_FREE",
+      "pos": [
+        1000,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "off-thread",
+      "sources": [
+        {
+          "path": "src/bio.c",
+          "line": 252,
+          "label": "bioCreateFsyncJob enqueues BIO_AOF_FSYNC"
+        },
+        {
+          "path": "src/bio.c",
+          "line": 261,
+          "label": "bioProcessBackgroundJobs worker loop"
+        },
+        {
+          "path": "src/bio.c",
+          "line": 61,
+          "label": "Map BIO_AOF_FSYNC to dedicated worker slot"
+        }
+      ]
+    },
+    {
+      "id": "fork_persist",
+      "type": "database",
+      "label": "RDB & AOF CoW Fork Children",
+      "sublabel": "rdbSaveBackground · rewriteAppendOnlyFileBackground",
+      "pos": [
+        1000,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "fork CoW",
+      "sources": [
+        {
+          "path": "src/rdb.c",
+          "line": 2352,
+          "label": "rdbSaveBackground rejects concurrent child"
+        },
+        {
+          "path": "src/rdb.c",
+          "line": 2361,
+          "label": "redisFork(CHILD_TYPE_RDB) spawns snapshot child"
+        },
+        {
+          "path": "src/aof.c",
+          "line": 3338,
+          "label": "AOF rewrite guards active child process"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Single-threaded multiplexing event loop & sockets",
+      "wraps": [
+        "ae_loop",
+        "networking"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Serialized command execution & AOF write buffer",
+      "wraps": [
+        "cmd_dispatch",
+        "aof_buffer"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Asynchronous durability: BIO workers & CoW forks",
+      "wraps": [
+        "bio_threads",
+        "fork_persist"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ae-to-net",
+      "from": "ae_loop",
+      "to": "networking",
+      "label": "readable/writable events",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "ae-to-cmd",
+      "from": "ae_loop",
+      "to": "cmd_dispatch",
+      "label": "dispatch parsed queries",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "cmd-to-aof",
+      "from": "cmd_dispatch",
+      "to": "aof_buffer",
+      "label": "propagate mutations",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "aof-to-bio",
+      "from": "aof_buffer",
+      "to": "bio_threads",
+      "label": "enqueue BIO_AOF_FSYNC",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "aof-to-fork",
+      "from": "aof_buffer",
+      "to": "fork_persist",
+      "label": "BGREWRITEAOF / BGSAVE",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bio-to-fork",
+      "from": "bio_threads",
+      "to": "fork_persist",
+      "label": "independent background I/O",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "AOF_FSYNC_EVERYSEC can stall main thread after 2000ms",
+      "items": [
+        "aof.c:1499-1517: when a background fsync is still running, flushAppendOnlyFile postpones write() for up to 2000ms",
+        "After 2s it increments aof_delayed_fsync and falls through to write(), which can block the main event loop on slow disks"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Even with empty aof_buf, everysec checks pending fsync",
+      "items": [
+        "aof.c:1481: checks whether page-cache data still needs flushing once writes stop before the 1s tick",
+        "bio.c:252-261: BIO_AOF_FSYNC runs on its own pthread with SIGALRM masked so watchdog stays on main thread"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Child-process guard serializes RDB BGSAVE and AOF rewrite",
+      "items": [
+        "rdb.c:2355 & aof.c:3341: both reject starting a new background job if hasActiveChildProcess() is true",
+        "rdb.c:2361: redisFork(CHILD_TYPE_RDB) relies on OS copy-on-write pages rather than locking command execution"
+      ]
+    }
+  ]
+}

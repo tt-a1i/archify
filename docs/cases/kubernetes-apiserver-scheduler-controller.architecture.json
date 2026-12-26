@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kubernetes: Admission, Scheduler & Controller Loop",
+    "subtitle": "kubernetes/kubernetes @ 8bee682 · fixed-commit apiserver create, webhooks, etcd3, ScheduleOne & DeploymentController",
+    "output": "docs/cases/kubernetes-apiserver-scheduler-controller.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/kubernetes/kubernetes",
+      "revision": "8bee682f9af5b0dfe47a353d6256d6b6231cf65d"
+    }
+  },
+  "components": [
+    {
+      "id": "api_create",
+      "type": "frontend",
+      "label": "API Server Create Handler",
+      "sublabel": "createHandler · FieldManager · FinishRequest",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "REST ingress",
+      "sources": [
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+          "line": 53,
+          "label": "createHandler builds HTTP handler"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+          "line": 182,
+          "label": "Build admission AttributesRecord"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+          "line": 188,
+          "label": "Wrap validating admission into r.Create"
+        }
+      ]
+    },
+    {
+      "id": "admission_chain",
+      "type": "security",
+      "label": "Mutating & Validating Admission",
+      "sublabel": "chainAdmissionHandler · serial mutating · parallel validating",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "admission",
+      "sources": [
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
+          "line": 31,
+          "label": "chainAdmissionHandler.Admit runs serially"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go",
+          "line": 105,
+          "label": "mutatingDispatcher IfNeeded reinvocation"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go",
+          "line": 126,
+          "label": "validatingDispatcher fans out via WaitGroup"
+        }
+      ]
+    },
+    {
+      "id": "registry_store",
+      "type": "backend",
+      "label": "Generic Registry Store",
+      "sublabel": "Store.Create · generateName retry · dry-run flag",
+      "pos": [
+        520,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "strategy",
+      "sources": [
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+          "line": 564,
+          "label": "Store.Create entry with generateName retry"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+          "line": 644,
+          "label": "Persist validated object via e.Storage.Create"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
+          "line": 47,
+          "label": "chainAdmissionHandler.Validate fails fast"
+        }
+      ]
+    },
+    {
+      "id": "etcd3_store",
+      "type": "database",
+      "label": "etcd3 Storage & Watch",
+      "sublabel": "store.Create · runtime.Encode · store.Watch",
+      "pos": [
+        520,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "source of truth",
+      "sources": [
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+          "line": 293,
+          "label": "etcd3 store.Create encodes object and lease"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+          "line": 306,
+          "label": "Reject Create when resourceVersion is set"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+          "line": 1115,
+          "label": "store.Watch streams revisions to informers"
+        }
+      ]
+    },
+    {
+      "id": "scheduler",
+      "type": "backend",
+      "label": "kube-scheduler Cycles",
+      "sublabel": "ScheduleOne · schedulingCycle · async bindingCycle",
+      "pos": [
+        1000,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "placement",
+      "sources": [
+        {
+          "path": "pkg/scheduler/scheduler.go",
+          "line": 543,
+          "label": "Scheduler.Run starts ScheduleOne loop"
+        },
+        {
+          "path": "pkg/scheduler/schedule_one.go",
+          "line": 136,
+          "label": "schedulingCycle selects and assumes node"
+        },
+        {
+          "path": "pkg/scheduler/schedule_one.go",
+          "line": 143,
+          "label": "Spawn runBindingCycle goroutine asynchronously"
+        }
+      ]
+    },
+    {
+      "id": "controller",
+      "type": "backend",
+      "label": "DeploymentController Loop",
+      "sublabel": "WaitForNamedCacheSync · processNextWorkItem · queue",
+      "pos": [
+        1000,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "reconcile",
+      "sources": [
+        {
+          "path": "pkg/controller/deployment/deployment_controller.go",
+          "line": 189,
+          "label": "Run waits for informer cache sync"
+        },
+        {
+          "path": "pkg/controller/deployment/deployment_controller.go",
+          "line": 508,
+          "label": "processNextWorkItem invokes syncHandler"
+        },
+        {
+          "path": "pkg/controller/deployment/deployment_controller.go",
+          "line": 596,
+          "label": "syncDeployment reconciles ReplicaSets"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "API Server HTTP ingress & admission pipeline",
+      "wraps": [
+        "api_create",
+        "admission_chain"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Registry validation & etcd3 MVCC persistence/watch",
+      "wraps": [
+        "registry_store",
+        "etcd3_store"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Async control loops: Scheduler & DeploymentController",
+      "wraps": [
+        "scheduler",
+        "controller"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "create-to-admit",
+      "from": "api_create",
+      "to": "admission_chain",
+      "label": "mutating then validating",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "create-to-reg",
+      "from": "api_create",
+      "to": "registry_store",
+      "label": "r.Create with validate hook",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "reg-to-etcd",
+      "from": "registry_store",
+      "to": "etcd3_store",
+      "label": "encode & persist object",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "etcd-to-sched",
+      "from": "etcd3_store",
+      "to": "scheduler",
+      "label": "watch unscheduled Pods",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "etcd-to-ctrl",
+      "from": "etcd3_store",
+      "to": "controller",
+      "label": "informer watch stream",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sched-to-ctrl",
+      "from": "scheduler",
+      "to": "controller",
+      "label": "async Bind back via apiserver",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Mutating webhooks run serially with reinvocation; validating fan out",
+      "items": [
+        "mutating/dispatcher.go:192-199: mutations that alter the object trigger RequireReinvokingPreviouslyInvokedPlugins for IfNeeded webhooks",
+        "validating/dispatcher.go:126-130: validating webhooks run concurrently via sync.WaitGroup and honor FailurePolicy == Ignore"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Scheduler assumes a node synchronously before binding asynchronously",
+      "items": [
+        "schedule_one.go:136-143: schedulingCycle picks a node and updates the local cache synchronously, then spawns runBindingCycle in a goroutine",
+        "schedule_one.go:695: RunScorePlugins scores feasible nodes after filtering"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Controllers never start workers before informer caches sync",
+      "items": [
+        "deployment_controller.go:211: WaitForNamedCacheSyncWithContext gates worker goroutines on Deployment, ReplicaSet, and Pod caches",
+        "etcd3/store.go:306: Create refuses objects that already carry a non-zero resourceVersion"
+      ]
+    }
+  ]
+}

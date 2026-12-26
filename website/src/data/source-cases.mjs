@@ -1261,6 +1261,1956 @@ export const sourceCases = [
       starterPrompt: '只审查 infiniflow/ragflow 固定提交 99b71423cfb31fbd251592837c3c4bc8c7ff2cbb。追踪 internal/ingestion/pipeline/builtin_registry.go（15 套内嵌模板、parsing 与 memory 区分、naive->general 别名）、pipeline.go（NewPipelineFromDSL）、internal/ingestion/component/document_storage.go（KindObject 与零拷贝 KindLocator）、parser_dispatch.go（selectParserForRequest、dispatchParse）、chunker/general.go（PDF/DOCX/MD/表格策略分派）、tokenizer.go（调试态无 kb_id/memory_id 跳过向量化）、internal/engine/engine.go（8 种 DocEngine 后端）、internal/service/nlp/retrieval.go（Infinity 权重与非 Infinity 固定 "0.001,1"）及 reranker.go（RerankStandard、HybridSimilarity）。不要引用旧版 Python rag/svr/task_executor.py 路径。',
     },
   },
+  {
+    "slug": "nextjs-app-router-rsc-cache",
+    "page": "cases/nextjs-app-router-rsc-cache",
+    "artifact": "cases/nextjs-app-router-rsc-cache.architecture.html",
+    "input": "cases/nextjs-app-router-rsc-cache.architecture.json",
+    "diagramType": "architecture",
+    "repository": {
+      "name": "vercel/next.js",
+      "url": "https://github.com/vercel/next.js",
+      "revision": "55373feb878d74901a7a7d3b9d8139c4c169dfe7"
+    },
+    "en": {
+      "title": "Next.js App Router: RSC Flight & Cache Map — Archify",
+      "description": "Next.js App Router architecture diagram at 55373fe: trace handleRequest, RSC Flight streaming, ResponseCache batchers, tiered use-cache, and revalidateTag.",
+      "question": "How does Next.js App Router route requests through RSC Flight streaming, ResponseCache batchers, and multi-layer tag-invalidated caching?",
+      "shortAnswer": [
+        "At pinned commit 55373fe, incoming requests enter BaseServer.handleRequest() (recording next.rsc spans around handleRequestImpl()), while Server Action POSTs route into handleAction() in action-handler.ts (stripping ACTION_HEADER from forwarded headers). Standard App Router rendering flows into renderToHTMLOrFlightImpl(), which streams Flight payloads through ComponentMod.renderToReadableStream().",
+        "Caching splits across three coordinated layers: ResponseCache maintains separate getBatcher and revalidateBatcher instances (keying on-demand revalidation with -1 vs -0 so normal reads never block), createTieredCacheHandler() (constructed only in development when process.env.__NEXT_DEV_SERVER is set) serializes background backing-to-front reconciliations per key and tees single-use streams on write, and IncrementalCache.revalidateTag() notifies Symbol.for(\"next.staticRouteInvalidator\") across bundle boundaries. This is independent static source analysis, not upstream endorsement or a runtime trace."
+      ],
+      "path": [
+        {
+          "heading": "1. Server ingress, RSC span tracking, and Server Action isolation",
+          "paragraphs": [
+            "packages/next/src/server/base-server.ts routes HTTP requests from handleRequest() into handleRequestImpl(), tagging OpenTelemetry spans with next.rsc in a finally block. Server Actions enter handleAction() in packages/next/src/server/app-render/action-handler.ts, which deletes ACTION_HEADER from forwarded headers before inspecting content-type and serverModuleMap."
+          ]
+        },
+        {
+          "heading": "2. App Render Flight streaming and non-blocking ResponseCache",
+          "paragraphs": [
+            "renderToHTMLOrFlightImpl() in app-render.tsx calls ComponentMod.renderToReadableStream() to produce RSC Flight streams. ResponseCache in response-cache/index.ts wraps pending renders in two distinct batchers: getBatcher (with cacheKeyFn appending -1 for on-demand revalidation and -0 for normal traffic) and revalidateBatcher so concurrent background refreshes share work without stalling normal requests."
+          ]
+        },
+        {
+          "heading": "3. Tiered use-cache reconciliation and cross-bundle tag invalidation",
+          "paragraphs": [
+            "In development (packages/next/src/server/use-cache/handlers.ts:347 gates construction on process.env.__NEXT_DEV_SERVER), createTieredCacheHandler() in use-cache/tiered-cache-handler.ts keeps an inFlightSyncs map that chains follow-up background backing-to-front syncs per cacheKey rather than issuing parallel backing reads, and calls cloneCacheEntry() to tee single-use value streams before writing through to both tiers. IncrementalCache checks resumeDataCache ahead of normal fetch cache lookups, while DefaultCacheHandler backs memory with an LRUCache weighted by entry bytes plus key length. revalidateTag() invokes globalThis[Symbol.for(\"next.staticRouteInvalidator\")] to invalidate compiled static fast paths across module bundles."
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "base_server",
+          "to": "rsc_renderer",
+          "kind": "request dispatch",
+          "summary": "BaseServer.handleRequest() delegates to handleRequestImpl(), annotates next.rsc spans, and dispatches into renderToResponseWithComponentsImpl().",
+          "sources": [
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 893
+            },
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 966,
+              "endLine": 974
+            },
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 2487
+            }
+          ]
+        },
+        {
+          "from": "base_server",
+          "to": "action_handler",
+          "kind": "action mutation gate",
+          "summary": "handleAction() handles Server Actions, inspects content-type and serverModuleMap, and strips ACTION_HEADER from forwarded headers.",
+          "sources": [
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 512
+            },
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 685
+            },
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 708
+            }
+          ]
+        },
+        {
+          "from": "rsc_renderer",
+          "to": "tiered_cache",
+          "kind": "RSC Flight stream",
+          "summary": "renderToHTMLOrFlightImpl() coordinates App Router rendering and invokes ComponentMod.renderToReadableStream() for Flight streaming.",
+          "sources": [
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 1907
+            },
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 3153
+            },
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 9912
+            }
+          ]
+        },
+        {
+          "from": "action_handler",
+          "to": "response_cache",
+          "kind": "batcher isolation",
+          "summary": "ResponseCache appends -1/-0 to isolate on-demand revalidation from normal reads and maintains a separate revalidateBatcher.",
+          "sources": [
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 118
+            },
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 129,
+              "endLine": 130
+            },
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 137
+            }
+          ]
+        },
+        {
+          "from": "tiered_cache",
+          "to": "incremental_cache",
+          "kind": "tiered stream sync",
+          "summary": "createTieredCacheHandler() chains per-key background reconciliations via inFlightSyncs and tees single-use streams on set().",
+          "sources": [
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 29
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 45,
+              "endLine": 51
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 122
+            }
+          ]
+        },
+        {
+          "from": "response_cache",
+          "to": "incremental_cache",
+          "kind": "tag invalidation",
+          "summary": "IncrementalCache.revalidateTag() calls Symbol.for(\"next.staticRouteInvalidator\"), prioritizes resumeDataCache for fetch, and DefaultCacheHandler sizes LRUCache by entry + key length.",
+          "sources": [
+            {
+              "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+              "line": 377,
+              "endLine": 391
+            },
+            {
+              "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+              "line": 552,
+              "endLine": 560
+            },
+            {
+              "path": "packages/next/src/server/lib/cache-handlers/default.ts",
+              "line": 64,
+              "endLine": 67
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "On-demand revalidation does not share a batcher key with normal requests",
+          "paragraphs": [
+            "ResponseCache.getBatcher appends -1 for isOnDemandRevalidate and -0 for normal requests in cacheKeyFn (response-cache/index.ts:129-130). Treating both as a single coalesced key misses that Next.js explicitly lets an on-demand revalidation run concurrently without blocking normal traffic."
+          ],
+          "sources": [
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 129,
+              "endLine": 137
+            }
+          ]
+        },
+        {
+          "heading": "Tiered cache (dev-only) hits still trigger serialized backing-to-front reconciliation",
+          "paragraphs": [
+            "At commit 55373fe, createTieredCacheHandler() is wired only in development when process.env.__NEXT_DEV_SERVER is set (use-cache/handlers.ts:347-354). Inside it, even a front-tier hit schedules reconcileFrontFromBacking() via inFlightSyncs, reading backing.get() and updating front.set() serially per key instead of firing parallel backing reads or skipping re-checks altogether. On writes, single-use value streams are teed with cloneCacheEntry() so front and backing tiers each receive their own stream."
+          ],
+          "sources": [
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 45,
+              "endLine": 51
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 75,
+              "endLine": 94
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 122
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "This article is independent static source analysis, not an endorsement by Vercel or the Next.js maintainers. Conclusions are limited to vercel/next.js commit 55373feb878d74901a7a7d3b9d8139c4c169dfe7.",
+        "The six evidence rows cover BaseServer ingress, Server Action header hygiene, renderToHTMLOrFlightImpl, ResponseCache dual batchers, tiered use-cache handlers, and IncrementalCache/DefaultCacheHandler; client router navigation, Turbopack compilation, Edge middleware runtime, and external CDN adapters are outside this scope.",
+        "Static source review does not prove production cache hit rates, TTFB latency, or serverless cold-start behavior.",
+        "Actual caching behavior depends on deployment mode (minimal vs self-hosted), custom cacheHandler configuration, PPR settings, and explicit cache-life / revalidateTag profiles."
+      ],
+      "starterPrompt": "Audit only vercel/next.js commit 55373feb878d74901a7a7d3b9d8139c4c169dfe7. Trace packages/next/src/server/base-server.ts (handleRequest, handleRequestImpl, renderToResponseWithComponentsImpl), app-render/action-handler.ts (handleAction, ACTION_HEADER stripping), app-render/app-render.tsx (renderToHTMLOrFlightImpl, renderToReadableStream), response-cache/index.ts (getBatcher -1/-0 key separation, revalidateBatcher), use-cache/tiered-cache-handler.ts (inFlightSyncs serialization, cloneCacheEntry stream tee), incremental-cache/index.ts (Symbol.for(\"next.staticRouteInvalidator\"), resumeDataCache), and lib/cache-handlers/default.ts (LRUCache). Do not infer external CDN internals."
+    },
+    "zh": {
+      "title": "Next.js App Router 架构图：RSC 流与多层缓存 — Archify",
+      "description": "Next.js App Router 架构图：对照固定提交 55373fe 永久链接，拆解 handleRequest、RSC Flight 流式渲染、ResponseCache 双批处理、分层 use-cache 与标签失效链路。",
+      "question": "Next.js App Router 如何把请求一路推进 RSC Flight 流式渲染、ResponseCache 去重与多层标签缓存？",
+      "shortAnswer": [
+        "在固定提交 55373fe 中，入站请求从 BaseServer.handleRequest() 进入 handleRequestImpl()（并在 finally 块记录 next.rsc span）；Server Action POST 则进入 action-handler.ts 的 handleAction()，先从转发请求头中移除 ACTION_HEADER。常规 App Router 页面进入 renderToHTMLOrFlightImpl()，调用 ComponentMod.renderToReadableStream() 流式输出 RSC Flight 载荷。",
+        "缓存由三层协作完成：ResponseCache 拆出 getBatcher 与 revalidateBatcher（按需重验证通过 -1 与 -0 后缀隔离，不阻塞普通请求）；createTieredCacheHandler()（在固定提交 55373fe 仅当 process.env.__NEXT_DEV_SERVER 置位时在开发模式启用）按 key 串行化从后端到前层的后台对账，并在双写时对单次流做 tee 分叉；IncrementalCache.revalidateTag() 通过 Symbol.for(\"next.staticRouteInvalidator\") 跨 bundle 通知静态快路径失效。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+      ],
+      "path": [
+        {
+          "heading": "1. 服务端入口、RSC span 与 Server Action 请求头隔离",
+          "paragraphs": [
+            "packages/next/src/server/base-server.ts 将 HTTP 请求从 handleRequest() 委托给 handleRequestImpl()，结束时写入 next.rsc span 属性。Server Action 进入 action-handler.ts 的 handleAction()，转发前会删除 ACTION_HEADER，再检查 content-type 与 serverModuleMap。"
+          ]
+        },
+        {
+          "heading": "2. App Render Flight 流与不阻塞普通读的 ResponseCache",
+          "paragraphs": [
+            "app-render.tsx 的 renderToHTMLOrFlightImpl() 通过 ComponentMod.renderToReadableStream() 输出 Flight 流。response-cache/index.ts 中的 ResponseCache 用两个独立 Batcher 合并并发渲染：getBatcher 在 cacheKeyFn 中追加 -1（按需重验证）或 -0（普通请求），revalidateBatcher 独立承接后台刷新。"
+          ]
+        },
+        {
+          "heading": "3. 分层 use-cache 串行对账与跨 bundle 标签失效",
+          "paragraphs": [
+            "仅在开发模式下（use-cache/handlers.ts:347 通过 process.env.__NEXT_DEV_SERVER 门控构建），use-cache/tiered-cache-handler.ts 的 createTieredCacheHandler() 维护 inFlightSyncs，将同一 cacheKey 从后端到前层的后台同步串联执行而非并发打穿后端，并在 set() 时通过 cloneCacheEntry() 对单次流做 tee 以双写前后端两层。IncrementalCache 对 fetch 优先检查 resumeDataCache；DefaultCacheHandler 使用按条目字节与 key 长度计权的 LRUCache；revalidateTag() 则通过 globalThis 上的 Symbol.for(\"next.staticRouteInvalidator\") 失效已编译静态快路径。"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "base_server",
+          "to": "rsc_renderer",
+          "kind": "请求分派",
+          "summary": "BaseServer.handleRequest() 委托给 handleRequestImpl()，记录 next.rsc span 并进入 renderToResponseWithComponentsImpl()。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 893
+            },
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 966,
+              "endLine": 974
+            },
+            {
+              "path": "packages/next/src/server/base-server.ts",
+              "line": 2487
+            }
+          ]
+        },
+        {
+          "from": "base_server",
+          "to": "action_handler",
+          "kind": "Action 隔离入口",
+          "summary": "handleAction() 处理 Server Actions、校验 content-type 与 serverModuleMap，并从转发头移除 ACTION_HEADER。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 512
+            },
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 685
+            },
+            {
+              "path": "packages/next/src/server/app-render/action-handler.ts",
+              "line": 708
+            }
+          ]
+        },
+        {
+          "from": "rsc_renderer",
+          "to": "tiered_cache",
+          "kind": "RSC Flight 流",
+          "summary": "renderToHTMLOrFlightImpl() 驱动 App Router 渲染并调用 ComponentMod.renderToReadableStream() 输出 Flight 流。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 1907
+            },
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 3153
+            },
+            {
+              "path": "packages/next/src/server/app-render/app-render.tsx",
+              "line": 9912
+            }
+          ]
+        },
+        {
+          "from": "action_handler",
+          "to": "response_cache",
+          "kind": "双批处理隔离",
+          "summary": "ResponseCache 用 -1/-0 后缀将按需重验证与普通请求拆开，并单独维护 revalidateBatcher。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 118
+            },
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 129,
+              "endLine": 130
+            },
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 137
+            }
+          ]
+        },
+        {
+          "from": "tiered_cache",
+          "to": "incremental_cache",
+          "kind": "分层流同步",
+          "summary": "createTieredCacheHandler() 通过 inFlightSyncs 按 key 串行化后台对账，写入时 tee 单次流到前后端两层。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 29
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 45,
+              "endLine": 51
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 122
+            }
+          ]
+        },
+        {
+          "from": "response_cache",
+          "to": "incremental_cache",
+          "kind": "跨包标签失效",
+          "summary": "IncrementalCache.revalidateTag() 触发 Symbol.for(\"next.staticRouteInvalidator\")，fetch 优先读取 resumeDataCache，DefaultCacheHandler 用按字节计权的 LRUCache。",
+          "sources": [
+            {
+              "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+              "line": 377,
+              "endLine": 391
+            },
+            {
+              "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+              "line": 552,
+              "endLine": 560
+            },
+            {
+              "path": "packages/next/src/server/lib/cache-handlers/default.ts",
+              "line": 64,
+              "endLine": 67
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "按需重验证与普通请求不共用同一批处理键",
+          "paragraphs": [
+            "ResponseCache.getBatcher 的 cacheKeyFn 会为 isOnDemandRevalidate 附加 -1、为普通请求附加 -0（response-cache/index.ts:129-130）。若将其误看作同一个合并键，就会忽略按需重验证可与普通请求并行而互不阻塞的设计。"
+          ],
+          "sources": [
+            {
+              "path": "packages/next/src/server/response-cache/index.ts",
+              "line": 129,
+              "endLine": 137
+            }
+          ]
+        },
+        {
+          "heading": "开发态分层缓存命中前层后仍会串行调度后端到前层对账",
+          "paragraphs": [
+            "在固定提交 55373fe 中，createTieredCacheHandler() 仅在 process.env.__NEXT_DEV_SERVER 置位的开发模式下挂载（use-cache/handlers.ts:347-354）。即便是前层命中，它也会通过 inFlightSyncs 调度 reconcileFrontFromBacking()，串行读取 backing.get() 并回填 front.set() 而非并发回源；写入时则用 cloneCacheEntry() 将单次流分叉为两份双写前后端。"
+          ],
+          "sources": [
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 45,
+              "endLine": 51
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 75,
+              "endLine": 94
+            },
+            {
+              "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+              "line": 122
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "本文是独立静态源码分析，不代表 Vercel 或 Next.js 维护者背书；结论仅限 vercel/next.js 固定提交 55373feb878d74901a7a7d3b9d8139c4c169dfe7。",
+        "6 条证据覆盖 BaseServer 入口、Server Action 请求头隔离、renderToHTMLOrFlightImpl、ResponseCache 双批处理、分层 use-cache 与 IncrementalCache/DefaultCacheHandler；客户端路由导航、Turbopack 编译、Edge Middleware 运行时与外部 CDN 适配器不在本轮范围内。",
+        "静态源码核对不能证明真实生产环境的缓存命中率、TTFB 延迟或无服务器冷启动表现。",
+        "实际缓存行为取决于部署模式（minimal 与自托管）、自定义 cacheHandler、PPR 开关以及 cache-life / revalidateTag 配置。"
+      ],
+      "starterPrompt": "只审查 vercel/next.js 固定提交 55373feb878d74901a7a7d3b9d8139c4c169dfe7。追踪 packages/next/src/server/base-server.ts（handleRequest、handleRequestImpl、renderToResponseWithComponentsImpl）、app-render/action-handler.ts（handleAction、ACTION_HEADER 剥离）、app-render/app-render.tsx（renderToHTMLOrFlightImpl、renderToReadableStream）、response-cache/index.ts（getBatcher -1/-0 键隔离、revalidateBatcher）、use-cache/tiered-cache-handler.ts（inFlightSyncs 串行对账、cloneCacheEntry 流分叉）、incremental-cache/index.ts（Symbol.for(\"next.staticRouteInvalidator\")、resumeDataCache）与 lib/cache-handlers/default.ts（LRUCache）。不要推断外部 CDN 实现。"
+    }
+  },
+  {
+    "slug": "redis-event-loop-persistence",
+    "page": "cases/redis-event-loop-persistence",
+    "artifact": "cases/redis-event-loop-persistence.architecture.html",
+    "input": "cases/redis-event-loop-persistence.architecture.json",
+    "diagramType": "architecture",
+    "repository": {
+      "name": "redis/redis",
+      "url": "https://github.com/redis/redis",
+      "revision": "a4bb3543834eb6a0625fb77f182d424a7a05c1c0"
+    },
+    "en": {
+      "title": "Redis Event Loop & Persistence Architecture — Archify",
+      "description": "Redis architecture diagram at a4bb354: trace aeMain event loop, RESP networking, processCommand, AOF 2s fsync postponement, BIO threads, and CoW fork.",
+      "question": "How does Redis combine a single-threaded ae event loop with BIO fsync threads and copy-on-write fork persistence without locking commands?",
+      "shortAnswer": [
+        "At pinned commit a4bb354, main() enters aeMain(server.el), which repeatedly invokes aeProcessEvents() with AE_CALL_BEFORE_SLEEP and AE_CALL_AFTER_SLEEP around aeApiPoll(). Socket reads flow through readQueryFromClient() and processInputBuffer() into processCommand() and call() on the main thread.",
+        "Durability is split off the main thread in two ways: AOF appends format mutations via feedAppendOnlyFile() and write via flushAppendOnlyFile(), delegating fsync to a dedicated BIO_AOF_FSYNC pthread (though AOF_FSYNC_EVERYSEC only postpones writes for up to 2000ms before falling through and risking main-thread stalls). RDB snapshots and AOF rewrites use redisFork(CHILD_TYPE_RDB) / rewriteAppendOnlyFileBackground(), both gated by hasActiveChildProcess(). This is independent static source analysis, not upstream endorsement or a runtime trace."
+      ],
+      "path": [
+        {
+          "heading": "1. aeMain multiplexing loop and sleep hooks",
+          "paragraphs": [
+            "src/server.c starts aeMain(server.el) after initialization. src/ae.c runs beforesleep, computes wait duration from usUntilEarliestTimer(), calls aeApiPoll(), runs aftersleep, and normally dispatches readable events before writable events so immediate query replies can flush in the same cycle (unless AE_BARRIER is set in fe->mask, which inverts the order to writable before readable)."
+          ]
+        },
+        {
+          "heading": "2. Socket I/O parsing and serialized command dispatch",
+          "paragraphs": [
+            "src/networking.c reads client bytes in readQueryFromClient(), parses RESP frames in processInputBuffer(), and flushes replies in writeToClient(). Validated commands execute sequentially inside processCommand() and call() in src/server.c, running module command filters on first attempt only."
+          ]
+        },
+        {
+          "heading": "3. AOF 2-second postponement, BIO threads, and CoW fork serialization",
+          "paragraphs": [
+            "Mutations append via feedAppendOnlyFile() and flush via flushAppendOnlyFile() in src/aof.c. Under AOF_FSYNC_EVERYSEC, if a BIO_AOF_FSYNC pthread job (src/bio.c) is still busy, writes are postponed for up to 2000ms before incrementing aof_delayed_fsync and falling through to write(). RDB BGSAVE (src/rdb.c) and AOF background rewrite both call hasActiveChildProcess() so only one fork child runs at a time."
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "ae_loop",
+          "to": "networking",
+          "kind": "event multiplexing",
+          "summary": "aeMain() loops aeProcessEvents() with beforesleep/aftersleep callbacks around aeApiPoll() and dispatches readable/writable file events.",
+          "sources": [
+            {
+              "path": "src/ae.c",
+              "line": 367,
+              "endLine": 416
+            },
+            {
+              "path": "src/ae.c",
+              "line": 499,
+              "endLine": 506
+            }
+          ]
+        },
+        {
+          "from": "networking",
+          "to": "cmd_dispatch",
+          "kind": "RESP framing & I/O",
+          "summary": "readQueryFromClient() ingests socket bytes, processInputBuffer() parses queries, and writeToClient() sends pending reply buffers.",
+          "sources": [
+            {
+              "path": "src/networking.c",
+              "line": 2970
+            },
+            {
+              "path": "src/networking.c",
+              "line": 3857
+            },
+            {
+              "path": "src/networking.c",
+              "line": 4062
+            }
+          ]
+        },
+        {
+          "from": "ae_loop",
+          "to": "cmd_dispatch",
+          "kind": "command execution",
+          "summary": "main() starts aeMain(server.el), while processCommand() gates commands and call() runs execution on the main thread.",
+          "sources": [
+            {
+              "path": "src/server.c",
+              "line": 4228
+            },
+            {
+              "path": "src/server.c",
+              "line": 4766,
+              "endLine": 4784
+            },
+            {
+              "path": "src/server.c",
+              "line": 8839
+            }
+          ]
+        },
+        {
+          "from": "cmd_dispatch",
+          "to": "aof_buffer",
+          "kind": "AOF append & gate",
+          "summary": "feedAppendOnlyFile() formats RESP mutations; flushAppendOnlyFile() postpones writes up to 2000ms during an in-flight everysec fsync.",
+          "sources": [
+            {
+              "path": "src/aof.c",
+              "line": 1455
+            },
+            {
+              "path": "src/aof.c",
+              "line": 1499,
+              "endLine": 1518
+            },
+            {
+              "path": "src/aof.c",
+              "line": 1722
+            }
+          ]
+        },
+        {
+          "from": "aof_buffer",
+          "to": "bio_threads",
+          "kind": "background fsync",
+          "summary": "bioCreateFsyncJob() submits BIO_AOF_FSYNC to a dedicated worker thread running bioProcessBackgroundJobs() with SIGALRM masked.",
+          "sources": [
+            {
+              "path": "src/bio.c",
+              "line": 61
+            },
+            {
+              "path": "src/bio.c",
+              "line": 252,
+              "endLine": 261
+            }
+          ]
+        },
+        {
+          "from": "aof_buffer",
+          "to": "fork_persist",
+          "kind": "CoW fork snapshots",
+          "summary": "rdbSaveBackground() forks CHILD_TYPE_RDB and rewriteAppendOnlyFileBackground() rewrites AOF; both refuse to run if hasActiveChildProcess() is true.",
+          "sources": [
+            {
+              "path": "src/rdb.c",
+              "line": 2352,
+              "endLine": 2361
+            },
+            {
+              "path": "src/aof.c",
+              "line": 3338,
+              "endLine": 3341
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "AOF_FSYNC_EVERYSEC is not immune to main-thread disk stalls",
+          "paragraphs": [
+            "In src/aof.c (L1499-1518), flushAppendOnlyFile() only delays write() while an in-flight background fsync has been running for less than 2000ms. Once 2 seconds elapse, Redis increments aof_delayed_fsync and falls through to write(), which can block the single-threaded event loop on saturated storage."
+          ],
+          "sources": [
+            {
+              "path": "src/aof.c",
+              "line": 1499,
+              "endLine": 1518
+            }
+          ]
+        },
+        {
+          "heading": "RDB BGSAVE and AOF rewrite never overlap concurrently",
+          "paragraphs": [
+            "Both rdbSaveBackground() (src/rdb.c:2355) and rewriteAppendOnlyFileBackground() (src/aof.c:3341) return C_ERR immediately when hasActiveChildProcess() is true, serializing copy-on-write fork pressure rather than spawning parallel snapshot children."
+          ],
+          "sources": [
+            {
+              "path": "src/rdb.c",
+              "line": 2352,
+              "endLine": 2356
+            },
+            {
+              "path": "src/aof.c",
+              "line": 3338,
+              "endLine": 3346
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "This article is independent static source analysis, not an endorsement by Redis maintainers. Conclusions are limited to redis/redis commit a4bb3543834eb6a0625fb77f182d424a7a05c1c0.",
+        "The six evidence rows cover aeMain/aeProcessEvents, client networking, processCommand/call, AOF flush postponement, BIO_AOF_FSYNC workers, and RDB/AOF fork guards; Redis Cluster gossip, Lua/Function execution, replication backlog sync, and optional I/O thread tuning are outside this scope.",
+        "Static source review does not prove ops/sec throughput, tail latency under CoW page faults, or SSD fsync durations.",
+        "Actual latency and durability depend on appendfsync policy, disk scheduler, Linux Transparent Huge Pages, and io-threads configuration."
+      ],
+      "starterPrompt": "Audit only redis/redis commit a4bb3543834eb6a0625fb77f182d424a7a05c1c0. Trace src/ae.c (aeMain, aeProcessEvents, aeApiPoll), src/networking.c (readQueryFromClient, processInputBuffer, writeToClient), src/server.c (processCommand, call, main entering aeMain), src/aof.c (feedAppendOnlyFile, flushAppendOnlyFile 2000ms postponement and aof_delayed_fsync, rewriteAppendOnlyFileBackground), src/bio.c (BIO_AOF_FSYNC, bioCreateFsyncJob, bioProcessBackgroundJobs), and src/rdb.c (rdbSaveBackground, hasActiveChildProcess, redisFork). Do not infer cluster gossip or production benchmarks."
+    },
+    "zh": {
+      "title": "Redis 架构图：单线程事件循环与 AOF/RDB 持久化 — Archify",
+      "description": "Redis 架构图：对照固定提交 a4bb354 永久链接，拆解 aeMain 事件循环、RESP 网络解析、processCommand、AOF 2 秒推迟落盘、BIO 后台线程与 CoW fork 快照。",
+      "question": "Redis 如何把单线程 ae 事件循环与 BIO 异步 fsync、CoW fork 持久化结合起来而不锁住命令执行？",
+      "shortAnswer": [
+        "在固定提交 a4bb354 中，main() 进入 aeMain(server.el)，循环调用 aeProcessEvents() 并在 aeApiPoll() 前后触发 beforesleep 与 aftersleep 钩子。客户端字节经 readQueryFromClient() 与 processInputBuffer() 解析后，在主线程串行进入 processCommand() 与 call()。",
+        "持久化通过两条异步路径卸出主线程：AOF 通过 feedAppendOnlyFile() 拼接命令、flushAppendOnlyFile() 写入缓冲并把 fsync 交给独立 BIO_AOF_FSYNC 线程（但 AOF_FSYNC_EVERYSEC 最多推迟写入 2000ms，超时仍会回落主线程触发阻塞风险）；RDB 与 AOF 重写则走 redisFork(CHILD_TYPE_RDB) 与 rewriteAppendOnlyFileBackground()，二者均受 hasActiveChildProcess() 串行保护。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+      ],
+      "path": [
+        {
+          "heading": "1. aeMain 多路复用循环与睡眠前后钩子",
+          "paragraphs": [
+            "src/server.c 初始化后进入 aeMain(server.el)。src/ae.c 在每次循环先执行 beforesleep，再根据 usUntilEarliestTimer() 计算超时并调用 aeApiPoll()，醒来后执行 aftersleep，并默认优先处理可读事件以便同轮直接回写响应（当 fe->mask 设置 AE_BARRIER 时会反转为先写后读）。"
+          ]
+        },
+        {
+          "heading": "2. Socket 读取解析与主线程串行命令分派",
+          "paragraphs": [
+            "src/networking.c 的 readQueryFromClient() 读取网络字节，processInputBuffer() 解析 RESP 协议帧，writeToClient() 刷新回复缓冲。合法命令在 src/server.c 的 processCommand() 与 call() 中串行执行，模块命令过滤器仅在首次进入时运行。"
+          ]
+        },
+        {
+          "heading": "3. AOF 2 秒延迟门、BIO 线程与 CoW fork 互斥",
+          "paragraphs": [
+            "写命令经 feedAppendOnlyFile() 追加至缓冲，再由 src/aof.c 的 flushAppendOnlyFile() 落盘；在 AOF_FSYNC_EVERYSEC 模式下，若后台 BIO_AOF_FSYNC（src/bio.c）仍未结束，最多推迟 2000ms，随后递增 aof_delayed_fsync 并强行执行 write()。RDB BGSAVE（src/rdb.c）与 AOF 后台重写都会检查 hasActiveChildProcess()，避免并发 fork 加倍写时复制压力。"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "ae_loop",
+          "to": "networking",
+          "kind": "事件多路复用",
+          "summary": "aeMain() 驱动 aeProcessEvents()，在 aeApiPoll() 前后调用 beforesleep/aftersleep 并分派读写事件。",
+          "sources": [
+            {
+              "path": "src/ae.c",
+              "line": 367,
+              "endLine": 416
+            },
+            {
+              "path": "src/ae.c",
+              "line": 499,
+              "endLine": 506
+            }
+          ]
+        },
+        {
+          "from": "networking",
+          "to": "cmd_dispatch",
+          "kind": "RESP 收发解析",
+          "summary": "readQueryFromClient() 收包、processInputBuffer() 解析协议帧、writeToClient() 回写响应缓冲。",
+          "sources": [
+            {
+              "path": "src/networking.c",
+              "line": 2970
+            },
+            {
+              "path": "src/networking.c",
+              "line": 3857
+            },
+            {
+              "path": "src/networking.c",
+              "line": 4062
+            }
+          ]
+        },
+        {
+          "from": "ae_loop",
+          "to": "cmd_dispatch",
+          "kind": "命令串行执行",
+          "summary": "main() 启动 aeMain(server.el)，processCommand() 完成校验过滤后由 call() 在主线程执行。",
+          "sources": [
+            {
+              "path": "src/server.c",
+              "line": 4228
+            },
+            {
+              "path": "src/server.c",
+              "line": 4766,
+              "endLine": 4784
+            },
+            {
+              "path": "src/server.c",
+              "line": 8839
+            }
+          ]
+        },
+        {
+          "from": "cmd_dispatch",
+          "to": "aof_buffer",
+          "kind": "AOF 追加与推迟",
+          "summary": "feedAppendOnlyFile() 记录写操作；flushAppendOnlyFile() 在 everysec 同步未完成时最多推迟写入 2000ms。",
+          "sources": [
+            {
+              "path": "src/aof.c",
+              "line": 1455
+            },
+            {
+              "path": "src/aof.c",
+              "line": 1499,
+              "endLine": 1518
+            },
+            {
+              "path": "src/aof.c",
+              "line": 1722
+            }
+          ]
+        },
+        {
+          "from": "aof_buffer",
+          "to": "bio_threads",
+          "kind": "后台 fsync 队列",
+          "summary": "bioCreateFsyncJob() 向 BIO_AOF_FSYNC 槽位投递任务，由屏蔽 SIGALRM 的独立 pthread 消费。",
+          "sources": [
+            {
+              "path": "src/bio.c",
+              "line": 61
+            },
+            {
+              "path": "src/bio.c",
+              "line": 252,
+              "endLine": 261
+            }
+          ]
+        },
+        {
+          "from": "aof_buffer",
+          "to": "fork_persist",
+          "kind": "CoW fork 快照",
+          "summary": "rdbSaveBackground() fork CHILD_TYPE_RDB，rewriteAppendOnlyFileBackground() 重写 AOF；二者均检查 hasActiveChildProcess()。",
+          "sources": [
+            {
+              "path": "src/rdb.c",
+              "line": 2352,
+              "endLine": 2361
+            },
+            {
+              "path": "src/aof.c",
+              "line": 3338,
+              "endLine": 3341
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "AOF_FSYNC_EVERYSEC 并非绝对不阻塞主线程",
+          "paragraphs": [
+            "在 src/aof.c（L1499-1518）中，flushAppendOnlyFile() 仅在后台 fsync 耗时低于 2000ms 时推迟 write()；一旦超过 2 秒，就会累加 aof_delayed_fsync 并直接落盘，磁盘拥塞时仍会拖慢单线程事件循环。"
+          ],
+          "sources": [
+            {
+              "path": "src/aof.c",
+              "line": 1499,
+              "endLine": 1518
+            }
+          ]
+        },
+        {
+          "heading": "RDB BGSAVE 与 AOF 重写严格互斥",
+          "paragraphs": [
+            "rdbSaveBackground()（src/rdb.c:2355）与 rewriteAppendOnlyFileBackground()（src/aof.c:3341）只要检测到 hasActiveChildProcess() 为真便立即返回 C_ERR，串行化 CoW fork 内存开销。"
+          ],
+          "sources": [
+            {
+              "path": "src/rdb.c",
+              "line": 2352,
+              "endLine": 2356
+            },
+            {
+              "path": "src/aof.c",
+              "line": 3338,
+              "endLine": 3346
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "本文是独立静态源码分析，不代表 Redis 维护者背书；结论仅限 redis/redis 固定提交 a4bb3543834eb6a0625fb77f182d424a7a05c1c0。",
+        "6 条证据涵盖 aeMain/aeProcessEvents、网络读写解析、processCommand/call、AOF 2 秒推迟机制、BIO_AOF_FSYNC 与 RDB/AOF fork 互斥；集群 Gossip、Lua/Function、复制积压与多线程 I/O 调优不在本轮范围内。",
+        "静态源码核对不能证明 QPS 吞吐、CoW 缺页引起的长尾延迟或具体 SSD fsync 耗时。",
+        "真实延迟与持久性取决于 appendfsync 策略、磁盘调度器、透明大页与 io-threads 配置。"
+      ],
+      "starterPrompt": "只审查 redis/redis 固定提交 a4bb3543834eb6a0625fb77f182d424a7a05c1c0。追踪 src/ae.c（aeMain、aeProcessEvents、aeApiPoll）、src/networking.c（readQueryFromClient、processInputBuffer、writeToClient）、src/server.c（processCommand、call、main 调用 aeMain）、src/aof.c（feedAppendOnlyFile、flushAppendOnlyFile 2000ms 推迟与 aof_delayed_fsync、rewriteAppendOnlyFileBackground）、src/bio.c（BIO_AOF_FSYNC、bioCreateFsyncJob、bioProcessBackgroundJobs）及 src/rdb.c（rdbSaveBackground、hasActiveChildProcess、redisFork）。不要推断集群协议或生产基准。"
+    }
+  },
+  {
+    "slug": "kubernetes-apiserver-scheduler-controller",
+    "page": "cases/kubernetes-apiserver-scheduler-controller",
+    "artifact": "cases/kubernetes-apiserver-scheduler-controller.architecture.html",
+    "input": "cases/kubernetes-apiserver-scheduler-controller.architecture.json",
+    "diagramType": "architecture",
+    "repository": {
+      "name": "kubernetes/kubernetes",
+      "url": "https://github.com/kubernetes/kubernetes",
+      "revision": "8bee682f9af5b0dfe47a353d6256d6b6231cf65d"
+    },
+    "en": {
+      "title": "Kubernetes Control Plane Architecture Map — Archify",
+      "description": "Kubernetes architecture diagram at 8bee682: trace API Server admission webhooks, etcd3 Create/Watch, kube-scheduler cycles, and DeploymentController.",
+      "question": "How does the Kubernetes control plane connect API Server admission, etcd3 watches, async scheduler binding, and controller reconciliation?",
+      "shortAnswer": [
+        "At pinned commit 8bee682, write requests enter createHandler(), construct admission AttributesRecord, and run through chainAdmissionHandler. Mutating webhooks dispatch serially with IfNeeded reinvocation tracking, whereas validating webhooks fan out concurrently via sync.WaitGroup before generic registry Store.Create() persists encoded bytes into etcd3 (refusing non-zero resourceVersion on Create).",
+        "Downstream loops decouple cleanly over etcd3 Watch streams: Scheduler.ScheduleOne() runs schedulingCycle() synchronously to score and assume a node, then launches runBindingCycle() asynchronously in a goroutine. DeploymentController.Run() waits for WaitForNamedCacheSyncWithContext() before worker goroutines dequeue keys in processNextWorkItem() and invoke syncDeployment(). This is independent static source analysis, not upstream endorsement or a runtime trace."
+      ],
+      "path": [
+        {
+          "heading": "1. API Server create handler and asymmetric webhook admission",
+          "paragraphs": [
+            "createHandler() in staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go builds admission AttributesRecord and wraps validating admission into r.Create(). chainAdmissionHandler executes Admit() and Validate() sequentially stopping on first error; inside webhook dispatchers, mutating runs serially with reinvocation when an earlier mutation changes the object, while validating fans out concurrently via sync.WaitGroup."
+          ]
+        },
+        {
+          "heading": "2. Registry strategy and etcd3 Create/Watch boundary",
+          "paragraphs": [
+            "Store.Create() handles generateName retries and delegates persistence to e.Storage.Create(). In etcd3/store.go, store.Create() rejects objects that already carry a non-zero resourceVersion, encodes via runtime.Encode(), optionally acquires a TTL lease, and exposes store.Watch() to feed informer revision streams."
+          ]
+        },
+        {
+          "heading": "3. Async scheduler binding and informer-gated controller reconciliation",
+          "paragraphs": [
+            "Scheduler.Run() schedules ScheduleOne() continuously. After schedulingCycle() filters/scores nodes (RunScorePlugins()) and assumes the Pod in local cache, binding runs asynchronously inside go sched.runBindingCycle(). Meanwhile, DeploymentController.Run() blocks workers on WaitForNamedCacheSyncWithContext() before processNextWorkItem() reconciles keys via syncDeployment()."
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "api_create",
+          "to": "admission_chain",
+          "kind": "REST ingress",
+          "summary": "createHandler() constructs admission AttributesRecord and wraps validating admission into r.Create().",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+              "line": 53
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+              "line": 182,
+              "endLine": 190
+            }
+          ]
+        },
+        {
+          "from": "admission_chain",
+          "to": "registry_store",
+          "kind": "admission dispatch",
+          "summary": "chainAdmissionHandler runs Admit/Validate; mutating dispatcher tracks IfNeeded reinvocation while validating dispatcher uses sync.WaitGroup.",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
+              "line": 31,
+              "endLine": 59
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go",
+              "line": 105
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go",
+              "line": 126,
+              "endLine": 130
+            }
+          ]
+        },
+        {
+          "from": "api_create",
+          "to": "registry_store",
+          "kind": "registry persistence",
+          "summary": "Store.Create() handles generateName retries and invokes e.Storage.Create() with dry-run awareness.",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+              "line": 564,
+              "endLine": 570
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+              "line": 644
+            }
+          ]
+        },
+        {
+          "from": "registry_store",
+          "to": "etcd3_store",
+          "kind": "etcd3 Create & Watch",
+          "summary": "etcd3 store.Create() rejects non-zero resourceVersion and encodes objects; store.Watch() streams revisions.",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+              "line": 293,
+              "endLine": 313
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+              "line": 1115,
+              "endLine": 1125
+            }
+          ]
+        },
+        {
+          "from": "etcd3_store",
+          "to": "scheduler",
+          "kind": "two-phase scheduling",
+          "summary": "Scheduler.Run() loops ScheduleOne(), running schedulingCycle() synchronously and runBindingCycle() in a goroutine.",
+          "sources": [
+            {
+              "path": "pkg/scheduler/scheduler.go",
+              "line": 543,
+              "endLine": 557
+            },
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 136,
+              "endLine": 143
+            },
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 695
+            }
+          ]
+        },
+        {
+          "from": "etcd3_store",
+          "to": "controller",
+          "kind": "reconciliation loop",
+          "summary": "DeploymentController.Run() waits for informer caches, then processNextWorkItem() dispatches syncDeployment().",
+          "sources": [
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 189,
+              "endLine": 215
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 508,
+              "endLine": 519
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 596
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "Mutating and validating webhooks do not share the same execution model",
+          "paragraphs": [
+            "mutating/dispatcher.go iterates sequentially so later patches can trigger RequireReinvokingPreviouslyInvokedPlugins() for IfNeeded webhooks (L192-199), whereas validating/dispatcher.go fans out across hooks concurrently with sync.WaitGroup (L126-130) because validation does not mutate the object."
+          ],
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go",
+              "line": 192,
+              "endLine": 199
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go",
+              "line": 126,
+              "endLine": 130
+            }
+          ]
+        },
+        {
+          "heading": "Scheduler binding happens off the schedulingCycle hot path",
+          "paragraphs": [
+            "ScheduleOne() assumes the selected node inside the synchronous schedulingCycle() and then launches go sched.runBindingCycle() (schedule_one.go:136-143). Treating Bind as blocking the next Pod evaluation misstates how kube-scheduler overlaps placement with API binding latency."
+          ],
+          "sources": [
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 136,
+              "endLine": 143
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "This article is independent static source analysis, not an endorsement by CNCF or Kubernetes maintainers. Conclusions are limited to kubernetes/kubernetes commit 8bee682f9af5b0dfe47a353d6256d6b6231cf65d.",
+        "The six evidence rows cover apiserver createHandler, mutating/validating webhook dispatchers, generic registry Store.Create, etcd3 Create/Watch, kube-scheduler ScheduleOne, and DeploymentController; kubelet pod runtime, CRI/CNI plugins, etcd Raft internals, and CRD conversion webhooks are outside this scope.",
+        "Static source review does not prove cluster scheduling throughput, API server p99 latency, or webhook timeout failure rates.",
+        "Actual cluster behavior depends on webhook FailurePolicy, admission plugin order, scheduler profiles, and controller worker concurrency."
+      ],
+      "starterPrompt": "Audit only kubernetes/kubernetes commit 8bee682f9af5b0dfe47a353d6256d6b6231cf65d. Trace staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go (createHandler, AttributesRecord), admission/chain.go (Admit, Validate), webhook/mutating/dispatcher.go (IfNeeded reinvocation), webhook/validating/dispatcher.go (WaitGroup fan-out), registry/generic/registry/store.go (Store.Create), storage/etcd3/store.go (resourceVersion rejection, Watch), pkg/scheduler/scheduler.go & schedule_one.go (synchronous schedulingCycle + async runBindingCycle), and pkg/controller/deployment/deployment_controller.go (WaitForNamedCacheSyncWithContext, processNextWorkItem, syncDeployment)."
+    },
+    "zh": {
+      "title": "Kubernetes 控制面架构图：准入、调度与控制器 — Archify",
+      "description": "Kubernetes 控制面架构图：对照固定提交 8bee682 永久链接，拆解 API Server 准入 Webhook、etcd3 Create/Watch、调度器双阶段循环与 DeploymentController 调谐。",
+      "question": "Kubernetes 控制面如何串联 API Server 准入链、etcd3 监听流、异步调度绑定与控制器调谐循环？",
+      "shortAnswer": [
+        "在固定提交 8bee682 中，创建请求进入 createHandler() 构建 admission AttributesRecord，经 chainAdmissionHandler 依次穿过变更与校验准入链：Mutating Webhook 串行执行并支持 IfNeeded 重入，Validating Webhook 则通过 sync.WaitGroup 并发扇出。对象通过 Store.Create() 校验后由 etcd3 store.Create() 编码落盘（拒绝已带非零 resourceVersion 的 Create）。",
+        "下游控制循环通过 etcd3 Watch 流完全解耦：Scheduler.ScheduleOne() 在同步 schedulingCycle() 内打分并假定节点（assume），再启动 goroutine 异步执行 runBindingCycle()；DeploymentController.Run() 必须等待 WaitForNamedCacheSyncWithContext() 成功后，才由 worker 从队列拉取 key 执行 syncDeployment()。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+      ],
+      "path": [
+        {
+          "heading": "1. API Server 创建入口与非对称 Webhook 模型",
+          "paragraphs": [
+            "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go 的 createHandler() 组装 AttributesRecord 并把校验准入包裹进 r.Create()。chainAdmissionHandler 按序执行 Admit/Validate 且遇错即停；Mutating 分发器串行执行以追踪对象变更并触发重入，Validating 分发器则用 sync.WaitGroup 并发扇出。"
+          ]
+        },
+        {
+          "heading": "2. Registry 存储策略与 etcd3 Create/Watch 边界",
+          "paragraphs": [
+            "Store.Create() 处理 generateName 重试后调用 e.Storage.Create()。etcd3/store.go 的 store.Create() 拒绝非零 resourceVersion，完成 runtime.Encode() 与可选租约获取；store.Watch() 则向各 informer 持续推送修订流。"
+          ]
+        },
+        {
+          "heading": "3. 调度器异步绑定与缓存门控控制器调谐",
+          "paragraphs": [
+            "Scheduler.Run() 持续驱动 ScheduleOne()：同步 schedulingCycle() 完成过滤打分（RunScorePlugins()）并在本地缓存 assume 节点后，立即启动 go sched.runBindingCycle() 异步绑定。DeploymentController.Run() 则先等待 informer 缓存同步，再通过 processNextWorkItem() 调用 syncDeployment() 调谐 ReplicaSet。"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "api_create",
+          "to": "admission_chain",
+          "kind": "REST 入口",
+          "summary": "createHandler() 构造 AttributesRecord 并把校验准入注入 r.Create()。",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+              "line": 53
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
+              "line": 182,
+              "endLine": 190
+            }
+          ]
+        },
+        {
+          "from": "admission_chain",
+          "to": "registry_store",
+          "kind": "准入分发",
+          "summary": "chainAdmissionHandler 执行 Admit/Validate；mutating 追踪 IfNeeded 重入，validating 用 sync.WaitGroup 并发执行。",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
+              "line": 31,
+              "endLine": 59
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go",
+              "line": 105
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go",
+              "line": 126,
+              "endLine": 130
+            }
+          ]
+        },
+        {
+          "from": "api_create",
+          "to": "registry_store",
+          "kind": "Registry 持久化",
+          "summary": "Store.Create() 支持 generateName 重试并携 dry-run 标记调用 e.Storage.Create()。",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+              "line": 564,
+              "endLine": 570
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go",
+              "line": 644
+            }
+          ]
+        },
+        {
+          "from": "registry_store",
+          "to": "etcd3_store",
+          "kind": "etcd3 Create 与 Watch",
+          "summary": "etcd3 store.Create() 拒绝非零 resourceVersion 并编码对象；store.Watch() 推送修订事件流。",
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+              "line": 293,
+              "endLine": 313
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+              "line": 1115,
+              "endLine": 1125
+            }
+          ]
+        },
+        {
+          "from": "etcd3_store",
+          "to": "scheduler",
+          "kind": "两阶段调度",
+          "summary": "Scheduler.Run() 循环调用 ScheduleOne()，同步执行 schedulingCycle() 后另起 goroutine 执行 runBindingCycle()。",
+          "sources": [
+            {
+              "path": "pkg/scheduler/scheduler.go",
+              "line": 543,
+              "endLine": 557
+            },
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 136,
+              "endLine": 143
+            },
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 695
+            }
+          ]
+        },
+        {
+          "from": "etcd3_store",
+          "to": "controller",
+          "kind": "调谐循环",
+          "summary": "DeploymentController.Run() 等待 informer 缓存同步后，通过 processNextWorkItem() 调用 syncDeployment()。",
+          "sources": [
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 189,
+              "endLine": 215
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 508,
+              "endLine": 519
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 596
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "Mutating 与 Validating Webhook 执行模型截然不同",
+          "paragraphs": [
+            "mutating/dispatcher.go 串行执行，若对象被修改则触发 RequireReinvokingPreviouslyInvokedPlugins()（L192-199）；validating/dispatcher.go 不修改对象，因此使用 sync.WaitGroup 并发调用所有校验钩子（L126-130）。"
+          ],
+          "sources": [
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/mutating/dispatcher.go",
+              "line": 192,
+              "endLine": 199
+            },
+            {
+              "path": "staging/src/k8s.io/apiserver/pkg/admission/plugin/webhook/validating/dispatcher.go",
+              "line": 126,
+              "endLine": 130
+            }
+          ]
+        },
+        {
+          "heading": "调度绑定脱离 schedulingCycle 同步热路径",
+          "paragraphs": [
+            "ScheduleOne() 在同步 schedulingCycle() 内先假定节点（assume），随后启动 go sched.runBindingCycle() 异步绑定（schedule_one.go:136-143），从而避免 API 绑定延迟阻塞下一个 Pod 的筛选与打分。"
+          ],
+          "sources": [
+            {
+              "path": "pkg/scheduler/schedule_one.go",
+              "line": 136,
+              "endLine": 143
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "本文是独立静态源码分析，不代表 CNCF 或 Kubernetes 维护者背书；结论仅限 kubernetes/kubernetes 固定提交 8bee682f9af5b0dfe47a353d6256d6b6231cf65d。",
+        "6 条证据覆盖 apiserver createHandler、Mutating/Validating Webhook 分发器、generic registry Store.Create、etcd3 Create/Watch、kube-scheduler ScheduleOne 与 DeploymentController；kubelet 运行时、CRI/CNI 插件、etcd Raft 内部与 CRD 转换 Webhook 不在本轮范围内。",
+        "静态源码核对不能证明集群调度吞吐、API Server P99 延迟或 Webhook 超时率。",
+        "实际集群行为取决于 Webhook FailurePolicy、准入插件顺序、调度 Profile 与控制器 worker 并发数。"
+      ],
+      "starterPrompt": "只审查 kubernetes/kubernetes 固定提交 8bee682f9af5b0dfe47a353d6256d6b6231cf65d。追踪 staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go（createHandler、AttributesRecord）、admission/chain.go（Admit、Validate）、webhook/mutating/dispatcher.go（IfNeeded 重入）、webhook/validating/dispatcher.go（WaitGroup 并发扇出）、registry/generic/registry/store.go（Store.Create）、storage/etcd3/store.go（拒绝非零 resourceVersion、Watch）、pkg/scheduler/scheduler.go 与 schedule_one.go（同步 schedulingCycle + 异步 runBindingCycle），以及 pkg/controller/deployment/deployment_controller.go（WaitForNamedCacheSyncWithContext、processNextWorkItem、syncDeployment）。"
+    }
+  },
+  {
+    "slug": "litellm-proxy-router-guardrails",
+    "page": "cases/litellm-proxy-router-guardrails",
+    "artifact": "cases/litellm-proxy-router-guardrails.architecture.html",
+    "input": "cases/litellm-proxy-router-guardrails.architecture.json",
+    "diagramType": "architecture",
+    "repository": {
+      "name": "BerriAI/litellm",
+      "url": "https://github.com/BerriAI/litellm",
+      "revision": "0f6696029bfac15bc9dfe443f3799a8932c5ae35"
+    },
+    "en": {
+      "title": "LiteLLM Proxy Architecture: Router & Guardrails — Archify",
+      "description": "LiteLLM Proxy architecture diagram at 0f66960: trace FastAPI auth, budget reservation & throttling, RustCore Router delegation, cooldowns, and fallbacks.",
+      "question": "How does LiteLLM Proxy combine budget guardrails, RustCore Router delegation, cooldown filtering, and fallback chains per request?",
+      "shortAnswer": [
+        "At pinned commit 0f66960, requests enter FastAPI chat_completion() guarded by Depends(user_api_key_auth). common_checks() enforces org/team/project/user permissions and _global_proxy_budget_check(), while budget_throttle.py scales over-budget RPM/TPM limits down to max(1, floor(limit * pct)) when throttling is enabled instead of hard-locking traffic. reserve_budget_for_request() reserves counters for billable inference routes, and _PROXY_VirtualKeyModelMaxBudgetLimiter tracks per-model spend caps.",
+        "One major architectural change is easy to miss: litellm.Router itself holds no routing logic at commit 0f66960. It builds a RouterConfig and delegates every member to RustCore via make_core(). Cooldown classification explicitly skips APIConnectionError substrings while cooling down HTTP 429/401/402/408/404, and fallback resolution checks every lookup group for a specific chain before letting a wildcard \"*\" fallback apply. This is independent static source analysis, not upstream endorsement or a runtime trace."
+      ],
+      "path": [
+        {
+          "heading": "1. FastAPI proxy auth and layered budget checks",
+          "paragraphs": [
+            "litellm/proxy/proxy_server.py wires chat_completion() with Depends(user_api_key_auth) and reads the JSON payload. litellm/proxy/auth/auth_checks.py runs common_checks() across team, project, user, end-user, and _global_proxy_budget_check(). When budget-exceeded throttling is enabled, throttled_limit() clamps RPM/TPM to at least 1."
+          ]
+        },
+        {
+          "heading": "2. Budget reservation, per-model caps, and RustCore delegation",
+          "paragraphs": [
+            "reserve_budget_for_request() in budget_reservation.py skips unbilled routes and missing tokens before reserving native spend counters, paired with _PROXY_VirtualKeyModelMaxBudgetLimiter settlement in async_log_success_event(). In litellm/router.py, Router holds no routing logic itself and delegates every member to self._core built by make_core() (RustCore over litellm/rust/crates/router-core)."
+          ]
+        },
+        {
+          "heading": "3. Cooldown classification and wildcard-safe fallback precedence",
+          "paragraphs": [
+            "_is_cooldown_required() in cooldown_handlers.py ignores APIConnectionError strings before triggering cooldowns on HTTP 429, 401, 402, 408, and 404; async_get_cooldown_deployments() reads active cooldown IDs. get_fallback_model_group_for_lookup_groups() evaluates all lookup groups before falling back to \"*\", preventing an early catch-all from shadowing a later specific chain."
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "proxy_entry",
+          "to": "auth_budget",
+          "kind": "API ingress & auth",
+          "summary": "chat_completion() authenticates via Depends(user_api_key_auth) and reads the request JSON body.",
+          "sources": [
+            {
+              "path": "litellm/proxy/proxy_server.py",
+              "line": 13521,
+              "endLine": 13525
+            },
+            {
+              "path": "litellm/proxy/proxy_server.py",
+              "line": 13552
+            }
+          ]
+        },
+        {
+          "from": "auth_budget",
+          "to": "router_facade",
+          "kind": "policy & budget gate",
+          "summary": "common_checks() runs scoped auth/budget checks, _global_proxy_budget_check() enforces proxy cap, and throttled_limit() keeps >=1 RPM/TPM.",
+          "sources": [
+            {
+              "path": "litellm/proxy/auth/auth_checks.py",
+              "line": 943,
+              "endLine": 955
+            },
+            {
+              "path": "litellm/proxy/auth/auth_checks.py",
+              "line": 1331
+            },
+            {
+              "path": "litellm/proxy/auth/budget_throttle.py",
+              "line": 48,
+              "endLine": 56
+            }
+          ]
+        },
+        {
+          "from": "proxy_entry",
+          "to": "spend_reserve",
+          "kind": "spend reservation",
+          "summary": "reserve_budget_for_request() skips unbilled routes and locks counters; _PROXY_VirtualKeyModelMaxBudgetLimiter tracks per-model caps.",
+          "sources": [
+            {
+              "path": "litellm/proxy/spend_tracking/budget_reservation.py",
+              "line": 272,
+              "endLine": 296
+            },
+            {
+              "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+              "line": 1025
+            }
+          ]
+        },
+        {
+          "from": "spend_reserve",
+          "to": "router_facade",
+          "kind": "RustCore delegation",
+          "summary": "litellm.Router delegates member access to self._core built by make_core() -> RustCore.build().",
+          "sources": [
+            {
+              "path": "litellm/router.py",
+              "line": 446
+            },
+            {
+              "path": "litellm/router_core.py",
+              "line": 27,
+              "endLine": 55
+            }
+          ]
+        },
+        {
+          "from": "spend_reserve",
+          "to": "cooldowns",
+          "kind": "cooldown classifier",
+          "summary": "_is_cooldown_required() skips APIConnectionError and cools down 429/401/402/408/404; async_get_cooldown_deployments() lists active cooldowns.",
+          "sources": [
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 361,
+              "endLine": 395
+            },
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 738,
+              "endLine": 761
+            }
+          ]
+        },
+        {
+          "from": "cooldowns",
+          "to": "fallbacks",
+          "kind": "fallback precedence",
+          "summary": "get_fallback_model_group_for_lookup_groups() prefers specific chains over wildcard \"*\"; async_log_success_event() settles model spend.",
+          "sources": [
+            {
+              "path": "litellm/router_utils/fallback_event_handlers.py",
+              "line": 217,
+              "endLine": 235
+            },
+            {
+              "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+              "line": 1377
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "litellm.Router is a thin facade over RustCore, not Python routing code",
+          "paragraphs": [
+            "At commit 0f66960, litellm/router.py (L4-8, L446) documents and implements pure delegation to self._core, created by make_core() in litellm/router_core.py (RustCore over litellm/rust/crates/router-core). Tutorials inspecting Python deployment selection directly inside router.py describe older releases."
+          ],
+          "sources": [
+            {
+              "path": "litellm/router.py",
+              "line": 446
+            },
+            {
+              "path": "litellm/router_core.py",
+              "line": 51,
+              "endLine": 55
+            }
+          ]
+        },
+        {
+          "heading": "APIConnectionError does not trigger deployment cooldowns",
+          "paragraphs": [
+            "In cooldown_handlers.py (L378-395), _is_cooldown_required() checks for the \"APIConnectionError\" substring and returns False immediately before HTTP status checks mark 429, 401, 402, 408, and 404 for cooldown."
+          ],
+          "sources": [
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 378,
+              "endLine": 395
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "This article is independent static source analysis, not an endorsement by BerriAI or LiteLLM maintainers. Conclusions are limited to BerriAI/litellm commit 0f6696029bfac15bc9dfe443f3799a8932c5ae35.",
+        "The six evidence rows cover chat_completion auth, common_checks/throttle, budget reservation, Router->RustCore delegation, cooldown classification, and fallback precedence; Rust crate internals under litellm/rust/, Prisma DB schema, Redis distributed counters, and provider SDK adapters are outside this scope.",
+        "Static source review does not prove multi-worker spend accuracy, failover p99 latency, or upstream provider error rates.",
+        "Actual routing and budget behavior depends on config.yaml fallbacks, cooldown_time/allowed_fails settings, throttle percentages, and Redis/Postgres state."
+      ],
+      "starterPrompt": "Audit only BerriAI/litellm commit 0f6696029bfac15bc9dfe443f3799a8932c5ae35. Trace litellm/proxy/proxy_server.py (chat_completion, Depends(user_api_key_auth)), auth/auth_checks.py (common_checks, _global_proxy_budget_check), auth/budget_throttle.py (throttled_limit floor of 1), spend_tracking/budget_reservation.py (reserve_budget_for_request), hooks/model_max_budget_limiter.py (_PROXY_VirtualKeyModelMaxBudgetLimiter, async_log_success_event), router.py & router_core.py (RustCore delegation), router_utils/cooldown_handlers.py (APIConnectionError skip, 429/401/402/408/404), and router_utils/fallback_event_handlers.py (specific chain beats wildcard \"*\")."
+    },
+    "zh": {
+      "title": "LiteLLM Proxy 架构图：路由冷却与预算护栏 — Archify",
+      "description": "LiteLLM Proxy 架构图：对照固定提交 0f66960 永久链接，拆解 FastAPI 鉴权、预算预留与限流、RustCore 路由委托、部署冷却判定与通配符安全降级链优先级。",
+      "question": "LiteLLM Proxy 如何在单次请求中串联预算护栏、RustCore 路由委托、部署冷却与降级回退链？",
+      "shortAnswer": [
+        "在固定提交 0f66960 中，请求先进入受 Depends(user_api_key_auth) 保护的 chat_completion()，经 common_checks() 执行组织/团队/项目/用户检查及 _global_proxy_budget_check()；开启超额限流时，budget_throttle.py 会将 RPM/TPM 缩放到 max(1, floor(limit * pct)) 而非直接封死。计费路由会通过 reserve_budget_for_request() 预留预算，并由 _PROXY_VirtualKeyModelMaxBudgetLimiter 追踪单模型上限。",
+        "最容易误读的架构变化在于：该提交下 litellm.Router 本身已不含路由逻辑，而是通过 make_core() 将全部成员委托给 RustCore。此外，冷却判定会显式跳过包含 APIConnectionError 的异常再对 429/401/402/408/404 冷却；降级解析会先扫描全部 lookup groups 寻找精确降级链，避免通配符 \"*\" 提前遮蔽后续精确配置。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+      ],
+      "path": [
+        {
+          "heading": "1. FastAPI 代理鉴权与多层级预算门",
+          "paragraphs": [
+            "litellm/proxy/proxy_server.py 的 chat_completion() 通过 Depends(user_api_key_auth) 完成鉴权并读取请求 JSON。auth_checks.py 的 common_checks() 依次校验团队、项目、用户与全局 _global_proxy_budget_check()；开启限流时 throttled_limit() 至少保留 1 RPM/TPM。"
+          ]
+        },
+        {
+          "heading": "2. 预算预留、单模型上限与 RustCore 委托",
+          "paragraphs": [
+            "budget_reservation.py 的 reserve_budget_for_request() 会跳过未计费路由与缺失令牌后预留原生计数器，配合 _PROXY_VirtualKeyModelMaxBudgetLimiter 的 async_log_success_event() 结算。litellm/router.py 不再内含 Python 路由实现，全部委托给 make_core() 构建的 RustCore（litellm/rust/crates/router-core）。"
+          ]
+        },
+        {
+          "heading": "3. 冷却分类与通配符安全的降级优先级",
+          "paragraphs": [
+            "cooldown_handlers.py 的 _is_cooldown_required() 会忽略 APIConnectionError 字符串，并对 HTTP 429/401/402/408/404 触发冷却；async_get_cooldown_deployments() 读取活跃冷却集合。fallback_event_handlers.py 的 get_fallback_model_group_for_lookup_groups() 先匹配精确降级链，未命中时才启用通配符 \"*\"。"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "proxy_entry",
+          "to": "auth_budget",
+          "kind": "API 入口鉴权",
+          "summary": "chat_completion() 通过 Depends(user_api_key_auth) 鉴权并读取 JSON 请求体。",
+          "sources": [
+            {
+              "path": "litellm/proxy/proxy_server.py",
+              "line": 13521,
+              "endLine": 13525
+            },
+            {
+              "path": "litellm/proxy/proxy_server.py",
+              "line": 13552
+            }
+          ]
+        },
+        {
+          "from": "auth_budget",
+          "to": "router_facade",
+          "kind": "策略与预算门",
+          "summary": "common_checks() 执行多级预算校验，_global_proxy_budget_check() 守全局上限，throttled_limit() 保底 1 RPM/TPM。",
+          "sources": [
+            {
+              "path": "litellm/proxy/auth/auth_checks.py",
+              "line": 943,
+              "endLine": 955
+            },
+            {
+              "path": "litellm/proxy/auth/auth_checks.py",
+              "line": 1331
+            },
+            {
+              "path": "litellm/proxy/auth/budget_throttle.py",
+              "line": 48,
+              "endLine": 56
+            }
+          ]
+        },
+        {
+          "from": "proxy_entry",
+          "to": "spend_reserve",
+          "kind": "预算预留锁定",
+          "summary": "reserve_budget_for_request() 跳过未计费路由并预留计数器；_PROXY_VirtualKeyModelMaxBudgetLimiter 管单模型上限。",
+          "sources": [
+            {
+              "path": "litellm/proxy/spend_tracking/budget_reservation.py",
+              "line": 272,
+              "endLine": 296
+            },
+            {
+              "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+              "line": 1025
+            }
+          ]
+        },
+        {
+          "from": "spend_reserve",
+          "to": "router_facade",
+          "kind": "RustCore 委托",
+          "summary": "litellm.Router 将成员访问委托给 make_core() -> RustCore.build() 创建的 self._core。",
+          "sources": [
+            {
+              "path": "litellm/router.py",
+              "line": 446
+            },
+            {
+              "path": "litellm/router_core.py",
+              "line": 27,
+              "endLine": 55
+            }
+          ]
+        },
+        {
+          "from": "spend_reserve",
+          "to": "cooldowns",
+          "kind": "冷却分类器",
+          "summary": "_is_cooldown_required() 跳过 APIConnectionError 并冷却 429/401/402/408/404；async_get_cooldown_deployments() 读取活跃冷却。",
+          "sources": [
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 361,
+              "endLine": 395
+            },
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 738,
+              "endLine": 761
+            }
+          ]
+        },
+        {
+          "from": "cooldowns",
+          "to": "fallbacks",
+          "kind": "降级链优先级",
+          "summary": "get_fallback_model_group_for_lookup_groups() 让精确链优于通配符 \"*\"；async_log_success_event() 结算模型开销。",
+          "sources": [
+            {
+              "path": "litellm/router_utils/fallback_event_handlers.py",
+              "line": 217,
+              "endLine": 235
+            },
+            {
+              "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+              "line": 1377
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "litellm.Router 已是 RustCore 的薄门面，而非纯 Python 路由",
+          "paragraphs": [
+            "在固定提交 0f66960 中，litellm/router.py（L4-8、L446）将成员调用全部转发给 make_core() 构建的 RustCore（litellm/rust/crates/router-core）。仍去 router.py 找部署选择算法的教程对应的是旧版本。"
+          ],
+          "sources": [
+            {
+              "path": "litellm/router.py",
+              "line": 446
+            },
+            {
+              "path": "litellm/router_core.py",
+              "line": 51,
+              "endLine": 55
+            }
+          ]
+        },
+        {
+          "heading": "APIConnectionError 不会触发部署冷却",
+          "paragraphs": [
+            "cooldown_handlers.py（L378-395）在状态码分类前会检查 \"APIConnectionError\" 子串并直接返回 False，仅对 429、401、402、408 与 404 触发冷却。"
+          ],
+          "sources": [
+            {
+              "path": "litellm/router_utils/cooldown_handlers.py",
+              "line": 378,
+              "endLine": 395
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "本文是独立静态源码分析，不代表 BerriAI 或 LiteLLM 维护者背书；结论仅限 BerriAI/litellm 固定提交 0f6696029bfac15bc9dfe443f3799a8932c5ae35。",
+        "6 条证据覆盖 chat_completion 鉴权、common_checks/throttle、预算预留、Router->RustCore 委托、冷却分类与降级链优先级；litellm/rust/ 内部实现、Prisma 表结构、Redis 分布式计数与上游 SDK 适配器不在本轮范围内。",
+        "静态源码核对不能证明多进程预算精度、故障切换 P99 延迟或上游模型错误率。",
+        "实际路由与预算行为取决于 config.yaml 降级链、cooldown_time/allowed_fails、限流比例与 Redis/Postgres 状态。"
+      ],
+      "starterPrompt": "只审查 BerriAI/litellm 固定提交 0f6696029bfac15bc9dfe443f3799a8932c5ae35。追踪 litellm/proxy/proxy_server.py（chat_completion、Depends(user_api_key_auth)）、auth/auth_checks.py（common_checks、_global_proxy_budget_check）、auth/budget_throttle.py（throttled_limit 保底 1）、spend_tracking/budget_reservation.py（reserve_budget_for_request）、hooks/model_max_budget_limiter.py（_PROXY_VirtualKeyModelMaxBudgetLimiter、async_log_success_event）、router.py 与 router_core.py（RustCore 委托）、router_utils/cooldown_handlers.py（跳过 APIConnectionError，冷却 429/401/402/408/404）以及 router_utils/fallback_event_handlers.py（精确链优于通配符 \"*\"）。"
+    }
+  },
+  {
+    "slug": "supabase-realtime-wal-broadcast",
+    "page": "cases/supabase-realtime-wal-broadcast",
+    "artifact": "cases/supabase-realtime-wal-broadcast.architecture.html",
+    "input": "cases/supabase-realtime-wal-broadcast.architecture.json",
+    "diagramType": "architecture",
+    "repository": {
+      "name": "supabase/realtime",
+      "url": "https://github.com/supabase/realtime",
+      "revision": "78572de56f110471d6e53fd0ab9ed7d97ff5e1c2"
+    },
+    "en": {
+      "title": "Supabase Realtime: WAL/CDC & Broadcast Map — Archify",
+      "description": "Supabase Realtime architecture diagram at 78572de: trace tenant rate limits, CDC-RLS trees, ReplicationPoller WAL draining, Broadcast, and Presence.",
+      "question": "How does Supabase Realtime isolate multi-tenant pools, drain Postgres WAL slots via CDC-RLS, and fan out Broadcast and Presence messages?",
+      "shortAnswer": [
+        "At pinned commit 78572de, Realtime.Tenants loads tenant settings from the read replica and builds per-tenant RateCounter configs while TenantRateLimiters.check_tenant() enforces max_concurrent_users and NodeJoinBudget before RealtimeChannel joins proceed. Incoming WebSocket frames route handle_in(\"broadcast\") and handle_in(\"presence\") into dedicated handlers with distinct rate controls.",
+        "For Postgres changes, Realtime.PostgresCdc subscribes channels to Syn down_topic because the CDC supervisor never restarts its own tree — channels drive re-subscription. ReplicationPoller cancels its timer when map_size(oids) == 0 and drains slots via :timer.tc(Replications, :list_changes, args), while SubscriptionManager tears down idle trees via :check_no_users. BroadcastHandler gates persistence behind the broadcast_persistence feature flag and PresenceHandler pairs a per-client TokenBucket with tenant RateCounter limits. This is independent static source analysis, not upstream endorsement or a runtime trace."
+      ],
+      "path": [
+        {
+          "heading": "1. Multi-tenant admission, rate counters, and channel dispatch",
+          "paragraphs": [
+            "lib/realtime/tenants.ex loads tenant records from Replica.replica() and constructs RateCounter args. TenantRateLimiters.check_tenant() checks both max_concurrent_users and NodeJoinBudget before RealtimeWeb.RealtimeChannel.join() attaches the socket. handle_in(\"broadcast\") and handle_in(\"presence\") split traffic cleanly into separate handler modules."
+          ]
+        },
+        {
+          "heading": "2. Distributed CDC-RLS tree and WAL slot polling",
+          "paragraphs": [
+            "PostgresCdc.subscribe() registers each channel on Syn down_topic so a postgres_cdc_down signal triggers client-driven re-subscribe (the supervisor never auto-restarts the tree). Extensions.PostgresCdcRls locates or starts the distributed tree, ReplicationPoller drains WAL changes through Replications.list_changes/2 (pausing automatically when map_size(oids) == 0), and SubscriptionManager cleans up idle trees on :check_no_users."
+          ]
+        },
+        {
+          "heading": "3. Broadcast PubSub fan-out and Presence CRDT tracking",
+          "paragraphs": [
+            "BroadcastHandler chooses TenantBroadcaster.pubsub_broadcast/4 vs pubsub_broadcast_from/5 depending on self-echo, skips rate counter increments when write policy is false, and gates DB persistence on the broadcast_persistence feature flag. PresenceHandler enforces a per-client TokenBucket per window alongside Presence.track/untrack CRDT metadata sync."
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "tenants",
+          "to": "channel",
+          "kind": "tenant rate guard",
+          "summary": "Tenants reads replica config and builds RateCounter args; TenantRateLimiters enforces max_concurrent_users and NodeJoinBudget.",
+          "sources": [
+            {
+              "path": "lib/realtime/tenants.ex",
+              "line": 194,
+              "endLine": 206
+            },
+            {
+              "path": "lib/realtime/tenants.ex",
+              "line": 376,
+              "endLine": 387
+            },
+            {
+              "path": "lib/realtime_web/channels/tenant_rate_limiters.ex",
+              "line": 11,
+              "endLine": 29
+            }
+          ]
+        },
+        {
+          "from": "channel",
+          "to": "presence",
+          "kind": "WebSocket dispatch",
+          "summary": "RealtimeChannel.join() validates topic/tenant and routes handle_in(\"broadcast\") and handle_in(\"presence\").",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 60
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 388
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 414
+            }
+          ]
+        },
+        {
+          "from": "tenants",
+          "to": "cdc_bridge",
+          "kind": "CDC-RLS lifecycle",
+          "summary": "PostgresCdc.subscribe() attaches down_topic; PostgresCdcRls.handle_connect() locates/starts the tree and subscribes via FastlaneSender.",
+          "sources": [
+            {
+              "path": "lib/realtime/postgres_cdc.ex",
+              "line": 35,
+              "endLine": 38
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+              "line": 18,
+              "endLine": 30
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+              "line": 154,
+              "endLine": 157
+            }
+          ]
+        },
+        {
+          "from": "cdc_bridge",
+          "to": "wal_poller",
+          "kind": "WAL slot draining",
+          "summary": "ReplicationPoller pauses when map_size(oids) == 0 and drains changes via Replications.list_changes; SubscriptionManager runs :check_no_users.",
+          "sources": [
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 154,
+              "endLine": 157
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 192
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/subscription_manager.ex",
+              "line": 270
+            }
+          ]
+        },
+        {
+          "from": "cdc_bridge",
+          "to": "broadcast",
+          "kind": "Broadcast fan-out",
+          "summary": "BroadcastHandler toggles pubsub_broadcast vs pubsub_broadcast_from and gates persistence behind the broadcast_persistence feature flag.",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+              "line": 225,
+              "endLine": 238
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+              "line": 349
+            }
+          ]
+        },
+        {
+          "from": "broadcast",
+          "to": "presence",
+          "kind": "Presence CRDT sync",
+          "summary": "PresenceHandler builds a per-tenant TokenBucket rate limit and syncs metadata via Presence.track/untrack.",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 70,
+              "endLine": 82
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 228
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 277
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "CDC supervision trees do not self-restart after crashing",
+          "paragraphs": [
+            "As documented and wired in lib/realtime/postgres_cdc.ex (L30-37), the CDC supervisor never restarts a dead tree on its own. Instead, subscribed channels listen on Syn down_topic and re-subscribe when postgres_cdc_down arrives, which restarts the tree on demand."
+          ],
+          "sources": [
+            {
+              "path": "lib/realtime/postgres_cdc.ex",
+              "line": 30,
+              "endLine": 38
+            }
+          ]
+        },
+        {
+          "heading": "ReplicationPoller stops polling when no table OIDs are subscribed",
+          "paragraphs": [
+            "In replication_poller.ex (L154-157), the :poll clause cancels poll_ref immediately whenever map_size(oids) == 0, avoiding empty Postgres slot drain queries when a tenant has no active table subscriptions."
+          ],
+          "sources": [
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 154,
+              "endLine": 157
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "This article is independent static source analysis, not an endorsement by Supabase or Realtime maintainers. Conclusions are limited to supabase/realtime commit 78572de56f110471d6e53fd0ab9ed7d97ff5e1c2.",
+        "The six evidence rows cover Tenants/TenantRateLimiters, RealtimeChannel, PostgresCdc/PostgresCdcRls, ReplicationPoller/SubscriptionManager, BroadcastHandler, and PresenceHandler; Postgres SQL RLS functions, Elixir cluster GenRPC topology, JWT verification keys, and Phoenix Serializer wire framing are outside this scope.",
+        "Static source review does not prove replication lag, WebSocket fan-out latency, or Postgres slot WAL retention sizes.",
+        "Actual throughput depends on tenant max_concurrent_users, pool size, poll_interval_ms, broadcast_persistence flags, and cluster node count."
+      ],
+      "starterPrompt": "Audit only supabase/realtime commit 78572de56f110471d6e53fd0ab9ed7d97ff5e1c2. Trace lib/realtime/tenants.ex (get_tenant_by_external_id, events_per_second_rate), lib/realtime_web/channels/tenant_rate_limiters.ex (check_tenant), realtime_channel.ex (join, handle_in broadcast/presence), lib/realtime/postgres_cdc.ex (down_topic channel-driven restarts), lib/extensions/postgres_cdc_rls/cdc_rls.ex (handle_connect, FastlaneSender), replication_poller.ex (map_size(oids)==0 pause, Replications.list_changes), subscription_manager.ex (:check_no_users), broadcast_handler.ex (pubsub_broadcast_from, broadcast_persistence flag), and presence_handler.ex (TokenBucket, Presence.track/untrack)."
+    },
+    "zh": {
+      "title": "Supabase Realtime 架构图：WAL/CDC 与广播 — Archify",
+      "description": "Supabase Realtime 架构图：对照固定提交 78572de 永久链接，拆解多租户限流、CDC-RLS 监督树按需重启、ReplicationPoller WAL 槽位拉取、广播与 Presence CRDT 链路。",
+      "question": "Supabase Realtime 如何隔离多租户连接池、经 CDC-RLS 排空 Postgres WAL 槽位，并扇出 Broadcast 与 Presence？",
+      "shortAnswer": [
+        "在固定提交 78572de 中，Realtime.Tenants 从只读副本加载租户配置并构建 RateCounter 参数，TenantRateLimiters.check_tenant() 在 RealtimeChannel join 前校验 max_concurrent_users 与 NodeJoinBudget。WebSocket 入站消息随后将 broadcast 与 presence 分流到各自独立的处理与限流模块。",
+        "针对 Postgres 变更，PostgresCdc.subscribe() 会让频道同时订阅 Syn down_topic —— 因为 CDC 监督树不会自动重启，而是由频道收到 postgres_cdc_down 后重新订阅来按需拉起。ReplicationPoller 在 map_size(oids) == 0 时立即取消轮询定时器，有订阅时通过 :timer.tc(Replications, :list_changes, args) 拉取变更；SubscriptionManager 通过 :check_no_users 回收空闲树。广播持久化受 broadcast_persistence 开关控制，Presence 则配合单客户端 TokenBucket 与租户 RateCounter。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+      ],
+      "path": [
+        {
+          "heading": "1. 多租户准入、速率计数与频道分流",
+          "paragraphs": [
+            "lib/realtime/tenants.ex 从 Replica.replica() 读取租户并构建 RateCounter；TenantRateLimiters.check_tenant() 在 join 前检查并发连接与 NodeJoinBudget。RealtimeChannel 随后按 handle_in(\"broadcast\") 与 handle_in(\"presence\") 分派。"
+          ]
+        },
+        {
+          "heading": "2. 分布式 CDC-RLS 树与 WAL 槽位拉取",
+          "paragraphs": [
+            "PostgresCdc.subscribe() 订阅 Syn down_topic，由频道驱动死亡监督树的按需重启。PostgresCdcRls 定位或拉起分布式树，ReplicationPoller 在无订阅 OID 时暂停轮询，否则调用 Replications.list_changes/2 拉取槽位变更，SubscriptionManager 在 :check_no_users 时释放空闲资源。"
+          ]
+        },
+        {
+          "heading": "3. Broadcast PubSub 扇出与 Presence CRDT 同步",
+          "paragraphs": [
+            "BroadcastHandler 根据是否回显选择 pubsub_broadcast 或 pubsub_broadcast_from，策略禁用写时跳过计数，并由 broadcast_persistence feature flag 控制是否落库。PresenceHandler 维护每客户端 TokenBucket 限流并调用 Presence.track/untrack 同步状态。"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "from": "tenants",
+          "to": "channel",
+          "kind": "多租户限流门",
+          "summary": "Tenants 读取副本配置并构建 RateCounter，TenantRateLimiters 校验 max_concurrent_users 与 NodeJoinBudget。",
+          "sources": [
+            {
+              "path": "lib/realtime/tenants.ex",
+              "line": 194,
+              "endLine": 206
+            },
+            {
+              "path": "lib/realtime/tenants.ex",
+              "line": 376,
+              "endLine": 387
+            },
+            {
+              "path": "lib/realtime_web/channels/tenant_rate_limiters.ex",
+              "line": 11,
+              "endLine": 29
+            }
+          ]
+        },
+        {
+          "from": "channel",
+          "to": "presence",
+          "kind": "WebSocket 分派",
+          "summary": "RealtimeChannel.join() 校验主题与租户，并分别分派 handle_in(\"broadcast\") 与 handle_in(\"presence\")。",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 60
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 388
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel.ex",
+              "line": 414
+            }
+          ]
+        },
+        {
+          "from": "tenants",
+          "to": "cdc_bridge",
+          "kind": "CDC-RLS 生命周期",
+          "summary": "PostgresCdc.subscribe() 订阅 down_topic；PostgresCdcRls.handle_connect() 定位/启动树并用 FastlaneSender 订阅。",
+          "sources": [
+            {
+              "path": "lib/realtime/postgres_cdc.ex",
+              "line": 35,
+              "endLine": 38
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+              "line": 18,
+              "endLine": 30
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/cdc_rls.ex",
+              "line": 154,
+              "endLine": 157
+            }
+          ]
+        },
+        {
+          "from": "cdc_bridge",
+          "to": "wal_poller",
+          "kind": "WAL 槽位拉取",
+          "summary": "ReplicationPoller 在 map_size(oids)==0 时暂停，有订阅时调用 Replications.list_changes；SubscriptionManager 执行 :check_no_users。",
+          "sources": [
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 154,
+              "endLine": 157
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 192
+            },
+            {
+              "path": "lib/extensions/postgres_cdc_rls/subscription_manager.ex",
+              "line": 270
+            }
+          ]
+        },
+        {
+          "from": "cdc_bridge",
+          "to": "broadcast",
+          "kind": "Broadcast 扇出",
+          "summary": "BroadcastHandler 区分 pubsub_broadcast 与 pubsub_broadcast_from，并用 broadcast_persistence flag 门控持久化。",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+              "line": 225,
+              "endLine": 238
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/broadcast_handler.ex",
+              "line": 349
+            }
+          ]
+        },
+        {
+          "from": "broadcast",
+          "to": "presence",
+          "kind": "Presence CRDT 同步",
+          "summary": "PresenceHandler 构造单租户 TokenBucket 限流并通过 Presence.track/untrack 同步状态。",
+          "sources": [
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 70,
+              "endLine": 82
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 228
+            },
+            {
+              "path": "lib/realtime_web/channels/realtime_channel/presence_handler.ex",
+              "line": 277
+            }
+          ]
+        }
+      ],
+      "boundaries": [
+        {
+          "heading": "CDC 监督树崩溃后不会自行重启",
+          "paragraphs": [
+            "lib/realtime/postgres_cdc.ex（L30-37）明确指出 CDC 监督树永不自重启；所有订阅频道需同时监听 Syn down_topic，在收到 postgres_cdc_down 后主动重新订阅以拉起新树。"
+          ],
+          "sources": [
+            {
+              "path": "lib/realtime/postgres_cdc.ex",
+              "line": 30,
+              "endLine": 38
+            }
+          ]
+        },
+        {
+          "heading": "无表 OID 订阅时 ReplicationPoller 自动暂停轮询",
+          "paragraphs": [
+            "在 replication_poller.ex（L154-157）中，一旦 map_size(oids) == 0 便立刻取消 poll_ref，避免在无活跃表订阅时持续空转查询 Postgres 复制槽。"
+          ],
+          "sources": [
+            {
+              "path": "lib/extensions/postgres_cdc_rls/replication_poller.ex",
+              "line": 154,
+              "endLine": 157
+            }
+          ]
+        }
+      ],
+      "limits": [
+        "本文是独立静态源码分析，不代表 Supabase 或 Realtime 维护者背书；结论仅限 supabase/realtime 固定提交 78572de56f110471d6e53fd0ab9ed7d97ff5e1c2。",
+        "6 条证据覆盖 Tenants/TenantRateLimiters、RealtimeChannel、PostgresCdc/PostgresCdcRls、ReplicationPoller/SubscriptionManager、BroadcastHandler 与 PresenceHandler；SQL 侧 RLS 函数、集群 GenRPC 拓扑、JWT 验签密钥与 Phoenix Serializer 线协议不在本轮范围内。",
+        "静态源码核对不能证明复制延迟、WebSocket 扇出耗时或 Postgres 复制槽 WAL 积压体积。",
+        "实际吞吐取决于租户 max_concurrent_users、连接池大小、poll_interval_ms、broadcast_persistence 开关与集群节点数。"
+      ],
+      "starterPrompt": "只审查 supabase/realtime 固定提交 78572de56f110471d6e53fd0ab9ed7d97ff5e1c2。追踪 lib/realtime/tenants.ex（get_tenant_by_external_id、events_per_second_rate）、lib/realtime_web/channels/tenant_rate_limiters.ex（check_tenant）、realtime_channel.ex（join、handle_in broadcast/presence）、lib/realtime/postgres_cdc.ex（down_topic 频道驱动重启）、lib/extensions/postgres_cdc_rls/cdc_rls.ex（handle_connect、FastlaneSender）、replication_poller.ex（map_size(oids)==0 暂停、Replications.list_changes）、subscription_manager.ex（:check_no_users）、broadcast_handler.ex（pubsub_broadcast_from、broadcast_persistence flag）及 presence_handler.ex（TokenBucket、Presence.track/untrack）。"
+    }
+  },
 ];
 
 export const sourceCasePages = sourceCases.map(item => item.page);

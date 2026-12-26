@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "LiteLLM Proxy: Router, Cooldown & Spend Budget Guardrails",
+    "subtitle": "BerriAI/litellm @ 0f66960 · fixed-commit proxy_server, budget reservation, RustCore Router & cooldown/fallbacks",
+    "output": "docs/cases/litellm-proxy-router-guardrails.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/BerriAI/litellm",
+      "revision": "0f6696029bfac15bc9dfe443f3799a8932c5ae35"
+    }
+  },
+  "components": [
+    {
+      "id": "proxy_entry",
+      "type": "frontend",
+      "label": "FastAPI Proxy Endpoint",
+      "sublabel": "chat_completion · Depends(user_api_key_auth)",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "API ingress",
+      "sources": [
+        {
+          "path": "litellm/proxy/proxy_server.py",
+          "line": 13521,
+          "label": "chat_completion FastAPI route"
+        },
+        {
+          "path": "litellm/proxy/proxy_server.py",
+          "line": 13525,
+          "label": "Depends(user_api_key_auth) resolves key"
+        },
+        {
+          "path": "litellm/proxy/proxy_server.py",
+          "line": 13552,
+          "label": "Read request JSON body"
+        }
+      ]
+    },
+    {
+      "id": "auth_budget",
+      "type": "security",
+      "label": "Auth & Budget Throttle Checks",
+      "sublabel": "common_checks · _global_proxy_budget_check · throttle",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "policy gate",
+      "sources": [
+        {
+          "path": "litellm/proxy/auth/auth_checks.py",
+          "line": 1331,
+          "label": "common_checks enforces scoped budgets"
+        },
+        {
+          "path": "litellm/proxy/auth/auth_checks.py",
+          "line": 943,
+          "label": "_global_proxy_budget_check native decision"
+        },
+        {
+          "path": "litellm/proxy/auth/budget_throttle.py",
+          "line": 48,
+          "label": "throttled_limit keeps floor of >=1 RPM/TPM"
+        }
+      ]
+    },
+    {
+      "id": "spend_reserve",
+      "type": "security",
+      "label": "Budget Reservation & Model Cap",
+      "sublabel": "reserve_budget_for_request · model_max_budget",
+      "pos": [
+        520,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "spend guard",
+      "sources": [
+        {
+          "path": "litellm/proxy/spend_tracking/budget_reservation.py",
+          "line": 272,
+          "label": "reserve_budget_for_request locks counters"
+        },
+        {
+          "path": "litellm/proxy/spend_tracking/budget_reservation.py",
+          "line": 290,
+          "label": "Skip unbilled routes and missing tokens"
+        },
+        {
+          "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+          "line": 1025,
+          "label": "_PROXY_VirtualKeyModelMaxBudgetLimiter"
+        }
+      ]
+    },
+    {
+      "id": "router_facade",
+      "type": "backend",
+      "label": "Router Facade & RustCore",
+      "sublabel": "litellm.Router · make_core -> RustCore.build",
+      "pos": [
+        520,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "Rust core",
+      "sources": [
+        {
+          "path": "litellm/router.py",
+          "line": 446,
+          "label": "Router delegates attributes to self._core"
+        },
+        {
+          "path": "litellm/router_core.py",
+          "line": 27,
+          "label": "RouterCore protocol (call, select, health)"
+        },
+        {
+          "path": "litellm/router_core.py",
+          "line": 51,
+          "label": "make_core builds RustCore from config"
+        }
+      ]
+    },
+    {
+      "id": "cooldowns",
+      "type": "backend",
+      "label": "Deployment Cooldown Tracker",
+      "sublabel": "_is_cooldown_required · async_get_cooldown_deployments",
+      "pos": [
+        1000,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "circuit break",
+      "sources": [
+        {
+          "path": "litellm/router_utils/cooldown_handlers.py",
+          "line": 361,
+          "label": "_is_cooldown_required classifies HTTP errors"
+        },
+        {
+          "path": "litellm/router_utils/cooldown_handlers.py",
+          "line": 390,
+          "label": "Cool down 429, 401, 402, 408, 404"
+        },
+        {
+          "path": "litellm/router_utils/cooldown_handlers.py",
+          "line": 738,
+          "label": "async_get_cooldown_deployments reads active set"
+        }
+      ]
+    },
+    {
+      "id": "fallbacks",
+      "type": "backend",
+      "label": "Fallback Chain Resolution",
+      "sublabel": "get_fallback_model_group_for_lookup_groups",
+      "pos": [
+        1000,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "resilience",
+      "sources": [
+        {
+          "path": "litellm/router_utils/fallback_event_handlers.py",
+          "line": 217,
+          "label": "Specific chain beats wildcard '*' fallback"
+        },
+        {
+          "path": "litellm/router_utils/fallback_event_handlers.py",
+          "line": 232,
+          "label": "get_fallback_model_group resolves target chain"
+        },
+        {
+          "path": "litellm/proxy/hooks/model_max_budget_limiter.py",
+          "line": 1377,
+          "label": "async_log_success_event settles model spend"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "FastAPI proxy ingress & multi-level auth/budget checks",
+      "wraps": [
+        "proxy_entry",
+        "auth_budget"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Spend reservation & Rust-backed Router delegation",
+      "wraps": [
+        "spend_reserve",
+        "router_facade"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Health cooldowns, fallbacks & post-call settlement",
+      "wraps": [
+        "cooldowns",
+        "fallbacks"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "proxy-to-auth",
+      "from": "proxy_entry",
+      "to": "auth_budget",
+      "label": "Depends(user_api_key_auth)",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "proxy-to-reserve",
+      "from": "proxy_entry",
+      "to": "spend_reserve",
+      "label": "reserve estimated spend",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "auth-to-router",
+      "from": "auth_budget",
+      "to": "router_facade",
+      "label": "authorized model request",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "reserve-to-cool",
+      "from": "spend_reserve",
+      "to": "cooldowns",
+      "label": "model cap & health state",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "router-to-fallback",
+      "from": "router_facade",
+      "to": "fallbacks",
+      "label": "retry / fallback chain",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "cool-to-fallback",
+      "from": "cooldowns",
+      "to": "fallbacks",
+      "label": "evict cooled deployment",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "litellm.Router is now a thin facade over RustCore",
+      "items": [
+        "litellm/router.py:4-8 & 446: Router holds no routing logic itself and delegates every member to self._core",
+        "litellm/router_core.py:51-55: make_core() instantiates RustCore (over litellm/rust/crates/router-core)"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "APIConnectionError is intentionally skipped from cooldown",
+      "items": [
+        "cooldown_handlers.py:378-382: APIConnectionError substrings return False before status classification",
+        "cooldown_handlers.py:390-395: HTTP 429, 401, 402, 408, and 404 trigger deployment cooldowns"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Specific fallback chains beat wildcard '*' across lookup groups",
+      "items": [
+        "fallback_event_handlers.py:225-229: evaluates every lookup group first so an earlier '*' never shadows a later specific chain",
+        "budget_throttle.py:48-56: over-budget throttling clamps RPM/TPM to max(1, floor(limit * pct)) when enabled"
+      ]
+    }
+  ]
+}
