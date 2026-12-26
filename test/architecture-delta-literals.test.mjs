@@ -88,7 +88,9 @@ test('compare preserves carriage returns in boundary review identities', (t) => 
 for (const kind of ['node', 'edge', 'boundary']) {
   for (const operation of ['removed', 'moved']) {
     test(`compare preserves literal replacement tokens in ${operation} ${kind} labels`, (t) => {
-      const { document } = compareFixtures(t, fixtures(kind, operation));
+      const { document, receipt } = compareFixtures(t, fixtures(kind, operation));
+      assert.equal(receipt.base.semanticSha256 === receipt.head.semanticSha256, operation === 'moved');
+      if (kind === 'edge' && operation === 'moved') assert.equal(receipt.summary.connections.rerouted, labels.length);
       const section = descendants(document).find((node) => attr(node, 'data-view') === 'delta');
       assert.ok(section, 'delta section exists');
       const nodes = descendants(section);

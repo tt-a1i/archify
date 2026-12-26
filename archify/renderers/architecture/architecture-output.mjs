@@ -56,11 +56,21 @@ export function createArchitectureOutput({
   compileArchitecture, architectureLegendLayout,
 }) {
   const { titles: { boundaries }, labels: connectionLabels, viewBox } = composition;
+  const toneRegions = grid && boundaries.filter(b => b.kind === 'region').length > 1;
+  function regionTone(b) {
+    if (!toneRegions || b.kind !== 'region') return '';
+    const types = b.wraps.map(id => components.get(id)?.type);
+    const majority = types.length / 2;
+    const tone = types.filter(type => type === 'database').length > majority ? 'database'
+      : types.filter(type => type === 'external' || type === 'messagebus').length > majority ? 'external'
+        : 'cloud';
+    return ` data-frame-tone="${tone}"`;
+  }
 
   // Keep failing authored geometry intact for the projection diagnostic
   // and its repair receipt, including the exact text owner and advance.
   const fixed = Boolean(arch.meta?.viewBox);
-  const fonts = !auto || fixed && !meetsDesktopTextFloor(composition, null)
+  const fonts = (!auto && !grid?.columns) || fixed && !meetsDesktopTextFloor(composition, null)
     ? null : readingFonts(viewBox, { fixed });
 
   function connectionLabelBox(conn) {
@@ -85,6 +95,7 @@ export function createArchitectureOutput({
           mode: 'grid',
           grid: {
             cols: grid.cols,
+            ...(grid.columns ? { origin: grid.origin, columns: grid.columns, rows: grid.rows } : {}),
             ...(grid.cellW !== undefined ? { cellW: grid.cellW } : {}),
             ...(grid.cellH !== undefined ? { cellH: grid.cellH } : {}),
             ...(grid.gapX !== undefined ? { gapX: grid.gapX } : {}),
@@ -109,8 +120,21 @@ export function createArchitectureOutput({
       ...(c.change ? { change: c.change } : {}),
       ...(Array.isArray(c.sources) ? { sources: c.sources } : {}),
     }));
+    const usedGroupIds = new Set(boundaries.filter(b => b.id !== undefined).map(b => String(b.id)));
     const groups = boundaries.map((b, index) => {
-      const id = String(b.id ?? `${b.kind || 'boundary'}-${index}`);
+      let id;
+      if (b.id !== undefined) {
+        id = String(b.id);
+      } else {
+        const prefix = b.kind || 'boundary';
+        let suffix = index;
+        id = `${prefix}-${suffix}`;
+        while (usedGroupIds.has(id)) {
+          suffix += 1;
+          id = `${prefix}-${suffix}`;
+        }
+        usedGroupIds.add(id);
+      }
       return {
         id,
         external_id: String(b.external_id ?? b.externalId ?? id),
@@ -228,7 +252,7 @@ export function createArchitectureOutput({
   function renderBoundaryFrame(b, index) {
     const cls = b.kind === 'security-group' ? 'c-security-group' : 'c-region';
     const rx = boundaryRadius(b);
-    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-id="${index}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)} x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" class="${cls}" stroke-width="1"/>`;
+    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-id="${index}" data-composition-frame-label="${esc(b.label)}"${b.id !== undefined ? ` data-boundary-id="${esc(b.id)}"` : ''}${regionTone(b)}${changeFrameAttrs(changeReview, b)} x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" class="${cls}" stroke-width="1"/>`;
   }
 
   function renderBoundaryLabel(b, index) {
@@ -257,7 +281,7 @@ export function createArchitectureOutput({
     const label = b.title.lines
       ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? leading : 0}"${fit(line)}>${esc(line)}</tspan>`).join('')
       : esc(b.label);
-    return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)}>
+    return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${b.id !== undefined ? ` data-boundary-id="${esc(b.id)}"` : ''}${regionTone(b)}${changeFrameAttrs(changeReview, b)}>
           <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="3" class="c-mask"/>
           <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
@@ -388,7 +412,11 @@ export function createArchitectureOutput({
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
-${nodeCardStyle()}${fonts ? `
+${nodeCardStyle()}${toneRegions ? `
+        <style>
+          svg[data-node-ui] [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
+          svg[data-node-ui] [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
+        </style>` : ''}${fonts ? `
         <style>svg[data-node-ui] [data-legend] text { font-size: ${composition.channelFont ?? fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
 
         <!-- Background Grid -->

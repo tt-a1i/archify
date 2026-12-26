@@ -27061,16 +27061,16 @@ Archify.presentation.exit();
   "command": "compare",
   "type": "architecture",
   "comparatorVersion": 1,
-  "canonicalVersion": 1,
+  "canonicalVersion": 2,
   "completeness": "complete",
   "proofLevel": "authored",
   "base": {
     "title": "Checkout Platform — Baseline",
-    "semanticSha256": "5d2f362ed389af82b117a01d36201e27cb83503093b14c50f7cd8dada55f243a"
+    "semanticSha256": "43398ae32f13bc2206481f5b0a9cdc8b340421962e548396d6af44121f3343f9"
   },
   "head": {
     "title": "Checkout Platform — Fraud Gate",
-    "semanticSha256": "0b378c8f24d23ec63feecacd7ff84a4944534f4306fc2b7e3266dff9ba258852"
+    "semanticSha256": "ccec6be6cb585fed5a3702ddec295d3f20da52420ca274f93c00435e77788629"
   },
   "summary": {
     "components": {
@@ -27262,14 +27262,14 @@ Archify.presentation.exit();
   "identity": {
     "components": "components[].id",
     "connections": "connections[].id (required)",
-    "boundaries": "boundaries[].kind + boundaries[].label (derived)"
+    "boundaries": "boundaries[].id when present, otherwise boundaries[].kind + boundaries[].label"
   },
   "view": {
     "visualPreset": "signal-flow"
   },
   "limitations": [
     "Authored Architecture IR only; no runtime impact, causality, risk, or mergeability is inferred.",
-    "Boundary identity is conservatively derived from kind + label."
+    "Renaming a boundary without a stable id is reported as removal and addition."
   ]
 }</script>
 <script>(()=>{

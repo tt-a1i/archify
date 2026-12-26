@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // test/run-affected-tests.test.mjs accounts for full-only and dedicated CI suites.
 const shared = [
   'gallery', 'generated-artifact-xml',
-  /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
+  /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-(?:rules|report)|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
   'automatic-label-slots', 'crossing-broad-phase', 'joint-repairs', 'return-link', 'path-boundary-contract',
 ];
 // These cross-mode suites have different fixture inventories.
@@ -58,7 +58,7 @@ const testsByOwner = {
   cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
     'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
-    'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
+    'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract', 'layout-report',
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
   'viewer-artifacts': ['gallery', 'generated-artifact-xml', 'readme-showcase', 'architecture-delta'],
   atlas: ['code-analysis', 'action-mirror-bundle'],

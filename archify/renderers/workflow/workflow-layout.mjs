@@ -905,7 +905,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const laneInset = automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
   const columnStart = 94;
   const maxLayoutIterations = 3;
-  const channelDetourBudgetPx = layoutFeedback.compactLabels ? HARD_ROUTE_RHYTHM.direct : 4 * HARD_ROUTE_RHYTHM.direct;
+  const channelDetourBudgetPx = !layoutFeedback.compactLabels ? 4 * HARD_ROUTE_RHYTHM.direct
+    : semantic ? HARD_ROUTE_RHYTHM.direct : HARD_ROUTE_RHYTHM.interior;
   const constraints = [];
   const feedbackConstraints = [];
   const channelLabelEdgeKeys = new Set();
@@ -1638,8 +1639,26 @@ export function canonicalWorkflowGroups(workflow) {
   ));
 }
 
+export function effectiveCaption({ label, condition }) {
+  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
+}
+
+export function withWorkflowCaptions(workflow) {
+  if (workflow.layout?.mode === 'auto' || !asArray(workflow.edges).some(edge => edge.condition)) return workflow;
+  const edges = workflow.edges.map(edge => {
+    if (!edge.condition) return edge;
+    // Repair probes may recompile this copy. Consume the condition once.
+    const { condition, ...copy } = edge;
+    copy.label = effectiveCaption(edge);
+    return copy;
+  });
+  return { ...workflow, edges };
+}
+
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
-  if (workflow.schema_version !== 2) return workflow;
+  if (workflow.schema_version !== 2) return withWorkflowCaptions(workflow);
+  const captioned = withWorkflowCaptions(workflow);
+  const edges = [...asArray(captioned.edges)].sort(compareWorkflowEdges);
   for (const node of asArray(workflow.nodes)) {
     const width = !preservesWorkflowAbsoluteGeometry(workflow)
       && !Number.isFinite(node.width)
@@ -1653,7 +1672,6 @@ export function canonicalReadableWorkflow(workflow, widthOverrides) {
     || left.col - right.col
     || stableCompare(left.id, right.id)
   ));
-  const edges = [...asArray(workflow.edges)].sort(compareWorkflowEdges);
   const phases = workflow.phases === undefined ? undefined : [...asArray(workflow.phases)].sort((left, right) => (
     left.fromCol - right.fromCol || left.toCol - right.toCol
     || stableCompare(left.id, right.id)

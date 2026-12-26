@@ -148,6 +148,11 @@ test('automatic channels and ordered rail rescue still reject proper crossings i
   for (const layoutFeedback of [{ channels: true }, { rescue: true }]) {
     const result = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback });
     assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some(d => d.code === 'composition/proper-crossing' && d.severity === 'error'));
+    const crossing = result.diagnostics.find(d => d.code === 'composition/proper-crossing' && d.severity === 'error');
+    assert.ok(crossing);
+    assert.match(crossing.message, /column|lane|order/);
+    for (const diagnostic of result.diagnostics.filter(d => d.code.startsWith('composition/'))) {
+      assert.doesNotMatch(diagnostic.message, /\b(?:via|channelX|channelY|bias|exception)\b/i);
+    }
   }
 });

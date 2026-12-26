@@ -115,6 +115,22 @@ test('automatic lanes can spend spare margin before asking for shorter sublabels
   assert.equal(result.svg.match(/>Check borrower account balance<\/text>/g)?.length, workflow.nodes.length);
 });
 
+test('six authored columns can lift a label to fit the sublabel reading budget', () => {
+  const workflow = cascadeWorkflow();
+  for (const node of workflow.nodes) Object.assign(node, { width: 168, label: 'Step', sublabel: 'Entry' });
+  workflow.edges.forEach((edge, i) => { edge.label = i === 2 ? 'checked' : 'next'; });
+  // Inline captions need 1284px. Balancing the margins alone saves only 24px.
+  const baseline = compileSuccessfully(workflow, 'standard');
+  assert.ok(baseline.receipt.viewBox[0] > 1264);
+  const result = compileSuccessfully(workflow);
+  assert.ok(result.receipt.viewBox[0] <= 1240);
+  assert.deepEqual(result.receipt.nodes.map(n => [n.col, n.width]), workflow.nodes.map(n => [n.col, n.width]));
+  assert.equal(result.receipt.labels.length, workflow.edges.length);
+  assertReadableSublabels(result);
+  workflow.meta.viewBox = baseline.receipt.viewBox;
+  assert.deepEqual(compileSuccessfully(workflow).receipt.columns, baseline.receipt.columns);
+});
+
 test('a mixed document repairs automatic widths and preserves explicit widths and endpoint sides', () => {
   const workflow = lendingWorkflow();
   workflow.nodes[1].width = 108;

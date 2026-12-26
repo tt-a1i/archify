@@ -2,6 +2,7 @@ import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { cardTextWidth, nodeLabelLayout, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { balancedLines, stationLines } from '../shared/wrapped-lines.mjs';
 import { componentTextFit } from './architecture-composition.mjs';
+import { cardHeight } from './grid-metrics.mjs';
 
 function caption(text, limit) {
   const quarter = Math.ceil(cardTextWidth(text, 11) / 4);
@@ -28,10 +29,7 @@ const fonts = {
 };
 
 export const baseTierWidth = 172;
-
-export function cardHeight(c) {
-  return c.tag ? 80 : c.sublabel ? 66 : 56;
-}
+export { cardHeight };
 
 // Measure at display size, including the actual badge and corner insets.
 // Use the column budget as a ceiling, never as a target.

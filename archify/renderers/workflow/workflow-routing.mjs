@@ -883,7 +883,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
       }
     }
-    for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
+    // A 12px step skips the first 16px slot beside a straight arrival.
+    // Two reciprocal turns need both slots on the same half of the face.
+    const pitch = layoutFeedback.parallelTracks && !verticalSide ? HARD_ROUTE_RHYTHM.interior : TRACK_PITCH_PX;
+    for (let offset = 0; offset <= limit; offset += pitch) {
       tryOffset(offset);
       // Space a departure away from the incoming arrow. On a wide face
       // leave the middle tracks for the handoff and its label. Fall back
