@@ -45,7 +45,7 @@ All measurements come directly from `benchmarks/cross-tool/results/report.json` 
 | **Defects on `saas-tenancy-erd`** | **`0 / 0 / 0 / 0`** (`3.4.1-dev.1` run) | `1` cross / `55` `fo` | `1` cross / `4` ov | `1` clip | Not in Docker run |
 | **Authoring input** | Plain English, SQL, Prisma, ORM via Agent | Hand-written text | `.d2` `sql_table` | `.puml` entity DSL | DBML web editor |
 | **Zero-upload local rendering** | **Yes** | Yes (CLI) | Yes (CLI) | Yes (JVM CLI) | Cloud-first SaaS |
-| **Offline `Shift+E` drag & align** | **Yes** (`movable`) | No | No | No | Paid web layout |
+| **Offline `Shift+E` drag & align** | **Yes** (`movable`) | No | No | No | Web canvas drag (10 free diagrams; Pro/Team for higher limits) |
 | **`.excalidraw` export** | **Yes** (Viewer + CLI, keeps ERD markers) | No | No | No | No |
 
 <span id="workflow" class="section-anchor" aria-hidden="true"></span>

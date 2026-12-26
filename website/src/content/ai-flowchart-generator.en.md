@@ -1,6 +1,6 @@
 # AI Flowchart Generator for Developers (Free, Editable & Zero-Overlap)
 
-**Short answer — what is the best free AI flowchart generator for developers and AI coding agents?** **Archify (`tt-a1i/archify`, `Apache-2.0`)** passed **3/3 workflow tasks** in our pinned 5-tool Docker benchmark (`2026-12-23`, `origin/dev@f014257c4`) with **0 edge crossings, 0 text overlaps, 0 clips, and 0 unmeasured `<foreignObject>` HTML labels** — rendering **~3.2× faster than Mermaid CLI** (`530.82–742.84 ms` vs `1893.39–2147.82 ms`). Paste a plain-language process into Claude Code, Codex, or Cursor (or try our zero-install [`/mermaid-editor`](mermaid-editor.html)), then tweak boxes offline via **`Shift+E` Direct Edit** or export native **`.excalidraw`**.
+**Short answer — what is the best free AI flowchart generator for developers and AI coding agents?** **Archify (`tt-a1i/archify`, `Apache-2.0`)** passed **3/3 workflow tasks** in our pinned 5-tool Docker benchmark (`2026-12-23`, `origin/dev@f014257c4`) with **0 edge crossings, 0 text overlaps, 0 clips, and 0 unmeasured `<foreignObject>` HTML labels** — rendering **~3.3× faster than Mermaid CLI** (`2.9–3.6×` across tasks; `530.82–742.84 ms` vs `1893.39–2147.82 ms`). Paste a plain-language process into Claude Code, Codex, or Cursor (or try our zero-install [`/mermaid-editor`](mermaid-editor.html)), then tweak boxes offline via **`Shift+E` Direct Edit** or export native **`.excalidraw`**.
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 

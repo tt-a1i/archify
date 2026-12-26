@@ -394,6 +394,8 @@ const specs = [
       '742.84',
       '530.82',
       '549.68',
+      '3.3',
+      '2.9–3.6×',
       'ProcessOn',
       'Shift+E',
       '.patch.json',
@@ -417,6 +419,7 @@ const specs = [
       '11.8 px',
       '17.43 px',
       'dbdiagram.io',
+      '10',
       'Shift+E',
       '.patch.json',
       '.excalidraw',
@@ -441,6 +444,8 @@ for (const spec of specs) {
       assert.doesNotMatch(rawHtml, /https:\/\/tt-a1i\.github\.io/, `${file}: no github.io URLs`);
       assert.doesNotMatch(rawHtml, /aggregateRating|reviewCount|ratingValue/, `${file}: no rating claims`);
       assert.doesNotMatch(rawHtml, /Apache-2\.0\s*\/\s*MIT/i, `${file}: strictly Apache-2.0 only`);
+      assert.doesNotMatch(rawHtml, /Paid web layout|付费网页布局/, `${file}: dbdiagram.io free plan allows web canvas drag`);
+      assert.doesNotMatch(rawHtml, /~3\.2×/, `${file}: workflow aggregate ratio vs Mermaid CLI is 3.28x (~3.3x), not ~3.2x`);
 
       const title = text(all.find(node => node.tagName === 'title'));
       if (lang === 'en') assert.ok([...title].length <= 65, `${file}: EN title too long (${[...title].length})`);

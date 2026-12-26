@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="c4-diagram-alternative" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="c4-diagram-alternative" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '选型对比 · C4 架构图替代方案' : 'Tool comparison · C4 diagram alternative'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 如实说明 Archify 无原生四级缩放 C4 模型，并给出 drilldowns 分层方案与架构实测基线。` : `Archify v${productVersion} · ${channel} · Transparent about no native 4-level C4 metamodel, with drilldowns and measured architecture baselines.`}</p>

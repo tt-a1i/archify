@@ -1148,8 +1148,8 @@ export const pageFaqs = {
         '在工作流流程图基准实测中，Archify 对比 Mermaid、D2、Graphviz 和 PlantUML 表现如何？',
       ],
       answer: [
-        'Across all 3 workflow tasks in the 2026-12-23 Docker benchmark (checkout-retry-loop, cicd-release-delivery, multi-agent-orchestration), Archify achieved 0 crossings, 0 overlaps, 0 clips, and 0 unmeasured foreignObject labels in 530.82–742.84 ms (~3.2× faster than Mermaid CLI). PlantUML also achieved 3/3 zero defects with smaller SVGs (8–13 KB vs ~208 KB) and wider canvases.',
-        '在 2026-12-23 Docker 基准的全部 3 项工作流任务（checkout-retry-loop、cicd-release-delivery、multi-agent-orchestration）中，Archify 均实现 0 交叉、0 重叠、0 裁切与 0 未测 foreignObject 标签，耗时 530.82–742.84 ms（比 Mermaid CLI 快约 3.2 倍）。PlantUML 同样达成 3/3 全零缺陷，且 SVG 更小（8–13 KB vs ~208 KB），但输出画幅更宽。',
+        'Across all 3 workflow tasks in the 2026-12-23 Docker benchmark (checkout-retry-loop, cicd-release-delivery, multi-agent-orchestration), Archify achieved 0 crossings, 0 overlaps, 0 clips, and 0 unmeasured foreignObject labels in 530.82–742.84 ms (~3.3× faster overall than Mermaid CLI; 2.9–3.6× across tasks). PlantUML also achieved 3/3 zero defects with smaller SVGs (8–13 KB vs ~208 KB) and wider canvases.',
+        '在 2026-12-23 Docker 基准的全部 3 项工作流任务（checkout-retry-loop、cicd-release-delivery、multi-agent-orchestration）中，Archify 均实现 0 交叉、0 重叠、0 裁切与 0 未测 foreignObject 标签，耗时 530.82–742.84 ms（整体比 Mermaid CLI 快约 3.3 倍，单项区间 2.9–3.6×）。PlantUML 同样达成 3/3 全零缺陷，且 SVG 更小（8–13 KB vs ~208 KB），但输出画幅更宽。',
       ],
     },
     {
