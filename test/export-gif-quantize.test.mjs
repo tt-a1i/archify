@@ -39,10 +39,10 @@ function pseudoRandom(seed) {
   return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 256;
 }
 
-function bruteForceNearest(palette, r, g, b) {
-  let index = 0;
+function bruteForceNearest(palette, r, g, b, firstIndex = 0) {
+  let index = firstIndex;
   let best = Infinity;
-  for (let i = 0; i < palette.length; i++) {
+  for (let i = firstIndex; i < palette.length; i++) {
     const dr = r - (palette[i] & 0xff);
     const dg = g - ((palette[i] >>> 8) & 0xff);
     const db = b - ((palette[i] >>> 16) & 0xff);
@@ -56,7 +56,7 @@ test('GIF nearest-colour lookup is exact where palette entries meet', () => {
   const { gifColorKey, createGifColorCache, GIF_DITHER_FLOOR } = loadQuantizer();
   const palette = [BACKGROUND, [231, 243, 248], [244, 249, 252], [243, 246, 250], [255, 255, 255],
     [230, 240, 246], INK, [150, 160, 170]].map((color) => gifColorKey(...color));
-  const cache = createGifColorCache(palette);
+  const cache = createGifColorCache(palette, 0);
   // Every colour around the light entries, where the boundaries are dense.
   for (let r = 222; r <= 255; r++) {
     for (let g = 234; g <= 255; g++) {
@@ -100,7 +100,7 @@ test('GIF quantizer keeps a flat background flat around fine grid lines and ink'
   // lighter than its background; runaway dithering would pull them in.
   const palette = [[255, 255, 255], [244, 249, 252], [243, 246, 250], BACKGROUND, [231, 243, 248],
     [230, 240, 246], [120, 130, 140], [70, 90, 105], INK].map((color) => gifColorKey(...color));
-  const indexes = gifQuantize({ width, height, data: frame }, palette, createGifColorCache(palette), 0);
+  const indexes = gifQuantize({ width, height, data: frame }, palette, createGifColorCache(palette, 0), 0);
 
   const sameAs = (color, reference) => color.every((channel, i) => channel === reference[i]);
   const isBackground = (color) => sameAs(color, BACKGROUND);
@@ -143,11 +143,52 @@ test('GIF palette keeps the colour most pixels have, not the first one sampled',
     { r: 234, g: 244, b: 249, count: 1, weight: 100 },
   ], 1, (item) => item.weight);
   assert.deepEqual(rgb(color), BACKGROUND);
-  // The background of a busy frame still gets its own palette entry.
-  const next = pseudoRandom(7);
+  // The background of a busy frame still gets its own palette entry. The
+  // frame holds well over 256 colours, so the palette really is reduced.
   const busy = new Map([[gifColorKey(...BACKGROUND), 900000]]);
-  for (let i = 0; i < 400; i++) busy.set(gifColorKey(next(), next(), next()), next() + 1);
-  assert.ok(gifPaletteFromHistogram(busy, 256, false).includes(gifColorKey(...BACKGROUND)));
+  for (let i = 0; i < 600; i++) {
+    const key = gifColorKey((i * 37) % 256, (i * 61 + 7) % 256, (i * 97 + 13) % 256);
+    busy.set(key, (busy.get(key) || 0) + 3);
+  }
+  assert.ok(busy.size > 256);
+  const reduced = gifPaletteFromHistogram(busy, 256, false);
+  assert.equal(reduced.length, 256);
+  assert.ok(reduced.includes(gifColorKey(...BACKGROUND)));
+  // With transparency reserved the palette is one entry shorter and starts
+  // with the transparent slot, which stores black.
+  const withTransparency = gifPaletteFromHistogram(busy, 256, true);
+  assert.equal(withTransparency.length, 256);
+  assert.equal(withTransparency[0], 0);
+  assert.ok(withTransparency.includes(gifColorKey(...BACKGROUND)));
+});
+
+test('GIF opaque black keeps its own colour and never takes the transparent slot', () => {
+  const { gifColorKey, createGifColorCache, gifPaletteFromHistogram, gifQuantize } = loadQuantizer();
+  // Index 0 is reserved for transparency and stores black. The most frequent
+  // colour comes next, so a search that starts at index 0 would hand every
+  // opaque black pixel to the transparent slot and then to the background.
+  const histogram = new Map([
+    [gifColorKey(...BACKGROUND), 5000], [gifColorKey(0, 0, 0), 300], [gifColorKey(...INK), 200], [gifColorKey(200, 30, 40), 50],
+  ]);
+  const palette = gifPaletteFromHistogram(histogram, 256, true);
+  assert.equal(palette.length, 5);
+  assert.equal(palette[0], 0);
+  const black = palette.indexOf(gifColorKey(0, 0, 0));
+  assert.ok(black >= 1);
+  const cache = createGifColorCache(palette, 1);
+  assert.equal(cache.lookup(0, 0, 0), black);
+  assert.equal(cache.lookup(1, 1, 1), black);
+  assert.equal(cache.lookup(...BACKGROUND), palette.indexOf(gifColorKey(...BACKGROUND)));
+  for (let i = 0; i < 4000; i++) {
+    const r = (i * 7) % 256, g = (i * 13 + 1) % 256, b = (i * 29 + 5) % 256;
+    assert.equal(cache.lookup(r, g, b), bruteForceNearest(palette, r, g, b, 1), `lookup ${r},${g},${b}`);
+  }
+  // Arrowhead, text and background pixels of a frame next to a transparent one.
+  const width = 4;
+  const height = 1;
+  const frame = new Uint8ClampedArray([0, 0, 0, 255, ...INK, 255, 0, 0, 0, 0, ...BACKGROUND, 255]);
+  const indexes = gifQuantize({ width, height, data: frame }, palette, cache, 1);
+  assert.deepEqual([...indexes], [black, palette.indexOf(gifColorKey(...INK)), 0, palette.indexOf(gifColorKey(...BACKGROUND))]);
 });
 
 test('GIF error diffusion reaches the neighbouring pixels it is meant for', () => {
@@ -164,7 +205,7 @@ test('GIF error diffusion reaches the neighbouring pixels it is meant for', () =
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) frame.set([...(paint(x, y) ? between : BACKGROUND), 255], (y * width + x) * 4);
     }
-    return { width, height, indexes: gifQuantize({ width, height, data: frame }, palette, createGifColorCache(palette), 0) };
+    return { width, height, indexes: gifQuantize({ width, height, data: frame }, palette, createGifColorCache(palette, 0), 0) };
   };
   const row = quantize((x, y) => y === 2 && x >= 1 && x <= 5);
   assert.ok([1, 2, 3, 4, 5].some((x) => row.indexes[2 * 8 + x] === 1), 'error accumulates along a row');

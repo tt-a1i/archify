@@ -3378,8 +3378,8 @@ return{delay:window.start*secondsPerPlanSecond,duration:span*secondsPerPlanSecon
 }):[{delay:Math.min(12,authoredStep(element,index))*0.16,duration:2.6}]
 };
 }).filter(Boolean);
-var box=root.viewBox&amp;&amp;root.viewBox.baseVal;
-return{edges:edges,nodes:nodes,x:box?box.x:0,y:box?box.y:0,width:box?box.width:0,height:box?box.height:0};
+var box=exportBounds(root);
+return{edges:edges,nodes:nodes,x:box.x,y:box.y,width:box.width,height:box.height};
 }
 function pointAlong(points,progress){
 var scaled=Math.max(0,Math.min(1,progress))*(points.length-1);
@@ -3603,11 +3603,11 @@ var GIF_MAX_PIXELS=4194304;
 function gifColorKey(r,g,b){
 return(255&lt;&lt;24|b&lt;&lt;16|g&lt;&lt;8|r)&gt;&gt;&gt;0;
 }
-function createGifColorCache(palette){
+function createGifColorCache(palette,firstIndex){
 function nearest(r,g,b){
 var index=0;
 var best=3*256*256;
-for(var i=0;i&lt;palette.length;i++){
+for(var i=firstIndex;i&lt;palette.length;i++){
 var key=palette[i];
 var dr=r-(key&amp;0xff);
 var dg=g-((key&gt;&gt;&gt;8)&amp;0xff);
@@ -3947,9 +3947,11 @@ gifWriteSubBlocks(bytes,gifLzwEncode(data,8));
 }
 function canExportGif(){
 var svg=document.querySelector(&#39;.diagram-container svg&#39;);
-return!!(svg&amp;&amp;svg.getAttribute(&#39;data-animation&#39;)===&#39;trace&#39;&amp;&amp;
-typeof HTMLCanvasElement!==&#39;undefined&#39;&amp;&amp;
-typeof HTMLCanvasElement.prototype.getContext===&#39;function&#39;);
+if(!(svg&amp;&amp;svg.getAttribute(&#39;data-animation&#39;)===&#39;trace&#39;&amp;&amp;typeof HTMLCanvasElement!==&#39;undefined&#39;))return false;
+var canvas=document.createElement(&#39;canvas&#39;);
+canvas.width=canvas.height=1;
+var context=canvas.getContext&amp;&amp;canvas.getContext(&#39;2d&#39;);
+return!!context;
 }
 function exportGif(options){
 options=options||{};
@@ -4014,7 +4016,7 @@ return;
 palette=gifPaletteFromHistogram(histogram,256,true);
 var bytes=[];
 writeGifHeader(bytes,width,height,palette);
-encodeFrame(0,ctx,bytes,createGifColorCache(palette),null);
+encodeFrame(0,ctx,bytes,createGifColorCache(palette,1),null);
 }catch(error){
 finish(error);
 }
@@ -4292,7 +4294,7 @@ return;
 }
 if(format===&#39;gif&#39;){
 var gifItem=menu.querySelector(&#39;button[data-format=&quot;gif&quot;]&#39;);
-if(gifItem){
+if(gifItem&amp;&amp;!canExportGif()){
 gifItem.disabled=true;
 gifItem.title=viewerText(&#39;viewer.export.gifUnavailable&#39;);
 gifItem.style.opacity=&#39;0.5&#39;;
@@ -17560,8 +17562,8 @@ return{delay:window.start*secondsPerPlanSecond,duration:span*secondsPerPlanSecon
 }):[{delay:Math.min(12,authoredStep(element,index))*0.16,duration:2.6}]
 };
 }).filter(Boolean);
-var box=root.viewBox&amp;&amp;root.viewBox.baseVal;
-return{edges:edges,nodes:nodes,x:box?box.x:0,y:box?box.y:0,width:box?box.width:0,height:box?box.height:0};
+var box=exportBounds(root);
+return{edges:edges,nodes:nodes,x:box.x,y:box.y,width:box.width,height:box.height};
 }
 function pointAlong(points,progress){
 var scaled=Math.max(0,Math.min(1,progress))*(points.length-1);
@@ -17785,11 +17787,11 @@ var GIF_MAX_PIXELS=4194304;
 function gifColorKey(r,g,b){
 return(255&lt;&lt;24|b&lt;&lt;16|g&lt;&lt;8|r)&gt;&gt;&gt;0;
 }
-function createGifColorCache(palette){
+function createGifColorCache(palette,firstIndex){
 function nearest(r,g,b){
 var index=0;
 var best=3*256*256;
-for(var i=0;i&lt;palette.length;i++){
+for(var i=firstIndex;i&lt;palette.length;i++){
 var key=palette[i];
 var dr=r-(key&amp;0xff);
 var dg=g-((key&gt;&gt;&gt;8)&amp;0xff);
@@ -18129,9 +18131,11 @@ gifWriteSubBlocks(bytes,gifLzwEncode(data,8));
 }
 function canExportGif(){
 var svg=document.querySelector(&#39;.diagram-container svg&#39;);
-return!!(svg&amp;&amp;svg.getAttribute(&#39;data-animation&#39;)===&#39;trace&#39;&amp;&amp;
-typeof HTMLCanvasElement!==&#39;undefined&#39;&amp;&amp;
-typeof HTMLCanvasElement.prototype.getContext===&#39;function&#39;);
+if(!(svg&amp;&amp;svg.getAttribute(&#39;data-animation&#39;)===&#39;trace&#39;&amp;&amp;typeof HTMLCanvasElement!==&#39;undefined&#39;))return false;
+var canvas=document.createElement(&#39;canvas&#39;);
+canvas.width=canvas.height=1;
+var context=canvas.getContext&amp;&amp;canvas.getContext(&#39;2d&#39;);
+return!!context;
 }
 function exportGif(options){
 options=options||{};
@@ -18196,7 +18200,7 @@ return;
 palette=gifPaletteFromHistogram(histogram,256,true);
 var bytes=[];
 writeGifHeader(bytes,width,height,palette);
-encodeFrame(0,ctx,bytes,createGifColorCache(palette),null);
+encodeFrame(0,ctx,bytes,createGifColorCache(palette,1),null);
 }catch(error){
 finish(error);
 }
@@ -18474,7 +18478,7 @@ return;
 }
 if(format===&#39;gif&#39;){
 var gifItem=menu.querySelector(&#39;button[data-format=&quot;gif&quot;]&#39;);
-if(gifItem){
+if(gifItem&amp;&amp;!canExportGif()){
 gifItem.disabled=true;
 gifItem.title=viewerText(&#39;viewer.export.gifUnavailable&#39;);
 gifItem.style.opacity=&#39;0.5&#39;;

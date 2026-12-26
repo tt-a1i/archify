@@ -993,8 +993,10 @@
           };
         }).filter(Boolean);
 
-        var box = root.viewBox && root.viewBox.baseVal;
-        return { edges: edges, nodes: nodes, x: box ? box.x : 0, y: box ? box.y : 0, width: box ? box.width : 0, height: box ? box.height : 0 };
+        // The static background is serialized at the expanded export bounds,
+        // so the overlays have to be placed in that same coordinate system.
+        var box = exportBounds(root);
+        return { edges: edges, nodes: nodes, x: box.x, y: box.y, width: box.width, height: box.height };
       }
 
       function pointAlong(points, progress) {
@@ -1276,14 +1278,17 @@
       // single colours. Error diffusion depends on this being exact: a lookup
       // that rounded a value to a far entry would amplify its error instead of
       // letting it decay, which shows up as speckle on flat surfaces.
-      function createGifColorCache(palette) {
+      // `firstIndex` is the first opaque entry: index 0 is reserved for
+      // transparency when the GIF carries transparent pixels, and it stores
+      // black, so an opaque black pixel must never match it.
+      function createGifColorCache(palette, firstIndex) {
         function nearest(r, g, b) {
           var index = 0;
           // Farther apart than any two colours can be. It is written as a
           // finite number because rendered pages are checked for stray
           // "Infinity" text.
           var best = 3 * 256 * 256;
-          for (var i = 0; i < palette.length; i++) {
+          for (var i = firstIndex; i < palette.length; i++) {
             var key = palette[i];
             var dr = r - (key & 0xff);
             var dg = g - ((key >>> 8) & 0xff);
@@ -1695,9 +1700,14 @@
 
       function canExportGif() {
         var svg = document.querySelector('.diagram-container svg');
-        return !!(svg && svg.getAttribute('data-animation') === 'trace' &&
-          typeof HTMLCanvasElement !== 'undefined' &&
-          typeof HTMLCanvasElement.prototype.getContext === 'function');
+        if (!(svg && svg.getAttribute('data-animation') === 'trace' && typeof HTMLCanvasElement !== 'undefined')) return false;
+        // getContext can exist and still return null (for example at the
+        // browser's context limit), so ask for a context rather than check
+        // for the method.
+        var canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        var context = canvas.getContext && canvas.getContext('2d');
+        return !!context;
       }
 
       // Render the shared motion scene frame by frame, then encode one
@@ -1782,7 +1792,7 @@
               palette = gifPaletteFromHistogram(histogram, 256, true);
               var bytes = [];
               writeGifHeader(bytes, width, height, palette);
-              encodeFrame(0, ctx, bytes, createGifColorCache(palette), null);
+              encodeFrame(0, ctx, bytes, createGifColorCache(palette, 1), null);
             } catch (error) {
               finish(error);
             }
@@ -2096,7 +2106,10 @@
           }
           if (format === 'gif') {
             var gifItem = menu.querySelector('button[data-format="gif"]');
-            if (gifItem) {
+            // A failed image load or draw is transient, so the item stays
+            // usable and can be retried; it is disabled only when the browser
+            // can no longer export GIF at all.
+            if (gifItem && !canExportGif()) {
               gifItem.disabled = true;
               gifItem.title = viewerText('viewer.export.gifUnavailable');
               gifItem.style.opacity = '0.5';

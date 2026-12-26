@@ -931,11 +931,17 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
           new Promise(resolve=>setTimeout(()=>resolve({status:'pending'}),3000))
         ])`);
         assert.equal(outcome.status, 'rejected', JSON.stringify(outcome));
-        if (fault === 'context-null') assert.equal(outcome.message, '2D canvas context unavailable for GIF');
+        if (fault === 'context-null') assert.equal(outcome.message, 'GIF motion export requires a trace animation and canvas 2D support');
         if (fault === 'draw') assert.equal(outcome.message, 'gif draw boundary');
         if (fault === 'image') assert.equal(outcome.message, 'SVG background could not be loaded for GIF export');
         const state = await record('gif-boundary-' + fault);
         assert.deepEqual(state.downloads, []);
+        if (fault === 'context-null') {
+          // The capability check rejects before any object URL is created.
+          assert.deepEqual(state.urls, []);
+          assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), []);
+          continue;
+        }
         assert.ok(state.urls.length > 0);
         assert.ok(state.urls.every(u => u.revoked));
         assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), [1]);
@@ -952,7 +958,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       assert.equal(await run(`exportWait(()=>{const el=document.querySelector('.archify-toast');return Boolean(el&&el.textContent.trim()==='GIF unavailable in this browser');})`), undefined);
       const failedState = await record('gif-menu-boundary');
       assert.equal(failedState.receipt['data-last-export-error-format'], 'gif');
-      assert.equal(failedState.receipt['data-last-export-error'], '2D canvas context unavailable for GIF');
+      assert.equal(failedState.receipt['data-last-export-error'], 'GIF motion export requires a trace animation and canvas 2D support');
       assert.equal(failedState.receipt['data-last-export-format'], undefined);
       assert.deepEqual(failedState.downloads, []);
       assert.deepEqual(await run(`(()=>{const b=document.querySelector('[data-format="gif"]');return {disabled:b.disabled,opacity:b.style.opacity,title:b.title};})()`),
@@ -965,7 +971,22 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       assert.ok(retry.bytes > 0);
       const retried = await record('gif-recovered');
       assert.ok(retried.urls.every(u => u.revoked));
-      assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), [1, 1]);
+      assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'), [1]);
+
+      // A drawing failure is transient: the menu reports it and keeps the item
+      // usable, so the reader can simply try again.
+      await load();
+      await run(`(()=>{window.gifOriginals={draw:CanvasRenderingContext2D.prototype.drawImage};
+        CanvasRenderingContext2D.prototype.drawImage=()=>{throw new Error('gif draw boundary');};})()`);
+      const transient = await run(`Archify.exportMenu.run('gif').then(()=>true,()=>false)`);
+      assert.equal(transient, true, 'menu handles the transient failure and resolves');
+      const transientState = await record('gif-menu-transient');
+      assert.equal(transientState.receipt['data-last-export-error'], 'gif draw boundary');
+      assert.deepEqual(transientState.downloads, []);
+      assert.deepEqual(await run(`(()=>{const b=document.querySelector('[data-format="gif"]');return {disabled:b.disabled,opacity:b.style.opacity};})()`),
+        { disabled: false, opacity: '' });
+      assert.ok(transientState.urls.every(u => u.revoked));
+      await run('CanvasRenderingContext2D.prototype.drawImage=gifOriginals.draw');
     });
   };
 
