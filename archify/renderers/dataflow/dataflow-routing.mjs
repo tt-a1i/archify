@@ -12,7 +12,7 @@ const ENDPOINT_STUB = 24;
 const RETURN_GAP = 20;
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
+  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, skipBypasses, compareTies, verticalPairs,
   automaticSourceSides, stageFrame, trackMode, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits, wideInlet,
 }) {
     const refitting = hasLabelGutters();
@@ -149,6 +149,10 @@ export function createDataflowRouting({
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
       if (lanes?.has(flow)) return laneVia(lanes.get(flow), start, end, nodes, RETURN_GAP);
+      if (!probe && skipBypasses?.has(flow)) {
+        const { channelY } = skipBypasses.get(flow);
+        return [[start[0], channelY], [end[0], channelY]];
+      }
       if (!probe && outside?.flow === flow) {
         if (outside.inner) {
           const { fromSide, toSide } = outside.sides;
@@ -284,6 +288,10 @@ export function createDataflowRouting({
       if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
       if (outside?.flow === flow) return outside.sides ?? { fromSide: outside.side, toSide: outside.side };
+      if (skipBypasses?.has(flow)) {
+        const { fromSide, toSide } = skipBypasses.get(flow);
+        return { fromSide, toSide };
+      }
       if (turn?.out === flow) return { fromSide: turn.hubSide, toSide: turn.peerSide };
       if (turn?.back === flow) return { fromSide: turn.peerSide, toSide: turn.hubSide };
       if (trackSides.has(flow)) return trackSides.get(flow);
