@@ -56,7 +56,16 @@ function showcaseReadingContract() {
   return { showcase, blocks: blocks.map(block => [block.id, block.dataset.blockType]), invalidPreviews, invalidFootnotes };
 }
 
-async function measurePublicHtml(nativeClipping=true) {
+async function measurePublicHtml(javascript=true) {
+  const nativeClipping = javascript;
+  // The reader publishes fit after fonts and paint. Static SVG bounds exist before then.
+  if (javascript && document.getElementById('explainer-reader') && document.documentElement.classList.contains('js')) {
+    const deadline = performance.now() + 5000;
+    while (document.querySelector('.diagram-preview:not([data-diagram-fit]) > svg')) {
+      if (performance.now() >= deadline) throw new Error('Timed out waiting for native diagram layout.');
+      await new Promise(requestAnimationFrame);
+    }
+  }
   const visible=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)!==0&&r.width>0&&r.height>0;};
   const owner=e=>e.closest('[data-block-type],.panel')?.id || e.id || e.tagName.toLowerCase();
   const domPath=e=>{const parts=[];for(let p=e;p;p=p.parentElement){const tag=p.localName,peers=p.parentElement?Array.from(p.parentElement.children).filter(c=>c.localName===tag):[p];parts.unshift(`${tag}:nth-of-type(${peers.indexOf(p)+1})`);}return parts.join(' > ');};
