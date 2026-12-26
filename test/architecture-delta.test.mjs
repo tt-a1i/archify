@@ -309,14 +309,93 @@ test('compare validates boundary ids and annotates renamed native frames without
   const html = fs.readFileSync(output, 'utf8');
   assert.match(html, /data-change-key="boundary:edge-vpc"/);
   const delta = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)[1];
-  assert.match(delta, /<rect [^>]*data-composition-frame-label="Production region"[^>]*data-delta-state="moved-from"[^>]*data-boundary-id="edge-vpc"/);
-  assert.match(delta, /<rect [^>]*data-composition-frame-label="New region"[^>]*data-delta-state="changed"[^>]*data-boundary-id="edge-vpc"/);
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="Production region"[^>]*data-boundary-id="edge-vpc"[^>]*data-delta-state="moved-from"/);
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="New region"[^>]*data-boundary-id="edge-vpc"[^>]*data-delta-state="changed"/);
 
   head.boundaries[0].id = 'invalid id';
   fs.writeFileSync(inputs[1], JSON.stringify(head));
   const invalid = await run();
   assert.notEqual(invalid.status, 0);
   assert.equal(JSON.parse(invalid.stdout).diagnostics[0].subject.path, '/boundaries/0/id');
+});
+
+test('compare handles duplicate-label boundaries with explicit/mixed ids and reports ambiguous anonymous keys in compare stage', async () => {
+  const diagram = (boundaries) => ({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Same-label boundaries', output: 'same-label.html' },
+    components: [
+      { id: 'a', type: 'backend', label: 'A', pos: [80, 120], size: [120, 60] },
+      { id: 'b', type: 'backend', label: 'B', pos: [360, 120], size: [120, 60] },
+    ],
+    boundaries,
+    connections: [],
+  });
+  const runPair = async (name, base, head) => {
+    const inputs = [base, head].map((snap, i) => {
+      const file = path.join(tmp, `${name}-${i}.json`);
+      fs.writeFileSync(file, JSON.stringify(snap));
+      return file;
+    });
+    const output = path.join(tmp, `${name}.html`);
+    const res = await runFast(['compare', 'architecture', ...inputs, output, '--json']);
+    return { res, output };
+  };
+
+  // Dual IDs, identical label, rename first only & rename both.
+  for (const [name, headB] of [
+    ['dual-one', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'App', wraps: ['b'] }]],
+    ['dual-both', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'Y', wraps: ['b'] }]],
+  ]) {
+    const base = diagram([{ id: 'aa', kind: 'region', label: 'App', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'App', wraps: ['b'] }]);
+    const { res } = await runPair(name, base, diagram(headB));
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.equal(JSON.parse(res.stdout).summary.boundaries.changed, name === 'dual-one' ? 1 : 2);
+  }
+
+  // Mixed ID + anonymous, identical label, rename first only & rename both.
+  for (const [name, headB, expected] of [
+    ['mixed-one', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }], { added: 0, changed: 1, removed: 0, geometryChanged: 0 }],
+    ['mixed-both', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { kind: 'region', label: 'Y', wraps: ['b'] }], { added: 1, changed: 1, removed: 1, geometryChanged: 0 }],
+  ]) {
+    const base = diagram([{ id: 'aa', kind: 'region', label: 'App', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }]);
+    const { res } = await runPair(name, base, diagram(headB));
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.deepEqual(JSON.parse(res.stdout).summary.boundaries, expected);
+  }
+
+  // Modified badge + rename preserves balanced <g> DOM.
+  const modBase = diagram([{ id: 'app', kind: 'region', label: 'Foo', wraps: ['a'], change: 'modified' }]);
+  const modHead = diagram([{ id: 'app', kind: 'region', label: 'Bar', wraps: ['a'], change: 'modified' }]);
+  const mod = await runPair('mod-rename', modBase, modHead);
+  assert.equal(mod.res.status, 0, mod.res.stderr || mod.res.stdout);
+  const deltaSvg = fs.readFileSync(mod.output, 'utf8').match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)[1];
+  assert.equal((deltaSvg.match(/<g\b/g) || []).length, (deltaSvg.match(/<\/g>/g) || []).length);
+
+  // Duplicate explicit boundary ids rejected by native validator.
+  const dupId = diagram([{ id: 'dup', kind: 'region', label: 'One', wraps: ['a'] }, { id: 'dup', kind: 'region', label: 'Two', wraps: ['b'] }]);
+  const dupIdRes = await runPair('dup-id', dupId, dupId);
+  assert.notEqual(dupIdRes.res.status, 0);
+  assert.equal(JSON.parse(dupIdRes.res.stdout).diagnostics[0].code, 'architecture/duplicate-boundary-id');
+
+  // Explicit id "region-1" + anonymous second region get unique layout-v2 group ids.
+  const reserveFile = path.join(tmp, 'reserve-boundary.json');
+  fs.writeFileSync(reserveFile, JSON.stringify(diagram([
+    { id: 'region-1', kind: 'region', label: 'First', wraps: ['a'] },
+    { kind: 'region', label: 'Second', wraps: ['b'] },
+  ])));
+  const reserveRes = await runFast(['validate', 'architecture', reserveFile, '--layout-json', '--layout-format', 'v2']);
+  assert.equal(reserveRes.status, 0, reserveRes.stderr || reserveRes.stdout);
+  const groupIds = JSON.parse(reserveRes.stdout).groups.map(g => g.id);
+  assert.equal(new Set(groupIds).size, groupIds.length, `expected unique group ids, got ${JSON.stringify(groupIds)}`);
+
+  // Duplicate anonymous kind+label reported under stage === 'compare' (not 'artifact').
+  const ambig = diagram([{ kind: 'region', label: 'App', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }]);
+  const ambigRes = await runPair('ambig-stage', ambig, ambig);
+  assert.notEqual(ambigRes.res.status, 0);
+  const ambigPayload = JSON.parse(ambigRes.res.stdout);
+  assert.equal(ambigPayload.stage, 'compare');
+  assert.equal(ambigPayload.diagnostics[0].code, 'delta/boundary-key-ambiguous');
 });
 
 test('canonical architecture ignores formatting, entity order, and set-like order', () => {

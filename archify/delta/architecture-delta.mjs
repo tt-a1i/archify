@@ -444,22 +444,28 @@ function staticize(svg) {
   return svg.replaceAll('tabindex="0" role="button"', 'role="group"').replaceAll(' aria-pressed="false"', '').replaceAll('aria-label="Focus ', 'aria-label="');
 }
 
+function balancedGroupEnd(svg, startIndex) {
+  const tags = /<\/?g\b[^>]*>/g;
+  tags.lastIndex = startIndex;
+  let depth = 0;
+  let tag;
+  while ((tag = tags.exec(svg))) {
+    if (tag[0].startsWith('</')) depth -= 1;
+    else if (!/\/>\s*$/.test(tag[0])) depth += 1;
+    if (depth === 0) return tags.lastIndex;
+  }
+  return -1;
+}
+
 function nodeGroupRanges(svg) {
   const ranges = [];
   const opener = /<g\s+[^>]*\bdata-node-id="([^"]+)"[^>]*>/g;
   let open;
   while ((open = opener.exec(svg))) {
-    const tags = /<\/?g\b[^>]*>/g;
-    tags.lastIndex = open.index;
-    let depth = 0;
-    let tag;
-    while ((tag = tags.exec(svg))) {
-      depth += tag[0].startsWith('</') ? -1 : 1;
-      if (depth === 0) {
-        ranges.push({ id: open[1], start: open.index, end: tags.lastIndex });
-        opener.lastIndex = tags.lastIndex;
-        break;
-      }
+    const end = balancedGroupEnd(svg, open.index);
+    if (end !== -1) {
+      ranges.push({ id: open[1], start: open.index, end });
+      opener.lastIndex = end;
     }
   }
   return ranges;
@@ -479,34 +485,75 @@ function transformNodeGroups(svg, transform) {
 }
 
 const BOUNDARY_FRAME_RE = /<rect\b[^>]*\sdata-graph-role="structural-frame"[^>]*\/>/g;
-const BOUNDARY_LABEL_RE = /<g\b[^>]*\sdata-graph-role="structural-frame-label"[^>]*>[\s\S]*?<\/g>/g;
+const BOUNDARY_LABEL_OPEN_RE = /<g\b[^>]*\sdata-graph-role="structural-frame-label"[^>]*>/g;
+
+function collectBoundaryCandidates(svg) {
+  const candidates = [];
+  for (const match of svg.matchAll(BOUNDARY_FRAME_RE)) {
+    candidates.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      markup: match[0],
+      openTag: match[0],
+      part: 'frame',
+    });
+  }
+  for (const match of svg.matchAll(BOUNDARY_LABEL_OPEN_RE)) {
+    const end = balancedGroupEnd(svg, match.index);
+    if (end === -1) continue;
+    candidates.push({
+      start: match.index,
+      end,
+      markup: svg.slice(match.index, end),
+      openTag: match[0],
+      part: 'label',
+    });
+  }
+  return candidates.map((candidate) => {
+    const attrs = parseAttrs(candidate.openTag);
+    return {
+      ...candidate,
+      id: attrs['data-boundary-id'],
+      // Native frame attributes can contain literal CRs. Match the escaped Delta key.
+      key: `${attrs['data-composition-frame-kind']}:${attrs['data-composition-frame-label']}`.replaceAll('\r', '&#13;'),
+    };
+  });
+}
 
 function boundaryElements(svg, changes, side) {
   if (!changes.length) return [];
+  const candidates = collectBoundaryCandidates(svg);
   const byId = new Map();
+  const presentIds = new Set();
+  const unlabeledCounts = { frame: new Map(), label: new Map() };
+  for (const candidate of candidates) {
+    if (candidate.id !== undefined) presentIds.add(candidate.id);
+    else {
+      const counts = unlabeledCounts[candidate.part];
+      counts.set(candidate.key, (counts.get(candidate.key) ?? 0) + 1);
+    }
+  }
   const byLabel = new Map();
   for (const change of changes) {
     if (change.status === (side === 'base' ? 'added' : 'removed')) continue;
     if (change.id) byId.set(change.id, change);
+    // Once a boundary has its own data-boundary-id in this SVG, it must not
+    // fall back to label matching and hijack another unlabeled frame/label.
+    if (change.id && presentIds.has(change.id)) continue;
     const kind = change[`${side}Kind`] ?? change.kind;
     const label = change[`${side}Label`] ?? change.label;
     const key = `${kind}:${esc(label)}`;
     byLabel.set(key, byLabel.has(key) ? null : change);
   }
   const elements = [];
-  for (const [pattern, part] of [[BOUNDARY_FRAME_RE, 'frame'], [BOUNDARY_LABEL_RE, 'label']]) {
-    for (const match of svg.matchAll(pattern)) {
-      const markup = match[0];
-      const attrs = parseAttrs(markup.slice(0, markup.indexOf('>') + 1));
-      const id = attrs['data-boundary-id'];
-      // Native frame attributes can contain literal CRs. Match the escaped Delta key.
-      const key = `${attrs['data-composition-frame-kind']}:${attrs['data-composition-frame-label']}`.replaceAll('\r', '&#13;');
-      const change = id === undefined ? byLabel.get(key) : byId.get(id);
-      if (change === null) {
-        fail('delta/boundary-key-ambiguous', `${side} SVG needs data-boundary-id to distinguish boundaries with the same kind and label.`, { side, key });
+  for (const candidate of candidates) {
+    const change = candidate.id === undefined ? byLabel.get(candidate.key) : byId.get(candidate.id);
+    if (candidate.id === undefined && change !== undefined) {
+      if (change === null || (unlabeledCounts[candidate.part].get(candidate.key) ?? 0) > 1) {
+        fail('delta/boundary-key-ambiguous', `${side} SVG needs data-boundary-id to distinguish boundaries with the same kind and label.`, { side, key: candidate.key });
       }
-      if (change) elements.push({ start: match.index, markup, part, change });
     }
+    if (change) elements.push({ start: candidate.start, markup: candidate.markup, part: candidate.part, change });
   }
   return elements.sort((left, right) => left.start - right.start);
 }

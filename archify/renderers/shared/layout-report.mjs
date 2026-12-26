@@ -32,6 +32,7 @@ export function entityBox(e) {
 
 export function boundaryBox(b) {
   return {
+    ...(b.id !== undefined ? { id: b.id } : {}),
     kind: b.kind,
     label: b.label,
     x: Math.round(b.x),
