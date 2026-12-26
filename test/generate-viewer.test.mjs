@@ -155,8 +155,12 @@ test('importing the generator with an unavailable entry path does not run or thr
 test('editing any authoritative source requires explicit regeneration', (t) => {
   const f = fixture(t);
   const inputs = [f.shell, ...Object.keys(fragments).flatMap((fragment) => fragmentFiles(f, fragment))];
+  // Run the CLI subprocess for representative inputs (shell + one CSS fragment)
+  // to cover exit codes and stderr wiring; run the full per-file matrix in-process.
+  const cliSmokeInputs = new Set([f.shell, f.viewerCss[0]]);
   for (const input of inputs) {
     const previous = fs.readFileSync(f.output);
+    const relative = path.relative(f.root, input);
     const isCss = input === f.fonts || input === f.analysisEntry || f.viewerCss.includes(input);
     if (input === f.excalidraw) {
       const src = fs.readFileSync(input, 'utf8');
@@ -170,13 +174,20 @@ test('editing any authoritative source requires explicit regeneration', (t) => {
     } else {
       fs.appendFileSync(input, '\nvoid 0;\n');
     }
-    const stale = f.run('--check');
-    assert.equal(stale.status, 1, path.relative(f.root, input));
-    assert.match(stale.stderr, /stale.*generate:viewer/);
-    assert.deepEqual(fs.readFileSync(f.output), previous);
-    assert.equal(f.run().status, 0);
-    assert.equal(f.run('--check').status, 0);
-    assert.notDeepEqual(fs.readFileSync(f.output), previous, path.relative(f.root, input));
+    if (cliSmokeInputs.has(input)) {
+      const stale = f.run('--check');
+      assert.equal(stale.status, 1, relative);
+      assert.match(stale.stderr, /stale.*generate:viewer/);
+      assert.deepEqual(fs.readFileSync(f.output), previous);
+      assert.equal(f.run().status, 0);
+      assert.equal(f.run('--check').status, 0);
+    } else {
+      assert.throws(() => generateViewer({ root: f.root, check: true }), /stale.*generate:viewer/, relative);
+      assert.deepEqual(fs.readFileSync(f.output), previous);
+      generateViewer({ root: f.root });
+      generateViewer({ root: f.root, check: true });
+    }
+    assert.notDeepEqual(fs.readFileSync(f.output), previous, relative);
   }
 });
 

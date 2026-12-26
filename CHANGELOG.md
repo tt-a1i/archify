@@ -29,6 +29,17 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 - **PR Story security, Direct Edit/Export/Stage/Checker robustness, and finalize receipt compaction (#1996, #2002).** Closed a PR Story local-source symlink escape and deferred local I/O under `--repo-root`, fixed PR Story shared-label/keyframe/locale rendering, guarded Direct Edit and SVG export against null CTM/transform/unrouted edges, fixed Story Stage `Tab` focus and `finalize` diagnostic eviction, restored the render-output checker spatial index and Sequence key inheritance, and guarded Code Analysis overlay i18n against duplicate keys.
 - **Delivery repair quality preservation, PR attachment boundaries, Explainer XML serialization, and public case schemas (#1973, #1934, #1935, #1970).** Preserved the candidate's effective quality profile during `finalize` repairs instead of forcing `--quality showcase` (with regression coverage in #1970), separated local PR pack generation from remote `--dry-run` and authorized `pr attach`, emitted well-formed XML `hidden=""` on Explainer source-kind SVGs, corrected the `finalize-delivery` case promises, and migrated the published `job-search` Lifecycle example to schema v3 with automated public JSON validation. Thanks to [@aryatafvizi](https://github.com/aryatafvizi) (#1934, #1935) and [@ooiuuii](https://github.com/ooiuuii) (#1970).
 
+### Community Explorations & Inspiration
+
+Special thanks to contributors whose early, unmerged exploratory pull requests helped shape Archify's direction and test thinking:
+
+- [@goatliamia](https://github.com/goatliamia) (#480) — declarative renderer extension boundaries.
+- [@applesnort](https://github.com/applesnort) (#501) — boundary-frame membership checking and test cases.
+- [@casareborgia](https://github.com/casareborgia) (#573) — early repository-backed explanation and GitHub Action exploration.
+- [@milan-lf](https://github.com/milan-lf) (#653) — multi-level C4 architecture navigation exploration.
+- [@77anuj77](https://github.com/77anuj77) (#732) — early GIF motion export and multi-locale viewer exploration.
+- [@X-YEE-Y](https://github.com/X-YEE-Y) (#895) — real-world XiangShan / Kunminghu v3 processor microarchitecture stress testing.
+
 ## [3.4.0] — 2026-12-19
 
 ### Added

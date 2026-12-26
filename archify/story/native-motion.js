@@ -36,7 +36,7 @@
       var entryStarted = false;
       var entryPending = new Set();
       var flowCount = 0;
-      var sequencePlan = null;
+      var recordingPlan = null;
       // The authored plan runs at 1x; CSS times are stretched to the default 0.55x ambient pace.
       var AMBIENT_TIME_SCALE = 1 / 0.55;
 
@@ -473,8 +473,9 @@
         var active = records.filter(function (record) { return record.active; });
         if (!active.length && !extras.length) return;
         var cycle = Math.max(RELAY.minCycle, span + RELAY.land + RELAY.rest);
-        if (choreography === 'sequence') {
-          sequencePlan = {
+        if (choreography === 'sequence' || choreography === 'walk') {
+          recordingPlan = {
+            choreography: choreography,
             cycle: cycle,
             edges: new Map(active.map(function (record) {
               return [record.shape, { depart: record.depart, travel: record.travel }];
@@ -681,6 +682,8 @@
         html.removeAttribute('data-ambient-entry');
         return {
           capable: false,
+          recordingPlan: function () { return null; },
+          sequenceRecordingPlan: function () { return null; },
           pause: function () { return false; },
           resume: function () { return false; },
           toggle: function () { return false; },
@@ -727,7 +730,10 @@
       return {
         capable: true,
         timeScale: AMBIENT_TIME_SCALE,
-        sequenceRecordingPlan: function () { return sequencePlan; },
+        recordingPlan: function () { return recordingPlan; },
+        sequenceRecordingPlan: function () {
+          return recordingPlan && recordingPlan.choreography === 'sequence' ? recordingPlan : null;
+        },
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
         toggle: function () { return setPaused(!readerPaused); },

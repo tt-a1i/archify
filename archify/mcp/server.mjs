@@ -28,6 +28,7 @@ const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 const TEMPLATE_DETAILS = ['minimal', 'full'];
 const QUALITIES = ['standard', 'showcase'];
+const EXPLAINER_WRITING_MODES = ['warn', 'strict', 'off'];
 const CODE_ANALYSIS_LANGUAGES = ['ts', 'py', 'java', 'kotlin', 'go', 'rust', 'c', 'cpp'];
 const FAIL_ON_LEVELS = ['error', 'warning', 'info', 'never'];
 const SVG_THEMES = ['both', ...BAKE_THEMES];
@@ -155,6 +156,73 @@ export const TOOL_DEFINITIONS = [
         repoRoot: {
           type: 'string',
           description: 'Optional local repository root for resolving verified source references.',
+        },
+      },
+    },
+  },
+  {
+    name: 'archify_finalize',
+    description: 'Run Archify\'s full verified delivery pipeline (validate, deliver, artifact check, and browser check for native types or optional for explainer) and return the structured JSON delivery receipt. Provide exactly one of inputPath, diagram, or markdown (mutually exclusive; markdown is for explainer only).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'outputPath'],
+      properties: {
+        type: {
+          type: 'string',
+          enum: [...ALL_DIAGRAM_TYPES],
+          description: 'Archify diagram type (native or "explainer").',
+        },
+        inputPath: {
+          type: 'string',
+          description: 'Path to a diagram JSON or explainer JSON/Markdown file (relative to server cwd or absolute). Mutually exclusive with diagram and markdown.',
+        },
+        diagram: {
+          type: 'object',
+          description: 'Inline Archify diagram or explainer JSON object. Mutually exclusive with inputPath and markdown.',
+        },
+        markdown: {
+          type: 'string',
+          description: 'Inline restricted explainer Markdown document (type="explainer" only). Mutually exclusive with inputPath and diagram.',
+        },
+        outputPath: {
+          type: 'string',
+          description: 'Destination path for the standalone interactive HTML artifact (relative to server cwd or absolute).',
+        },
+        quality: {
+          type: 'string',
+          enum: QUALITIES,
+          description: 'Rendering quality profile (CLI default: "showcase").',
+        },
+        repoRoot: {
+          type: 'string',
+          description: 'Optional local repository root for resolving verified source references.',
+        },
+        outDir: {
+          type: 'string',
+          description: 'Optional directory for browser-check and default finalize receipts (relative to server cwd or absolute).',
+        },
+        receiptPath: {
+          type: 'string',
+          description: 'Optional destination .json path for the finalize receipt (relative to server cwd or absolute).',
+        },
+        candidateSha256: {
+          type: 'string',
+          pattern: '^[0-9a-f]{64}$',
+          description: 'Optional 64-character lowercase hex SHA-256 digest from a passing validate receipt.',
+        },
+        browserCheck: {
+          type: 'boolean',
+          description: 'Run browser check for explainer documents (native diagram types always run browser check).',
+        },
+        writing: {
+          type: 'string',
+          enum: EXPLAINER_WRITING_MODES,
+          description: 'Explainer writing check mode (type="explainer" only; CLI default: "warn").',
+        },
+        updateNotice: {
+          type: 'boolean',
+          description: 'Include delivery update notice when available (default: false for quiet MCP execution).',
         },
       },
     },
@@ -801,6 +869,83 @@ const TOOL_HANDLERS = {
     });
   },
 
+  async archify_finalize(rawArgs, { cwd, runCli }) {
+    const args = requireObject(rawArgs);
+    rejectUnknownKeys(
+      args,
+      [
+        'type',
+        'inputPath',
+        'diagram',
+        'markdown',
+        'outputPath',
+        'quality',
+        'repoRoot',
+        'outDir',
+        'receiptPath',
+        'candidateSha256',
+        'browserCheck',
+        'writing',
+        'updateNotice',
+      ],
+      'archify_finalize',
+    );
+    const type = requireEnum(args.type, ALL_DIAGRAM_TYPES, 'type');
+    const outputPath = resolvePath(args.outputPath, 'outputPath', cwd);
+    const browserCheck = optionalBoolean(args.browserCheck, 'browserCheck');
+    const updateNotice = optionalBoolean(args.updateNotice, 'updateNotice');
+    const writing = optionalEnum(args.writing, EXPLAINER_WRITING_MODES, 'writing');
+    if (writing !== undefined && type !== 'explainer') {
+      throw new ToolInputError('writing is only supported for "explainer", not native diagram types.');
+    }
+    let candidateSha256;
+    if (args.candidateSha256 !== undefined) {
+      candidateSha256 = requireString(args.candidateSha256, 'candidateSha256');
+      if (!/^[0-9a-f]{64}$/.test(candidateSha256)) {
+        throw new ToolInputError('candidateSha256 must be 64 lowercase hexadecimal characters.');
+      }
+    }
+    const outDir = args.outDir !== undefined ? resolvePath(args.outDir, 'outDir', cwd) : undefined;
+    const receiptPath = args.receiptPath !== undefined ? resolvePath(args.receiptPath, 'receiptPath', cwd) : undefined;
+
+    const inputCount = [args.inputPath, args.diagram, args.markdown].filter((value) => value !== undefined).length;
+    if (inputCount !== 1) {
+      throw new ToolInputError('Provide exactly one of "inputPath", "diagram", or "markdown".');
+    }
+    if (args.markdown !== undefined && type !== 'explainer') {
+      throw new ToolInputError('markdown is only supported for "explainer", not native diagram types.');
+    }
+
+    return withTempDir(async (tempDir) => {
+      let inputFile;
+      if (args.markdown !== undefined) {
+        const markdown = requireString(args.markdown, 'markdown');
+        inputFile = path.join(tempDir, 'input.explainer.md');
+        fs.writeFileSync(inputFile, markdown, 'utf8');
+      } else {
+        inputFile = resolveJsonInput({
+          inputPath: args.inputPath,
+          inlineValue: args.diagram,
+          pathField: 'inputPath',
+          inlineField: 'diagram',
+          tempDir,
+          tempFilename: `input.${type}.json`,
+          cwd,
+        });
+      }
+      const cliArgs = ['finalize', type, inputFile, outputPath, '--json'];
+      if (browserCheck) cliArgs.push('--browser-check');
+      if (updateNotice !== true) cliArgs.push('--no-update-notice');
+      if (writing !== undefined) cliArgs.push('--writing', writing);
+      if (outDir !== undefined) cliArgs.push('--out-dir', outDir);
+      if (receiptPath !== undefined) cliArgs.push('--receipt', receiptPath);
+      if (candidateSha256 !== undefined) cliArgs.push('--candidate-sha256', candidateSha256);
+      appendCommonFlags(cliArgs, args, cwd);
+      const result = await runCli(cliArgs);
+      return cliOutcomeToToolResult(result, { fallbackOk: { command: 'finalize', type, outputPath } });
+    });
+  },
+
   async archify_export_excalidraw(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
@@ -1098,8 +1243,8 @@ export function createMcpServer({
           },
           instructions: [
             'Archify deterministic diagram and local code analysis server.',
-            'First diagram workflow: (1) call archify_get_template({ type, detail: "minimal" }) to get a valid starting specimen, text budgets, and opening tips (use detail: "full" for the complete schema and checklist); (2) author diagram JSON and call archify_validate; (3) call archify_render to write standalone HTML (and optional SVG) or archify_export_excalidraw for .excalidraw.',
-            'Mutually exclusive inputs: provide exactly one of a file path (inputPath / basePath / headPath) or an inline JSON object (diagram / story / base / head) — never both.',
+            'First diagram workflow: (1) call archify_get_template({ type, detail: "minimal" }) to get a valid starting specimen, text budgets, and opening tips (use detail: "full" for the complete schema and checklist); (2) author diagram JSON and call archify_validate; (3) call archify_render to write standalone HTML (and optional SVG), archify_finalize for the full verified delivery pipeline (validate, deliver, check, and browser check), or archify_export_excalidraw for .excalidraw.',
+            'Mutually exclusive inputs: provide exactly one of a file path (inputPath / basePath / headPath) or inline content (diagram / markdown / story / base / head) — never more than one.',
             'Workspace paths: relative paths resolve against the server process working directory (cwd), and written artifact responses report resolved absolute paths.',
             'Code analysis to diagram: run archify_code_analysis({ repoPath }) for deterministic module-graph/findings evidence, fetch a native template with archify_get_template({ type: "architecture" }), author evidence-backed IR JSON, validate/render it, and optionally pass irPath back to archify_code_analysis to verify alignment.',
           ].join(' '),

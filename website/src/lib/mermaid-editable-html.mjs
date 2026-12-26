@@ -10,6 +10,9 @@ export const EDIT_MODE_BY_TYPE = Object.freeze({
   workflow: 'movable',
   lifecycle: 'movable',
   sequence: 'labels',
+  erd: 'movable',
+  class: 'movable',
+  timeline: 'labels',
 });
 
 const ALLOWED_THEMES = new Set(['dark', 'light']);
@@ -94,6 +97,27 @@ function summarizeCounts(diagram, diagramType, isZh) {
     return isZh
       ? `${participants} 个参与者 · ${messages} 条消息 · ${segments} 个分段`
       : `${participants} participants · ${messages} messages · ${segments} segments`;
+  }
+  if (diagramType === 'erd') {
+    const entities = Array.isArray(diagram?.entities) ? diagram.entities.length : 0;
+    const relationships = Array.isArray(diagram?.relationships) ? diagram.relationships.length : 0;
+    return isZh
+      ? `${entities} 个实体 · ${relationships} 条关系`
+      : `${entities} entities · ${relationships} relationships`;
+  }
+  if (diagramType === 'class') {
+    const types = Array.isArray(diagram?.types) ? diagram.types.length : 0;
+    const relationships = Array.isArray(diagram?.relationships) ? diagram.relationships.length : 0;
+    return isZh
+      ? `${types} 个类型 · ${relationships} 条关系`
+      : `${types} types · ${relationships} relationships`;
+  }
+  if (diagramType === 'timeline') {
+    const events = Array.isArray(diagram?.events) ? diagram.events.length : 0;
+    const lanes = Array.isArray(diagram?.lanes) ? diagram.lanes.length : 0;
+    return isZh
+      ? `${events} 个事件${lanes ? ` · ${lanes} 条泳道` : ''}`
+      : `${events} events${lanes ? ` · ${lanes} lanes` : ''}`;
   }
   const states = Array.isArray(diagram?.states) ? diagram.states.length : 0;
   const transitions = Array.isArray(diagram?.transitions) ? diagram.transitions.length : 0;
