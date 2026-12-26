@@ -111,6 +111,17 @@ test('explainer author families preserve literal values and normalize typed publ
   assert.equal(blocks.at(-1).text,"-const tag = '<old>'; // | literal\n+const tag = '<new>'; // $HOME");
 });
 
+test('parenthesized numbers parse as an ordered list like dotted numbers',()=>{
+  const items=['Stop the workers','Back up the database','Run the migration'];
+  for(const marker of ['.',')']){
+    const result=parse(draft(items.map((item,index)=>`${index+1}${marker} ${item}`).join('\n')));
+    const block=result.document.panels[0].blocks[0];
+    assert.equal(block.type,'list');assert.equal(block.ordered,true);assert.deepEqual(block.items,items);
+  }
+  const afterProse=parse(draft('Run these in order:\n1) Stop the workers\n2) Run the migration'));
+  assert.deepEqual(afterProse.document.panels[0].blocks.map(block=>block.type),['prose','list']);
+});
+
 test('automatic heading IDs survive insertion and duplicate headings offer an explicit repair',()=>{
   const original=parse('# Title\n\nAnswer.\n\n## What is A?\n\nA text.\n\n## What is B?\n\nB text.');
   const inserted=parse('# Title\n\nAnswer.\n\n## What is C?\n\nC text.\n\n## What is A?\n\nA text.\n\n## What is B?\n\nB text.');
