@@ -76,6 +76,7 @@ export function createArchitectureRouter(components, connections, {
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
   preferredCandidates, reservedSides,
+  spaciousLabels = false,
 } = {}) {
   return createRouter(components, connections, {
     acceptsBypass,
@@ -101,7 +102,7 @@ export function createArchitectureRouter(components, connections, {
     readabilityBottomMargin: fixedCanvas ? 0 : 24,
     frames,
     labelRectFor: (conn, points, { routes, labels }) => (conn.label ? reservedLabelRect({
-      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points)) },
+      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points), { spacious: spaciousLabels }) },
       points,
       routes: routes.map((route, index) => ({ relationIndex: index, points: route })),
       labels,

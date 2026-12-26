@@ -406,12 +406,12 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   });
 }
 
-export function connectionLabelTextFit(conn, width, parts, leading) {
-  if (parts) return { fontSize: leading ? 11 : 8, fit: '' };
+export function connectionLabelTextFit(conn, width, parts, leading, { spacious = false } = {}) {
+  if (parts) return { fontSize: leading ? (spacious && parts.length === 1 ? 11.5 : 11) : 8, fit: '' };
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
-  const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
-  const preferredSize = 10;
+  const availableWidth = width - (spacious ? 8 : 4) - changeEdgeLabelExtraWidth(conn);
+  const preferredSize = spacious ? 11.5 : 10;
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
@@ -420,7 +420,7 @@ export function connectionLabelTextFit(conn, width, parts, leading) {
     // for platform font differences and round the fitted size down.
     const lastLatin1CodePoint = 0xff;
     const widthInEms = [...label].reduce((sum, glyph) => sum + (glyph.codePointAt(0) <= lastLatin1CodePoint ? 0.6 : 1.1), 0);
-    fontSize = Math.max(8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
+    fontSize = Math.max(spacious ? 10.5 : 8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
   }
   const fit = mono && minimumNodeTextWidth(label, preferredSize) > availableWidth
     ? ` textLength="${availableWidth}" lengthAdjust="spacingAndGlyphs"`
@@ -496,8 +496,8 @@ export function componentTextRows(c, drilldowns) {
 }
 
 export function createArchitectureComposition({
-  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
-  architectureLegendEntries, boundaryLayout,
+  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, adaptiveGrid = false,
+  automaticLabelOwnershipMargin, architectureLegendEntries, boundaryLayout,
 }) {
   const { boundsFor, resolveBoundaryTitles, autoViewBoxFor } = boundaryLayout;
 
@@ -570,8 +570,8 @@ export function createArchitectureComposition({
     const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station, labelBox }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
       // A moved label box already carries its original typography.
-      ...(labelBox ?? (station ? { ...station, leading: 16 }
-        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)))),
+      ...(labelBox ?? (station ? { ...station, leading: adaptiveGrid ? 15 : 16 }
+        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points), { spacious: adaptiveGrid }))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};

@@ -60,17 +60,18 @@ ${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > 
           ${darkModern} [data-node-card] > text[data-node-label] { fill: #f1f5f9; }
           ${darkModern} [data-node-card] > text[data-detail="context"] { fill: #a6b7cc; }
           ${root} [data-node-card] .semantic-sigil { stroke-width: 1.45; }
-${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 22%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 52%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
-${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 14%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 36%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 24%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 58%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 15%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 38%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
           ${modern} .a-emphasis { stroke-width: 1.85px; }
           ${modern} .a-default { stroke-width: 1.25px; opacity: .88; }
           ${modern} .a-security { stroke-width: 1.55px; stroke-dasharray: 5 4; }
           ${modern} .a-dashed { stroke-width: 1.4px; stroke-dasharray: 4 4; }
-          ${modern} :is(${edgePill}, ${edgePill}[data-pill-multiline]) { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .54; }
-          ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .62; }
-          ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .64; }
-          ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .6; }
-          ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #cbd5e1; }
+          ${modern} ${edgePill} { rx: 10px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
+          ${modern} ${edgePill}[data-pill-multiline] { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
+          ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .64; }
+          ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .66; }
+          ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .62; }
+          ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #e2e8f0; }
           ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; font-size: 11.5px; }
           ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
         </style>`;

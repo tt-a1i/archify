@@ -441,7 +441,7 @@ test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles
   assert.match(svg, /data-frame-tone="frontend"/);
   assert.match(svg, /data-frame-tone="cloud"/);
   assert.match(svg, /data-frame-tone="database"/);
-  assert.match(svg, /scale\(1\.416/);
+  assert.match(svg, /scale\(1\.5\)/);
   assert.match(svg, /rx="10" class="c-frontend"/);
   assert.doesNotMatch(svg, /data-sigil-anchor=""/);
   assert.doesNotMatch(svg, /marker-start="url\(#edge-port-/);

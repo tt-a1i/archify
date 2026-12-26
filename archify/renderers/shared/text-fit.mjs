@@ -96,7 +96,7 @@ export function nodeLabelLayout(node, fonts, {
   const useSpaciousTile = spaciousTile && icon !== 'none' && !step && height >= 68 && width >= 176;
   const canStack = !useSpaciousTile && !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
-  const spaciousScale = (height >= 68 ? 34 : 30) / SIGIL_BADGE_SIZE;
+  const spaciousScale = (height >= 68 ? 36 : 30) / SIGIL_BADGE_SIZE;
   const tileScale = useSpaciousTile
     ? Math.min(maxTileScale ?? spaciousScale, spaciousScale)
     : Math.min(maxTileScale ?? 1, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));

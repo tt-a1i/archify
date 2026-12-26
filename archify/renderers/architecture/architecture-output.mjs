@@ -329,15 +329,19 @@ export function createArchitectureOutput({
   function renderConnectionLabel(conn, index) {
     const box = connectionLabelBox(conn);
     if (!box) return '';
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts, box.leading);
+    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts, box.leading, { spacious: adaptiveGrid });
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
     const multiline = box.parts?.length > 1;
     // On a multi-line label a semicircular end would cut behind the
-    // first and last rows. Keep the same corner as a single text row.
-    const pill = edgeLabelPillAttrs(adaptiveGrid ? 16 : (multiline ? (box.leading ? 22 : 14) : box.height), conn.variant);
+    // first and last rows. Keep a full capsule on single-line grid pills.
+    const pill = edgeLabelPillAttrs(
+      adaptiveGrid ? (multiline ? 16 : box.height) : (multiline ? (box.leading ? 22 : 14) : box.height),
+      conn.variant,
+    );
+    const textY = adaptiveGrid && !multiline ? box.y + box.height / 2 + fontSize * 0.35 : box.ly;
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
-          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
+          <text x="${box.lx}" y="${textY}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
         </g>`;
   }
 

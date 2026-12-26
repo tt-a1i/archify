@@ -4,7 +4,7 @@ export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, v
 export const gridStationGaps = { start: 10, tip: 16, border: 6, verticalStart: 8, verticalTip: 15 };
 // Wrap at the ordinary gap. Allow an indivisible path segment up to
 // one extra departure inset before asking the router for a detour.
-const preferredGapX = 126;
+const preferredGapX = 116;
 export const maxGapX = preferredGapX + gridStationGaps.start;
 export const gridMargin = 40;
 export const gridTopMargin = 20;
@@ -33,22 +33,23 @@ function advance(text, font) {
   return em * font;
 }
 
-export function gridCardSize(c, { dense = false } = {}) {
+export function gridCardSize(c, { dense = false, compactRows = false } = {}) {
   const drilldown = c.href || c.drilldowns?.length;
   const rich = Boolean(c.sublabel || c.tag);
-  // Rich adaptive-grid cards pair a 34px rounded-square icon tile with
-  // an aligned single-line title + subtitle column (~72px horizontal chrome).
-  const chrome = rich ? (dense ? (drilldown ? 80 : 66) : (drilldown ? 86 : 72)) : (drilldown ? 62 : 48);
+  // Rich adaptive-grid cards pair a 36px rounded-square icon tile with
+  // an aligned single-line title + subtitle column (~74px horizontal chrome).
+  const chrome = rich ? (dense ? (drilldown ? 80 : 66) : (drilldown ? 88 : 74)) : (drilldown ? 62 : 48);
   const subtitle = advance(c.sublabel, dense ? 11 : 11.5);
   const richFloor = dense ? 192 : 220;
-  const subtitleCap = dense ? 198 : 248;
+  const subtitleCap = dense ? 198 : 244;
   const width = Math.max(
     rich ? richFloor : 120,
     advance(c.label, 14) + (c.brand ? chrome + 20 : chrome),
     Math.min(subtitleCap, subtitle + chrome), subtitle / 2 + chrome,
     advance(c.tag, 10) + chrome,
   );
-  const height = c.tag ? 80 : c.sublabel ? (drilldown ? 72 : 70) : 60;
+  const baseSublabelH = compactRows ? 70 : 76;
+  const height = c.tag ? (compactRows ? 80 : 86) : c.sublabel ? (drilldown ? baseSublabelH + 2 : baseSublabelH) : 60;
   return [Math.min(Math.ceil(width), 256), height];
 }
 
@@ -80,10 +81,10 @@ function captionLines(text, budget) {
 
 export function gridStation(edge, horizontal) {
   const prefix = edge.change && edge.change !== 'unchanged' ? 12 : 0;
-  const padding = 14 + prefix;
-  const budget = horizontal ? preferredGapX - 2 * gridStationGaps.tip - padding : preferredGapX - padding;
+  const padding = 18 + prefix;
+  const budget = horizontal ? preferredGapX - 2 * gridStationGaps.tip - padding + 10 : preferredGapX - padding;
   const parts = captionLines(edge.label, budget);
   const height = (parts.length > 1 ? 15 * parts.length + 7 : 22);
-  const width = Math.max(2 * height, ...parts.map(line => Math.ceil(advance(line, 11)) + padding));
+  const width = Math.max(2 * height, ...parts.map(line => Math.ceil(advance(line, 11.5)) + padding));
   return { parts, width, height };
 }

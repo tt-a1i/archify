@@ -38,7 +38,7 @@ function boundaryLabelWidth(label, fontSize, padding = 10) {
 
 export function measureBoundaryTitle(boundary, minimumFontSize) {
   const straddlesTop = Boolean(boundary.straddlesTop);
-  const pillPad = straddlesTop ? 28 : 10;
+  const pillPad = straddlesTop ? 32 : 10;
   const availableWidth = Math.max(0, boundary.width - layout.boundaryLabelFrameInset * 2);
   const units = textUnits(boundary.label);
   const fitted = units > 0
@@ -52,7 +52,7 @@ export function measureBoundaryTitle(boundary, minimumFontSize) {
   const desiredWidth = boundaryLabelWidth(boundary.label, fontSize, pillPad);
   const width = Math.min(availableWidth, desiredWidth);
   if (straddlesTop) {
-    const height = Math.max(24, Math.ceil(fontSize + 11));
+    const height = Math.max(24, Math.ceil(fontSize + 12));
     const centeredX = boundary.x + Math.max(layout.boundaryLabelFrameInset, (boundary.width - width) / 2);
     return {
       x: centeredX,
@@ -163,7 +163,7 @@ function boundaryRect(boundary, boxes, {
     width: maxX + pad - x,
     height: maxY + bottom - y,
     memberTop: minY,
-    ...(adaptiveGrid && boundary.pad === undefined ? { titleFont: straddlesTop ? 11.5 : 11 } : {}),
+    ...(adaptiveGrid && boundary.pad === undefined ? { titleFont: straddlesTop ? 12 : 11 } : {}),
     ...(straddlesTop ? { straddlesTop: true } : {}),
     titleGap: (whollyInferred || adaptiveGrid) && boundary.pad === undefined ? layout.automaticTitleGap : layout.boundaryLabelClearance,
   };
@@ -220,7 +220,8 @@ export function createBoundaryLayout({
         maxY = Math.max(maxY, rect.y + rect.height);
       }
     }
-    let width = Math.ceil(maxX + layout.margin);
+    const rightMargin = adaptiveGrid && candidateBoundaries.length ? 26 : layout.margin;
+    let width = Math.ceil(maxX + rightMargin);
     let footprint = legendFootprint(architectureLegendEntries, {
       width: Math.max(1, width - layout.margin * 2),
       inlineTitleWidth: adaptiveGrid ? 62 : 0,

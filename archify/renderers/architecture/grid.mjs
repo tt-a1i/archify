@@ -46,9 +46,12 @@ export function planGrid(arch) {
   if (raw?.mode !== 'grid') return { grid: null };
   const cols = raw.cols ?? inferGridCols(arch.components);
   if (!usesAdaptiveGrid(arch)) return { grid: { ...DEFAULT_GRID, ...raw, cols } };
-  const colCount = new Set(arch.components.filter(hasGridCell).map(c => c.col)).size;
+  const gridCells = arch.components.filter(hasGridCell);
+  const colCount = new Set(gridCells.map(c => c.col)).size;
+  const rowCount = new Set(gridCells.map(c => c.row)).size;
   const dense = colCount >= 5;
-  const entries = arch.components.filter(hasGridCell).map(c => [c, c.size ?? gridCardSize(c, { dense })]);
+  const compactRows = rowCount >= 4;
+  const entries = gridCells.map(c => [c, c.size ?? gridCardSize(c, { dense, compactRows })]);
   const cells = new Map(entries.map(([c]) => [c.id, c]));
   const stations = new Map();
   for (const edge of arch.connections ?? []) {
@@ -122,8 +125,11 @@ export function planGrid(arch) {
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
       const topInset = beforeInsets.get(-1) ?? 0;
       // Framed row-0 grids keep top margin for above-frame bypasses;
-      // unframed top rows tighten vertical margin for cleaner 1440x900 fit.
-      const baseMargin = axis ? (topInset ? 38 : gridTopMargin) : gridMargin;
+      // 3-row grids keep airy top margin; 4-col framed grids trim outer X margin
+      // so the full diagram renders at ~100% 1:1 scale inside 1440x900.
+      const baseMargin = axis
+        ? (topInset ? 38 : (compactRows ? gridTopMargin : 28))
+        : (colCount >= 4 && topInset ? 24 : gridMargin);
       grid.origin[axis] = baseMargin + topInset;
     }
     const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
@@ -138,16 +144,17 @@ export function planGrid(arch) {
       const rim = beforeRim === undefined && afterRim === undefined
         ? undefined
         : (beforeRim ?? 0) + (afterRim ?? 0);
+      const minRim = axis ? 28 : (colCount >= 4 ? 20 : 30);
       track.gap = raw[gap] !== undefined
         ? raw[gap] + cellPitchBuffer
-        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 28 : 30, rim));
+        : track.gap + (rim === undefined ? 0 : Math.max(minRim, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
     }
     return result;
   }
-  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 90);
-  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 70);
+  grid.columns = tracks(0, 'col', 'cellW', 'gapX', colCount >= 4 ? 82 : 90);
+  grid.rows = tracks(1, 'row', 'cellH', 'gapY', compactRows ? 70 : 76);
   return { grid, stations };
 }
 
