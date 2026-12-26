@@ -452,7 +452,7 @@ export function componentTextRows(c, drilldowns) {
   const { rows, sigil, lines } = layout;
   if (lines === 3 && rows.tag.font >= 10) rows.tag.y += 1;
   // On spacious cards, wrap an unusually long subtitle inside the right text
-  // column while keeping the 30px icon tile vertically centered on the left.
+  // column while keeping the 36px icon tile vertically centered on the left.
   if (spaciousTile && !sigil.titleAnchor && c.height >= 72) {
     const details = [rows.sublabel, rows.tag].filter(Boolean);
     if (details.length) {

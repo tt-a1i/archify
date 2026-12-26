@@ -357,7 +357,10 @@ export function createBoundaryLayout({
     // offsets would put its shorter, wrapped mask outside the frame.
     const wrappedX = gapOnRail(wrapped.y, wrapped)
       ?? (clear(left, wrapped.y, wrapped) ? left : undefined);
-    if (wrappedX !== undefined) Object.assign(title, wrapped, { x: wrappedX });
+    if (wrappedX !== undefined) {
+      Object.assign(title, wrapped, { x: wrappedX });
+      delete title.straddlesTop;
+    }
   }
 
   function layoutBoundaryTitles(rawBoundaries, minimumFontSize, scene) {
@@ -387,12 +390,14 @@ export function createBoundaryLayout({
           (min, blocker) => Math.min(min, blocker.y - layout.boundaryLabelRailGap - title.height),
           Infinity,
         );
+        delete title.straddlesTop;
       }
       // The top rail can run out of space even after reducing its inset,
       // e.g. a pinned card or multiple titles stacked over the same card.
       if (fitCanvas && title.y < layout.boundaryLabelFrameInset) {
         const inset = layout.boundaryLabelFrameInset;
         title.y = boundary.y + boundary.height - title.height - inset;
+        delete title.straddlesTop;
         for (const blocker of [...scene.boxes.values(), ...placedTitles].sort((a, b) => a.y - b.y)) {
           if (rectsOverlap(title, blocker, inset)) title.y = blocker.y + blocker.height + inset;
         }

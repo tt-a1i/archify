@@ -407,7 +407,7 @@ test('combining marks and variation selectors stay normalized and back-to-back b
   assert.ok(report.groups[1].x - (report.groups[0].x + report.groups[0].width) >= baseGap);
 });
 
-test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles, and styles dashed straddling regions', () => {
+test('adaptive grid visual craft harmonizes rich tracks, renders 36px icon tiles, and styles dashed straddling regions', () => {
   const spec = diagram([
     { id: 'ui', type: 'frontend', icon: 'globe', label: 'Web UI', sublabel: 'React workbench', row: 0, col: 0 },
     { id: 'api', type: 'backend', icon: 'server', label: 'HTTP API', sublabel: 'Routes & static', row: 1, col: 0 },
@@ -448,4 +448,32 @@ test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles
   assert.match(svg, /class="grid-footer-rule"/);
   assert.match(svg, /data-pill-multiline/);
   assert.match(svg, /data-boundary-label=""[^>]*text-anchor="middle"/);
+});
+
+test('overlapping unpadded adaptive regions clear straddlesTop when relocating displaced titles', () => {
+  const spec = diagram([
+    { id: 'top', type: 'frontend', icon: 'globe', label: 'Web UI', sublabel: 'Browser client', row: 0, col: 0 },
+    { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'Request router', row: 1, col: 0 },
+    { id: 'db', type: 'database', icon: 'database', label: 'SQLite', sublabel: 'WAL store', row: 1, col: 1 },
+  ], [
+    { from: 'top', to: 'api', label: 'HTTP', variant: 'emphasis' },
+    { from: 'api', to: 'db', label: 'SQL' },
+  ], [
+    region('Top primary', 'top'),
+    region('Top secondary', 'top'),
+    region('Backend primary', 'api', 'db'),
+    region('Backend secondary', 'api', 'db'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { groups } = plan.buildLayoutReport({ format: 'v2' });
+  const byLabel = new Map(groups.map(group => [group.label, group]));
+  for (const label of ['Top secondary', 'Backend secondary']) {
+    const frame = byLabel.get(label);
+    const title = frame.title_rect;
+    assert.ok(
+      title.y >= frame.y - 1e-9 && title.y + title.height <= frame.y + frame.height + 1e-9,
+      `expected displaced title "${label}" inside its expanded frame, got title ${title.y}..${title.y + title.height} vs frame ${frame.y}..${frame.y + frame.height}`,
+    );
+  }
 });
