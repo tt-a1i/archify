@@ -1,9 +1,10 @@
 import { stackCardRows } from './layered-text.mjs';
+import { routeLayers } from './layered-routing.mjs';
 import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPath, connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
-import { gridLayout, resolveComponentPos } from './grid.mjs';
+import { planGrid, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
@@ -38,8 +39,6 @@ import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
 export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy, prepared, placementMemo } = {}) {
-  const grid = gridLayout(arch);
-
   const LEGEND_CATALOG = [
     'frontend',
     'backend',
@@ -50,6 +49,8 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     'external',
   ].map((kind) => ({ kind, label: i18nText(arch.meta.locale, `legend.architecture.${kind}`) }));
 
+  const { grid, stations } = planGrid(arch);
+  const adaptiveGrid = Boolean(grid?.columns);
   function automaticComponentSize(c) {
     const hasDrilldown = resolveNodeDrilldowns(c).length > 0;
     const titleFont = scalableComponentText.test(c.label) ? 12 : 11;
@@ -57,17 +58,19 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
     const titleInset = Math.max(componentTextFit.titleCornerClearance,
       layout.defaultW - brandLabelFitWidth(c, layout.defaultW));
+    const padding = nodeTextFit.horizontalPadding;
     const width = Math.ceil(Math.max(
       layout.defaultW,
-      minimumNodeTextWidth(c.label, titleFont) + titleInset + nodeTextFit.horizontalPadding,
-      minimumNodeTextWidth(c.sublabel, sublabelFont) + nodeTextFit.horizontalPadding,
+      minimumNodeTextWidth(c.label, titleFont) + titleInset + padding,
+      minimumNodeTextWidth(c.sublabel, sublabelFont) + padding,
       minimumNodeTextWidth(c.tag, componentTextFit.tagPreferred)
         + (hasDrilldown ? 2 * componentTextFit.drilldownInset : nodeTextFit.horizontalPadding),
     ));
     // Leave space for neighboring cards and routes. Text that cannot fit at the
     // legible minimum within this width still gets the usual overflow diagnostics.
     const maxAutomaticComponentWidth = 256;
-    return [Math.min(width, maxAutomaticComponentWidth), c.sublabel && (c.tag || hasDrilldown) ? 72 : layout.defaultH];
+    const height = c.sublabel && (c.tag || hasDrilldown) ? 72 : layout.defaultH;
+    return [Math.min(width, maxAutomaticComponentWidth), height];
   }
 
   const auto = arch.layout?.mode === 'auto';
@@ -75,9 +78,16 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
-  const sizedComponents = asArray(arch.components).map(c => [
-    c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
-  ]);
+  const sizedComponents = asArray(arch.components).map(c => {
+    if (c.size) return [c, c.size];
+    if (auto) return [c, automaticComponentSize(c)];
+    const size = [layout.defaultW, layout.defaultH];
+    if (adaptiveGrid) {
+      if (grid.cellW === undefined) size[0] = grid.columns[c.col]?.size ?? size[0];
+      if (grid.cellH === undefined) size[1] = grid.rows[c.row]?.size ?? size[1];
+    }
+    return [c, size];
+  });
   const connections = asArray(arch.connections);
   const automaticRoutes = connections.every(conn => hasAutomaticRouteGeometry(conn)
     && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
@@ -165,7 +175,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       }
     }
   }
-  const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
+  const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile || adaptiveGrid);
 
   // Change-marked reviews also keep routes off boundary titles (and their change
   // badge) even without a quality profile; unmarked diagrams keep legacy titles.
@@ -197,7 +207,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
 
   const boundaryLayout = createBoundaryLayout({
     enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, architectureLegendEntries, arch,
-    whollyInferred, changeMarkedDiagram,
+    whollyInferred, changeMarkedDiagram, adaptiveGrid,
   });
   const { boundsFor } = boundaryLayout;
 
@@ -343,6 +353,24 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return validateScene(originalScene, candidate, options);
   }
 
+  // Plan ports and captions together on the authored rows. Fall back to
+  // the general router when a lane cannot be assigned or validated.
+  function tryGridRoutes() {
+    if (!adaptiveGrid || !automaticRoutes || !connections.length || connections.length > 64
+        || components.size > 40 || routable.size !== arch.components.length
+        || connections.some(c => c.width || c.from === c.to || !canRoute(c))) return;
+    const boxes = new Map([...components].map(([id, c]) => [id, { ...c, rank: c.row }]));
+    const rows = Object.values(grid.rows).map(({ start, size }) => ({ y: start, bottom: start + size }));
+    const candidate = routeLayers({ boxes, rows, stations, grid: true }, connections, state.rawBoundaries);
+    if (!candidate) return;
+    const scene = resolveConnectionComposition(components, candidate.pathFor, state.rawBoundaries);
+    if (!changeMarkedDiagram) sceneTools.finishFrameTitles(scene);
+    if (!validatesCandidateScene(scene, candidate)) return;
+    state.router = candidate;
+    state.placementSettled = true;
+    return scene;
+  }
+
   function tryHubTrunks() {
     if (!auto || arch.meta?.viewBox || !automaticRoutes || connections.length > 64
         || !connections.every(canRoute) || components.size !== arch.components.length) return;
@@ -387,7 +415,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
     : measured ? measured.next
     : wrappedRanks ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries))
-      : (placementStrategy && placementStrategy !== 'balanced-hub' ? undefined : tryHubTrunks()) ?? chooseAutomaticPlacement();
+      : tryGridRoutes() ?? (placementStrategy && placementStrategy !== 'balanced-hub' ? undefined : tryHubTrunks()) ?? chooseAutomaticPlacement();
 
   function refinePlacement() {
     const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)

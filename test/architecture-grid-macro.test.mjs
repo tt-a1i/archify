@@ -1,0 +1,408 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
+import { gridLayout, resolveComponentPos, validateGridPlacement } from '../archify/renderers/architecture/grid.mjs';
+import { frameBorderSegments, polylineSegments, rectsOverlap, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+
+function card(id, row, col, type = 'backend') {
+  return { id, type, row, col, label: id, sublabel: '处理请求与返回结果' };
+}
+
+function diagram(components, connections = [], boundaries = []) {
+  return {
+    meta: { title: 'Service grid', locale: 'zh-CN', quality_profile: 'showcase' },
+    layout: { mode: 'grid' }, components, connections, boundaries,
+  };
+}
+
+function region(label, ...wraps) {
+  return { kind: 'region', label, wraps };
+}
+
+test('grid tracks fit their cards and reserve only the gutters crossed by captions and frames', () => {
+  const spec = diagram([
+    { id: 'x', type: 'frontend', label: 'X', row: 0, col: 0 },
+    card('gateway', 0, 1), card('store', 0, 2, 'database'),
+    { ...card('service', 1, 1), sublabel: 'Read messages and receipts', tag: 'v2' },
+    card('cache', 1, 2, 'database'),
+  ], [{ from: 'gateway', to: 'store', label: '保存请求并返回版本' }]);
+  const layout = () => compileArchitecture(spec).buildLayoutReport({ format: 'v2' });
+  const bare = layout();
+  const [tiny, gateway, store, service] = bare.nodes;
+  assert.equal(tiny.width, 120);
+  assert.equal(tiny.height, gateway.height);
+  assert.ok(service.width > store.width && store.width >= 170);
+  assert.ok(service.height > gateway.height);
+  assert.equal(service.width, gateway.width);
+  const shortGap = gateway.x - tiny.x - tiny.width;
+  const longGap = store.x - gateway.x - gateway.width;
+  assert.ok(shortGap >= 90 && longGap > shortGap);
+  assert.ok(longGap >= bare.edges[0].label_rect.width + 28);
+  spec.boundaries = [region('Persistence', 'store', 'cache')];
+  const framed = layout();
+  const [first, second, third] = framed.nodes;
+  assert.equal(second.x - first.x - first.width, shortGap);
+  assert.ok(third.x - second.x - second.width >= longGap + 28);
+});
+
+test('one pinned card preserves legacy grid positions and leaves its neighbor clear', () => {
+  const spec = diagram([
+    { id: 'a', type: 'backend', label: 'A', row: 0, col: 0 },
+    { id: 'b', type: 'backend', label: 'B', row: 0, col: 1 },
+    { id: 'pin', type: 'backend', label: 'Pinned', pos: [350, 80] }]);
+  const grid = gridLayout(spec);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { components } = plan.buildLayoutReport();
+  assert.deepEqual(components.map(c => [c.x, c.y]), [[40, 80], [200, 80], [350, 80]]);
+  assert.deepEqual(spec.components.map(c => resolveComponentPos(c, grid)), components.map(c => [c.x, c.y]));
+});
+
+test('authored pitch and explicit geometry survive full and partial grid overrides', () => {
+  const spec = diagram([
+    card('a', 0, 0), { ...card('b', 1, 1), size: [158, 70] },
+    { ...card('pin', 0, 0), pos: [671, 220], size: [155, 54] },
+  ]);
+  Object.assign(spec.layout, { origin: [37, 51], cols: 2, cellW: 180, cellH: 80, gapX: 31, gapY: 41 });
+  const fixed = compileArchitecture(spec).buildLayoutReport();
+  assert.deepEqual(fixed.layout, spec.layout);
+  const [, b, pin] = fixed.components;
+  assert.deepEqual([b.x, b.y, b.width, b.height], [248, 172, 158, 70]);
+  assert.deepEqual([pin.x, pin.y, pin.width, pin.height], [671, 220, 155, 54]);
+  delete spec.layout.cellH;
+  delete spec.layout.gapY;
+  const [, mixed, pinned] = compileArchitecture(spec).buildLayoutReport().components;
+  assert.deepEqual([mixed.x, mixed.y, pinned.x, pinned.y], [248, 155, 671, 220]);
+  spec.components.pop();
+  const { nodes: [a, lower], layout_meta } = compileArchitecture(spec).buildLayoutReport({ format: 'v2' });
+  assert.deepEqual([a.x, a.y, lower.x], [37, 51, 248]);
+  assert.deepEqual(resolveComponentPos(spec.components[1], gridLayout(spec)), [lower.x, lower.y]);
+  assert.ok(lower.y - a.y - a.height >= 80);
+  assert.equal(layout_meta.grid.gapX, 31);
+  assert.equal(layout_meta.grid.cellW, 180);
+});
+
+test('automatic canvases keep wide frame titles on screen without moving authored cards', () => {
+  for (const fixed of [false, true]) {
+    const first = fixed ? { id: 'a', type: 'backend', label: 'A', pos: [20, 22] } : card('a', 0, 0);
+    const spec = diagram([first], [], [region('Repository and authorization service boundaries for internal and external clients', 'a')]);
+    if (fixed) delete spec.layout;
+    else spec.layout.origin = [16, 30];
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    const { nodes: [node], groups: [frame] } = plan.buildLayoutReport({ format: 'v2' });
+    assert.deepEqual([node.x, node.y], fixed ? first.pos : spec.layout.origin);
+    assert.ok(frame.x >= 0 && frame.y >= 0);
+    assert.ok(frame.title_rect.x >= frame.x && frame.title_rect.y >= frame.y);
+    assert.ok(!rectsOverlap(node, frame.title_rect));
+  }
+});
+
+test('a second frame title stays clear when stacking above a pinned card would leave the canvas', () => {
+  const spec = diagram([
+    { id: 'a', type: 'backend', label: 'A', pos: [40, 30] },
+    { id: 'b', type: 'backend', label: 'B', pos: [260, 30] },
+  ], [], [region('Application', 'a', 'b'), region('Server', 'a')]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { groups } = plan.buildLayoutReport({ format: 'v2' });
+  assert.ok(groups.every(g => g.y >= 0 && g.title_rect.y >= g.y));
+  assert.ok(!rectsOverlap(groups[0].title_rect, groups[1].title_rect));
+});
+
+test('wrapped replies reserve two straight lanes even between short single-letter cards', () => {
+  const cards = ['a', 'b', 'c'].map((id, row) => ({ id, row, col: 0, label: id, type: 'backend' }));
+  const spec = diagram(cards, [], [region('Services', 'a', 'b', 'c')]);
+  const [tiny] = compileArchitecture(spec).buildLayoutReport().components;
+  assert.deepEqual([tiny.width, tiny.height], [120, 60]);
+  spec.connections = [
+    { from: 'a', to: 'b', label: 'Update application status' },
+    { from: 'b', to: 'a', label: 'Confirm application status' },
+    { from: 'b', to: 'c', label: 'Read' },
+  ];
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { nodes: [a, b, c], edges } = plan.buildLayoutReport({ format: 'v2' });
+  assert.ok(a.width > tiny.width);
+  assert.ok(b.y - a.y - a.height > c.y - b.y - b.height);
+  assert.ok(edges.every(e => e.points.length === 2));
+  assert.ok(!rectsOverlap(edges[0].label_rect, edges[1].label_rect, 4));
+});
+
+test('different authored sizes keep facing ports aligned in measured tracks', () => {
+  const spec = diagram([
+    { ...card('gateway', 0, 0), size: [200, 60] },
+    { ...card('log', 0, 1), size: [180, 80] },
+    { ...card('db', 1, 0), size: [170, 70] },
+  ], [{ from: 'gateway', to: 'log', label: 'Write' }, { from: 'gateway', to: 'db', label: 'Read' }]);
+  const { nodes, edges } = compileArchitecture(spec).buildLayoutReport({ format: 'v2' });
+  assert.deepEqual(nodes.map(c => [c.width, c.height]), spec.components.map(c => c.size));
+  assert.ok(edges.every(edge => edge.points.length === 2));
+});
+
+function serviceGrid() {
+  const pair = (from, to, label, reply) => [{ from, to, label }, { from: to, to: from, label: reply }];
+  return diagram([
+    card('reader', 0, 0, 'frontend'), card('admin', 0, 1, 'frontend'), card('editor', 0, 2, 'frontend'),
+    card('stream', 1, 0), card('api', 1, 1), card('docs', 1, 2), card('files', 1, 3, 'database'),
+    card('runtime', 2, 0), card('auth', 2, 1, 'security'), card('jobs', 2, 2), card('db', 2, 3, 'database'),
+    card('runner', 3, 0, 'external'), card('queue', 3, 1, 'messagebus'),
+  ], [
+    ...pair('reader', 'stream', '订阅事件', '推送内容'), ...pair('admin', 'api', 'HTTP 请求', '返回主页'),
+    ...pair('editor', 'docs', 'GET / PUT', '通知更新'), ...pair('stream', 'runtime', '请求', '输出'),
+    ...pair('docs', 'files', '写入与替换', '文件通知'), ...pair('runtime', 'runner', '运行', '退出'),
+    ...pair('auth', 'queue', '发送回执', '处理结果'),
+    { from: 'auth', to: 'jobs', label: '验证后提交' }, { from: 'jobs', to: 'db', label: '记录与提交' },
+    { from: 'runner', to: 'queue', label: '发送' },
+    { from: 'api', to: 'runtime', label: '启动' }, { from: 'jobs', to: 'runtime', label: '分派与执行' },
+  ], [
+    region('Application', 'stream', 'api', 'docs', 'runtime', 'auth', 'jobs'),
+    region('Storage', 'files', 'db'), region('Worker services', 'runner', 'queue'),
+  ]);
+}
+
+test('a multi-region landscape grid keeps neighbor links straight and pills clear of frames and titles', () => {
+  const spec = serviceGrid();
+  const original = structuredClone(spec);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { viewBox: [width, height], nodes, groups, edges } = plan.buildLayoutReport({ format: 'v2' });
+  assert.ok(width >= 1150 && width <= 1380 && height >= 580 && height <= 760, [width, height].join(' × '));
+  assert.ok(width / height >= 1.65 && width / height <= 2.2);
+  const byId = new Map(nodes.map(c => [c.id, c]));
+  const report = plan.buildLayoutReport();
+  const grid = gridLayout(spec);
+  for (const [i, c] of nodes.entries()) {
+    assert.deepEqual(resolveComponentPos(c, report.layout), [c.x, c.y]);
+    assert.deepEqual(resolveComponentPos(spec.components[i], grid), [c.x, c.y]);
+  }
+  const gaps = ['reader', 'stream', 'runtime', 'runner'].map(id => byId.get(id));
+  const [top, middle, bottom] = gaps.slice(1).map((c, i) => c.y - gaps[i].y - gaps[i].height);
+  assert.ok(middle >= 80 && Math.min(top, bottom) >= middle + 28);
+  const borders = groups.flatMap(frameBorderSegments);
+  for (const { from, to, points, label_rect: pill } of edges) {
+    const a = byId.get(from), b = byId.get(to);
+    if (Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1) {
+      assert.equal(points.length, 2, `${from} → ${to}`);
+      const axis = a.row === b.row ? 1 : 0;
+      assert.equal(points[0][axis], points[1][axis]);
+      assert.equal(points[0][axis], axis ? pill.y + pill.height / 2 : pill.x + pill.width / 2);
+    }
+    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 8), `${from} → ${to}`);
+    assert.ok(edges.every(e => e.label_rect === pill || !rectsOverlap(pill, e.label_rect, 4)));
+    for (const { title_rect: title, y } of groups) {
+      assert.ok(title.y >= y + 6 && title.y < y + 32);
+      assert.ok(polylineSegments(points).every(line => segmentRectClearance(line, title) >= 8));
+    }
+  }
+  assert.deepEqual(architectureRouteAdvisories(plan.composition), []);
+  assert.deepEqual(spec, original);
+});
+
+test('multi-region frames and their badges use majority domain colors without restyling security groups', () => {
+  const spec = serviceGrid();
+  spec.boundaries.push({ kind: 'security-group', label: 'Clients', wraps: ['reader', 'admin', 'editor'] });
+  const svg = compileArchitecture(spec).renderSvg();
+  const frames = svg.match(/<rect data-graph-role="structural-frame"[^>]*>/g);
+  const titles = svg.match(/<g data-graph-role="structural-frame-label"[^>]*>/g);
+  for (const [index, tone] of ['cloud', 'database', 'external'].entries()) {
+    assert.match(frames[index], /class="c-region"/);
+    for (const node of [frames[index], titles[index]]) {
+      assert.match(node, /data-composition-frame-kind="region"/);
+      assert.ok(node.includes(`data-frame-tone="${tone}"`));
+    }
+  }
+  assert.match(frames[3], /class="c-security-group"/);
+  assert.doesNotMatch(frames[3] + titles[3], /data-frame-tone/);
+});
+
+test('inferred column counts respect both the schema ceiling and smaller authored limits', () => {
+  for (let col = 4; col < 12; col++) {
+    const spec = diagram([card('db', 0, col)]);
+    const grid = gridLayout(spec);
+    const problems = [];
+    validateGridPlacement(spec, grid, problems);
+    assert.deepEqual(problems, []);
+    assert.equal(grid.cols, col + 1);
+    assert.equal(compileArchitecture(spec).buildLayoutReport().layout.cols, grid.cols);
+  }
+  for (const cols of [undefined, 12, 4]) {
+    const limit = cols ?? 12;
+    const spec = diagram([card('db', 0, limit)]);
+    if (cols) spec.layout.cols = cols;
+    const problems = [];
+    validateGridPlacement(spec, gridLayout(spec), problems);
+    assert.equal(problems.length, 1);
+    assert.ok(problems[0].includes(`col ${limit} exceeds layout.cols ${limit} (valid: 0..${limit - 1})`));
+    assert.throws(() => compileArchitecture(spec).validateArchitecture(), /exceeds layout.cols/);
+  }
+});
+
+test('five columns leave room for readable two-line request and reply captions', () => {
+  const spec = diagram([
+    card('client', 0, 0), card('api', 0, 2), card('login', 0, 3),
+    card('guard', 1, 1), card('vault', 1, 2), card('orm', 1, 3), card('db', 1, 4),
+    card('ws', 2, 1), card('notify', 2, 2), card('push', 2, 3), card('relay', 2, 4),
+  ], [
+    { from: 'client', to: 'api', label: '登录、同步或更新密码库' },
+    { from: 'api', to: 'login', label: 'POST /api/login' },
+    { from: 'login', to: 'api', label: '签发 JWT 访问令牌' },
+    { from: 'guard', to: 'orm', label: '核对设备与用户身份' },
+    { from: 'guard', to: 'vault', label: '鉴权通过' },
+    { from: 'vault', to: 'orm', label: '读取可见条目或保存' },
+    { from: 'orm', to: 'db', label: 'SQL 读写' },
+    { from: 'vault', to: 'notify', label: '保存成功后通知' },
+    { from: 'notify', to: 'ws', label: '启用时逐用户发送' },
+    { from: 'notify', to: 'push', label: '启用且仅一名用户' },
+    { from: 'push', to: 'relay', label: '有设备才 POST' },
+  ], [region('Request processing', 'api', 'login', 'guard', 'vault', 'orm'),
+    region('Notifications', 'ws', 'notify', 'push')]);
+  for (const c of spec.components) c.sublabel = '按受影响用户分发修订信息';
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  assert.deepEqual(architectureRouteAdvisories(plan.composition), []);
+  const { viewBox: [width, height], groups, edges, layout_meta } = plan.buildLayoutReport({ format: 'v2' });
+  assert.ok(width <= 1600 && width / height < 2.8, `${width} × ${height}`);
+  const gaps = Object.values(layout_meta.grid.columns).slice(0, -1).map(c => c.gap);
+  assert.ok(gaps.every(gap => gap <= 164) && gaps[1] <= 132 && gaps[2] <= 132, gaps.join(', '));
+  const borders = groups.flatMap(frameBorderSegments);
+  for (const [index, { label_rect: pill }] of edges.entries()) {
+    const { parts } = plan.composition.labels[index];
+    assert.equal(parts.join(''), spec.connections[index].label);
+    assert.ok(parts.length <= 2);
+    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 8));
+    assert.ok(edges.every(e => e.label_rect === pill || !rectsOverlap(pill, e.label_rect, 4)));
+  }
+  for (const index of [1, 2]) {
+    assert.equal(edges[index].points.length, 2);
+    assert.equal(plan.composition.labels[index].parts.length, 2);
+  }
+  const [request, reply] = plan.composition.labels.slice(1, 3);
+  for (const token of ['POST', '/api/login']) assert.ok(request.parts.some(line => line.includes(token)));
+  assert.ok(reply.parts.some(line => line.includes('JWT')));
+  const fonts = [...plan.renderSvg().matchAll(/data-detail="context"[^>]*>\s*<rect [^>]*>\s*<text [^>]*font-size="([\d.]+)"/g)];
+  assert.equal(fonts.length, edges.length);
+  assert.ok(fonts.every(([, font]) => Number(font) * 1346 / width >= 9.2));
+});
+
+test('a cross-column bypass clears the frame around the intervening card', () => {
+  const spec = diagram([
+    card('notify', 0, 0), card('events', 0, 1), card('db', 0, 2),
+    card('hub', 1, 0), card('post', 1, 1),
+  ], [
+    { from: 'events', to: 'notify', label: '生成事件时' },
+    { from: 'notify', to: 'db', label: '写事件' },
+    { from: 'notify', to: 'hub', label: '匹配 Web 规则' },
+    { from: 'events', to: 'post', label: '分析结束' },
+    { from: 'post', to: 'hub', label: '首点或时间不早于上次' },
+  ], [region('事件与通知', 'notify', 'events')]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  assert.deepEqual(architectureRouteAdvisories(plan.composition), []);
+});
+
+test('legacy fixed viewBox, explicit via, and explicit labelAt preserve fixed-pitch grid positions', () => {
+  const pair = (colA, colB) => [
+    { id: 'a', type: 'backend', label: 'A', row: 0, col: colA },
+    { id: 'b', type: 'backend', label: 'B', row: 0, col: colB },
+  ];
+  const fixedCanvas = {
+    meta: { title: 'Fixed canvas grid', locale: 'en', viewBox: [360, 250] },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [],
+  };
+  const withVia = {
+    meta: { title: 'Explicit via grid', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [{ from: 'a', to: 'b', fromSide: 'right', toSide: 'left', via: [[180, 110]] }],
+  };
+  const withLabelAt = {
+    meta: { title: 'Explicit labelAt grid', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(1, 2),
+    connections: [{ from: 'a', to: 'b', label: 'Call', labelAt: [340, 104] }],
+  };
+  for (const [spec, expected] of [
+    [fixedCanvas, [[40, 80], [200, 80]]],
+    [withVia, [[40, 80], [200, 80]]],
+    [withLabelAt, [[200, 80], [360, 80]]],
+  ]) {
+    const grid = gridLayout(spec);
+    assert.equal(grid.columns, undefined);
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    const { components } = plan.buildLayoutReport();
+    assert.deepEqual(components.map(c => [c.x, c.y]), expected);
+    assert.deepEqual(spec.components.map(c => resolveComponentPos(c, grid)), expected);
+  }
+});
+
+test('explicit gapX: 0 without cellW preserves legacy cell pitch buffer and avoids overlap', () => {
+  for (const components of [
+    [
+      { id: 'a', type: 'backend', label: 'a', row: 0, col: 0 },
+      { id: 'b', type: 'backend', label: 'b', row: 0, col: 1 },
+    ],
+    [card('a', 0, 0), card('b', 0, 1)],
+  ]) {
+    const spec = {
+      meta: { title: 'Zero gapX grid', locale: 'en' },
+      layout: { mode: 'grid', gapX: 0 },
+      components,
+      connections: [],
+    };
+    const grid = gridLayout(spec);
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    const { nodes: [a, b], layout_meta } = plan.buildLayoutReport({ format: 'v2' });
+    assert.equal(layout_meta.grid.gapX, 0);
+    assert.equal(b.x - (a.x + a.width), 10);
+    assert.deepEqual(components.map(c => resolveComponentPos(c, grid)), [[a.x, a.y], [b.x, b.y]]);
+  }
+});
+
+test('large wraps arrays do not overflow the call stack during grid planning', () => {
+  const spec = diagram(
+    [card('a', 0, 0), card('b', 0, 1)],
+    [],
+    [{ kind: 'region', label: 'Large', wraps: Array(150000).fill('a') }],
+  );
+  const grid = gridLayout(spec);
+  assert.ok(grid.columns[0].start >= 40);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+});
+
+test('combining marks and variation selectors stay normalized and back-to-back boundaries sum rims', () => {
+  const widthFor = label => compileArchitecture(diagram([
+    { id: 'a', type: 'backend', label, row: 0, col: 0 },
+  ])).buildLayoutReport({ format: 'v2' }).nodes[0].width;
+  const nfc = widthFor('é'.repeat(8));
+  const nfd = widthFor('e\u0301'.repeat(8));
+  assert.equal(nfd, nfc);
+  assert.ok(nfc <= 140, `expected narrow accented card width, got ${nfc}`);
+  const cloud = widthFor('☁'.repeat(8));
+  const cloudEmoji = widthFor('☁️'.repeat(8));
+  assert.equal(cloudEmoji, cloud);
+  assert.ok(cloudEmoji <= 140, `expected non-inflated variation-selector width, got ${cloudEmoji}`);
+
+  const bare = compileArchitecture(diagram([card('a', 0, 0), card('b', 0, 1)]))
+    .buildLayoutReport({ format: 'v2' });
+  const baseGap = bare.nodes[1].x - (bare.nodes[0].x + bare.nodes[0].width);
+  const framed = compileArchitecture(diagram(
+    [card('a', 0, 0), card('b', 0, 1)],
+    [],
+    [
+      { kind: 'region', label: 'Left', wraps: ['a'], pad: 30 },
+      { kind: 'region', label: 'Right', wraps: ['b'], pad: 30 },
+    ],
+  ));
+  framed.validateArchitecture();
+  const report = framed.buildLayoutReport({ format: 'v2' });
+  const framedGap = report.nodes[1].x - (report.nodes[0].x + report.nodes[0].width);
+  assert.equal(framedGap, baseGap + 60);
+  assert.ok(report.groups[1].x - (report.groups[0].x + report.groups[0].width) >= baseGap);
+});
