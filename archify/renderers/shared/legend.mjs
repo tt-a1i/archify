@@ -101,6 +101,7 @@ export function legendFootprint(entries, {
   itemGap = DEFAULT_ITEM_GAP,
   lineGap = DEFAULT_LINE_GAP,
   swatchGap = DEFAULT_SWATCH_GAP,
+  inlineTitleWidth = 0,
 } = {}) {
   if (!entries.length) {
     return { measured: [], rows: [], rowCount: 0, minWidth: 0, extraHeight: 0 };
@@ -110,7 +111,7 @@ export function legendFootprint(entries, {
     width: measuredEntryWidth(entry, fontSize, entry.swatchGap ?? swatchGap),
   }));
   const rows = [[]];
-  let cursor = 0;
+  let cursor = inlineTitleWidth;
   for (const entry of measured) {
     const row = rows.at(-1);
     const required = (row.length ? itemGap : 0) + entry.width;
@@ -126,7 +127,7 @@ export function legendFootprint(entries, {
     measured,
     rows,
     rowCount: rows.length,
-    minWidth: measured.reduce((width, entry) => Math.max(width, entry.width), 0),
+    minWidth: measured.reduce((width, entry) => Math.max(width, entry.width), 0) + inlineTitleWidth,
     extraHeight: (rows.length - 1) * lineGap,
   };
 }
@@ -193,10 +194,15 @@ export function measureLegend(entries, {
   obstacles = [],
   unfit = 'error',
   diagramType = 'diagram',
+  inlineTitle = false,
+  locale,
 } = {}) {
   if (!entries.length) return { entries: [], rowCount: 0, titleY: null };
-  const footprint = legendFootprint(entries, { width, fontSize, itemGap, lineGap, swatchGap });
-  const overflowingEntries = footprint.measured.filter((entry) => entry.width > width);
+  const inlineTitleWidth = inlineTitle
+    ? Math.ceil(textUnits(translateMessage(locale, 'legend.title')) * 11 * TEXT_ADVANCE_EM) + 18
+    : 0;
+  const footprint = legendFootprint(entries, { width, fontSize, itemGap, lineGap, swatchGap, inlineTitleWidth });
+  const overflowingEntries = footprint.measured.filter((entry) => entry.width + (inlineTitle ? inlineTitleWidth : 0) > width);
   const [tooWide] = overflowingEntries;
   if (tooWide) {
     if (unfit === 'hide') return null;
@@ -214,8 +220,8 @@ export function measureLegend(entries, {
     }]);
   }
 
-  const titleY = baselineY - footprint.extraHeight - 20;
-  const legendTopY = titleY - 10;
+  const titleY = inlineTitle ? baselineY - footprint.extraHeight : baselineY - footprint.extraHeight - 20;
+  const legendTopY = titleY - (inlineTitle ? 12 : 10);
   // Only callers with a fixed canvas and a bottom-anchored legend opt in.
   // Placing the entire band below real routes also clears a label or segment
   // that the title would otherwise meet at the proposed height.
@@ -266,7 +272,7 @@ export function measureLegend(entries, {
 
   const positioned = [];
   footprint.rows.forEach((row, rowIndex) => {
-    let entryX = x;
+    let entryX = x + (inlineTitle && rowIndex === 0 ? inlineTitleWidth : 0);
     const baseline = baselineY - (footprint.rowCount - rowIndex - 1) * lineGap;
     for (const entry of row) {
       positioned.push({ ...entry, x: entryX, baseline, row: rowIndex });
@@ -315,14 +321,19 @@ export function measureLegend(entries, {
 // shared presentation, so callers that pass nothing keep their exact bytes.
 export function renderLegend({ entries, layout, renderSwatch, locale, labelClass = 't-muted', labelWeight = 500 }) {
   if (!entries.length) return '';
-  const measured = measureLegend(entries, layout);
+  const measured = measureLegend(entries, { ...layout, locale });
   if (!measured) return '';
   const hasInteractiveEntries = measured.entries.some((entry) => entry.interactive);
   const renderedFontSize = renderedLegendFontSize(measured.fontSize);
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
+  const divider = layout.inlineTitle
+    ? `          <line x1="${layout.x}" y1="${measured.titleY - 22}" x2="${layout.x + layout.width}" y2="${measured.titleY - 22}" class="grid-footer-rule"/>`
+    : '';
+  const titleCls = layout.inlineTitle ? 't-muted' : 't-primary';
   const parts = [
     `        <g${rootAttributes}>`,
-    `          <text x="${layout.x}" y="${measured.titleY}" class="t-primary" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
+    ...(divider ? [divider] : []),
+    `          <text x="${layout.x}" y="${measured.titleY}" class="${titleCls}" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
   ];
 
   for (const entry of measured.entries) {

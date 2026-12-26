@@ -429,8 +429,8 @@ test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles
   const heights = new Set(nodes.map(n => n.height));
   assert.equal(widths.size, 1, `expected uniform harmonized column width, got ${[...widths]}`);
   assert.equal(heights.size, 1, `expected uniform harmonized row height, got ${[...heights]}`);
-  assert.ok(nodes[0].width >= 212 && nodes[0].width <= 244, `unexpected width ${nodes[0].width}`);
-  assert.ok(nodes[0].height >= 72 && nodes[0].height <= 80, `unexpected height ${nodes[0].height}`);
+  assert.ok(nodes[0].width >= 220 && nodes[0].width <= 252, `unexpected width ${nodes[0].width}`);
+  assert.ok(nodes[0].height >= 76 && nodes[0].height <= 88, `unexpected height ${nodes[0].height}`);
   for (const frame of groups) {
     assert.ok(frame.title_rect.y < frame.y && frame.title_rect.y + frame.title_rect.height > frame.y,
       `expected straddling pill on ${frame.label}`);
@@ -441,8 +441,11 @@ test('adaptive grid visual craft harmonizes rich tracks, renders 30px icon tiles
   assert.match(svg, /data-frame-tone="frontend"/);
   assert.match(svg, /data-frame-tone="cloud"/);
   assert.match(svg, /data-frame-tone="database"/);
-  assert.match(svg, /scale\(1\.25\)/);
+  assert.match(svg, /scale\(1\.416/);
   assert.match(svg, /rx="10" class="c-frontend"/);
   assert.doesNotMatch(svg, /data-sigil-anchor=""/);
+  assert.doesNotMatch(svg, /marker-start="url\(#edge-port-/);
+  assert.match(svg, /class="grid-footer-rule"/);
+  assert.match(svg, /data-pill-multiline/);
   assert.match(svg, /data-boundary-label=""[^>]*text-anchor="middle"/);
 });

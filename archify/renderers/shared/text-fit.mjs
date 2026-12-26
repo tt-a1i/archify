@@ -96,19 +96,21 @@ export function nodeLabelLayout(node, fonts, {
   const useSpaciousTile = spaciousTile && icon !== 'none' && !step && height >= 68 && width >= 176;
   const canStack = !useSpaciousTile && !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
-  const spaciousScale = (height >= 72 ? 30 : 28) / SIGIL_BADGE_SIZE;
+  const spaciousScale = (height >= 76 ? 34 : height >= 72 ? 32 : 28) / SIGIL_BADGE_SIZE;
   const tileScale = useSpaciousTile
     ? Math.min(maxTileScale ?? spaciousScale, spaciousScale)
     : Math.min(maxTileScale ?? 1, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
   const padding = useSpaciousTile ? 12 : Math.max(3, Math.round(8 * tileScale));
   const x = icon === 'none' && !step ? Math.min(12, width / 6)
-    : useSpaciousTile ? padding + badgeSize + 11
+    : useSpaciousTile ? padding + badgeSize + 12
       : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
   function row(text, preferred, minimum, index, isTag = false, origin = x) {
-    const y = baselines[index];
+    const y = useSpaciousTile && lines === 2
+      ? center + (index === 0 ? -5 : 13)
+      : baselines[index];
     const cap = Math.max(minimum, preferred * scale);
     const top = y - cap * 1.1;
     // A detail-level change can re-centre the title or the title + context.

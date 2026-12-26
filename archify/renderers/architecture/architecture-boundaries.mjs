@@ -223,16 +223,21 @@ export function createBoundaryLayout({
     let width = Math.ceil(maxX + layout.margin);
     let footprint = legendFootprint(architectureLegendEntries, {
       width: Math.max(1, width - layout.margin * 2),
+      inlineTitleWidth: adaptiveGrid ? 62 : 0,
     });
     if (footprint.minWidth > width - layout.margin * 2) {
       width = Math.ceil(footprint.minWidth + layout.margin * 2);
       footprint = legendFootprint(architectureLegendEntries, {
         width: width - layout.margin * 2,
+        inlineTitleWidth: adaptiveGrid ? 62 : 0,
       });
     }
+    const bottomReserve = adaptiveGrid && architectureLegendEntries.length
+      ? 48 + footprint.extraHeight
+      : layout.margin + layout.legendH + footprint.extraHeight;
     return [
       width,
-      Math.ceil(maxY + layout.margin + layout.legendH + footprint.extraHeight),
+      Math.ceil(maxY + bottomReserve),
     ];
   }
 
@@ -310,11 +315,16 @@ export function createBoundaryLayout({
           // provisional label pushed the title towards the centre.
           if (adaptiveGrid) {
             if (roomy(centre)) return centre;
-            // Center a grid badge between entrances instead of pinning
-            // it to the first line that leaves a usable interval.
-            const ends = [left, ...slots(limit)];
-            const middle = ends.slice(1).map((x, i) => (x + ends[i]) / 2).find(roomy);
-            if (middle !== undefined) return middle;
+            // Pick the valid clear position closest to exact geometric center
+            // (minimal nudge past any crossing vertical connector rather than
+            // jumping all the way to the leftmost interval).
+            const intervalSlots = slots(limit);
+            const ends = [left, ...intervalSlots];
+            const midpoints = ends.slice(1).map((x, i) => (x + ends[i]) / 2);
+            const candidates = [...intervalSlots, ...midpoints, left, right]
+              .filter(roomy)
+              .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+            if (candidates.length) return candidates[0];
           }
           const preferred = [left, anchors[0], centre].find(roomy) ?? slots(limit).find(roomy);
           if (preferred !== undefined) return preferred;

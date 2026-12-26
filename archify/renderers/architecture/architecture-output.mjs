@@ -334,7 +334,7 @@ export function createArchitectureOutput({
     const multiline = box.parts?.length > 1;
     // On a multi-line label a semicircular end would cut behind the
     // first and last rows. Keep the same corner as a single text row.
-    const pill = edgeLabelPillAttrs(multiline ? (box.leading ? 22 : 14) : box.height, conn.variant);
+    const pill = edgeLabelPillAttrs(adaptiveGrid ? 16 : (multiline ? (box.leading ? 22 : 14) : box.height), conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
           <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
@@ -391,7 +391,7 @@ export function createArchitectureOutput({
   function renderSvg(onFixedLegendFailure) {
     const markerDefinitions = [changeMarkerDefinitions(changeReview, { connector: true })];
     const routes = connections.map(conn => pathFor(conn));
-    const ports = portDotRoutes(routes);
+    const ports = adaptiveGrid ? new Set() : portDotRoutes(routes);
     const paths = connections.map((conn, index) =>
       renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions), ports));
     const junctions = renderConnectorJunctions(connectorJunctions(connections.map((conn, index) => ({

@@ -1,6 +1,6 @@
 /** Grid placement for architecture IR. This module is also part of the browser-safe core. */
 
-import { gridBoundaryInsets, gridCardSize, gridMargin, gridStation, maxGapX, stationGaps } from './grid-metrics.mjs';
+import { gridBoundaryInsets, gridCardSize, gridMargin, gridTopMargin, gridStation, maxGapX, stationGaps } from './grid-metrics.mjs';
 
 const defaultGridCellWidth = 130;
 
@@ -90,7 +90,9 @@ export function planGrid(arch) {
       // the common column or raise the common row to fit the two pills.
       const paired = a !== b && labeled.has(`${edge.to}>${edge.from}`);
       if (low === high && raw[cell] === undefined && paired) {
-        const span = 2 * ((axis ? label.height : label.width) + stationGaps.border);
+        const span = axis
+          ? 2 * label.height + stationGaps.border
+          : 2 * (label.width + stationGaps.border);
         result[low].size = Math.max(result[low].size, span);
       }
       // A bypass has the entire span for its caption. Only adjacent
@@ -101,25 +103,28 @@ export function planGrid(arch) {
       result[low].gap = Math.max(result[low].gap, room);
     }
     if (raw[cell] === undefined && indices.length > 1) {
-      // Harmonize near-equal rich columns and rows so cards align into crisp,
-      // uniform tracks without inflating narrow label-only or extra-wide tracks.
-      const richFloor = axis ? 70 : 200;
-      const cap = axis ? 80 : (indices.length >= 5 ? 228 : 244);
-      const tolerance = axis ? 14 : 20;
-      const richSizes = indices
-        .map(i => result[i].size)
-        .filter(size => size >= richFloor && size <= cap);
-      if (richSizes.length > 1) {
-        const target = Math.max(...richSizes);
-        for (const i of indices) {
-          if (result[i].size >= richFloor && result[i].size < target && target - result[i].size <= tolerance) {
+      // Harmonize near-equal rich columns and non-tag rows so cards align into
+      // crisp, uniform tracks without inflating narrow label-only or tagged tracks.
+      const richFloor = axis ? 74 : 200;
+      const cap = axis ? 90 : (indices.length >= 5 ? 228 : 252);
+      const tolerance = axis ? 14 : 18;
+      const taggedRow = axis ? new Set(entries.filter(([c]) => c.tag).map(([c]) => c.row)) : null;
+      const eligible = indices.filter(i => (!taggedRow || !taggedRow.has(i)) && result[i].size >= richFloor && result[i].size <= cap);
+      if (eligible.length > 1) {
+        const target = Math.max(...eligible.map(i => result[i].size));
+        for (const i of eligible) {
+          if (result[i].size < target && target - result[i].size <= tolerance) {
             result[i].size = target;
           }
         }
       }
     }
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
-      grid.origin[axis] = gridMargin + (beforeInsets.get(-1) ?? 0);
+      const topInset = beforeInsets.get(-1) ?? 0;
+      // Framed row-0 grids keep full top margin for above-frame bypasses;
+      // unframed top rows tighten vertical margin for cleaner 1440x900 fit.
+      const baseMargin = axis ? (topInset ? gridMargin : gridTopMargin) : gridMargin;
+      grid.origin[axis] = baseMargin + topInset;
     }
     const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
       ? DEFAULT_GRID[cell] - (axis ? 60 : 120)
@@ -135,13 +140,13 @@ export function planGrid(arch) {
         : (beforeRim ?? 0) + (afterRim ?? 0);
       track.gap = raw[gap] !== undefined
         ? raw[gap] + cellPitchBuffer
-        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 36 : 32, rim));
+        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 34 : 30, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
     }
     return result;
   }
-  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 96);
+  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 90);
   grid.rows = tracks(1, 'row', 'cellH', 'gapY', 80);
   return { grid, stations };
 }

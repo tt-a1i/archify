@@ -432,7 +432,7 @@ export function componentTextRows(c, drilldowns) {
   if (c.channelRows) return c.channelRows;
   const spaciousTile = Boolean(c.spaciousCard);
   const sublabelPreferred = spaciousTile
-    ? (scalableComponentText.test(c.sublabel ?? '') ? 11 : componentTextFit.sublabelPreferred)
+    ? (scalableComponentText.test(c.sublabel ?? '') ? 11.5 : componentTextFit.sublabelPreferred)
     : (scalableComponentText.test(c.sublabel ?? '')
       ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred);
   const fonts = {
@@ -742,8 +742,10 @@ export function createArchitectureComposition({
 
   function architectureLegendLayout({ boxes, titles: { boundaries }, viewBox }, obstacles) {
     let contentBottom = 0;
+    let inlineTitle = false;
     for (const component of boxes.values()) {
       contentBottom = Math.max(contentBottom, component.y + component.height);
+      if (component.spaciousCard) inlineTitle = true;
     }
     for (const boundary of boundaries) {
       contentBottom = Math.max(contentBottom, boundary.y + boundary.height);
@@ -758,6 +760,7 @@ export function createArchitectureComposition({
       obstacles,
       unfit: arch.meta?.legend === undefined ? 'hide' : 'error',
       diagramType: 'architecture',
+      ...(inlineTitle ? { inlineTitle: true, locale: arch.meta.locale } : {}),
     };
   }
 

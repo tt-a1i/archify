@@ -43,20 +43,34 @@ export function adaptiveGridStyle() {
   const dark = `:is([data-theme="dark"] ${root}, ${root}[data-theme="dark"])`;
   const light = `:is([data-theme="light"] ${root}, ${root}[data-theme="light"])`;
   const darkModern = `:is([data-theme="dark"] ${modern}, ${modern}[data-theme="dark"])`;
+  const lightModern = `:is([data-theme="light"] ${modern}, ${modern}[data-theme="light"])`;
   const frameLabel = '[data-graph-role="structural-frame-label-mask"]';
+  const edgePill = 'g[data-edge-from] > rect.c-pill';
   return `        <style>
+          ${darkModern} { --frontend-stroke: #38bdf8; --cloud-stroke: #f59e0b; --security-stroke: #fb7185; --canvas-dot: rgba(148,163,184,0.09); }
           ${root} [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
           ${root} [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
           ${root} [data-frame-tone="frontend"] { --cloud-stroke: var(--frontend-stroke); }
           ${root} [data-frame-tone="security"] { --cloud-stroke: var(--security-stroke); }
-          ${modern} .c-region { fill: color-mix(in srgb, var(--cloud-stroke) 3.5%, transparent); stroke: color-mix(in srgb, var(--cloud-stroke) 44%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.1px; }
-          ${modern} ${frameLabel} { rx: 8px; fill: color-mix(in srgb, var(--cloud-stroke) 12%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 36%, var(--mask)); stroke-width: .9px; }
-          ${light}:is([data-preset="classic"], [data-preset="signal-flow"]) ${frameLabel} { fill: color-mix(in srgb, var(--cloud-stroke) 9%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 32%, var(--mask)); }
-          ${modern} [data-composition-frame-kind="security-group"] > ${frameLabel} { fill: color-mix(in srgb, var(--security-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 36%, var(--mask)); }
-${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 70%, var(--mask)); }`).join('\n')}
-          ${root} [data-node-card] .semantic-sigil { stroke-width: 1.35; }
-${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 16%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 38%, transparent); stroke-width: .85px; vector-effect: non-scaling-stroke; }`).join('\n')}
-${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 28%, transparent); stroke-width: .85px; vector-effect: non-scaling-stroke; }`).join('\n')}
-          ${modern} g[data-edge-from] > rect.c-pill { rx: 8px; stroke-width: .9px; stroke-opacity: .45; }
+          ${modern} .c-region { fill: color-mix(in srgb, var(--cloud-stroke) 4%, transparent); stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.15px; }
+          ${modern} ${frameLabel} { rx: 8px; fill: color-mix(in srgb, var(--cloud-stroke) 15%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 48%, var(--mask)); stroke-width: .95px; }
+          ${lightModern} ${frameLabel} { fill: color-mix(in srgb, var(--cloud-stroke) 10%, var(--mask)); stroke: color-mix(in srgb, var(--cloud-stroke) 36%, var(--mask)); }
+          ${modern} [data-composition-frame-kind="security-group"] > ${frameLabel} { fill: color-mix(in srgb, var(--security-stroke) 12%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask)); }
+${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 76%, var(--mask)); stroke-width: 1.3px; }`).join('\n')}
+          ${darkModern} [data-node-card] > text[data-node-label] { fill: #f1f5f9; }
+          ${darkModern} [data-node-card] > text[data-detail="context"] { fill: #a3b4c8; }
+          ${root} [data-node-card] .semantic-sigil { stroke-width: 1.45; }
+${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 20%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 48%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 13%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 34%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+          ${modern} .a-emphasis { stroke-width: 1.85px; }
+          ${modern} .a-default { stroke-width: 1.25px; opacity: .78; }
+          ${modern} .a-security { stroke-width: 1.55px; stroke-dasharray: 5 4; }
+          ${modern} .a-dashed { stroke-width: 1.4px; stroke-dasharray: 4 4; }
+          ${modern} :is(${edgePill}, ${edgePill}[data-pill-multiline]) { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .52; }
+          ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .6; }
+          ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .62; }
+          ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .58; }
+          ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #cbd5e1; }
+          ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
         </style>`;
 }

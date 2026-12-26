@@ -3,12 +3,13 @@
 export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
 // Wrap at the ordinary gap. Allow an indivisible path segment up to
 // one extra departure inset before asking the router for a detour.
-const preferredGapX = 132;
+const preferredGapX = 122;
 export const maxGapX = preferredGapX + stationGaps.start;
 export const gridMargin = 40;
+export const gridTopMargin = 28;
 
 export function gridBoundaryInsets(pad) {
-  return pad === undefined ? { side: 24, top: 30, bottom: 20 }
+  return pad === undefined ? { side: 20, top: 30, bottom: 20 }
     : { side: pad, top: Math.max(pad, 24), bottom: 20 };
 }
 
@@ -34,19 +35,19 @@ function advance(text, font) {
 export function gridCardSize(c, { dense = false } = {}) {
   const drilldown = c.href || c.drilldowns?.length;
   const rich = Boolean(c.sublabel || c.tag);
-  // Rich adaptive-grid cards pair a 30px rounded-square icon tile with
-  // an aligned single-line title + subtitle column (~66px horizontal chrome).
-  const chrome = rich ? (drilldown ? 80 : 66) : (drilldown ? 62 : 48);
-  const subtitle = advance(c.sublabel, 11);
-  const richFloor = dense ? 192 : 212;
-  const subtitleCap = dense ? 204 : 248;
+  // Rich adaptive-grid cards pair a 34px rounded-square icon tile with
+  // an aligned single-line title + subtitle column (~72px horizontal chrome).
+  const chrome = rich ? (dense ? (drilldown ? 80 : 66) : (drilldown ? 86 : 72)) : (drilldown ? 62 : 48);
+  const subtitle = advance(c.sublabel, dense ? 11 : 11.5);
+  const richFloor = dense ? 192 : 220;
+  const subtitleCap = dense ? 198 : 248;
   const width = Math.max(
     rich ? richFloor : 120,
     advance(c.label, 14) + (c.brand ? chrome + 20 : chrome),
     Math.min(subtitleCap, subtitle + chrome), subtitle / 2 + chrome,
     advance(c.tag, 10) + chrome,
   );
-  const height = c.tag ? 84 : c.sublabel ? (drilldown ? 76 : 74) : 60;
+  const height = c.tag ? 88 : c.sublabel ? (drilldown ? 80 : 78) : 60;
   return [Math.min(Math.ceil(width), 256), height];
 }
 
@@ -79,7 +80,7 @@ export function gridStation(edge, horizontal) {
   const padding = 14 + prefix;
   const budget = horizontal ? preferredGapX - 2 * stationGaps.tip - padding : preferredGapX - padding;
   const parts = captionLines(edge.label, budget);
-  const height = 16 * parts.length + 6;
+  const height = 16 * parts.length + (parts.length > 1 ? 8 : 6);
   const width = Math.max(2 * height, ...parts.map(line => Math.ceil(advance(line, 11)) + padding));
   return { parts, width, height };
 }
