@@ -12,7 +12,7 @@ import { textUnits } from '../shared/utils.mjs';
 import {
   HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText, workflowTextLines,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
-  indexWorkflowEdges, workflowLabelWidth,
+  workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { hasAbsoluteRoutePins } from './workflow-pins.mjs';
 import { phasePaint } from './workflow-svg.mjs';
@@ -198,7 +198,7 @@ export function createWorkflowValidation(scene, router, {
     labelRepairIndex, workflowSceneLabelObstacles,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
-  const authoredEdges = indexWorkflowEdges(scene);
+  const authoredEdges = asArray(qualityResolvedWorkflow.edges);
 
   function validPhase(phase) {
     return Number.isInteger(phase.fromCol) && Number.isInteger(phase.toCol)
@@ -566,8 +566,8 @@ export function createWorkflowValidation(scene, router, {
     // Shared checks name any controls present on their relations. Keep
     // routing on the original objects while exposing only logical choices.
     const routeChecks = {
-      relations: manual ? authoredEdges : authoredEdges.map(({ id, from, to, label, variant, width }, index) =>
-        ({ id, from, to, label, variant, width, index })),
+      relations: manual ? authoredEdges : authoredEdges.map(({ id, from, to, label, role, variant, width }, index) =>
+        ({ id, from, to, label, role, variant, width, index })),
       pathFor: manual ? pathFor : relation => pathFor(authoredEdges[relation.index]),
       endpointIds,
       diagramType: 'workflow',

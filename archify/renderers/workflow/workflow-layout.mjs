@@ -1642,17 +1642,6 @@ export function effectiveCaption({ label, condition }) {
   return condition ? [label, condition].filter(Boolean).join(' · ') : label;
 }
 
-// The compiler indexes the input objects, but routing and SVG use the
-// captioned copies. Keep their input positions across canonical sorting.
-const captionedSourceEdges = new WeakMap();
-
-export function indexWorkflowEdges({ workflow, qualityResolvedWorkflow, sourceIndexes }) {
-  const edges = captionedSourceEdges.get(workflow.edges);
-  if (!edges) return qualityResolvedWorkflow.edges;
-  edges.forEach((edge, index) => sourceIndexes.edges.set(edge, index));
-  return edges;
-}
-
 export function withWorkflowCaptions(workflow) {
   if (workflow.layout?.mode === 'auto' || !asArray(workflow.edges).some(edge => edge.condition)) return workflow;
   const edges = workflow.edges.map(edge => {
@@ -1666,11 +1655,9 @@ export function withWorkflowCaptions(workflow) {
 }
 
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
+  if (workflow.schema_version !== 2) return withWorkflowCaptions(workflow);
   const captioned = withWorkflowCaptions(workflow);
-  const readable = workflow.schema_version === 2;
-  const edges = readable ? [...asArray(captioned.edges)].sort(compareWorkflowEdges) : captioned.edges;
-  if (captioned !== workflow) captionedSourceEdges.set(edges, captioned.edges);
-  if (!readable) return captioned;
+  const edges = [...asArray(captioned.edges)].sort(compareWorkflowEdges);
   for (const node of asArray(workflow.nodes)) {
     const width = !preservesWorkflowAbsoluteGeometry(workflow)
       && !Number.isFinite(node.width)

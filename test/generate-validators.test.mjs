@@ -31,12 +31,13 @@ function workflowDocument(schemaVersion) {
 
 test('shared card aliases normalize for validation and HTML without widening the schema', () => {
   const workflow = workflowDocument(2);
-  workflow.cards = ['blue', 'green', 'red', 'yellow', 'purple', 'gray', 'grey', 'orange']
-    .map(dot => ({ dot, title: 'Scope', items: ['Storage'] }));
+  const rawDots = ['blue', 'green', 'red', 'yellow', 'purple', 'gray', 'grey', 'orange'];
+  workflow.cards = rawDots.map(dot => ({ dot, title: 'Scope', items: ['Storage'] }));
   validateSchema('workflow', workflow);
   validateSchema('workflow', workflow);
-  assert.deepEqual(workflow.cards.map(card => card.dot), ['cyan', 'emerald', 'rose', 'amber', 'violet', 'slate', 'slate', 'orange']);
+  assert.deepEqual(workflow.cards.map(card => card.dot), rawDots, 'validateSchema must not mutate caller cards');
   assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
+  assert.match(renderCards(workflow.cards), /class="card-dot emerald"/);
   workflow.cards = [Object.freeze({ ...workflow.cards[0], dot: 'blue' })];
   validateSchema('workflow', workflow);
   assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
@@ -45,6 +46,7 @@ test('shared card aliases normalize for validation and HTML without widening the
   assert.equal(workflow.cards[0].dot, 'green');
   workflow.cards[0].dot = 'pink';
   assert.throws(() => validateSchema('workflow', workflow), /\/cards\/0\/dot/);
+  assert.equal(workflow.cards[0].dot, 'pink');
 });
 
 test('generated workflow validator accepts schema versions 1 and 2 only', () => {

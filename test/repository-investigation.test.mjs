@@ -1766,8 +1766,43 @@ test('compact workflow IDs follow the relationship across reordering and reserve
     assert.match(id, new RegExp(pattern));
     if (maxLength !== undefined) assert.ok(id.length <= maxLength);
   }
+  const phased = compactGraph(session, {
+    meta: { title: 'Save' },
+    lanes: [{ id: 'api', label: 'API' }],
+    phases: [{ id: 'p1', label: 'Phase 1', nodeIds: ['start', 'end'] }],
+    nodes,
+    edges,
+  });
+  assert.deepEqual(phased.layout, { mode: 'auto' });
+  const wide = compactGraph(session, {
+    meta: { title: 'Save' },
+    lanes: [{ id: 'api', label: 'API' }],
+    nodes: [nodes[0], { ...nodes[1], col: 6 }],
+    edges,
+  });
+  assert.deepEqual(wide.layout, { mode: 'auto' });
   delete nodes[1].col;
   assert.deepEqual(build(edges).layout, { mode: 'auto' });
+});
+
+test('compactGraph assignIds distinguishes parallel edges by canonicalized payload across reordering', async () => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const session = {
+    type: 'dataflow', question: 'Flow', evidence: [],
+    repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) },
+  };
+  const nodes = ['a', 'b'].map((id, stage) => ({ id, label: id, stage, row: 0, type: 'backend', sources: 'a.js:1' }));
+  const first = { from: 'a', to: 'b', label: 'Send', payload: { summary: 'Event', sample: { b: 2, a: 1 } }, citations: 'a.js:2' };
+  const second = { from: 'a', to: 'b', label: 'Send', payload: { summary: 'Event', sample: { a: 1, b: 3 } }, citations: 'a.js:2' };
+  const build = flows => compactGraph(session, {
+    meta: { title: 'Flow' }, stages: [{ label: 'S0' }, { label: 'S1' }], nodes, flows,
+  });
+  const forward = build([first, second]).flows.map(f => f.id);
+  const keyReordered = build([{ ...first, payload: { sample: { a: 1, b: 2 }, summary: 'Event' } }, second]).flows.map(f => f.id);
+  const reversed = build([second, first]).flows.map(f => f.id).reverse();
+  assert.equal(new Set(forward).size, 2);
+  assert.deepEqual(keyReordered, forward);
+  assert.deepEqual(reversed, forward);
 });
 
 test('compact examples compile for all graph types and respect authored message times', async () => {

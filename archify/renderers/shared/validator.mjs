@@ -49,8 +49,7 @@ export function validateSchema(diagramType, data, { sourceReferencesOnly = false
     let cards;
     for (const [index, card] of data.cards.entries()) {
       const dot = normalizeCardDot(card?.dot);
-      if (dot === card?.dot || Reflect.set(card, 'dot', dot)) continue;
-      // A read-only card still needs the same canonical color as renderCards.
+      if (dot === card?.dot) continue;
       cards ??= data.cards.slice();
       cards[index] = { ...card, dot };
     }
