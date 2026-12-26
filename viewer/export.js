@@ -915,6 +915,183 @@
           typeof HTMLCanvasElement.prototype.captureStream === 'function');
       }
 
+      // Shared motion scene for the WebM recorder and the GIF encoder: sample
+      // the authored SVG geometry once, then paint each timeline frame over a
+      // crisp static SVG background at the target canvas size.
+      function createMotionScene(root, plan, secondsPerPlanSecond) {
+        var rootMatrix = root.getCTM ? root.getCTM() : null;
+
+        function pointInRoot(element, point) {
+          if (!rootMatrix || !element.getCTM || !point.matrixTransform) return { x: point.x, y: point.y };
+          try {
+            var elementMatrix = element.getCTM();
+            if (!elementMatrix) return { x: point.x, y: point.y };
+            var mapped = point.matrixTransform(rootMatrix.inverse().multiply(elementMatrix));
+            return { x: mapped.x, y: mapped.y };
+          } catch (_) {
+            return { x: point.x, y: point.y };
+          }
+        }
+
+        function samplesFor(element) {
+          if (typeof element.getTotalLength !== 'function' || typeof element.getPointAtLength !== 'function') return [];
+          var geometry = element;
+          if (element.getAttribute('data-motion-path')) {
+            geometry = element.cloneNode(false);
+            geometry.setAttribute('d', element.getAttribute('data-motion-path'));
+          }
+          var length;
+          try { length = geometry.getTotalLength(); } catch (_) { return []; }
+          if (!Number.isFinite(length) || length <= 0) return [];
+          var count = Math.max(12, Math.min(72, Math.ceil(length / 12)));
+          var points = [];
+          for (var i = 0; i <= count; i++) {
+            points.push(pointInRoot(element, geometry.getPointAtLength(length * i / count)));
+          }
+          return points;
+        }
+
+        function authoredStep(element, fallback) {
+          var raw = element.style.getPropertyValue('--step') || getComputedStyle(element).getPropertyValue('--step');
+          var value = Number(raw);
+          return Number.isFinite(value) ? value : fallback;
+        }
+
+        var edges = Array.prototype.slice.call(root.querySelectorAll('[data-animate="edge"]')).map(function (element, index) {
+          var cue = plan && plan.edges.get(element);
+          if (plan && !cue) return null;
+          var computed = getComputedStyle(element);
+          return {
+            points: samplesFor(element),
+            color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
+            width: Math.max(1.5, parseFloat(computed.strokeWidth) || 1.5),
+            delay: cue ? cue.depart * secondsPerPlanSecond : Math.min(12, authoredStep(element, index)) * 0.16,
+            travel: cue ? cue.travel * secondsPerPlanSecond : 1.75
+          };
+        }).filter(function (edge) { return edge && edge.points.length > 1; });
+
+        var nodeSelector = plan ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
+        var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
+          var wrapper = plan ? element.closest('[data-node-id]') : element;
+          if (!wrapper) return null;
+          var windows = plan && plan.nodes[wrapper.getAttribute('data-node-id')];
+          if (plan && !(windows && windows.length)) return null;
+          var box;
+          try { box = element.getBBox(); } catch (_) { return null; }
+          var painted = element.querySelector('[class*="c-"]') || element;
+          var computed = getComputedStyle(painted);
+          return {
+            x: box.x,
+            y: box.y,
+            width: box.width,
+            height: box.height,
+            color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
+            pulses: plan ? windows.map(function (window) {
+              var span = Math.max(0.35, Number.isFinite(window.end) ? window.end - window.start : 0);
+              return { delay: window.start * secondsPerPlanSecond, duration: span * secondsPerPlanSecond };
+            }) : [{ delay: Math.min(12, authoredStep(element, index)) * 0.16, duration: 2.6 }]
+          };
+        }).filter(Boolean);
+
+        // The static background is serialized at the expanded export bounds,
+        // so the overlays have to be placed in that same coordinate system.
+        var box = exportBounds(root);
+        return { edges: edges, nodes: nodes, x: box.x, y: box.y, width: box.width, height: box.height };
+      }
+
+      function pointAlong(points, progress) {
+        var scaled = Math.max(0, Math.min(1, progress)) * (points.length - 1);
+        var index = Math.min(points.length - 2, Math.floor(scaled));
+        var mix = scaled - index;
+        return {
+          x: points[index].x + (points[index + 1].x - points[index].x) * mix,
+          y: points[index].y + (points[index + 1].y - points[index].y) * mix
+        };
+      }
+
+      function roundedRectPath(ctx, x, y, width, height, radius) {
+        var r = Math.max(0, Math.min(radius, width / 2, height / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + width - r, y);
+        ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+        ctx.lineTo(x + width, y + height - r);
+        ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+        ctx.lineTo(x + r, y + height);
+        ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      function drawMotionFrame(ctx, backgroundImage, motionScene, elapsed) {
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.drawImage(backgroundImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.save();
+        ctx.scale(ctx.canvas.width / motionScene.width, ctx.canvas.height / motionScene.height);
+        ctx.translate(-motionScene.x, -motionScene.y);
+
+        motionScene.edges.forEach(function (edge) {
+          var progress = (elapsed - edge.delay) / edge.travel;
+          if (progress < 0 || progress > 1) return;
+          var head = Math.max(0, Math.min(1, progress));
+          var tail = Math.max(0, head - 0.24);
+          var opacity = Math.sin(Math.PI * Math.min(1, progress));
+
+          ctx.save();
+          ctx.strokeStyle = edge.color;
+          ctx.fillStyle = edge.color;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(3.2, edge.width * 2.2);
+          ctx.globalAlpha = 0.42 + opacity * 0.5;
+          ctx.shadowColor = edge.color;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          for (var i = 0; i <= 14; i++) {
+            var trailPoint = pointAlong(edge.points, tail + (head - tail) * i / 14);
+            if (i === 0) ctx.moveTo(trailPoint.x, trailPoint.y);
+            else ctx.lineTo(trailPoint.x, trailPoint.y);
+          }
+          ctx.stroke();
+
+          var point = pointAlong(edge.points, head);
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        motionScene.nodes.forEach(function (node) {
+          var pulse = node.pulses.reduce(function (peak, window) {
+            var progress = (elapsed - window.delay) / window.duration;
+            return progress < 0 || progress > 1 ? peak : Math.max(peak, Math.sin(Math.PI * progress));
+          }, 0);
+          if (pulse <= 0.02) return;
+          ctx.save();
+          ctx.strokeStyle = node.color;
+          ctx.lineWidth = 1.4 + pulse * 1.8;
+          ctx.globalAlpha = pulse * 0.5;
+          ctx.shadowColor = node.color;
+          ctx.shadowBlur = 12 * pulse;
+          var inset = 2 + pulse * 3;
+          roundedRectPath(ctx, node.x - inset, node.y - inset, node.width + inset * 2, node.height + inset * 2, 8);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        ctx.restore();
+      }
+
+      // Paint frame `index` of the fixed-step GIF timeline. `interval` is the
+      // spacing in milliseconds between frames, so the sampled elapsed time is
+      // the centre of each frame's interval rather than its leading edge.
+      function drawGifMotionFrame(ctx, backgroundImage, motionScene, index, interval, clockScale) {
+        var elapsed = (index + 0.5) * interval;
+        drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
+      }
+
       // Record the live CSS animation without Puppeteer, ffmpeg, or a network
       // dependency. SVG files loaded through Image are commonly rasterized as
       // one cached bitmap, so repeatedly drawing that Image does not reliably
@@ -942,171 +1119,7 @@
         var duration = Math.max(250, Number(options.duration) || (plan ? plan.cycle * 1000 : MOTION_DURATION) * timeScale);
         var secondsPerPlanSecond = plan ? duration / (1000 * plan.cycle) : 1;
         var clockScale = plan ? 1 : timeScale;
-
-        function createMotionScene(root) {
-          var rootMatrix = root.getCTM ? root.getCTM() : null;
-
-          function pointInRoot(element, point) {
-            if (!rootMatrix || !element.getCTM || !point.matrixTransform) return { x: point.x, y: point.y };
-            try {
-              var elementMatrix = element.getCTM();
-              if (!elementMatrix) return { x: point.x, y: point.y };
-              var mapped = point.matrixTransform(rootMatrix.inverse().multiply(elementMatrix));
-              return { x: mapped.x, y: mapped.y };
-            } catch (_) {
-              return { x: point.x, y: point.y };
-            }
-          }
-
-          function samplesFor(element) {
-            if (typeof element.getTotalLength !== 'function' || typeof element.getPointAtLength !== 'function') return [];
-            var geometry = element;
-            if (element.getAttribute('data-motion-path')) {
-              geometry = element.cloneNode(false);
-              geometry.setAttribute('d', element.getAttribute('data-motion-path'));
-            }
-            var length;
-            try { length = geometry.getTotalLength(); } catch (_) { return []; }
-            if (!Number.isFinite(length) || length <= 0) return [];
-            var count = Math.max(12, Math.min(72, Math.ceil(length / 12)));
-            var points = [];
-            for (var i = 0; i <= count; i++) {
-              points.push(pointInRoot(element, geometry.getPointAtLength(length * i / count)));
-            }
-            return points;
-          }
-
-          function authoredStep(element, fallback) {
-            var raw = element.style.getPropertyValue('--step') || getComputedStyle(element).getPropertyValue('--step');
-            var value = Number(raw);
-            return Number.isFinite(value) ? value : fallback;
-          }
-
-          var edges = Array.prototype.slice.call(root.querySelectorAll('[data-animate="edge"]')).map(function (element, index) {
-            var cue = plan && plan.edges.get(element);
-            if (plan && !cue) return null;
-            var computed = getComputedStyle(element);
-            return {
-              points: samplesFor(element),
-              color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
-              width: Math.max(1.5, parseFloat(computed.strokeWidth) || 1.5),
-              delay: cue ? cue.depart * secondsPerPlanSecond : Math.min(12, authoredStep(element, index)) * 0.16,
-              travel: cue ? cue.travel * secondsPerPlanSecond : 1.75
-            };
-          }).filter(function (edge) { return edge && edge.points.length > 1; });
-
-          var nodeSelector = plan ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
-          var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
-            var wrapper = plan ? element.closest('[data-node-id]') : element;
-            if (!wrapper) return null;
-            var windows = plan && plan.nodes[wrapper.getAttribute('data-node-id')];
-            if (plan && !(windows && windows.length)) return null;
-            var box;
-            try { box = element.getBBox(); } catch (_) { return null; }
-            var painted = element.querySelector('[class*="c-"]') || element;
-            var computed = getComputedStyle(painted);
-            return {
-              x: box.x,
-              y: box.y,
-              width: box.width,
-              height: box.height,
-              color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
-              pulses: plan ? windows.map(function (window) {
-                var span = Math.max(0.35, Number.isFinite(window.end) ? window.end - window.start : 0);
-                return { delay: window.start * secondsPerPlanSecond, duration: span * secondsPerPlanSecond };
-              }) : [{ delay: Math.min(12, authoredStep(element, index)) * 0.16, duration: 2.6 }]
-            };
-          }).filter(Boolean);
-
-          return { edges: edges, nodes: nodes, x: vb.x, y: vb.y, width: vb.width, height: vb.height };
-        }
-
-        function pointAlong(points, progress) {
-          var scaled = Math.max(0, Math.min(1, progress)) * (points.length - 1);
-          var index = Math.min(points.length - 2, Math.floor(scaled));
-          var mix = scaled - index;
-          return {
-            x: points[index].x + (points[index + 1].x - points[index].x) * mix,
-            y: points[index].y + (points[index + 1].y - points[index].y) * mix
-          };
-        }
-
-        function roundedRectPath(ctx, x, y, width, height, radius) {
-          var r = Math.max(0, Math.min(radius, width / 2, height / 2));
-          ctx.beginPath();
-          ctx.moveTo(x + r, y);
-          ctx.lineTo(x + width - r, y);
-          ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-          ctx.lineTo(x + width, y + height - r);
-          ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-          ctx.lineTo(x + r, y + height);
-          ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-          ctx.lineTo(x, y + r);
-          ctx.quadraticCurveTo(x, y, x + r, y);
-          ctx.closePath();
-        }
-
-        function drawMotionFrame(ctx, backgroundImage, motionScene, elapsed) {
-          ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-          ctx.drawImage(backgroundImage, 0, 0, ctx.canvas.width, ctx.canvas.height);
-          ctx.save();
-          ctx.scale(ctx.canvas.width / motionScene.width, ctx.canvas.height / motionScene.height);
-          ctx.translate(-motionScene.x, -motionScene.y);
-
-          motionScene.edges.forEach(function (edge) {
-            var progress = (elapsed - edge.delay) / edge.travel;
-            if (progress < 0 || progress > 1) return;
-            var head = Math.max(0, Math.min(1, progress));
-            var tail = Math.max(0, head - 0.24);
-            var opacity = Math.sin(Math.PI * Math.min(1, progress));
-
-            ctx.save();
-            ctx.strokeStyle = edge.color;
-            ctx.fillStyle = edge.color;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.lineWidth = Math.max(3.2, edge.width * 2.2);
-            ctx.globalAlpha = 0.42 + opacity * 0.5;
-            ctx.shadowColor = edge.color;
-            ctx.shadowBlur = 10;
-            ctx.beginPath();
-            for (var i = 0; i <= 14; i++) {
-              var trailPoint = pointAlong(edge.points, tail + (head - tail) * i / 14);
-              if (i === 0) ctx.moveTo(trailPoint.x, trailPoint.y);
-              else ctx.lineTo(trailPoint.x, trailPoint.y);
-            }
-            ctx.stroke();
-
-            var point = pointAlong(edge.points, head);
-            ctx.globalAlpha = 0.95;
-            ctx.beginPath();
-            ctx.arc(point.x, point.y, 4.8, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          });
-
-          motionScene.nodes.forEach(function (node) {
-            var pulse = node.pulses.reduce(function (peak, window) {
-              var progress = (elapsed - window.delay) / window.duration;
-              return progress < 0 || progress > 1 ? peak : Math.max(peak, Math.sin(Math.PI * progress));
-            }, 0);
-            if (pulse <= 0.02) return;
-            ctx.save();
-            ctx.strokeStyle = node.color;
-            ctx.lineWidth = 1.4 + pulse * 1.8;
-            ctx.globalAlpha = pulse * 0.5;
-            ctx.shadowColor = node.color;
-            ctx.shadowBlur = 12 * pulse;
-            var inset = 2 + pulse * 3;
-            roundedRectPath(ctx, node.x - inset, node.y - inset, node.width + inset * 2, node.height + inset * 2, 8);
-            ctx.stroke();
-            ctx.restore();
-          });
-
-          ctx.restore();
-        }
-
-        var motionScene = createMotionScene(svg);
+        var motionScene = createMotionScene(svg, plan, secondsPerPlanSecond);
 
         return new Promise(function (resolve, reject) {
           var sourceUrl = null;
@@ -1233,6 +1246,609 @@
         });
       }
 
+      // ---- GIF ------------------------------------------------------------
+      // GIF export re-renders the WebM motion scene at fixed time steps and
+      // encodes the frames in-page as GIF89a. It does not need MediaRecorder,
+      // ffmpeg or a network round trip, so the offline Viewer keeps a motion
+      // export in browsers that cannot record WebM. The default width matches
+      // the 1280px scene the WebM path samples, so the GIF keeps the diagram's
+      // own pixel size; `exportGif({maxWidth})` trades clarity for file size.
+      var GIF_MAX_WIDTH = 1280;
+      var GIF_MAX_FPS = 15;
+      var GIF_MAX_FRAMES = 150;
+      // GIF pixels per diagram pixel follow the display, up to this; and one
+      // frame never exceeds this many pixels, so a very large figure is still
+      // quantized quickly.
+      var GIF_MAX_PIXEL_RATIO = 2;
+      var GIF_MAX_PIXELS = 4194304;
+
+      // Animated GIF cannot carry partial transparency, so palette entries are
+      // opaque (alpha 0xFF) packed 0xRRGGBB colours. Index 0 is reserved for
+      // transparent pixels only when a frame actually carries some.
+      function gifColorKey(r, g, b) {
+        return (255 << 24 | b << 16 | g << 8 | r) >>> 0;
+      }
+
+      // Shared exact nearest-colour lookup for all frames of one export, so
+      // identical colours map identically. A 4-wide cell of colour space maps
+      // to one entry whenever that entry is nearest at all eight of its
+      // corners: a palette entry's nearest region is the intersection of
+      // half-spaces, hence convex, so it then contains the whole cell. A cell
+      // that straddles a boundary is split into eight smaller cells, down to
+      // single colours. Error diffusion depends on this being exact: a lookup
+      // that rounded a value to a far entry would amplify its error instead of
+      // letting it decay, which shows up as speckle on flat surfaces.
+      // `firstIndex` is the first opaque entry: index 0 is reserved for
+      // transparency when the GIF carries transparent pixels, and it stores
+      // black, so an opaque black pixel must never match it.
+      function createGifColorCache(palette, firstIndex) {
+        function nearest(r, g, b) {
+          var index = 0;
+          // Farther apart than any two colours can be. It is written as a
+          // finite number because rendered pages are checked for stray
+          // "Infinity" text.
+          var best = 3 * 256 * 256;
+          for (var i = firstIndex; i < palette.length; i++) {
+            var key = palette[i];
+            var dr = r - (key & 0xff);
+            var dg = g - ((key >>> 8) & 0xff);
+            var db = b - ((key >>> 16) & 0xff);
+            var distance = dr * dr * 2 + dg * dg * 4 + db * db * 3;
+            if (distance < best) {
+              best = distance;
+              index = i;
+              if (!best) break;
+            }
+          }
+          return index;
+        }
+        // A box resolves to a palette index when one entry is nearest at every
+        // corner, otherwise to a negative handle for its eight-way split.
+        var nodes = [];
+        function resolve(r, g, b, size) {
+          var index = nearest(r, g, b);
+          if (size === 1) return index;
+          var last = size - 1;
+          var corner;
+          for (corner = 1; corner < 8; corner++) {
+            if (nearest(r + (corner & 1) * last, g + (corner & 2 ? last : 0), b + (corner & 4 ? last : 0)) !== index) break;
+          }
+          if (corner === 8) return index;
+          var children = new Int32Array(8);
+          var half = size / 2;
+          for (var child = 0; child < 8; child++) {
+            children[child] = resolve(r + (child & 1) * half, g + (child & 2 ? half : 0), b + (child & 4 ? half : 0), half);
+          }
+          nodes.push(children);
+          return -nodes.length;
+        }
+        // -1 marks an unvisited cell; any other negative value addresses nodes[].
+        var cells = new Int32Array(262144).fill(-1);
+        return {
+          lookup: function (cr, cg, cb) {
+            var slot = ((cr >> 2) << 12) | ((cg >> 2) << 6) | (cb >> 2);
+            var node = cells[slot];
+            if (node === -1) {
+              node = resolve(cr & 252, cg & 252, cb & 252, 4);
+              cells[slot] = node;
+            }
+            if (node >= 0) return node;
+            node = nodes[-node - 1][((cr >> 1) & 1) | (((cg >> 1) & 1) << 1) | (((cb >> 1) & 1) << 2)];
+            if (node >= 0) return node;
+            return nodes[-node - 1][(cr & 1) | ((cg & 1) << 1) | ((cb & 1) << 2)];
+          }
+        };
+      }
+
+      // Median cut over the sampled colours. Boxes split along the channel
+      // with the widest range at the weighted median; each final box becomes
+      // the colour of most of its pixels (the count-weighted average), so a
+      // flat surface that owns a box keeps its exact shade. `weightOf`
+      // defaults to the pixel count, so callers may trade pixel mass for
+      // palette coverage when splitting without skewing the box colours.
+      function medianCutGifPalette(entries, maxColors, weightOf) {
+        weightOf = weightOf || function (item) { return item.count; };
+        function makeBox(items) {
+          var minR = 255, minG = 255, minB = 255, maxR = 0, maxG = 0, maxB = 0, total = 0;
+          for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            total += weightOf(item);
+            if (item.r < minR) minR = item.r;
+            if (item.r > maxR) maxR = item.r;
+            if (item.g < minG) minG = item.g;
+            if (item.g > maxG) maxG = item.g;
+            if (item.b < minB) minB = item.b;
+            if (item.b > maxB) maxB = item.b;
+          }
+          var rangeR = maxR - minR, rangeG = maxG - minG, rangeB = maxB - minB;
+          var channel = rangeR >= rangeG && rangeR >= rangeB ? 'r' : (rangeG >= rangeB ? 'g' : 'b');
+          return { items: items, channel: channel, total: total, score: Math.max(rangeR, rangeG, rangeB) * total };
+        }
+        var boxes = [makeBox(entries)];
+        while (boxes.length < maxColors) {
+          var pick = -1;
+          var bestScore = 0;
+          for (var i = 0; i < boxes.length; i++) {
+            if (boxes[i].items.length > 1 && boxes[i].score > bestScore) {
+              bestScore = boxes[i].score;
+              pick = i;
+            }
+          }
+          if (pick === -1) break;
+          var box = boxes[pick];
+          var channel = box.channel;
+          var items = box.items.slice().sort(function (a, b) { return a[channel] - b[channel]; });
+          var half = box.total / 2;
+          var cut = 1, running = 0;
+          for (var j = 0; j < items.length - 1; j++) {
+            running += weightOf(items[j]);
+            cut = j + 1;
+            if (running >= half) break;
+          }
+          boxes.splice(pick, 1, makeBox(items.slice(0, cut)), makeBox(items.slice(cut)));
+        }
+        return boxes.map(function (box) {
+          var total = 0, r = 0, g = 0, b = 0;
+          for (var i = 0; i < box.items.length; i++) {
+            var item = box.items[i];
+            var weight = typeof item.count === 'number' ? item.count : weightOf(item);
+            total += weight;
+            r += item.r * weight;
+            g += item.g * weight;
+            b += item.b * weight;
+          }
+          return gifColorKey(Math.round(r / total) & 0xff, Math.round(g / total) & 0xff, Math.round(b / total) & 0xff);
+        });
+      }
+
+      // Sample a bounded number of pixels per frame into a colour histogram.
+      // Every distinct colour keeps its own count; median cut only sees the
+      // merged (5:5:5) buckets so large flat fills cannot bury small inks.
+      function gifSampleHistogram(pixels, count, histogram) {
+        var stride = Math.max(1, Math.ceil(count / 30000));
+        for (var i = 0; i < count; i += stride) {
+          var offset = i * 4;
+          var key = gifColorKey(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+          histogram.set(key, (histogram.get(key) || 0) + 1);
+        }
+      }
+
+      // Weight small, rare clusters by area^(1 - GIF_RARITY_EXPONENT) so thin
+      // strokes, glyphs and accents of a few hundred pixels still earn palette
+      // slots next to near-white surfaces occupying a large share of the
+      // frame; the log compresses the dynamic range of that reweighting.
+      var GIF_RARITY_EXPONENT = 0.5;
+      var GIF_BUCKET_MIN = 8;
+      // Colour differences no larger than this (per channel, out of 255) are
+      // invisible. A pixel within it of a palette entry is written as that entry
+      // and absorbs incoming dither error, and an error this small is dropped
+      // rather than passed on; both keep flat surfaces free of speckle.
+      var GIF_DITHER_FLOOR = 2;
+
+      function gifBucketKey(r, g, b) {
+        return ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      }
+
+      // Merge exact colours into 5:5:5 buckets; a palette entry then stands
+      // for a whole bucket, so nearest-colour mapping never splits one 8-wide
+      // step into several competing slots. Each bucket stands for the colour
+      // most of its pixels actually have (not the first one sampled): the
+      // flat surfaces that fill a frame keep their exact colour, and dithering
+      // is not asked to rebuild it from neighbouring entries.
+      function gifBucketHistogram(histogram) {
+        var buckets = new Map();
+        histogram.forEach(function (count, key) {
+          var r = key & 0xff, g = (key >>> 8) & 0xff, b = (key >>> 16) & 0xff;
+          var bucketKey = gifBucketKey(r, g, b);
+          var bucket = buckets.get(bucketKey);
+          if (!bucket) {
+            bucket = { r: r, g: g, b: b, count: 0, top: 0 };
+            buckets.set(bucketKey, bucket);
+          }
+          bucket.count += count;
+          if (count > bucket.top) {
+            bucket.top = count;
+            bucket.r = r;
+            bucket.g = g;
+            bucket.b = b;
+          }
+        });
+        return buckets;
+      }
+
+      // Palette from the sampled histogram: every distinct colour when there
+      // are at most maxColors, otherwise a median-cut reduction over merged
+      // buckets. Index 0 is left for transparency when `transparent` is set.
+      function gifPaletteFromHistogram(histogram, maxColors, transparent) {
+        var available = maxColors - (transparent ? 1 : 0);
+        var colors;
+        if (histogram.size <= available) {
+          var exact = [];
+          histogram.forEach(function (count, key) { exact.push({ key: key, count: count }); });
+          colors = exact.sort(function (a, b) { return b.count - a.count; }).map(function (entry) { return entry.key; });
+        } else {
+          var entries = [];
+          gifBucketHistogram(histogram).forEach(function (bucket) {
+            entries.push({
+              key: gifColorKey(bucket.r, bucket.g, bucket.b),
+              r: bucket.r, g: bucket.g, b: bucket.b, count: bucket.count,
+              weight: Math.pow(Math.max(GIF_BUCKET_MIN, bucket.count), GIF_RARITY_EXPONENT)
+            });
+          });
+          colors = medianCutGifPalette(entries, available, function (item) { return item.weight; });
+        }
+        return transparent ? [0].concat(colors) : colors;
+      }
+
+      // Map a frame into GIF palette indexes with serpentine Floyd-Steinberg
+      // error diffusion so thin glow trails stay smooth after frame
+      // reduction. Pixels below 50% alpha map to index 0, and pixels already
+      // on a palette entry take it unchanged.
+      function gifQuantize(frame, palette, colorCache, firstIndex) {
+        var width = frame.width;
+        var height = frame.height;
+        var data = frame.data;
+        var indexes = new Uint8Array(width * height);
+        var current = new Float32Array(width * 3);
+        var next = new Float32Array(width * 3);
+        for (var y = 0; y < height; y++) {
+          var leftToRight = (y & 1) === 0;
+          next.fill(0);
+          for (var step = 0; step < width; step++) {
+            var x = leftToRight ? step : width - 1 - step;
+            var offset = (y * width + x) * 4;
+            if (data[offset + 3] < 128) {
+              indexes[y * width + x] = 0;
+              continue;
+            }
+            // A pixel that already sits on a palette entry anchors the image
+            // there: it is written as that entry and absorbs whatever error
+            // arrives from a dithered neighbour, so dithering stays inside the
+            // gradients and soft edges that need it and cannot travel across
+            // a flat surface as speckle.
+            var own = colorCache.lookup(data[offset], data[offset + 1], data[offset + 2]);
+            var ownKey = palette[own < firstIndex ? firstIndex : own];
+            if (Math.abs(data[offset] - (ownKey & 0xff)) <= GIF_DITHER_FLOOR &&
+                Math.abs(data[offset + 1] - ((ownKey >>> 8) & 0xff)) <= GIF_DITHER_FLOOR &&
+                Math.abs(data[offset + 2] - ((ownKey >>> 16) & 0xff)) <= GIF_DITHER_FLOOR) {
+              indexes[y * width + x] = own < firstIndex ? firstIndex : own;
+              continue;
+            }
+            var r = data[offset] + current[x * 3];
+            var g = data[offset + 1] + current[x * 3 + 1];
+            var b = data[offset + 2] + current[x * 3 + 2];
+            var cr = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+            var cg = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+            var cb = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+            var index = colorCache.lookup(cr, cg, cb);
+            if (index < firstIndex) index = firstIndex;
+            indexes[y * width + x] = index;
+            var key = palette[index];
+            var er = r - (key & 0xff);
+            var eg = g - ((key >>> 8) & 0xff);
+            var eb = b - ((key >>> 16) & 0xff);
+            if (er <= GIF_DITHER_FLOOR && er >= -GIF_DITHER_FLOOR &&
+                eg <= GIF_DITHER_FLOOR && eg >= -GIF_DITHER_FLOOR &&
+                eb <= GIF_DITHER_FLOOR && eb >= -GIF_DITHER_FLOOR) continue;
+            var neighbor = 3 * (x + (leftToRight ? 1 : -1));
+            if (neighbor >= 0 && neighbor < width * 3) {
+              current[neighbor] += er * 7 / 16;
+              current[neighbor + 1] += eg * 7 / 16;
+              current[neighbor + 2] += eb * 7 / 16;
+            }
+            var below = 3 * x;
+            next[below] += er * 5 / 16;
+            next[below + 1] += eg * 5 / 16;
+            next[below + 2] += eb * 5 / 16;
+            neighbor = below + 3 * (leftToRight ? -1 : 1);
+            if (neighbor >= 0 && neighbor < width * 3) {
+              next[neighbor] += er * 1 / 16;
+              next[neighbor + 1] += eg * 1 / 16;
+              next[neighbor + 2] += eb * 1 / 16;
+            }
+            neighbor = below + 3 * (leftToRight ? 1 : -1);
+            if (neighbor >= 0 && neighbor < width * 3) {
+              next[neighbor] += er * 3 / 16;
+              next[neighbor + 1] += eg * 3 / 16;
+              next[neighbor + 2] += eb * 3 / 16;
+            }
+          }
+          var swap = current;
+          current = next;
+          next = swap;
+        }
+        return indexes;
+      }
+
+      function gifWriteSubBlocks(bytes, data) {
+        for (var offset = 0; offset < data.length; offset += 255) {
+          var end = Math.min(data.length, offset + 255);
+          bytes.push(end - offset);
+          for (var i = offset; i < end; i++) bytes.push(data[i]);
+        }
+        bytes.push(0);
+      }
+
+      // GIF-flavoured LZW: clear and end codes follow the minimum code size,
+      // codes are packed least-significant bit first, and the code width grows
+      // with the dictionary up to the GIF limit of 12 bits. A fresh table can
+      // address 2^codeSize codes; the decoder adds one entry per code read
+      // after the first, so the encoder switches one code later than the
+      // naive nextCode === 1 << codeSize check.
+      function gifLzwEncode(indexes, minCodeSize) {
+        var clearCode = 1 << minCodeSize;
+        var endCode = clearCode + 1;
+        var nextCode = endCode + 1;
+        var codeSize = minCodeSize + 1;
+        var out = [];
+        var bitBuffer = 0;
+        var bitCount = 0;
+        function emit(code) {
+          bitBuffer |= code << bitCount;
+          bitCount += codeSize;
+          while (bitCount >= 8) {
+            out.push(bitBuffer & 0xff);
+            bitBuffer >>>= 8;
+            bitCount -= 8;
+          }
+        }
+        emit(clearCode);
+        var dictionary = new Map();
+        var prefix = indexes[0];
+        for (var i = 1; i < indexes.length; i++) {
+          var value = indexes[i];
+          var key = prefix * 256 + value;
+          var code = dictionary.get(key);
+          if (code !== undefined) {
+            prefix = code;
+            continue;
+          }
+          emit(prefix);
+          if (nextCode < 4096) {
+            dictionary.set(key, nextCode++);
+            if (nextCode === (1 << codeSize) + 1 && codeSize < 12) codeSize++;
+          } else {
+            emit(clearCode);
+            dictionary.clear();
+            nextCode = endCode + 1;
+            codeSize = minCodeSize + 1;
+          }
+          prefix = value;
+        }
+        emit(prefix);
+        emit(endCode);
+        if (bitCount > 0) out.push(bitBuffer & 0xff);
+        return out;
+      }
+
+      // GIF89a header with one 256-entry global palette, index 0 kept for
+      // transparency, and a NETSCAPE2.0 loop block. `delay` is in hundredths of
+      // a second and is written with every frame.
+      function writeGifHeader(bytes, width, height, palette) {
+        for (var i = 0; i < 6; i++) bytes.push('GIF89a'.charCodeAt(i));
+        bytes.push(width & 0xff, width >>> 8, height & 0xff, height >>> 8);
+        // Global colour table flag, 8-bit colour resolution, 256 entries
+        // (size exponent 7 in the low three bits, which the 0x80 flag alone
+        // would leave at 0 and make decoders read only a 2-colour table).
+        bytes.push(0x80 | 0x70 | 0x07, 0, 0);
+        for (i = 0; i < 256; i++) {
+          var key = i < palette.length ? palette[i] : 0;
+          bytes.push(key & 0xff, (key >>> 8) & 0xff, (key >>> 16) & 0xff);
+        }
+        bytes.push(0x21, 0xff, 0x0b);
+        bytes.push(78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48);
+        gifWriteSubBlocks(bytes, [0x01, 0x00, 0x00]);
+      }
+
+      // One frame as a graphic-control + image block. After the first frame
+      // only the rectangle that differs from `previous` is written, with the
+      // transparent index wherever a pixel kept its colour; a frame in which a
+      // pixel turns transparent is written whole, because transparent pixels
+      // cannot erase what is already on screen. `delay` is in hundredths of a
+      // second; `clears` restores the frame's rectangle to the background
+      // once it has been shown.
+      function writeGifFrame(bytes, width, height, delay, indexes, previous, clears) {
+        var left = 0;
+        var top = 0;
+        var right = width - 1;
+        var bottom = height - 1;
+        var patch = false;
+        if (previous && !clears) {
+          left = width;
+          top = height;
+          right = -1;
+          bottom = -1;
+          var erased = false;
+          for (var i = 0; i < indexes.length; i++) {
+            if (indexes[i] === previous[i]) continue;
+            if (!indexes[i]) erased = true;
+            var x = i % width;
+            var y = (i - x) / width;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+          if (!erased) {
+            patch = true;
+            // Nothing moved: one transparent pixel still carries the delay.
+            if (right < left) { left = top = right = bottom = 0; }
+          } else {
+            left = 0;
+            top = 0;
+            right = width - 1;
+            bottom = height - 1;
+          }
+        }
+        var frameWidth = right - left + 1;
+        var frameHeight = bottom - top + 1;
+        var data = new Uint8Array(frameWidth * frameHeight);
+        for (var row = 0; row < frameHeight; row++) {
+          var at = (top + row) * width + left;
+          for (var column = 0; column < frameWidth; column++, at++) {
+            data[row * frameWidth + column] = patch && indexes[at] === previous[at] ? 0 : indexes[at];
+          }
+        }
+        // Graphic Control Extension: disposal 1 leaves the frame for the next
+        // one to patch over, disposal 2 clears it; the transparent index is 0.
+        var disposal = (clears ? 2 : 1) << 2;
+        bytes.push(0x21, 0xf9, 0x04, disposal | 0x01, delay & 0xff, delay >>> 8, 0, 0x00);
+        bytes.push(0x2c, left & 0xff, left >>> 8, top & 0xff, top >>> 8,
+          frameWidth & 0xff, frameWidth >>> 8, frameHeight & 0xff, frameHeight >>> 8, 0x00, 8);
+        gifWriteSubBlocks(bytes, gifLzwEncode(data, 8));
+      }
+
+      function canExportGif() {
+        var svg = document.querySelector('.diagram-container svg');
+        if (!(svg && svg.getAttribute('data-animation') === 'trace' && typeof HTMLCanvasElement !== 'undefined')) return false;
+        // getContext can exist and still return null (for example at the
+        // browser's context limit), so ask for a context rather than check
+        // for the method.
+        var canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        var context = canvas.getContext && canvas.getContext('2d');
+        return !!context;
+      }
+
+      // Render the shared motion scene frame by frame, then encode one
+      // looping GIF89a. Frames are sampled at up to 150 frames and 15fps.
+      // `maxWidth` (default 1280, the same scene width as WebM) caps the
+      // diagram's width. `pixelRatio` is the number of GIF pixels per diagram
+      // pixel: it defaults to the exporting display's own device pixel ratio,
+      // capped at 2, so the GIF is as sharp as the page on high-density
+      // screens while a standard display does not pay for pixels it cannot
+      // show. Only the pixels that change between frames are stored, which is
+      // what keeps a dense export small.
+      function exportGif(options) {
+        options = options || {};
+        if (!canExportGif()) {
+          return Promise.reject(exportError('viewer.export.error.gifRequirements'));
+        }
+        var fps = Math.max(1, Number(options.fps) || GIF_MAX_FPS);
+        var maxWidth = Math.max(2, Number(options.maxWidth) || GIF_MAX_WIDTH);
+        var pixelRatio = Math.max(1, Number(options.pixelRatio) ||
+          Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, GIF_MAX_PIXEL_RATIO));
+        var svg = document.querySelector('.diagram-container svg');
+        var vb = exportBounds(svg);
+        var sceneScale = Math.min(1, maxWidth / vb.width);
+        // Bound one frame's pixel count so quantizing a very large figure
+        // stays quick.
+        pixelRatio = Math.min(pixelRatio, Math.sqrt(GIF_MAX_PIXELS / (vb.width * sceneScale * vb.height * sceneScale)));
+        var data = serializeSvg(sceneScale * pixelRatio);
+        var governor = Archify.motionGovernor;
+        var plan = governor && governor.recordingPlan ? governor.recordingPlan()
+          : (governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null);
+        var timeScale = (governor && governor.timeScale) || 1;
+        var duration = Math.max(250, Number(options.duration) || (plan ? plan.cycle * 1000 : MOTION_DURATION) * timeScale);
+        var secondsPerPlanSecond = plan ? duration / (1000 * plan.cycle) : 1;
+        var clockScale = plan ? 1 : timeScale;
+        var frameCount = Math.min(GIF_MAX_FRAMES, Math.max(2, Math.round(duration / 1000 * fps)));
+        var interval = duration / 1000 / frameCount;
+        var delay = Math.max(2, Math.round(interval * 100));
+        var width = Math.max(2, Math.round(data.width / 2) * 2);
+        var height = Math.max(2, Math.round(data.height / 2) * 2);
+        // Same scene as WebM, painted at the GIF canvas size.
+        var motionScene = null;
+
+        return new Promise(function (resolve, reject) {
+          var sourceUrl = null;
+          var backgroundImage = null;
+          var canvas = null;
+          var settled = false;
+          var palette = null;
+
+          function finish(error, blob) {
+            if (settled) return;
+            settled = true;
+            if (backgroundImage) {
+              backgroundImage.onload = null;
+              backgroundImage.onerror = null;
+            }
+            if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            if (blob) resolve(blob);
+            else reject(error);
+          }
+
+          // Yield between frames so a default-length export does not block
+          // the page for its whole render.
+          function nextTick() {
+            return new Promise(function (resolveTick) { setTimeout(resolveTick, 0); });
+          }
+
+          // Pass 1 renders every frame once to collect its colours.
+          function sampleFrame(index, ctx, histogram) {
+            if (settled) return;
+            try {
+              drawGifMotionFrame(ctx, backgroundImage, motionScene, index, interval, clockScale);
+              gifSampleHistogram(ctx.getImageData(0, 0, width, height).data, width * height, histogram);
+              if (index + 1 < frameCount) {
+                nextTick().then(function () { sampleFrame(index + 1, ctx, histogram); });
+                return;
+              }
+              palette = gifPaletteFromHistogram(histogram, 256, true);
+              var bytes = [];
+              writeGifHeader(bytes, width, height, palette);
+              encodeFrame(0, ctx, bytes, createGifColorCache(palette, 1), null);
+            } catch (error) {
+              finish(error);
+            }
+          }
+
+          // Pass 2 renders the frames again, quantizes each one and writes it
+          // straight into the GIF, so no frame has to be held in memory.
+          // `clears` is set when the first frame has transparent pixels: the
+          // last frame then clears the canvas, so a decoder that does not
+          // reset between loops still starts from the background.
+          function encodeFrame(index, ctx, bytes, colorCache, previous, clears) {
+            if (settled) return;
+            try {
+              drawGifMotionFrame(ctx, backgroundImage, motionScene, index, interval, clockScale);
+              var indexes = gifQuantize(ctx.getImageData(0, 0, width, height), palette, colorCache, 1);
+              if (!index) clears = indexes.indexOf(0) >= 0;
+              var last = index + 1 === frameCount;
+              writeGifFrame(bytes, width, height, delay, indexes, previous, last && clears);
+              if (!last) {
+                nextTick().then(function () { encodeFrame(index + 1, ctx, bytes, colorCache, indexes, clears); });
+                return;
+              }
+              bytes.push(0x3b);
+              finish(null, new Blob([new Uint8Array(bytes)], { type: 'image/gif' }));
+            } catch (error) {
+              finish(error);
+            }
+          }
+
+          try {
+            sourceUrl = URL.createObjectURL(new Blob([data.svgString], { type: 'image/svg+xml;charset=utf-8' }));
+            backgroundImage = new Image();
+            backgroundImage.onload = function () {
+              if (settled) return;
+              try {
+                canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                var ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx) throw exportError('viewer.export.error.contextUnavailable', { label: 'GIF' });
+                motionScene = createMotionScene(svg, plan, secondsPerPlanSecond);
+                sampleFrame(0, ctx, new Map());
+              } catch (error) {
+                finish(error);
+              }
+            };
+            backgroundImage.onerror = function () {
+              finish(exportError('viewer.export.error.gifBackground'));
+            };
+            backgroundImage.src = sourceUrl;
+          } catch (error) {
+            finish(error);
+          }
+        });
+      }
+
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
       var shortcutOrigin = null;
@@ -1273,6 +1889,7 @@
       function supports(format) {
         if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png' || format === 'excalidraw') return true;
         if (format === 'webm') return canRecordMotion();
+        if (format === 'gif') return canExportGif();
         var mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
         try {
           var c = document.createElement('canvas');
@@ -1434,7 +2051,7 @@
       });
 
       function runExport(format) {
-        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'excalidraw', 'webm'].indexOf(format) === -1) {
+        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'excalidraw', 'webm', 'gif'].indexOf(format) === -1) {
           return Promise.reject(exportError('viewer.export.unsupported'));
         }
         var base = diagramFilename();
@@ -1444,6 +2061,7 @@
         close(true);
         clearExportReceipt();
         if (format === 'webm') toast(viewerText('viewer.export.recording'));
+        if (format === 'gif') toast(viewerText('viewer.export.encodingGif'));
         return (svgTheme
           ? Promise.resolve(serializeSvg(1, { theme: svgTheme })).then(function (d) {
               var blob = new Blob([d.svgString], { type: 'image/svg+xml;charset=utf-8' });
@@ -1458,6 +2076,13 @@
                 recordExportReceipt('webm', blob, true);
                 download(blob, base + '.webm');
                 toast(viewerText('viewer.export.downloadedWebm'));
+              })
+          : format === 'gif'
+            ? exportGif().then(function (blob) {
+                document.documentElement.setAttribute('data-last-motion-bytes', String(blob.size));
+                recordExportReceipt('gif', blob, true);
+                download(blob, base + '.gif');
+                toast(viewerText('viewer.export.downloadedGif'));
               })
           : rasterize(format).then(function (blob) {
               recordExportReceipt(format, blob, true);
@@ -1477,6 +2102,19 @@
               motionItem.style.opacity = '0.5';
             }
             toast(viewerText('viewer.export.webmUnavailable'));
+            return;
+          }
+          if (format === 'gif') {
+            var gifItem = menu.querySelector('button[data-format="gif"]');
+            // A failed image load or draw is transient, so the item stays
+            // usable and can be retried; it is disabled only when the browser
+            // can no longer export GIF at all.
+            if (gifItem && !canExportGif()) {
+              gifItem.disabled = true;
+              gifItem.title = viewerText('viewer.export.gifUnavailable');
+              gifItem.style.opacity = '0.5';
+            }
+            toast(viewerText('viewer.export.gifUnavailable'));
             return;
           }
           toastError(viewerText('viewer.export.failed', { message: message }));
@@ -1619,6 +2257,7 @@
       });
 
       Archify.motion = { canRecord: canRecordMotion, recordWebm: recordWebm };
+      Archify.gif = { canExport: canExportGif, exportGif: exportGif };
       Archify.exportMenu = {
         open: open,
         close: close,
