@@ -1,6 +1,15 @@
 // Pure JavaScript diagnostic runtime (no node:* imports, no process globals).
 import { rendererContext as defaultRendererContext, rendererEnv as defaultRendererEnv } from './renderer-context-core.mjs';
 
+const CARD_DOT_ALIASES = new Map([
+  ['blue', 'cyan'], ['green', 'emerald'], ['red', 'rose'], ['yellow', 'amber'],
+  ['purple', 'violet'], ['gray', 'slate'], ['grey', 'slate'],
+]);
+
+export function normalizeCardDot(dot) {
+  return typeof dot === 'string' ? CARD_DOT_ALIASES.get(dot.trim().toLowerCase()) ?? dot : dot;
+}
+
 export const diagnosticKey = ({ code, message, subject }) => `${code}\u0000${message}\u0000${JSON.stringify(subject)}`;
 
 export function plainObject(value) {

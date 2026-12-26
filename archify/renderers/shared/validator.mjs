@@ -1,7 +1,10 @@
 import * as validators from './generated-validators.mjs';
-import { throwDiagnosticError } from './diagnostics.mjs';
-import { NODE_COLLECTIONS } from './node-collections.mjs';
-import { normalizeCardDot } from './utils.mjs';
+import { normalizeCardDot, throwDiagnosticError } from './diagnostics.mjs';
+
+const DIAGRAM_TYPES_WITH_CARDS = new Set([
+  'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle',
+  'erd', 'class', 'tree', 'timeline', 'waterfall',
+]);
 
 // "/nodes/3/label" reads much better as "/nodes/3 (id: "router") /label" for the
 // LLM fixing the JSON; resolve the nearest enclosing element's id or label.
@@ -42,7 +45,7 @@ export function validateSchema(diagramType, data, { sourceReferencesOnly = false
   if (!validate) {
     throw new Error(`validateSchema: unknown diagram type "${diagramType}"`);
   }
-  if (!sourceReferencesOnly && Object.hasOwn(NODE_COLLECTIONS, diagramType) && Array.isArray(data?.cards)) {
+  if (!sourceReferencesOnly && DIAGRAM_TYPES_WITH_CARDS.has(diagramType) && Array.isArray(data?.cards)) {
     let cards;
     for (const [index, card] of data.cards.entries()) {
       const dot = normalizeCardDot(card?.dot);

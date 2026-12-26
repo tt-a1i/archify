@@ -581,9 +581,7 @@ export function createWorkflowValidation(scene, router, {
       relationCollection: 'edges',
       fromSideFor: (edge) => edgeSides(edge).fromSide,
       toSideFor: (edge) => edgeSides(edge).toSide,
-      routeHint: manual
-        ? 'keep automatic routing, or choose fromSide/toSide and via points whose first and final segments cross node borders perpendicularly'
-        : 'align the connected steps in one lane or column so the edge meets each node directly',
+      routeHint: 'keep automatic routing, or choose fromSide/toSide and via points whose first and final segments cross node borders perpendicularly',
     }));
     problems.push(...cleanFlowProblems({
       ...routeChecks,
@@ -591,7 +589,7 @@ export function createWorkflowValidation(scene, router, {
       obstacleKind: 'node',
       routeHint: manual
         ? 'adjust fromSide/toSide, set route/via or channel coordinates, or move the node to a clearer lane/column'
-        : 'reorder independent steps within their lanes to leave a clear column between the connected steps',
+        : 'move the node to a clearer lane/column or reorder independent steps within their lanes',
     }));
     problems.push(...cleanCrossingProblems({
       ...routeChecks,

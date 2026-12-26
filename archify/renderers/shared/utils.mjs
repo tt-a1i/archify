@@ -6,6 +6,7 @@ import {
   viewerCatalog,
 } from './i18n.mjs';
 
+import { normalizeCardDot } from './diagnostics-core.mjs';
 import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
 
 export { esc };
@@ -140,15 +141,6 @@ export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, ic
   return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}" transform="translate(${x} ${y}) scale(${scale})">${tile}
             ${SIGIL_SHAPE[normalized]}
           </g>`;
-}
-
-const cardDotAliases = new Map([
-  ['blue', 'cyan'], ['green', 'emerald'], ['red', 'rose'], ['yellow', 'amber'],
-  ['purple', 'violet'], ['gray', 'slate'], ['grey', 'slate'],
-]);
-
-export function normalizeCardDot(dot) {
-  return typeof dot === 'string' ? cardDotAliases.get(dot.trim().toLowerCase()) ?? dot : dot;
 }
 
 export function renderCards(cards) {
