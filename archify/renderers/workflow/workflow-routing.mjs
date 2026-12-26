@@ -835,10 +835,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }
   }
 
-  function automaticPortClearance(edge, node, side) {
-    const verticalSide = side === 'left' || side === 'right';
-    const axis = verticalSide ? 1 : 0;
-    const center = anchor(node, side);
+  function automaticPortObstacles(edge, node, axis, center) {
     // A dot can use one track pitch. Reserving the full arrowhead slot
     // for it can exhaust a short face and force two ports only 7px apart.
     const minimum = layout.automaticSpacing && node.id === edge.from ? TRACK_PITCH_PX : 16;
@@ -854,6 +851,14 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         }
       }
     }
+    return occupied;
+  }
+
+  function automaticPortClearance(edge, node, side) {
+    const verticalSide = side === 'left' || side === 'right';
+    const axis = verticalSide ? 1 : 0;
+    const center = anchor(node, side);
+    const occupied = automaticPortObstacles(edge, node, axis, center);
     return point => occupied.every(({ coordinate, clearance }) => Math.abs(coordinate - point[axis]) >= clearance - 0.0001);
   }
 
@@ -861,13 +866,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const independent = independentAutomaticRoute(edge);
     if ((!independent && !layoutFeedback.reverseSourcePorts)
       || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
-    const clear = automaticPortClearance(edge, node, side);
-    if (clear(preferred)) return [preferred];
     const verticalSide = side === 'left' || side === 'right';
     const axis = verticalSide ? 1 : 0;
     const center = anchor(node, side);
+    const occupied = automaticPortObstacles(edge, node, axis, center);
+    const blocking = (point) => occupied.filter(({ coordinate, clearance }) => !(Math.abs(coordinate - point[axis]) >= clearance - 0.0001));
+    if (!blocking(preferred).length) return [preferred];
     const candidates = [];
     const extent = verticalSide ? node.height : node.width;
+    const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
     const departure = layout.automaticSpacing && verticalSide && node.id === edge.from;
     const recovery = edge.role === 'error' && (layoutFeedback.joinProbe?.recoveryJoins || layoutFeedback.joinProbe?.sharedDrops);
     // A descending branch can leave beside an incoming arrow. Use the
@@ -875,16 +882,27 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const drop = node.lane !== counterpart.lane && node.cy < counterpart.cy;
     const cornerGutter = departure ? (recovery || drop ? HARD_ROUTE_RHYTHM.endpoint : TRACK_PITCH_PX) : 16;
     const limit = extent / 2 - cornerGutter;
-    const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
+    const lastOffset = Math.floor(limit / TRACK_PITCH_PX) * TRACK_PITCH_PX;
     function tryOffset(offset) {
+      let nextClearOffset = Infinity;
       for (const sign of [direction, -direction]) {
         const point = [...center];
         point[axis] += sign * offset;
-        if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
+        const obstacles = blocking(point);
+        if (!obstacles.length && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
+        let blockedUntil = offset;
+        for (const { coordinate, clearance } of obstacles) {
+          // Rounding can reach a clear coordinate before the exact interval end.
+          const rounding = 2 * Number.EPSILON * Math.abs(coordinate)
+            + 2 * Number.EPSILON * Math.abs(center[axis]) + 2 * Number.EPSILON * clearance;
+          blockedUntil = Math.max(blockedUntil, sign * (coordinate - center[axis]) + clearance - 0.0001 - rounding);
+        }
+        nextClearOffset = Math.min(nextClearOffset, blockedUntil);
       }
+      return nextClearOffset;
     }
-    for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
-      tryOffset(offset);
+    for (let offset = 0; offset <= limit;) {
+      const nextClearOffset = tryOffset(offset);
       // Space a departure away from the incoming arrow. On a wide face
       // leave the middle tracks for the handoff and its label. Fall back
       // to the ordinary slots if the wider pair is occupied.
@@ -892,6 +910,17 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         tryOffset(Math.min(limit, verticalSide ? HARD_ROUTE_RHYTHM.interior : 3 * TRACK_PITCH_PX));
       }
       if (candidates.length >= 2) return candidates.slice(0, 2);
+      let nextOffset = offset + Math.max(TRACK_PITCH_PX, offset * Number.EPSILON);
+      const positive = center[axis] + offset, negative = center[axis] - offset;
+      if (center[axis] + nextOffset === positive && center[axis] - nextOffset === negative) {
+        // Skip repeated coordinates, not later usable ports. Keep the track pitch.
+        const minimumStep = Math.min(Math.abs(positive), Math.abs(negative)) * Number.EPSILON / 2;
+        nextOffset = Math.max(nextOffset, Math.ceil((offset + minimumStep) / TRACK_PITCH_PX) * TRACK_PITCH_PX);
+      }
+      // Earlier offsets remain inside an occupied interval on both sides.
+      nextOffset = Math.min(Math.max(nextOffset, Math.ceil(nextClearOffset / TRACK_PITCH_PX) * TRACK_PITCH_PX), lastOffset);
+      if (!Number.isFinite(nextOffset) || nextOffset <= offset) break;
+      offset = nextOffset;
     }
     // A late change of side can stack arrows on a short face.
     // Try one full slot either side, clear of the rounded corners.
