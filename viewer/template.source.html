@@ -807,6 +807,16 @@
         .replace(/\b\w/g, function (letter) { return letter.toUpperCase(); });
     }
 
+    // Overlays belong directly under <svg>, before the node layer. A
+    // single-target drilldown wraps the first node in an <a>; climb to the
+    // direct child so insertBefore never receives a node from another parent.
+    function insertBeforeNodeLayer(svg, overlay) {
+      var nodeLayer = svg.querySelector('[data-node-id]');
+      while (nodeLayer && nodeLayer.parentNode && nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
+      if (nodeLayer && nodeLayer.parentNode === svg) svg.insertBefore(overlay, nodeLayer);
+      else svg.appendChild(overlay);
+    }
+
     function readerLink(state) {
       var template = document.documentElement.getAttribute('data-reading-link-template');
       if (template === null) return location.href.replace(/#.*$/, '') + '#' + state;

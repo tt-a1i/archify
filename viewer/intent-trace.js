@@ -141,10 +141,8 @@
         });
         if (overlay.childNodes.length) {
           var firstEdge = edgeList[0];
-          var firstNode = svg.querySelector('[data-node-id]');
           if (firstEdge && firstEdge.parentNode) firstEdge.parentNode.insertBefore(overlay, firstEdge);
-          else if (firstNode) svg.insertBefore(overlay, firstNode);
-          else svg.appendChild(overlay);
+          else insertBeforeNodeLayer(svg, overlay);
         }
         activeId = id;
         svg.setAttribute('data-intent-trace-active', id);
