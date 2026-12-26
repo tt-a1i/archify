@@ -360,6 +360,69 @@ const specs = [
       '/mermaid-editor',
     ],
   },
+  {
+    page: 'c4-diagram-alternative',
+    sectionIds: ['verdict', 'comparison', 'benchmark', 'drilldowns', 'when-c4-wins', 'workflow', 'faq'],
+    expectedCols: [6, 8],
+    requiredFacts: [
+      'Apache-2.0',
+      'Structurizr DSL',
+      'LikeC4',
+      'C4-PlantUML',
+      'IcePanel',
+      'drilldowns',
+      'meta.parentHref',
+      'k8s-ingress-path',
+      'microservice-incident-escalation',
+      '1871.04',
+      '474×984',
+      'archify-action',
+      'Shift+E',
+      '.patch.json',
+      '.excalidraw',
+    ],
+  },
+  {
+    page: 'ai-flowchart-generator',
+    sectionIds: ['verdict', 'benchmark', 'features', 'comparison', 'workflow', 'faq'],
+    expectedCols: [8, 6],
+    requiredFacts: [
+      'Apache-2.0',
+      'checkout-retry-loop',
+      'cicd-release-delivery',
+      'multi-agent-orchestration',
+      '742.84',
+      '530.82',
+      '549.68',
+      'ProcessOn',
+      'Shift+E',
+      '.patch.json',
+      '.excalidraw',
+      'archify story pptx',
+      '/mermaid-editor',
+    ],
+  },
+  {
+    page: 'ai-er-diagram-generator',
+    sectionIds: ['verdict', 'benchmark', 'features', 'comparison', 'workflow', 'faq'],
+    expectedCols: [10, 6],
+    requiredFacts: [
+      'Apache-2.0',
+      'saas-tenancy-erd',
+      '359.92',
+      '1929.71',
+      '55',
+      '12',
+      '219.3',
+      '11.8 px',
+      '17.43 px',
+      'dbdiagram.io',
+      'Shift+E',
+      '.patch.json',
+      '.excalidraw',
+      '/mermaid-editor',
+    ],
+  },
 ];
 
 for (const spec of specs) {
@@ -463,6 +526,9 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     'diagram-design-alternative',
     'd2-alternative',
     'plantuml-alternative',
+    'c4-diagram-alternative',
+    'ai-flowchart-generator',
+    'ai-er-diagram-generator',
     'codebase-architecture-diagram',
     'cursor-diagrams',
     'architecture-diagram-examples',
@@ -479,6 +545,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
   const wave15Slugs = ['drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram'];
   const wave17Slugs = ['cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram'];
   const wave18Slugs = ['diagram-design-alternative', 'd2-alternative', 'plantuml-alternative'];
+  const wave19Slugs = ['c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator'];
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
@@ -488,6 +555,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
         if (wave15Slugs.includes(target) && ['benchmark', 'cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         if (wave17Slugs.includes(target) && hub === 'cases/git-architecture-review') continue;
         if (wave18Slugs.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
+        if (wave19Slugs.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
@@ -499,7 +567,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     }
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'mermaid-alternative']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
-      for (const target of wave18Slugs) {
+      for (const target of [...wave18Slugs, ...wave19Slugs]) {
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
