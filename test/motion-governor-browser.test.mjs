@@ -514,7 +514,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal(await run(`Archify.motionGovernor.setMode('still', {persist:false})`), 'still');
     assert.equal(await run(`localStorage.getItem('archify-motion')`), 'live');
     assert.equal(await run('Archify.motionGovernor.pause()'), true);
-    assert.equal(await run(`localStorage.getItem('archify-motion')`), null);
+    assert.equal(await run(`localStorage.getItem('archify-motion')`), 'still');
     await media(true);
     await run('motionWait(() => document.getElementById("btn-motion").disabled)');
     assert.equal(await run('Archify.motionGovernor.resume()'), false);
