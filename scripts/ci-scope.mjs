@@ -51,6 +51,9 @@ const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagra
 const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
 ]);
+const localeCatalog = /^archify\/locales\/[^/]+\.json$/;
+const defaultLocaleCatalog = 'archify/locales/en.json';
+const localeBrowser = ['i18n-browser', 'i18n-locales-browser'];
 const packagedDocs = new Set([
   'archify/schemas/README.md', 'archify/locales/README.md', 'archify/renderers/shared/atomic-output.md',
 ]);
@@ -113,6 +116,8 @@ export function classifyPaths(paths, onFullPath) {
     paths.every(viewerRebuildCompanion);
   const explainerPresentationOnly = paths.some(name => explainerPresentation.test(name)) &&
     paths.every(explainerPresentationCompanion);
+  const localeOnly = paths.some(name => localeCatalog.test(name)) &&
+    paths.every(name => localeCatalog.test(name) || name === 'archify/locales/README.md' || name === 'CHANGELOG.md' || rootTest.test(name));
   const tuningOnly = paths.some(name => name.startsWith('.agents/skills/archify-tuning/')) &&
     paths.every(name => name.startsWith('.agents/skills/archify-tuning/') || name === 'test/archify-tuning.test.mjs' || name === 'CHANGELOG.md');
   let sharedRenderChanged = false;
@@ -167,6 +172,10 @@ export function classifyPaths(paths, onFullPath) {
     }
     if (name === 'integrations/github-action/README.md') continue;
     if (packagedDocs.has(name)) { plan.package = true; continue; }
+    // Catalogs reach every rendered Viewer, so goldens, the packaged ZIP and the site still run.
+    if (localeCatalog.test(name)) {
+      own('locales'); plan.generated = plan.browser = plan.package = true; continue;
+    }
     if (name.startsWith('community/')) {
       plan.website = true;
       if (!plan.changedTests.includes('test/community-packages.test.mjs')) plan.changedTests.push('test/community-packages.test.mjs');
@@ -349,6 +358,16 @@ export function classifyPaths(paths, onFullPath) {
     const suites = explainerBrowser.map(name => `test/${name}.test.mjs`);
     plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
+  } else if (localeOnly) {
+    const suites = localeBrowser.map(name => `test/${name}.test.mjs`);
+    const selected = new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))]);
+    plan.changedTests = plan.changedTests.filter(name => !selected.has(name));
+    // English is the default copy in every browser suite, so it keeps the full profile.
+    if (!paths.includes(defaultLocaleCatalog)) {
+      if (plan.webm) selected.delete(storyTest);
+      plan.browserProfile = 'changed';
+      plan.browserTests = [...selected];
+    }
   } else if (tuningOnly) {
     plan.browserProfile = 'changed';
     plan.browserTests = ['test/archify-tuning.test.mjs'];
