@@ -11621,6 +11621,13 @@ let selectedEdge=null;
 let overlay,rings,guides,marquee;
 let popup,popover,statusTimer,draftKey,ownKey,pendingDraft;
 const otherDrafts=[];
+const dismissedDrafts=new Map();
+const DRAFT_LEASE_PREFIX=&#39;archify:direct-edit:lease:&#39;;
+const DRAFT_LEASE_HEARTBEAT_MS=15000;
+const DRAFT_LEASE_TTL_MS=90000;
+let leaseTimer=0;
+let leaseBound=false;
+let unloading=false;
 let space=false;
 let positionFrame=0;
 function active(){return session!==null;}
@@ -12468,6 +12475,56 @@ let hash=2166136261;
 for(let i=0;i&lt;source.length;i++)hash=Math.imul(hash^source.charCodeAt(i),16777619);
 return&#39;archify:direct-edit:1:&#39;+source.length+&#39;:&#39;+(hash&gt;&gt;&gt;0).toString(36);
 }
+const leaseKey=key=&gt;DRAFT_LEASE_PREFIX+key;
+function stopLeaseTimer(){
+if(!leaseTimer)return;
+clearInterval(leaseTimer);
+leaseTimer=0;
+}
+function releaseLease(){
+stopLeaseTimer();
+if(!ownKey)return;
+try{localStorage.removeItem(leaseKey(ownKey));}catch(_){}
+}
+function touchLease(){
+if(!ownKey||unloading)return;
+try{localStorage.setItem(leaseKey(ownKey),String(Date.now()));}catch(_){return;}
+if(!leaseTimer){
+leaseTimer=setInterval(()=&gt;{
+if(!ownKey||unloading){stopLeaseTimer();return;}
+try{
+if(localStorage.getItem(ownKey)!==null)localStorage.setItem(leaseKey(ownKey),String(Date.now()));
+else if(hasEdits(patch()))saveDraft(patch());
+else releaseLease();
+}catch(_){stopLeaseTimer();}
+},DRAFT_LEASE_HEARTBEAT_MS);
+}
+}
+function bindLeaseLifecycle(){
+if(leaseBound)return;
+leaseBound=true;
+window.addEventListener(&#39;pagehide&#39;,()=&gt;{
+unloading=true;
+if(active())finishText(true);
+releaseLease();
+});
+window.addEventListener(&#39;pageshow&#39;,()=&gt;{
+unloading=false;
+if(ownKey&amp;&amp;hasEdits(patch()))saveDraft(patch());
+});
+const refresh=()=&gt;{
+if(!document.hidden&amp;&amp;!unloading&amp;&amp;ownKey&amp;&amp;hasEdits(patch()))saveDraft(patch());
+};
+document.addEventListener(&#39;visibilitychange&#39;,refresh);
+window.addEventListener(&#39;focus&#39;,refresh);
+}
+function isLiveDraft(key){
+if(!key||key===draftKey||key===ownKey)return false;
+try{
+const stamp=Number(localStorage.getItem(leaseKey(key)));
+return Number.isFinite(stamp)&amp;&amp;stamp&gt;0&amp;&amp;Date.now()-stamp&lt;DRAFT_LEASE_TTL_MS;
+}catch(_){return false;}
+}
 function showNextDraft(){
 pendingDraft=otherDrafts.shift();
 draft.hidden=!pendingDraft;
@@ -12478,9 +12535,11 @@ if(pendingDraft)draft.hidden=false;
 if(pendingDraft||undoStack.length||redoStack.length)return;
 try{
 ownKey??=draftKey+&#39;:&#39;+crypto.getRandomValues(new Uint32Array(4)).join(&#39;-&#39;);
+otherDrafts.length=0;
 for(const key of Object.keys(localStorage)){
 if(key===ownKey||(key!==draftKey&amp;&amp;!key.startsWith(draftKey+&#39;:&#39;)))continue;
 const raw=localStorage.getItem(key);
+if(dismissedDrafts.get(key)===raw)continue;
 let data;
 try{data=JSON.parse(raw);}catch(_){continue;}
 const saved=data?.pending||data?.current||data;
@@ -12493,8 +12552,8 @@ otherDrafts.push({key,raw,saved:data.current,waitingFor:key});
 const[first,second]=otherDrafts;
 let current;
 if(otherDrafts.length===2){
-if(second.waitingFor===first.key)current=otherDrafts.pop();
-else if(first.waitingFor===second.key)current=otherDrafts.shift();
+if(second.waitingFor===first.key&amp;&amp;!isLiveDraft(second.key))current=otherDrafts.pop();
+else if(first.waitingFor===second.key&amp;&amp;!isLiveDraft(first.key))current=otherDrafts.shift();
 }
 showNextDraft();
 if(current&amp;&amp;applyPatch(current.saved)&amp;&amp;current.key!==pendingDraft.key&amp;&amp;saveDraft(patch())){
@@ -12503,17 +12562,27 @@ forgetDraft(current);
 }catch(_){}
 }
 function forgetDraft({key,raw}){
+dismissedDrafts.set(key,raw);
+if(isLiveDraft(key))return;
 try{
-if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+if(localStorage.getItem(key)===raw){
+localStorage.removeItem(key);
+if(key!==draftKey)localStorage.removeItem(leaseKey(key));
+}
 }catch(_){}
 }
 function saveDraft(edits){
 if(!ownKey)return;
+bindLeaseLifecycle();
 try{
 if(hasEdits(edits)){
 const saved=pendingDraft?{waitingFor:pendingDraft.key,current:edits}:edits;
 localStorage.setItem(ownKey,JSON.stringify(saved));
-}else localStorage.removeItem(ownKey);
+touchLease();
+}else{
+localStorage.removeItem(ownKey);
+releaseLease();
+}
 return true;
 }catch(_){}
 }
@@ -13154,7 +13223,7 @@ window.visualViewport?.addEventListener(&#39;resize&#39;,schedulePosition,captur
 window.visualViewport?.addEventListener(&#39;scroll&#39;,schedulePosition,capture);
 compact?.addEventListener?.(&#39;change&#39;,layoutBar,capture);
 window.addEventListener(&#39;blur&#39;,()=&gt;{releaseSpace();cancelDrag();},{signal:session.signal});
-window.addEventListener(&#39;pagehide&#39;,()=&gt;finishText(true),{signal:session.signal});
+bindLeaseLifecycle();
 html.dataset.directEdit=fixedLayout?&#39;labels&#39;:&#39;movable&#39;;
 overlay=shape(&#39;g&#39;,{&#39;data-edit-overlay&#39;:&#39;&#39;,class:&#39;no-print&#39;,&#39;aria-hidden&#39;:&#39;true&#39;,&#39;pointer-events&#39;:&#39;none&#39;});
 rings=shape(&#39;g&#39;,{&#39;data-edit-selection&#39;:&#39;&#39;});
@@ -25309,6 +25378,13 @@ let selectedEdge=null;
 let overlay,rings,guides,marquee;
 let popup,popover,statusTimer,draftKey,ownKey,pendingDraft;
 const otherDrafts=[];
+const dismissedDrafts=new Map();
+const DRAFT_LEASE_PREFIX=&#39;archify:direct-edit:lease:&#39;;
+const DRAFT_LEASE_HEARTBEAT_MS=15000;
+const DRAFT_LEASE_TTL_MS=90000;
+let leaseTimer=0;
+let leaseBound=false;
+let unloading=false;
 let space=false;
 let positionFrame=0;
 function active(){return session!==null;}
@@ -26156,6 +26232,56 @@ let hash=2166136261;
 for(let i=0;i&lt;source.length;i++)hash=Math.imul(hash^source.charCodeAt(i),16777619);
 return&#39;archify:direct-edit:1:&#39;+source.length+&#39;:&#39;+(hash&gt;&gt;&gt;0).toString(36);
 }
+const leaseKey=key=&gt;DRAFT_LEASE_PREFIX+key;
+function stopLeaseTimer(){
+if(!leaseTimer)return;
+clearInterval(leaseTimer);
+leaseTimer=0;
+}
+function releaseLease(){
+stopLeaseTimer();
+if(!ownKey)return;
+try{localStorage.removeItem(leaseKey(ownKey));}catch(_){}
+}
+function touchLease(){
+if(!ownKey||unloading)return;
+try{localStorage.setItem(leaseKey(ownKey),String(Date.now()));}catch(_){return;}
+if(!leaseTimer){
+leaseTimer=setInterval(()=&gt;{
+if(!ownKey||unloading){stopLeaseTimer();return;}
+try{
+if(localStorage.getItem(ownKey)!==null)localStorage.setItem(leaseKey(ownKey),String(Date.now()));
+else if(hasEdits(patch()))saveDraft(patch());
+else releaseLease();
+}catch(_){stopLeaseTimer();}
+},DRAFT_LEASE_HEARTBEAT_MS);
+}
+}
+function bindLeaseLifecycle(){
+if(leaseBound)return;
+leaseBound=true;
+window.addEventListener(&#39;pagehide&#39;,()=&gt;{
+unloading=true;
+if(active())finishText(true);
+releaseLease();
+});
+window.addEventListener(&#39;pageshow&#39;,()=&gt;{
+unloading=false;
+if(ownKey&amp;&amp;hasEdits(patch()))saveDraft(patch());
+});
+const refresh=()=&gt;{
+if(!document.hidden&amp;&amp;!unloading&amp;&amp;ownKey&amp;&amp;hasEdits(patch()))saveDraft(patch());
+};
+document.addEventListener(&#39;visibilitychange&#39;,refresh);
+window.addEventListener(&#39;focus&#39;,refresh);
+}
+function isLiveDraft(key){
+if(!key||key===draftKey||key===ownKey)return false;
+try{
+const stamp=Number(localStorage.getItem(leaseKey(key)));
+return Number.isFinite(stamp)&amp;&amp;stamp&gt;0&amp;&amp;Date.now()-stamp&lt;DRAFT_LEASE_TTL_MS;
+}catch(_){return false;}
+}
 function showNextDraft(){
 pendingDraft=otherDrafts.shift();
 draft.hidden=!pendingDraft;
@@ -26166,9 +26292,11 @@ if(pendingDraft)draft.hidden=false;
 if(pendingDraft||undoStack.length||redoStack.length)return;
 try{
 ownKey??=draftKey+&#39;:&#39;+crypto.getRandomValues(new Uint32Array(4)).join(&#39;-&#39;);
+otherDrafts.length=0;
 for(const key of Object.keys(localStorage)){
 if(key===ownKey||(key!==draftKey&amp;&amp;!key.startsWith(draftKey+&#39;:&#39;)))continue;
 const raw=localStorage.getItem(key);
+if(dismissedDrafts.get(key)===raw)continue;
 let data;
 try{data=JSON.parse(raw);}catch(_){continue;}
 const saved=data?.pending||data?.current||data;
@@ -26181,8 +26309,8 @@ otherDrafts.push({key,raw,saved:data.current,waitingFor:key});
 const[first,second]=otherDrafts;
 let current;
 if(otherDrafts.length===2){
-if(second.waitingFor===first.key)current=otherDrafts.pop();
-else if(first.waitingFor===second.key)current=otherDrafts.shift();
+if(second.waitingFor===first.key&amp;&amp;!isLiveDraft(second.key))current=otherDrafts.pop();
+else if(first.waitingFor===second.key&amp;&amp;!isLiveDraft(first.key))current=otherDrafts.shift();
 }
 showNextDraft();
 if(current&amp;&amp;applyPatch(current.saved)&amp;&amp;current.key!==pendingDraft.key&amp;&amp;saveDraft(patch())){
@@ -26191,17 +26319,27 @@ forgetDraft(current);
 }catch(_){}
 }
 function forgetDraft({key,raw}){
+dismissedDrafts.set(key,raw);
+if(isLiveDraft(key))return;
 try{
-if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+if(localStorage.getItem(key)===raw){
+localStorage.removeItem(key);
+if(key!==draftKey)localStorage.removeItem(leaseKey(key));
+}
 }catch(_){}
 }
 function saveDraft(edits){
 if(!ownKey)return;
+bindLeaseLifecycle();
 try{
 if(hasEdits(edits)){
 const saved=pendingDraft?{waitingFor:pendingDraft.key,current:edits}:edits;
 localStorage.setItem(ownKey,JSON.stringify(saved));
-}else localStorage.removeItem(ownKey);
+touchLease();
+}else{
+localStorage.removeItem(ownKey);
+releaseLease();
+}
 return true;
 }catch(_){}
 }
@@ -26842,7 +26980,7 @@ window.visualViewport?.addEventListener(&#39;resize&#39;,schedulePosition,captur
 window.visualViewport?.addEventListener(&#39;scroll&#39;,schedulePosition,capture);
 compact?.addEventListener?.(&#39;change&#39;,layoutBar,capture);
 window.addEventListener(&#39;blur&#39;,()=&gt;{releaseSpace();cancelDrag();},{signal:session.signal});
-window.addEventListener(&#39;pagehide&#39;,()=&gt;finishText(true),{signal:session.signal});
+bindLeaseLifecycle();
 html.dataset.directEdit=fixedLayout?&#39;labels&#39;:&#39;movable&#39;;
 overlay=shape(&#39;g&#39;,{&#39;data-edit-overlay&#39;:&#39;&#39;,class:&#39;no-print&#39;,&#39;aria-hidden&#39;:&#39;true&#39;,&#39;pointer-events&#39;:&#39;none&#39;});
 rings=shape(&#39;g&#39;,{&#39;data-edit-selection&#39;:&#39;&#39;});

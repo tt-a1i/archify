@@ -49,6 +49,13 @@
       let overlay, rings, guides, marquee;
       let popup, popover, statusTimer, draftKey, ownKey, pendingDraft;
       const otherDrafts = [];
+      const dismissedDrafts = new Map();
+      const DRAFT_LEASE_PREFIX = 'archify:direct-edit:lease:';
+      const DRAFT_LEASE_HEARTBEAT_MS = 15000;
+      const DRAFT_LEASE_TTL_MS = 90000;
+      let leaseTimer = 0;
+      let leaseBound = false;
+      let unloading = false;
       let space = false;
       let positionFrame = 0;
 
@@ -961,6 +968,56 @@
         for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
         return 'archify:direct-edit:1:' + source.length + ':' + (hash >>> 0).toString(36);
       }
+      const leaseKey = key => DRAFT_LEASE_PREFIX + key;
+      function stopLeaseTimer() {
+        if (!leaseTimer) return;
+        clearInterval(leaseTimer);
+        leaseTimer = 0;
+      }
+      function releaseLease() {
+        stopLeaseTimer();
+        if (!ownKey) return;
+        try { localStorage.removeItem(leaseKey(ownKey)); } catch (_) {}
+      }
+      function touchLease() {
+        if (!ownKey || unloading) return;
+        try { localStorage.setItem(leaseKey(ownKey), String(Date.now())); } catch (_) { return; }
+        if (!leaseTimer) {
+          leaseTimer = setInterval(() => {
+            if (!ownKey || unloading) { stopLeaseTimer(); return; }
+            try {
+              if (localStorage.getItem(ownKey) !== null) localStorage.setItem(leaseKey(ownKey), String(Date.now()));
+              else if (hasEdits(patch())) saveDraft(patch());
+              else releaseLease();
+            } catch (_) { stopLeaseTimer(); }
+          }, DRAFT_LEASE_HEARTBEAT_MS);
+        }
+      }
+      function bindLeaseLifecycle() {
+        if (leaseBound) return;
+        leaseBound = true;
+        window.addEventListener('pagehide', () => {
+          unloading = true;
+          if (active()) finishText(true);
+          releaseLease();
+        });
+        window.addEventListener('pageshow', () => {
+          unloading = false;
+          if (ownKey && hasEdits(patch())) saveDraft(patch());
+        });
+        const refresh = () => {
+          if (!document.hidden && !unloading && ownKey && hasEdits(patch())) saveDraft(patch());
+        };
+        document.addEventListener('visibilitychange', refresh);
+        window.addEventListener('focus', refresh);
+      }
+      function isLiveDraft(key) {
+        if (!key || key === draftKey || key === ownKey) return false;
+        try {
+          const stamp = Number(localStorage.getItem(leaseKey(key)));
+          return Number.isFinite(stamp) && stamp > 0 && Date.now() - stamp < DRAFT_LEASE_TTL_MS;
+        } catch (_) { return false; }
+      }
       function showNextDraft() {
         pendingDraft = otherDrafts.shift();
         draft.hidden = !pendingDraft;
@@ -973,9 +1030,11 @@
           // Each open document writes only its own slot, even when two tabs
           // enter Edit before either saves. Also read the original unsuffixed key.
           ownKey ??= draftKey + ':' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+          otherDrafts.length = 0;
           for (const key of Object.keys(localStorage)) {
             if (key === ownKey || (key !== draftKey && !key.startsWith(draftKey + ':'))) continue;
             const raw = localStorage.getItem(key);
+            if (dismissedDrafts.get(key) === raw) continue;
             let data;
             try { data = JSON.parse(raw); } catch (_) { continue; }
             const saved = data?.pending || data?.current || data;
@@ -985,13 +1044,13 @@
               otherDrafts.push({ key, raw, saved: data.current, waitingFor: key });
             }
           }
-          // Resume work started alongside an unanswered offer. Independent
-          // tabs have no such link and each requires an explicit choice.
+          // Resume work started alongside an unanswered offer only when that
+          // previous tab is no longer live. Independent tabs require a choice.
           const [first, second] = otherDrafts;
           let current;
           if (otherDrafts.length === 2) {
-            if (second.waitingFor === first.key) current = otherDrafts.pop();
-            else if (first.waitingFor === second.key) current = otherDrafts.shift();
+            if (second.waitingFor === first.key && !isLiveDraft(second.key)) current = otherDrafts.pop();
+            else if (first.waitingFor === second.key && !isLiveDraft(first.key)) current = otherDrafts.shift();
           }
           showNextDraft();
           if (current && applyPatch(current.saved) && current.key !== pendingDraft.key && saveDraft(patch())) {
@@ -1000,17 +1059,27 @@
         } catch (_) { /* Storage is optional, including for file: URLs. */ }
       }
       function forgetDraft({ key, raw }) {
+        dismissedDrafts.set(key, raw);
+        if (isLiveDraft(key)) return;
         try {
-          if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+          if (localStorage.getItem(key) === raw) {
+            localStorage.removeItem(key);
+            if (key !== draftKey) localStorage.removeItem(leaseKey(key));
+          }
         } catch (_) { /* Another tab may still own this draft. */ }
       }
       function saveDraft(edits) {
         if (!ownKey) return;
+        bindLeaseLifecycle();
         try {
           if (hasEdits(edits)) {
             const saved = pendingDraft ? { waitingFor: pendingDraft.key, current: edits } : edits;
             localStorage.setItem(ownKey, JSON.stringify(saved));
-          } else localStorage.removeItem(ownKey);
+            touchLease();
+          } else {
+            localStorage.removeItem(ownKey);
+            releaseLease();
+          }
           return true;
         } catch (_) { /* Copy and download remain available. */ }
       }
@@ -1666,7 +1735,7 @@
         window.visualViewport?.addEventListener('scroll', schedulePosition, capture);
         compact?.addEventListener?.('change', layoutBar, capture);
         window.addEventListener('blur', () => { releaseSpace(); cancelDrag(); }, { signal: session.signal });
-        window.addEventListener('pagehide', () => finishText(true), { signal: session.signal });
+        bindLeaseLifecycle();
         html.dataset.directEdit = fixedLayout ? 'labels' : 'movable';
         overlay = shape('g', { 'data-edit-overlay': '', class: 'no-print', 'aria-hidden': 'true', 'pointer-events': 'none' });
         rings = shape('g', { 'data-edit-selection': '' });
