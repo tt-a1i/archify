@@ -345,10 +345,13 @@ export function createRouter(components, connections = [], {
 
   function routeClearsComponents(conn, points, clearance = 2, labels = state.reservedLabels, obstacles = components.values()) {
     if (acceptsBypass && !acceptsBypass(conn, points)) return false;
+    const probe = { start: null, end: null };
     for (const component of obstacles) {
       if (component.id === conn.from || component.id === conn.to) continue;
       for (let index = 0; index < points.length - 1; index += 1) {
-        if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, component, clearance)) {
+        probe.start = points[index];
+        probe.end = points[index + 1];
+        if (segmentIntersectsRect(probe, component, clearance)) {
           return false;
         }
       }
@@ -359,10 +362,12 @@ export function createRouter(components, connections = [], {
   function routeClearsEndpointComponents(points, from, to) {
     const lastSegment = points.length - 2;
     const sameComponent = repairAutomaticPorts && from === to;
+    const probe = { start: null, end: null };
     for (let index = 0; index <= lastSegment; index += 1) {
-      const segment = { start: points[index], end: points[index + 1] };
-      if (index > 0 && !(sameComponent && index === lastSegment) && segmentIntersectsRect(segment, from)) return false;
-      if (index < lastSegment && !(sameComponent && index === 0) && segmentIntersectsRect(segment, to)) return false;
+      probe.start = points[index];
+      probe.end = points[index + 1];
+      if (index > 0 && !(sameComponent && index === lastSegment) && segmentIntersectsRect(probe, from)) return false;
+      if (index < lastSegment && !(sameComponent && index === 0) && segmentIntersectsRect(probe, to)) return false;
     }
     return true;
   }

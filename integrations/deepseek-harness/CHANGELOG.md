@@ -2,6 +2,13 @@
 
 For current publication status, see the [repository integration README](https://github.com/tt-a1i/archify/tree/main/integrations/deepseek-harness).
 
+## 1.3.0
+
+- Synchronizes the DSH bundle requested in [#2009](https://github.com/tt-a1i/archify/issues/2009): Archify 3.4.0 pinned to immutable `v3.4.0` tag commit `50e924bcff4a9c89feb831b3ba94539e9cd84f72` (Direct Edit, `.pptx` Story decks and `.excalidraw` export, Kotlin Code Analysis, Python 3.15 / PEP 810 support, and the automatic layout and routing overhaul). Every bundled Skill file is byte-identical to that commit except two `package.json` manifests, whose `scripts` and `devDependencies` are removed. The file set and that cleaning come from the adapter commit's clean-Skill stager, which since [#1996](https://github.com/tt-a1i/archify/pull/1996) also cleans `modules/code-analysis/package.json` and leaves out the Python extractor's build sources. Other fixes merged to `dev` after the tag are deferred to the next sync once they reach `main`. Known limitation: #1996's fix for `pr/story-svg.mjs`, which in the bundled 3.4.0 can follow a symlink out of the manifest directory when `--repo-root` is omitted, is among them. Adapter MIT licensing remains distinct from the bundled Skill's Apache-2.0 licensing and third-party notices.
+- Retains `includeDefaultRoots: true` (see [#906](https://github.com/tt-a1i/archify/issues/906) and [#1336](https://github.com/tt-a1i/archify/issues/1336)); `cordis.patch.yml` is unchanged.
+- Targets the exact npm CLI host `@deepseek-ai/dsh@0.3.0-rc.4` after official-source touchpoint review (`dsh-v0.2.2-rc.5` → `dsh-v0.3.0-rc.4`). No blanket 0.3.x or Desktop/Electron support claim (the Desktop-bundled `dsh` command was checked with disposable profiles only), and no claim for sessions on a non-local execution host; historical 1.0.0–1.2.0 evidence does not certify 1.3.0.
+- Acceptance adds a same-profile upgrade from published 1.2.0 to the existing 0.1.0, 1.0.0, and 1.1.0 baselines.
+
 ## 1.2.0 — 2026-11-23
 
 - Bundles Archify 3.3.0 pinned to immutable `v3.3.0` tag commit `af3aaf3c36762f2afb62a4a09533f6c7273b07e5` (Code Analysis & Architecture Diagnosis, Story walkthroughs and 1080p video, PR change walkthroughs, automatic architecture placement, cross-diagram drilldown, Russian locale, lighter Skill package without pre-rendered example HTML, and unified colophon). Adapter MIT licensing remains distinct from the bundled Skill's Apache-2.0 licensing and third-party notices.

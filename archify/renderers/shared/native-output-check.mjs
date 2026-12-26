@@ -8,7 +8,7 @@ import {
   parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from './svg-tags.mjs';
 import { textUnits } from './utils.mjs';
-import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from './geometry.mjs';
+import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, properSegmentIntersection, routeBudgetMetrics } from './geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -671,6 +671,23 @@ export function checkNativeOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
+// Check only the underlay's own explicit presentation attributes. A hidden
+// mask cannot separate the crossing; this is not a CSS cascade analysis.
+function explicitZeroOpacity(value) {
+  const token = decodeNumericReferences(value ?? '').replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+  const match = token.match(/^([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)%?$/i);
+  const number = match ? Number(match[1]) : NaN;
+  return Number.isFinite(number) && number <= 0;
+}
+
+function explicitlyHiddenHalo(underlay) {
+  const keyword = value => decodeNumericReferences(value ?? '').trim().toLowerCase();
+  return keyword(underlay.display) === 'none'
+    || ['hidden', 'collapse'].includes(keyword(underlay.visibility))
+    || explicitZeroOpacity(underlay.opacity)
+    || explicitZeroOpacity(underlay['stroke-opacity']);
+}
+
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequence, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
@@ -709,6 +726,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       && precedingUnderlay?.fill === 'none'
       && precedingUnderlay?.stroke === 'var(--mask)'
       && precedingUnderlay?.['pointer-events'] === 'none'
+      && !explicitlyHiddenHalo(precedingUnderlay)
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
@@ -1764,28 +1782,6 @@ function collectDesktopReadability(svgAttrs, fragment, contract) {
     semanticTextCount: entries.length,
   };
   return { evidence, issue: worst && hardFloorMet === false ? worst : null };
-}
-
-function properSegmentIntersection(a, b, c, d) {
-  const abC = crossProduct(a, b, c);
-  const abD = crossProduct(a, b, d);
-  const cdA = crossProduct(c, d, a);
-  const cdB = crossProduct(c, d, b);
-  const epsilon = CROSSING_EPSILON;
-  const opposite = (left, right) => (left > epsilon && right < -epsilon) || (left < -epsilon && right > epsilon);
-  if (!opposite(abC, abD) || !opposite(cdA, cdB)) return null;
-  const denominator = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
-  if (Math.abs(denominator) < epsilon) return null;
-  const ab = a[0] * b[1] - a[1] * b[0];
-  const cd = c[0] * d[1] - c[1] * d[0];
-  return [
-    (ab * (c[0] - d[0]) - (a[0] - b[0]) * cd) / denominator,
-    (ab * (c[1] - d[1]) - (a[1] - b[1]) * cd) / denominator,
-  ];
-}
-
-function crossProduct(a, b, c) {
-  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
 function segmentIntersectsBox(segment, box) {

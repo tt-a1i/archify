@@ -697,6 +697,10 @@
         ['theme', 'embed', 'present'].forEach(function (key) {
           if (!params.has(key) && current.has(key)) params.set(key, current.get(key));
         });
+        var tooltips = current.get('tooltips');
+        if (!params.has('tooltips') && (tooltips === 'on' || tooltips === 'off')) {
+          params.set('tooltips', tooltips);
+        }
         var query = params.toString();
         return filename + (query ? '?' + query : '') + hash;
       }
@@ -1313,6 +1317,9 @@
         while (nodeLayer && nodeLayer.parentNode && nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
         if (nodeLayer && nodeLayer.parentNode === svg) svg.insertBefore(relationshipHitOverlay, nodeLayer);
         else svg.appendChild(relationshipHitOverlay);
+        if (Archify.hoverTooltips && typeof Archify.hoverTooltips.sync === 'function') {
+          Archify.hoverTooltips.sync();
+        }
 
         relationshipHitOverlay.addEventListener('pointerdown', function (event) {
           if (event.target.closest('[data-relationship-hit-key]')) event.stopPropagation();

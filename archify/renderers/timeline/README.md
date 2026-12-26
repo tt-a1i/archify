@@ -23,6 +23,14 @@ events (with their millisecond timestamps and x positions) instead of HTML.
 
 - `at` is ISO 8601 with an explicit `Z` or `±HH:MM` offset (schema). An
   impossible date fails `timeline/invalid-timestamp`.
+- `at` can instead be a calendar date, `YYYY-MM-DD`, for milestones without a
+  time of day. Then every event must be a date
+  (`timeline/mixed-time-precision`), `meta.timezone` is not allowed
+  (`timeline/date-only-timezone`), and the diagram is drawn in whole days:
+  cards and ticks show the date (with the year when the events span more than
+  one year), ticks fall on whole days, and the axis caption states the date
+  range instead of a zone. A date such as `2026-02-30` fails
+  `timeline/invalid-timestamp`.
 - `meta.timezone` is an IANA zone (default `UTC`) used for every tick and label;
   ticks fall on that zone's wall clock, so a `+05:30` zone ticks on its own
   hours. An unknown zone fails `timeline/invalid-timezone`.

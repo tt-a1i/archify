@@ -932,14 +932,16 @@
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var governor = Archify.motionGovernor;
-        var sequence = governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null;
+        var plan = governor && governor.recordingPlan ? governor.recordingPlan()
+          : (governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null);
         var timeScale = (governor && governor.timeScale) || 1;
-        // Without a caller duration, capture the scaled Sequence cycle or the
-        // scaled default length. A caller duration stays exact; a Sequence
-        // cycle is fitted into it so handoffs and the final arrival stay visible.
-        var duration = Math.max(250, Number(options.duration) || (sequence ? sequence.cycle * 1000 : MOTION_DURATION) * timeScale);
-        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
-        var clockScale = sequence ? 1 : timeScale;
+        // Without a caller duration, capture the scaled choreography cycle
+        // (Sequence or Lifecycle walk) or the scaled default length. A caller
+        // duration stays exact; a planned cycle is fitted into it so handoffs
+        // and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (plan ? plan.cycle * 1000 : MOTION_DURATION) * timeScale);
+        var secondsPerPlanSecond = plan ? duration / (1000 * plan.cycle) : 1;
+        var clockScale = plan ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -981,8 +983,8 @@
           }
 
           var edges = Array.prototype.slice.call(root.querySelectorAll('[data-animate="edge"]')).map(function (element, index) {
-            var cue = sequence && sequence.edges.get(element);
-            if (sequence && !cue) return null;
+            var cue = plan && plan.edges.get(element);
+            if (plan && !cue) return null;
             var computed = getComputedStyle(element);
             return {
               points: samplesFor(element),
@@ -993,23 +995,25 @@
             };
           }).filter(function (edge) { return edge && edge.points.length > 1; });
 
-          var nodeSelector = sequence ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
+          var nodeSelector = plan ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
           var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
-            var wrapper = sequence ? element.closest('[data-node-id]') : element;
+            var wrapper = plan ? element.closest('[data-node-id]') : element;
             if (!wrapper) return null;
+            var windows = plan && plan.nodes[wrapper.getAttribute('data-node-id')];
+            if (plan && !(windows && windows.length)) return null;
             var box;
             try { box = element.getBBox(); } catch (_) { return null; }
             var painted = element.querySelector('[class*="c-"]') || element;
             var computed = getComputedStyle(painted);
-            var windows = sequence && sequence.nodes[wrapper.getAttribute('data-node-id')];
             return {
               x: box.x,
               y: box.y,
               width: box.width,
               height: box.height,
               color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
-              pulses: sequence ? (windows || []).map(function (window) {
-                return { delay: window.start * secondsPerPlanSecond, duration: 0.35 * secondsPerPlanSecond };
+              pulses: plan ? windows.map(function (window) {
+                var span = Math.max(0.35, Number.isFinite(window.end) ? window.end - window.start : 0);
+                return { delay: window.start * secondsPerPlanSecond, duration: span * secondsPerPlanSecond };
               }) : [{ delay: Math.min(12, authoredStep(element, index)) * 0.16, duration: 2.6 }]
             };
           }).filter(Boolean);
@@ -1231,6 +1235,7 @@
 
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
+      var shortcutOrigin = null;
       var routeShareItem = menu.querySelector('button[data-action="route-share-card"]');
       var reachShareItem = menu.querySelector('button[data-action="reach-share-card"]');
       var items = function () {
@@ -1334,22 +1339,45 @@
         toast(msg, true);
       }
 
-      function open(focusLast) {
+      function syncToolbarBottom() {
+        var bottom = btn.closest('.toolbar').getBoundingClientRect().bottom;
+        menu.style.setProperty('--toolbar-bottom', bottom + 'px');
+      }
+
+      function open(focusLast, origin) {
+        shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
         if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
         if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
         syncRouteShareItem();
         syncReachShareItem();
+        syncToolbarBottom();
+        window.addEventListener('scroll', syncToolbarBottom, { passive: true });
+        window.addEventListener('resize', syncToolbarBottom);
         menu.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
         var available = items().filter(function (i) { return !i.hidden && !i.disabled; });
         var target = focusLast ? available[available.length - 1] : available[0];
         if (target) target.focus();
       }
-      function close(focusTrigger) {
+      function close(restoreFocus) {
+        window.removeEventListener('scroll', syncToolbarBottom);
+        window.removeEventListener('resize', syncToolbarBottom);
         menu.classList.remove('open');
         btn.setAttribute('aria-expanded', 'false');
-        if (focusTrigger) btn.focus();
+        var origin = shortcutOrigin;
+        shortcutOrigin = null;
+        if (!restoreFocus) return;
+        // The E shortcut can be used while the toolbar is offscreen.
+        if (origin && origin !== document.body && origin.isConnected && !origin.disabled) {
+          var rect = origin.getBoundingClientRect();
+          if (rect.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+              rect.right > 0 && rect.left < innerWidth && getComputedStyle(origin).visibility === 'visible') {
+            origin.focus({ preventScroll: true });
+            if (document.activeElement === origin) return;
+          }
+        }
+        btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
 
@@ -1377,7 +1405,7 @@
 
       // Keyboard navigation inside the menu.
       //   Menu items: Up/Down, Home/End.
-      //   Esc closes + returns focus to trigger; Tab closes.
+      //   Esc closes + restores focus to the opener; Tab closes.
       menu.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
         if (e.key === 'Tab')    { close(false); return; }

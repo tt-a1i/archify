@@ -151,8 +151,11 @@ function setup(t, components, viewBox = [640, 360]) {
 
 async function validate(input, cwd, ...options) {
   const result = await runCliInProcess(['validate', 'architecture', input, '--json', ...options], { cwd });
-  assert.equal(result.stderr, '', result.stderr);
-  return JSON.parse(result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const warnings = receipt.ok ? receipt.diagnostics ?? [] : [];
+  assert.ok(warnings.every(d => d.severity === 'warning'));
+  assert.equal(result.stderr, warnings.map(d => `archify: ${d.message}\n`).join(''));
+  return receipt;
 }
 
 function rewrite(input, diagram) {

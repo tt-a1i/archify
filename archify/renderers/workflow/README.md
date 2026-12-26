@@ -302,7 +302,10 @@ coordinate pin. When either endpoint side is omitted, the v2 compiler chooses
 a feasible side; an authored side restricts that endpoint to the named port.
 An infeasible preset returns `workflow/route-preset-conflict` with the actual
 rejected `evidence.invariant`. For node clearance it also identifies the node,
-segment, endpoint role, and required clearance. Use that obstacle to revise
+segment, endpoint role, and required clearance. For lane, phase, or group label
+clearance, `evidence.compositionObstacle` identifies the blocking label. A
+`fromCol` edit for a blocking group is offered only when the group keeps its
+nodes and every node keeps its resolved group. Use that obstacle to revise
 the connected placement or route constraints, then revalidate; minimum segment
 lengths alone do not establish a clear path. Concrete alternatives for
 `workflow/route-preset-conflict` are checked by replanning the complete workflow

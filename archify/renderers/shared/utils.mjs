@@ -6,6 +6,7 @@ import {
   viewerCatalog,
 } from './i18n.mjs';
 
+import { normalizeCardDot } from './diagnostics-core.mjs';
 import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
 
 export { esc };
@@ -148,7 +149,7 @@ export function renderCards(cards) {
     <div class="cards">
 ${list.map((card) => `      <div class="card">
         <div class="card-header">
-          <div class="card-dot ${esc(card.dot)}"></div>
+          <div class="card-dot ${esc(normalizeCardDot(card.dot))}"></div>
           <h3>${esc(card.title)}</h3>
         </div>
         <ul>

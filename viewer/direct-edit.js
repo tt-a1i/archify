@@ -165,24 +165,59 @@
           }
         });
       }
-      // A connector junction dot marks where two routes leave one shared
-      // stem. Once a member route moves the stem no longer exists, so the dot
-      // stays hidden until every member returns to its authored geometry.
+      // Lifecycle buses also depend on routes passing through a junction.
+      // A crossing is not a junction: at least one route must turn here,
+      // and the bus must still continue on both sides.
+      function lifecycleJunctionAttached(dot, bus) {
+        const x = Number(dot.getAttribute('cx')), y = Number(dot.getAttribute('cy'));
+        let left = false, right = false, stem = false;
+        const near = (a, b) => Math.abs(a - b) < 0.01;
+        for (const edge of bus) {
+          const points = edge.path.dataset.compositionPoints.split(';').map(pair => pair.split(',').map(Number));
+          let previousAxis;
+          for (let i = 1; i < points.length; i++) {
+            const [ax, ay] = points[i - 1], [bx, by] = points[i];
+            const sameX = near(ax, bx), sameY = near(ay, by);
+            if (sameX && sameY) continue;
+            const axis = sameY ? 'horizontal' : sameX ? 'vertical' : null;
+            if (axis === 'horizontal' && near(ay, y) && near(by, y) &&
+                Math.min(ax, bx) <= x + 0.01 && Math.max(ax, bx) >= x - 0.01) {
+              left ||= Math.min(ax, bx) < x - 0.01;
+              right ||= Math.max(ax, bx) > x + 0.01;
+            }
+            if (axis && previousAxis && axis !== previousAxis && near(ax, x) && near(ay, y)) stem = true;
+            previousAxis = axis;
+          }
+          if (left && right && stem) return true;
+        }
+        return false;
+      }
       function indexJunctions() {
         const byKey = new Map();
-        edges.forEach(edge => edge.parts.forEach(part => {
-          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
-        }));
+        const buses = new Map();
+        edges.forEach(edge => {
+          edge.parts.forEach(part => {
+            if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+          });
+          const bus = edge.path?.dataset.compositionJunction;
+          if (bus && edge.points.length) {
+            if (!buses.has(bus)) buses.set(bus, []);
+            buses.get(bus).push(edge);
+          }
+        });
         svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
           const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
-          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+          if (!members.length) return;
+          const bus = dot.hasAttribute('data-lifecycle-junction') && buses.get(members[0].path?.dataset.compositionJunction);
+          junctions.push({ dot, members, bus, visibility: dot.getAttribute('visibility') });
         });
       }
       function syncJunctions() {
-        for (const { dot, members, visibility } of junctions) {
-          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
-            || (edge.frame && edge.frame.offset !== origin));
-          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        const moved = edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin ||
+          (edge.frame && edge.frame.offset !== origin);
+        for (const { dot, members, bus, visibility } of junctions) {
+          const detached = bus ? bus.some(moved) && !lifecycleJunctionAttached(dot, bus) : members.some(moved);
+          restore(dot, 'visibility', detached ? 'hidden' : visibility);
         }
       }
       function syncComposites(routes) {
@@ -665,8 +700,11 @@
       }
       function refreshDescription(node) {
         const title = node.el.querySelector(':scope > title');
+        const currentTitle = Archify.hoverTooltips && typeof Archify.hoverTooltips.titleText === 'function'
+          ? Archify.hoverTooltips.titleText(node.el)
+          : (title && title.textContent);
         if (!node.description) node.description = {
-          title: title && title.textContent, aria: node.el.getAttribute('aria-label'),
+          title: currentTitle, aria: node.el.getAttribute('aria-label'),
           evidence: node.el.getAttribute('data-source-evidence-original-label')
         };
         const fields = [node.label, node.sublabel].filter(Boolean).map(field => [field.original, node.state[field.key]]);
@@ -694,7 +732,12 @@
           }
           return out + source.slice(start);
         }
-        if (title) title.textContent = describe(node.description.title);
+        const nextTitle = describe(node.description.title);
+        if (Archify.hoverTooltips && typeof Archify.hoverTooltips.setTitleText === 'function') {
+          Archify.hoverTooltips.setTitleText(node.el, nextTitle);
+        } else if (title) {
+          title.textContent = nextTitle;
+        }
         restore(node.el, 'aria-label', describe(node.description.aria));
         restore(node.el, 'data-source-evidence-original-label', describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);

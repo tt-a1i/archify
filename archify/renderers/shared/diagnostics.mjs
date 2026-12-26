@@ -6,6 +6,7 @@ import {
   createDiagnosticsRuntime,
   duplicateDeclarationDiagnostics,
   formatDiagnostics,
+  normalizeCardDot,
   withoutCardMessage,
   withoutCardRepairs,
 } from './diagnostics-core.mjs';
@@ -13,6 +14,7 @@ import {
 export {
   duplicateDeclarationDiagnostics,
   formatDiagnostics,
+  normalizeCardDot,
   withoutCardMessage,
   withoutCardRepairs,
 };

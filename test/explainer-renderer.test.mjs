@@ -6,8 +6,8 @@ import { parse } from 'parse5';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { computeExplainerRevision } from '../archify/explainer/revision.mjs';
-import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
-import { scanHtml } from '../archify/explainer/check.mjs';
+import { EXPLAINER_READER_WORDS, explainerLocaleKey, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
+import { checkExplainerHtml, scanHtml } from '../archify/explainer/check.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const all = (node, test) => [ ...(test(node) ? [node] : []), ...(node.childNodes || []).flatMap(child=>all(child,test)) ];
@@ -435,4 +435,53 @@ test('renderer: walkthrough step with both inline diagram link and explicit targ
   assert.match(text(items[0]),/After checking DB.*, start the API\./);
   assert.equal(attr(all(items[1],node=>node.tagName==='a')[0],'data-step-target'),'true');
   assert.match(html,/\.diagram-link\[data-step-target\]/);
+});
+
+test('renderer and checker: zh-TW family emits Traditional Chinese chrome while zh-CN and en stay untouched',()=>{
+  const build = locale => {
+    const input = fixture();
+    input.meta.locale = locale;
+    input.panels[0].blocks.push(
+      {id:'cmp',type:'comparison',columns:['Option A'],rows:[{id:'r1',label:'Cost',cells:[{text:'Higher',assessment:'caution'}]}]},
+      {id:'diff-blk',type:'diff',text:'--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-old\n+new\n'},
+    );
+    const prepared = resources();
+    prepared.preparedSources.sources['code-source'].revision = 'abc1234567890';
+    return { html: renderExplainer(input, prepared), input };
+  };
+  const simplifiedChrome = ['结论','个面板','个来源','张图已通过结构校验','代码固定在提交','打印 / PDF','导出','样式','打开交互图','查看追问','保存追问','有代价','代码改动','跳至正文','主题','典型值说明','复制失败，请手动复制选中文本'];
+  for (const locale of ['zh-TW','zh-Hant','zh-HK','zh-MO','zh-Hant-TW','ZH-TW']) {
+    assert.equal(explainerLocaleKey(locale),'zh-TW',locale);
+    const { html } = build(locale);
+    const tree = parse(html);
+    assert.deepEqual(payload(tree,'explainer-reader-words'),EXPLAINER_READER_WORDS['zh-TW'],locale);
+    for (const expected of ['結論','1 個面板','5 個來源','1 張圖已通過結構驗證','程式碼固定於提交 abc1234','列印 / PDF','匯出','樣式','開啟互動圖','檢視追問','儲存追問','有代價','程式碼變更','跳至本文','主題','典型值說明','複製失敗，請手動複製選取的文字。']) {
+      assert.ok(html.includes(expected),`${locale} missing "${expected}"`);
+    }
+    for (const leaked of simplifiedChrome) {
+      assert.ok(!html.includes(leaked),`${locale} leaked Simplified string "${leaked}"`);
+    }
+    assert.ok(!checkExplainerHtml(html).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} reader words must validate`);
+    const swapped = html.replace(
+      /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
+      (_, open, body, close) => `${open}${JSON.stringify(EXPLAINER_READER_WORDS.zh)}${close}`,
+    );
+    assert.ok(checkExplainerHtml(swapped).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} must reject Simplified reader words`);
+  }
+  for (const locale of ['zh-CN','zh','zh-Hans']) {
+    assert.equal(explainerLocaleKey(locale),'zh',locale);
+    const { html } = build(locale);
+    assert.deepEqual(payload(parse(html),'explainer-reader-words'),EXPLAINER_READER_WORDS.zh,locale);
+    for (const expected of ['结论','1 个面板','5 个来源','1 张图已通过结构校验','代码固定在提交 abc1234','打印 / PDF','跳至正文']) {
+      assert.ok(html.includes(expected),`${locale} missing "${expected}"`);
+    }
+    assert.ok(!checkExplainerHtml(html).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} reader words must validate`);
+  }
+  assert.equal(explainerLocaleKey('en'),'en');
+  assert.equal(explainerLocaleKey('es'),'en');
+  const { html: enHtml } = build('en');
+  assert.deepEqual(payload(parse(enHtml),'explainer-reader-words'),EXPLAINER_READER_WORDS.en);
+  assert.ok(enHtml.includes('Print / PDF'));
+  assert.ok(enHtml.includes('1 panel'));
+  assert.ok(!checkExplainerHtml(enHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
 });

@@ -1,10 +1,17 @@
 ---
 import { sponsorsList, devinAmbassador } from '../data/sponsors';
 
+interface Props {
+  lang?: 'en' | 'zh';
+}
+
+const { lang = 'en' } = Astro.props;
 const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
+const openInNewTab = (name: string) =>
+  lang === 'zh' ? `${name}（在新标签页打开）` : `${name} (opens in new tab)`;
 ---
 
-<section class="sponsors-strip" aria-label="Partners and sponsors">
+<section class="sponsors-strip" aria-label={lang === 'zh' ? '合作伙伴与赞助' : 'Partners and sponsors'}>
   <div class="container">
     <div class="strip-inner">
       <div class="strip-head">
@@ -18,20 +25,32 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
       <ul class="strip-brands">
         <!-- Featured tier: Devin Ambassador (Kimi Work paused) -->
         <li class="strip-pair">
-          <a class="strip-item strip-featured" href="community.html#sponsors">
+          <a
+            class="strip-item strip-featured"
+            href={devinAmbassador.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={openInNewTab(devinAmbassador.name[lang])}
+          >
             <span class="strip-devin-icon" aria-hidden="true">
               <img class="strip-devin-for-light" src={`${sponsorAssetBase}/Devin_Symbol.svg`} width="22" height="25" alt="" />
               <img class="strip-devin-for-dark" src={`${sponsorAssetBase}/Devin_Symbol_Light.svg`} width="22" height="25" alt="" />
             </span>
-            <strong data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name.en}</strong>
+            <strong data-en={devinAmbassador.name.en} data-zh={devinAmbassador.name.zh}>{devinAmbassador.name[lang]}</strong>
           </a>
         </li>
 
         <!-- Unified paid sponsors in README order -->
         {sponsorsList.map((sponsor) => (
           <li>
-            <a class="strip-item" href="community.html#sponsors">
-              <span data-en={sponsor.name.en} data-zh={sponsor.name.zh}>{sponsor.name.en}</span>
+            <a
+              class="strip-item"
+              href={sponsor.href}
+              target="_blank"
+              rel="noopener noreferrer sponsored"
+              aria-label={openInNewTab(sponsor.name[lang])}
+            >
+              <span data-en={sponsor.name.en} data-zh={sponsor.name.zh}>{sponsor.name[lang]}</span>
             </a>
           </li>
         ))}

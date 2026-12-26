@@ -19,7 +19,7 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 ## Schema lookup
 
-Use the mode schema and referenced definitions in `guide --draft <type>`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
+Use the mode schema and referenced definitions in `guide --draft <type> --json`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
 
 For raw lookup follow the [fallback rules](../SKILL.md#native-diagram-authoring).
 Use the [schema index](../schemas/README.md#files) to locate a collection.
@@ -290,20 +290,20 @@ If a diagnostic supplies `evidence.verifiedRepair`, read its condition before ed
 
 Choose overview or mechanism detail using [Composition and meaning](authoring-defaults.md#composition-and-meaning). Use one obvious primary reading path, which may step across meaningful rows when the requested topology needs room. Keep the overview readable at its chosen abstraction; expand implementation details when they answer the reader's question. Group only real ownership, trust, process, or deployment boundaries. Boundaries do not replace relationships.
 
-For a fresh Architecture, set `"layout": {"mode": "auto"}` at the top level. Supply the real components and directed connections. The renderer computes positions for components without a `pos` and measures cards with no `size` from their text. Let it fit the canvas by omitting `meta.viewBox`. For example, these top-level fields place the two endpoints of a relationship:
+For a fresh Architecture, set `"layout": {"mode": "grid"}` at the top level with integer 0-indexed `row` and `col` on every component. Supply the real components and directed connections. The renderer computes exact sizing, spacing, and routing automatically when pixel controls (`pos`, `size`, `origin`, `gapX`, `gapY`, `cellW`, `cellH`, `via`, `labelAt`, `meta.viewBox`) are omitted. For example:
 
 ```json
 {
-  "layout": {"mode": "auto"},
+  "layout": {"mode": "grid"},
   "components": [
-    {"id": "client", "type": "frontend", "label": "Client"},
-    {"id": "api", "type": "backend", "label": "API"}
+    {"id": "client", "type": "frontend", "label": "Client", "row": 0, "col": 0},
+    {"id": "api", "type": "backend", "label": "API", "row": 0, "col": 1}
   ],
   "connections": [{"from": "client", "to": "api", "label": "HTTP"}]
 }
 ```
 
-Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "grid"` for row/column assignments. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
+Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "auto"` (omitting `row`/`col`) only as a fallback when no grid is given or for compact graphs. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
 
 Keep external actors outside the system boundary when that is factually true. A boundary is drawn as the padded box around all of its members, so place them as one compact axis-aligned cluster (no empty bay that lets a non-member sit inside the padded frame) and keep every non-member outside that box; `layout/boundary-encloses-non-member` reports a component the box swallows in showcase quality. Standard retains its existing acceptance behavior.
 
@@ -350,9 +350,9 @@ not settle viewport fit. These are repair directions, not guaranteed coordinates
 For longer new Sequences try 28–30 units between messages where labels fit.
 Leave extra room for notes and phase boundaries. Preserve supplied times.
 
-Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every message arrow (`message.y`): an edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior.
+Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every horizontal message arrow, including the return leg of a self-message. An edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior for phase borders.
 
-First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
+First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` may name the same participant for an internal operation. The renderer draws a loop and reserves its full height, label and note space. Leave room after the loop for the next message label and any wrapped note. See the [Sequence layout budget](../renderers/sequence/README.md#layout-budget). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
 
 ### Dataflow
 
@@ -519,7 +519,11 @@ A timeline answers "when did what happen, and how far apart?". Every event
 needs an ISO 8601 `at` with an explicit `Z` or `±HH:MM` offset; a timestamp
 without one is rejected rather than guessed. `meta.timezone` (IANA, default
 `UTC`) is the display clock for ticks and labels, and the axis caption states
-it. `meta.evidence` is required: `observed` for recorded events (logs, git
+it. For milestones without a time of day, write every `at` as a calendar date
+(`YYYY-MM-DD`): the timeline is then drawn in whole days with no clock, offset
+or zone, and `meta.timezone` is rejected (`timeline/date-only-timezone`). One
+timeline uses one form; mixing dates and timestamps fails
+`timeline/mixed-time-precision`. `meta.evidence` is required: `observed` for recorded events (logs, git
 history, pager records) and `illustrative` for explanatory input. Never mark
 invented or approximate times as observed, and never fill gaps with events the
 input does not contain.

@@ -353,7 +353,7 @@ test('comment-only evidence remains advisory through all four finalize gates', {
   skip: !process.env.ARCHIFY_CHROME,
   timeout: 120000,
 }, () => {
-  const data = fixture();
+  const data = fixture('web-app-auto.architecture.json');
   fs.writeFileSync(path.join(data.root, 'notes.js'), '// verify against the implementation\n');
   git(data.root, 'add', 'notes.js');
   git(data.root, 'commit', '-qm', 'add notes');

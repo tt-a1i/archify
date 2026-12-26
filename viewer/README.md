@@ -749,6 +749,8 @@ probing or arranging follow-up work; `receipt` may measure if no receipt exists.
   schedules measurement again. Concurrent probes reuse the pending Promise.
   A non-baseline camera or an empty baseline only schedules and resolves false;
   a completed probe resolves true. Reader rejection is caught as before.
+  Font readiness and a same-value `data-preset` write only schedule a
+  measurement: neither is a viewport mode change.
 - Writing a changed reserve calls Reader's `schedule`. Chrome's `whenStable`
   uses the shared waiter, including font readiness and the pending frame/probe
   checks. It has the same sampling limits described in the Reader contract.
@@ -778,9 +780,12 @@ after scrolling. Empty lanes and hidden content leave room for it to float.
 If lifting would obscure content or the diagram exceeds the per-frame
 measurement budget, the controls remain reachable below the stage.
 
-ResizeObserver watches the toolbar, header, navigation, SVG and legend.
-The observer schedules measurement for the next animation frame so the
-header can move below the toolbar without changing layout in the callback.
+Resize, load, print and the existing observers retain their roles. Font
+readiness now schedules a measurement instead of a baseline reprobe, so no
+rail-free frames are painted while fonts settle (registration with a changed
+preset still reprobes). ResizeObserver watches the toolbar, header, navigation,
+SVG and legend. The observer schedules measurement for the next animation frame
+so the header can move below the toolbar without changing layout in the callback.
 A separate container-size observation updates dock lift when Camera changes page flow,
 without remeasuring the baseline rail. The stability waiter includes that lift
 frame and its final value.

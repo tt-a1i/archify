@@ -134,4 +134,86 @@ export const MERMAID_PRESETS = [
   Cancelled --> [*]
   Refunded --> [*]`,
   },
+  {
+    id: 'ecommerce-erd',
+    diagramType: 'erd',
+    labelEn: 'Commerce ER Schema',
+    labelZh: '电商数据库 ER 图',
+    descEn: 'Entities, PK/FK attributes & crow\'s-foot links',
+    descZh: '实体属性 · 主外键与鸦脚基数',
+    code: `erDiagram
+  title Commerce Schema
+  CUSTOMER {
+    uuid id PK
+    string email UK
+    string name
+  }
+  ORDER {
+    uuid id PK
+    uuid customer_id FK
+    string status
+    decimal total_cents
+  }
+  ORDER_ITEM {
+    uuid order_id PK, FK
+    uuid product_id PK, FK
+    int quantity
+  }
+  PRODUCT {
+    uuid id PK
+    string sku UK
+    int price_cents
+  }
+  CUSTOMER ||--o{ ORDER : places
+  ORDER ||--|{ ORDER_ITEM : contains
+  PRODUCT ||--o{ ORDER_ITEM : referenced_by`,
+  },
+  {
+    id: 'payment-class',
+    diagramType: 'class',
+    labelEn: 'Payment Class Hierarchy',
+    labelZh: '支付模块类图',
+    descEn: 'Interface realization, inheritance & composition',
+    descZh: '接口实现 · 抽象继承与组合关系',
+    code: `classDiagram
+  title Payment Processors
+  class PaymentGateway {
+    <<interface>>
+    +charge(amount: number) Receipt
+  }
+  class BaseGateway {
+    <<abstract>>
+    #String apiKey
+    +verifySignature(payload: string) boolean
+  }
+  class StripeGateway {
+    +charge(amount: number) Receipt
+  }
+  class Receipt {
+    <<record>>
+    +String id
+    +number amount
+  }
+  BaseGateway ..|> PaymentGateway : implements
+  StripeGateway --|> BaseGateway : extends
+  PaymentGateway ..> Receipt : returns`,
+  },
+  {
+    id: 'release-timeline',
+    diagramType: 'timeline',
+    labelEn: 'Release Milestones',
+    labelZh: '版本发布时间线',
+    descEn: 'Date-only YYYY-MM-DD milestones across lanes',
+    descZh: '纯日期里程碑 · 多泳道排期',
+    code: `timeline
+  title Platform v2 Release Plan
+  section Planning
+    2026-01-12 : RFC kickoff
+    2026-01-26 : Security review sign-off
+  section Engineering
+    2026-02-18 : Core API beta launch
+    2026-03-04 : Canary rollout alert resolved
+  section Launch
+    2026-03-20 : General availability release`,
+  },
 ];

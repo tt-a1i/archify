@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { matchingPreviousPullRequest, retainVerificationBaselines, sameVerificationRepository, verificationContexts } from '../lib/verification-history.mjs';
 import { analysisDigest, taskAnalysisDigest } from '../lib/verification-context.mjs';
 import { evaluateVerification } from '../lib/verification.mjs';
+import { importExternal } from '../lib/external.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/tasks/findings.json', import.meta.url), 'utf8'));
 const snapshotId = (number) => number.toString(16).padStart(64, '0');
@@ -171,6 +172,56 @@ test('checks from a supplemental-only change remain usable after an unchanged re
   const rerun = await evaluateVerification(verificationContexts(last, supplemental, current, { files: [] }), task, initial.checksTemplate);
   assert.ok(rerun.receipt, rerun.error);
   assert.equal(rerun.receipt.projectChecks.status, 'reported-not-independently-verified');
+});
+
+// Each mapping edit re-imports the same report; only the grouping of the imported finding changes.
+function mappedCaptures(t, number) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mapping-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/OrderController.java'), 'class OrderController {}\n');
+  fs.writeFileSync(path.join(root, 'report.json'), JSON.stringify({ version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }] } }, results: [
+    { ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Controller calls Repository' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'src/OrderController.java' }, region: { startLine: 1 } } }] },
+  ] }] }));
+  return (categories) => {
+    const imported = importExternal({ root, config: { external: { sources: [{ id: 'archunit', format: 'sarif', file: 'report.json', ...(categories ? { categories } : {}) }] } }, facts: { files: [] } });
+    const base = capture(number);
+    return { ...base, rules: [...new Set([...base.rules, ...imported.diagnostics.map(d => d.code)])], analysis: { ...base.analysis, external: imported.sources }, diagnostics: [...base.diagnostics, ...imported.diagnostics] };
+  };
+}
+
+test('captures differing only in an external category mapping use one task identity', async t => {
+  const directory = workspace(t), first = directory('first');
+  const mapped = mappedCaptures(t, 1);
+  const baseline = mapped(), current = capture(2);
+  const edits = [{ 'architecture/boundary': ['LAYER-01'] }, { 'architecture/boundary': ['UNUSED-01'] }, { 'architecture/boundary': ['LAYER-01', 'UNUSED-02'] }];
+  for (const categories of edits) assert.equal(taskAnalysisDigest(mapped(categories)), taskAnalysisDigest(baseline), JSON.stringify(categories));
+  assert.equal(mapped(edits[0]).diagnostics.at(-1).dimension, 'architecture', 'the mapping still regroups the published finding');
+  const task = JSON.parse(fs.readFileSync(new URL('./fixtures/tasks/complexity.task.json', import.meta.url), 'utf8'));
+  task.source.snapshotId = baseline.repository.snapshotId;
+  task.source.analysisSha256 = taskAnalysisDigest(baseline);
+  retainVerificationBaselines(first, first, null, baseline, testRoot);
+  let published = directory('next');
+  retainVerificationBaselines(published, first, baseline, current, testRoot);
+  const initial = await evaluateVerification(verificationContexts(published, baseline, current, { files: [] }), task);
+  assert.ok(initial.checksTemplate, initial.error);
+  // More mapping-only runs than the history holds would otherwise evict the original capture.
+  for (const [index, categories] of [...edits, ...edits, ...edits].entries()) {
+    const next = directory(`edit-${index}`);
+    retainVerificationBaselines(next, published, mapped(categories), current, testRoot);
+    published = next;
+  }
+  assert.deepEqual(savedIds(published), [snapshotId(1)], 'mapping edits occupy one history slot');
+  const latest = mapped(edits.at(-1));
+  const contexts = verificationContexts(published, latest, current, { files: [] });
+  assert.equal(contexts.length, 1, 'a task without analysisSha256 still selects one capture');
+  assert.equal(contexts[0].before.analysisSha256, analysisDigest(baseline), 'checks stay bound to the original retained capture');
+  const rerun = await evaluateVerification(contexts, task, initial.checksTemplate);
+  assert.ok(rerun.receipt, rerun.error);
+  const legacy = { ...task, source: { ...task.source } };
+  delete legacy.source.analysisSha256;
+  const legacyRun = await evaluateVerification(contexts, legacy);
+  assert.ok(legacyRun.checksTemplate, legacyRun.error);
 });
 
 test('a prior PR head is accepted only for the same verified PR and pins', t => {

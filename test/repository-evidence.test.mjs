@@ -856,7 +856,7 @@ test('repository evidence warns on comment-only or blank citations without block
   assert.equal(isCommentOrBlankRange('page.html', '<!-- note -->\n<div/>\n', 1, 1), true);
   assert.equal(isCommentOrBlankRange('README.md', '# heading\n// prose\n', 1, 2), false);
 
-  const data = fixture();
+  const data = fixture('web-app-auto.architecture.json');
   fs.writeFileSync(path.join(data.root, 'src/notes.js'), '// only a comment\n\nexport const ok = 1;\n');
   git(data.root, 'add', 'src/notes.js');
   git(data.root, 'commit', '-qm', 'add notes');

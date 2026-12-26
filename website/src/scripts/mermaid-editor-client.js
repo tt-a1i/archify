@@ -16,6 +16,29 @@ import {
   exportDiagramToExcalidraw,
   renderArchifyDiagram,
 } from '../lib/archify-browser-engine.mjs';
+import {
+  VIEWER_TEMPLATE_PATH,
+  assembleEditableHtml,
+  resolveDirectEditMode,
+} from '../lib/mermaid-editable-html.mjs';
+
+const viewerTemplateCache = new Map();
+
+function loadViewerTemplate(url) {
+  if (!viewerTemplateCache.has(url)) {
+    const promise = fetch(url, { credentials: 'same-origin' })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .catch((err) => {
+        viewerTemplateCache.delete(url);
+        throw err;
+      });
+    viewerTemplateCache.set(url, promise);
+  }
+  return viewerTemplateCache.get(url);
+}
 
 const RENDER_DEBOUNCE_MS = 180;
 
@@ -54,7 +77,18 @@ const COPY = {
     shareTooLargePrefix: 'Link unavailable: ',
     dismiss: 'Dismiss',
     downloadSvg: 'Download SVG',
+    downloadHtml: 'Download Editable HTML',
+    preparingHtml: 'Preparing HTML…',
+    downloadedHtml: 'Downloaded editable HTML',
     exportExcalidraw: 'Export .excalidraw',
+    editModeEnter: 'Interactive Edit (Shift+E)',
+    editModeExit: 'Back to live preview',
+    editModeLoading: 'Loading editor…',
+    syncCanvas: 'Sync changes',
+    editLoadFailed: 'Could not load interactive editor template: ',
+    editHintMovable: 'Direct Edit active (movable mode): drag nodes with magnetic snap guides, Shift-drag to multi-select, double-click to edit labels, T/S for theme/preset.',
+    editHintLabels: 'Direct Edit active (labels mode): edit participant and message labels, switch theme/preset, or export .excalidraw. Timeline columns remain locked.',
+    editIframeTitle: 'Interactive Archify Direct Edit preview',
     copyJson: 'Copy Archify JSON',
     copiedJson: 'Copied Archify JSON',
     copyFailed: 'Copy failed — please select and copy manually.',
@@ -70,10 +104,10 @@ const COPY = {
     fit: 'Fit',
     ctaText: 'Need all 10 diagram types, 8-language codebase analysis, offline Shift+E HTML editing, or CLI .pptx decks?',
     ctaLink: 'Install Archify Skill →',
-    placeholder: 'Paste flowchart, sequenceDiagram, or stateDiagram-v2 here…',
+    placeholder: 'Paste flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline here…',
     parseErrorTitle: 'Unsupported or invalid Mermaid syntax',
     renderErrorTitle: 'Archify layout engine could not render this graph',
-    supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2',
+    supportedNote: 'Browser supports: flowchart / graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, timeline',
     statsPrefix: 'Rendered with native Archify',
     reportTitle: 'Conversion report',
     reportClean: 'Clean conversion',
@@ -112,7 +146,18 @@ const COPY = {
     shareTooLargePrefix: '无法生成分享链接：',
     dismiss: '关闭',
     downloadSvg: '下载 SVG',
+    downloadHtml: '下载可编辑 HTML',
+    preparingHtml: '正在生成 HTML…',
+    downloadedHtml: '已下载可编辑 HTML',
     exportExcalidraw: '导出 .excalidraw',
+    editModeEnter: '直接编辑 (Shift+E)',
+    editModeExit: '返回实时预览',
+    editModeLoading: '正在加载编辑器…',
+    syncCanvas: '同步画布',
+    editLoadFailed: '无法加载可编辑模板：',
+    editHintMovable: '已进入直接编辑（movable 模式）：拖拽节点自动吸附对齐参考线，Shift 框选多节点，双击改字，按 T/S 切换主题/预设。',
+    editHintLabels: '已进入直接编辑（labels 模式）：可修改参与者与消息文字、切换主题/预设或导出 .excalidraw；时间线列保持锁定。',
+    editIframeTitle: 'Archify 交互式直接编辑预览',
     copyJson: '复制 Archify JSON',
     copiedJson: '已复制 Archify JSON',
     copyFailed: '复制失败，请手动选中复制。',
@@ -128,10 +173,10 @@ const COPY = {
     fit: '适应',
     ctaText: '需要全部 10 种图型、8 语言源码架构诊断、离线 Shift+E 画布微调或 CLI .pptx 演示稿？',
     ctaLink: '安装 Archify Skill →',
-    placeholder: '在此粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2…',
+    placeholder: '在此粘贴 flowchart、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline…',
     parseErrorTitle: '暂不支持或存在语法问题',
     renderErrorTitle: 'Archify 原生布局引擎未能渲染此图',
-    supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2',
+    supportedNote: '浏览器当前支持：flowchart / graph、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram、timeline',
     statsPrefix: '已由原生 Archify 渲染',
     reportTitle: '转换报告',
     reportClean: '无损转换',
@@ -222,6 +267,14 @@ function buildAdjacency(diagram) {
   } else if (diagram?.diagram_type === 'lifecycle') {
     for (const s of diagram.states || []) addNode(s.id, s.label);
     for (const tr of diagram.transitions || []) addEdge(tr.from, tr.to);
+  } else if (diagram?.diagram_type === 'erd') {
+    for (const e of diagram.entities || []) addNode(e.id, e.label);
+    for (const r of diagram.relationships || []) addEdge(r.from, r.to);
+  } else if (diagram?.diagram_type === 'class') {
+    for (const tp of diagram.types || []) addNode(tp.id, tp.label);
+    for (const r of diagram.relationships || []) addEdge(r.from, r.to);
+  } else if (diagram?.diagram_type === 'timeline') {
+    for (const ev of diagram.events || []) addNode(ev.id, ev.title);
   }
   return { labels, incoming, outgoing };
 }
@@ -250,6 +303,7 @@ function mountEditor(root) {
   const lang = root.getAttribute('data-lang') === 'zh' ? 'zh' : 'en';
   const startHref = root.getAttribute('data-start-href') || (lang === 'zh' ? 'zh/start.html' : 'start.html');
   const benchmarkCaseHref = root.getAttribute('data-benchmark-href') || 'cases/mermaid-migration.workflow.html';
+  const viewerTemplateUrl = root.getAttribute('data-viewer-template-href') || VIEWER_TEMPLATE_PATH;
   const t = COPY[lang];
 
   const styleId = 'archify-editor-stage-styles';
@@ -288,6 +342,12 @@ function mountEditor(root) {
   let userTouchedTheme = false;
   let userTouchedPreset = false;
   let lastDiagramRef = null;
+  let editMode = false;
+  let editLoading = false;
+  let editDirty = false;
+  let editRequestId = 0;
+  let editIframe = null;
+  let htmlDownloading = false;
   const drag = { active: false, startX: 0, startY: 0, origX: 0, origY: 0 };
 
   const getEffectiveTitle = () => docTitle.trim() || t.titlePlaceholder;
@@ -309,6 +369,7 @@ function mountEditor(root) {
   const btnCopyReadme = el('button', { type: 'button', className: 'me-pill-btn', text: t.copyReadme });
   const btnCopy = el('button', { type: 'button', className: 'me-pill-btn', text: t.copyJson });
   const btnExcalidraw = el('button', { type: 'button', className: 'me-pill-btn', text: t.exportExcalidraw });
+  const btnHtml = el('button', { type: 'button', className: 'me-pill-btn', text: t.downloadHtml });
   const btnSvg = el('button', { type: 'button', className: 'me-pill-btn me-pill-btn--primary', text: t.downloadSvg });
 
   const toolbar = el('div', { className: 'me-toolbar', role: 'toolbar', 'aria-label': 'Editor controls' }, [
@@ -317,7 +378,7 @@ function mountEditor(root) {
       btnLight,
       el('label', { className: 'me-badge', style: 'gap:0.45rem' }, [el('span', { text: t.presetLabel }), presetSelect]),
     ]),
-    el('div', { className: 'me-toolbar-group' }, [btnCopyLink, btnCopyReadme, btnCopy, btnExcalidraw, btnSvg]),
+    el('div', { className: 'me-toolbar-group' }, [btnCopyLink, btnCopyReadme, btnCopy, btnExcalidraw, btnHtml, btnSvg]),
   ]);
 
   const shareNoticeWrap = el('span', { className: 'me-share-notice', role: 'status', hidden: 'hidden' });
@@ -373,6 +434,14 @@ function mountEditor(root) {
   const statusBar = el('div', { className: 'me-status-bar' });
 
   const outputMetaSpan = el('span');
+  const btnSyncCanvas = el('button', { type: 'button', className: 'me-sync-btn', text: t.syncCanvas, hidden: 'hidden' });
+  const btnEditMode = el('button', {
+    type: 'button',
+    className: 'me-edit-toggle',
+    'aria-pressed': 'false',
+    'aria-keyshortcuts': 'Shift+E',
+    text: t.editModeEnter,
+  });
   const toastEl = el('div', { className: 'me-toast', role: 'status', hidden: 'hidden' });
   const stage = el('div', { className: 'archify-stage', 'data-theme': theme, 'data-preset': visualPreset });
   const zoomLabel = el('span', { className: 'me-zoom-btn', style: 'cursor:default', text: '100%' });
@@ -398,7 +467,10 @@ function mountEditor(root) {
       statusBar,
     ]),
     el('div', { className: 'me-pane-right' }, [
-      el('div', { className: 'me-pane-head' }, [el('span', { text: t.outputLabel }), outputMetaSpan]),
+      el('div', { className: 'me-pane-head' }, [
+        el('span', { text: t.outputLabel }),
+        el('div', { className: 'me-pane-head-actions' }, [outputMetaSpan, btnSyncCanvas, btnEditMode]),
+      ]),
       viewport,
       inspector,
     ]),
@@ -468,6 +540,12 @@ function mountEditor(root) {
     btnCopy.disabled = disableExport;
     btnExcalidraw.disabled = disableExport;
     btnSvg.disabled = disableExport;
+    btnHtml.disabled = disableExport || htmlDownloading;
+    btnHtml.textContent = htmlDownloading ? t.preparingHtml : t.downloadHtml;
+    btnEditMode.disabled = editLoading || (!editMode && !result?.ok);
+    btnEditMode.setAttribute('aria-pressed', String(editMode));
+    btnEditMode.textContent = editLoading ? t.editModeLoading : (editMode ? t.editModeExit : t.editModeEnter);
+    btnSyncCanvas.hidden = !(editMode && editDirty && result?.ok && !stale);
 
     const detected = result
       ? (result.ok
@@ -638,7 +716,10 @@ function mountEditor(root) {
     }
 
     inspector.replaceChildren();
-    if (selectedId && adjacency.labels.has(selectedId)) {
+    if (editMode && result?.ok) {
+      const mode = resolveDirectEditMode(result.parsed.diagramType);
+      inspector.append(el('span', { text: mode === 'movable' ? t.editHintMovable : t.editHintLabels }));
+    } else if (selectedId && adjacency.labels.has(selectedId)) {
       const incoming = [...(adjacency.incoming.get(selectedId) || [])].map((id) => adjacency.labels.get(id) || id);
       const outgoing = [...(adjacency.outgoing.get(selectedId) || [])].map((id) => adjacency.labels.get(id) || id);
       const clearBtn = el('button', { type: 'button', className: 'me-pill-btn', text: t.clearSelection });
@@ -658,7 +739,104 @@ function mountEditor(root) {
     }
   }
 
-  function recomputeAndRender() {
+  function unmountEditIframe() {
+    editRequestId += 1;
+    editMode = false;
+    editLoading = false;
+    editDirty = false;
+    if (editIframe) {
+      editIframe.remove();
+      editIframe = null;
+    }
+    viewport.classList.remove('me-viewport--edit');
+    updateMetaUI();
+    updateThemeAndSelection();
+  }
+
+  function syncEditIframeAppearance() {
+    if (!editMode || !editIframe?.contentWindow) return;
+    editIframe.contentWindow.postMessage(
+      { type: 'archify-preview-appearance', theme, preset: visualPreset },
+      '*',
+    );
+  }
+
+  async function mountOrRefreshEditIframe() {
+    if (!result?.ok) return;
+    const reqId = (editRequestId += 1);
+    const snapshot = {
+      svg: result.svg,
+      diagram: result.diagram,
+      diagramType: result.parsed.diagramType,
+      title: getEffectiveTitle(),
+      locale: lang,
+    };
+    const snapshotGen = diagramGen;
+    const snapshotSource = source;
+    const snapshotTitle = snapshot.title;
+    editLoading = true;
+    updateMetaUI();
+    try {
+      const templateHtml = await loadViewerTemplate(viewerTemplateUrl);
+      if (reqId !== editRequestId) return;
+      const html = assembleEditableHtml({
+        templateHtml,
+        ...snapshot,
+        theme,
+        preset: visualPreset,
+        preview: true,
+        autoEnterEdit: true,
+      });
+      if (!editIframe) {
+        editIframe = el('iframe', {
+          className: 'me-edit-iframe',
+          sandbox: 'allow-scripts allow-downloads',
+          title: t.editIframeTitle,
+        });
+        viewport.appendChild(editIframe);
+      }
+      editIframe.srcdoc = html;
+      editMode = true;
+      editDirty = snapshotGen !== diagramGen
+        || snapshotSource !== source
+        || snapshotTitle !== getEffectiveTitle()
+        || isRenderStale();
+      viewport.classList.add('me-viewport--edit');
+    } catch (err) {
+      if (reqId !== editRequestId) return;
+      if (!editMode) {
+        if (editIframe) {
+          editIframe.remove();
+          editIframe = null;
+        }
+        viewport.classList.remove('me-viewport--edit');
+      }
+      flashToast(`${t.editLoadFailed}${err?.message || String(err)}`);
+    } finally {
+      if (reqId === editRequestId) {
+        editLoading = false;
+        updateMetaUI();
+        updateThemeAndSelection();
+      }
+    }
+  }
+
+  function toggleEditMode() {
+    if (editLoading) return;
+    if (editMode) {
+      unmountEditIframe();
+      return;
+    }
+    if (debounceTimer) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+      recomputeAndRender({ fromUserEdit: false });
+    }
+    if (!result?.ok) return;
+    mountOrRefreshEditIframe();
+  }
+
+  function recomputeAndRender({ fromUserEdit = false, refreshEditFrame = false } = {}) {
     debouncedSource = source;
     debouncedTitle = getEffectiveTitle();
 
@@ -753,6 +931,15 @@ function mountEditor(root) {
     updateMetaUI();
     renderStatusBar();
     updateThemeAndSelection();
+
+    if (editMode) {
+      if (refreshEditFrame && result.ok) {
+        mountOrRefreshEditIframe();
+      } else if (fromUserEdit) {
+        editDirty = true;
+        updateMetaUI();
+      }
+    }
   }
 
   function scheduleRender() {
@@ -760,7 +947,7 @@ function mountEditor(root) {
     if (debounceTimer) window.clearTimeout(debounceTimer);
     debounceTimer = window.setTimeout(() => {
       debounceTimer = null;
-      recomputeAndRender();
+      recomputeAndRender({ fromUserEdit: true });
     }, RENDER_DEBOUNCE_MS);
   }
 
@@ -808,7 +995,7 @@ function mountEditor(root) {
     shareNotice = null;
     lastFitKey = null;
     renderShareNotice();
-    recomputeAndRender();
+    recomputeAndRender({ refreshEditFrame: editMode });
   }
 
   async function copyTextWithFallback(text, successMsg, label, { staleOnDiagramChange = false } = {}) {
@@ -868,8 +1055,18 @@ function mountEditor(root) {
     return encoded.fragment;
   }
 
-  btnDark.addEventListener('click', () => { userTouchedTheme = true; theme = 'dark'; updateThemeAndSelection(); });
-  btnLight.addEventListener('click', () => { userTouchedTheme = true; theme = 'light'; updateThemeAndSelection(); });
+  btnDark.addEventListener('click', () => {
+    userTouchedTheme = true;
+    theme = 'dark';
+    updateThemeAndSelection();
+    syncEditIframeAppearance();
+  });
+  btnLight.addEventListener('click', () => {
+    userTouchedTheme = true;
+    theme = 'light';
+    updateThemeAndSelection();
+    syncEditIframeAppearance();
+  });
   presetSelect.addEventListener('change', (ev) => {
     userTouchedPreset = true;
     visualPreset = ev.target.value;
@@ -877,7 +1074,20 @@ function mountEditor(root) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
     }
-    recomputeAndRender();
+    // Preserve Direct Edit canvas edits & undo history by updating preset in-place via postMessage.
+    recomputeAndRender({ refreshEditFrame: false });
+    syncEditIframeAppearance();
+  });
+  btnEditMode.addEventListener('click', toggleEditMode);
+  btnSyncCanvas.addEventListener('click', () => {
+    if (!editMode) return;
+    if (debounceTimer) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+      recomputeAndRender({ refreshEditFrame: true });
+    } else if (result?.ok) {
+      mountOrRefreshEditIframe();
+    }
   });
   titleInput.addEventListener('input', (ev) => {
     userEdited = true;
@@ -934,6 +1144,44 @@ function mountEditor(root) {
     if (!svg) return;
     triggerDownload(`archify-${getExportSlug()}.svg`, buildStandaloneSvg(svg, { theme, preset: visualPreset }), 'image/svg+xml;charset=utf-8');
     flashToast(t.downloadedSvg);
+  });
+
+  btnHtml.addEventListener('click', async () => {
+    if (htmlDownloading || !confirmLossyExport()) return;
+    if (!result?.ok || isRenderStale()) return;
+    const snapshot = {
+      svg: result.svg,
+      diagram: result.diagram,
+      diagramType: result.parsed.diagramType,
+      title: getEffectiveTitle(),
+      theme,
+      preset: visualPreset,
+      locale: lang,
+      slug: getExportSlug(),
+    };
+    htmlDownloading = true;
+    updateMetaUI();
+    try {
+      const templateHtml = await loadViewerTemplate(viewerTemplateUrl);
+      const html = assembleEditableHtml({
+        templateHtml,
+        svg: snapshot.svg,
+        diagram: snapshot.diagram,
+        diagramType: snapshot.diagramType,
+        title: snapshot.title,
+        theme: snapshot.theme,
+        preset: snapshot.preset,
+        locale: snapshot.locale,
+        preview: false,
+      });
+      triggerDownload(`archify-${snapshot.slug}.html`, html, 'text/html;charset=utf-8');
+      flashToast(t.downloadedHtml);
+    } catch (err) {
+      flashToast(`${t.editLoadFailed}${err?.message || String(err)}`);
+    } finally {
+      htmlDownloading = false;
+      updateMetaUI();
+    }
   });
 
   btnExcalidraw.addEventListener('click', () => {
@@ -1002,9 +1250,23 @@ function mountEditor(root) {
     }
   });
   window.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && selectedId !== null) {
+    if (ev.key === 'Escape' && !editMode && selectedId !== null) {
       selectedId = null;
       updateThemeAndSelection();
+      return;
+    }
+    if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === 'E' || ev.key === 'e')) {
+      const active = document.activeElement;
+      const inEditable = active instanceof HTMLElement && (
+        active.tagName === 'INPUT'
+        || active.tagName === 'TEXTAREA'
+        || active.tagName === 'SELECT'
+        || active.isContentEditable
+      );
+      if (!inEditable) {
+        ev.preventDefault();
+        toggleEditMode();
+      }
     }
   });
 

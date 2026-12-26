@@ -344,51 +344,59 @@ export function improveReadability(resolvedRoutes, {
     // them can run straight through facing sides inside that overlap.
     // Authored sides must already face. Keep the other paths and slots
     // fixed while testing whether the labels fit with the straight lane.
-    for (const entry of resolvedRoutes) {
-      const { conn } = entry;
-      if (entry.points.length < 4 || jointlyImproved.has(conn) || typeOwned.has(conn)
-          || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)) continue;
-      const from = components.get(conn.from);
-      const to = components.get(conn.to);
-      const facing = facingSides(from, to);
-      if (!facing) continue;
-      const { axis } = facing;
-      const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
-      const low = Math.max(from[origin], to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
-      const high = Math.min(from[origin] + from[size], to[origin] + to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
-      if (high < low
-          || (conn.fromSide && conn.fromSide !== 'auto' && conn.fromSide !== facing.fromSide)
-          || (conn.toSide && conn.toSide !== 'auto' && conn.toSide !== facing.toSide)) continue;
-      const sides = { fromSide: facing.fromSide, toSide: facing.toSide };
-      const geometry = connectionGeometry(conn, sides);
-      const start = geometry.start;
-      const end = geometry.end;
-      const clamp = (value) => Math.min(high, Math.max(low, value));
-      const others = resolvedRoutes.filter((other) => other !== entry);
-      const otherLabels = state.reservedLabels.filter((label) => label.conn !== conn);
-      const crossingsBefore = crossingCount(conn, entry.points, others);
-      const sidesOf = (relation) => (relation === conn ? sides : selectedSides.get(relation));
-      for (const lane of new Set([start[axis], end[axis], (start[axis] + end[axis]) / 2, (low + high) / 2].map(clamp))) {
-        const points = [[...start], [...end]];
-        points[0][axis] = lane;
-        points[1][axis] = lane;
-        const routed = { conn, points, d: roundedRoute(points) };
-        if (!points.every(withinScene)
-            || !endpointSlotsClear([routed], others, sidesOf)
-            || !routeIsClear(conn, routed, geometry, others)
-            || !routeClearsReservedLabels(conn, points)
-            || crossingCount(conn, points, others) > crossingsBefore) continue;
-        const rect = labelRectFor?.(conn, points, {
-          routes: [...others.map((other) => other.points), points],
-          labels: otherLabels.map((label) => label.rect),
-        });
-        if (!labelClears(rect, conn, others, otherLabels)) continue;
-        cachePath(conn, { points, d: routed.d }, sides);
-        entry.points = points;
-        planningMetrics.readabilityImprovedCount += 1;
-        state.reservedLabels = [...otherLabels, ...(rect ? [{ conn, rect }] : [])];
-        break;
+    // Repeat until a pass straightens nothing: an outer route straightened
+    // late in a pass can free the lane an inner route needs, so a single
+    // pass leaves inner routes bent when they were evaluated first.
+    for (let pass = 0; pass < resolvedRoutes.length; pass += 1) {
+      let straightened = false;
+      for (const entry of resolvedRoutes) {
+        const { conn } = entry;
+        if (entry.points.length < 4 || jointlyImproved.has(conn) || typeOwned.has(conn)
+            || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)) continue;
+        const from = components.get(conn.from);
+        const to = components.get(conn.to);
+        const facing = facingSides(from, to);
+        if (!facing) continue;
+        const { axis } = facing;
+        const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
+        const low = Math.max(from[origin], to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
+        const high = Math.min(from[origin] + from[size], to[origin] + to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
+        if (high < low
+            || (conn.fromSide && conn.fromSide !== 'auto' && conn.fromSide !== facing.fromSide)
+            || (conn.toSide && conn.toSide !== 'auto' && conn.toSide !== facing.toSide)) continue;
+        const sides = { fromSide: facing.fromSide, toSide: facing.toSide };
+        const geometry = connectionGeometry(conn, sides);
+        const start = geometry.start;
+        const end = geometry.end;
+        const clamp = (value) => Math.min(high, Math.max(low, value));
+        const others = resolvedRoutes.filter((other) => other !== entry);
+        const otherLabels = state.reservedLabels.filter((label) => label.conn !== conn);
+        const crossingsBefore = crossingCount(conn, entry.points, others);
+        const sidesOf = (relation) => (relation === conn ? sides : selectedSides.get(relation));
+        for (const lane of new Set([start[axis], end[axis], (start[axis] + end[axis]) / 2, (low + high) / 2].map(clamp))) {
+          const points = [[...start], [...end]];
+          points[0][axis] = lane;
+          points[1][axis] = lane;
+          const routed = { conn, points, d: roundedRoute(points) };
+          if (!points.every(withinScene)
+              || !endpointSlotsClear([routed], others, sidesOf)
+              || !routeIsClear(conn, routed, geometry, others)
+              || !routeClearsReservedLabels(conn, points)
+              || crossingCount(conn, points, others) > crossingsBefore) continue;
+          const rect = labelRectFor?.(conn, points, {
+            routes: [...others.map((other) => other.points), points],
+            labels: otherLabels.map((label) => label.rect),
+          });
+          if (!labelClears(rect, conn, others, otherLabels)) continue;
+          cachePath(conn, { points, d: routed.d }, sides);
+          entry.points = points;
+          planningMetrics.readabilityImprovedCount += 1;
+          state.reservedLabels = [...otherLabels, ...(rect ? [{ conn, rect }] : [])];
+          straightened = true;
+          break;
+        }
       }
+      if (!straightened) break;
     }
   }
   function simplifyResidualRoutes() {

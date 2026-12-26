@@ -82,6 +82,8 @@ async function commandDoctor() {
       'shared/markdown.mjs', 'shared/diagram-markup.mjs', 'shared/github-artifacts.mjs', 'shared/vendor/html-parser.mjs',
       'renderers/shared/svg-output.mjs', 'renderers/shared/check-html.mjs', 'renderers/shared/native-output-check.mjs'],
     ['MCP server', 'mcp/server.mjs'],
+    ['PR changes audit runtime',
+      'bin/cli/changes-command.mjs', 'pr/preflight.mjs', 'pr/checks-touched.mjs', 'pr/errors.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],
     ['Visual-check runtime',
       'bin/visual-check.mjs', 'bin/visual-check-browser.mjs', 'bin/visual-check-constants.mjs',
@@ -363,7 +365,7 @@ async function commandDoctor() {
     }
   }
 
-  const explainerRuntime = ['parse.mjs', 'validate.mjs', 'inline.mjs', 'sources.mjs', 'writing.mjs', 'diagrams.mjs', 'diagram-worker.mjs', 'prepare.mjs', 'patch.mjs', 'diff.mjs', 'revision.mjs', 'layout.mjs', 'render.mjs', 'check.mjs', 'browser-check.mjs', 'charts.mjs', 'chart-series.mjs', 'page-bundle.mjs', 'vendor/pele/core.js', 'vendor/pele/diagrams/pie.js', 'vendor/pele/diagrams/xychart.js', 'vendor/pele/diagrams/quadrantChart.js', 'vendor/pele/diagrams/sankey.js', 'vendor/pele/diagrams/radar.js', 'vendor/pele/diagrams/venn.js', 'reader.css', 'image.css', 'reader.js'];
+  const explainerRuntime = ['parse.mjs', 'validate.mjs', 'inline.mjs', 'sources.mjs', 'writing.mjs', 'diagrams.mjs', 'diagram-worker.mjs', 'prepare.mjs', 'patch.mjs', 'diff.mjs', 'revision.mjs', 'layout.mjs', 'render.mjs', 'check.mjs', 'browser-check.mjs', 'charts.mjs', 'chart-series.mjs', 'page-bundle.mjs', 'vendor/pele/core.js', 'vendor/pele/diagrams/pie.js', 'vendor/pele/diagrams/xychart.js', 'vendor/pele/diagrams/quadrantChart.js', 'vendor/pele/diagrams/sankey.js', 'vendor/pele/diagrams/radar.js', 'vendor/pele/diagrams/venn.js', 'reader.css', 'image.css', 'reader.js', 'chunks/chunk-export.js', 'chunks/chunk-viewer.js', 'chunks/chunk-walks.js', 'chunks/chunk-follow-ups.js', 'chunks/chunk-sources.js'];
   const missingExplainerRuntime = countMissingFiles([
     'bin/cli/explainer-input.mjs',
     ...explainerRuntime.map((file) => path.join('explainer', file)),

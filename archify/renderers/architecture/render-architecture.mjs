@@ -6,6 +6,7 @@ import { validateDiagramInput, diagramTemplate, loadDiagramWithBrandMarks, rende
 import { installRendererDiagnosticBoundary, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
+import { architectureRouteAdvisories } from './architecture-validation.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 import { parseLayoutFormatArg } from '../shared/layout-report.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
@@ -17,6 +18,8 @@ function exceedsReadingHeight(viewBox) {
   const scale = ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
   return viewBox[1] * scale > readingArea.height;
 }
+
+const checkArchitecture = (artifact, svg) => checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg }));
 
 // A downward fan may spread either way. A horizontal step against the
 // highlighted path, or a bypass around a card on it, interrupts reading.
@@ -36,6 +39,13 @@ function mainPathCost({ boxes, routes }) {
   if (upward.some(({ from, to }) => upward.some(next => next.from === to)
       && !routes.some(({ relation: e }) => e.to === from || (e.to === to && e.from !== from)))) penalty += 6;
   return Math.max(penalty, advance < 0 ? 2 : 0);
+}
+
+function architectureCost(arch, { svg, plan, checked }) {
+  const cost = compositionCost(svg, arch, checked.composition.metrics);
+  const pathCost = mainPathCost(plan.composition);
+  cost.score += pathCost;
+  return { cost, pathCost };
 }
 
 function needsLandscape({ plan, row, pathCost }) {
@@ -62,37 +72,54 @@ function chooseArchitecture(artifact) {
       || arch.components.length > 40 || arch.connections?.length > 64) return;
   const tiers = layeredPlans(arch);
   const candidates = [];
+  const placementCache = new Map();
   let winner;
   function consider(strategy, options) {
     const row = { strategy };
     candidates.push(row);
+    const placementMemo = { cache: placementCache, key: null, hit: false };
     try {
       const diagnostics = [];
       const result = withIsolatedDiagnosticRecording(() => {
         const placement = options();
         if (!placement) return;
-        const plan = compileArchitecture(arch, { discoverFixes: false, ...placement });
+        const plan = compileArchitecture(arch, { discoverFixes: false, ...placement, placementMemo });
         if (!plan) return;
         plan.validateArchitecture();
         return { plan, svg: plan.renderSvg() };
       }, { diagnostics, capture: true });
+      if (placementMemo.hit) {
+        const cached = placementCache.get(placementMemo.key);
+        if (cached.rowFields) Object.assign(row, cached.rowFields);
+        if (cached.rejected) row.rejected = cached.rejected;
+        return;
+      }
       if (!result || diagnostics.length) {
         row.rejected = diagnostics[0]?.code ?? 'unavailable';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
         return;
       }
-      const checked = checkRenderOutputHtml(renderDiagramHtml({ ...artifact, svg: result.svg }));
+      const checked = checkArchitecture(artifact, result.svg);
       if (!checked.ok || checked.composition.issues.length) {
         row.rejected = checked.composition.issues[0]?.code ?? 'artifact';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
         return;
       }
-      Object.assign(row, compositionCost(result.svg, arch, checked.composition.metrics));
-      const pathCost = mainPathCost(result.plan.composition);
-      row.score += pathCost;
-      if (!Number.isFinite(row.score)) row.rejected = 'invalid-cost';
-      else if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost };
+      const { cost: rowFields, pathCost } = architectureCost(arch, { ...result, checked });
+      Object.assign(row, rowFields);
+      if (!Number.isFinite(row.score)) {
+        row.rejected = 'invalid-cost';
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields, rejected: row.rejected });
+      } else {
+        // bestComposition uses strict improvement, so a duplicate successful
+        // placement with identical rowFields can never replace the earlier winner.
+        if (placementMemo.key) placementCache.set(placementMemo.key, { rowFields });
+        if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost, checked };
+      }
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       row.rejected = error.archifyDiagnostics[0].code;
+      if (placementMemo.key) placementCache.set(placementMemo.key, { rejected: row.rejected });
     }
   }
   function considerTiers(name, place) {
@@ -133,9 +160,34 @@ function chooseArchitecture(artifact) {
       if (tight && exceedsReadingHeight(winner.plan.composition.viewBox)) considerTiers(name + '-tight', tight);
     }
   }
-  if (!winner || winner.row.strategy === 'automatic') return winner;
-  const encoded = encodeURIComponent(JSON.stringify({ strategy: winner.row.strategy, candidates }));
-  return { plan: winner.plan, svg: winner.svg.replace('<svg ', '<svg data-layout-choice="' + encoded + '" ') };
+  if (winner) return { ...winner, candidates };
+}
+
+export function tryFrameChannel(artifact, plan, baselineSvg, checked) {
+  const arch = artifact.diagram;
+  if ((rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) !== 'showcase'
+      || arch.meta.engineering_profile !== 'deployment-ownership' || !(arch.boundaries?.length >= 2)
+      || arch.components.length > 40 || !(arch.connections?.length <= 64) || !automaticGeometry(arch)) return;
+  const diagnostics = [];
+  try {
+    const result = withIsolatedDiagnosticRecording(() => {
+      for (const adjusted of plan.frameChannelCandidates()) {
+        if (exceedsReadingHeight(adjusted.composition.viewBox) && !exceedsReadingHeight(plan.composition.viewBox)) continue;
+        checked ??= checkArchitecture(artifact, baselineSvg ?? plan.renderSvg());
+        if (!checked.ok || checked.composition.issues.length) return;
+        const svg = adjusted.renderSvg();
+        const after = checkArchitecture(artifact, svg);
+        if (after.ok && !after.composition.issues.length
+            && after.composition.metrics.minProjectedNodeTextPx >= checked.composition.metrics.minProjectedNodeTextPx
+            && after.composition.metrics.minLabelRouteClearance >= checked.composition.metrics.minLabelRouteClearance) {
+          return { plan: adjusted, svg, checked: after };
+        }
+      }
+    }, { diagnostics, capture: true });
+    if (!diagnostics.length) return result;
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+  }
 }
 
 function stripLayoutFormatArgs(argv) {
@@ -203,11 +255,31 @@ function renderPrepared({ arch, template, sourceEvidence, sourceWarnings, outPat
       }, null, 2) + '\n');
       runtime.exitCode = 1;
     }
-    if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(reportOptions), null, 2) + '\n');
+    if (!runtime.exitCode) {
+      const adjusted = tryFrameChannel(artifact, compiled, choice?.svg, choice?.checked);
+      const report = (adjusted?.plan ?? compiled).buildLayoutReport(reportOptions);
+      runtime.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    }
   } else {
-    const svg = choice?.svg ?? validate();
+    const baselineSvg = choice?.svg ?? validate();
+    const adjusted = tryFrameChannel(artifact, compiled, baselineSvg, choice?.checked);
+    let svg = adjusted?.svg ?? baselineSvg;
+    if (choice && choice.row.strategy !== 'automatic') {
+      const layoutChoice = { strategy: choice.row.strategy, candidates: choice.candidates };
+      if (adjusted) {
+        layoutChoice.postSelectionAdjustment = {
+          kind: 'frame-channel',
+          baseline: choice.row,
+          delivered: architectureCost(arch, adjusted).cost,
+        };
+      }
+      const encoded = encodeURIComponent(JSON.stringify(layoutChoice));
+      svg = svg.replace('<svg ', '<svg data-layout-choice="' + encoded + '" ');
+    }
     if (!runtime) return renderDiagramHtml({ ...artifact, svg });
-    writeDiagram({ ...artifact, warnings: sourceWarnings, outPath, svg, layoutReport: buildLayoutReport });
+    const finalPlan = adjusted?.plan ?? compiled;
+    const warnings = [...sourceWarnings, ...architectureRouteAdvisories(finalPlan.composition)];
+    writeDiagram({ ...artifact, warnings, outPath, svg, layoutReport: finalPlan.buildLayoutReport });
   }
 }
 

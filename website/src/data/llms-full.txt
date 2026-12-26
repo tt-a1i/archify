@@ -75,7 +75,7 @@ snapshot in four ways.
   `archify-pr-action`; the shipped GitHub Action for automated CI PR architecture
   diffs and drift checks is **`archify-action`** at
   `integrations/github-action/action.yml`).
-- **Current capabilities**: opt-in offline **Direct Edit mode** (`#1807`:
+- **Current capabilities**: opt-in offline **`Shift+E` Direct Edit mode** (`#1807`:
   magnetic alignment guides, multi-select, inline styling, undo/reset, JSON patch
   recovery); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`,
   `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors,
@@ -97,8 +97,8 @@ snapshot in four ways.
 “五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
 首发阶段。Archify 现已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
 `tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**、
-可选离线 **Direct Edit** 直接编辑模式、**8 套 SVG 预设**（含 `sketch`/`pastel`/
-`playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与可编辑 **`.pptx`
+可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿并导出 `.patch.json`）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
+`playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与仅 CLI 可编辑 **`.pptx`
 Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分析（共 8 个语言适配器）、
 **10 套内置查看器语言**、Slices 1–6 自动布局/路由与中文换行重构、`inspect`/`draft`/
 `build` 仓库调查 CLI 与箭头源码溯源，以及随仓库发布的 GitHub Action **`archify-action`**
@@ -525,6 +525,30 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/compare — Chinese comparison guide covering draw.io, ProcessOn, Mermaid, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io.
 - https://archify.si/mermaid-alternative — honest rubric for keeping Mermaid vs switching to Archify, 12-node retry-loop replay (4→1 short segs, 8→12 px, honest 8.00→7.37 px trade-off), offline Shift+E Direct Edit, and .excalidraw / CLI .pptx handoff.
 - https://archify.si/zh/mermaid-alternative — 中文 Mermaid 替代方案指南：继续用 Mermaid 与切换 Archify 的边界、12 节点重试回路回放实测、离线 Shift+E 微调与 .excalidraw / CLI .pptx 导出。
+- https://archify.si/drawio-alternative — Archify vs draw.io & drawio-skill for AI coding agents: offline Shift+E Direct Edit (7 movable, 3 locked), localStorage drafts, .patch.json browser override export, .excalidraw export & honest draw.io stencil advantages.
+- https://archify.si/zh/drawio-alternative — 中文 draw.io 替代方案：对比 Archify 与 draw.io / drawio-skill，详解离线 Shift+E 拖拽微调、localStorage 草稿、.patch.json 浏览器微调导出与 .excalidraw 导出，诚实标注 draw.io 占优场景。
+- https://archify.si/excalidraw-alternative — Archify vs Excalidraw & Excalidraw MCP: deterministic routing fixing raw LLM JSON overlaps, 4 hand-drawn sketch presets, 1-click native .excalidraw export & honest multiplayer whiteboard boundary.
+- https://archify.si/zh/excalidraw-alternative — 中文 Excalidraw 替代与协作方案：确定性布局避免大模型直出 Excalidraw JSON 重叠跑偏，4 套手绘预设与一键导出原生 .excalidraw，诚实保留多人实时白板场景。
+- https://archify.si/codebase-architecture-diagram — local-first zero-upload codebase architecture diagrams across 8 languages (incl. Kotlin without JDK), pinned-commit file:line provenance, archify-action CI drift checks & honest comparison vs GitDiagram/DeepWiki.
+- https://archify.si/zh/codebase-architecture-diagram — 中文代码库架构图本地生成指南：8 语言零 Token 静态分析（含 Kotlin 无需 JDK）、零云端上传、固定提交 file:line 溯源、archify-action CI 防漂移与对比 GitDiagram/DeepWiki。
+- https://archify.si/cursor-diagrams — interactive architecture diagrams in Cursor (--agent cursor): verified .agents/skills discovery (no ~/.cursor/skills promised), 3 copyable prompts, offline Shift+E Direct Edit, /mermaid-editor bridge, honest Mermaid & Excalidraw MCP comparison, and troubleshooting.
+- https://archify.si/zh/cursor-diagrams — 中文 Cursor 架构图实战指南（--agent cursor）：已核验 .agents/skills 发现路径、3 组可复制提示词、离线 Shift+E 微调、/mermaid-editor 桥接、Mermaid/Excalidraw MCP 客观对比与排障清单。
+- https://archify.si/architecture-diagram-examples — 21+ interactive software architecture diagram examples: all 16 pinned-commit OSS repos, 10 native diagram types on /gallery (16 demos), 2 deep reviews, 3 task answers & /mermaid-editor.
+- https://archify.si/zh/architecture-diagram-examples — 中文 21+ 真实开源架构图与 10 种原生图型示例库：16 篇 固定提交开源源码架构图、/gallery 全部 10 种图型（16 份成品）、2 篇深度评审与 3 篇任务答案。
+- https://archify.si/ai-sequence-diagram — AI sequence diagram generator for coding agents grounded in the 5-tool Docker benchmark (oauth2-pkce-sequence & redis-cache-aside), honest labels-mode Direct Edit limit, Mermaid/PlantUML/D2/Graphviz trade-offs & /mermaid-editor.
+- https://archify.si/zh/ai-sequence-diagram — 中文 AI 时序图生成器对比：基于五引擎 Docker 实测（oauth2-pkce-sequence 与 redis-cache-aside），详解零重叠零裁切、labels 模式限制、Mermaid/PlantUML/D2/Graphviz 权衡与 /mermaid-editor。
+- https://archify.si/diagram-design-alternative — head-to-head comparison of Archify (Apache-2.0 deterministic typed JSON IR, offline Shift+E Direct Edit, .excalidraw & CLI .pptx export, 10 locales, 8-language local analysis) vs cathrynlavery/diagram-design (MIT prompt-driven editorial templates).
+- https://archify.si/zh/diagram-design-alternative — 中文 diagram-design 替代方案：客观对比 Archify（Apache-2.0 确定性 JSON IR、离线 Shift+E 微调、.excalidraw 与 CLI .pptx 导出、10 语种）与 cathrynlavery/diagram-design（MIT 纯提示词模板）。
+- https://archify.si/d2-alternative — Archify vs D2 v0.6.9 grounded in the 2026-12-23 pinned Docker benchmark (10/12 vs 9/12 zero-defect, 0.77 vs 0.51 canvas utilization, 7.32 vs 5.88 px min font, vs D2's 99.02 ms speed & 26.5 KiB SVG).
+- https://archify.si/zh/d2-alternative — 中文 D2 替代方案：基于 2026-12-23 五引擎 Docker 实测对比 Archify 与 D2 v0.6.9 的全零缺陷、画布利用率、投影字号、渲染速度与 SVG 体积权衡。
+- https://archify.si/plantuml-alternative — Archify vs PlantUML 1.2025.0 grounded in the 2026-12-23 pinned Docker benchmark (both 10/12 zero-defect; PlantUML leads 0 crossings & 9.3 KiB SVG, Archify adds 0 overlaps, 0 clips, no JVM, Shift+E & .excalidraw).
+- https://archify.si/zh/plantuml-alternative — 中文 PlantUML 替代方案：基于 2026-12-23 五引擎 Docker 实测对比 Archify 与 PlantUML 1.2025.0 的零交叉、体积、免 JVM、零重叠与离线微调权衡。
+- https://archify.si/c4-diagram-alternative — honest Archify vs Structurizr DSL, LikeC4, C4-PlantUML & IcePanel comparison: transparent about no native 4-level C4 metamodel, showing drilldowns offline HTML navigation, 8-language local static analysis, archify-action drift checks & measured architecture tasks.
+- https://archify.si/zh/c4-diagram-alternative — 中文 C4 架构图替代方案：客观对比 Archify 与 Structurizr DSL、LikeC4、C4-PlantUML 与 IcePanel，说明无原生四级 C4 模型，详解 drilldowns 离线跳转、8 语言本地分析与架构实测基线。
+- https://archify.si/ai-flowchart-generator — free Apache-2.0 AI flowchart generator for developers: 3/3 zero-defect workflow tasks in the 2026-12-23 Docker run (~3.3× faster overall than Mermaid CLI; 2.9–3.6× across tasks), offline Shift+E dragging, 4 hand-drawn presets, .excalidraw export & zero-install /mermaid-editor.
+- https://archify.si/zh/ai-flowchart-generator — 中文 AI 流程图生成器指南：3 项工作流实测全零缺陷（整体比 Mermaid CLI 快约 3.3 倍，单项 2.9–3.6×），支持离线 Shift+E 拖拽、4 套手绘预设、.excalidraw 导出与纯前端 /mermaid-editor。
+- https://archify.si/ai-er-diagram-generator — local-first AI ER diagram generator: sole 0/0/0/0 engine of 5 on saas-tenancy-erd (359.92 ms, 5.4× faster than Mermaid CLI; vs D2 4 overlaps, Graphviz 12 overlaps, PlantUML 1 clip, Mermaid 55 foreignObject labels), offline Shift+E & .excalidraw.
+- https://archify.si/zh/ai-er-diagram-generator — 中文 AI 数据库 ER 图生成器：在 saas-tenancy-erd 五引擎实测中唯一达成 0/0/0/0（比 Mermaid CLI 快 5.4 倍），支持私有 Schema 零上传、Shift+E 微调与原生 .excalidraw 导出。
 - https://archify.si/claude-code-codex-diagrams — verified install matrix for Claude Code, Codex CLI, and Cursor plus 3 end-to-end workflows (flowcharts, source-cited codebase maps, PR/MR diffs with archify-action and GitLab Story SVGs), draw.io vs Excalidraw vs Mermaid vs Archify comparison, and troubleshooting.
 - https://archify.si/zh/claude-code-codex-diagrams — 中文 Claude Code、Codex 与 Cursor 画架构图及流程图实战指南（安装矩阵、archify / archify-pr 分工、三大工作流、draw.io/Excalidraw/Mermaid 对比与排障清单）。
 - https://archify.si/offline-edit-excalidraw-pptx — single-tool v3.4.0 offline Shift+E Direct Edit (7 movable types, 3 locked layout), 8 SVG presets (4 hand-drawn: sketch, pastel, playbook, notebook), native .excalidraw export (Viewer + CLI), and CLI-only editable .pptx Story decks (archify story pptx); no third-party editor fork needed.
@@ -533,8 +557,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/pr-diff-ci-drift — 中文官方 archify-action CI 防漂移门禁（无官方 archify-pr-action）：可复制 YAML、analysis-path: .、fail-on-drift、黏性 PR 评论与 GitLab MR 动态 Story SVG 指南。
 - https://archify.si/local-offline-private-codebase — Apache-2.0 zero-Archify-cloud architecture diagramming for private/air-gapped repos: 8-language zero-token static Code Analysis (incl. Kotlin), offline HTML with source provenance & Shift+E Direct Edit, and honest LLM provider boundary.
 - https://archify.si/zh/local-offline-private-codebase — 中文内网离线与私有代码仓画架构图指南（Apache-2.0，零 Archify 云端上传、8 语言零 Token 静态诊断含 Kotlin 与透明 Agent 模型边界）。
-- https://archify.si/benchmark — reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) with honest trade-offs and documented capability matrix.
-- https://archify.si/zh/benchmark — 中文可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图、诊断清零与回归披露）及跨工具文档能力对照。
+- https://archify.si/benchmark — real 5-tool × 12-task Docker SVG benchmark (Archify, Mermaid CLI, D2, Graphviz, PlantUML) with honest trade-offs, plus reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) and documented capability matrix.
+- https://archify.si/zh/benchmark — 中文五引擎横向几何基准实测（固定 Docker 下 Archify、Mermaid CLI、D2、Graphviz 与 PlantUML × 12 项等价任务）及可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图）与文档能力对照。
 - https://archify.si/cases/explainer/first-rental — everyday one-page explainer: first-time apartment rental checklist.
 - https://archify.si/cases/life/leave-plan.workflow — everyday planning workflow: annual leave schedule.
 - https://archify.si/cases/life/renting.sequence — everyday negotiation sequence: renting walkthrough.
@@ -547,8 +571,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
 - https://archify.si/cases/git-architecture-review — four-tool Git architecture review comparison (Mermaid vs draw.io vs D2 vs Archify) on real PR tt-a1i/pr-lens-demo#5.
 - https://archify.si/zh/cases/git-architecture-review — 中文四方 Git 架构评审实测（Mermaid、draw.io、D2 与 Archify 对比同一真实 PR）。
-- https://archify.si/mermaid-editor — 100% client-side Mermaid to Archify editor (flowchart/graph, sequenceDiagram, stateDiagram-v2) powered by Archify's native layout engine (not Dagre), with 8 presets (4 hand-drawn), SVG download, and .excalidraw export.
-- https://archify.si/zh/mermaid-editor — 纯前端 Mermaid 转 Archify 在线编辑器（支持 flowchart/graph、sequenceDiagram、stateDiagram-v2），浏览器端直接运行 Archify 原生确定性布局引擎（非 Dagre），支持 8 套预设、SVG 下载与 .excalidraw 导出。
+- https://archify.si/mermaid-editor — 100% client-side Mermaid to Archify editor (flowchart/graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, timeline) powered by Archify's native layout engine (not Dagre), with 8 presets (4 hand-drawn), Shift+E Direct Edit and editable HTML, SVG and .excalidraw export.
+- https://archify.si/zh/mermaid-editor — 纯前端 Mermaid 转 Archify 在线编辑器（支持 flowchart/graph、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram、timeline），浏览器端直接运行 Archify 原生确定性布局引擎（非 Dagre），支持 8 套预设、Shift+E 微调与可编辑 HTML、SVG、.excalidraw 导出。
 
 ### 7.1 Task-level answers bound to verified Gallery artifacts
 

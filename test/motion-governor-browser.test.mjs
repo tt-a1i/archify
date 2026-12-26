@@ -319,6 +319,40 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       }
     });
 
+    await st.test('Lifecycle walk exposes recordingPlan for the main path while keeping sequenceRecordingPlan scoped to sequence', async () => {
+      await load('lifecycle');
+      const walk = await run(`(() => {
+        const svg = document.querySelector('.diagram-container svg');
+        const plan = Archify.motionGovernor.recordingPlan();
+        return {
+          scale: Archify.motionGovernor.timeScale,
+          cycle: parseFloat(svg.style.getPropertyValue('--flow-cycle')),
+          sequencePlan: Archify.motionGovernor.sequenceRecordingPlan(),
+          choreography: plan?.choreography,
+          planCycle: plan?.cycle,
+          edges: plan ? [...plan.edges.entries()].map(([el, cue]) => ({
+            id: el.getAttribute('data-edge-from') + '->' + el.getAttribute('data-edge-to'),
+            depart: cue.depart,
+            travel: cue.travel,
+          })) : [],
+          nodeWindows: plan ? Object.fromEntries(Object.entries(plan.nodes).map(([id, list]) => [id, list.map(w => ({ start: w.start, end: w.end }))])) : {},
+        };
+      })()`);
+      assert.equal(walk.sequencePlan, null, 'sequenceRecordingPlan stays null outside sequence choreography');
+      assert.equal(walk.choreography, 'walk');
+      assert.ok(Math.abs(walk.cycle - walk.planCycle * walk.scale) <= 0.003, `walk cycle ${walk.cycle} matches plan ${walk.planCycle} x ${walk.scale}`);
+      assert.deepEqual(walk.edges.map(edge => edge.id), [
+        'queued->planning', 'planning->executing', 'executing->reviewing', 'reviewing->completed',
+      ]);
+      for (let i = 1; i < walk.edges.length; i += 1) {
+        assert.ok(walk.edges[i].depart > walk.edges[i - 1].depart + walk.edges[i - 1].travel, 'walk hops are strictly sequential with dwell');
+      }
+      assert.deepEqual(Object.keys(walk.nodeWindows), ['queued', 'planning', 'executing', 'reviewing', 'completed']);
+      for (const [id, windows] of Object.entries(walk.nodeWindows)) {
+        assert.ok(windows.length > 0 && windows.every(w => w.end > w.start), `${id} carries a positive walk dwell window`);
+      }
+    });
+
     await st.test('settled Live node glow preserves Classic card depth across themes', async () => {
     const samples=[];
     for (const theme of ['dark', 'light']) {
@@ -810,6 +844,102 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       const firstTracePulse = result.pulses.find(pulse => pulse.id === 'trace');
       assert.ok(traceFrames.length && firstTracePulse.at >= traceFrames.at(-1).at - 1000 / 24 - 10,
         'the receive-only pulse starts no earlier than the final frame of its incoming message, allowing one recording frame');
+    });
+
+    await st.test('Lifecycle WebM follows walk choreography and skips untriggered branches', async () => {
+      await load('lifecycle');
+      const duration = 3000;
+      const result = await run(`(async () => {
+        const svg = document.querySelector('.diagram-container svg');
+        const allEdges = [...svg.querySelectorAll('[data-animate="edge"]')].map(element => {
+          const len = element.getTotalLength();
+          const pts = [];
+          for (let i = 0; i <= 20; i += 1) {
+            const p = element.getPointAtLength(len * i / 20);
+            pts.push({ x: p.x, y: p.y });
+          }
+          return {
+            id: element.getAttribute('data-edge-from') + '->' + element.getAttribute('data-edge-to'),
+            pts,
+          };
+        });
+        const nearestEdge = (x, y) => {
+          let best = null, bestDist = Infinity;
+          for (const edge of allEdges) {
+            for (const p of edge.pts) {
+              const d = Math.hypot(p.x - x, p.y - y);
+              if (d < bestDist) { bestDist = d; best = edge.id; }
+            }
+          }
+          return best;
+        };
+        const states = [...svg.querySelectorAll('[data-node-id] > [data-animate="node"]')].map(element => {
+          const box = element.getBBox();
+          return { id: element.closest('[data-node-id]').getAttribute('data-node-id'), x: box.x, y: box.y };
+        });
+        const canvas = CanvasRenderingContext2D.prototype;
+        const originalArc = canvas.arc, originalClear = canvas.clearRect;
+        const originalMove = canvas.moveTo, originalStroke = canvas.stroke;
+        const current = new WeakMap(), starts = new WeakMap();
+        const seenEdges = [], pulsedNodes = new Set();
+        let peak = 0;
+        const started = performance.now();
+        try {
+          canvas.clearRect = function () {
+            current.set(this, 0);
+            return originalClear.apply(this, arguments);
+          };
+          canvas.arc = function (x, y, radius) {
+            if (radius === 4.8) {
+              const count = (current.get(this) || 0) + 1;
+              current.set(this, count);
+              peak = Math.max(peak, count);
+              const edgeId = nearestEdge(x, y);
+              if (seenEdges.at(-1) !== edgeId) seenEdges.push(edgeId);
+            }
+            return originalArc.apply(this, arguments);
+          };
+          canvas.moveTo = function (x, y) {
+            starts.set(this, { x, y });
+            return originalMove.apply(this, arguments);
+          };
+          canvas.stroke = function () {
+            const start = starts.get(this);
+            if (start && this.shadowBlur > 0 && this.lineWidth < 3.2) {
+              const state = states.find(item => Math.abs(start.x - item.x) < 12 && Math.abs(start.y - item.y) < 12);
+              if (state) pulsedNodes.add(state.id);
+            }
+            return originalStroke.apply(this, arguments);
+          };
+          const video = await Archify.motion.recordWebm({ fps: 24, duration: ${duration} });
+          return {
+            totalEdges: allEdges.length,
+            totalStates: states.length,
+            seenEdges,
+            pulsedNodes: [...pulsedNodes],
+            peak,
+            elapsed: performance.now() - started,
+            size: video.size,
+            type: video.type,
+          };
+        } finally {
+          canvas.arc = originalArc;
+          canvas.clearRect = originalClear;
+          canvas.moveTo = originalMove;
+          canvas.stroke = originalStroke;
+        }
+      })()`);
+      assert.match(result.type, /^video\/webm/);
+      assert.ok(result.size > 1000);
+      assert.ok(result.totalEdges > 4, 'fixture includes untriggered branch transitions');
+      assert.ok(result.totalStates > 5, 'fixture includes untriggered branch states');
+      assert.deepEqual(result.seenEdges, [
+        'queued->planning', 'planning->executing', 'executing->reviewing', 'reviewing->completed',
+      ], 'WebM animates only the main walk path in order without untriggered branches');
+      assert.equal(result.peak, 1, 'walk animates one active transition token at a time');
+      assert.deepEqual(result.pulsedNodes, ['queued', 'planning', 'executing', 'reviewing', 'completed'],
+        'only main-path states glow during Lifecycle WebM recording');
+      assert.ok(result.elapsed >= duration && result.elapsed < duration + 2200, 'recording respects explicit duration');
     });
 
     await st.test('a default Sequence WebM lasts the scaled cycle and an explicit duration stays exact', async () => {

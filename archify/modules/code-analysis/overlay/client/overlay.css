@@ -455,6 +455,10 @@ html[data-bauify-focus="on"] #bauify-layer g.count.focus rect { opacity: 1; }
 #bauify-reader .external-source .findings-heading { margin-bottom: 3px; }
 #bauify-reader .external-source details { font-size: 12px; margin-bottom: 9px; }
 #bauify-reader .external-facts { margin: 12px 0; font-size: 12px; }
+#bauify-reader .rule-outcome { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--panel-border); }
+#bauify-reader .rule-outcome code { overflow-wrap: anywhere; }
+#bauify-reader .rule-outcome span { color: var(--text-muted); }
+#bauify-reader .rule-outcome.failed .text-action { color: var(--red, #c2410c); }
 #bauify-reader .external-facts > div { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1.5fr); gap: 10px; padding: 6px 0; border-top: 1px solid var(--panel-border); }
 #bauify-reader .external-facts dt { color: var(--text-muted); }
 #bauify-reader .external-facts dd { margin: 0; overflow-wrap: anywhere; }

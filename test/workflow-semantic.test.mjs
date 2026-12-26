@@ -92,6 +92,36 @@ test('automatic ranks follow dependencies and break ties in node order', () => {
   for (const edges of [cycle, [...cycle].reverse()]) assert.deepEqual(columns(edges), { c: 0, a: 1, b: 2 });
 });
 
+test('explicit and automatic workflows measure and paint each condition once in authored context', () => {
+  for (const mode of [1, 2, 'auto']) {
+    const workflow = {
+      schema_version: mode === 1 ? 1 : 2, diagram_type: 'workflow',
+      ...(mode === 'auto' && { layout: { mode: 'auto' } }),
+      meta: { title: 'Save', output: 'save.html' }, lanes: [{ id: 'api', label: 'API' }],
+      nodes: ['a', 'b', 'c'].map((id, i) => ({ id, lane: 'api', col: 2 * i, type: 'backend', label: id })),
+      edges: [
+        { id: 'z', from: 'b', to: 'c', condition: 'Ready', detail: 'After validation' },
+        { id: 'a', from: 'a', to: 'b', label: 'Go', condition: 'OK' },
+      ],
+    };
+    const original = structuredClone(workflow);
+    assert.equal(validateWorkflow(workflow), true, JSON.stringify(validateWorkflow.errors));
+    const result = compileWorkflow({ workflow });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(workflow, original);
+    assert.deepEqual(result.receipt.labels.map(item => item.label).sort(), ['Go · OK', 'Ready']);
+    assert.match(result.svg, /<text [^>]+>Go · OK<\/text>/);
+    assert.match(result.svg, /<text [^>]+>Ready<\/text>/);
+    if (mode === 2) {
+      assert.match(result.svg, /data-edge-authored-index="1"/);
+      assert.match(result.svg, /data-edge-authored-index="0"/);
+      workflow.edges[0].to = 'missing';
+      const failure = compileWorkflow({ workflow });
+      assert.equal(failure.diagnostics.find(d => d.code === 'workflow/unknown-edge-endpoint').subject.path, '/edges/0/to');
+    }
+  }
+});
+
 test('seven automatic ranks render conditions without expanding the native column contract', () => {
   const mainPath = Array.from({ length: 7 }, (_, i) => 'n' + i);
   const workflow = {

@@ -361,7 +361,10 @@ function options(testFixture, fetchImpl, overrides = {}) {
     fetchImpl,
     now: () => baseTime,
     random: () => 0.5,
-    timeoutMs: 50,
+    // Claim coordination does real disk I/O while some fetches are held open,
+    // so this budget must absorb busy-CI jitter. The dedicated timeout test
+    // overrides it with 10ms and still verifies the silent timeout path.
+    timeoutMs: 2_000,
     ...overrides,
   };
 }
@@ -476,7 +479,7 @@ function runCheckInChild(testFixture) {
         },
         now: () => ${baseTime},
         random: () => 0.5,
-        timeoutMs: 50,
+        timeoutMs: 2_000,
       });
       process.stdout.write(JSON.stringify({ result, requests }));
     } finally {
@@ -3003,7 +3006,7 @@ test('legacy CLI acknowledgement is a harmless one-line no-op', async (t) => {
     fetchImpl: async () => response(remoteReleaseForVersion(candidateVersion)),
     now: () => baseTime,
     random: () => 0.5,
-    timeoutMs: 50,
+    timeoutMs: 2_000,
   });
   assert.equal(offered.status, 'update_available');
 

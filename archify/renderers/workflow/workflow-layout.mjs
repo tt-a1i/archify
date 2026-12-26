@@ -449,6 +449,18 @@ export function rankedWorkflowCards(workflow, feedback) {
   // Wrapped cards still need the reserved return ports. Falling back
   // to fixed pitch here can push the join past the readability limit.
   const fallback = feedback.joinProbe?.recoveryJoins ? { ...feedback, compact: true, rankPitch: 0 } : feedback;
+  // Before falling back to vertical stacking, lift wide same-lane inline
+  // edge labels onto existing top channels when a multi-lane layout still overflows.
+  if (feedback.alignHandoffs && workflow.lanes.length >= 3
+      && !workflow.phases?.length && !workflow.meta?.viewBox) {
+    const nodes = measureAutomaticCards(workflow.nodes);
+    if (createReadableLayout({ ...workflow, nodes }, fallback).defaultViewBoxWidth > SUBLABEL_CANVAS_LIMIT) {
+      const plan = { ...fallback, compactLabels: true };
+      if (createReadableLayout({ ...workflow, nodes }, plan).defaultViewBoxWidth <= SUBLABEL_CANVAS_LIMIT) {
+        return { nodes, feedback: plan };
+      }
+    }
+  }
   return { nodes: measureAutomaticCards(workflow.nodes), feedback: fallback };
 }
 
@@ -893,7 +905,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const laneInset = automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
   const columnStart = 94;
   const maxLayoutIterations = 3;
-  const channelDetourBudgetPx = 4 * 28;
+  const channelDetourBudgetPx = !layoutFeedback.compactLabels ? 4 * HARD_ROUTE_RHYTHM.direct
+    : semantic ? HARD_ROUTE_RHYTHM.direct : HARD_ROUTE_RHYTHM.interior;
   const constraints = [];
   const feedbackConstraints = [];
   const channelLabelEdgeKeys = new Set();
@@ -916,7 +929,14 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       // a detour and its label outside the stack.
       return centerDistance - combinedHalfHeights + 0.0001 < HARD_ROUTE_RHYTHM.direct;
     });
-  const nodeClearance = preservesWorkflowAbsoluteGeometry(workflow) ? 8 : 32;
+  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const nodeClearance = keepsAbsoluteGeometry ? 8 : 32;
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  const rowOffsets = automatic && !chain && !layoutFeedback.grid && !layoutFeedback.wrap
+    && !workflow.groups?.length && !workflow.phases?.length && !keepsAbsoluteGeometry
+    ? bypassRowOffsets(workflow, nodesById, laneOrder) : undefined;
+  const tracks = layoutFeedback.cardGrid && !keepsAbsoluteGeometry && !nodeOffsets && !rowOffsets
+    ? rankedTrackSpace(workflow, nodesById, laneOrder, columnCount - 1) : undefined;
 
   const { sharedDrops, rising, recoveryJoins, bottomBypass, topBypass, finalJoin, branchTracks, forkRows }
     = layoutFeedback.joinProbe ?? {};
@@ -1060,8 +1080,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       && !edge.toSide
       && edge.channelX === undefined
       && edge.channelY === undefined;
+    // A shortcut already uses the arch over its intermediate steps.
+    // Lifting the inner labels onto that arch would double back over it.
     const preferLabelChannel = canUseAutomaticLabelChannel
-      && directLabelExpansionCost > channelDetourBudgetPx;
+      && directLabelExpansionCost > channelDetourBudgetPx
+      && !(layoutFeedback.compactLabels && tracks?.skips.get(earlier.lane)?.some(([lo, hi]) =>
+        lo <= earlier.col && later.col <= hi && (lo < earlier.col || later.col < hi)));
     if (preferLabelChannel) channelLabelEdgeKeys.add(stableValueKey(edge));
     constraints.push({
       from: earlier.col,
@@ -1195,18 +1219,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
-  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
-  // Only actual stacks use width-first reader fitting and stack validation.
-  const rowOffsets = automatic && !chain && !layoutFeedback.grid && !layoutFeedback.wrap
-    && !workflow.groups?.length && !workflow.phases?.length && !preservesWorkflowAbsoluteGeometry(workflow)
-    ? bypassRowOffsets(workflow, nodesById, laneOrder) : undefined;
   const verticalCenter = (node) => (nodeOffsets ?? rowOffsets)?.get(node.id) ?? (Number(node.yOffset) || 0);
   // The top port of an inward same-column gap faces the other card, not the
   // lane title. Reserve heading clearance only for the remaining top ports.
   // A document with absolute geometry already keeps its historical plan, and
   // its authored points are placed against those column positions, so leave
   // the shift in place there instead of relocating its columns.
-  const keepsAbsoluteGeometry = preservesWorkflowAbsoluteGeometry(workflow);
   const sameColumnInwardGap = (edge) => (
     !keepsAbsoluteGeometry
     && !layoutFeedback.keepLaneTitleShift
@@ -1384,8 +1402,6 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
-  const tracks = layoutFeedback.cardGrid && !keepsAbsoluteGeometry && !nodeOffsets && !rowOffsets
-    ? rankedTrackSpace(workflow, nodesById, laneOrder, columnCount - 1) : undefined;
   const rightInset = tracks?.right ? 2 * HARD_ROUTE_RHYTHM.interior
     : laneInset + (tracks?.drop ? HARD_ROUTE_RHYTHM.interior : 0);
   const rightmostLaneWidth = Math.ceil(rightmost - LANE_LEFT_MARGIN + rightInset);
@@ -1614,8 +1630,35 @@ export function compareWorkflowEdges(left, right) {
     || stableCompare(stableValueKey(left), stableValueKey(right));
 }
 
+export function canonicalWorkflowGroups(workflow) {
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  return [...asArray(workflow.groups)].sort((left, right) => (
+    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
+    || left.fromCol - right.fromCol || left.toCol - right.toCol
+    || stableCompare(left.id, right.id)
+  ));
+}
+
+export function effectiveCaption({ label, condition }) {
+  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
+}
+
+export function withWorkflowCaptions(workflow) {
+  if (workflow.layout?.mode === 'auto' || !asArray(workflow.edges).some(edge => edge.condition)) return workflow;
+  const edges = workflow.edges.map(edge => {
+    if (!edge.condition) return edge;
+    // Repair probes may recompile this copy. Consume the condition once.
+    const { condition, ...copy } = edge;
+    copy.label = effectiveCaption(edge);
+    return copy;
+  });
+  return { ...workflow, edges };
+}
+
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
-  if (workflow.schema_version !== 2) return workflow;
+  if (workflow.schema_version !== 2) return withWorkflowCaptions(workflow);
+  const captioned = withWorkflowCaptions(workflow);
+  const edges = [...asArray(captioned.edges)].sort(compareWorkflowEdges);
   for (const node of asArray(workflow.nodes)) {
     const width = !preservesWorkflowAbsoluteGeometry(workflow)
       && !Number.isFinite(node.width)
@@ -1629,16 +1672,11 @@ export function canonicalReadableWorkflow(workflow, widthOverrides) {
     || left.col - right.col
     || stableCompare(left.id, right.id)
   ));
-  const edges = [...asArray(workflow.edges)].sort(compareWorkflowEdges);
   const phases = workflow.phases === undefined ? undefined : [...asArray(workflow.phases)].sort((left, right) => (
     left.fromCol - right.fromCol || left.toCol - right.toCol
     || stableCompare(left.id, right.id)
   ));
-  const groups = workflow.groups === undefined ? undefined : [...asArray(workflow.groups)].sort((left, right) => (
-    (laneOrder.get(left.lane) ?? Number.MAX_SAFE_INTEGER) - (laneOrder.get(right.lane) ?? Number.MAX_SAFE_INTEGER)
-    || left.fromCol - right.fromCol || left.toCol - right.toCol
-    || stableCompare(left.id, right.id)
-  ));
+  const groups = workflow.groups === undefined ? undefined : canonicalWorkflowGroups(workflow);
   return {
     ...workflow,
     nodes,
@@ -1660,6 +1698,10 @@ export const groupFrame = (workflow, group) => ({
     .filter((node) => node.lane === group.lane && node.col >= group.fromCol && node.col <= group.toCol)
     .map((node) => node.id),
 });
+
+export const resolvedNodeGroup = (workflow, node) => asArray(workflow.groups).find((group) => (
+  group.lane === node.lane && node.col >= group.fromCol && node.col <= group.toCol
+));
 
 export function workflowChangeReview(workflow) {
   return changeReviewFor({
@@ -1755,9 +1797,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   const initialViewBox = workflow.meta?.viewBox || [minimumCanvasWidth, autoHeight];
 
   function nodeContext(node) {
-    const group = asArray(workflow.groups).find((candidate) => (
-      candidate.lane === node.lane && node.col >= candidate.fromCol && node.col <= candidate.toCol
-    ));
+    const group = resolvedNodeGroup(workflow, node);
     const phase = asArray(workflow.phases).find((candidate) => (
       node.col >= candidate.fromCol && node.col <= candidate.toCol
     ));

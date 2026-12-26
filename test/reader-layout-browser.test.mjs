@@ -232,6 +232,91 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       }
     });
 
+    check('wrapped toolbars clear the title and keep Export clickable at 320px in normal and presentation modes', async ({ scratch, load, evaluate, send }) => {
+      const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.architecture), 'utf8'));
+      doc.meta.locale = 'es';
+      // Force a second row even on platforms with narrow system fonts.
+      doc.meta.translations = { 'viewer.export.button': 'Exportar diagrama' };
+      doc.meta.title = 'Respuesta a incidentes en la plataforma de pagos';
+      const input = path.join(scratch, 'presentation.json');
+      const output = path.join(scratch, 'presentation.html');
+      fs.writeFileSync(input, JSON.stringify(doc));
+      await renderFixture('architecture', input, output);
+      for (const query of ['', '&present=1']) {
+        await load(output, { width: 320, height: 640, query });
+        const layout = await evaluate(`(() => {
+          const trigger = document.getElementById('btn-export');
+          const rect = trigger.getBoundingClientRect();
+          return {
+            label: trigger.textContent.trim(), exportTop: rect.top,
+            center: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+            firstRowBottom: document.querySelector('.toolbar-group').getBoundingClientRect().bottom,
+            toolbarBottom: document.querySelector('.toolbar').getBoundingClientRect().bottom,
+            titleTop: document.querySelector('.header h1').getBoundingClientRect().top,
+          };
+        })()`);
+        assert.equal(layout.label, 'Exportar diagrama');
+        assert.ok(layout.exportTop >= layout.firstRowBottom, 'Exportar wraps onto a second row');
+        assert.ok(layout.toolbarBottom <= layout.titleTop, JSON.stringify(layout));
+
+        async function clickExportCenter() {
+          for (const type of ['mousePressed', 'mouseReleased']) {
+            await send('Input.dispatchMouseEvent', { type, ...layout.center, button: 'left', clickCount: 1 });
+          }
+        }
+        await clickExportCenter();
+        const menu = await evaluate(`(async () => {
+          const menu = document.getElementById('export-menu');
+          await Promise.all(menu.getAnimations().map(animation => animation.finished));
+          const { top, bottom } = menu.getBoundingClientRect();
+          const hit = document.elementFromPoint(${layout.center.x}, ${layout.center.y});
+          return { top, bottom, viewport: innerHeight, triggerHit: document.getElementById('btn-export').contains(hit) };
+        })()`, true);
+        assert.ok(menu.bottom > menu.top, 'the first click opens Export');
+        assert.ok(menu.top >= layout.toolbarBottom && menu.bottom <= menu.viewport, JSON.stringify({ query, menu }));
+        assert.ok(menu.triggerHit, 'the open menu leaves the Export center clickable');
+        await clickExportCenter();
+        assert.equal(await evaluate("document.getElementById('export-menu').getClientRects().length"), 0,
+          'the second click at the same point closes Export');
+      }
+    });
+
+    check('the Export shortcut preserves focus and reading position below the mobile toolbar', async ({ load, evaluate, send }) => {
+      await load(artifacts.architecture, { width: 640, height: 480 });
+      const before = await evaluate(`(() => {
+        const node = document.getElementById('node-worker');
+        node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        node.focus({ preventScroll: true });
+        const { top, bottom } = node.getBoundingClientRect();
+        return { y: scrollY, toolbarBottom: document.querySelector('.toolbar').getBoundingClientRect().bottom,
+          focused: document.activeElement === node && top >= 0 && bottom <= innerHeight };
+      })()`);
+      assert.ok(before.focused && before.toolbarBottom < 0, JSON.stringify(before));
+      async function press(key, code, windowsVirtualKeyCode) {
+        for (const type of ['keyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+        }
+      }
+      await press('e', 'KeyE', 69);
+      const open = await evaluate(`(async () => {
+        const menu = document.getElementById('export-menu');
+        await Promise.all(menu.getAnimations().map(animation => animation.finished));
+        const { top, bottom } = menu.getBoundingClientRect();
+        return { y: scrollY, top, bottom, focused: menu.contains(document.activeElement) };
+      })()`, true);
+      assert.equal(open.y, before.y, 'opening Export must not scroll back to the toolbar');
+      assert.ok(open.focused && open.top >= 0 && open.bottom > open.top && open.bottom <= 480, JSON.stringify(open));
+      await press('Escape', 'Escape', 27);
+      assert.deepEqual(await evaluate('[Archify.exportMenu.isOpen(), scrollY, document.activeElement.id]'),
+        [false, before.y, 'node-worker'], 'Escape returns focus to the diagram without scrolling');
+      await press('e', 'KeyE', 69);
+      assert.equal(await evaluate('Archify.exportMenu.isOpen()'), true);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 });
+      }
+      assert.deepEqual(await evaluate('[Archify.exportMenu.isOpen(), scrollY]'), [false, before.y]);
+    });
+
     check('Guide and presentation keyboard controls preserve focus, URL context and authored geometry', async ({ send, evaluate, stable, snapshot, load }) => {
       await load(artifacts.architecture, { query: '&keep=yes#reader-context' });
       const before = await snapshot('guide-presentation-before');

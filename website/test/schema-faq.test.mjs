@@ -33,6 +33,7 @@ test('every page graph binds the software entity, public source, and license wit
     assert.deepEqual(app.sameAs, [
       'https://github.com/tt-a1i/archify',
       'https://skills.sh/tt-a1i/archify/archify',
+      'https://www.youtube.com/watch?v=rzNSsEfVAq0',
     ]);
     const org = nodeOf(schema, 'Organization');
     assert.equal(org['@id'], 'https://archify.si/#organization');
@@ -40,19 +41,20 @@ test('every page graph binds the software entity, public source, and license wit
     assert.equal(org.url, 'https://archify.si');
     assert.equal(org.sameAs, undefined);
     assert.equal(org.founder['@type'], 'Person');
-    assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i']);
+    assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i', 'https://medium.com/@t20000622yy', 'https://x.com/t20000622yy']);
     assert.ok(!app.sameAs.includes(org.founder.url));
     assert.equal(app.author['@id'], org['@id']);
     assert.equal(app.publisher['@id'], org['@id']);
     assert.deepEqual(app.subjectOf.map(item => [item['@type'], item.url]), [
       ['NewsArticle', 'https://www.qbitai.com/2026/09/482469.html'],
       ['NewsArticle', 'https://www.qbitai.com/2026/09/488519.html'],
-      ['VideoObject', 'https://www.youtube.com/watch?v=rzNSsEfVAq0'],
+      ['CreativeWork', 'https://www.youtube.com/watch?v=rzNSsEfVAq0'],
     ]);
+    assert.ok(!serialized.includes('"VideoObject"'), `${page}/${lang}: avoid invalid VideoObject schema without embedded video`);
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) {
       assert.equal(article.about['@id'], app['@id']);
       assert.equal(article.author['@id'], org['@id']);
@@ -117,6 +119,18 @@ test('built graphs describe software features and the localized Home-to-page nav
     benchmark: ['Benchmark', '基准测试'],
     'mermaid-alternative': ['Mermaid Alternative', 'Mermaid 替代方案'],
     'mermaid-editor': ['Mermaid Editor', 'Mermaid 在线编辑器'],
+    'drawio-alternative': ['draw.io Alternative', 'draw.io 替代方案'],
+    'excalidraw-alternative': ['Excalidraw Alternative', 'Excalidraw 替代方案'],
+    'diagram-design-alternative': ['diagram-design Alternative', 'diagram-design 替代方案'],
+    'd2-alternative': ['D2 Alternative', 'D2 替代方案'],
+    'plantuml-alternative': ['PlantUML Alternative', 'PlantUML 替代方案'],
+    'c4-diagram-alternative': ['C4 Diagram Alternative', 'C4 架构图替代方案'],
+    'ai-flowchart-generator': ['AI Flowchart Generator', 'AI 流程图生成器'],
+    'ai-er-diagram-generator': ['AI ER Diagram Generator', 'AI ER 图生成器'],
+    'codebase-architecture-diagram': ['Codebase Architecture Diagram', '代码库架构图'],
+    'cursor-diagrams': ['Cursor Diagrams', 'Cursor 架构图指南'],
+    'architecture-diagram-examples': ['Architecture Diagram Examples', '架构图示例库'],
+    'ai-sequence-diagram': ['AI Sequence Diagram', 'AI 时序图对比'],
     'claude-code-codex-diagrams': ['Claude Code, Codex & Cursor', 'Claude Code / Codex / Cursor 指南'],
     'offline-edit-excalidraw-pptx': ['Offline Edit & Exports', '离线编辑与导出'],
     'pr-diff-ci-drift': ['PR Diff & CI Drift', 'PR Diff 与 CI 门禁'],

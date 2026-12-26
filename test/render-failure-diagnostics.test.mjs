@@ -12,7 +12,7 @@ const cli = path.join(skillRoot, 'bin/archify.mjs');
 const diagnosticModule = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url).href;
 const installBoundary = `import { installRendererDiagnosticBoundary } from ${JSON.stringify(diagnosticModule)}; installRendererDiagnosticBoundary();`;
 const examples = {
-  architecture: 'web-app.architecture.json',
+  architecture: 'web-app-auto.architecture.json',
   workflow: 'agent-tool-call.workflow.json',
   sequence: 'cache-miss-request.sequence.json',
   dataflow: 'product-analytics.dataflow.json',
@@ -160,7 +160,7 @@ test('locale warnings cannot classify an unrelated native renderer error', async
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   const helper = new URL('../archify/renderers/shared/cli.mjs', import.meta.url).href;
@@ -182,7 +182,7 @@ test('direct renderer warning modes preserve the successful artifact contract', 
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   const renderer = path.join(skillRoot, 'renderers/architecture/render-architecture.mjs');
@@ -203,7 +203,7 @@ test('public post-render checker failures retain the locale warning once', t => 
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   fs.writeFileSync(output, 'trusted artifact');

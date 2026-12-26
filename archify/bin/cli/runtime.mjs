@@ -15,13 +15,13 @@ function artifactIdentity(artifact) {
 }
 
 const COMMAND_USAGE = {
-  start: '<repo-root> [--ir <architecture.json>] [--locale en|zh-CN] [--out <dir>] [--pr <URL-or-number> [--repository OWNER/REPO] | --base <commit> --head <commit>] [--scope path] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
+  start: '<repo-root> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--out <dir>] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase]',
   'code-analysis': [
-    'prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] | --base <commit> --head <commit>] [--scope path]',
-    'serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] | --base <commit> --head <commit>] [--scope path]',
+    'prepare <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
+    'serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map file] [--config file] [--baseline file] [--quality standard|showcase] [--pr <URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]]',
     'check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file] [--ir <architecture.json> [--map file]] [--baseline file] [--compare findings.json] [--out dir] [--fail-on error|warning|info|never] [--new-only] [--update-baseline | --accept id | --revoke id] [--reason text] [--json]',
     'verify-change <analysis-dir> --task <task.json> [--checks <checks.json> | --checks-template]',
-    'drift <git-repo> --base <full-sha> --head <full-sha> --ir <architecture.json> --out <new-directory> [--map file] [--config file] [--from-report <original-drift.json>] [--locale en|zh-CN] [--json]',
+    'drift <git-repo> --base <full-sha> --head <full-sha> --ir <architecture.json> --out <new-directory> [--map file] [--config file] [--from-report <original-drift.json>] [--locale en|zh-CN|zh-TW] [--json]',
     'verify-drift <original-drift.json> --task <task.json> --after <follow-up-drift.json> [--checks <checks.json> | --checks-template]',
     'import-review <github-pr-url> --out report.json [--author login] [--json]',
     'task <analysis-dir> --finding <id> [--finding <id> …] [--root <repo-root> [--require-valid]] [--command <cmd> …] [--format md|json] [--out file] [--json]',
@@ -49,6 +49,7 @@ const COMMAND_USAGE = {
   validate: '<type> <input.json> [--json [--with-layout]] [--layout-json [--layout-format v1|v2]] [--quality standard|showcase] [--repo-root path]',
   'export-svg': '<type> <input.json> <output.svg|stem> [--theme both|light|dark] [--preset name] [--animate-flow] [--json] [--quality standard|showcase] [--repo-root path]',
   pr: ['preflight [--repo-root path] [--base ref] [--head ref] [--init dir] [--mode ask|on-demand|proactive] [--target body|comment] [--global-rules path] [--json]', 'validate <manifest.json> [--repo-root path] [--json]', 'build <manifest.json> --out-dir <dir> [--repo-root path] [--platform github|gitlab|generic] [--no-html] [--animate-flow] [--quality standard|showcase] [--json]', 'attach <pr-number-or-url|gitlab-mr-url> --manifest <build-receipt.json> [--target body|comment] [--repo owner/name] [--pr-artifacts|--no-pr-artifacts] [--allow-stale] [--dry-run] [--json]'],
+  changes: '--base <sha> --head <sha> [--first-parent] [--json]',
   migrate: 'workflow <old.json> <new.json> --to-schema 2 [--output portable.html] [--json] [--repo-root path]',
   inspect: ['architecture <input.json>', '<native-type> --repo-root path --question text [--cover text] [--out-dir dir] [--json]', '--session file --resolve term-or-path:start-end [--resolve ...] [--json]'],
   draft: ['<type> --repo-root path --brief text-or-file [--scope dir] [--terms text] [--entry symbol-or-path ...] [--out-dir dir]', '--session file --expand dir [--offset n]', '--session file --expand symbol-or-path:start-end ...'],
@@ -71,8 +72,7 @@ ${commands.join('\n')}
   (start and code-analysis require --ir when using --map.)
   (For task, --format json selects the task body. --json prints only the receipt.
    Single-entry questions outside JS/TS need matching saved analysis.
-   Use --context for C/C++ headers. --base-root captures both roots afresh.
-   Neither question mode accepts Kotlin.)
+   Use --context for C/C++ headers. --base-root captures both roots afresh.)
   (finalize --out-dir relocates browser-check and default finalize receipts; HTML and its delivery receipt stay at the requested output path)
 
 Types:
@@ -609,8 +609,30 @@ const COMPOSITION_FIXES = {
   'composition/short-interior-segment': ['if authored via/route/channelX/channelY controls exist and are not required by the user, remove them to let the renderer re-plan; otherwise preserve that intent and move the route/channel/via point so every interior turn has at least 16px'],
 };
 
-function checkerDiagnostics(checker) {
+const ZERO_PIXEL_WORKFLOW_FIXES = {
+  'composition/proper-crossing': ['order independent branches consistently across lanes so their edges do not cross (keep normal steps out of exception lanes)'],
+  'composition/ambiguous-corridor': ['separate unrelated handoffs into different columns or reorder independent steps within their lanes'],
+};
+
+function isZeroPixelWorkflow(type, specification) {
+  if (type !== 'workflow' || !specification) return false;
+  try {
+    const doc = typeof specification === 'string' || Buffer.isBuffer(specification)
+      ? JSON.parse(specification.toString('utf8'))
+      : specification;
+    return Array.isArray(doc?.edges) && !doc.edges.some(edge => (
+      Array.isArray(edge?.via)
+      || edge?.channelX !== undefined
+      || edge?.channelY !== undefined
+    ));
+  } catch {
+    return false;
+  }
+}
+
+function checkerDiagnostics(checker, { type, specification } = {}) {
   if (checker?.family === 'explainer' && checker.diagnostics?.some(entry => entry.severity === 'error')) return checker.diagnostics.filter(entry => entry.severity === 'error').map(entry => diagnostic(entry));
+  const zeroPixelWorkflow = isZeroPixelWorkflow(type, specification);
   const diagnostics = [];
   for (const issue of checker?.composition?.issues || []) {
     if (issue.severity !== 'error') continue;
@@ -621,7 +643,7 @@ function checkerDiagnostics(checker) {
       message: `Final artifact failed ${code}.`,
       subject: relationship ? { relationship } : { check: 'composition', ...(nodeId ? { nodeId } : {}) },
       evidence,
-      supportedFixes: compositionFixes(issue),
+      supportedFixes: compositionFixes(issue, { zeroPixelWorkflow }),
     }));
   }
   for (const check of checker?.checks || []) {
@@ -656,9 +678,10 @@ function checkerDiagnostics(checker) {
   })];
 }
 
-function compositionFixes(issue) {
+function compositionFixes(issue, { zeroPixelWorkflow = false } = {}) {
   if (issue.code === 'composition/viewport-height') return [String(issue.detail || '').replace(/^\[[^\]]+\]\s*/, '')];
   if (issue.code === 'composition/crossing-analysis-budget') return issue.supportedFixes || [];
+  if (zeroPixelWorkflow && Object.hasOwn(ZERO_PIXEL_WORKFLOW_FIXES, issue.code)) return ZERO_PIXEL_WORKFLOW_FIXES[issue.code];
   if (issue.code !== 'composition/desktop-readability') return COMPOSITION_FIXES[issue.code] || [];
   const sourceFontPx = Number(issue.sourceFontPx);
   const actualBudgetPx = Number(issue.availableDiagramWidth);

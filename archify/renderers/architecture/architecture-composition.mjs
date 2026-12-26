@@ -12,8 +12,13 @@ import { fixedArrowheadScales, arrowheadTriangle, maskCoversArrowhead } from '..
 import { changeMarkerDefinitions, changeMarkerFor, changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
-import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
+import {
+  prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance,
+  hasNewPinnedLabelCompetitor, countRoundedRectCrossings,
+} from '../shared/route-crossings.mjs';
 import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-shape-cache.mjs';
+import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
+import { indexSegments } from '../shared/spatial-grid.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
@@ -24,6 +29,7 @@ import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs'
 import { balancedLines } from '../shared/wrapped-lines.mjs';
 import { cardTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { layout, rectContains, forRouting } from './architecture-boundaries.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH, parallelOutlineRuns } from './routing-geometry.mjs';
 
 export const componentTextFit = {
   titleCornerClearance: 40,
@@ -122,6 +128,29 @@ export function labelFitsShaft(rect, slot) {
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
     [relationIndex, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
+}
+
+export function* architectureOutlineRuns({ boxes, titles, routes }, paths = roundedRoutePaths(routes)) {
+  if (!routes.length) return;
+  const outlines = indexSegments([
+    ...[...boxes.values()].flatMap(box => frameBorderSegments({ ...box, radius: NODE_CARD_RADIUS })
+      .map(side => ({ ...side, owner: { componentId: box.id } }))),
+    ...forRouting(titles.boundaries).flatMap(frame => frameBorderSegments(frame)
+      .map(side => ({ ...side, owner: { frameLabel: frame.label, frameKind: frame.kind, frameIndex: frame.authoredIndex } }))),
+  ]);
+  for (const route of routes) {
+    const { relation, relationIndex, points } = route;
+    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of
+      parallelOutlineRuns(paths.get(relationIndex), points, outlines, OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH)) {
+      const { owner, side } = peer;
+      if (owner.componentId) {
+        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
+        // Only the outside of each card edge is visible.
+        if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
+      }
+      yield { route, ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap };
+    }
+  }
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -290,6 +319,18 @@ export function frameOutline(frame) {
     return [edge, { start: edge.end, end: next.start, control }];
   });
   return prepareCrossingPath(segments);
+}
+
+export function addsFrameCrossings(before, after, beforePaths, afterPaths) {
+  const previousFrames = new Map(forRouting(before.titles.boundaries).map(frame => [frame.authoredIndex, frame]));
+  for (const frame of forRouting(after.titles.boundaries)) {
+    const previous = previousFrames.get(frame.authoredIndex);
+    for (const { relationIndex } of after.routes) {
+      const hits = countRoundedRectCrossings(afterPaths.get(relationIndex), frame);
+      if (hits && (!previous || hits > countRoundedRectCrossings(beforePaths.get(relationIndex), previous))) return true;
+    }
+  }
+  return false;
 }
 
 export function addsCrossings(before, after) {
@@ -502,9 +543,11 @@ export function createArchitectureComposition({
       if (routed.points.length < 2) return [];
       return [{ relation, relationIndex, ...routed }];
     });
-    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
+    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station, labelBox }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      ...(station ? { ...station, leading: 16 } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
+      // A moved label box already carries its original typography.
+      ...(labelBox ?? (station ? { ...station, leading: 16 }
+        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
@@ -566,6 +609,15 @@ export function createArchitectureComposition({
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
     const strokesByIndex = repairFixedCanvas && new Map(strokes.map(stroke => [stroke.relationIndex, stroke]));
+    const strokeCovers = (label, list = strokes) => list.some(({ path, corners, halfWidth, relationIndex }) =>
+      drawnPathRectClearance(!sideOnly && relationIndex === label.relationIndex ? corners : path, label, halfWidth) < halfWidth);
+    const strokeCoversForBand = (band, relationIndex) => {
+      const nearby = strokes.filter(({ path, corners, halfWidth, relationIndex: idx }) => {
+        const drawn = !sideOnly && idx === relationIndex ? corners : path;
+        return drawn.segments.length > 0 && drawnPathRectClearance(drawn, band, halfWidth + 1e-6) < halfWidth + 1e-6;
+      });
+      return nearby.length ? label => strokeCovers(label, nearby) : () => false;
+    };
     const allowsGapPlacement = facingGapLabelPlacement(scene.routes, scene.labels, scene.boxes);
     const labels = placeAutomaticLabels({
       ...scene,
@@ -601,8 +653,8 @@ export function createArchitectureComposition({
       onlyProtectedEndpoints: !sideOnly && !whollyInferred,
       // A label can interrupt its own straight shaft where space is tight.
       // Keep its bends, and every part of every competing route, visible.
-      coversRouteStroke: label => strokes.some(({ path, corners, halfWidth, relationIndex }) =>
-        drawnPathRectClearance(!sideOnly && relationIndex === label.relationIndex ? corners : path, label, halfWidth) < halfWidth),
+      coversRouteStroke: strokeCovers,
+      coversRouteStrokeForBand: strokeCoversForBand,
       components: [...scene.boxes.values()],
       titles: scene.titles.boundaries.map(frame => frame.title),
       placementBottom: architectureLegendEntries.length

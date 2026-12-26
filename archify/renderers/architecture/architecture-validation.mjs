@@ -6,7 +6,7 @@ import {
   cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems,
   cleanAmbiguousCorridorProblems, collectArrowheadCollisions, cleanBorderRunProblems, labelPoint,
   frameBorderSegments, measureLabelObstacleFix, cleanLabelRouteClearanceProblems,
-  cleanLabelCanvasContainmentProblems,
+  cleanLabelCanvasContainmentProblems, relationshipSubject, labelPlacementControls, NUMERIC_CLEARANCE_PX,
 } from '../shared/geometry.mjs';
 import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
@@ -18,15 +18,16 @@ import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH } from './routing-geometry.mjs';
 import { routeLabelDistance, hasAuthoredLabelPlacement, routeStrokeWidth, connectionLabelBoxAt } from './routing.mjs';
 import { labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { cleanRouteDetourProblems } from '../shared/route-quality.mjs';
 import {
   componentTextRows, componentTextFit, readerMinimumTextPx, meetsDesktopTextFloor, frameEnclosures,
-  pinnedLabelsPreserved, hasAutomaticRouteGeometry,
+  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths, architectureOutlineRuns,
 } from './architecture-composition.mjs';
-import { rectContains } from './architecture-boundaries.mjs';
+import { boundaryRadius, forRouting, rectContains } from './architecture-boundaries.mjs';
 
 const minimumConnectionDistance = 24;
 const repairLimits = {
@@ -38,6 +39,65 @@ const repairLimits = {
   labelRouteProbes: 8,
   labelAnchorRuns: 4,
 };
+
+// Keep each warning on one line. The evidence retains the original text.
+const caption = text => JSON.stringify(text.replace(/[\s\u0085]+/gu, ' ').trim());
+
+// Rounding to the cutoff would make a warning look like a passing measurement.
+function px(value, cutoff = 0) {
+  const rounded = Number(value.toFixed(1));
+  return rounded === cutoff ? Number(value.toFixed(4)) : rounded;
+}
+
+// Run only after selection. Some layout and repair probes reject any diagnostic.
+export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
+  if (!routes.length) return [];
+  const proximity = 24;
+  const card = id => caption(boxes.get(id)?.label || id);
+  const endpoints = edge => `${card(edge.from)} → ${card(edge.to)}`;
+  const paths = roundedRoutePaths(routes);
+  const runsByRoute = new Map();
+  for (const { route, ...run } of architectureOutlineRuns({ boxes, titles, routes }, paths)) {
+    if (!runsByRoute.has(route)) runsByRoute.set(route, []);
+    runsByRoute.get(route).push(run);
+  }
+  const diagnostics = [];
+  const subject = ({ relation, relationIndex }) => ({
+    ...relationshipSubject('architecture', 'connections', relationIndex, relation),
+    path: `/connections/${relationIndex}`,
+  });
+  for (const [route, runs] of runsByRoute) {
+    const { relation } = route;
+    const name = relation.label ? `The ${caption(relation.label)} line` : `The line ${endpoints(relation)}`;
+    runs.sort((a, b) => a.distancePx - b.distancePx || b.overlapLengthPx - a.overlapLengthPx);
+    const [nearest] = runs;
+    const outline = nearest.componentId ? card(nearest.componentId) : caption(nearest.frameLabel);
+    diagnostics.push({
+      code: 'architecture/outline-run', severity: 'warning', subject: subject(route),
+      message: `${name} runs ${px(nearest.distancePx)} px from the ${nearest.side} edge of ${outline}`
+        + ` for ${px(nearest.overlapLengthPx, OUTLINE_RUN_LENGTH)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
+      evidence: { runs, thresholdPx: OUTLINE_RUN_GAP, minimumOverlapPx: OUTLINE_RUN_LENGTH },
+      supportedFixes: ['If the line is hard to follow, leave more space between the cards you can move.'],
+    });
+  }
+  const placed = new Map(labels.map(label => [label.relationIndex, label]));
+  for (const route of routes) {
+    const { relation, relationIndex, points } = route;
+    const label = placed.get(relationIndex);
+    if (!label || !hasAuthoredLabelPlacement(relation)) continue;
+    const distance = drawnPathRectClearance(paths.get(relationIndex), label);
+    if (!Number.isFinite(distance) || distance <= proximity + NUMERIC_CLEARANCE_PX) continue;
+    const controls = labelPlacementControls(relation, points);
+    const fix = controls.length ? `adjust ${controls.join(' and ')}` : 'remove labelSegment to allow automatic placement';
+    diagnostics.push({
+      code: 'architecture/label-drift', severity: 'warning', subject: subject(route),
+      message: `The ${caption(label.label)} label is ${px(distance, proximity)} px from its line (${endpoints(relation)}).`,
+      evidence: { label: label.label, distancePx: distance, thresholdPx: proximity },
+      supportedFixes: [`If the label can move, ${fix} on connections[${relationIndex}]. Keep it clear of cards and other lines.`],
+    });
+  }
+  return diagnostics;
+}
 
 // ---- Validation: mechanical correctness, never layout taste -----------------
 function componentDiagnosticBox(component) {
@@ -74,7 +134,7 @@ export function createArchitectureValidator({
       ...boundary,
       id: boundary.id || index,
       kind: boundary.kind || 'boundary',
-      radius: boundary.kind === 'security-group' ? 8 : 12,
+      radius: boundaryRadius(boundary),
     }));
     const problems = [];
     const diagnostics = [];
@@ -433,8 +493,23 @@ export function createArchitectureValidator({
       problems.push(message);
     }
 
-    // Boundaries: every wrapped id must exist; the computed box must stay in view.
+    // Boundaries: every explicit id must be unique; every wrapped id must exist; the computed box must stay in view.
+    const seenBoundaryIds = new Map();
     for (const [boundaryIndex, boundary] of asArray(arch.boundaries).entries()) {
+      if (boundary.id !== undefined) {
+        if (seenBoundaryIds.has(boundary.id)) {
+          const message = `Boundary id "${boundary.id}" duplicates /boundaries/${seenBoundaryIds.get(boundary.id)}/id.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'architecture/duplicate-boundary-id', severity: 'error', message,
+            subject: { diagramType: 'architecture', boundary: boundary.id, path: `/boundaries/${boundaryIndex}/id` },
+            evidence: { id: boundary.id, firstPath: `/boundaries/${seenBoundaryIds.get(boundary.id)}/id`, duplicatePath: `/boundaries/${boundaryIndex}/id` },
+            supportedFixes: [`Set /boundaries/${boundaryIndex}/id to a unique boundary id.`],
+          });
+        } else {
+          seenBoundaryIds.set(boundary.id, boundaryIndex);
+        }
+      }
       for (const [wrapIndex, id] of asArray(boundary.wraps).entries()) {
         if (components.has(id)) continue;
         const message = `Boundary "${boundary.label}" wraps unknown component "${id}".`;
