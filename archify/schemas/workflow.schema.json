@@ -574,15 +574,6 @@
             "col"
           ]
         }
-      },
-      "edges": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "condition": false
-          }
-        }
       }
     }
   }

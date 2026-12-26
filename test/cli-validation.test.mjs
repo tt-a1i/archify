@@ -934,3 +934,32 @@ test('render rejects an extra positional argument', () => {
   assert.notEqual(result.status, 0);
   assert.deepEqual(fs.readdirSync(dir), ['spec.json']);
 });
+
+test('checkerDiagnostics keeps zero-pixel workflow crossing hints logical and preserves manual route hints', async () => {
+  const { checkerDiagnostics } = await import('../archify/bin/cli/runtime.mjs');
+  const checker = {
+    composition: {
+      issues: [
+        { severity: 'error', code: 'composition/proper-crossing', relationship: 'a->b' },
+        { severity: 'error', code: 'composition/ambiguous-corridor', relationship: 'c->d' },
+      ],
+    },
+  };
+  const zeroPixel = Buffer.from(JSON.stringify({ edges: [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }] }));
+  const logical = checkerDiagnostics(checker, { type: 'workflow', specification: zeroPixel });
+  for (const entry of logical) {
+    const text = entry.supportedFixes.join(' ');
+    assert.doesNotMatch(text, /\b(via|route|channelX|channelY)\b/);
+  }
+  assert.match(logical[0].supportedFixes[0], /lanes/);
+  assert.match(logical[0].supportedFixes[0], /keep normal steps out of exception lanes/);
+  assert.match(logical[1].supportedFixes[0], /columns|lanes/);
+
+  for (const manualEdge of [{ from: 'a', to: 'b', via: [[10, 20]] }, { from: 'a', to: 'b', channelX: 120 }, { from: 'a', to: 'b', channelY: 80 }]) {
+    const pinned = checkerDiagnostics(checker, { type: 'workflow', specification: JSON.stringify({ edges: [manualEdge] }) });
+    for (const entry of pinned) assert.match(entry.supportedFixes.join(' '), /via\/route\/channelX\/channelY/);
+  }
+
+  const fallback = checkerDiagnostics(checker, { type: 'architecture', specification: zeroPixel });
+  for (const entry of fallback) assert.match(entry.supportedFixes.join(' '), /via\/route\/channelX\/channelY/);
+});

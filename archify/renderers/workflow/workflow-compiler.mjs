@@ -33,10 +33,10 @@ import {
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
-  createWorkflowStepIndexes, documentExemptsInwardGap, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
+  createWorkflowStepIndexes, documentExemptsInwardGap, effectiveCaption, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
   harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
   rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
-  workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
+  withWorkflowCaptions, workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
   createMappedWorkflowCandidate, intrinsicWorkflow, planningWorkflow,
@@ -349,6 +349,7 @@ function compileWorkflowInternal({
       inputDiagnostics,
     );
   }
+  qualityResolvedWorkflow = withWorkflowCaptions(qualityResolvedWorkflow);
   const workflow = canonicalReadableWorkflow(qualityResolvedWorkflow, widthOverrides);
   const semanticDiagnostics = semanticContractDiagnostics(workflow);
   if (semanticDiagnostics.length) {
@@ -1987,7 +1988,7 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   if (errors.length !== 1 || error.code !== 'workflow/route-preset-conflict') return;
   const { subject: { path }, evidence: { invariant, points } } = error;
   const edge = workflow.edges[Number(path.split('/')[2])];
-  if (invariant === 'edge-label node clearance' && edge.label
+  if (invariant === 'edge-label node clearance' && effectiveCaption(edge)
     && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(field => edge[field] === undefined)) {
     for (let value = 0; value < Math.min(points.length - 1, 3); value += 1) {
       const changes = [{ op: 'add', path: path.replace(/\/route$/u, '/labelSegment'), value }];
