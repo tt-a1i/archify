@@ -912,6 +912,61 @@ function maskRects(html) {
     .map((match) => ({ x: +match[1], y: +match[2], width: +match[3], height: +match[4] }));
 }
 
+test('automatic message masks clear active endpoints and intermediate bars within the existing canvas', () => {
+  const diagram = {
+    meta: { title: 'Batch', quality_profile: 'showcase' },
+    participants: Array.from('abcdefghi', id => ({ id, label: id, type: 'backend' })),
+    activations: [{ participant: 'f', from: 190, to: 310 }],
+    messages: [
+      { from: 'e', to: 'f', y: 190, label: '提交批次 writeBatch' },
+      { from: 'f', to: 'e', y: 230, label: '返回成功或失败结果', variant: 'return' },
+      { from: 'e', to: 'g', y: 270, label: 'notify' },
+      { from: 'f', to: 'g', y: 310, label: '发送请求给订阅者' },
+    ],
+  };
+  const svg = renderSequence(diagram);
+  const centered = renderSequence({ ...diagram, activations: [] });
+  assert.equal(svg.match(/viewBox="[^"]+"/)[0], centered.match(/viewBox="[^"]+"/)[0]);
+  const masks = maskRects(svg);
+  const bar = masks.find(rect => rect.width === 10);
+  for (const { y } of diagram.messages) {
+    const mask = masks.find(rect => rect.y === y - 20);
+    assert.ok(mask.x + mask.width < bar.x || mask.x > bar.x + bar.width, `bar interrupted at ${y}`);
+  }
+});
+
+test('a message between two active columns can borrow width only on an automatic canvas', () => {
+  const diagram = {
+    meta: { title: 'Updates', quality_profile: 'showcase' },
+    participants: Array.from('abcde', id => ({ id, label: id, type: 'backend' })),
+    activations: ['b', 'c'].map(participant => ({ participant, from: 180, to: 240 })),
+    messages: [{ from: 'b', to: 'c', y: 210, label: '记录提交成功并更新任务状态' }],
+  };
+  const masks = maskRects(renderSequence(diagram));
+  const [left, right] = masks.filter(rect => rect.width === 10);
+  const mask = masks.find(rect => rect.y === 190);
+  assert.ok(mask.x > left.x + left.width && mask.x + mask.width < right.x);
+  for (const meta of [{ viewBox: [920, 520] }, { column_fit: 'fixed' }]) {
+    const fixed = { ...diagram, meta: { ...diagram.meta, ...meta } };
+    const centered = renderSequence({ ...fixed, activations: [] });
+    assert.deepEqual(maskRects(renderSequence(fixed)).filter(rect => rect.width !== 10), maskRects(centered));
+  }
+});
+
+test('clearing an activation cannot make simultaneous messages collide', () => {
+  const svg = renderSequence({
+    meta: { title: 'Parallel batches', quality_profile: 'showcase' },
+    participants: Array.from('abcdefghi', id => ({ id, label: id, type: 'backend' })),
+    activations: [{ participant: 'd', from: 152, to: 206 }],
+    messages: [
+      { from: 'a', to: 'b', y: 185, label: 'a'.repeat(26) },
+      { from: 'c', to: 'd', y: 185, label: 'b'.repeat(24) },
+    ],
+  });
+  const [first, second] = maskRects(svg).filter(rect => rect.y === 165);
+  assert.ok(!rectOverlaps(first, second));
+});
+
 function assertClearTitle(result, diagram) {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const [title] = labels(result.html);

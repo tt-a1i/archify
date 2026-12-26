@@ -33,7 +33,10 @@ const participantTextFit = {
 
 let defaultTemplate;
 
-function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
+function evaluateSequence(sequence, {
+  reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile, clearBars = true,
+} = {}) {
+  const originalSequence = sequence;
   let exceedsTimelineHeight = false;
   const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
@@ -84,7 +87,10 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Showcase is the fast-authoring default; standard retains legacy label geometry.
   const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
-  const messageLabelHeight = readableMessages ? 18 : 16;
+  // Leave the bottom of the opaque mask clear of the arrowhead. Collision
+  // checks against other messages still reserve four more pixels.
+  const messageMaskHeight = readableMessages ? 14 : 12;
+  const messageLabelHeight = messageMaskHeight + 4;
   // Keep short messages narrow. For a long identifier reserve up to
   // 320 source pixels per line at the showcase advance, over three rows.
   const wrappedMessages = new Map();
@@ -117,9 +123,15 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       ? Math.max(width + columnGutter, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
   }
 
-  const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+  const automaticShowcase = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+  const avoidBars = clearBars && automaticShowcase && sequence.activations?.length;
+  const activationHalfWidth = 5;
+  const barClearance = 2;
+  const maskTop = message => message.y - 20 - extraHeight(message);
+  const spansMask = (message, start, end) => start < message.y - 20 + messageMaskHeight && end > maskTop(message);
+  let adjustedForBars = false;
   function sublabelMinimumAt(canvasWidth) {
-    return readableAutomaticSublabel
+    return automaticShowcase
       ? Math.max(participantTextFit.sublabelMinimum, Math.ceil(minimumReadableSourceTextPx(canvasWidth) * 10) / 10)
       : participantTextFit.sublabelMinimum;
   }
@@ -153,17 +165,25 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   }
 
   function timelineLabelWidths() {
+    let minimumGap = 0;
     const messages = asArray(sequence.messages).flatMap((message) => {
       const from = participantIndexById.get(message.from);
       const to = participantIndexById.get(message.to);
       if (from === undefined || to === undefined) return [];
       const labelWidth = messageLabelWidth(message);
+      // A mask trapped between two active neighbours cannot slide away.
+      // Only these rows can ask the automatic canvas for more room.
+      if (avoidBars && Math.abs(from - to) === 1 && [message.from, message.to].every(id =>
+        asArray(sequence.activations).some(bar => bar.participant === id
+          && spansMask(message, bar.from, bar.to)))) {
+        minimumGap = Math.max(minimumGap, labelWidth + 2 * activationHalfWidth);
+      }
       return from === to
         ? [{ column: from, loopWidth: selfMessageWidth(labelWidth) }]
         : [{ column: (from + to) / 2, halfWidth: labelWidth / 2 }];
     });
     const minimumSegmentWidth = Math.max(0, ...asArray(sequence.segments).map((segment) => 56 + segmentLabelWidth(segment) + 48));
-    return { messages, minimumSegmentWidth };
+    return { messages, minimumSegmentWidth, minimumGap };
   }
 
   function timelineLabelsFit(canvasWidth, labels, { width, margin, gap } = participantSpreadGeometry(canvasWidth)) {
@@ -195,7 +215,10 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       if (participantCount <= 3) {
         for (const candidate of [560, 640, 720, 800, 920]) {
           const box = spreadParticipantWidth(candidate);
-          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) return candidate;
+          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) {
+            participantWidth = candidate;
+            break;
+          }
         }
       }
     } else {
@@ -206,7 +229,17 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       participantWidth = Math.min(readableCanvasWidth, Math.max(920, Math.ceil((Math.min(190, needed) + 25) * participantCount + 124)));
     }
     const nominal = participantSpreadGeometry(participantWidth);
-    if (headerRowFits(participantWidth, nominal) && timelineLabelsFit(participantWidth, labels, nominal)) return participantWidth;
+    // Remember the first legal width. If the bars cannot be separated
+    // within the Reader budget, retain that width and the original masks.
+    let firstFit;
+    function fitsGap(width, gap) {
+      firstFit ??= width;
+      if (gap < labels.minimumGap + (width === firstFit ? 0 : 2 * barClearance)) return false;
+      adjustedForBars = width !== firstFit;
+      return true;
+    }
+    if (headerRowFits(participantWidth, nominal) && timelineLabelsFit(participantWidth, labels, nominal)
+      && fitsGap(participantWidth, nominal.gap)) return participantWidth;
 
     // Check integer candidates within the existing readable budget. A wide
     // timeline label alone must never make a previously fitting header fail.
@@ -215,13 +248,15 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       if (!headerRowFits(candidate, geometry)) continue;
       if (timelineLabelsFit(candidate, labels, geometry)
         && participantsFit(geometry.width, sublabelMinimumAt(candidate))
-        && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
+        && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))
+        && fitsGap(candidate, geometry.gap)) return candidate;
     }
+    if (firstFit !== undefined) return firstFit;
     // Some rows cannot fit even minimum-size cards at the usual 7px
     // sublabel budget. Grow the type with the canvas, keeping secondary
     // text below the 11px heading size. Notes still need the original
     // budget because they may use 7px text in a narrow lifeline gap.
-    if (readableAutomaticSublabel && rowWidth(86) > readableCanvasWidth
+    if (automaticShowcase && rowWidth(86) > readableCanvasWidth
       && !asArray(sequence.messages).some(message => message.note)) {
       const limit = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * 10 / MIN_PROJECTED_NODE_TEXT_PX);
       for (let width = 86; rowWidth(width) <= limit; width += 1) {
@@ -261,11 +296,11 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Use the Reader's target size in the card when it fits. Otherwise the
   // Reader would enlarge the entire timeline just to lift a small subtitle.
   const readableSublabelPreferred = Math.max(readableSublabelMinimum,
-    readableAutomaticSublabel ? detailSize : participantTextFit.sublabelPreferred);
+    automaticShowcase ? detailSize : participantTextFit.sublabelPreferred);
 
   function participantSpreadGeometry(canvasWidth) {
     const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * columnGutter) / participantCount));
-    if (readableAutomaticSublabel && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
+    if (automaticShowcase && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
     const nominal = spreadColumnGeometry(canvasWidth);
     // Preserve every already-fitting row and all authored/fixed geometry. Only
     // a failed primary label opens this bounded use of spare horizontal room.
@@ -538,7 +573,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     return NOTE_FONT_SIZE;
   }
 
-  const noteFontSize = wrap ? detailSize : selectNoteFontSize();
   const participantLines = new Map(participantList.map(node => {
     const width = brandLabelFitWidth(node, participantW);
     const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
@@ -550,11 +584,21 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   if (reflow) {
     sequence = reflowTimeline(sequence, 82 + participantHeight + (sequence.segments?.length ? 28 : 0), message => {
       const gap = noteGeometry(message);
-      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, noteFontSize).bottom - message.y : routeBottom(message) - message.y + 6 };
+      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, detailSize).bottom - message.y : routeBottom(message) - message.y + 6 };
     });
   }
   const messageList = asArray(sequence.messages);
   const hasSelfMessages = messageList.some(message => message.from === message.to);
+  function activationRect(activation) {
+    const index = participantIndexById.get(activation.participant);
+    if (index === undefined) return;
+    return {
+      x: participantX(index) - activationHalfWidth, y: activation.from,
+      width: 2 * activationHalfWidth, height: activation.to - activation.from,
+    };
+  }
+  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
+  const noteFontSize = wrap ? detailSize : selectNoteFontSize();
 
   function noteLayout(message) {
     if (noteLayouts.has(message)) return noteLayouts.get(message);
@@ -620,7 +664,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     participantH: participantHeight,
     participantLabelY: 29,
     participantSingleLabelY: 34,
-    participantSublabelY: readableAutomaticSublabel ? 45 : 43,
+    participantSublabelY: automaticShowcase ? 45 : 43,
     lifelineTop: 82 + participantHeight,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
@@ -731,15 +775,35 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const geometry = messageGeometry(message);
     if (!geometry) return null;
     const width = messageLabelWidth(message);
-    return {
+    const box = {
       relation: message,
       relationIndex,
       label: message.label,
       x: geometry.center - width / 2,
-      y: message.y - 20 - extraHeight(message),
+      y: maskTop(message),
       width,
       height: messageLabelHeight + extraHeight(message),
     };
+    if (!avoidBars || geometry.self) return box;
+
+    // Keep the centre on the arrow. Prefer the nearest clear side of a bar,
+    // including its opening call unless an already active bar takes priority.
+    const active = activationBars.filter(bar => spansMask(message, bar.y, bar.y + bar.height));
+    const hits = (x, bar) => x < bar.x + bar.width && x + width > bar.x;
+    const blockers = active.some(bar => hits(box.x, bar))
+      ? active : [...active, ...activationBars.filter(bar => bar.y === message.y)];
+    if (!blockers.some(bar => hits(box.x, bar))) return box;
+    const slots = blockers.flatMap(bar => [bar.x - barClearance - width, bar.x + bar.width + barClearance]);
+    slots.sort((a, b) => Math.abs(a - box.x) - Math.abs(b - box.x));
+    for (const x of slots) {
+      const center = x + width / 2;
+      if (x < 0 || x + width > canvasWidth || center < Math.min(geometry.start, geometry.end)
+          || center > Math.max(geometry.start, geometry.end)) continue;
+      if (blockers.some(bar => hits(x, bar))) continue;
+      adjustedForBars = true;
+      return { ...box, x };
+    }
+    return box;
   }
 
   function messageRouteBox(message) {
@@ -801,13 +865,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const behindHeaders = label => layout.topY + layout.participantH - label.y > label.height / 2;
   const mostlyInFrame = (label, frame) =>
     Math.min(label.y + label.height, frame.to) - Math.max(label.y, frame.from) > label.height / 2;
-  function activationRect(activation) {
-    const participant = participants.get(activation.participant);
-    return participant && {
-      x: participant.cx - 5, y: activation.from, width: 10, height: activation.to - activation.from,
-    };
-  }
-  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
   const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
 
   function nominalSegmentLabel(segment) {
@@ -1128,7 +1185,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
         const availableTextW = availableNodeTextWidth(layout.participantW);
         const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? detailSize : readableSublabelMinimum)));
         if (minimumW > availableTextW) {
-          const minimumDescription = readableAutomaticSublabel
+          const minimumDescription = automaticShowcase
             ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
             : `${readableSublabelMinimum}px legible minimum`;
           const message = `Sublabel "${participant.sublabel}" needs ~${Math.ceil(minimumW)}px at the ${minimumDescription}, but participant "${participant.id}" provides ${availableTextW}px — shorten the sublabel (${participantBoxWidthNote}).`;
@@ -1791,19 +1848,15 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
         <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
   }
 
-  function messageLabel(message, x1, x2) {
+  function messageLabel(message) {
     const box = messageLabelBox(message);
-    const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
-    const y = message.y - 10 - extraHeight(message);
-    const labelW = box?.width || messageLabelWidth(message);
-    // Keep the opaque lifeline mask tight below text descenders so it never
-    // extends into the arrowhead band (up to 6.3px above message.y).
-    const maskHeight = (readableMessages ? 14 : 12) + extraHeight(message);
+    const center = box.x + box.width / 2;
+    const y = box.y + 10;
     // A colored line gets a label in the same color, as in the legend swatches.
     // Gray lines (default and return) keep the readable muted text color.
     const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
     return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${maskHeight}" rx="3" class="c-mask"/>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height - 4}" rx="3" class="c-mask"/>
           <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${lineSpans(messageLines(message), center, 16, renderChangeEdgePrefix(message))}</text>
         </g>`;
   }
@@ -1825,7 +1878,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   }
 
   function renderMessage(message, index) {
-    const { start, end, points } = messageGeometry(message);
+    const { points } = messageGeometry(message);
     const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
     const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
     const isReturn = message.variant === 'return';
@@ -1842,7 +1895,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       ? `\n        <text data-detail="context" x="${noteBox.textX}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}"${noteBox.anchor ? ` text-anchor="${noteBox.anchor}"` : ''}>${noteContent}</text>`
       : '';
     return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
-${messageLabel(message, start, end)}
+${messageLabel(message)}
           <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue(points)}" d="${polylinePath(points)}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}" stroke-linecap="round"${dash}${startPort} marker-end="url(#${effectiveMarker})"/>${noteBackdrop(message)}${note}
         </g>`;
   }
@@ -1916,6 +1969,9 @@ ${legend}
     }, { capture: discoverFixes });
   } catch (error) {
     if (!error.archifyDiagnostics?.length) throw error;
+    // Keep the original schedule and diagnostics if an offset loses
+    // clearance from another label, note or phase title.
+    if (adjustedForBars) return evaluateSequence(originalSequence, { reflow, wrap, discoverFixes, qualityProfile, clearBars: false });
     // Measure visibility on the rejected layout without replacing its original diagnostics.
     const legend = renderLegend('hide');
     const hasVisibleLegend = Boolean(legend.trim());
