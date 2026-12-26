@@ -125,7 +125,9 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       // A block named after its own panel points at the same place; keep both reachable instead of failing.
       // Diagrams keep their ID because node and route links name it.
       if (block.id && block.id === panel.id && block.type !== 'diagram') block.id = `${panel.id}-${block.type}`;
-      block.id ||= stable(block.type,`${panel.id}\0${JSON.stringify(block)}`);
+      // A list keeps the ID it had before `start` was recorded.
+      const identity=block.type==='list'?{...block,start:undefined}:block;
+      block.id ||= stable(block.type,`${panel.id}\0${JSON.stringify(identity)}`);
       if (block.type === 'comparison') {
         const occurrences = new Map();
         for (const row of block.rows) {

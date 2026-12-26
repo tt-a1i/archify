@@ -523,10 +523,14 @@ test('an ordered list keeps the number it starts from',()=>{
   // Only the first number counts, as in Markdown.
   assert.deepEqual(starts('1. One\n1. Two'),[[undefined,['One','Two']]]);
   assert.deepEqual(starts('- One'),[[undefined,['One']]]);
+  // The number is not part of the generated ID, so existing pages keep their IDs.
+  const id=content=>parse(draft(content)).document.panels[0].blocks[0].id;
+  assert.equal(id('2. Two'),id('1. Two'));
+  assert.deepEqual(starts('999999999. Last'),[[999999999,['Last']]]);
   const {document}=parse(draft('3. Three'));
   assert.equal(validateExplainer(document).ok,true);
   const list=document.panels[0].blocks.find(block=>block.type==='list');
-  for(const change of [{ordered:false},{ordered:undefined},{start:-1},{start:1.5}]){
+  for(const change of [{ordered:false},{ordered:undefined},{start:-1},{start:1.5},{start:1000000000}]){
     const invalid=structuredClone(document);
     Object.assign(invalid.panels[0].blocks.find(block=>block.id===list.id),change);
     assert.equal(validateExplainer(JSON.parse(JSON.stringify(invalid))).ok,false,JSON.stringify(change));
