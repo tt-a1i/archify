@@ -19,17 +19,17 @@ All numbers below come verbatim from `benchmarks/cross-tool/results/report.json`
 
 | Workflow task | Engine | Render (ms) | SVG (KB) | `viewBox` | Cross / Overlap / Clip / `foreignObject` | Min font @ `1440×900` | Canvas util |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `checkout-retry-loop` (`12n/15e`) | **Archify** | `742.84` | `215.3` | `1181×528` | **0 / 0 / 0 / 0** | `8.13 px` | `0.731` |
+| `checkout-retry-loop` (`12n/15e`) | **Archify (`3.4.1-dev.1`)** | `742.84` | `215.3` | `1181×528` | **0 / 0 / 0 / 0** | `8.13 px` | `0.731` |
 | `checkout-retry-loop` (`12n/15e`) | Mermaid CLI (`11.4.2`) | `2147.82` | `35.8` | `2997.71×633.5` | **1** / 0 / **1** / **12** | `5.98 px` | `0.982` |
 | `checkout-retry-loop` (`12n/15e`) | D2 (`v0.6.9`) | `155.86` | `31.9` | `3483×535` | **2** / 0 / 0 / 0 | `5.88 px` | `0.588` |
 | `checkout-retry-loop` (`12n/15e`) | Graphviz (`2.43.0`) | `14.83` | `13.7` | `1259×294` | **5** / **1** / 0 / 0 | `10.17 px` | `0.928` |
 | `checkout-retry-loop` (`12n/15e`) | PlantUML (`1.2025.0`) | `653.08` | `13` | `2334×383` | **0 / 0 / 0 / 0** | `7.13 px` | `0.941` |
-| `cicd-release-delivery` (`8n/9e`) | **Archify** | `530.82` | `202` | `1247×528` | **0 / 0 / 0 / 0** | `7.7 px` | `0.732` |
+| `cicd-release-delivery` (`8n/9e`) | **Archify (`3.4.1-dev.1`)** | `530.82` | `202` | `1247×528` | **0 / 0 / 0 / 0** | `7.7 px` | `0.732` |
 | `cicd-release-delivery` (`8n/9e`) | Mermaid CLI (`11.4.2`) | `1893.39` | `25.7` | `2412.98×196.75` | 0 / 0 / **3** / **8** | `7.43 px` | `0.953` |
 | `cicd-release-delivery` (`8n/9e`) | D2 (`v0.6.9`) | `99.89` | `25.4` | `2827×327` | 0 / 0 / 0 / 0 | `7.24 px` | `0.357` |
 | `cicd-release-delivery` (`8n/9e`) | Graphviz (`2.43.0`) | `13.9` | `8.6` | `1003×206` | 0 / 0 / 0 / 0 | `12.76 px` | `0.862` |
 | `cicd-release-delivery` (`8n/9e`) | PlantUML (`1.2025.0`) | `548.61` | `8` | `1836×137` | **0 / 0 / 0 / 0** | `9.06 px` | `0.856` |
-| `multi-agent-orchestration` (`9n/11e`) | **Archify** | `549.68` | `206.2` | `1050×528` | **0 / 0 / 0 / 0** | `9.14 px` | `0.728` |
+| `multi-agent-orchestration` (`9n/11e`) | **Archify (`3.4.1-dev.1`)** | `549.68` | `206.2` | `1050×528` | **0 / 0 / 0 / 0** | `9.14 px` | `0.728` |
 | `multi-agent-orchestration` (`9n/11e`) | Mermaid CLI (`11.4.2`) | `1937.48` | `29` | `2534.59×489.5` | **1** / 0 / **1** / **9** | `7.07 px` | `0.977` |
 | `multi-agent-orchestration` (`9n/11e`) | D2 (`v0.6.9`) | `117.54` | `27.1` | `2918×383` | 0 / 0 / 0 / 0 | `7.02 px` | `0.44` |
 | `multi-agent-orchestration` (`9n/11e`) | Graphviz (`2.43.0`) | `16.44` | `10.2` | `559×427` | **1** / **2** / 0 / 0 | `16.86 px` | `0.903` |

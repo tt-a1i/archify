@@ -42,7 +42,7 @@
 
 | 对比维度 | Archify `v3.4.0`（`Apache-2.0`） | Mermaid `erDiagram` | D2（`v0.6.9`） | PlantUML | dbdiagram.io |
 | --- | --- | --- | --- | --- | --- |
-| **`saas-tenancy-erd` 缺陷** | **`0 / 0 / 0 / 0`** | `1` 交叉 / `55` `fo` | `1` 交叉 / `4` 重叠 | `1` 裁切 | 未纳入本次 Docker |
+| **`saas-tenancy-erd` 缺陷** | **`0 / 0 / 0 / 0`**（`3.4.1-dev.1` 实测） | `1` 交叉 / `55` `fo` | `1` 交叉 / `4` 重叠 | `1` 裁切 | 未纳入本次 Docker |
 | **编写输入** | 自然语言 / SQL / Prisma / ORM（Agent） | 手写文本 | `.d2` `sql_table` | `.puml` 实体 DSL | DBML 在线编辑器 |
 | **零上传本地渲染** | **是** | 是（CLI） | 是（CLI） | 是（JVM CLI） | 云端 SaaS 为主 |
 | **离线 `Shift+E` 拖拽对齐** | **是**（`movable`） | 否 | 否 | 否 | 付费网页布局 |
