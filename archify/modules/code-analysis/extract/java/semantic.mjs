@@ -89,6 +89,7 @@ export function enrichCallsWithJdk(units, projects, capturedFiles, release) {
       fs.writeFileSync(manifest, group.files.map(file => Buffer.from(file, 'utf8').toString('base64')).join('\n') + '\n');
       const run = spawnSync(command, [HELPER, '--files', sourceRoot, manifest, output, ...(release === null ? [] : [String(release)])], {
         cwd: temporary, env: environment, encoding: 'utf8', timeout: Math.max(1, Math.min(60000, deadline - Date.now())), maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
       });
       let bindings;
       try {

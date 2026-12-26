@@ -43,6 +43,7 @@ export function extract(root, config, { onCapture } = {}) {
     fs.writeFileSync(path.join(temporary, 'go.mod'), moduleText);
     moduleResult = spawnSync(command, ['mod', 'edit', '-json'], {
       cwd: temporary, env: { ...env, GO111MODULE: 'on' }, encoding: 'utf8', timeout: 10000, maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
     });
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
   if (moduleResult.error || moduleResult.status !== 0) fail(moduleResult.error?.code === 'ENOENT' ? 'extract/go-unavailable' : 'extract/go-module-invalid', 'The installed Go SDK could not parse the captured root go.mod.', {
@@ -67,7 +68,7 @@ export function extract(root, config, { onCapture } = {}) {
   }
   const result = spawnSync(command, ['run', script], {
     input: JSON.stringify({ sources, module, languageVersion, goos: go.goos || process.env.GOOS || '', goarch: go.goarch || process.env.GOARCH || '', tags: go.tags || [], tests: go.tests !== false, stdlib: go.stdlib !== false }),
-    encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024,
+    encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024, windowsHide: true,
     // Compile our helper with the host SDK. It prepares only needed SDK exports
     // in an empty directory when standard-library typing is enabled.
     // The analyzed module is never passed to go commands or downloaded.
