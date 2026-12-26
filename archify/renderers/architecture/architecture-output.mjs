@@ -15,7 +15,7 @@ import {
   chevronMarkerShape, connectorJunctions, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr,
   renderConnectorJunctions,
 } from '../shared/connector-style.mjs';
-import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
+import { NODE_CARD_ATTR, GRID_CRAFT_ATTR, nodeCardStyle, adaptiveGridStyle } from '../shared/node-card-style.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
@@ -56,14 +56,17 @@ export function createArchitectureOutput({
   compileArchitecture, architectureLegendLayout,
 }) {
   const { titles: { boundaries }, labels: connectionLabels, viewBox } = composition;
-  const toneRegions = grid && boundaries.filter(b => b.kind === 'region').length > 1;
+  const adaptiveGrid = Boolean(grid?.columns);
+  const toneRegions = grid && (adaptiveGrid || boundaries.filter(b => b.kind === 'region').length > 1);
   function regionTone(b) {
     if (!toneRegions || b.kind !== 'region') return '';
     const types = b.wraps.map(id => components.get(id)?.type);
     const majority = types.length / 2;
     const tone = types.filter(type => type === 'database').length > majority ? 'database'
       : types.filter(type => type === 'external' || type === 'messagebus').length > majority ? 'external'
-        : 'cloud';
+        : types.filter(type => type === 'frontend').length > majority ? 'frontend'
+          : types.filter(type => type === 'security').length > majority ? 'security'
+            : 'cloud';
     return ` data-frame-tone="${tone}"`;
   }
 
@@ -258,11 +261,13 @@ export function createArchitectureOutput({
   function renderBoundaryLabel(b, index) {
     const labelCls = b.kind === 'security-group' ? 't-security' : 't-cloud';
     const rx = boundaryRadius(b);
+    const straddles = Boolean(b.title.straddlesTop);
     const badge = renderChangeBadge(b, frameChangeBadgePos(b.title, {
       maxRight: b.x + b.width - layout.boundaryLabelFrameInset,
       fallback: nodeChangeBadgePos(b, { rx }),
     }));
-    const x = b.title.x + 4;
+    const x = straddles ? b.title.x + b.title.width / 2 : b.title.x + 4;
+    const anchor = straddles ? ' text-anchor="middle"' : '';
     const lineCount = b.title.lines?.length ?? 1;
     const maxFont = Math.max(b.title.fontSize, Math.floor((b.title.height / lineCount / 1.3) * 10) / 10);
     const font = Math.min(Math.max(b.title.fontSize, fonts?.region ?? 0), maxFont);
@@ -271,19 +276,21 @@ export function createArchitectureOutput({
     // scaling never grows over a route verified by finishFrameTitles.
     const height = b.title.height;
     const top = b.title.y;
-    const baseline = fonts ? top + (height - leading * (lineCount - 1)) / 2 + font * 0.35
+    const baseline = fonts || straddles ? top + (height - leading * (lineCount - 1)) / 2 + font * 0.35
       : top + b.title.baselineOffset;
+    const fitPad = straddles ? 20 : 8;
     const fit = text => {
       if (font === b.title.fontSize) return '';
-      const { length } = fitCardText(text, b.title.width - 8, font, font);
+      const { length } = fitCardText(text, b.title.width - fitPad, font, font);
       return length ? ` textLength="${length}" lengthAdjust="spacingAndGlyphs"` : '';
     };
     const label = b.title.lines
       ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? leading : 0}"${fit(line)}>${esc(line)}</tspan>`).join('')
       : esc(b.label);
+    const maskRx = straddles ? 8 : 3;
     return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${b.id !== undefined ? ` data-boundary-id="${esc(b.id)}"` : ''}${regionTone(b)}${changeFrameAttrs(changeReview, b)}>
-          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
+          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="${maskRx}" class="c-mask"/>
+          <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${anchor}${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
   }
 
@@ -322,15 +329,19 @@ export function createArchitectureOutput({
   function renderConnectionLabel(conn, index) {
     const box = connectionLabelBox(conn);
     if (!box) return '';
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts, box.leading);
+    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts, box.leading, { spacious: adaptiveGrid });
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
     const multiline = box.parts?.length > 1;
     // On a multi-line label a semicircular end would cut behind the
-    // first and last rows. Keep the same corner as a single text row.
-    const pill = edgeLabelPillAttrs(multiline ? (box.leading ? 22 : 14) : box.height, conn.variant);
+    // first and last rows. Keep a full capsule on single-line grid pills.
+    const pill = edgeLabelPillAttrs(
+      adaptiveGrid ? (multiline ? 16 : box.height) : (multiline ? (box.leading ? 22 : 14) : box.height),
+      conn.variant,
+    );
+    const textY = adaptiveGrid && !multiline ? box.y + box.height / 2 + fontSize * 0.35 : box.ly;
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
-          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
+          <text x="${box.lx}" y="${textY}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box, box.leading)}</text>
         </g>`;
   }
 
@@ -339,6 +350,7 @@ export function createArchitectureOutput({
     const card = componentTextRows(c);
     return renderNodeCard(c, fonts ? readingCard(c, card, fonts) : card, {
       meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
+      ...(c.spaciousCard ? { rx: 10 } : {}),
     });
   }
 
@@ -383,7 +395,7 @@ export function createArchitectureOutput({
   function renderSvg(onFixedLegendFailure) {
     const markerDefinitions = [changeMarkerDefinitions(changeReview, { connector: true })];
     const routes = connections.map(conn => pathFor(conn));
-    const ports = portDotRoutes(routes);
+    const ports = adaptiveGrid ? new Set() : portDotRoutes(routes);
     const paths = connections.map((conn, index) =>
       renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions), ports));
     const junctions = renderConnectorJunctions(connectorJunctions(connections.map((conn, index) => ({
@@ -409,10 +421,10 @@ export function createArchitectureOutput({
       && viewBox[1] <= DESKTOP_READABILITY_VIEWPORT.height / 2 && !boundaries.length
       && (rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) === 'showcase' && automaticGeometry(arch)
       ? ' data-reader-fit-cards=""' : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${adaptiveGrid ? ` ${GRID_CRAFT_ATTR}` : ''}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
-${nodeCardStyle()}${toneRegions ? `
+${nodeCardStyle()}${adaptiveGrid ? `\n${adaptiveGridStyle()}` : toneRegions ? `
         <style>
           svg[data-node-ui] [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
           svg[data-node-ui] [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }

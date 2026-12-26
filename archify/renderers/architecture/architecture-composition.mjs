@@ -406,12 +406,12 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   });
 }
 
-export function connectionLabelTextFit(conn, width, parts, leading) {
-  if (parts) return { fontSize: leading ? 11 : 8, fit: '' };
+export function connectionLabelTextFit(conn, width, parts, leading, { spacious = false } = {}) {
+  if (parts) return { fontSize: leading ? (spacious && parts.length === 1 ? 11.5 : 11) : 8, fit: '' };
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
-  const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
-  const preferredSize = 10;
+  const availableWidth = width - (spacious ? 8 : 4) - changeEdgeLabelExtraWidth(conn);
+  const preferredSize = spacious ? 11.5 : 10;
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
@@ -420,7 +420,7 @@ export function connectionLabelTextFit(conn, width, parts, leading) {
     // for platform font differences and round the fitted size down.
     const lastLatin1CodePoint = 0xff;
     const widthInEms = [...label].reduce((sum, glyph) => sum + (glyph.codePointAt(0) <= lastLatin1CodePoint ? 0.6 : 1.1), 0);
-    fontSize = Math.max(8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
+    fontSize = Math.max(spacious ? 10.5 : 8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
   }
   const fit = mono && minimumNodeTextWidth(label, preferredSize) > availableWidth
     ? ` textLength="${availableWidth}" lengthAdjust="spacingAndGlyphs"`
@@ -430,8 +430,11 @@ export function connectionLabelTextFit(conn, width, parts, leading) {
 
 export function componentTextRows(c, drilldowns) {
   if (c.channelRows) return c.channelRows;
-  const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
-    ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
+  const spaciousTile = Boolean(c.spaciousCard);
+  const sublabelPreferred = spaciousTile
+    ? (scalableComponentText.test(c.sublabel ?? '') ? 11.5 : componentTextFit.sublabelPreferred)
+    : (scalableComponentText.test(c.sublabel ?? '')
+      ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred);
   const fonts = {
     ...componentTextFit,
     labelPreferred: scalableComponentText.test(c.label) ? 14 : 11,
@@ -439,15 +442,36 @@ export function componentTextRows(c, drilldowns) {
     sublabelPreferred,
     tagPreferred: c.height >= 56 ? 10 : componentTextFit.tagPreferred,
   };
-  let layout = nodeLabelLayout(c, fonts, { drilldowns });
+  let layout = nodeLabelLayout(c, fonts, { drilldowns, spaciousTile });
   // Reclaim space from the decorative tile before compressing a fixed title.
   if (layout.rows.title.length && c.icon !== 'none') {
     const need = cardTextWidth(c.label, fonts.labelMinimum);
     const maxTileScale = Math.max(0.4, (c.width - layout.topInset - need - 2) / 46);
-    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale });
+    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale, spaciousTile });
   }
   const { rows, sigil, lines } = layout;
   if (lines === 3 && rows.tag.font >= 10) rows.tag.y += 1;
+  // On spacious cards, wrap an unusually long subtitle inside the right text
+  // column while keeping the 36px icon tile vertically centered on the left.
+  if (spaciousTile && !sigil.titleAnchor && c.height >= 72) {
+    const details = [rows.sublabel, rows.tag].filter(Boolean);
+    if (details.length) {
+      const row = details.reduce((a, b) => a.preferredWidth / a.limit > b.preferredWidth / b.limit ? a : b);
+      if (row.preferredWidth > row.limit && row.preferredWidth <= 2 * row.limit) {
+        const font = row === rows.tag ? fonts.tagPreferred : sublabelPreferred;
+        const parts = balancedLines(row.text, row.limit, font);
+        if (parts.length === 2 && Math.max(...parts.map(part => cardTextWidth(part, font))) <= row.limit) {
+          const leading = Math.ceil(font * 1.2);
+          const shift = Math.min(leading / 2, rows.title.y - Math.min(18, c.height / 2 - 16));
+          rows.title.y -= shift;
+          if (row === rows.tag && rows.sublabel) rows.sublabel.y -= shift;
+          if (row === rows.sublabel && rows.tag) rows.tag.y += shift;
+          Object.assign(row, { parts, leading, font, advance: Math.max(...parts.map(part => cardTextWidth(part, font))), length: null });
+        }
+      }
+    }
+    return layout;
+  }
   // Spend the extra baseline on the row that would otherwise shrink most.
   // Keep both lines clear of the title tile and inside the authored card.
   if (!sigil.titleAnchor || c.height < (lines === 3 ? 60 : 52)) return layout;
@@ -472,8 +496,8 @@ export function componentTextRows(c, drilldowns) {
 }
 
 export function createArchitectureComposition({
-  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
-  architectureLegendEntries, boundaryLayout,
+  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, adaptiveGrid = false,
+  automaticLabelOwnershipMargin, architectureLegendEntries, boundaryLayout,
 }) {
   const { boundsFor, resolveBoundaryTitles, autoViewBoxFor } = boundaryLayout;
 
@@ -546,8 +570,8 @@ export function createArchitectureComposition({
     const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station, labelBox }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
       // A moved label box already carries its original typography.
-      ...(labelBox ?? (station ? { ...station, leading: 16 }
-        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)))),
+      ...(labelBox ?? (station ? { ...station, leading: adaptiveGrid ? 15 : 16 }
+        : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points), { spacious: adaptiveGrid }))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
@@ -718,8 +742,10 @@ export function createArchitectureComposition({
 
   function architectureLegendLayout({ boxes, titles: { boundaries }, viewBox }, obstacles) {
     let contentBottom = 0;
+    let inlineTitle = false;
     for (const component of boxes.values()) {
       contentBottom = Math.max(contentBottom, component.y + component.height);
+      if (component.spaciousCard) inlineTitle = true;
     }
     for (const boundary of boundaries) {
       contentBottom = Math.max(contentBottom, boundary.y + boundary.height);
@@ -728,12 +754,13 @@ export function createArchitectureComposition({
       x: layout.margin,
       fixedViewBox: arch.meta?.viewBox,
       qualityProfile,
-      baselineY: viewBox[1] - 16,
+      baselineY: inlineTitle ? viewBox[1] - 18 : viewBox[1] - 16,
       width: viewBox[0] - layout.margin * 2,
       minTitleY: contentBottom + 8,
       obstacles,
       unfit: arch.meta?.legend === undefined ? 'hide' : 'error',
       diagramType: 'architecture',
+      ...(inlineTitle ? { inlineTitle: true, locale: arch.meta.locale } : {}),
     };
   }
 

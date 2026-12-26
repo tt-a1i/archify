@@ -78,7 +78,7 @@ test('authored pitch and explicit geometry survive full and partial grid overrid
   const { nodes: [a, lower], layout_meta } = compileArchitecture(spec).buildLayoutReport({ format: 'v2' });
   assert.deepEqual([a.x, a.y, lower.x], [37, 51, 248]);
   assert.deepEqual(resolveComponentPos(spec.components[1], gridLayout(spec)), [lower.x, lower.y]);
-  assert.ok(lower.y - a.y - a.height >= 80);
+  assert.ok(lower.y - a.y - a.height >= 64);
   assert.equal(layout_meta.grid.gapX, 31);
   assert.equal(layout_meta.grid.cellW, 180);
 });
@@ -168,8 +168,8 @@ test('a multi-region landscape grid keeps neighbor links straight and pills clea
   const plan = compileArchitecture(spec);
   plan.validateArchitecture();
   const { viewBox: [width, height], nodes, groups, edges } = plan.buildLayoutReport({ format: 'v2' });
-  assert.ok(width >= 1150 && width <= 1380 && height >= 580 && height <= 760, [width, height].join(' × '));
-  assert.ok(width / height >= 1.65 && width / height <= 2.2);
+  assert.ok(width >= 1150 && width <= 1380 && height >= 540 && height <= 720, [width, height].join(' × '));
+  assert.ok(width / height >= 1.65 && width / height <= 2.35);
   const byId = new Map(nodes.map(c => [c.id, c]));
   const report = plan.buildLayoutReport();
   const grid = gridLayout(spec);
@@ -179,7 +179,7 @@ test('a multi-region landscape grid keeps neighbor links straight and pills clea
   }
   const gaps = ['reader', 'stream', 'runtime', 'runner'].map(id => byId.get(id));
   const [top, middle, bottom] = gaps.slice(1).map((c, i) => c.y - gaps[i].y - gaps[i].height);
-  assert.ok(middle >= 80 && Math.min(top, bottom) >= middle + 28);
+  assert.ok(middle >= 64 && Math.min(top, bottom) >= middle + 24);
   const borders = groups.flatMap(frameBorderSegments);
   for (const { from, to, points, label_rect: pill } of edges) {
     const a = byId.get(from), b = byId.get(to);
@@ -189,10 +189,10 @@ test('a multi-region landscape grid keeps neighbor links straight and pills clea
       assert.equal(points[0][axis], points[1][axis]);
       assert.equal(points[0][axis], axis ? pill.y + pill.height / 2 : pill.x + pill.width / 2);
     }
-    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 8), `${from} → ${to}`);
+    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 6), `${from} → ${to}`);
     assert.ok(edges.every(e => e.label_rect === pill || !rectsOverlap(pill, e.label_rect, 4)));
     for (const { title_rect: title, y } of groups) {
-      assert.ok(title.y >= y + 6 && title.y < y + 32);
+      assert.ok(title.y < y && title.y + title.height > y, `expected straddling pill around y=${y}, got ${title.y}..${title.y + title.height}`);
       assert.ok(polylineSegments(points).every(line => segmentRectClearance(line, title) >= 8));
     }
   }
@@ -271,7 +271,7 @@ test('five columns leave room for readable two-line request and reply captions',
     const { parts } = plan.composition.labels[index];
     assert.equal(parts.join(''), spec.connections[index].label);
     assert.ok(parts.length <= 2);
-    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 8));
+    assert.ok(borders.every(border => segmentRectClearance(border, pill) >= 6));
     assert.ok(edges.every(e => e.label_rect === pill || !rectsOverlap(pill, e.label_rect, 4)));
   }
   for (const index of [1, 2]) {
@@ -405,4 +405,75 @@ test('combining marks and variation selectors stay normalized and back-to-back b
   const framedGap = report.nodes[1].x - (report.nodes[0].x + report.nodes[0].width);
   assert.equal(framedGap, baseGap + 60);
   assert.ok(report.groups[1].x - (report.groups[0].x + report.groups[0].width) >= baseGap);
+});
+
+test('adaptive grid visual craft harmonizes rich tracks, renders 36px icon tiles, and styles dashed straddling regions', () => {
+  const spec = diagram([
+    { id: 'ui', type: 'frontend', icon: 'globe', label: 'Web UI', sublabel: 'React workbench', row: 0, col: 0 },
+    { id: 'api', type: 'backend', icon: 'server', label: 'HTTP API', sublabel: 'Routes & static', row: 1, col: 0 },
+    { id: 'ws', type: 'backend', icon: 'sync', label: 'WS Hub', sublabel: 'Terminal streams', row: 1, col: 1 },
+    { id: 'db', type: 'database', icon: 'database', label: 'SQLite', sublabel: 'WAL ledger', row: 1, col: 2 },
+  ], [
+    { from: 'ui', to: 'api', label: 'HTTP', variant: 'emphasis' },
+    { from: 'api', to: 'ws', label: 'Broadcast' },
+    { from: 'ws', to: 'db', label: 'Persist', variant: 'emphasis' },
+  ], [
+    region('Frontend client', 'ui'),
+    region('Core runtime', 'api', 'ws'),
+    region('Local storage', 'db'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { nodes, groups } = plan.buildLayoutReport({ format: 'v2' });
+  const widths = new Set(nodes.map(n => n.width));
+  const heights = new Set(nodes.map(n => n.height));
+  assert.equal(widths.size, 1, `expected uniform harmonized column width, got ${[...widths]}`);
+  assert.equal(heights.size, 1, `expected uniform harmonized row height, got ${[...heights]}`);
+  assert.ok(nodes[0].width >= 220 && nodes[0].width <= 252, `unexpected width ${nodes[0].width}`);
+  assert.ok(nodes[0].height >= 68 && nodes[0].height <= 80, `unexpected height ${nodes[0].height}`);
+  for (const frame of groups) {
+    assert.ok(frame.title_rect.y < frame.y && frame.title_rect.y + frame.title_rect.height > frame.y,
+      `expected straddling pill on ${frame.label}`);
+  }
+  const svg = plan.renderSvg();
+  assert.match(svg, /data-grid-craft=""/);
+  assert.match(svg, /stroke-dasharray: 5 4/);
+  assert.match(svg, /data-frame-tone="frontend"/);
+  assert.match(svg, /data-frame-tone="cloud"/);
+  assert.match(svg, /data-frame-tone="database"/);
+  assert.match(svg, /scale\(1\.5\)/);
+  assert.match(svg, /rx="10" class="c-frontend"/);
+  assert.doesNotMatch(svg, /data-sigil-anchor=""/);
+  assert.doesNotMatch(svg, /marker-start="url\(#edge-port-/);
+  assert.match(svg, /class="grid-footer-rule"/);
+  assert.match(svg, /data-pill-multiline/);
+  assert.match(svg, /data-boundary-label=""[^>]*text-anchor="middle"/);
+});
+
+test('overlapping unpadded adaptive regions clear straddlesTop when relocating displaced titles', () => {
+  const spec = diagram([
+    { id: 'top', type: 'frontend', icon: 'globe', label: 'Web UI', sublabel: 'Browser client', row: 0, col: 0 },
+    { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'Request router', row: 1, col: 0 },
+    { id: 'db', type: 'database', icon: 'database', label: 'SQLite', sublabel: 'WAL store', row: 1, col: 1 },
+  ], [
+    { from: 'top', to: 'api', label: 'HTTP', variant: 'emphasis' },
+    { from: 'api', to: 'db', label: 'SQL' },
+  ], [
+    region('Top primary', 'top'),
+    region('Top secondary', 'top'),
+    region('Backend primary', 'api', 'db'),
+    region('Backend secondary', 'api', 'db'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const { groups } = plan.buildLayoutReport({ format: 'v2' });
+  const byLabel = new Map(groups.map(group => [group.label, group]));
+  for (const label of ['Top secondary', 'Backend secondary']) {
+    const frame = byLabel.get(label);
+    const title = frame.title_rect;
+    assert.ok(
+      title.y >= frame.y - 1e-9 && title.y + title.height <= frame.y + frame.height + 1e-9,
+      `expected displaced title "${label}" inside its expanded frame, got title ${title.y}..${title.y + title.height} vs frame ${frame.y}..${frame.y + frame.height}`,
+    );
+  }
 });

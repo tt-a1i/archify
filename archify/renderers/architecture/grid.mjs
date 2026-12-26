@@ -1,6 +1,6 @@
 /** Grid placement for architecture IR. This module is also part of the browser-safe core. */
 
-import { gridBoundaryInsets, gridCardSize, gridMargin, gridStation, maxGapX, stationGaps } from './grid-metrics.mjs';
+import { gridBoundaryInsets, gridCardSize, gridMargin, gridTopMargin, gridStation, gridStationGaps, maxGapX } from './grid-metrics.mjs';
 
 const defaultGridCellWidth = 130;
 
@@ -46,7 +46,14 @@ export function planGrid(arch) {
   if (raw?.mode !== 'grid') return { grid: null };
   const cols = raw.cols ?? inferGridCols(arch.components);
   if (!usesAdaptiveGrid(arch)) return { grid: { ...DEFAULT_GRID, ...raw, cols } };
-  const entries = arch.components.filter(hasGridCell).map(c => [c, c.size ?? gridCardSize(c)]);
+  const gridCells = arch.components.filter(hasGridCell);
+  const colCount = new Set(gridCells.map(c => c.col)).size;
+  const rowCount = new Set(gridCells.map(c => c.row)).size;
+  const dense = colCount >= 5;
+  const fourCol = colCount === 4;
+  const compactRows = rowCount >= 4;
+  const entries = gridCells.map(c => [c, c.size ?? gridCardSize(c, { dense, fourCol, compactRows })]);
+  const hasRichRows = entries.some(([, [, h]]) => h >= 72);
   const cells = new Map(entries.map(([c]) => [c.id, c]));
   const stations = new Map();
   for (const edge of arch.connections ?? []) {
@@ -88,18 +95,44 @@ export function planGrid(arch) {
       // the common column or raise the common row to fit the two pills.
       const paired = a !== b && labeled.has(`${edge.to}>${edge.from}`);
       if (low === high && raw[cell] === undefined && paired) {
-        const span = 2 * ((axis ? label.height : label.width) + stationGaps.border);
+        const span = axis
+          ? 2 * label.height + gridStationGaps.border
+          : 2 * (label.width + gridStationGaps.border);
         result[low].size = Math.max(result[low].size, span);
       }
       // A bypass has the entire span for its caption. Only adjacent
       // tracks need to fit a pill in a single gutter.
       if (high !== low + 1 || (!axis && a.row !== b.row)) continue;
-      const room = axis ? label.height + 2 * (stationGaps.verticalTip + (paired ? stationGaps.border : 0))
-        : Math.min(maxGapX, label.width + 2 * stationGaps.tip);
+      const room = axis ? label.height + 2 * (gridStationGaps.verticalTip + (paired ? gridStationGaps.border : 0))
+        : Math.min(maxGapX, label.width + 2 * gridStationGaps.tip);
       result[low].gap = Math.max(result[low].gap, room);
     }
+    if (raw[cell] === undefined && indices.length > 1) {
+      // Harmonize near-equal rich columns and non-tag rows so cards align into
+      // crisp, uniform tracks without inflating narrow label-only or tagged tracks.
+      const richFloor = axis ? 66 : 200;
+      const cap = axis ? 84 : (indices.length >= 5 ? 228 : (fourCol ? 228 : 252));
+      const tolerance = axis ? 14 : 18;
+      const taggedRow = axis ? new Set(entries.filter(([c]) => c.tag).map(([c]) => c.row)) : null;
+      const eligible = indices.filter(i => (!taggedRow || !taggedRow.has(i)) && result[i].size >= richFloor && result[i].size <= cap);
+      if (eligible.length > 1) {
+        const target = Math.max(...eligible.map(i => result[i].size));
+        for (const i of eligible) {
+          if (result[i].size < target && target - result[i].size <= tolerance) {
+            result[i].size = target;
+          }
+        }
+      }
+    }
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
-      grid.origin[axis] = gridMargin + (beforeInsets.get(-1) ?? 0);
+      const topInset = beforeInsets.get(-1) ?? 0;
+      // Framed row-0 grids keep top margin for above-frame bypasses;
+      // 3-row grids keep airy top margin; 4-col framed grids trim outer X margin
+      // so the full diagram renders at ~100% 1:1 scale inside 1440x900.
+      const baseMargin = axis
+        ? (topInset ? 38 : (compactRows ? gridTopMargin : 28))
+        : (colCount >= 4 && topInset ? 22 : gridMargin);
+      grid.origin[axis] = baseMargin + topInset;
     }
     const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
       ? DEFAULT_GRID[cell] - (axis ? 60 : 120)
@@ -113,16 +146,17 @@ export function planGrid(arch) {
       const rim = beforeRim === undefined && afterRim === undefined
         ? undefined
         : (beforeRim ?? 0) + (afterRim ?? 0);
+      const minRim = axis ? 28 : (colCount >= 4 ? 18 : 30);
       track.gap = raw[gap] !== undefined
         ? raw[gap] + cellPitchBuffer
-        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 36 : 32, rim));
+        : track.gap + (rim === undefined ? 0 : Math.max(minRim, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
     }
     return result;
   }
-  grid.columns = tracks(0, 'col', 'cellW', 'gapX', 100);
-  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 84);
+  grid.columns = tracks(0, 'col', 'cellW', 'gapX', fourCol ? 74 : (colCount >= 5 ? 82 : 90));
+  grid.rows = tracks(1, 'row', 'cellH', 'gapY', compactRows ? 70 : (hasRichRows ? 104 : 74));
   return { grid, stations };
 }
 

@@ -18,6 +18,7 @@ export function improveReadability(resolvedRoutes, {
   options: {
     interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
     readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+    spaciousLabels = false,
   },
   operations: {
     routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
@@ -227,7 +228,7 @@ export function improveReadability(resolvedRoutes, {
         const rect = {
           relation: conn,
           label: conn.label,
-          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline]),
+          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline], { spacious: spaciousLabels }),
         };
         if ([...components.values()].some((component) => rectsOverlap(rect, component, 2))
             || !labelClears(rect, conn, routes, labels, labelInBounds)) return false;
