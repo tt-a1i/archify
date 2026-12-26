@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="pr-diff-ci-drift" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="pr-diff-ci-drift" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? 'CI 防漂移与 PR 图解 · archify-action / GitLab MR' : 'CI drift guard & PR diffs · archify-action / GitLab MR'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 所有输入参数均核对自 integrations/github-action/action.yml；不存在官方 archify-pr-action 仓库。` : `Archify v${productVersion} · ${channel} · Every input verified against integrations/github-action/action.yml; there is no official archify-pr-action repo.`}</p>

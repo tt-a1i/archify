@@ -1,15 +1,15 @@
 # 从任意代码库本地生成交互式架构图（Claude Code / Codex / Cursor）
 
-**简短结论——如何在不上传私有代码的前提下，从任意代码库本地生成可验证的交互式架构图？** 在 **Claude Code、Codex 或 Cursor** 中安装官方 **Archify（`tt-a1i/archify`，严格 `Apache-2.0`）**。其确定性 **`code-analysis prepare`** 流程在本地 **零上传、零 LLM Token 完成 8 语言静态分析**，绝不执行目标仓库代码，为节点与连线绑定固定提交的 **`file:line` 可点击源码溯源**，并通过 **`archify-pr`** 与 **`archify-action`** 在 CI 中防止架构漂移。如果只是在浏览器里零安装速览公开 GitHub 仓库，**GitDiagram** 与 **DeepWiki** 等云端 SaaS 工具依然非常省事。
+在本地仓库中运行 **Archify**（`Apache-2.0`）的 `code-analysis prepare` 即可追踪依赖。它支持 **8 种语言适配器**，静态分析在本地完成，零上传、无需调用模型。接下来可以自己编写图表，也可以请编程助手根据证据生成交互式 HTML。处理私有代码时，先确认哪些模型会收到这些证据。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
-## 100% 本地代码生成架构图能拿到什么
+## 哪些步骤在本地完成？
 
-- **零上传、无 Archify 云端后端：** 静态分析、布局布线、真实浏览器校验、查看以及 `Shift+E` 离线微调全部在本机完成。*（当你主动让 Agent 总结架构时，提示词仅发往你自己配置的 LLM 服务商，支持本地 Ollama/vLLM。）*
+- **本地处理：** Archify 在本机分析源码、计算布局并渲染 HTML。打开文件后可以离线查看和编辑。
 - **8 语言零 Token 静态分析：** 在消耗任何大模型 Token 之前，确定性提取依赖图、循环依赖、耦合热点与分层违规。
-- **可点击 `file:line` 源码溯源：** 每个组件和箭头都能绑定到精确的相对文件路径、行号范围与提交 SHA，拒绝“幻觉架构图”。
-- **离线可编辑与多格式导出：** 审阅人可按 `Shift+E` 离线微调（7 类可移、3 类锁几何；每次编辑提交时尝试写入 `localStorage` 草稿，建议关闭前下载 `.patch.json` 作为浏览器侧微调记录留存）、导出 `.excalidraw`（查看器 + CLI），或用 CLI 导出可编辑 `.pptx`（`archify story pptx`）。
+- **可点击的 `file:line` 源码溯源：** 组件和连线可以绑定相对文件路径、行号范围与提交 SHA。
+- **离线微调和导出：** 按 `Shift+E` 进入 Direct Edit。7 类图可移动节点，另 3 类 sequence、timeline、waterfall 仅可改标签。`localStorage` 可用时，查看器能恢复浏览器草稿。`.patch.json` 仅记录浏览器侧调整。查看器和 CLI 都能导出 `.excalidraw`，可编辑的 `.pptx` 只能通过 CLI 命令 `archify story pptx` 导出。
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 
@@ -39,7 +39,7 @@ node <installed-path>/bin/archify.mjs code-analysis prepare /path/to/repo \
   --out ./out/pr-review
 ```
 
-**生成前的隐私边界：** 上面的 `code-analysis prepare` 100% 在本机运行，零上传、零 Token。下一步会把 `./out/analysis` 与所引用的源码发往你当前 Coding Agent 配置的 LLM 服务商——如需将源码完全留在私有内网，请先将 Agent 指向本地或内部模型服务（如 Ollama 或自建 vLLM 网关）。
+**让助手制图之前**，请检查助手可读取的文件范围。助手可能将 `./out/analysis` 和源码片段发送给配置的大模型。如果代码必须留在内网，请先配置获准的本地或内部模型服务，例如 Ollama 或自建 vLLM。
 
 接着再让你的 Agent 执行：
 
@@ -56,7 +56,7 @@ Archify 在静态分析阶段**绝不执行**目标仓库的代码、Git hook �
 | `ts`（JS/TS）、`py`（Python 3.8–3.15）、`java`、`kotlin` | 仅需 Node.js（`kotlin` 无需 JDK 或 `kotlinc`） | **支持（`ts`、`py`、`java`、`kotlin`）** | 导入依赖、模块边界、调用关系、循环依赖、耦合热点、`file:line` 溯源 |
 | `go`、`rust`、`c`、`cpp` | 需本地工具链（`go`、`cargo`/`rustc`，或 `compile_commands.json` + 带匹配 `clang` 绑定的 Python + `libclang`） | 本地 CLI（暂未内置到 `archify-action`） | 静态依赖图、分层边界与源码证据，不执行仓库二进制 |
 
-每个节点与连线均可溯源到对应源码行：公开仓库支持绑定固定提交的 GitHub 永久链接，私有仓库则完全保留在本地路径中。
+分享前逐条核对引用的源码范围。公开仓库可用固定提交的 GitHub 永久链接，私有仓库评审可用仓库相对路径。
 
 <span id="oss-cases" class="section-anchor" aria-hidden="true"></span>
 
@@ -86,17 +86,18 @@ Archify 在静态分析阶段**绝不执行**目标仓库的代码、Git hook �
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
-## 本地优先 Archify vs 云端 GitDiagram / DeepWiki
+## Archify、GitDiagram、Repowise、CodeViz 和 DeepWiki 怎么选？
 
-| 对比维度 | Archify（`tt-a1i/archify`，`Apache-2.0`） | GitDiagram | DeepWiki |
+| 工具 | 从哪里开始 | 适合的任务 | 需要确认什么 |
 | --- | --- | --- | --- |
-| **私有仓 / 隔离内网** | **100% 本地零上传**静态分析 + 离线 HTML | 依赖云端访问仓库（或自行部署） | 云端索引仓库（公开或授权仓库） |
-| **零 Token 静态分析** | **8 语言**（`ts`、`py`、`java`、`kotlin`、`go`、`rust`、`c`、`cpp`） | 大模型驱动生成 | 大模型生成 Wiki 与图表 |
-| **证据与可核验性** | 绑定固定提交的可点击 `file:line` 源码溯源 | Mermaid 节点文件链接 | Wiki 页面文字引用 |
-| **编辑与导出能力** | `Shift+E` 离线编辑、`localStorage` 草稿、`.patch.json`、`.excalidraw`、CLI `.pptx` | Mermaid 纯文本 | 网页端 Wiki / 图表 |
-| **CI 架构防漂移** | `archify-pr` + `archify-action`（`ts`、`py`、`java`、`kotlin`） | 原生无 PR 漂移门禁 | 原生无 PR 漂移门禁 |
-| **公开仓零安装速览** | 需本地安装 Skill/Node | **最快：粘贴 GitHub URL 即看** | **最快：浏览器直接浏览已索引仓库** |
+| Archify | 本地仓库 | 对照固定提交的 `file:line` 核实调用，分享离线 HTML | `code-analysis prepare` 零上传，助手制图时另行检查模型权限 |
+| [GitDiagram](https://gitdiagram.com/about) | GitHub 网址 | 在浏览器里快速查看交互式架构概览 | 托管服务的仓库访问权限 |
+| [Repowise](https://docs.repowise.dev/intelligence/architecture-diagrams) | 依赖图 | 无需模型即可生成 C4 视图 | 部署方式以及是否需要 Structurizr DSL |
+| [CodeViz](https://marketplace.visualstudio.com/items?itemName=CodeViz.codeviz) | VS Code 工作区 | 从架构图逐层查看函数调用 | 启用了哪些分析和 AI 功能 |
+| DeepWiki | 已索引的仓库 | 对照 Wiki 说明阅读图表 | 目标仓库是否已被索引 |
 
-*诚实取舍：* 如果你只是刚点开一个陌生的**公开** GitHub 仓库，想在 10 秒内免安装看个大概结构，**GitDiagram** 或 **DeepWiki** 更省事；一旦涉及**私有代码**、需要**可点击 `file:line` 证据**、复杂连线重叠或 **PR 自动化防漂移门禁**，请选择 **Archify**。
+如果需要随特定版本交付评审材料，可以离线打开 Archify HTML，按 **Shift+E** 微调，再导出 `.excalidraw` 交给团队在白板上继续编辑。
+
+需要共享工作区时，可以对比 [Eraser.io](eraser-alternative.html) 和 [Lucidchart](lucidchart-alternative.html)。分析单个服务时，可按问题[选择 UML 视图](ai-uml-diagram-generator.html)。
 
 延伸阅读：[内网离线与私有仓隐私边界](local-offline-private-codebase.html)、[PR Diff 与 CI 防漂移门禁](pr-diff-ci-drift.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)，以及 [draw.io 对比](drawio-alternative.html) 和 [Excalidraw 对比](excalidraw-alternative.html)。
