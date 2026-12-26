@@ -160,6 +160,16 @@ function section(source, heading) {
   return source.split(heading)[1]?.split(/^##+ /m)[0].replace(/\s+/g, ' ') ?? '';
 }
 
+test('Architecture drafts restrain gratuitous boundaries and keep edge labels concise', () => {
+  const arch = section(defaults, '## Architecture');
+  assert.match(arch, /one boundary around the core service or trust zone/i);
+  assert.match(arch, /leave clients, external actors and standalone stores outside/i);
+  assert.match(arch, /long route paths or extra qualifiers into `detail`/i);
+  const composition = section(defaults, '## Composition and meaning');
+  assert.doesNotMatch(composition, /runtime, or persistence facts/i);
+  assert.match(composition, /rather than wrapping every client, external actor, or standalone store/i);
+});
+
 test('Workflow drafts and repairs keep phase lanes and automatic vertical spacing', () => {
   const layout = section(authoringContract, '## Workflow layout contracts');
   assert.match(layout, /omit [^.]*every `yOffset`/i);
@@ -168,6 +178,8 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.ok(section(authoringContract, /^### Workflow\r?$/m).includes('(authoring-defaults.md#workflow)'));
   const workflow = section(defaults, '## Workflow');
   assert.match(workflow, /responsibility[^.]*phase/i);
+  assert.match(workflow, /ordered from entry to execution/i);
+  assert.match(workflow, /never in a top lane above the entry/i);
   assert.match(workflow, /avoid [^.]*one lane per step/i);
   assert.match(workflow, /same lane and column/i);
   assert.match(workflow, /terminal outcomes in other lanes/i);
@@ -175,6 +187,7 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /rejection[^.]*cancellation[^.]*rollback[^.]*recovery/i);
   assert.match(workflow, /`evidence\.verifiedRepair`[^.]*before[^.]*route/i);
   assert.match(workflow, /only if[^.]*positions can change/i);
+  assert.match(workflow, /keep automatic `col` placement and entry-first lane order/i);
 });
 
 test('repository guidance follows task identity through the recipient’s read', () => {

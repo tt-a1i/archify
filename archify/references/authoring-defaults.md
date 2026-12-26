@@ -33,7 +33,8 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Mark the
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
 - In a full system overview, trace verified paths end to end (often 10–14 components when the repository has that many distinct roles). Include companion entrypoints such as a CLI or thumbnail extension. Draw key source discovery, return and read-back edges.
-- Wrap a single component in a boundary only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
+- Prefer one boundary around the core service or trust zone; leave clients, external actors and standalone stores outside unless their group marks real isolation or deployment ownership, and wrap a single component only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
+- Keep relationship labels to the distinguishing action or guard; move long route paths or extra qualifiers into `detail` so narrow gaps do not split identifiers mid-word.
 - Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery, runtime or PTY processes and process boundaries visible. Group helpers with their owners.
 - Reserve `variant: "security"` for authentication, authorization, external writes and isolation at trust boundaries. For ordinary internal database reads and writes (e.g. Service → D1) and RPC calls, use `variant: "emphasis"` on the primary path and omit `variant` elsewhere. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
 
@@ -56,7 +57,7 @@ Keep actions and guards recognizable on the canvas. Use a plain-text `detail` on
 
 Preserve every requested responsibility, relationship direction, protocol, and behavior-changing condition. Show approval, authorization, and state-transition gates on the affected node or relationship. Even a detailed card alone cannot qualify an otherwise unconditional arrow. Keep source evidence with each asserted claim.
 
-Boundaries express real isolation, ownership, runtime, or persistence facts. When one view covers both local and remote configurations of a component, omit the machine outline. Put the location on each relevant node, including the configurable one. A machine outline fits a single named deployment or separately drawn deployment alternatives. In either case, the box and the labels must agree about where each component runs.
+Boundaries express real isolation, ownership, or runtime containment. Prefer framing the core service or trust zone rather than wrapping every client, external actor, or standalone store in its own box. When one view covers both local and remote configurations of a component, omit the machine outline. Put the location on each relevant node, including the configurable one. A machine outline fits a single named deployment or separately drawn deployment alternatives. In either case, the box and the labels must agree about where each component runs.
 
 Cards answer additional reader questions. Keep required topology visible in the diagram. There is no node, edge, source, card, or boundary quota. Let the requested scope determine the number of views. If an authored overview needs regrouping after failure, use [Composition repair](authoring-contract.md#composition-repair). Keep user-supplied or agreed topology fixed.
 
@@ -111,7 +112,7 @@ For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` 
 
 Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+Choose lanes by responsibility or meaningful phase, ordered from entry to execution (keep final outcomes at the right or in their phase, never in a top lane above the entry). Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
 - Mark every edge between consecutive `mainPath` steps with `variant: "emphasis"`. Give every failure edge `role: "error"` and `variant: "security"`.
 - Put rejection and failure lanes last (`EX`), below all main-path lanes, with `variant: "exception"`. Use `type: "security"` for rejections, 4xx/5xx and other failures.
@@ -121,7 +122,7 @@ Choose lanes by responsibility or meaningful phase. Keep local exits with their 
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
-If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
+If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change; otherwise adjust only the conflicting step or lane and keep automatic `col` placement and entry-first lane order.
 
 In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
 
