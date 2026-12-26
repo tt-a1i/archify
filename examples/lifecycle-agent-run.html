@@ -1647,7 +1647,29 @@ edge.parentNode.insertBefore(pass2,edge.nextSibling);
 }
 }
 });
+var edgeRedraw=Object.create(null);
+Array.prototype.forEach.call(svg.querySelectorAll('path[data-edge-key]'),function(edge){
+var key=edge.getAttribute('data-edge-key');
+if(!key)return;
+if(!edgeRedraw[key])edgeRedraw[key]={total:0,redrawn:0};
+edgeRedraw[key].total+=1;
+if(edge.hasAttribute('data-sk-orig-d'))edgeRedraw[key].redrawn+=1;
+});
 Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'),function(dot){
+var junctionKeys=(dot.getAttribute('data-junction-keys')||'').split(' ').filter(Boolean);
+var knownMembers=junctionKeys.length>0;
+var memberCount=0;
+var redrawnCount=0;
+junctionKeys.forEach(function(key){
+var state=edgeRedraw[key];
+if(!state||!state.total){
+knownMembers=false;
+return;
+}
+memberCount+=state.total;
+redrawnCount+=state.redrawn;
+});
+if(knownMembers&&redrawnCount!==memberCount)return;
 var vertex=(dot.getAttribute('data-junction-vertex')||'').split(' ').map(Number);
 var back=(dot.getAttribute('data-junction-back')||'').split(' ').map(Number);
 var limit=Number(dot.getAttribute('data-junction-limit'));
