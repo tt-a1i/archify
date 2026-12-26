@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
-import { resolveComponentPos } from '../archify/renderers/architecture/grid.mjs';
+import { gridLayout, resolveComponentPos, validateGridPlacement } from '../archify/renderers/architecture/grid.mjs';
 import { frameBorderSegments, polylineSegments, rectsOverlap, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 function card(id, row, col, type = 'backend') {
@@ -166,4 +166,20 @@ test('multi-region frames and their badges use majority domain colors without re
   }
   assert.match(frames[3], /class="c-security-group"/);
   assert.doesNotMatch(frames[3] + titles[3], /data-frame-tone/);
+});
+
+test('omitted layout.cols infers 5+ columns while explicit layout.cols still enforces its ceiling', () => {
+  const spec = diagram([card('edge', 0, 0), card('db', 0, 4, 'database')]);
+  const inferred = gridLayout(spec);
+  assert.equal(inferred.cols, 5);
+  const inferredProblems = [];
+  validateGridPlacement(spec, inferred, inferredProblems);
+  assert.deepEqual(inferredProblems, []);
+  const report = compileArchitecture(spec).buildLayoutReport({ format: 'v2' });
+  assert.equal(report.layout_meta.grid.cols, 5);
+
+  const explicit = { ...spec, layout: { mode: 'grid', cols: 4 } };
+  const explicitProblems = [];
+  validateGridPlacement(explicit, gridLayout(explicit), explicitProblems);
+  assert.ok(explicitProblems.some(p => p.includes('col 4 exceeds layout.cols 4')));
 });

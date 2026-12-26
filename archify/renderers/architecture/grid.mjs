@@ -12,10 +12,21 @@ export const DEFAULT_GRID = {
   cellH: 64,
 };
 
+function inferGridCols(components) {
+  let maxCol = -1;
+  for (const c of components ?? []) {
+    const hasPos = Array.isArray(c.pos) && c.pos.length === 2;
+    if (!hasPos && Number.isInteger(c.row) && Number.isInteger(c.col) && c.col > maxCol) {
+      maxCol = c.col;
+    }
+  }
+  return Math.max(DEFAULT_GRID.cols, maxCol + 1);
+}
+
 export function gridLayout(arch) {
   const raw = arch.layout;
   if (!raw || raw.mode !== 'grid') return null;
-  return { ...DEFAULT_GRID, ...raw };
+  return { ...DEFAULT_GRID, ...raw, cols: raw.cols ?? inferGridCols(arch.components) };
 }
 
 export function hasGridCell(c) {
@@ -35,7 +46,7 @@ export function measureGrid(arch, sizedComponents, { stations, stationGaps, marg
   const entries = sizedComponents.filter(([c]) => hasGridCell(c));
   const cells = new Map(entries.map(([c]) => [c.id, c]));
   const labeled = new Set([...stations.keys()].map(edge => `${edge.from}>${edge.to}`));
-  const grid = { cols: DEFAULT_GRID.cols, ...raw, origin: [...(raw.origin ?? DEFAULT_GRID.origin)] };
+  const grid = { ...raw, cols: raw.cols ?? inferGridCols(arch.components), origin: [...(raw.origin ?? DEFAULT_GRID.origin)] };
   const frames = (arch.boundaries ?? []).map(frame => ({
     members: frame.wraps.map(id => cells.get(id)).filter(Boolean),
     inset: frameInsets(frame.pad),
@@ -137,7 +148,7 @@ export function validateGridPlacement(arch, grid, problems) {
       problems.push(`Component "${c.id}" row/col must be non-negative integers.`);
       continue;
     }
-    if (c.col >= grid.cols) {
+    if (arch.layout?.cols !== undefined && c.col >= grid.cols) {
       problems.push(`Component "${c.id}" col ${c.col} exceeds layout.cols ${grid.cols} (valid: 0..${grid.cols - 1}).`);
     }
     const key = `${c.row},${c.col}`;
