@@ -4,7 +4,7 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI 에이전트와 함께 아이디어, 문서, 코드로 검증된 인터랙티브 HTML 다이어그램을 만드세요.</h3></h3>
+<h3 align="center">AI 에이전트와 함께 아이디어, 문서, 코드로 검증된 인터랙티브 HTML 다이어그램을 만드세요.</h3>
 
 <p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 다이어그램" width="960" /></p>
 
