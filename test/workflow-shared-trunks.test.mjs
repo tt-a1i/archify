@@ -42,6 +42,7 @@ test('shared crossings retain actionable diagnostics in public compilation and l
     assert.equal(diagnostic.subject.id, 'ab');
     assert.equal(diagnostic.evidence.otherRelationship.id, 'ac');
     assert.deepEqual(diagnostic.evidence.point, [180, 165]);
+    assert.match(diagnostic.message, /adjust route\/via, bias, or channel coordinates/);
     assert.ok(diagnostic.supportedFixes.some(fix => /route\/via/.test(fix)));
 
     const input = path.join(dir, `${profile}.workflow.json`);

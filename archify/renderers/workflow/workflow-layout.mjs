@@ -1638,8 +1638,39 @@ export function canonicalWorkflowGroups(workflow) {
   ));
 }
 
+export function effectiveCaption({ label, condition }) {
+  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
+}
+
+// The compiler indexes the input objects, but routing and SVG use the
+// captioned copies. Keep their input positions across canonical sorting.
+const captionedSourceEdges = new WeakMap();
+
+export function indexWorkflowEdges({ workflow, qualityResolvedWorkflow, sourceIndexes }) {
+  const edges = captionedSourceEdges.get(workflow.edges);
+  if (!edges) return qualityResolvedWorkflow.edges;
+  edges.forEach((edge, index) => sourceIndexes.edges.set(edge, index));
+  return edges;
+}
+
+export function withWorkflowCaptions(workflow) {
+  if (workflow.layout?.mode === 'auto' || !asArray(workflow.edges).some(edge => edge.condition)) return workflow;
+  const edges = workflow.edges.map(edge => {
+    if (!edge.condition) return edge;
+    // Repair probes may recompile this copy. Consume the condition once.
+    const { condition, ...copy } = edge;
+    copy.label = effectiveCaption(edge);
+    return copy;
+  });
+  return { ...workflow, edges };
+}
+
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
-  if (workflow.schema_version !== 2) return workflow;
+  const captioned = withWorkflowCaptions(workflow);
+  const readable = workflow.schema_version === 2;
+  const edges = readable ? [...asArray(captioned.edges)].sort(compareWorkflowEdges) : captioned.edges;
+  if (captioned !== workflow) captionedSourceEdges.set(edges, captioned.edges);
+  if (!readable) return captioned;
   for (const node of asArray(workflow.nodes)) {
     const width = !preservesWorkflowAbsoluteGeometry(workflow)
       && !Number.isFinite(node.width)
@@ -1653,7 +1684,6 @@ export function canonicalReadableWorkflow(workflow, widthOverrides) {
     || left.col - right.col
     || stableCompare(left.id, right.id)
   ));
-  const edges = [...asArray(workflow.edges)].sort(compareWorkflowEdges);
   const phases = workflow.phases === undefined ? undefined : [...asArray(workflow.phases)].sort((left, right) => (
     left.fromCol - right.fromCol || left.toCol - right.toCol
     || stableCompare(left.id, right.id)

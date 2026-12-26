@@ -142,13 +142,22 @@ export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, ic
           </g>`;
 }
 
+const cardDotAliases = new Map([
+  ['blue', 'cyan'], ['green', 'emerald'], ['red', 'rose'], ['yellow', 'amber'],
+  ['purple', 'violet'], ['gray', 'slate'], ['grey', 'slate'],
+]);
+
+export function normalizeCardDot(dot) {
+  return typeof dot === 'string' ? cardDotAliases.get(dot.trim().toLowerCase()) ?? dot : dot;
+}
+
 export function renderCards(cards) {
   const list = Array.isArray(cards) ? cards : [];
   return `    <!-- Info Cards -->
     <div class="cards">
 ${list.map((card) => `      <div class="card">
         <div class="card-header">
-          <div class="card-dot ${esc(card.dot)}"></div>
+          <div class="card-dot ${esc(normalizeCardDot(card.dot))}"></div>
           <h3>${esc(card.title)}</h3>
         </div>
         <ul>

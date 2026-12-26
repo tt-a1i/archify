@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { RELATIONSHIP_COLLECTIONS } from '../../renderers/shared/diagram-semantics.mjs';
 import { throwDiagnosticError } from '../../renderers/shared/diagnostics.mjs';
@@ -57,14 +58,23 @@ function expandReferences(session, candidate) {
   if (diagnostics.length) throwDiagnosticError('Correct the indicated citations.', diagnostics);
 }
 
-// Preserve explicit IDs, even later ones, and distinguish parallel arrows.
+// Anchor links to the relationship, independent of layout and citation edits.
 function assignIds(edges) {
   const used = new Set(edges.map(edge => edge?.id));
-  let next = 1;
+  const next = new Map();
   for (const edge of edges) {
     if (!edge || typeof edge !== 'object' || edge.id !== undefined) continue;
-    while (used.has('edge' + next)) next++;
-    edge.id = 'edge' + next++;
+    const tuple = [edge.from, edge.to, edge.label, edge.condition, edge.role, edge.variant, edge.detail,
+      edge.kind, edge.classification, edge.note, edge.fromCardinality, edge.toCardinality,
+      edge.fromOptional, edge.toOptional, edge.identifying];
+    const base = 'edge-' + createHash('sha256').update(JSON.stringify(tuple)).digest('hex').slice(0, 20);
+    let ordinal = next.get(base) ?? 1;
+    do {
+      edge.id = ordinal === 1 ? base : base + '-' + ordinal;
+      ordinal++;
+    } while (used.has(edge.id));
+    next.set(base, ordinal);
+    used.add(edge.id);
   }
 }
 
@@ -101,7 +111,10 @@ export function compactGraph(session, input) {
   candidate.meta = { repository, locale: defaults(session).locale, output: type + '.html', quality_profile: 'showcase', ...candidate.meta };
   if (candidate.schema_version === undefined) candidate.schema_version = version;
   if (candidate.diagram_type === undefined) candidate.diagram_type = type;
-  if (candidate.layout === undefined && (type === 'architecture' || (type === 'workflow' && candidate.schema_version === 2))) {
+  const explicitColumns = Array.isArray(candidate.nodes) && candidate.nodes.length > 0
+    && candidate.nodes.every(node => Number.isInteger(node?.col));
+  if (candidate.layout === undefined && (type === 'architecture'
+      || (type === 'workflow' && candidate.schema_version === 2 && !explicitColumns))) {
     candidate.layout = { mode: 'auto' };
   }
   expandReferences(session, candidate);

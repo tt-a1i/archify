@@ -269,6 +269,17 @@ test('two returns nest around the last lane and keep incoming arrowheads distinc
     const tips = edges.filter(edge => edge.to === 'gate').map(edge => edge.points.at(-1)[1]).sort((a, b) => a - b);
     assert.equal(tips.length, 3);
     assert.ok(tips[1] - tips[0] >= 7 * 1.4 && tips[2] - tips[1] >= 3.5 * (1.4 + 1.8));
+
+    // A condition-only return needs the same port allocation as its visible label.
+    const inner = workflow.edges.find(edge => edge.id === 'inner');
+    inner.label = 'OK';
+    const labeled = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.ok(labeled.ok, labeled.error);
+    delete inner.label;
+    inner.condition = 'OK';
+    const conditional = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.ok(conditional.ok, conditional.error);
+    assert.deepEqual(conditional.receipt.edges, labeled.receipt.edges);
   }
 });
 

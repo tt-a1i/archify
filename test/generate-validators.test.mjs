@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import * as generatedValidators from '../archify/renderers/shared/generated-validators.mjs';
+import { validateSchema } from '../archify/renderers/shared/validator.mjs';
+import { renderCards } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -26,6 +28,24 @@ function workflowDocument(schemaVersion) {
     edges: [],
   };
 }
+
+test('shared card aliases normalize for validation and HTML without widening the schema', () => {
+  const workflow = workflowDocument(2);
+  workflow.cards = ['blue', 'green', 'red', 'yellow', 'purple', 'gray', 'grey', 'orange']
+    .map(dot => ({ dot, title: 'Scope', items: ['Storage'] }));
+  validateSchema('workflow', workflow);
+  validateSchema('workflow', workflow);
+  assert.deepEqual(workflow.cards.map(card => card.dot), ['cyan', 'emerald', 'rose', 'amber', 'violet', 'slate', 'slate', 'orange']);
+  assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
+  workflow.cards = [Object.freeze({ ...workflow.cards[0], dot: 'blue' })];
+  validateSchema('workflow', workflow);
+  assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
+  workflow.cards = [{ ...workflow.cards[0], dot: 'green' }];
+  validateSchema('architecture', workflow, { sourceReferencesOnly: true });
+  assert.equal(workflow.cards[0].dot, 'green');
+  workflow.cards[0].dot = 'pink';
+  assert.throws(() => validateSchema('workflow', workflow), /\/cards\/0\/dot/);
+});
 
 test('generated workflow validator accepts schema versions 1 and 2 only', () => {
   assert.equal(validateWorkflow.length, 1, 'the generated wrapper preserves the AJV call arity');

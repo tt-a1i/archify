@@ -1,6 +1,7 @@
 import { anchor, hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import {
-  automaticNodeWidth, HARD_ROUTE_RHYTHM, MAXIMUM_AUTOMATIC_NODE_WIDTH_PX, stableCompare, workflowEdgeStrokeWidth,
+  automaticNodeWidth, HARD_ROUTE_RHYTHM, MAXIMUM_AUTOMATIC_NODE_WIDTH_PX, stableCompare,
+  withWorkflowCaptions, workflowEdgeStrokeWidth,
 } from './workflow-layout.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 
@@ -108,7 +109,12 @@ function returnFanWidths(workflow, { near }, overrides) {
 // on the opposite end of a straight approach that has to follow its slot.
 export function sizeReturnFan({ workflow, widthOverrides }, fan) {
   const { source, near, side } = fan;
-  const sizing = { widthOverrides: returnFanWidths(workflow, fan, widthOverrides) };
+  // Fan ports look up authored indexes during router construction, before
+  // validation can register captioned copies. Start the trial with those edges.
+  const sizing = {
+    workflow: withWorkflowCaptions(workflow),
+    widthOverrides: returnFanWidths(workflow, fan, widthOverrides),
+  };
   if (Number.isFinite(near.height) || near.tag) return sizing;
   const nodes = new Map(workflow.nodes.map(node => [node.id, node]));
   const arrivals = workflow.edges.filter(edge => edge.to === near.id
@@ -121,7 +127,7 @@ export function sizeReturnFan({ workflow, widthOverrides }, fan) {
   if (height <= 52 || height > 68) return sizing;
   const aligned = new Set([near.id, ...arrivals.map(edge => edge.from)]);
   sizing.workflow = {
-    ...workflow,
+    ...sizing.workflow,
     nodes: workflow.nodes.map(node => aligned.has(node.id) && node.lane === near.lane
       && !Number.isFinite(node.height) && !node.tag ? { ...node, height } : node),
   };
