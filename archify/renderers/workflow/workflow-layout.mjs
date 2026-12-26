@@ -905,7 +905,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const laneInset = automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
   const columnStart = 94;
   const maxLayoutIterations = 3;
-  const channelDetourBudgetPx = layoutFeedback.compactLabels ? HARD_ROUTE_RHYTHM.direct : 4 * HARD_ROUTE_RHYTHM.direct;
+  const channelDetourBudgetPx = !layoutFeedback.compactLabels ? 4 * HARD_ROUTE_RHYTHM.direct
+    : semantic ? HARD_ROUTE_RHYTHM.direct : HARD_ROUTE_RHYTHM.interior;
   const constraints = [];
   const feedbackConstraints = [];
   const channelLabelEdgeKeys = new Set();

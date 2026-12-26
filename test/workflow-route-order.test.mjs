@@ -47,6 +47,67 @@ test('crossing straight corridors leave one direct path and one two-turn bypass 
   }
 });
 
+test('parallel drops past an occupied row keep their tracks separate and inside the SVG', () => {
+  const columns = [...'abcde'];
+  const rows = ['', 'm', 't'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Checks', output: 'checks.html' },
+    lanes: rows.map((_, i) => ({ id: `l${i}`, label: `Lane ${i}` })),
+    nodes: rows.flatMap((prefix, i) => columns.map((key, col) => ({
+      id: prefix + key, label: prefix + key, col, lane: `l${i}`, type: 'backend', width: 112,
+    }))),
+    edges: [
+      ...columns.map(from => ({ from, to: 't' + from, label: 'invalid key', role: 'error' })),
+      ...rows.slice(0, 2).flatMap(prefix => columns.slice(1).map((key, i) =>
+        ({ from: prefix + columns[i], to: prefix + key, label: 'next' }))),
+    ],
+  };
+  const { ok, error, receipt, svg } = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(ok, true, error);
+  const [width, height] = receipt.viewBox;
+  assert.ok(svg.includes(`viewBox="0 0 ${width} ${height}"`));
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  const tracks = [];
+  for (const { points } of receipt.edges) {
+    assert.ok(points.every(([x, y]) => x > 0 && x < width && y > 0 && y < height));
+    for (let i = 1; i < points.length - 2; i++) {
+      const a = points[i], b = points[i + 1];
+      const axis = a[0] === b[0] ? 0 : 1;
+      const [lo, hi] = [a[1 - axis], b[1 - axis]].sort((x, y) => x - y);
+      for (const track of tracks) {
+        if (track.axis === axis && track.lo < hi && lo < track.hi) assert.ok(Math.abs(track.at - a[axis]) >= 12);
+      }
+      tracks.push({ axis, lo, hi, at: a[axis] });
+    }
+  }
+});
+
+test('a local resume and its reverse use the free side of a straight handoff', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Job retry', output: 'jobs.html' },
+    lanes: [{ id: 'desk', label: 'Desk' }, { id: 'run', label: 'Run' }, { id: 'end', label: 'End', variant: 'exception' }],
+    nodes: [
+      ['send', 'desk', 1], ['queue', 'desk', 2, 120], ['park', 'desk', 3],
+      ['claim', 'run', 2, 128], ['work', 'run', 3, 120], ['cancel', 'end', 2], ['stop', 'end', 3],
+    ].map(([id, lane, col, width = 92]) => ({ id, lane, col, width, label: id, type: 'backend' })),
+    edges: [
+      ['send', 'queue', '通过预检'], ['queue', 'claim', '准备就绪可发出'], ['queue', 'park', '等待新配置', 'branch'],
+      ['park', 'claim', '重启后试', 'return'], ['claim', 'park', '目标无法接收', 'return'],
+      ['claim', 'work', '分配成功'], ['claim', 'cancel', '任务撤销', 'error'], ['work', 'stop', '处理失败', 'error'],
+    ].map(([from, to, label, role]) => ({ from, to, label, role })),
+  };
+  const { ok, error, receipt } = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(ok, true, error);
+  const path = (from, to) => receipt.edges.find(e => e.from === from && e.to === to).points;
+  const direct = path('queue', 'claim');
+  assert.equal(direct.length, 2);
+  for (const turn of [path('park', 'claim'), path('claim', 'park')]) {
+    assert.ok(turn.every(([x, y]) => x > direct[0][0] && y >= direct[0][1] && y <= direct[1][1]));
+  }
+});
+
 test('a rejection branch clears the intervening card without wrapping outside the phase', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow',

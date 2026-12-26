@@ -774,6 +774,16 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
+    // Keep the straight reservations centred. Fit local turns before spanning
+    // drops, then work inward from the side with room for the outer wraps.
+    if (layoutFeedback.parallelTracks) {
+      const span = edge => Math.abs(nodes.get(edge.from).cy - nodes.get(edge.to).cy);
+      const skipsColumn = edge => Math.abs(nodes.get(edge.from).col - nodes.get(edge.to).col) > 1;
+      const pending = workflow.edges.filter(edge => !pathCache.has(edge) && independentAutomaticRoute(edge));
+      pending.sort((a, b) => span(a) - span(b) || Number(skipsColumn(a)) - Number(skipsColumn(b))
+        || nodes.get(b.to).cx - nodes.get(a.to).cx || nodes.get(b.from).cx - nodes.get(a.from).cx);
+      for (const edge of pending) pathFor(edge);
+    }
     // Routing order feedback: an automatic edge that an earlier automatic edge
     // forced into a shared corridor or crossing is planned first on a retry.
     for (const index of asArray(layoutFeedback.routeFirst)) {
