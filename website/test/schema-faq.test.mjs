@@ -48,8 +48,9 @@ test('every page graph binds the software entity, public source, and license wit
     assert.deepEqual(app.subjectOf.map(item => [item['@type'], item.url]), [
       ['NewsArticle', 'https://www.qbitai.com/2026/09/482469.html'],
       ['NewsArticle', 'https://www.qbitai.com/2026/09/488519.html'],
-      ['VideoObject', 'https://www.youtube.com/watch?v=rzNSsEfVAq0'],
+      ['CreativeWork', 'https://www.youtube.com/watch?v=rzNSsEfVAq0'],
     ]);
+    assert.ok(!serialized.includes('"VideoObject"'), `${page}/${lang}: avoid invalid VideoObject schema without embedded video`);
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
