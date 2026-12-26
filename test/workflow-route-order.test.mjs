@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,120 @@ test('crossing straight corridors leave one direct path and one two-turn bypass 
     const ends = direct.map(point => point[axis]);
     assert.ok(bypass[1][axis] < Math.min(...ends) || bypass[1][axis] > Math.max(...ends),
       'the bypass must clear the full span of the other relationship');
+  }
+});
+
+test('parallel drops past an occupied row keep their tracks separate and inside the SVG', () => {
+  const columns = [...'abcde'];
+  const rows = ['', 'm', 't'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Checks', output: 'checks.html' },
+    lanes: rows.map((_, i) => ({ id: `l${i}`, label: `Lane ${i}` })),
+    nodes: rows.flatMap((prefix, i) => columns.map((key, col) => ({
+      id: prefix + key, label: prefix + key, col, lane: `l${i}`, type: 'backend', width: 112,
+    }))),
+    edges: [
+      ...columns.map(from => ({ from, to: 't' + from, label: 'invalid key', role: 'error' })),
+      ...rows.slice(0, 2).flatMap(prefix => columns.slice(1).map((key, i) =>
+        ({ from: prefix + columns[i], to: prefix + key, label: 'next' }))),
+    ],
+  };
+  const { ok, error, receipt, svg } = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(ok, true, error);
+  const [width, height] = receipt.viewBox;
+  assert.ok(svg.includes(`viewBox="0 0 ${width} ${height}"`));
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  const tracks = [];
+  for (const { points } of receipt.edges) {
+    assert.ok(points.every(([x, y]) => x > 0 && x < width && y > 0 && y < height));
+    for (let i = 1; i < points.length - 2; i++) {
+      const a = points[i], b = points[i + 1];
+      const axis = a[0] === b[0] ? 0 : 1;
+      const [lo, hi] = [a[1 - axis], b[1 - axis]].sort((x, y) => x - y);
+      for (const track of tracks) {
+        if (track.axis === axis && track.lo < hi && lo < track.hi) assert.ok(Math.abs(track.at - a[axis]) >= 12);
+      }
+      tracks.push({ axis, lo, hi, at: a[axis] });
+    }
+  }
+});
+
+test('parallel-track retries keep the narrowest verified wide plan when readability passes', () => {
+  const columns = [...'abcde'];
+  const rows = ['', 'm', 't'];
+  const make = (nodeExtra = {}, edgeExtra = {}) => ({
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Checks', output: 'checks.html' },
+    lanes: rows.map((_, i) => ({ id: `l${i}`, label: `Lane ${i}` })),
+    nodes: rows.flatMap((prefix, i) => columns.map((key, col) => ({
+      id: prefix + key, label: prefix + key, ...nodeExtra, col, lane: `l${i}`, type: 'backend', width: 196,
+    }))),
+    edges: [
+      ...columns.map(from => ({ from, to: 't' + from, role: 'error', ...edgeExtra })),
+      ...rows.slice(0, 2).flatMap(prefix => columns.slice(1).map((key, i) =>
+        ({ from: prefix + columns[i], to: prefix + key, ...edgeExtra }))),
+    ],
+  });
+
+  // Without edge labels or sublabels, the original plan fails with an ambiguous
+  // corridor while both parallel-track retries pass full HTML readability.
+  // Retry 1 (1268x528) must win over the wider retry 2 (1276x528).
+  const plain = make();
+  const result = compileWorkflow({ workflow: plain, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.requiredViewBox, [1268, 528]);
+  const template = fs.readFileSync(path.resolve(__dirname, '..', 'archify', 'assets', 'template.html'), 'utf8');
+  const checked = checkRenderOutputHtml(renderDiagramHtml({
+    template, diagramType: 'workflow', meta: plain.meta, cards: plain.cards, diagram: plain, svg: result.svg,
+  }));
+  assert.equal(checked.ok, true, JSON.stringify(checked.composition?.issues));
+  assert.equal(checked.composition.metrics.desktopReadabilityIssues, 0);
+  assert.equal(checked.composition.issues.length, 0);
+
+  // Adding 8px sublabels or edge labels beyond 1240px must still be rejected
+  // when standalone compilation runs without verifyRenderedSvg.
+  const sublabeled = compileWorkflow({ workflow: make({ sublabel: 'entry' }), qualityProfile: 'showcase' });
+  assert.equal(sublabeled.ok, false);
+  assert.ok(sublabeled.diagnostics.some(d => d.code === 'composition/ambiguous-corridor'));
+  const sublabeledRetry = compileWorkflow({
+    workflow: make({ sublabel: 'entry' }), qualityProfile: 'showcase',
+    layoutFeedback: { parallelTracks: 4, fanInLabelClearance: true, cardProbe: {} },
+  });
+  assert.equal(sublabeledRetry.ok, false);
+  assert.ok(sublabeledRetry.diagnostics.some(d => d.code === 'workflow/sublabel-readability'));
+
+  // Adding even one 8px edge label makes a >1240px retry fail the desktop
+  // readability floor when standalone compilation runs without verifyRenderedSvg.
+  const oneLabeled = make();
+  oneLabeled.edges.find(edge => edge.from === 'a' && edge.to === 'b').label = 'go';
+  const labeled = compileWorkflow({ workflow: oneLabeled, qualityProfile: 'showcase' });
+  assert.equal(labeled.ok, false);
+  assert.ok(labeled.diagnostics.some(d => d.code === 'composition/ambiguous-corridor'));
+});
+
+test('a local resume and its reverse use the free side of a straight handoff', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Job retry', output: 'jobs.html' },
+    lanes: [{ id: 'desk', label: 'Desk' }, { id: 'run', label: 'Run' }, { id: 'end', label: 'End', variant: 'exception' }],
+    nodes: [
+      ['send', 'desk', 1], ['queue', 'desk', 2, 120], ['park', 'desk', 3],
+      ['claim', 'run', 2, 128], ['work', 'run', 3, 120], ['cancel', 'end', 2], ['stop', 'end', 3],
+    ].map(([id, lane, col, width = 92]) => ({ id, lane, col, width, label: id, type: 'backend' })),
+    edges: [
+      ['send', 'queue', '通过预检'], ['queue', 'claim', '准备就绪可发出'], ['queue', 'park', '等待新配置', 'branch'],
+      ['park', 'claim', '重启后试', 'return'], ['claim', 'park', '目标无法接收', 'return'],
+      ['claim', 'work', '分配成功'], ['claim', 'cancel', '任务撤销', 'error'], ['work', 'stop', '处理失败', 'error'],
+    ].map(([from, to, label, role]) => ({ from, to, label, role })),
+  };
+  const { ok, error, receipt } = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(ok, true, error);
+  const path = (from, to) => receipt.edges.find(e => e.from === from && e.to === to).points;
+  const direct = path('queue', 'claim');
+  assert.equal(direct.length, 2);
+  for (const turn of [path('park', 'claim'), path('claim', 'park')]) {
+    assert.ok(turn.every(([x, y]) => x > direct[0][0] && y >= direct[0][1] && y <= direct[1][1]));
   }
 });
 

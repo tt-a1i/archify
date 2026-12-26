@@ -9,6 +9,7 @@ import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
+import { MIN_PROJECTED_NODE_TEXT_PX, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import {
   recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording,
 } from '../shared/diagnostics.mjs';
@@ -867,7 +868,9 @@ function compileWorkflowInternal({
     }
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
-    if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
+    if (layoutFeedback.parallelTracks) layout.returnGap = 0;
+    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks)
+        && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       const bottom = lastLaneBottom();
       let lowest = bottom;
       let needsFooter = false;
@@ -1049,6 +1052,9 @@ function compileWorkflowInternal({
     };
   }
 
+  // Leave the footer open during track selection. Only the settled routes
+  // contribute to the legend offset and intrinsic canvas in finalizeReadableViewBox.
+  if (layoutFeedback.parallelTracks) layout.returnGap = layoutFeedback.parallelTracks * HARD_ROUTE_RHYTHM.interior;
   const router = createWorkflowRouter(scene, { acceptsFix });
   const {
     pathCache, readableSideCache, LABEL_RECT_CACHE, pathFor, registerRouted,
@@ -1148,6 +1154,7 @@ function feedbackFailure(request) {
 const ARROW_COLLISION = 'composition/arrowhead-collision';
 const ROUTE_ORDER_CODES = new Set(['composition/ambiguous-corridor', 'composition/proper-crossing', ARROW_COLLISION]);
 const MAX_ROUTE_ORDER_RETRIES = 3;
+const MAX_PARALLEL_TRACKS = 4;
 
 // Automatic routes are planned in canonical order, each against those already
 // placed, so an earlier edge can take the only clear corridor of a later one
@@ -1222,7 +1229,7 @@ function compileWithRouteOrderFeedback(options) {
   const trackProbe = {};
   const first = compileWorkflowInternal(layoutFeedback.cardGrid
     ? { ...options, layoutFeedback: { ...layoutFeedback, trackProbe } } : options);
-  if (options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
+  if (options.workflow?.schema_version !== 2 || layoutFeedback.nestStackExits || layoutFeedback.parallelTracks) return first;
   if (first.ok) {
     // A drop can leave a later route hugging it or detouring through
     // an exception lane. Give the trapped edge first pick once.
@@ -1558,12 +1565,68 @@ function compileWorkflowWithFeedback(options) {
   return grid ?? compileRanked(options);
 }
 
+// A label can push an exterior shaft far beyond an otherwise compact
+// drawing. Replan the tracks first, then free the margin and lift expensive
+// inline labels into channels only if the measured result exceeds the budget.
+function tryColumnTracks(original, options) {
+  const { workflow, qualityProfile } = options;
+  if (workflow?.schema_version !== 2 || workflow.layout?.mode === 'auto'
+      || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
+      || !original.receipt?.nodes || preservesWorkflowAbsoluteGeometry(workflow)) return;
+  const widthOf = result => result.receipt?.requiredViewBox?.[0] ?? result.receipt?.viewBox?.[0] ?? Infinity;
+  const heightOf = result => result.receipt?.requiredViewBox?.[1] ?? result.receipt?.viewBox?.[1] ?? Infinity;
+  const tooWide = result => widthOf(result) > SUBLABEL_CANVAS_LIMIT;
+  if (original.ok ? !tooWide(original) : !original.diagnostics.every(d =>
+    ROUTE_ORDER_CODES.has(d.code) || exceedsReaderWidth(d))) return;
+
+  const isBetter = (candidate, best) => {
+    if (!best) return true;
+    const candidateWide = tooWide(candidate);
+    const bestWide = tooWide(best);
+    if (candidateWide !== bestWide) return !candidateWide;
+    const candidateWidth = widthOf(candidate);
+    const bestWidth = widthOf(best);
+    if (candidateWidth !== bestWidth) return candidateWidth < bestWidth;
+    return heightOf(candidate) < heightOf(best);
+  };
+  const meetsFallbackReadability = candidate => {
+    if (!tooWide(candidate) || options.verifyRenderedSvg) return true;
+    const viewBoxWidth = candidate.receipt.viewBox?.[0];
+    if (!Number.isFinite(viewBoxWidth)) return false;
+    if (candidate.receipt.labels?.length || workflow.nodes.some(node => node.sublabel)) return false;
+    const labelFonts = [...candidate.svg.matchAll(/data-node-label=""[^>]*\bfont-size="([\d.]+)"/g)]
+      .map(match => Number.parseFloat(match[1]));
+    const minNodeFont = labelFonts.length ? Math.min(...labelFonts) : 11;
+    return projectedNodeTextPx(minNodeFont, viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX;
+  };
+
+  let best;
+  const consider = candidate => {
+    if (!candidate.ok || (original.ok && tooWide(candidate)) || !isBetter(candidate, best)) return;
+    if (!meetsFallbackReadability(candidate) || !verifiedWorkflowPlan(candidate, options)) return;
+    best = candidate;
+  };
+
+  const retry = feedback => withIsolatedDiagnosticRecording(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false,
+    layoutFeedback: { ...options.layoutFeedback, parallelTracks: MAX_PARALLEL_TRACKS, fanInLabelClearance: true, ...feedback },
+  }));
+  const first = retry({ cardProbe: {} });
+  consider(first);
+  if (tooWide(first) || (!first.ok && tooWide(original))) {
+    consider(retry({ balanceMargins: true, compactLabels: true }));
+  }
+  return best;
+}
+
 function compileRanked(options) {
   const diagnostics = [];
   const original = withIsolatedDiagnosticRecording(() =>
     compileWithOptionalProbe(options, 'cardProbe', compileWithBypassFeedback), { diagnostics });
   const open = withDiagnosticRecordingSuppressed(() => tryLaneEntries(original, options));
   if (open) return open;
+  const tracks = tryColumnTracks(original, options);
+  if (tracks) return tracks;
   const input = options.workflow;
   // A return spanning several ranks can lose its only corridor to a
   // shorter branch. Give that return first pick before folding the lanes.
