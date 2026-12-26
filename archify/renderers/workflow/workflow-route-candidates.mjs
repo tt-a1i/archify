@@ -33,6 +33,7 @@ const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'properCrossingCount',
   'unrelatedBendContactCount',
   'sharedCorridorPx',
+  'reversedEndpointGapPx',
   'laterArrivalBlockCount',
   'exceptionOutlineDeficit',
   'laneEscapePx',
@@ -629,11 +630,36 @@ export function createWorkflowRouteCandidates(scene, {
       && (!edge.toSide || edge.toSide === 'auto');
   }
 
+  function reversedEndpointGapCost(points, otherPoints) {
+    const segments = route => route.slice(0, -1).map((start, index) => [start, route[index + 1]]);
+    const endpointSegments = route => {
+      const all = segments(route);
+      return all.length > 1 ? [all[0], all.at(-1)] : all;
+    };
+    let deficit = 0;
+    for (const [a, b] of endpointSegments(points)) {
+      for (const [c, d] of endpointSegments(otherPoints)) {
+        const vertical = Math.abs(a[0] - b[0]) <= 0.0001 && Math.abs(a[1] - b[1]) > 0.0001;
+        const otherVertical = Math.abs(c[0] - d[0]) <= 0.0001 && Math.abs(c[1] - d[1]) > 0.0001;
+        if (vertical !== otherVertical) continue;
+        const axis = vertical ? 1 : 0;
+        if (Math.abs(a[vertical ? 0 : 1] - c[vertical ? 0 : 1]) > 0.0001) continue;
+        const direction = Math.sign(b[axis] - a[axis]);
+        if (!direction || direction !== -Math.sign(d[axis] - c[axis])) continue;
+        const gap = Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis]))
+          - Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]));
+        if (gap > 0.0001 && gap <= 8) deficit += 8 - gap;
+      }
+    }
+    return deficit;
+  }
+
   function routeInteractionMetrics(edge, points) {
     let properCrossingCount = 0;
     let unrelatedBendContactCount = 0;
     let sharedCorridorPx = 0;
     let parallelTrackDeficit = 0;
+    let reversedEndpointGapPx = 0;
     const extent = routeBounds(points);
     const yMargin = layoutFeedback.parallelTracks ? TRACK_PITCH_PX : HARD_ROUTE_RHYTHM.endpoint;
     const nearbyRoutes = obstacleGrid.query({
@@ -653,6 +679,7 @@ export function createWorkflowRouteCandidates(scene, {
       if (isReadableAutomaticRoute(edge)) {
         parallelTrackDeficit += parallelDeficit(points, routed.points,
           layout.automaticSpacing && !layout.nodeOffsets, layoutFeedback.parallelTracks);
+        reversedEndpointGapPx += reversedEndpointGapCost(points, routed.points);
       }
       sharedCorridorPx += collectAmbiguousCorridors({
         routedRelations: [{ relation: edge, points }, { relation: otherEdge, points: routed.points }],
@@ -681,7 +708,7 @@ export function createWorkflowRouteCandidates(scene, {
         }
       }
     }
-    return { properCrossingCount, unrelatedBendContactCount, sharedCorridorPx, parallelTrackDeficit };
+    return { properCrossingCount, unrelatedBendContactCount, sharedCorridorPx, reversedEndpointGapPx, parallelTrackDeficit };
   }
 
   function automaticForwardReversePx(edge, points) {
@@ -935,6 +962,7 @@ export function createWorkflowRouteCandidates(scene, {
       properCrossingCount: interaction.properCrossingCount,
       unrelatedBendContactCount: interaction.unrelatedBendContactCount,
       sharedCorridorPx: interaction.sharedCorridorPx,
+      reversedEndpointGapPx: interaction.reversedEndpointGapPx,
       laterArrivalBlockCount: laterArrivalBlockCount(edge, points),
       labelRouteClearanceDeficit: captionDeficit + labelRouteClearanceDeficit(edge, points, label),
       parallelTrackDeficit: interaction.parallelTrackDeficit,
