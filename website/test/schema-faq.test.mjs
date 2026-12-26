@@ -52,7 +52,7 @@ test('every page graph binds the software entity, public source, and license wit
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) {
       assert.equal(article.about['@id'], app['@id']);
       assert.equal(article.author['@id'], org['@id']);
@@ -117,6 +117,9 @@ test('built graphs describe software features and the localized Home-to-page nav
     benchmark: ['Benchmark', '基准测试'],
     'mermaid-alternative': ['Mermaid Alternative', 'Mermaid 替代方案'],
     'mermaid-editor': ['Mermaid Editor', 'Mermaid 在线编辑器'],
+    'drawio-alternative': ['draw.io Alternative', 'draw.io 替代方案'],
+    'excalidraw-alternative': ['Excalidraw Alternative', 'Excalidraw 替代方案'],
+    'codebase-architecture-diagram': ['Codebase Architecture Diagram', '代码库架构图'],
     'claude-code-codex-diagrams': ['Claude Code, Codex & Cursor', 'Claude Code / Codex / Cursor 指南'],
     'offline-edit-excalidraw-pptx': ['Offline Edit & Exports', '离线编辑与导出'],
     'pr-diff-ci-drift': ['PR Diff & CI Drift', 'PR Diff 与 CI 门禁'],

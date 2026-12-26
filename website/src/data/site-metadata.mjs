@@ -42,6 +42,18 @@ const descriptions = {
     en: ['Editable Mermaid to Archify Editor — Shift+E HTML & Excalidraw', 'Client-side Mermaid flowchart, sequence & state editor on Archify’s native engine. Drag workflow/lifecycle nodes or edit sequence labels in Shift+E HTML.'],
     zh: ['Mermaid 转 Archify 在线编辑器（Shift+E 可编辑 HTML · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，调用 Archify 原生引擎渲染；workflow/lifecycle 支持 Shift+E 拖拽，sequence 锁定列改字，可导出可编辑 HTML 与 .excalidraw。'],
   },
+  'drawio-alternative': {
+    en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json round-trips, .excalidraw export & drift checks.'],
+    zh: ['AI Agent 画图的 draw.io 替代方案：离线拖拽、补丁回写与防漂移 — Archify', '还在以为只有 draw.io 可编辑？对比 Archify 与 draw.io / drawio-skill：详解离线 Shift+E 拖拽（7 类可移、3 类锁几何）、localStorage 草稿恢复、.patch.json 回写与 .excalidraw 导出，诚实说明 draw.io 占优场景。'],
+  },
+  'excalidraw-alternative': {
+    en: ['Excalidraw Alternative for AI Coding Agents — Archify', 'Archify vs Excalidraw & Excalidraw MCP: fix raw LLM JSON overlaps with deterministic routing, 4 hand-drawn sketch presets & 1-click .excalidraw export.'],
+    zh: ['AI Agent 画图的 Excalidraw 替代与协作方案：确定性布局 + 原生导出 — Archify', '对比 Archify 与 Excalidraw / Excalidraw MCP：为什么大模型直出 Excalidraw JSON 易重叠跑偏？看 Archify 如何用确定性布线、4 套手绘预设与一键原生 .excalidraw 导出实现二者协作，并诚实说明多人实时白板仍应选 Excalidraw。'],
+  },
+  'codebase-architecture-diagram': {
+    en: ['Generate Architecture Diagrams from Any Codebase — Archify', 'Generate interactive architecture diagrams locally in Claude Code, Codex & Cursor: zero-upload 8-language analysis, file:line links & archify-action drift CI.'],
+    zh: ['从任意代码库本地生成交互式架构图（Claude Code / Codex / Cursor）— Archify', '在 Claude Code、Codex、Cursor 中 100% 本地从代码库生成交互式架构图：零上传 8 语言静态分析（含 Kotlin）、file:line 源码溯源、固定提交开源案例与 archify-action 防漂移门禁，客观对比 GitDiagram 与 DeepWiki。'],
+  },
   'claude-code-codex-diagrams': {
     en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
     zh: ['用 Claude Code、Codex、Cursor 画架构图与流程图实战指南 — Archify', '面向 Claude Code、Codex 与 Cursor 的 Archify 实战指南：对比安装路径与 archify / archify-pr 职责，串联流程图、8 语言静态架构诊断与 GitHub archify-action / GitLab MR 变更图解三大工程工作流。'],
@@ -110,12 +122,15 @@ const sourceCasePublishedDates = {
   'cases/vllm-paged-attention-scheduler': '2026-12-19',
   'cases/ragflow-document-chunking-pipeline': '2026-12-19',
 };
-const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
   benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'mermaid-alternative': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
+  'drawio-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
+  'excalidraw-alternative': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
+  'codebase-architecture-diagram': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'claude-code-codex-diagrams': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'offline-edit-excalidraw-pptx': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
   'pr-diff-ci-drift': { datePublished: '2026-12-19', dateModified: '2026-12-19' },
@@ -146,6 +161,9 @@ const breadcrumbNames = {
   benchmark: { en: 'Benchmark', zh: '基准测试' },
   'mermaid-alternative': { en: 'Mermaid Alternative', zh: 'Mermaid 替代方案' },
   'mermaid-editor': { en: 'Mermaid Editor', zh: 'Mermaid 在线编辑器' },
+  'drawio-alternative': { en: 'draw.io Alternative', zh: 'draw.io 替代方案' },
+  'excalidraw-alternative': { en: 'Excalidraw Alternative', zh: 'Excalidraw 替代方案' },
+  'codebase-architecture-diagram': { en: 'Codebase Architecture Diagram', zh: '代码库架构图' },
   'claude-code-codex-diagrams': { en: 'Claude Code, Codex & Cursor', zh: 'Claude Code / Codex / Cursor 指南' },
   'offline-edit-excalidraw-pptx': { en: 'Offline Edit & Exports', zh: '离线编辑与导出' },
   'pr-diff-ci-drift': { en: 'PR Diff & CI Drift', zh: 'PR Diff 与 CI 门禁' },

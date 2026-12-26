@@ -128,6 +128,70 @@ const specs = [
       'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes',
     ],
   },
+  {
+    page: 'drawio-alternative',
+    sectionIds: ['verdict', 'editability-myth', 'patch-roundtrip', 'comparison', 'when-drawio-wins', 'workflow', 'faq'],
+    expectedCols: [3, 4],
+    requiredFacts: [
+      'Apache-2.0',
+      'Shift+E',
+      'movable',
+      'labels',
+      'localStorage',
+      '.patch.json',
+      'build --session',
+      '.excalidraw',
+      'archify export-excalidraw',
+      'archify story pptx',
+      'drawio-skill',
+      'archify-action',
+      'ts',
+      'py',
+      'java',
+      'kotlin',
+    ],
+  },
+  {
+    page: 'excalidraw-alternative',
+    sectionIds: ['verdict', 'raw-json-drift', 'sketch-and-export', 'comparison', 'when-excalidraw-wins', 'workflow', 'faq'],
+    expectedCols: [4],
+    requiredFacts: [
+      'Apache-2.0',
+      'Excalidraw MCP',
+      'sketch',
+      'pastel',
+      'playbook',
+      'notebook',
+      'archify export-excalidraw',
+      'Shift+E',
+      'localStorage',
+      '.patch.json',
+      'archify story pptx',
+      'archify-action',
+      'movable',
+      'labels',
+    ],
+  },
+  {
+    page: 'codebase-architecture-diagram',
+    sectionIds: ['verdict', 'local-pipeline', 'languages-provenance', 'oss-cases', 'ci-drift', 'comparison', 'faq'],
+    expectedCols: [4, 4],
+    requiredFacts: [
+      'Apache-2.0',
+      'code-analysis prepare',
+      'file:line',
+      'kotlin',
+      'archify-pr',
+      'archify-action',
+      'integrations/github-action/action.yml',
+      'fail-on-drift',
+      'GitDiagram',
+      'DeepWiki',
+      'Shift+E',
+      'archify story pptx',
+      'Ollama',
+    ],
+  },
 ];
 
 for (const spec of specs) {
@@ -226,6 +290,9 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
   const urls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
   const slugs = [
     'mermaid-alternative',
+    'drawio-alternative',
+    'excalidraw-alternative',
+    'codebase-architecture-diagram',
     'claude-code-codex-diagrams',
     'offline-edit-excalidraw-pptx',
     'pr-diff-ci-drift',
@@ -235,12 +302,20 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
     assert.ok(urls.includes(`https://archify.si/${slug}`), `sitemap includes ${slug}`);
     assert.ok(urls.includes(`https://archify.si/zh/${slug}`), `sitemap includes zh/${slug}`);
   }
+  const wave15Slugs = ['drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram'];
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
       for (const target of slugs) {
         if (hub === target) continue;
+        if (wave15Slugs.includes(target) && ['benchmark', 'cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
+        assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
+      }
+    }
+    for (const hub of ['compare', 'agent-diagrams', 'mermaid-alternative', 'mermaid-editor']) {
+      const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
+      for (const target of wave15Slugs) {
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
