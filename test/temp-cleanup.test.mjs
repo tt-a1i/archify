@@ -288,7 +288,7 @@ function mockCopyUp(t, { platform = 'linux', type = 0x794c7630, inode = 0n } = {
     }
     return stat;
   });
-  t.mock.method(fs, 'statfsSync', () => ({ type }));
+  t.mock.method(fs, 'statfsSync', target => ({ type: typeof type === 'function' ? type(target) : type }));
   const creation = t.mock.method(fs, 'mkdtempSync', prefix => {
     const created = mkdtempSync(prefix);
     birthtimeShift.set(parent, 1n).set(base, 1n);
@@ -312,6 +312,8 @@ for (const [name, options] of Object.entries({
   'a changed inode on overlayfs': { inode: 1n },
   'a changed birthtime on another Linux filesystem': { type: 0xef53 },
   'a changed birthtime outside Linux': { platform: 'darwin' },
+  'a changed birthtime when only its ancestor is on overlayfs': { type: target => (path.basename(target) === 'parent' ? 0xef53 : 0x794c7630) },
+  'a changed ancestor birthtime when only the parent is on overlayfs': { type: target => (path.basename(target) === 'parent' ? 0x794c7630 : 0xef53) },
 })) {
   test(`temporary creation refuses ${name}`, posixOnly, t => {
     const { parent } = mockCopyUp(t, options);
