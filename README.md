@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">Interactive diagramming for AI agents — turn ideas, docs, or codebases into validated HTML visuals.</h3>
+<h3 align="center">Interactive &amp; editable diagramming for AI agents — turn ideas, docs, or codebases into validated HTML visuals with offline <code>Shift+E</code> Direct Edit.</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive and editable diagrams" width="960" /></p>
 
 <p align="center"><strong>Official channels：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify is free and open source. Third-party online services and paid plans are operated by their respective providers and do not represent Archify. <a href="#official-services">Service details →</a></p>
 
-<p align="center">Describe an idea, doc, or repository to Claude Code, Codex, Cursor, or Devin, and Archify generates a validated, standalone interactive HTML diagram you can explore, refine offline, and share — plus one-page explainers for deep dives, travel itineraries, and learning maps.</p>
+<p align="center">Describe an idea, doc, or repository to Claude Code, Codex, Cursor, or Devin, and Archify generates a validated, standalone interactive &amp; editable HTML diagram you can refine offline with <code>Shift+E</code> Direct Edit (7 movable types; <code>sequence</code>, <code>timeline</code> &amp; <code>waterfall</code> stay in <code>labels</code> mode; recoverable <code>localStorage</code> drafts when storage is available + <code>.patch.json</code> export) — plus one-page explainers for deep dives, travel itineraries, and learning maps.</p>
 
-<p align="center"><strong>10 diagram types · Offline Direct Edit · 8 presets (4 hand-drawn) · .excalidraw &amp; .pptx export · 8-language Diagnosis (incl. Kotlin) · archify-action CI drift guard · 10 Viewer locales · One-page answers</strong></p>
+<p align="center"><strong>10 diagram types · Offline Shift+E Direct Edit · 8 presets (4 hand-drawn) · .excalidraw &amp; CLI-only .pptx export · 8-language Diagnosis (incl. Kotlin) · archify-action CI drift guard · 10 Viewer locales · One-page answers</strong></p>
+
+<p align="center"><strong>Try in browser (zero install):</strong> <a href="https://archify.si/mermaid-editor"><strong>Open the Mermaid Editor →</strong></a> — paste a Mermaid diagram (<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>) and convert it to clean, editable HTML, deterministic SVG + <code>.excalidraw</code> right in your browser with no install or upload.</p>
 
 <p align="center">See what the community is creating—and imagine what you could make next.</p>
 

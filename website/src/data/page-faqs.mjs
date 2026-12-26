@@ -738,8 +738,8 @@ export const pageFaqs = {
         '浏览器在线编辑器支持哪些 Mermaid 图型？',
       ],
       answer: [
-        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
-        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
+        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), erDiagram, classDiagram, timeline, and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
+        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）、erDiagram、classDiagram、timeline 和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
       ],
     },
     {
@@ -748,8 +748,546 @@ export const pageFaqs = {
         '可以在浏览器里直接拖拽微调，并免费导出可编辑 HTML 或 .excalidraw 吗？',
       ],
       answer: [
-        'Yes. Click Interactive Edit (Shift+E) to lazy-load the full Archify Viewer right inside the browser (movable node dragging with snap guides for workflow and lifecycle; labels mode for sequence so timeline columns stay locked). Download standalone offline editable .html, .svg, or native .excalidraw scenes locally with zero upload.',
-        '可以。点击「直接编辑 (Shift+E)」即可按需懒加载完整 Archify 查看器（workflow 与 lifecycle 支持 movable 拖拽吸附对齐；sequence 保持 labels 模式以锁定时间线列）。并可免费在本地下载离线可编辑 .html、独立 .svg 或原生 .excalidraw 场景文件，零上传。',
+        'Yes. Click Interactive Edit (Shift+E) to lazy-load the full Archify Viewer right inside the browser (movable node dragging with snap guides for workflow, lifecycle, erd and class; labels mode for sequence and timeline). Download standalone offline editable .html, .svg, or native .excalidraw scenes locally with zero upload.',
+        '可以。点击「直接编辑 (Shift+E)」即可按需懒加载完整 Archify 查看器（workflow、lifecycle、erd 与 class 支持 movable 拖拽吸附对齐；sequence 与 timeline 保持 labels 模式）。并可免费在本地下载离线可编辑 .html、独立 .svg 或原生 .excalidraw 场景文件，零上传。',
+      ],
+    },
+  ],
+  'drawio-alternative': [
+    {
+      question: [
+        'Is draw.io the only AI-generated diagram tool that stays editable after generation?',
+        '是不是只有 draw.io 生成的架构图在交付后还能继续编辑？',
+      ],
+      answer: [
+        'No. Every native Archify HTML diagram includes built-in offline Shift+E Direct Edit with zero server or LLM calls. Seven diagram families (architecture, workflow, dataflow, lifecycle, erd, class, tree) support movable node dragging with magnetic alignment guides, while three time-locked families (sequence, timeline, waterfall) support inline label and style edits without breaking axis proportions.',
+        '不是。每份 Archify 原生 HTML 架构图都内置免服务端、免大模型调用的离线 Shift+E Direct Edit 模式。其中 7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持 movable 磁吸拖拽移动，3 类时序/时间轴图型（sequence、timeline、waterfall）支持行内标签与样式微调并锁定比例几何。',
+      ],
+    },
+    {
+      question: [
+        'Does clicking Done in Archify Direct Edit overwrite my original HTML or JSON source?',
+        '在 Archify Direct Edit 中点击 Done 会覆盖磁盘上的原 HTML 或 JSON 吗？',
+      ],
+      answer: [
+        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible. Because draft saving requires working browser localStorage and fails silently if storage is blocked or full, download .patch.json before closing to keep a portable browser-side record of your visual edits (note: this Viewer export uses a separate schema from CLI build --patch and is not replayed by it).',
+        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 localStorage 可写且失败时不会提示，请在关闭前下载 .patch.json 留存浏览器侧微调记录（注意：查看器导出的 schema 与 CLI build --patch 不同，不能直接传给 build --patch 重放）。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify export editable .excalidraw or PowerPoint (.pptx) files?',
+        'Archify 支持导出可编辑的 .excalidraw 或 PowerPoint（.pptx）吗？',
+      ],
+      answer: [
+        'Yes to both, with clear scope: native .excalidraw export is available in both the browser Viewer Export menu and the CLI (archify export-excalidraw), preserving ERD field change markers. Editable .pptx Story decks are CLI-only via archify story pptx and are not inside the browser Viewer Export menu.',
+        '两者都支持，但入口边界清晰：原生 .excalidraw 导出同时内置于浏览器查看器 Export 菜单与 CLI（archify export-excalidraw），并保留 ERD 字段变更标记；可编辑 .pptx Story 演示稿仅通过 CLI 的 archify story pptx 提供，不在浏览器查看器菜单中。',
+      ],
+    },
+    {
+      question: [
+        'When should I still choose draw.io or drawio-skill over Archify?',
+        '什么情况下依然应该选择 draw.io 或 drawio-skill 而不是 Archify？',
+      ],
+      answer: [
+        'Choose draw.io (diagrams.net) or drawio-skill when you want Visio-style blank-canvas freeform drawing, specialized vendor icon stencils (AWS/GCP/Azure/Cisco/BPMN), unrestricted dragging on sequence or timeline charts, or when your team already maintains .drawio XML files as its canonical documentation format.',
+        '如果你需要 Visio 式空白画布自由绘图、海量行业专用图元库（AWS/GCP/Azure/Cisco/BPMN）、在时序/时间轴图上无限制自由拖动，或者团队已将 .drawio XML 作为规范文档资产，请直接选择 draw.io（diagrams.net）或 drawio-skill。',
+      ],
+    },
+  ],
+  'excalidraw-alternative': [
+    {
+      question: [
+        'Why do raw LLM-generated Excalidraw JSON diagrams often overlap or drift?',
+        '为什么大模型直接生成的 Excalidraw JSON 经常重叠或箭头跑偏？',
+      ],
+      answer: [
+        'Excalidraw JSON encodes raw x, y, width, height, and point arrays. Without real text-width measurement or a deterministic layout solver, LLMs guess coordinates and fail to update every connected arrow when loops or CJK labels are added. Archify avoids this by letting the agent emit typed semantic JSON, solving routing deterministically, and verifying layout in a real browser before delivery.',
+        'Excalidraw JSON 存储的是绝对像素坐标（x、y、宽高与折线点数组）。缺少真实字宽测量与确定性布局求解器时，大模型只能靠猜测排布，一旦出现回边或中文标签就容易碰撞错位。Archify 让 Agent 只输出类型化语义 JSON，由确定性引擎负责布线并在真实浏览器校验后再交付。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify produce a hand-drawn look and export directly to Excalidraw?',
+        'Archify 能生成手绘风格并直接导出原生 .excalidraw 吗？',
+      ],
+      answer: [
+        'Yes. Press S in any generated Archify HTML Viewer to switch among 8 SVG presets, including 4 hand-drawn styles (sketch, pastel, playbook, notebook). When you want editable canvas elements, export native .excalidraw in one click from the Viewer Export menu or via archify export-excalidraw — preserving ERD field change markers.',
+        '可以。在任意生成的 Archify HTML 查看器中按 S 键，即可在 8 套 SVG 预设（含 4 套手绘风：sketch、pastel、playbook、notebook）间即时切换。如需在白板里继续自由编辑，可通过查看器 Export 菜单或 CLI 的 archify export-excalidraw 一键导出原生 .excalidraw，并保留 ERD 字段变更标记。',
+      ],
+    },
+    {
+      question: [
+        'Can I tweak an Archify diagram offline without leaving the HTML file?',
+        '不离开离线 HTML 文件也能直接微调 Archify 图表吗？',
+      ],
+      answer: [
+        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); download .patch.json before closing to keep a browser-side record of those visual tweaks.',
+        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示），关闭前请先下载 .patch.json 留存浏览器侧微调记录。',
+      ],
+    },
+    {
+      question: [
+        'When does Excalidraw or Excalidraw MCP still win over Archify?',
+        '什么场景下 Excalidraw 或 Excalidraw MCP 依然比 Archify 更合适？',
+      ],
+      answer: [
+        'Excalidraw wins whenever live multiplayer whiteboard brainstorming, sticky-note ideation, rough UI wireframes, or embedded personal note canvases (such as Obsidian Excalidraw) are the goal. Archify complements it by producing clean, pre-routed architecture diagrams that export cleanly to .excalidraw when collaboration starts.',
+        '当核心需求是多人实时白板头脑风暴、便利贴共创、粗糙 UI 线框图，或嵌在 Obsidian 等个人知识库里随手涂鸦时，Excalidraw 依然更合适。Archify 与它互补：先用确定性引擎排准复杂架构，需要团队共创时再一键导出 .excalidraw 接力。',
+      ],
+    },
+  ],
+  'codebase-architecture-diagram': [
+    {
+      question: [
+        'How does Archify generate an architecture diagram from a codebase without uploading code?',
+        'Archify 如何在不上传代码的情况下从本地代码库生成架构图？',
+      ],
+      answer: [
+        'Run archify code-analysis prepare locally on your working tree or two local Git commit SHAs. It statically parses imports, calls, cycles, and boundaries with zero LLM tokens, zero Archify cloud backend, and without executing target repository code, hooks, or package scripts. When you optionally ask Claude Code, Codex, or Cursor to explain the findings, prompts go only to the LLM provider you configure (including local Ollama/vLLM).',
+        '在本地工作目录或任意两个本地 Git commit SHA 上运行 archify code-analysis prepare。它以零 LLM Token、零 Archify 云端上传静态解析导入、调用、循环依赖与分层边界，绝不执行目标仓库代码、hook 或构建脚本。若再让 Claude Code、Codex 或 Cursor 生成说明，提示词仅发往你自己配置的模型服务（支持本地 Ollama/vLLM）。',
+      ],
+    },
+    {
+      question: [
+        'Which languages are supported locally vs inside archify-action CI?',
+        '本地代码分析与 CI 中的 archify-action 分别支持哪些语言？',
+      ],
+      answer: [
+        'Local code-analysis prepare supports 8 language adapters: ts (JS/TS), py (Python 3.8–3.15), java, and kotlin (Node.js only — no JDK or kotlinc needed for kotlin), plus go, rust, c, and cpp using local toolchains. The official GitHub Action archify-action (integrations/github-action/action.yml) currently bundles ts, py, java, and kotlin for fail-on-drift CI checks.',
+        '本地 code-analysis prepare 支持 8 种语言适配器：ts（JS/TS）、py（Python 3.8–3.15）、java 与 kotlin（仅需 Node.js，kotlin 无需 JDK/kotlinc），以及依赖本地工具链的 go、rust、c 与 cpp。官方 GitHub Action archify-action（integrations/github-action/action.yml）目前内置 ts、py、java 与 kotlin 防漂移检查。',
+      ],
+    },
+    {
+      question: [
+        'Are the generated codebase diagrams backed by clickable file:line provenance?',
+        '生成的代码库架构图是否带有可点击的 file:line 源码溯源？',
+      ],
+      answer: [
+        'Yes. Archify attaches repository-relative paths, line ranges, and commit SHAs directly to nodes and edges. Public repositories can link straight to pinned-commit GitHub permalinks, while private repositories keep paths local. You can inspect verified examples across Dify, Ollama, Gemini CLI, LangGraph, MCP TS SDK, and Codex in the Cases library.',
+        '是。Archify 会把相对文件路径、行号范围与提交 SHA 直接绑定到节点与连线上。公开仓库可生成固定提交的 GitHub 永久链接，私有仓库则完全保留在本地路径中。你可以在案例库中直接核验 Dify、Ollama、Gemini CLI、LangGraph、MCP TS SDK 与 Codex 等真实开源案例。',
+      ],
+    },
+    {
+      question: [
+        'How does Archify compare with SaaS tools like GitDiagram or DeepWiki?',
+        'Archify 与 GitDiagram、DeepWiki 等云端 SaaS 工具相比如何取舍？',
+      ],
+      answer: [
+        'GitDiagram and DeepWiki are faster when you want zero-setup browsing of an unfamiliar public GitHub repository directly in a cloud browser. Archify wins for private or air-gapped repos, zero-token 8-language static analysis, clickable file:line provenance, offline Shift+E Direct Edit with .excalidraw and CLI .pptx exports, and automated PR drift gates via archify-action.',
+        '如果你想零安装速览一个陌生的公开 GitHub 仓库，GitDiagram 或 DeepWiki 更快捷。一旦涉及私有仓或隔离内网、零 Token 8 语言静态分析、可点击 file:line 源码溯源、离线 Shift+E 编辑与 .excalidraw / CLI .pptx 导出，或 PR 自动防漂移门禁（archify-action），Archify 更胜一筹。',
+      ],
+    },
+  ],
+  'cursor-diagrams': [
+    {
+      question: [
+        'Where does the Archify installer place skills for Cursor?',
+        '安装 Archify 时，Cursor 的 Skill 文件会被放到哪个目录？',
+      ],
+      answer: [
+        'Run npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --copy --yes for a project-local install inside .agents/skills/ (which Cursor officially scans). No physical ~/.cursor/skills path is promised — always run node <installed-path>/bin/archify.mjs doctor on the path reported by the installer.',
+        '执行 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --copy --yes 可完成项目级安装，文件写入 Cursor 官方扫描的 .agents/skills/ 目录。我们不承诺存在物理 ~/.cursor/skills 路径——请始终以安装器返回的 <installed-path> 运行 node <installed-path>/bin/archify.mjs doctor。',
+      ],
+    },
+    {
+      question: [
+        'Can I edit Archify diagrams generated by Cursor offline without re-prompting?',
+        'Cursor 生成的 Archify 图表能否在不重新提问的情况下离线微调？',
+      ],
+      answer: [
+        'Yes. Every native HTML diagram includes offline Shift+E Direct Edit: 7 families run in movable mode (drag, magnetic alignment guides, multi-select, inline styling) and 3 families (sequence, timeline, waterfall) stay in labels mode to keep proportional axes aligned. Drafts attempt to save to browser localStorage on each edit commit if writable (silent no-op if blocked); Done closes the editor, and downloading .patch.json provides a browser-side record only (not accepted by build --patch).',
+        '可以。每份原生 HTML 图表均内置离线 Shift+E Direct Edit：7 类图型运行在 movable 模式（磁吸拖拽、框选多选、行内样式），3 类图型（sequence、timeline、waterfall）保持 labels 模式以锁定等比轴。浏览器 localStorage 可写时按编辑提交保存草稿（受阻则静默跳过）；Done 仅关闭编辑器，关闭前下载的 .patch.json 仅用于浏览器侧恢复或留存，不被 build --patch 回放。',
+      ],
+    },
+    {
+      question: [
+        'Does Cursor send my private repository code to Archify servers?',
+        '在 Cursor 中使用 Archify 会把私有代码上传到 Archify 服务器吗？',
+      ],
+      answer: [
+        'No. Archify (Apache-2.0) has no cloud backend or upload API. Static analysis via code-analysis prepare runs 100% locally with zero uploads and zero LLM tokens. When you ask Cursor Agent to author or explain a diagram, prompts go only to the model provider configured in Cursor (use a local or internal provider such as Ollama or vLLM for private networks).',
+        '不会。Archify（Apache-2.0）没有云端后端或上传 API，code-analysis prepare 静态分析 100% 本地零上传、零 LLM Token。若你让 Cursor Agent 进行语义撰写或解读，提示词仅发往你在 Cursor 中配置的模型提供方（私有内网请使用 Ollama 或自建 vLLM）。',
+      ],
+    },
+    {
+      question: [
+        'Why did my Cursor CLI receipt say visual_review: skipped?',
+        '为什么 Cursor CLI 回执里显示 visual_review: skipped？',
+      ],
+      answer: [
+        'Headless Cursor Agent CLI sessions may lack an image reader, so Archify skips screenshot review while still completing automated schema and geometry checks. Open the delivered HTML in a desktop browser to visually inspect spacing, connector clearances, and guided chapters before sharing.',
+        '部分无头 Cursor Agent CLI 会话缺少图像读取能力，因此会跳过截图复核，但自动化结构与几何校验仍会正常执行。分享前建议用桌面浏览器打开生成的 HTML，人工确认间距、连线净空与导览章节。',
+      ],
+    },
+  ],
+  'architecture-diagram-examples': [
+    {
+      question: [
+        'Are these open-source architecture diagrams real codebase analyses or hand-drawn mockups?',
+        '这里的开源架构图是真实源码分析还是手绘示意图？',
+      ],
+      answer: [
+        'All 16 OSS case articles (including Dify, Ollama, Gemini CLI, LangGraph, OpenCode, MCP TS SDK, Codex, n8n, Open WebUI, Cline, Browser-Use, Astron Agent, and Cobra) are independent static source analyses bound to exact 40-character commit SHAs with clickable GitHub permalinks. They are not upstream endorsements or runtime traces.',
+        '全部 16 篇开源案例（涵盖 Dify、Ollama、Gemini CLI、LangGraph、OpenCode、MCP TS SDK、Codex、n8n、Open WebUI、Cline、Browser-Use、Astron Agent 与 Cobra）均为绑定精确 40 位提交 SHA 的独立静态源码分析，附可点击 GitHub 永久链接，不代表上游背书，也不是运行时 trace。',
+      ],
+    },
+    {
+      question: [
+        'How many native diagram types are demonstrated on Archify?',
+        'Archify 共展示了多少种原生图型？',
+      ],
+      answer: [
+        'All 10 native diagram types have validated interactive HTML examples and JSON sources on /gallery (16 artifacts total): architecture, workflow, sequence, dataflow, lifecycle, erd, class, tree, timeline, and waterfall. Seven support movable Direct Edit dragging offline; sequence, timeline, and waterfall stay in labels mode.',
+        '全部 10 种原生图型均在 /gallery 上提供已校验的交互 HTML 与 JSON 源稿（共 16 份成品）：architecture、workflow、sequence、dataflow、lifecycle、erd、class、tree、timeline 与 waterfall。其中 7 类支持离线 movable 拖拽直编，sequence、timeline、waterfall 保持 labels 模式。',
+      ],
+    },
+    {
+      question: [
+        'Can I try Archify on my own diagram without installing anything?',
+        '能否在不安装任何工具的情况下先用自己的图试用 Archify？',
+      ],
+      answer: [
+        'Yes. Open /mermaid-editor in any browser and paste a Mermaid flowchart/graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline. It runs Archify’s native deterministic layout engine 100% client-side with zero upload, 8 presets (4 hand-drawn), SVG download, and .excalidraw export.',
+        '可以。直接在浏览器打开 /mermaid-editor 并粘贴 Mermaid flowchart/graph、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline，即可 100% 纯前端零上传运行 Archify 原生确定性布局引擎，支持 8 套预设（4 手绘）、SVG 下载与 .excalidraw 导出。',
+      ],
+    },
+    {
+      question: [
+        'Do these example HTML diagrams work offline and allow editing?',
+        '这些示例 HTML 图表能离线打开并微调吗？',
+      ],
+      answer: [
+        'Yes. Every artifact is a single self-contained HTML file with no cloud login required. Press Shift+E for offline Direct Edit (drafts attempt to save to localStorage per edit when writable; download .patch.json for browser-side records only, not build --patch). You can also export .excalidraw from the Viewer or CLI, and editable .pptx Story decks via CLI-only archify story pptx.',
+        '可以。每份成品均为无需登录的单文件离线 HTML。按 Shift+E 进入离线 Direct Edit（localStorage 可写时按编辑提交保存草稿；下载的 .patch.json 仅用于浏览器侧留存，不被 build --patch 回放）；查看器与 CLI 均支持导出 .excalidraw，可编辑 .pptx 演示稿仅通过 CLI 的 archify story pptx 导出。',
+      ],
+    },
+  ],
+  'ai-sequence-diagram': [
+    {
+      question: [
+        'How did Archify perform on sequence diagrams in the 5-tool Docker benchmark?',
+        '在五引擎 Docker 基准实测中，Archify 的时序图表现如何？',
+      ],
+      answer: [
+        'On both oauth2-pkce-sequence (5 participants, 10 messages) and redis-cache-aside (4 participants, 9 messages), Archify scored 0 crossings, 0 overlaps, 0 clips, and 0 unmeasured foreignObject labels, rendering in 326.19 ms and 334.16 ms (~5.6× faster than Mermaid CLI at 1831.95 ms and 1877.33 ms). Trade-offs: Archify SVGs are larger (~195 KB with embedded fonts) and its min projected sublabel font is 8.13 px at 1440×900 vs 18.55–22.18 px for Mermaid/PlantUML.',
+        '在 oauth2-pkce-sequence（5 参与者 / 10 消息）与 redis-cache-aside（4 参与者 / 9 消息）上，Archify 均达成 0 交叉、0 重叠、0 裁切与 0 个未测 foreignObject 标签，耗时 326.19 ms 与 334.16 ms（比 Mermaid CLI 的 1831.95 ms / 1877.33 ms 快约 5.6 倍）。诚实权衡：因内嵌字体，SVG 体积较大（约 195 KB），1440×900 下最小副标签投影字号为 8.13 px，小于 Mermaid/PlantUML 的 18.55–22.18 px。',
+      ],
+    },
+    {
+      question: [
+        'When should I choose Mermaid or PlantUML over Archify for sequence diagrams?',
+        '画时序图时，什么情况下应该继续选 Mermaid 或 PlantUML 而不是 Archify？',
+      ],
+      answer: [
+        'Choose Mermaid (sequenceDiagram) when the diagram must render natively inside GitHub, GitLab, or Notion Markdown without exporting an HTML file. Choose PlantUML when your team wants established UML sequence macros and tiny 9.3 KB avg SVGs — PlantUML achieved 0 crossings across all 12 benchmark tasks (whereas Archify had 2 crossings, both on dataflow tasks).',
+        '若时序图必须直接在 GitHub、GitLab 或 Notion 的 Markdown 中原生渲染，选 Mermaid（sequenceDiagram）。若团队依赖成熟 UML 宏与极小 SVG 体积（均 9.3 KB），选 PlantUML——它在全部 12 项实测任务中达成 0 交叉（Archify 有 2 处交叉，均在 dataflow 任务）。',
+      ],
+    },
+    {
+      question: [
+        'Can I drag sequence diagram participants horizontally in Shift+E Direct Edit?',
+        '在 Shift+E 离线 Direct Edit 中能否水平拖拽时序图参与者列？',
+      ],
+      answer: [
+        'No — by design. Sequence, timeline, and waterfall diagrams stay in labels mode during offline Shift+E Direct Edit so proportional axes and lifeline column alignment stay locked. You can edit labels and inline styles offline (with localStorage drafts attempted per commit when writable, and browser-only .patch.json export), while architecture, workflow, dataflow, lifecycle, erd, class, and tree support full movable dragging.',
+        '不能——这是刻意设计。sequence、timeline 与 waterfall 在离线 Shift+E Direct Edit 中保持 labels 模式，以锁定等比时间轴与生命线列对齐。你仍可离线编辑标签与行内样式（localStorage 可写时按提交保存草稿，支持浏览器侧 .patch.json 导出）；其余 7 类图型支持完整的 movable 自由拖拽。',
+      ],
+    },
+    {
+      question: [
+        'Can I convert an existing Mermaid sequenceDiagram into an Archify diagram in the browser?',
+        '能否直接在浏览器里把现有 Mermaid sequenceDiagram 转成 Archify 图表？',
+      ],
+      answer: [
+        'Yes. Open /mermaid-editor and paste your sequenceDiagram snippet. It renders live in your browser with zero upload using Archify’s native engine (not Mermaid.js or Dagre), lets you switch across 8 presets (4 hand-drawn), and downloads standalone SVG or .excalidraw.',
+        '可以。打开 /mermaid-editor 粘贴你的 sequenceDiagram 即可在浏览器端零上传实时渲染（调用 Archify 原生引擎，非 Mermaid.js 或 Dagre），支持切换 8 套预设（4 套手绘），并可下载独立 SVG 与 .excalidraw。',
+      ],
+    },
+  ],
+  'diagram-design-alternative': [
+    {
+      question: [
+        'What is the core difference between Archify and cathrynlavery/diagram-design?',
+        'Archify 与 cathrynlavery/diagram-design 的核心区别是什么？',
+      ],
+      answer: [
+        'Archify (Apache-2.0) compiles typed JSON through deterministic native renderers with automated overlap/crossing/clipping validation and real-browser checks, so the same JSON produces the same layout every time. diagram-design (MIT) uses prompt templates that ask the LLM to write HTML/SVG directly; its README notes that output quality depends on the model and the same prompt can lay out differently.',
+        'Archify（Apache-2.0）通过确定性原生渲染器编译类型化 JSON，并内置重叠/交叉/裁切自动校验与真实浏览器复检，同输入必出同布局。diagram-design（MIT）通过提示词模板让大模型直接编写 HTML/SVG，其 README 自认输出质量依赖模型且同一提示词可能排出不同布局。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify support editing diagrams offline without re-prompting the model?',
+        'Archify 是否支持不重跑大模型、直接离线手动微调图表？',
+      ],
+      answer: [
+        'Yes. Every native HTML diagram embeds offline Shift+E Direct Edit (movable dragging with magnetic alignment guides on 7 diagram families; labels-only editing on sequence, timeline, and waterfall to keep axes locked). Per-edit localStorage drafts are attempted when storage works, and you can export browser-only .patch.json records (separate from CLI build --patch). diagram-design has no built-in canvas editor.',
+        '支持。每份原生 HTML 图表都内置离线 Shift+E Direct Edit（7 类图型支持带磁吸参考线的 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式保持等比坐标）。存储可写时按提交自动保存 localStorage 草稿，并可导出浏览器侧 .patch.json（与 CLI build --patch 格式不同）。diagram-design 无内置画布编辑器。',
+      ],
+    },
+    {
+      question: [
+        'Can Archify export .excalidraw and editable .pptx decks?',
+        'Archify 能否导出 .excalidraw 和可编辑 .pptx 演示稿？',
+      ],
+      answer: [
+        'Yes. Native .excalidraw export works offline in both the Viewer and CLI (archify export-excalidraw). Editable PowerPoint (.pptx) Story decks are CLI-only via archify story pptx (not inside the browser Viewer menu). diagram-design supports Excalidraw import-only redrawing without .excalidraw or .pptx export, and needs local Python + Playwright for PNG/PDF rasterization.',
+        '可以。原生 .excalidraw 导出在查看器与 CLI（archify export-excalidraw）均可用。可编辑 PowerPoint（.pptx）Story 演示稿仅通过 CLI archify story pptx 提供（不在浏览器查看器菜单中）。diagram-design 对 Excalidraw 仅支持单向导入重绘，不支持导出 .excalidraw 或 .pptx，且 PNG/PDF 导出依赖本地 Python + Playwright。',
+      ],
+    },
+    {
+      question: [
+        'When should I still choose diagram-design instead of Archify?',
+        '什么情况下仍然应该选 diagram-design 而不是 Archify？',
+      ],
+      answer: [
+        'Choose diagram-design if you want its catalog of 54 stylized editorial prompt patterns, ultra-minimal static HTML/SVG with zero interactive toolbar chrome, or prefer MIT over Apache-2.0. Choose Archify for repeatable layout compilation, offline editing, 10 bundled Viewer locales, 8-language local static analysis, and archify-action PR drift checks.',
+        '如果你正需要它 54 种编辑风提示词模板里的特定插图样式、不含交互工具栏的极简静态 HTML/SVG，或更偏好 MIT 而非 Apache-2.0，选 diagram-design。若需要可重复编译布局、离线微调、10 套查看器语言、8 语言本地静态分析与 archify-action PR 防漂移门禁，选 Archify。',
+      ],
+    },
+  ],
+  'd2-alternative': [
+    {
+      question: [
+        'How does Archify compare to D2 v0.6.9 in the 5-tool Docker benchmark?',
+        '在五引擎 Docker 基准实测中，Archify 与 D2 v0.6.9 表现如何？',
+      ],
+      answer: [
+        'In the 2026-12-23 pinned Docker run (12 equivalent tasks), D2 v0.6.9 was 5.8× faster (99.02 ms vs 570.17 ms mean) and produced 7.7× smaller SVGs (26.5 KiB vs 203.4 KiB with embedded fonts and license notices). Archify scored higher strict zero-defect tasks (10/12 vs 9/12), half the edge crossings (2 vs 4), zero text overlaps (0 vs 4), higher canvas utilization (0.77 vs 0.51), and larger minimum desktop font (7.32 px vs 5.88 px at 1440×900).',
+        '在 2026-12-23 固定 Docker 12 项等价任务实测中，D2 v0.6.9 速度领先 5.8 倍（均值 99.02 ms vs 570.17 ms），SVG 小 7.7 倍（26.5 KiB vs 含内嵌字体和许可证的 203.4 KiB）。Archify 严格全零缺陷任务更多（10/12 vs 9/12）、交叉减半（2 vs 4）、文字重叠归零（0 vs 4）、画布利用率更高（0.77 vs 0.51），且 1440×900 最低投影字号更大（7.32 px vs 5.88 px）。',
+      ],
+    },
+    {
+      question: [
+        'Why do D2 diagrams sometimes render with tiny text on desktop screens?',
+        '为什么 D2 图表在桌面屏幕上有时显得字特别小？',
+      ],
+      answer: [
+        'Wide linear flows can stretch D2 aspect ratios sharply. On checkout-retry-loop (12 nodes, 15 edges), D2 v0.6.9 emitted a 3483×535 ribbon (6.51:1), scaling 16 px labels down to 5.88 px at 1440×900 and 5.29 px at 1280×720. On cicd-release-delivery, D2 output 2827×327 (8.65:1) with 0.357 canvas utilization. Archify kept both near 2.2–2.4:1 with 0.73 canvas utilization.',
+        '横向链路较长时，D2 容易拉出极宽带状画布。在 checkout-retry-loop（12 节点 / 15 边）上，D2 v0.6.9 输出了 3483×535（6.51:1），将 16 px 文字缩小至 5.88 px（@1440×900）与 5.29 px（@1280×720）；在 cicd-release-delivery 上输出 2827×327（8.65:1），画布利用率仅 0.357。Archify 将两图均保持在 2.2–2.4:1 与 0.73 画布利用率。',
+      ],
+    },
+    {
+      question: [
+        'Why are Archify baseline SVGs larger than D2 SVGs?',
+        '为什么 Archify 基线导出的 SVG 体积比 D2 大？',
+      ],
+      answer: [
+        'In the 2026-12-23 baseline run, Archify averaged 203.4 KiB (208,260 B) per standalone SVG because it embedded full offline WOFF2 fonts and full open-source license notices for cross-platform consistency. D2’s 26.5 KiB SVGs omit embedded fonts and license texts.',
+        '在 2026-12-23 基线实测中，Archify 独立 SVG 均值 203.4 KiB（208,260 B），主要因为内嵌了跨平台像素一致所需的完整离线 WOFF2 字体与开源许可证全文。D2 的 26.5 KiB SVG 不包含内嵌字体与许可证文本。',
+      ],
+    },
+    {
+      question: [
+        'When should I keep D2 instead of switching to Archify?',
+        '什么时候应该继续用 D2 而不是切换到 Archify？',
+      ],
+      answer: [
+        'Keep D2 when you write concise diagram-as-code files by hand, need sub-100 ms CLI builds in tight doc pipelines, or already standardize on .d2 syntax. Switch to Archify when coding agents author diagrams and teams need interactive offline HTML, Shift+E Direct Edit, 8-language local Code Analysis, .excalidraw export, or CLI .pptx Story decks.',
+        '当你习惯手写简洁 DSL、需要 <100 ms 的极速文档构建 CLI，或团队已统一 .d2 规范时，继续用 D2。当由 Coding Agent 出图且需要离线交互 HTML、Shift+E 微调、8 语言本地代码分析、.excalidraw 导出或 CLI .pptx 演示稿时，切换至 Archify。',
+      ],
+    },
+  ],
+  'plantuml-alternative': [
+    {
+      question: [
+        'How does Archify compare to PlantUML 1.2025.0 in the 5-tool Docker benchmark?',
+        '在五引擎 Docker 基准实测中，Archify 与 PlantUML 1.2025.0 表现如何？',
+      ],
+      answer: [
+        'Both tied at 10/12 strict zero-defect tasks with similar mean render times (Archify 570.17 ms vs PlantUML 543.95 ms). PlantUML was the sole engine with 0 edge crossings across all 12 tasks and averaged tiny 9.3 KiB SVGs, but recorded 1 text overlap (rate-limiter-state) and 1 clip (saas-tenancy-erd). Archify recorded 0 overlaps and 0 clips, with 2 crossings on pinned-grid dataflow tasks.',
+        '双方并列 10/12 严格全零缺陷，平均耗时接近（Archify 570.17 ms vs PlantUML 543.95 ms）。PlantUML 是全部 12 题中唯一达成 0 交叉的引擎，且 SVG 均值仅 9.3 KiB，但出现 1 处文字重叠（rate-limiter-state）与 1 处裁切（saas-tenancy-erd）。Archify 实测 0 重叠、0 裁切，2 处交叉均发生在固定格 dataflow 任务。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify require Java, JVM, or Graphviz like PlantUML?',
+        'Archify 是否像 PlantUML 一样依赖 Java、JVM 或 Graphviz？',
+      ],
+      answer: [
+        'No. Archify runs on Node.js with zero JVM or Graphviz requirement, making it much lighter to run inside coding agent containers (Claude Code, Codex, Cursor) and CI runners.',
+        '不需要。Archify 基于 Node.js 运行，零 JVM 与 Graphviz 依赖，更适合轻量化的 Coding Agent 容器（Claude Code、Codex、Cursor）与 CI Runner。',
+      ],
+    },
+    {
+      question: [
+        'Can PlantUML output interactive HTML or Shift+E Direct Edit like Archify?',
+        'PlantUML 能像 Archify 一样输出可交互 HTML 和 Shift+E 离线微调吗？',
+      ],
+      answer: [
+        'No. PlantUML outputs static SVG/PNG/text from .puml source files; adjusting layout requires editing skinparam directives and re-running the JVM. Archify outputs self-contained interactive HTML with Search, Reach, Route, offline Shift+E Direct Edit (7 movable families, 3 labels-only), browser-only .patch.json export, .excalidraw export, and CLI-only .pptx Story decks.',
+        '不能。PlantUML 从 .puml 生成静态 SVG/PNG/文本，调整布局需改 skinparam 并重跑 JVM。Archify 输出自带搜索、Reach、Route 的单文件交互 HTML，内置离线 Shift+E Direct Edit（7 类可移、3 类 labels 锁定）、浏览器侧 .patch.json 导出、.excalidraw 导出与仅 CLI .pptx 演示稿。',
+      ],
+    },
+    {
+      question: [
+        'When should teams stay on PlantUML?',
+        '什么情况下团队应该继续留在 PlantUML？',
+      ],
+      answer: [
+        'Stay on PlantUML if you rely on decades of IDE/Confluence/AsciiDoc plugins, write UML use-case/deployment/timing specs not covered by Archify’s 10 native types, or prioritize 9.3 KiB static SVGs and zero-crossing Graphviz/Smetana layouts.',
+        '如果团队高度依赖成熟的 IDE/Confluence/AsciiDoc 插件、需要用例图/部署图/定时图等 Archify 10 种原生图型之外的 UML 记法，或把 9.3 KiB 静态 SVG 与零交叉布局排在首位，请继续使用 PlantUML。',
+      ],
+    },
+  ],
+  benchmark: [
+    {
+      question: [
+        'Which engine won the 5-tool × 12-task pinned Docker benchmark?',
+        '在 5 引擎 × 12 任务固定 Docker 基准实测中，哪个工具得分最高？',
+      ],
+      answer: [
+        'In the 2026-12-23 baseline run (report.json, equivalencePassed: 12/12), Archify and PlantUML tied for the highest strict zero-defect score at 10/12 (ahead of D2 9/12, Graphviz 9/12, and Mermaid CLI 2/12 when counting unmeasured foreignObject texts). Each tool led a different dimension: Graphviz won speed (13.42 ms) and SVG size (8.2 KiB); PlantUML won zero crossings (0); Archify won zero overlaps (0) and zero clips (0) with interactive HTML.',
+        '在 2026-12-23 基线实测（report.json，equivalencePassed: 12/12）中，Archify 与 PlantUML 以 10/12 并列严格全零缺陷第一（领先 D2 9/12、Graphviz 9/12，以及计入 foreignObject 盲区后的 Mermaid CLI 2/12）。各引擎各有所长：Graphviz 赢得速度（13.42 ms）与最小体积（8.2 KiB）；PlantUML 唯一 0 交叉；Archify 达成 0 重叠、0 裁切并提供交互式 HTML。',
+      ],
+    },
+    {
+      question: [
+        'Why did Mermaid CLI score only 2/12 strict zero-defect despite 0 measured text overlaps?',
+        '为什么 Mermaid CLI 实测文字重叠为 0，严格全零缺陷却只有 2/12？',
+      ],
+      answer: [
+        'Static SVG bounding-box checks only measure <text> elements. Despite passing htmlLabels: false, Mermaid 11.4.2 emitted 129 <foreignObject> HTML label boxes across 10 of 12 diagrams (plus 6 clips and 4 crossings), leaving only its 2 sequence diagrams free of blind spots and geometry defects.',
+        '静态 SVG 几何检测只测量 <text> 元素。尽管传入了 htmlLabels: false，Mermaid 11.4.2 仍在 10/12 张图中输出了 129 个 <foreignObject> HTML 文本框（另含 6 处裁切与 4 处交叉），仅 2 张时序图没有盲区与几何缺陷。',
+      ],
+    },
+    {
+      question: [
+        'How can I reproduce the 5-tool benchmark and replay results locally?',
+        '如何在本地复现五引擎基准与版本回放测试？',
+      ],
+      answer: [
+        'Both benchmarks are open-source in tt-a1i/archify. Use benchmarks/cross-tool/ in Docker to re-run all 5 engines across the 12 equivalent tasks (report.json), and run replay-corpus.mjs to verify Archify’s deterministic v3.3.5 → v3.4.0 replay across the 41 built-in examples.',
+        '两组基准均在 tt-a1i/archify 仓库开源：使用 benchmarks/cross-tool/ 的 Docker 环境可重跑 5 大引擎 × 12 项等价任务（生成 report.json），运行 replay-corpus.mjs 可复现 Archify v3.3.5 → v3.4.0 在 41 份内置示例上的确定性回放。',
+      ],
+    },
+  ],
+  compare: [
+    {
+      question: [
+        'Which open-source AI architecture diagram tool supports offline editing after generation?',
+        '哪款开源 AI 架构图工具支持在生成后直接离线手动编辑？',
+      ],
+      answer: [
+        'Archify (tt-a1i/archify, Apache-2.0) embeds offline Shift+E Direct Edit directly inside every generated native HTML diagram (movable node dragging on 7 families; labels-only editing on sequence, timeline, and waterfall to lock axes), with per-edit localStorage drafts when writable and browser-only .patch.json export. For full blank-canvas manual authoring, pair it with draw.io or export native .excalidraw.',
+        'Archify（tt-a1i/archify，Apache-2.0）在每份原生 HTML 图表内都内置了离线 Shift+E Direct Edit（7 类图型支持 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式），存储可写时按提交保存 localStorage 草稿并支持浏览器侧 .patch.json 导出。若需空白画布自由手绘，可搭配 draw.io 或直接导出原生 .excalidraw。',
+      ],
+    },
+    {
+      question: [
+        'How does Archify compare to Mermaid, draw.io, Excalidraw, D2, PlantUML, and diagram-design?',
+        'Archify 与 Mermaid、draw.io、Excalidraw、D2、PlantUML 及 diagram-design 怎么选？',
+      ],
+      answer: [
+        'Keep Mermaid for inline GitHub/Notion Markdown; draw.io for Visio-style manual XML canvases; Excalidraw for real-time multiplayer whiteboards; D2 for ultra-fast hand-authored DSLs; PlantUML for mature JVM/UML plugins and tiny zero-crossing SVGs; and diagram-design for prompt-driven editorial templates. Pick Archify when coding agents generate diagrams from prompts or codebases and teams need deterministic routing, interactive HTML, Shift+E editing, .excalidraw/CLI .pptx exports, and CI drift checks.',
+        '内嵌 GitHub/Notion Markdown 选 Mermaid；Visio 式手动画布选 draw.io；多人实时白板选 Excalidraw；极速手写 DSL 选 D2；成熟 JVM/UML 插件与极小零交叉 SVG 选 PlantUML；纯提示词编辑风模板选 diagram-design。由 Coding Agent 从需求或代码库出图，并要求确定性布线、交互 HTML、Shift+E 微调、.excalidraw/CLI .pptx 导出及 CI 防漂移时，选 Archify。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify upload private source code to an Archify cloud service?',
+        'Archify 会把私有源码上传到 Archify 云端吗？',
+      ],
+      answer: [
+        'No. Archify is Apache-2.0 open source with no Archify cloud backend; its 8-language static Code Analysis runs locally on your machine. When you run Archify inside a coding agent (such as Claude Code, Codex, or Cursor), any context sent to that model follows your configured provider’s privacy policy.',
+        '不会。Archify 采用 Apache-2.0 开源协议，没有任何 Archify 云端后端，8 语言静态代码分析 100% 在本地运行。当你通过 Claude Code、Codex 或 Cursor 等 Agent 调用时，发送给模型的上下文遵循你所配置模型服务商的隐私政策。',
+      ],
+    },
+  ],
+  'c4-diagram-alternative': [
+    {
+      question: [
+        'Does Archify include a native 4-level C4 metamodel like Structurizr or LikeC4?',
+        'Archify 是否内置像 Structurizr 或 LikeC4 那样的原生四级 C4 元模型？',
+      ],
+      answer: [
+        'No. Archify does not ship a typed C4 workspace compiler or automatic Context-to-Code zoom hierarchy. Instead, teams link multiple offline HTML diagrams together with href or drilldowns attributes and meta.parentHref back-navigation — avoiding hand-maintained DSL files while keeping every diagram source-cited.',
+        '没有。Archify 不提供类型化 C4 工作区编译器或自动四级缩放层级。团队可以通过 href / drilldowns 属性与 meta.parentHref 返回导航将多份离线 HTML 架构图串联起来——无需手工维护 DSL 文件，同时保留每张图的固定提交源码引用。',
+      ],
+    },
+    {
+      question: [
+        'When should I keep Structurizr DSL, LikeC4, or IcePanel instead of switching to Archify?',
+        '什么时候应该继续使用 Structurizr DSL、LikeC4 或 IcePanel，而不是换成 Archify？',
+      ],
+      answer: [
+        'Keep Structurizr DSL or LikeC4 when one shared Git-versioned model must generate dozens of synchronized C4 views with strict ID governance. Keep IcePanel when product and architecture teams need a hosted cloud workspace with RBAC, live multiplayer editing, and comments. Pick Archify for on-demand AI agent maps directly from codebases with zero DSL upkeep.',
+        '当需要由同一份 Git 版本化模型严格约束 ID 并同步生成数十张 C4 视图时，继续使用 Structurizr DSL 或 LikeC4；需要云端多人协作、RBAC 与评论串时，继续使用 IcePanel；希望 AI Agent 直接从代码库按需出图且零 DSL 维护成本时，选择 Archify。',
+      ],
+    },
+    {
+      question: [
+        'How does Archify detect architecture drift in CI compared to C4-PlantUML?',
+        '与 C4-PlantUML 相比，Archify 如何在 CI 中检测架构漂移？',
+      ],
+      answer: [
+        'Official archify-action (integrations/github-action/action.yml) runs static Code Analysis directly on source code for ts, py, java, and kotlin and supports fail-on-drift plus sticky PR comments without maintaining a separate C4 DSL file. Locally, archify code-analysis prepare covers 8 languages including Go, Rust, C, and C++.',
+        '官方 archify-action（integrations/github-action/action.yml）直接针对 ts、py、java 与 kotlin 源码执行静态代码分析，支持 fail-on-drift 与黏性 PR 评论，无需另行维护 C4 DSL。本地 archify code-analysis prepare 额外支持 Go、Rust、C 与 C++（共 8 语言）。',
+      ],
+    },
+  ],
+  'ai-flowchart-generator': [
+    {
+      question: [
+        'Can I try Archify as a free AI flowchart generator without installing anything?',
+        '不安装任何东西也能免费体验 Archify 画流程图吗？',
+      ],
+      answer: [
+        'Yes. Open https://archify.si/mermaid-editor in any browser to paste a Mermaid flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline, switch between 8 presets (4 hand-drawn), and use Shift+E Direct Edit and download editable HTML, SVG or .excalidraw 100% client-side. Install the full Archify Skill (Apache-2.0) to unlock plain-language authoring and real-browser layout checks.',
+        '可以。在任意浏览器打开 https://archify.si/mermaid-editor，粘贴 Mermaid flowchart、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline，即可纯前端切换 8 套预设（含 4 套手绘风）、使用 Shift+E 微调并下载可编辑 HTML、SVG 或 .excalidraw。安装完整 Archify Skill（Apache-2.0）可解锁自然语言出图与真实浏览器检查。',
+      ],
+    },
+    {
+      question: [
+        'How did Archify perform on workflow flowcharts against Mermaid, D2, Graphviz, and PlantUML?',
+        '在工作流流程图基准实测中，Archify 对比 Mermaid、D2、Graphviz 和 PlantUML 表现如何？',
+      ],
+      answer: [
+        'Across all 3 workflow tasks in the 2026-12-23 Docker benchmark (checkout-retry-loop, cicd-release-delivery, multi-agent-orchestration), Archify achieved 0 crossings, 0 overlaps, 0 clips, and 0 unmeasured foreignObject labels in 530.82–742.84 ms (~3.3× faster overall than Mermaid CLI; 2.9–3.6× across tasks). PlantUML also achieved 3/3 zero defects with smaller SVGs (8–13 KB vs ~208 KB) and wider canvases.',
+        '在 2026-12-23 Docker 基准的全部 3 项工作流任务（checkout-retry-loop、cicd-release-delivery、multi-agent-orchestration）中，Archify 均实现 0 交叉、0 重叠、0 裁切与 0 未测 foreignObject 标签，耗时 530.82–742.84 ms（整体比 Mermaid CLI 快约 3.3 倍，单项区间 2.9–3.6×）。PlantUML 同样达成 3/3 全零缺陷，且 SVG 更小（8–13 KB vs ~208 KB），但输出画幅更宽。',
+      ],
+    },
+    {
+      question: [
+        'Can I manually drag flowchart boxes after AI generation?',
+        'AI 生成流程图后还能手动拖拽微调节点吗？',
+      ],
+      answer: [
+        'Yes. Both workflow and lifecycle diagrams run in movable mode under offline Shift+E Direct Edit inside standalone HTML. You can drag boxes with magnetic alignment guides, edit labels/styles, restore browser-local drafts when localStorage is available, and export .patch.json without overwriting source files.',
+        '可以。workflow 与 lifecycle 图型在独立 HTML 内均处于离线 Shift+E Direct Edit 的 movable 可拖拽模式，支持磁吸对齐拖拽、改文案/样式、在 localStorage 可写时恢复浏览器草稿，以及导出 .patch.json 且不覆写磁盘源文件。',
+      ],
+    },
+  ],
+  'ai-er-diagram-generator': [
+    {
+      question: [
+        'Which diagram engine had zero defects on the saas-tenancy-erd benchmark?',
+        '在 saas-tenancy-erd 基准实测中，哪个引擎实现了零缺陷？',
+      ],
+      answer: [
+        'In the 2026-12-23 5-tool Docker benchmark (report.json), Archify was the only engine out of 5 to score 0 crossings, 0 text overlaps, 0 clips, and 0 unmeasured foreignObject labels on saas-tenancy-erd (359.92 ms, 5.4× faster than Mermaid CLI). Mermaid had 1 crossing and 55 foreignObject labels; D2 had 1 crossing and 4 overlaps; Graphviz had 1 crossing and 12 overlaps; PlantUML had 1 clip.',
+        '在 2026-12-23 五引擎 Docker 实测（report.json）的 saas-tenancy-erd 任务中，Archify 是唯一实现 0 交叉、0 文本重叠、0 裁切与 0 未测 foreignObject 标签的引擎（359.92 ms，比 Mermaid CLI 快 5.4 倍）。Mermaid 有 1 处交叉与 55 个 foreignObject 标签；D2 有 1 交叉与 4 重叠；Graphviz 有 1 交叉与 12 重叠；PlantUML 有 1 处裁切。',
+      ],
+    },
+    {
+      question: [
+        'Does the online /mermaid-editor support erDiagram?',
+        '在线 /mermaid-editor 支持 erDiagram 吗？',
+      ],
+      answer: [
+        'Yes. Paste erDiagram into /mermaid-editor to render it locally, adjust tables with Shift+E and export editable HTML.',
+        '支持。在 /mermaid-editor 中粘贴 erDiagram 即可本地渲染，用 Shift+E 调整表格并导出可编辑 HTML。',
+      ],
+    },
+    {
+      question: [
+        'Can I generate ER diagrams for private schemas without uploading them to a cloud tool?',
+        '不把表结构上传到云端工具也能生成私有数据库 ER 图吗？',
+      ],
+      answer: [
+        'Yes. Archify is Apache-2.0 open source with no cloud backend or upload API; rendering, browser validation, Shift+E Direct Edit (erd is a movable type), and .excalidraw export run locally. Any SQL/Prisma text sent to an AI coding agent follows your configured model provider’s privacy policy (or stays fully local with Ollama/vLLM).',
+        '可以。Archify 采用 Apache-2.0 协议，没有云端后端或上传接口；渲染、浏览器校验、Shift+E 拖拽微调（erd 属于 movable 图型）与 .excalidraw 导出均在本地完成。发送给 AI Coding Agent 的 SQL/Prisma 文本遵循你配置的模型提供方隐私政策（配合 Ollama/vLLM 可全本地运行）。',
       ],
     },
   ],

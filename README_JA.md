@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI エージェントで図を作成。アイデア、文書、コードから、検証済みのインタラクティブな HTML を生成します。</h3>
+<h3 align="center">AI エージェント向け・インタラクティブかつ編集可能な図表ツール — アイデアやドキュメント、コードを、オフライン <code>Shift+E</code> Direct Edit 対応の検証済み HTML ビジュアルに変換します。</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — インタラクティブな図" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — インタラクティブで編集可能な図" width="960" /></p>
 
 <p align="center"><strong>公式リンク：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify は無料のオープンソースプロジェクトです。第三者のオンラインサービスや有料プランは各運営者が提供するもので、Archify の公式サービスではありません。 <a href="#official-services">詳細 →</a></p>
 
 <p align="center">Claude Code、Codex、Cursor、Devin にアイデアを伝えたり、文書やリポジトリを渡したりすると、Archify が図を生成して検証します。出力は単独で開ける HTML ファイルです。オフラインで図をたどり、編集して共有できます。複雑なテーマの解説や旅行の日程、学習マップも 1 ページにまとめられます。</p>
 
-<p align="center"><strong>10 種類の図 · オフラインで使える Direct Edit · 8 種類のプリセット（手描き風 4 種類） · .excalidraw と .pptx への書き出し · Kotlin を含む 8 言語のコード診断（Code Analysis） · archify-action で CI 実行時に差分を検出 · Viewer は 10 言語に対応 · 1 ページ解説</strong></p>
+<p align="center"><strong>10 種類の図 · オフラインで使える Shift+E Direct Edit · 8 種類のプリセット（手描き風 4 種類） · .excalidraw と .pptx への書き出し · Kotlin を含む 8 言語のコード診断（Code Analysis） · archify-action で CI 実行時に差分を検出 · Viewer は 10 言語に対応 · 1 ページ解説</strong></p>
+
+<p align="center"><strong>ブラウザで試す（インストール不要）：</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid エディタを開く →</strong></a> — Mermaid 図（<code>flowchart</code>・<code>sequenceDiagram</code>・<code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>）を貼り付けるだけで、インストールやアップロード不要でクリーンな編集可能な HTML、決定論的 SVG + <code>.excalidraw</code> にブラウザ内で変換できます。</p>
 
 <p align="center">コミュニティが何を作っているかを見て、自分なら次に何を作れるかを考えてみてください。</p>
 
@@ -87,7 +89,7 @@ https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sponsors/yuzuapi-logo-dark.svg" />
   <img src="docs/assets/sponsors/yuzuapi-logo-light.svg" alt="Yuzuapi 柚子API" width="200" />
 </picture></a><br/><strong><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi</a></strong></td>
-<td>Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x. We show 24-hour connectivity for every model, and our troubleshooting guide helps you get set up smoothly. Pay-as-you-go billing with dependable after-sales support. Sign up through Archify to get an exclusive $0.5 trial credit.<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Get started with Yuzuapi →</a></td>
+<td>Yuzu API は、エンタープライズ級の安定性とリクエスト単位で追跡可能なサポートを備えた、開発者向けの API 中継サービスです。Claude モデルは公式料金の 0.2 倍から、Codex モデルは 0.1 倍から利用できます。すべてのモデルで 24 時間の接続状況を公開しており、トラブルシューティングガイドでスムーズに導入できます。従量課金と信頼できるアフターサポートを提供し、Archify 経由での登録で限定の $0.5 トライアルクレジットを受け取れます。<br/><br/><a href="https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF">Yuzuapi を始める →</a></td>
 </tr>
 </table>
 

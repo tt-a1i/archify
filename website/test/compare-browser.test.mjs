@@ -78,7 +78,7 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
       assert.equal(layout.lang, lang === 'zh' ? 'zh-Hans' : 'en');
       assert.equal(layout.h1, 1);
       assert.equal(layout.rows, 9, 'header plus eight comparison dimensions');
-      assert.equal(layout.toc, 5);
+      assert.equal(layout.toc, 6);
       assert.ok(layout.pageOverflow <= 0, `${lang} ${width}: the page must not overflow`);
       if (width === 320) assert.ok(layout.tableOverflow > 0, `${lang}: the wide table scrolls inside its own box`);
       else assert.ok(layout.tableOverflow <= 1, `${lang}: the table fits the desktop column`);
