@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Dashboard request on a cache hit",
+    "output": "cache-hit.html",
+    "viewBox": [
+      1080,
+      580
+    ],
+    "column_fit": "spread",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "User",
+      "sublabel": "browser session"
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web App",
+      "sublabel": "React UI"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "API",
+      "sublabel": "request handler"
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Auth",
+      "sublabel": "JWT verify"
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "cache"
+    },
+    {
+      "id": "trace",
+      "type": "messagebus",
+      "label": "Trace",
+      "sublabel": "async event"
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 250,
+      "label": "Request"
+    },
+    {
+      "from": 260,
+      "to": 315,
+      "label": "Cache hit"
+    },
+    {
+      "from": 325,
+      "to": 425,
+      "label": "Response + trace"
+    }
+  ],
+  "messages": [
+    {
+      "id": "open-page",
+      "from": "user",
+      "to": "web",
+      "y": 160,
+      "label": "open page",
+      "variant": "default"
+    },
+    {
+      "id": "dashboard-request",
+      "from": "web",
+      "to": "api",
+      "y": 185,
+      "label": "GET /dashboard",
+      "variant": "emphasis"
+    },
+    {
+      "id": "verify-jwt",
+      "from": "api",
+      "to": "auth",
+      "y": 210,
+      "label": "verify JWT",
+      "variant": "security"
+    },
+    {
+      "id": "auth-claims",
+      "from": "auth",
+      "to": "api",
+      "y": 238,
+      "label": "claims ok",
+      "variant": "return"
+    },
+    {
+      "id": "cache-read",
+      "from": "api",
+      "to": "redis",
+      "y": 270,
+      "label": "read cache",
+      "variant": "default"
+    },
+    {
+      "id": "cache-hit",
+      "from": "redis",
+      "to": "api",
+      "y": 298,
+      "label": "hit: dashboard JSON",
+      "variant": "return"
+    },
+    {
+      "id": "trace-emit",
+      "from": "api",
+      "to": "trace",
+      "y": 358,
+      "label": "emit trace",
+      "variant": "dashed"
+    },
+    {
+      "id": "dashboard-response",
+      "from": "api",
+      "to": "web",
+      "y": 383,
+      "label": "200 JSON",
+      "variant": "return"
+    },
+    {
+      "id": "page-render",
+      "from": "web",
+      "to": "user",
+      "y": 408,
+      "label": "render",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "web",
+      "from": 180,
+      "to": 414,
+      "type": "frontend"
+    },
+    {
+      "participant": "api",
+      "from": 185,
+      "to": 390,
+      "type": "backend"
+    },
+    {
+      "participant": "auth",
+      "from": 205,
+      "to": 244,
+      "type": "security"
+    },
+    {
+      "participant": "redis",
+      "from": 265,
+      "to": 304,
+      "type": "database"
+    },
+    {
+      "participant": "trace",
+      "from": 353,
+      "to": 389,
+      "type": "messagebus"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Cache hit",
+      "items": [
+        "The browser requests the dashboard",
+        "The API verifies the JWT before it reads Redis",
+        "Redis returns the cached dashboard"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Skipped work",
+      "items": [
+        "No profile or metrics query reaches Postgres",
+        "The API skips the cache refill",
+        "The browser still receives a 200 JSON response"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Async Trace",
+      "items": [
+        "Trace emission is dashed and secondary",
+        "It does not block the response path",
+        "The diagram separates user-facing latency from observability"
+      ]
+    }
+  ]
+}
