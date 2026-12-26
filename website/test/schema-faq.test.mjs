@@ -54,7 +54,7 @@ test('every page graph binds the software entity, public source, and license wit
     const source = nodeOf(schema, 'SoftwareSourceCode');
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
-    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
+    assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
     if (article) {
       assert.equal(article.about['@id'], app['@id']);
       assert.equal(article.author['@id'], org['@id']);
@@ -123,6 +123,9 @@ test('built graphs describe software features and the localized Home-to-page nav
     'diagram-design-alternative': ['diagram-design Alternative', 'diagram-design 替代方案'],
     'd2-alternative': ['D2 Alternative', 'D2 替代方案'],
     'plantuml-alternative': ['PlantUML Alternative', 'PlantUML 替代方案'],
+    'c4-diagram-alternative': ['C4 Diagram Alternative', 'C4 架构图替代方案'],
+    'ai-flowchart-generator': ['AI Flowchart Generator', 'AI 流程图生成器'],
+    'ai-er-diagram-generator': ['AI ER Diagram Generator', 'AI ER 图生成器'],
     'codebase-architecture-diagram': ['Codebase Architecture Diagram', '代码库架构图'],
     'cursor-diagrams': ['Cursor Diagrams', 'Cursor 架构图指南'],
     'architecture-diagram-examples': ['Architecture Diagram Examples', '架构图示例库'],

@@ -62,6 +62,18 @@ const descriptions = {
     en: ['PlantUML Alternative: No-JVM AI Diagrams — Archify', 'Archify vs PlantUML 1.2025.0 (12-task Docker run): both 10/12 zero-defect; PlantUML leads 0 crossings & 9.3 KiB SVG, Archify adds 0 overlaps, no JVM & Shift+E.'],
     zh: ['PlantUML 替代方案：免 JVM 的 AI 架构图与实测 — Archify', '基于 2026-12-23 固定 Docker 12 任务实测对比 Archify 与 PlantUML 1.2025.0：双方并列 10/12 全零缺陷；如实认可 PlantUML 0 交叉与 9.3 KiB 体积优势，详解 Archify 免 JVM、零重叠与离线 Shift+E 微调。'],
   },
+  'c4-diagram-alternative': {
+    en: ['C4 Diagram Alternative: Structurizr & LikeC4 — Archify', 'Archify vs Structurizr, LikeC4, C4-PlantUML & IcePanel: interactive HTML maps, drilldown links, local 8-language analysis & honest C4 limits.'],
+    zh: ['C4 架构图替代方案：对比 Structurizr、LikeC4 与 IcePanel — Archify', '对比 Archify（Apache-2.0）与 Structurizr、LikeC4、C4-PlantUML 及 IcePanel：如实说明无原生四级缩放 C4 模型，详解 drilldowns 钻取跳转、8 语言本地分析、离线 Shift+E 微调与 PR 防漂移 CI。'],
+  },
+  'ai-flowchart-generator': {
+    en: ['AI Flowchart Generator for Developers (Free) — Archify', 'Free Apache-2.0 AI flowchart generator for Claude Code, Codex & Cursor: 3/3 zero-defect workflow runs, Shift+E editing, .excalidraw & /mermaid-editor.'],
+    zh: ['AI 流程图生成器推荐：防重叠、可离线微调 — Archify', '免费开源（Apache-2.0）AI 流程图生成器：3 项工作流基准实测全零交叉/重叠/裁切，支持离线 Shift+E 拖拽微调、4 套手绘风预设、.excalidraw 导出与纯前端 /mermaid-editor，客观对比 Mermaid 与 ProcessOn。'],
+  },
+  'ai-er-diagram-generator': {
+    en: ['AI ER Diagram Generator & Schema Benchmark — Archify', 'Free local-first AI ER diagram generator: sole 0/0/0/0 engine on saas-tenancy-erd vs Mermaid, D2, Graphviz & PlantUML, plus Shift+E & .excalidraw.'],
+    zh: ['AI 数据库 ER 图生成器：五引擎唯一零缺陷 — Archify', '免费开源本地优先 AI 数据库 ER 图生成器：在 saas-tenancy-erd 五引擎实测中唯一达成零交叉、零重叠、零裁切与零 foreignObject，支持私有表结构零上传、Shift+E 拖拽微调与原生 .excalidraw 导出，客观对比 Mermaid 与 D2。'],
+  },
   'codebase-architecture-diagram': {
     en: ['Generate Architecture Diagrams from Any Codebase — Archify', 'Generate interactive architecture diagrams locally in Claude Code, Codex & Cursor: zero-upload 8-language analysis, file:line links & archify-action drift CI.'],
     zh: ['从任意代码库本地生成交互式架构图（Claude Code / Codex / Cursor）— Archify', '在 Claude Code、Codex、Cursor 中 100% 本地从代码库生成交互式架构图：零上传 8 语言静态分析（含 Kotlin）、file:line 源码溯源、固定提交开源案例与 archify-action 防漂移门禁，客观对比 GitDiagram 与 DeepWiki。'],
@@ -144,7 +156,7 @@ const sourceCasePublishedDates = {
   'cases/gemini-cli-policy-trust-sandbox': '2026-12-10',
   'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
 };
-const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-25' },
@@ -155,6 +167,9 @@ export const articleDates = {
   'diagram-design-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'd2-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'plantuml-alternative': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
+  'c4-diagram-alternative': { datePublished: '2026-12-26', dateModified: '2026-12-26' },
+  'ai-flowchart-generator': { datePublished: '2026-12-26', dateModified: '2026-12-26' },
+  'ai-er-diagram-generator': { datePublished: '2026-12-26', dateModified: '2026-12-26' },
   'codebase-architecture-diagram': { datePublished: '2026-12-24', dateModified: '2026-12-24' },
   'cursor-diagrams': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
   'architecture-diagram-examples': { datePublished: '2026-12-25', dateModified: '2026-12-25' },
@@ -194,6 +209,9 @@ const breadcrumbNames = {
   'diagram-design-alternative': { en: 'diagram-design Alternative', zh: 'diagram-design 替代方案' },
   'd2-alternative': { en: 'D2 Alternative', zh: 'D2 替代方案' },
   'plantuml-alternative': { en: 'PlantUML Alternative', zh: 'PlantUML 替代方案' },
+  'c4-diagram-alternative': { en: 'C4 Diagram Alternative', zh: 'C4 架构图替代方案' },
+  'ai-flowchart-generator': { en: 'AI Flowchart Generator', zh: 'AI 流程图生成器' },
+  'ai-er-diagram-generator': { en: 'AI ER Diagram Generator', zh: 'AI ER 图生成器' },
   'codebase-architecture-diagram': { en: 'Codebase Architecture Diagram', zh: '代码库架构图' },
   'cursor-diagrams': { en: 'Cursor Diagrams', zh: 'Cursor 架构图指南' },
   'architecture-diagram-examples': { en: 'Architecture Diagram Examples', zh: '架构图示例库' },
