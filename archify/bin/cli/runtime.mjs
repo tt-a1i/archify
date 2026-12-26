@@ -609,8 +609,30 @@ const COMPOSITION_FIXES = {
   'composition/short-interior-segment': ['if authored via/route/channelX/channelY controls exist and are not required by the user, remove them to let the renderer re-plan; otherwise preserve that intent and move the route/channel/via point so every interior turn has at least 16px'],
 };
 
-function checkerDiagnostics(checker) {
+const ZERO_PIXEL_WORKFLOW_FIXES = {
+  'composition/proper-crossing': ['order independent branches consistently across lanes so their edges do not cross (keep normal steps out of exception lanes)'],
+  'composition/ambiguous-corridor': ['separate unrelated handoffs into different columns or reorder independent steps within their lanes'],
+};
+
+function isZeroPixelWorkflow(type, specification) {
+  if (type !== 'workflow' || !specification) return false;
+  try {
+    const doc = typeof specification === 'string' || Buffer.isBuffer(specification)
+      ? JSON.parse(specification.toString('utf8'))
+      : specification;
+    return Array.isArray(doc?.edges) && !doc.edges.some(edge => (
+      Array.isArray(edge?.via)
+      || edge?.channelX !== undefined
+      || edge?.channelY !== undefined
+    ));
+  } catch {
+    return false;
+  }
+}
+
+function checkerDiagnostics(checker, { type, specification } = {}) {
   if (checker?.family === 'explainer' && checker.diagnostics?.some(entry => entry.severity === 'error')) return checker.diagnostics.filter(entry => entry.severity === 'error').map(entry => diagnostic(entry));
+  const zeroPixelWorkflow = isZeroPixelWorkflow(type, specification);
   const diagnostics = [];
   for (const issue of checker?.composition?.issues || []) {
     if (issue.severity !== 'error') continue;
@@ -621,7 +643,7 @@ function checkerDiagnostics(checker) {
       message: `Final artifact failed ${code}.`,
       subject: relationship ? { relationship } : { check: 'composition', ...(nodeId ? { nodeId } : {}) },
       evidence,
-      supportedFixes: compositionFixes(issue),
+      supportedFixes: compositionFixes(issue, { zeroPixelWorkflow }),
     }));
   }
   for (const check of checker?.checks || []) {
@@ -656,9 +678,10 @@ function checkerDiagnostics(checker) {
   })];
 }
 
-function compositionFixes(issue) {
+function compositionFixes(issue, { zeroPixelWorkflow = false } = {}) {
   if (issue.code === 'composition/viewport-height') return [String(issue.detail || '').replace(/^\[[^\]]+\]\s*/, '')];
   if (issue.code === 'composition/crossing-analysis-budget') return issue.supportedFixes || [];
+  if (zeroPixelWorkflow && Object.hasOwn(ZERO_PIXEL_WORKFLOW_FIXES, issue.code)) return ZERO_PIXEL_WORKFLOW_FIXES[issue.code];
   if (issue.code !== 'composition/desktop-readability') return COMPOSITION_FIXES[issue.code] || [];
   const sourceFontPx = Number(issue.sourceFontPx);
   const actualBudgetPx = Number(issue.availableDiagramWidth);
