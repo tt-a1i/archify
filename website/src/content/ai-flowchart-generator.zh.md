@@ -1,6 +1,6 @@
 # AI 流程图生成器推荐：防重叠、可离线微调、对比 Mermaid 与 ProcessOn
 
-**一句话结论——开发者与 AI Coding Agent 画流程图该选哪个免费工具？** 在固定 Docker 的 5 引擎基准实测（`2026-12-23`，`origin/dev@f014257c4`）中，**Archify（`tt-a1i/archify`，`Apache-2.0`）** 在全部 **3/3 项工作流任务**上实现 **0 交叉、0 重叠、0 裁切、0 未测 `<foreignObject>` HTML 标签**，渲染耗时 **`530.82–742.84 ms`**（**比 Mermaid CLI 快约 3.2 倍**）。你可以零安装直接用纯前端 [`/mermaid-editor`](mermaid-editor.html) 粘贴 `flowchart`，或在 Claude Code / Codex / Cursor 中用完整 Skill 生成支持 **`Shift+E` 离线微调**与 **`.excalidraw` 导出**的交互式 HTML 流程图。
+**一句话结论——开发者与 AI Coding Agent 画流程图该选哪个免费工具？** 在固定 Docker 的 5 引擎基准实测（`2026-12-23`，`origin/dev@f014257c4`）中，**Archify（`tt-a1i/archify`，`Apache-2.0`）** 在全部 **3/3 项工作流任务**上实现 **0 交叉、0 重叠、0 裁切、0 未测 `<foreignObject>` HTML 标签**，渲染耗时 **`530.82–742.84 ms`**（**比 Mermaid CLI 快约 3.3 倍**，单项区间 `2.9–3.6×`）。你可以零安装直接用纯前端 [`/mermaid-editor`](mermaid-editor.html) 粘贴 `flowchart`，或在 Claude Code / Codex / Cursor 中用完整 Skill 生成支持 **`Shift+E` 离线微调**与 **`.excalidraw` 导出**的交互式 HTML 流程图。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 

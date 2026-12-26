@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="ai-er-diagram-generator" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="ai-er-diagram-generator" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '数据库指南 · AI ER 图生成器' : 'Database guide · AI ER diagram generator'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 基于 2026-12-23 五引擎 Docker 实测（saas-tenancy-erd 全量数据），保护私有表结构不上传。` : `Archify v${productVersion} · ${channel} · Grounded in the 2026-12-23 5-tool Docker run (saas-tenancy-erd), built for private local schema reviews.`}</p>

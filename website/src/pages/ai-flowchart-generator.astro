@@ -18,13 +18,13 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
 const kpis = lang === 'zh'
   ? [
       { value: '3 / 3', label: '工作流全零缺陷', sub: '0 交叉 / 0 重叠 / 0 裁切' },
-      { value: '~3.2× 更快', label: '对比 Mermaid CLI', sub: '531–743 ms vs 1893–2148 ms' },
+      { value: '~3.3× 更快', label: '对比 Mermaid CLI', sub: '2.9–3.6× · 531–743 vs 1893–2148 ms' },
       { value: 'Shift+E', label: '离线磁吸拖拽微调', sub: 'workflow & lifecycle 均支持' },
       { value: '8 套预设', label: '含 4 套手绘风', sub: '支持 .excalidraw 导出' },
     ]
   : [
       { value: '3 / 3', label: 'Zero-defect workflows', sub: '0 cross / 0 overlap / 0 clip' },
-      { value: '~3.2× faster', label: 'vs Mermaid CLI', sub: '531–743 ms vs 1893–2148 ms' },
+      { value: '~3.3× faster', label: 'vs Mermaid CLI', sub: '2.9–3.6× · 531–743 vs 1893–2148 ms' },
       { value: 'Shift+E', label: 'Offline Direct Edit', sub: 'Both workflow & lifecycle' },
       { value: '8 presets', label: 'Incl. 4 hand-drawn', sub: 'Native .excalidraw export' },
     ];
@@ -32,7 +32,7 @@ const kpis = lang === 'zh'
 <SiteLayout page="ai-flowchart-generator" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="ai-flowchart-generator" />
-  <main class="agent-guide">
+  <main class="agent-guide agent-guide--wide-tables">
     <header class="article-meta">
       <p>{lang === 'zh' ? '场景指南 · AI 流程图生成器' : 'Workflow guide · AI flowchart generator'}</p>
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 基于 2026-12-23 五引擎 Docker 实测（3 项工作流任务全量数据），兼顾零安装预览与离线编辑。` : `Archify v${productVersion} · ${channel} · Grounded in the 2026-12-23 5-tool Docker run across all 3 workflow tasks, plus client-side preview.`}</p>

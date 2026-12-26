@@ -394,6 +394,8 @@ const specs = [
       '742.84',
       '530.82',
       '549.68',
+      '3.3',
+      '2.9–3.6×',
       'ProcessOn',
       'Shift+E',
       '.patch.json',
@@ -441,6 +443,21 @@ for (const spec of specs) {
       assert.doesNotMatch(rawHtml, /https:\/\/tt-a1i\.github\.io/, `${file}: no github.io URLs`);
       assert.doesNotMatch(rawHtml, /aggregateRating|reviewCount|ratingValue/, `${file}: no rating claims`);
       assert.doesNotMatch(rawHtml, /Apache-2\.0\s*\/\s*MIT/i, `${file}: strictly Apache-2.0 only`);
+      assert.doesNotMatch(rawHtml, /Paid web layout|付费网页布局/, `${file}: dbdiagram.io free plan allows web canvas drag`);
+      assert.doesNotMatch(rawHtml, /~3\.2×|3\.2\s*倍/, `${file}: workflow aggregate ratio vs Mermaid CLI is 3.28x (~3.3x), not ~3.2x`);
+      if (spec.page === 'ai-er-diagram-generator') {
+        const expectedCell = lang === 'zh'
+          ? '网页拖拽（免费版限 10 张；Pro/Team 扩容）'
+          : 'Web canvas drag (10 free diagrams; Pro/Team for higher limits)';
+        const cells = nodes(article).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+        assert.ok(cells.includes(expectedCell), `${file}: dbdiagram.io table cell missing free-plan drag wording`);
+      }
+      if (spec.page === 'ai-flowchart-generator') {
+        const intro = text(nodes(article).find(node => node.tagName === 'p'));
+        const expectedSpeed = lang === 'zh' ? /3\.3\s*倍/ : /~3\.3×/;
+        assert.match(intro, expectedSpeed, `${file}: intro missing ~3.3x aggregate speed claim`);
+        assert.match(intro, /2\.9–3\.6×/, `${file}: intro missing 2.9–3.6× per-task speed range`);
+      }
 
       const title = text(all.find(node => node.tagName === 'title'));
       if (lang === 'en') assert.ok([...title].length <= 65, `${file}: EN title too long (${[...title].length})`);
