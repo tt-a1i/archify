@@ -233,7 +233,7 @@ export function createBoundaryLayout({
       });
     }
     const bottomReserve = adaptiveGrid && architectureLegendEntries.length
-      ? 48 + footprint.extraHeight
+      ? 58 + footprint.extraHeight
       : layout.margin + layout.legendH + footprint.extraHeight;
     return [
       width,

@@ -1,16 +1,17 @@
 // The public grid helper runs in the browser too. Measure at the rendered
 // font sizes without importing the renderer's Node-only text context.
 export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
+export const gridStationGaps = { start: 10, tip: 16, border: 6, verticalStart: 8, verticalTip: 15 };
 // Wrap at the ordinary gap. Allow an indivisible path segment up to
 // one extra departure inset before asking the router for a detour.
-const preferredGapX = 122;
-export const maxGapX = preferredGapX + stationGaps.start;
+const preferredGapX = 126;
+export const maxGapX = preferredGapX + gridStationGaps.start;
 export const gridMargin = 40;
-export const gridTopMargin = 28;
+export const gridTopMargin = 20;
 
 export function gridBoundaryInsets(pad) {
-  return pad === undefined ? { side: 20, top: 30, bottom: 20 }
-    : { side: pad, top: Math.max(pad, 24), bottom: 20 };
+  return pad === undefined ? { side: 20, top: 26, bottom: 16 }
+    : { side: pad, top: Math.max(pad, 24), bottom: 16 };
 }
 
 export function cardHeight(c) {
@@ -47,7 +48,7 @@ export function gridCardSize(c, { dense = false } = {}) {
     Math.min(subtitleCap, subtitle + chrome), subtitle / 2 + chrome,
     advance(c.tag, 10) + chrome,
   );
-  const height = c.tag ? 88 : c.sublabel ? (drilldown ? 80 : 78) : 60;
+  const height = c.tag ? 80 : c.sublabel ? (drilldown ? 72 : 70) : 60;
   return [Math.min(Math.ceil(width), 256), height];
 }
 
@@ -55,17 +56,19 @@ let words;
 function captionLines(text, budget) {
   const total = advance(text, 11);
   if (total <= budget) return [text];
-  words ??= new Intl.Segmenter('und', { granularity: 'word' });
+  words ??= new Intl.Segmenter('zh', { granularity: 'word' });
   let best = Infinity, cut, offset = 0;
-  // Keep separators for copying. Prefer spaces and dictionary boundaries
-  // over a slash inside a path, and keep the slash with its segment.
+  // Keep separators for copying. Prefer spaces, Chinese conjunctions, and
+  // dictionary boundaries over a slash inside a path.
   for (const { index, segment } of words.segment(text)) {
     const left = offset;
     offset += advance(segment, 11);
     const before = text[index - 1], after = text[index];
     if (!index || /[\s。，、；：,.;:!?）)]/u.test(after) || /[/(（]/u.test(before)) continue;
     if (/[-\w.]/.test(before) && /[-\w.]/.test(after)) continue;
-    const penalty = /\s/.test(before) ? 0 : after === '/' ? budget : 20;
+    const penalty = /\s/.test(before) ? 0
+      : /[与和或并及·]/u.test(after) ? 4
+        : after === '/' ? budget : 20;
     const cost = Math.max(left, total - left) + penalty;
     if (cost < best) {
       best = cost;
@@ -78,9 +81,9 @@ function captionLines(text, budget) {
 export function gridStation(edge, horizontal) {
   const prefix = edge.change && edge.change !== 'unchanged' ? 12 : 0;
   const padding = 14 + prefix;
-  const budget = horizontal ? preferredGapX - 2 * stationGaps.tip - padding : preferredGapX - padding;
+  const budget = horizontal ? preferredGapX - 2 * gridStationGaps.tip - padding : preferredGapX - padding;
   const parts = captionLines(edge.label, budget);
-  const height = 16 * parts.length + (parts.length > 1 ? 8 : 6);
+  const height = (parts.length > 1 ? 15 * parts.length + 7 : 22);
   const width = Math.max(2 * height, ...parts.map(line => Math.ceil(advance(line, 11)) + padding));
   return { parts, width, height };
 }

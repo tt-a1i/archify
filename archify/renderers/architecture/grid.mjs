@@ -1,6 +1,6 @@
 /** Grid placement for architecture IR. This module is also part of the browser-safe core. */
 
-import { gridBoundaryInsets, gridCardSize, gridMargin, gridTopMargin, gridStation, maxGapX, stationGaps } from './grid-metrics.mjs';
+import { gridBoundaryInsets, gridCardSize, gridMargin, gridTopMargin, gridStation, gridStationGaps, maxGapX } from './grid-metrics.mjs';
 
 const defaultGridCellWidth = 130;
 
@@ -91,22 +91,22 @@ export function planGrid(arch) {
       const paired = a !== b && labeled.has(`${edge.to}>${edge.from}`);
       if (low === high && raw[cell] === undefined && paired) {
         const span = axis
-          ? 2 * label.height + stationGaps.border
-          : 2 * (label.width + stationGaps.border);
+          ? 2 * label.height + gridStationGaps.border
+          : 2 * (label.width + gridStationGaps.border);
         result[low].size = Math.max(result[low].size, span);
       }
       // A bypass has the entire span for its caption. Only adjacent
       // tracks need to fit a pill in a single gutter.
       if (high !== low + 1 || (!axis && a.row !== b.row)) continue;
-      const room = axis ? label.height + 2 * (stationGaps.verticalTip + (paired ? stationGaps.border : 0))
-        : Math.min(maxGapX, label.width + 2 * stationGaps.tip);
+      const room = axis ? label.height + 2 * (gridStationGaps.verticalTip + (paired ? gridStationGaps.border : 0))
+        : Math.min(maxGapX, label.width + 2 * gridStationGaps.tip);
       result[low].gap = Math.max(result[low].gap, room);
     }
     if (raw[cell] === undefined && indices.length > 1) {
       // Harmonize near-equal rich columns and non-tag rows so cards align into
       // crisp, uniform tracks without inflating narrow label-only or tagged tracks.
-      const richFloor = axis ? 74 : 200;
-      const cap = axis ? 90 : (indices.length >= 5 ? 228 : 252);
+      const richFloor = axis ? 66 : 200;
+      const cap = axis ? 84 : (indices.length >= 5 ? 228 : 252);
       const tolerance = axis ? 14 : 18;
       const taggedRow = axis ? new Set(entries.filter(([c]) => c.tag).map(([c]) => c.row)) : null;
       const eligible = indices.filter(i => (!taggedRow || !taggedRow.has(i)) && result[i].size >= richFloor && result[i].size <= cap);
@@ -121,9 +121,9 @@ export function planGrid(arch) {
     }
     if (!raw.origin && !arch.meta?.viewBox && entries.length === arch.components.length) {
       const topInset = beforeInsets.get(-1) ?? 0;
-      // Framed row-0 grids keep full top margin for above-frame bypasses;
+      // Framed row-0 grids keep top margin for above-frame bypasses;
       // unframed top rows tighten vertical margin for cleaner 1440x900 fit.
-      const baseMargin = axis ? (topInset ? gridMargin : gridTopMargin) : gridMargin;
+      const baseMargin = axis ? (topInset ? 38 : gridTopMargin) : gridMargin;
       grid.origin[axis] = baseMargin + topInset;
     }
     const cellPitchBuffer = raw[cell] === undefined && raw[gap] !== undefined
@@ -140,14 +140,14 @@ export function planGrid(arch) {
         : (beforeRim ?? 0) + (afterRim ?? 0);
       track.gap = raw[gap] !== undefined
         ? raw[gap] + cellPitchBuffer
-        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 34 : 30, rim));
+        : track.gap + (rim === undefined ? 0 : Math.max(axis ? 28 : 30, rim));
       offset = track.start + track.size + track.gap;
       next = i + 1;
     }
     return result;
   }
   grid.columns = tracks(0, 'col', 'cellW', 'gapX', 90);
-  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 80);
+  grid.rows = tracks(1, 'row', 'cellH', 'gapY', 70);
   return { grid, stations };
 }
 

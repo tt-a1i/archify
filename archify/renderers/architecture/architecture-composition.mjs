@@ -754,7 +754,7 @@ export function createArchitectureComposition({
       x: layout.margin,
       fixedViewBox: arch.meta?.viewBox,
       qualityProfile,
-      baselineY: viewBox[1] - 16,
+      baselineY: inlineTitle ? viewBox[1] - 18 : viewBox[1] - 16,
       width: viewBox[0] - layout.margin * 2,
       minTitleY: contentBottom + 8,
       obstacles,

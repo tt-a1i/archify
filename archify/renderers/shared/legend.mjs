@@ -326,13 +326,15 @@ export function renderLegend({ entries, layout, renderSwatch, locale, labelClass
   const hasInteractiveEntries = measured.entries.some((entry) => entry.interactive);
   const renderedFontSize = renderedLegendFontSize(measured.fontSize);
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
+  // Keep any full-width footer divider OUTSIDE <g data-legend> so the legend
+  // bounding box stays strictly around its text/swatches and never collides
+  // with the viewer's bottom-right floating dock.
   const divider = layout.inlineTitle
-    ? `          <line x1="${layout.x}" y1="${measured.titleY - 22}" x2="${layout.x + layout.width}" y2="${measured.titleY - 22}" class="grid-footer-rule"/>`
+    ? `        <line x1="${layout.x}" y1="${measured.titleY - 28}" x2="${layout.x + layout.width}" y2="${measured.titleY - 28}" class="grid-footer-rule"/>\n`
     : '';
   const titleCls = layout.inlineTitle ? 't-muted' : 't-primary';
   const parts = [
-    `        <g${rootAttributes}>`,
-    ...(divider ? [divider] : []),
+    `${divider}        <g${rootAttributes}>`,
     `          <text x="${layout.x}" y="${measured.titleY}" class="${titleCls}" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
   ];
 
