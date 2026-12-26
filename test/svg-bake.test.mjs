@@ -502,3 +502,111 @@ test('export-svg rejects bad arguments and renderer failures with structured rec
   assert.equal(failureReceipt.diagnostics[0].code, 'schema/required');
   assert.ok(!fs.existsSync(path.join(scratch, 'broken-light.svg')), 'no partial output on failure');
 });
+
+test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and unrelated notices while keeping required glyphs and licenses', async () => {
+  const oflLicense = fs.readFileSync(path.join(skillRoot, 'assets', 'JetBrainsMono-OFL.txt'), 'utf8').trim();
+  const makeSvg = (text, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60" data-preset="classic"><text x="10" y="30" class="t-primary">${text}</text>${extra}</svg>`;
+  const fontFaces = (svg) => [...styleText(svg).matchAll(/@font-face\s*\{[^}]*\}/g)].map((m) => ({
+    family: m[0].match(/font-family:\s*'([^']+)'/)?.[1],
+    range: m[0].match(/unicode-range:\s*([^;]+)/)?.[1] || 'ALL',
+  }));
+
+  // ASCII-only classic SVG embeds only the latin JetBrains Mono subset.
+  const ascii = bakeSvg(makeSvg('API Gateway -> DB'), { theme: 'light', styles });
+  assert.doesNotThrow(() => parseXml(ascii));
+  assert.deepEqual(assertCamoSafeSvg(ascii, { assert: false }).problems, []);
+  const asciiFaces = fontFaces(ascii);
+  assert.equal(asciiFaces.length, 1);
+  assert.equal(asciiFaces[0].family, 'JetBrains Mono');
+  assert.match(asciiFaces[0].range, /U\+0000-00FF/);
+  const asciiCss = styleText(ascii);
+  assert.ok(asciiCss.includes(oflLicense), 'embedded JetBrains Mono retains full OFL 1.1 text');
+  assert.doesNotMatch(asciiCss, /Excalifont|data-focus-active|data-reach-active|data-route-active|data-lens-active|data-change|\.t-change-added|svg\[data-theme="light"\]\s*\{/, 'dead viewer/diff/unused-preset CSS and variable blocks are omitted');
+  const notices = ascii.match(/<metadata id="archify-software-notices">([\s\S]*?)<\/metadata>/)[1];
+  assert.match(notices, /Copyright \(c\) 2025 Cocoon AI/);
+  assert.match(notices, /Apache License/);
+  assert.match(notices, /LICENSE-MIT/);
+  assert.doesNotMatch(notices, /three\.js|OASIS SARIF|Pele 1\.3\.0|Excalifont/i);
+
+  // Each non-Latin JetBrains Mono subset is included whenever matching text is present (including XML entities).
+  for (const [label, sample, expectedRange] of [
+    ['cyrillic', 'Привет мир', /U\+0400-045F/],
+    ['cyrillic entity', '&#x041F;&#x0440;', /U\+0400-045F/],
+    ['cyrillic-ext', 'Ғажап', /U\+0460-052F/],
+    ['greek', 'Ωμέγα', /U\+0370-0377/],
+    ['vietnamese', 'Tiếng Việt', /U\+1EA0-1EF9/],
+    ['latin-ext', 'Łódź šč', /U\+0100-02BA/],
+  ]) {
+    const svg = bakeSvg(makeSvg(sample), { theme: 'light', styles });
+    assert.doesNotThrow(() => parseXml(svg));
+    const faces = fontFaces(svg);
+    assert.ok(faces.some((f) => f.family === 'JetBrains Mono' && expectedRange.test(f.range)), `${label} must include matching JetBrains Mono subset`);
+    assert.ok(!faces.some((f) => f.family === 'Excalifont'), `${label} classic preset omits Excalifont`);
+  }
+
+  // Non-sketch presets omit Excalifont; hand-drawn presets include it and its notice.
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+    const svg = bakeSvg(makeSvg('Hello'), { theme: 'dark', preset, styles });
+    assert.ok(!fontFaces(svg).some((f) => f.family === 'Excalifont'), `${preset} omits Excalifont`);
+    assert.doesNotMatch(svg, /Excalifont/);
+  }
+  for (const preset of ['sketch', 'pastel', 'playbook', 'notebook']) {
+    const svg = bakeSvg(makeSvg('Hello'), { theme: 'dark', preset, styles });
+    assert.doesNotThrow(() => parseXml(svg));
+    assert.ok(fontFaces(svg).some((f) => f.family === 'Excalifont'), `${preset} includes Excalifont`);
+    assert.match(svg.match(/<metadata id="archify-software-notices">([\s\S]*?)<\/metadata>/)[1], /Excalifont/);
+  }
+
+  // Diff/change CSS rules are retained when data-change appears in the SVG.
+  const diffSvg = bakeSvg(makeSvg('Added', '<g data-node-id="a" data-change="added"><rect width="20" height="20"/></g>'), { theme: 'light', styles });
+  assert.match(styleText(diffSvg), /\[data-change="added"\]/);
+  assert.match(styleText(diffSvg), /\.c-change-swatch-added/);
+
+  // CDATA text contributes code points for font subsetting without decoding literal entity text.
+  const cdataSvg = bakeSvg(makeSvg('<![CDATA[Привет]]>'), { theme: 'light', styles });
+  assert.doesNotThrow(() => parseXml(cdataSvg));
+  assert.ok(fontFaces(cdataSvg).some((f) => f.family === 'JetBrains Mono' && /U\+0400-045F/.test(f.range)), 'CDATA Cyrillic must include Cyrillic JetBrains Mono subset');
+  const cdataLiteralEntitySvg = bakeSvg(makeSvg('<![CDATA[&#x041F;]]>'), { theme: 'light', styles });
+  assert.ok(!fontFaces(cdataLiteralEntitySvg).some((f) => f.family === 'JetBrains Mono' && /U\+0400-045F/.test(f.range)), 'literal entity text inside CDATA must not trigger Cyrillic subset');
+
+  // Root-level style Excalifont references keep Excalifont even on the classic preset.
+  const rootFontSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="font-family:Excalifont"><text x="10" y="25">Hello</text></svg>', { theme: 'light', styles });
+  assert.ok(fontFaces(rootFontSvg).some((f) => f.family === 'Excalifont'), 'root style Excalifont reference must keep Excalifont');
+
+  // Root-level theme variable references (including style, leading whitespace, and color-mix) are baked before dropping the variable block.
+  const expectedLightText = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' }).get('--text');
+  const rootVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" style="color:var(--text)"><text x="10" y="25" fill="currentColor">A</text></svg>', { theme: 'light', styles });
+  assert.equal(rootAttributes(rootVarSvg).style, `color: ${expectedLightText}`);
+  assert.doesNotMatch(styleText(rootVarSvg), /svg\[data-theme="light"\]\s*\{/, 'resolved root var does not require variable block');
+  const rootSpaceVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill=" var(--text)"><text x="10" y="25">A</text></svg>', { theme: 'light', styles });
+  assert.equal(rootAttributes(rootSpaceVarSvg).fill, expectedLightText);
+  assert.doesNotMatch(styleText(rootSpaceVarSvg), /svg\[data-theme="light"\]\s*\{/, 'trimmed root presentation var does not require variable block');
+  const rootMixSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" fill="color-mix(in srgb, var(--text) 50%, transparent)"><text x="10" y="25">A</text></svg>', { theme: 'light', styles });
+  assert.doesNotMatch(rootAttributes(rootMixSvg).fill, /var\(|color-mix\(/);
+  assert.doesNotMatch(styleText(rootMixSvg), /svg\[data-theme="light"\]\s*\{/, 'compiled root color-mix does not require variable block');
+
+  // Nested fallback resolves cleanly and drops the variable block; an unbaked theme variable reference retains it.
+  const resolvedFallbackSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--missing-custom, var(--bg))"/></svg>', { theme: 'light', styles });
+  assert.match(resolvedFallbackSvg, /fill:\s*#/, 'nested fallback resolves cleanly');
+  assert.doesNotMatch(styleText(resolvedFallbackSvg), /svg\[data-theme="light"\]\s*\{/, 'resolved nested fallback does not require variable block');
+  const retainedVarSvg = bakeSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><rect width="20" height="20" style="fill:var(--text)" data-raw="var(--bg)"/></svg>', { theme: 'light', styles });
+  assert.match(styleText(retainedVarSvg), /svg\[data-theme="light"\]\s*\{/, 'unbaked theme variable reference retains variable block');
+
+  // Inline-stage guard falls back to subprocess when host-read env keys differ from invocation env.
+  const { canInlineStage } = await import('../archify/renderers/shared/artifact-stages.mjs');
+  const seqRenderer = path.join(skillRoot, 'renderers', 'sequence', 'render-sequence.mjs');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_BRAND_ALLOW_PRIVATE: '0' }), (process.env.ARCHIFY_BRAND_ALLOW_PRIVATE ?? undefined) === '0');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_BRAND_CAPTURE_TIMEOUT_MS: '500' }), (process.env.ARCHIFY_BRAND_CAPTURE_TIMEOUT_MS ?? undefined) === '500');
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS: '100' }), false);
+  assert.equal(canInlineStage(seqRenderer, { ...process.env, ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '1000' }), false);
+});
+
+test('export-svg produces identical Camo-safe SVG both in-process and via subprocess fallback', async () => {
+  const input = path.join(skillRoot, 'examples', EXAMPLES.sequence);
+  const inlineRes = await exportSvgArtifacts({ type: 'sequence', input, output: path.join(scratch, 'mode-inline'), theme: 'light', styles });
+  const subRes = await exportSvgArtifacts({ type: 'sequence', input, output: path.join(scratch, 'mode-sub'), theme: 'light', env: { ARCHIFY_CLI_SUBPROCESS: '1' }, styles });
+  const inlineSvg = fs.readFileSync(inlineRes.outputs[0].path, 'utf8');
+  const subSvg = fs.readFileSync(subRes.outputs[0].path, 'utf8');
+  assert.equal(inlineSvg, subSvg, 'in-process and subprocess export-svg must be byte-identical');
+  assert.deepEqual(assertCamoSafeSvg(inlineSvg, { assert: false }).problems, []);
+});

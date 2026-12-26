@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSiblingHtmlHref } from './svg-semantics.mjs';
-import { softwareNotices } from './software-notices.mjs';
+import { svgSoftwareNotices } from './software-notices.mjs';
 import { parse } from '../../shared/vendor/html-parser.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -360,7 +360,213 @@ function compileSingleMix(inner) {
   return formatColor(mixed);
 }
 
-function rescopeSelectorPart(part, root, switchable) {
+const HAND_DRAWN_PRESETS = new Set(['sketch', 'pastel', 'playbook', 'notebook']);
+const PRUNABLE_RUNTIME_ATTRS = new Set([
+  'data-change',
+  'data-change-context',
+  'data-focus-active',
+  'data-focus-match',
+  'data-focus-selected',
+  'data-intent-trace-active',
+  'data-intent-trace-match',
+  'data-intent-trace-selected',
+  'data-legend-preview-active',
+  'data-legend-preview-match',
+  'data-legend-preview-peer',
+  'data-legend-preview-selected',
+  'data-legend-selected',
+  'data-lens-active',
+  'data-lens-match',
+  'data-lens-peer',
+  'data-lens-selected',
+  'data-reach-active',
+  'data-reach-match',
+  'data-reach-origin',
+  'data-relationship-direct-active',
+  'data-relationship-preview',
+  'data-relationship-preview-active',
+  'data-relationship-preview-node',
+  'data-relationship-preview-source',
+  'data-relationship-preview-target',
+  'data-route-active',
+  'data-route-candidate',
+  'data-route-end',
+  'data-route-journey',
+  'data-route-journey-current',
+  'data-route-journey-state',
+  'data-route-match',
+  'data-route-picking',
+  'data-route-start',
+  'data-route-step',
+  'data-share-reach',
+  'data-share-route',
+  'data-sketch-edge-pass',
+  'data-sketch-rendered',
+]);
+
+const parsedFontCache = new Map();
+
+function parseUnicodeRanges(rangeText) {
+  if (!rangeText) return null;
+  const ranges = [];
+  for (const token of rangeText.split(',')) {
+    const match = token.trim().match(/^U\+([0-9a-fA-F]+)(?:-([0-9a-fA-F]+))?$/i);
+    if (!match) return null;
+    const start = parseInt(match[1], 16);
+    const end = match[2] ? parseInt(match[2], 16) : start;
+    ranges.push([start, end]);
+  }
+  return ranges.length ? ranges : null;
+}
+
+function parseFontCss(fontCss) {
+  const cached = parsedFontCache.get(fontCss);
+  if (cached) return cached;
+  const comments = [...fontCss.matchAll(/\/\*[\s\S]*?\*\//g)].map(m => m[0]);
+  const jetbrainsHeader = comments.find(c => c.includes('JetBrains Mono') && c.includes('SIL OPEN FONT LICENSE')) || '';
+  const trimmedJetbrainsHeader = jetbrainsHeader
+    ? jetbrainsHeader
+      .replace(/\n(?:(?:cyrillic-ext|cyrillic|greek|vietnamese|latin-ext|latin)\s+\d+\s+bytes\s+sha256\s+[0-9a-f]+\n)+\n?/gi, '\n')
+    : '';
+  const excalifontHeader = comments.find(c => c.includes('Copyright 2024 Excalidraw') || c.includes('Excalifont Regular WOFF2')) || '';
+  const faces = [];
+  for (const match of stripComments(fontCss).matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+    const body = match[1];
+    const family = body.match(/\bfont-family\s*:\s*['"]?([^'";}]+)['"]?/i)?.[1]?.trim() || '';
+    const rangeText = body.match(/\bunicode-range\s*:\s*([^;]+)/i)?.[1]?.trim() || null;
+    const compactBody = body.replace(/\s+/g, ' ').trim();
+    faces.push({
+      family,
+      ranges: parseUnicodeRanges(rangeText),
+      css: `@font-face { ${compactBody} }`,
+    });
+  }
+  const parsed = { jetbrainsHeader: trimmedJetbrainsHeader, excalifontHeader, faces };
+  parsedFontCache.set(fontCss, parsed);
+  return parsed;
+}
+
+const XML_ENTITY_MAP = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function collectSvgCodePoints(body) {
+  const codePoints = new Set();
+  const withoutIgnored = body
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+  const withoutCdata = withoutIgnored.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, text) => {
+    for (const ch of text) codePoints.add(ch.codePointAt(0));
+    return '';
+  });
+  const stripped = withoutCdata.replace(/<[^>]*>/g, '');
+  const decoded = stripped.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g, (match, dec, hex, named) => {
+    if (dec) {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    if (hex) {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return XML_ENTITY_MAP[named] ?? match;
+  });
+  for (const ch of decoded) codePoints.add(ch.codePointAt(0));
+  return codePoints;
+}
+
+function rangesMatchCodePoints(ranges, codePoints) {
+  for (const cp of codePoints) {
+    for (let i = 0; i < ranges.length; i += 1) {
+      const [start, end] = ranges[i];
+      if (cp >= start && cp <= end) return true;
+    }
+  }
+  return false;
+}
+
+export function subsetFontCss(fontCss, { text = '', body = null, includeExcalifont = false } = {}) {
+  const parsed = parseFontCss(fontCss);
+  if (!parsed.faces.length) return fontCss;
+  const codePoints = body !== null ? collectSvgCodePoints(body) : new Set([...text].map(ch => ch.codePointAt(0)));
+  const jetbrainsFaces = parsed.faces.filter(face => face.family === 'JetBrains Mono');
+  const selectedJetbrains = jetbrainsFaces.filter(face => !face.ranges || rangesMatchCodePoints(face.ranges, codePoints));
+  const finalJetbrains = selectedJetbrains.length
+    ? selectedJetbrains
+    : jetbrainsFaces.filter(face => face.ranges?.some(([start, end]) => start <= 0x41 && end >= 0x41));
+  const keptJetbrains = finalJetbrains.length ? finalJetbrains : jetbrainsFaces;
+  const keptExcalifont = includeExcalifont ? parsed.faces.filter(face => face.family === 'Excalifont') : [];
+  const otherFaces = parsed.faces.filter(face => face.family !== 'JetBrains Mono' && face.family !== 'Excalifont');
+  const blocks = [];
+  if (parsed.jetbrainsHeader && keptJetbrains.length) blocks.push(parsed.jetbrainsHeader);
+  for (const face of keptJetbrains) blocks.push(face.css);
+  if (parsed.excalifontHeader && keptExcalifont.length) blocks.push(parsed.excalifontHeader);
+  for (const face of keptExcalifont) blocks.push(face.css);
+  for (const face of otherFaces) blocks.push(face.css);
+  return blocks.join('\n');
+}
+
+function collectPresentDataAttributes(svgMarkup) {
+  const present = new Set(['data-theme', 'data-preset', 'data-archify-bake']);
+  for (const match of svgMarkup.matchAll(/\b(data-[a-z-]+)(?==|[\s>/])/g)) present.add(match[1]);
+  return present;
+}
+
+function isSimpleSelectorUnreachable(selector, root, presentAttributes) {
+  // Check top-level attributes and :is(...) groups outside :not(...) / :has(...).
+  let depth = 0;
+  let i = 0;
+  while (i < selector.length) {
+    const ch = selector[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i += 1;
+      while (i < selector.length) {
+        if (selector[i] === '\\') i += 2;
+        else if (selector[i] === quote) { i += 1; break; }
+        else i += 1;
+      }
+      continue;
+    }
+    if (ch === ':') {
+      const fn = selector.slice(i).match(/^:(not|has|is|where)\(/);
+      if (fn) {
+        const call = findCall(selector, fn[1], i + 1);
+        if (call) {
+          if ((fn[1] === 'is' || fn[1] === 'where') && depth === 0) {
+            const branches = splitTopLevel(call.inner, ',');
+            if (branches.length && branches.every(branch => isSimpleSelectorUnreachable(branch, root, presentAttributes))) {
+              return true;
+            }
+          }
+          i = call.end;
+          continue;
+        }
+      }
+    }
+    if (ch === '[' && depth === 0) {
+      const end = selector.indexOf(']', i + 1);
+      if (end !== -1) {
+        const token = selector.slice(i, end + 1);
+        const attrMatch = token.match(/^\[(data-[a-z-]+)(?:="([^"]*)")?\]$/);
+        if (attrMatch) {
+          const [, name, value] = attrMatch;
+          if (name === 'data-preset' && value !== undefined && root.preset !== value) return true;
+          if (name === 'data-theme' && value !== undefined && root.theme !== value) return true;
+          if (presentAttributes && PRUNABLE_RUNTIME_ATTRS.has(name) && !presentAttributes.has(name)) return true;
+        }
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    i += 1;
+  }
+  return false;
+}
+
+function rescopeSelectorPart(part, root, switchable, presentAttributes) {
   if (INTERACTIVE_PSEUDO_RE.test(part)) return null;
   const canvasMatch = CANVAS_SCOPE_RE.exec(part);
   if (canvasMatch) {
@@ -373,24 +579,29 @@ function rescopeSelectorPart(part, root, switchable) {
       return `svg${prefix.slice(4)}${suffix}`;
     }
     if (prefix && !compoundMatchesRoot(prefix, root)) return null;
-    return `svg[data-preset="${root.preset}"][data-theme="${root.theme}"]${suffix}`;
+    const rescoped = `svg[data-preset="${root.preset}"][data-theme="${root.theme}"]${suffix}`;
+    if (presentAttributes && isSimpleSelectorUnreachable(rescoped, root, presentAttributes)) return null;
+    return rescoped;
   }
   if (!SVG_RULE_RE.test(part)) return null;
   if (!switchable && part.startsWith('svg')) {
     const compoundEnd = part.search(/[\s>+~]/);
     const compound = compoundEnd === -1 ? part : part.slice(0, compoundEnd);
-    if (!/^svg(\[data-(theme|preset)="[^"]*"\])*$/.test(compound)) return part;
-    if (!compoundMatchesRoot(compound, root)) return null;
+    if (/^svg(\[data-(theme|preset)="[^"]*"\])*$/.test(compound) && !compoundMatchesRoot(compound, root)) return null;
+  }
+  if (!switchable && presentAttributes) {
+    if (isSimpleSelectorUnreachable(part, root, presentAttributes)) return null;
+    if (!presentAttributes.has('data-change') && !presentAttributes.has('__change-markup') && /\.[ctm]-change-/.test(part)) return null;
   }
   return part;
 }
 
-export function collectSvgRules(rules, { theme, preset, variables, switchable = false }) {
+export function collectSvgRules(rules, { theme, preset, variables, switchable = false, presentAttributes = null }) {
   const root = { theme, preset };
   const output = [];
   for (const rule of rules) {
     if (rule.media) continue;
-    const parts = splitTopLevel(rule.selector, ',').map((part) => rescopeSelectorPart(part, root, switchable)).filter(Boolean);
+    const parts = splitTopLevel(rule.selector, ',').map((part) => rescopeSelectorPart(part, root, switchable, presentAttributes)).filter(Boolean);
     if (!parts.length) continue;
     const bareRootSvg = parts.every((part) => part === 'svg');
     const local = new Map(rule.declarations.filter((d) => d.property.startsWith('--')).map((d) => [d.property, d.value]));
@@ -632,11 +843,42 @@ function withoutDrilldownNavigation(svg) {
   return parts.join('') + svg.slice(offset);
 }
 
+function bakeRootAttributes(attributes, variables) {
+  const lookup = (name) => variables.get(name) ?? null;
+  for (const [name, value] of attributes) {
+    if (name === 'style' && /(?:var\(|color-mix\()/.test(value)) {
+      const declarations = [];
+      for (const entry of splitTopLevel(value, ';')) {
+        const colon = entry.indexOf(':');
+        if (colon === -1) continue;
+        const property = entry.slice(0, colon).trim();
+        const rawValue = entry.slice(colon + 1).trim();
+        const resolved = substituteVariables(rawValue, lookup);
+        declarations.push(`${property}: ${resolved === null ? rawValue : compileColorMix(resolved)}`);
+      }
+      const baked = declarations.join('; ');
+      if (baked) attributes.set(name, baked);
+      else attributes.delete(name);
+    } else if (/^(?:fill|stroke|stop-color|flood-color|color)$/.test(name) && /(?:var\(|color-mix\()/.test(value)) {
+      const resolved = substituteVariables(value.trim(), lookup);
+      if (resolved !== null) attributes.set(name, compileColorMix(resolved));
+    }
+  }
+}
+
+function hasThemeVarReference(markup, variables) {
+  for (const match of markup.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+    if (variables.has(match[1])) return true;
+  }
+  return false;
+}
+
 export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = false, styles = loadViewerStyles(), switchable = false, feedbackLinks = true }) {
   if (!BAKE_THEMES.includes(theme)) throw new Error(`svg-bake: unsupported theme ${JSON.stringify(theme)}`);
   const { attributes, body: rawBody } = splitRootTag(withoutDrilldownNavigation(svg));
   const resolvedPreset = preset || attributes.get('data-preset') || 'classic';
   const variables = resolveThemeVariables(styles.rules, { theme, preset: resolvedPreset });
+  if (!switchable) bakeRootAttributes(attributes, variables);
   const body = switchable ? rawBody : bakeBodyStyles(rawBody, variables);
   const viewBox = parseViewBox(attributes.get('viewBox'));
   attributes.set('xmlns', 'http://www.w3.org/2000/svg');
@@ -646,16 +888,28 @@ export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = 
   attributes.set('data-preset', resolvedPreset);
   attributes.set('data-archify-bake', 'static');
   attributes.delete('data-animation');
-  const variableBlock = [...variables].map(([name, value]) => `${name}: ${value};`).join(' ');
+  const rootAttributeText = [...attributes.values()].join('\n');
+  const presentAttributes = switchable ? null : collectPresentDataAttributes(body);
+  if (presentAttributes) {
+    for (const key of attributes.keys()) {
+      if (key.startsWith('data-')) presentAttributes.add(key);
+    }
+    if (/\b(?:c|t|m)-change-/.test(body)) presentAttributes.add('__change-markup');
+  }
   const css = [
     `svg { font-family: ${FONT_FALLBACK}; }`,
-    ...collectSvgRules(styles.rules, { theme, preset: resolvedPreset, variables, switchable }),
+    ...collectSvgRules(styles.rules, { theme, preset: resolvedPreset, variables, switchable, presentAttributes }),
   ].join('\n');
-  const stylesheet = switchable ? css : `${styles.fontCss}\n${css}\nsvg[data-theme="${theme}"] { ${variableBlock} }`;
+  const includeExcalifont = HAND_DRAWN_PRESETS.has(resolvedPreset) || /\bExcalifont\b/.test(body) || /\bExcalifont\b/.test(rootAttributeText);
+  const includeBrandMarks = /\bbrand-mark-|\bdata-brand-mark\b/.test(body);
+  const embeddedFonts = switchable ? '' : subsetFontCss(styles.fontCss, { body, includeExcalifont });
+  const keepVariableBlock = !switchable && (hasThemeVarReference(body, variables) || hasThemeVarReference(rootAttributeText, variables) || hasThemeVarReference(css, variables));
+  const variableBlock = keepVariableBlock ? `\nsvg[data-theme="${theme}"] { ${[...variables].map(([name, value]) => `${name}: ${value};`).join(' ')} }` : '';
+  const stylesheet = switchable ? css : `${embeddedFonts}\n${css}${variableBlock}`;
   const background = `<rect class="archify-bake-background" x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeAttribute(variables.get('--bg') || '#ffffff')}"/>`;
   const pulse = animateFlow && FLOW_PULSE_TYPES.has(diagramType) ? flowPulseMarkup(body, variables) : '';
   if (pulse) attributes.set('data-archify-bake', 'animate-flow');
-  const metadata = svgMetadata(escapeXml(softwareNotices), feedbackLinks);
+  const metadata = svgMetadata(escapeXml(svgSoftwareNotices({ includeExcalifont, includeBrandMarks })), feedbackLinks);
   const split = leadingAccessibleText(body);
   const openTag = `<svg ${[...attributes].map(([name, value]) => `${name}="${escapeAttribute(value)}"`).join(' ')}>`;
   if (stylesheet.includes(']]>')) throw new Error('svg-bake: stylesheet cannot contain a CDATA terminator');

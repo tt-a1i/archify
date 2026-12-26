@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canInlineStage, runInlineStage } from './artifact-stages.mjs';
 import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
@@ -50,6 +51,26 @@ export function exportOutputPaths(output, themes) {
   return Object.fromEntries(themes.map((theme) => [theme, `${stem}-${theme}.svg`]));
 }
 
+function throwRendererFailure(result) {
+  let diagnostics = [];
+  let message = 'Renderer failed before emitting a structured diagnostic.';
+  try {
+    const payload = JSON.parse((result.stderr || '').trim());
+    if (payload?.ok === false && Array.isArray(payload.diagnostics) && payload.diagnostics.length) {
+      diagnostics = payload.diagnostics;
+      message = payload.error || payload.diagnostics[0].message;
+    }
+  } catch {
+    // fail closed: never surface a raw stack through the receipt
+  }
+  if (result.error) message = `Renderer process could not start: ${result.error.message}`;
+  throw new SvgExportError(message, {
+    code: diagnostics[0]?.code || 'internal/renderer-process',
+    stage: diagnostics.some((entry) => String(entry.code || '').startsWith('input/')) ? 'input' : 'render',
+    diagnostics,
+  });
+}
+
 // Runs the native renderer once and returns the offline HTML it wrote to `out`.
 export function renderDiagramHtml({ type, input, out, env = {}, cwd, baseEnv = process.env }) {
   const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
@@ -60,32 +81,28 @@ export function renderDiagramHtml({ type, input, out, env = {}, cwd, baseEnv = p
     maxBuffer: 64 * 1024 * 1024,
     env: { ...baseEnv, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env },
   });
-  if (result.error || result.status !== 0) {
-    let diagnostics = [];
-    let message = 'Renderer failed before emitting a structured diagnostic.';
-    try {
-      const payload = JSON.parse((result.stderr || '').trim());
-      if (payload?.ok === false && Array.isArray(payload.diagnostics) && payload.diagnostics.length) {
-        diagnostics = payload.diagnostics;
-        message = payload.error || payload.diagnostics[0].message;
-      }
-    } catch {
-      // fail closed: never surface a raw stack through the receipt
-    }
-    if (result.error) message = `Renderer process could not start: ${result.error.message}`;
-    throw new SvgExportError(message, {
-      code: diagnostics[0]?.code || 'internal/renderer-process',
-      stage: diagnostics.some((entry) => String(entry.code || '').startsWith('input/')) ? 'input' : 'render',
-      diagnostics,
-    });
-  }
+  if (result.error || result.status !== 0) throwRendererFailure(result);
   return fs.readFileSync(out, 'utf8');
 }
 
 async function renderToHtml({ type, input, env }) {
   const temporary = createOwnedTempDirectory('archify-export-svg-');
+  const out = path.join(temporary.path, `${type}.html`);
   try {
-    return renderDiagramHtml({ type, input, out: path.join(temporary.path, `${type}.html`), env });
+    const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
+    const mergedEnv = { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ...env };
+    if (canInlineStage(renderer, mergedEnv)) {
+      const inline = await runInlineStage([renderer, input, out], {
+        cwd: process.cwd(),
+        env: mergedEnv,
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      if (inline) {
+        if (inline.error || inline.status !== 0) throwRendererFailure(inline);
+        return fs.readFileSync(out, 'utf8');
+      }
+    }
+    return renderDiagramHtml({ type, input, out, env });
   } catch (error) {
     if (error instanceof SvgExportError) {
       error.message = withoutCardMessage(error.message, error.diagnostics);
