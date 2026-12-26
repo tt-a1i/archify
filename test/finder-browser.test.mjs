@@ -41,15 +41,16 @@ test('Finder preserves search, keyboard, contextual Route selection and cleanup'
   // repository verification and brand rendering have their own tests.
   files.metadata = path.join(scratch, 'metadata.html');
   const metadataSource = fs.readFileSync(files.architecture, 'utf8');
-  assert.ok(metadataSource.includes('    Archify.finder = (function () {'), 'Finder fixture anchor');
+  const finderAnchor = /Archify\.finder\s*=\s*\(function\s*\(\)\s*\{/;
+  assert.match(metadataSource, finderAnchor, 'Finder fixture anchor');
   fs.writeFileSync(files.metadata, metadataSource.replace(
-    '    Archify.finder = (function () {', `
+    finderAnchor, (match) => `
     document.querySelector('[data-node-id="api"]').setAttribute('data-node-brand', 'finder-brand-token');
     var finderOriginalSources = Archify.sourceEvidence.node;
     Archify.sourceEvidence.node = function (id) {
       return id === 'api' ? [{path:'src/finder-proof.js',label:'Finder proof',line:12,endLine:18}] : finderOriginalSources(id);
     };
-    Archify.finder = (function () {`));
+    ${match}`));
   const browser = new ChromeVisualBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;

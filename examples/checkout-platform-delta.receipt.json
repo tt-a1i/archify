@@ -4,19 +4,19 @@
   "command": "compare",
   "type": "architecture",
   "comparatorVersion": 1,
-  "canonicalVersion": 1,
+  "canonicalVersion": 2,
   "completeness": "complete",
   "proofLevel": "authored",
   "base": {
     "title": "Checkout Platform — Baseline",
     "rawSha256": "81d55a2e86fc39f6473b32dfba986a12d3b7a705a95821844865b1dc831c9fe7",
-    "semanticSha256": "5d2f362ed389af82b117a01d36201e27cb83503093b14c50f7cd8dada55f243a",
+    "semanticSha256": "43398ae32f13bc2206481f5b0a9cdc8b340421962e548396d6af44121f3343f9",
     "bytes": 2279
   },
   "head": {
     "title": "Checkout Platform — Fraud Gate",
     "rawSha256": "eb4ae056035dd3316414a5d7f6599525107b5d1af7bedbd905460ade77daf5c6",
-    "semanticSha256": "0b378c8f24d23ec63feecacd7ff84a4944534f4306fc2b7e3266dff9ba258852",
+    "semanticSha256": "ccec6be6cb585fed5a3702ddec295d3f20da52420ca274f93c00435e77788629",
     "bytes": 2413
   },
   "summary": {
@@ -209,18 +209,18 @@
   "identity": {
     "components": "components[].id",
     "connections": "connections[].id (required)",
-    "boundaries": "boundaries[].kind + boundaries[].label (derived)"
+    "boundaries": "boundaries[].id when present, otherwise boundaries[].kind + boundaries[].label"
   },
   "view": {
     "visualPreset": "signal-flow"
   },
   "limitations": [
     "Authored Architecture IR only; no runtime impact, causality, risk, or mergeability is inferred.",
-    "Boundary identity is conservatively derived from kind + label."
+    "Renaming a boundary without a stable id is reported as removal and addition."
   ],
   "artifact": {
-    "sha256": "8f19c4106fda7e2c565c1ad81c7277f468514b779add12e8443ef24545a563a4",
-    "bytes": 3384830
+    "sha256": "1abef68838a7ce56ebfdee69f13b3c9272de63e41f42389dc2b5a47b35b28c9b",
+    "bytes": 2487170
   },
   "validation": {
     "checksPassed": 28,

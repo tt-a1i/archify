@@ -171,7 +171,7 @@
   "viewer.export.svg.dark.hint": "Siempre oscuro",
   "viewer.export.excalidraw": "Excalidraw (.excalidraw)",
   "viewer.export.excalidraw.hint": "Formas y texto editables",
-  "viewer.export.motion6s": "Movimiento de 6 s",
+  "viewer.export.motion6s": "Movimiento",
   "viewer.export.unsupported": "No compatible con este navegador",
   "viewer.export.clipboardUnsupported": "Este navegador no admite escribir imágenes en el portapapeles",
   "viewer.export.clipboardUnsupported.short": "Escritura de imágenes en el portapapeles no admitida en este navegador.",
@@ -189,7 +189,7 @@
   "viewer.export.downloadedRoute": "Tarjeta de ruta para compartir descargada",
   "viewer.export.downloadedReach": "Tarjeta de alcance para compartir descargada",
   "viewer.export.downloadedWebm": "WebM descargado",
-  "viewer.export.recording": "Grabando 6 segundos de movimiento…",
+  "viewer.export.recording": "Grabando movimiento…",
   "viewer.export.card.routeSummary.one": "Ruta: {source} → {target} · {count} paso",
   "viewer.export.card.routeSummary.other": "Ruta: {source} → {target} · {count} pasos",
   "viewer.export.card.reachSummary": "Alcance definido {direction} desde {origin} · {nodes} · {links} · máx {hops}",
@@ -596,5 +596,7 @@
   "viewer.passport.back": "Volver al diagrama principal",
   "viewer.passport.back.aria": "Volver al diagrama principal",
   "viewer.nav.back": "Volver",
-  "viewer.nav.back.title": "Volver al diagrama principal"
+  "viewer.nav.back.title": "Volver al diagrama principal",
+  "viewer.tooltips.label": "Descripciones emergentes",
+  "viewer.tooltips.toggle": "Alternar descripciones emergentes"
 }

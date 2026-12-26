@@ -5,14 +5,25 @@ on:
     - cron: '0 19 * * *' # 03:00 in Beijing
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   verify-dev:
-    # Allow the called workflow's main-only Pages job at validation time.
-    # All verification jobs in ci.yml run with contents: read.
+    # Dispatch ci.yml on dev instead of calling ./.github/workflows/ci.yml so scheduled
+    # runs on main always execute dev's current workflow definition and CLI flags.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/ci.yml
-    with:
-      ref: refs/heads/dev
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Dispatch CI workflow on dev
+        run: |
+          gh workflow run ci.yml --ref dev
+          {
+            echo "Dispatched \`ci.yml\` on \`dev\` so Nightly executes \`dev\`'s current workflow definition rather than \`main\`'s copy."
+            echo ""
+            echo "View runs: https://github.com/${GITHUB_REPOSITORY}/actions/workflows/ci.yml?query=branch%3Adev+event%3Aworkflow_dispatch"
+          } >> "$GITHUB_STEP_SUMMARY"

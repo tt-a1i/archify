@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "SaaS Multi-Tenancy Schema",
+    "locale": "en",
+    "quality_profile": "standard",
+    "output": "saas-tenancy-erd.html"
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 72,
+    "gapY": 44
+  },
+  "entities": [
+    {
+      "id": "tenant",
+      "label": "tenant",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "slug",
+          "type": "varchar(64)",
+          "key": "uk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(120)"
+        }
+      ]
+    },
+    {
+      "id": "workspace",
+      "label": "workspace",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "tenant_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "tenant.id"
+        },
+        {
+          "name": "title",
+          "type": "varchar(120)"
+        }
+      ]
+    },
+    {
+      "id": "subscription",
+      "label": "subscription",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "tenant_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "tenant.id"
+        },
+        {
+          "name": "plan",
+          "type": "varchar(32)"
+        }
+      ]
+    },
+    {
+      "id": "user_account",
+      "label": "user_account",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "email",
+          "type": "varchar(255)",
+          "key": "uk"
+        }
+      ]
+    },
+    {
+      "id": "membership",
+      "label": "membership",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "workspace_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "workspace.id"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "user_account.id"
+        },
+        {
+          "name": "role",
+          "type": "varchar(32)"
+        }
+      ]
+    },
+    {
+      "id": "audit_event",
+      "label": "audit_event",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "workspace_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "workspace.id"
+        },
+        {
+          "name": "action",
+          "type": "varchar(64)"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r1",
+      "from": "tenant",
+      "to": "workspace",
+      "label": "owns",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "r2",
+      "from": "tenant",
+      "to": "subscription",
+      "label": "billed by",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "r3",
+      "from": "workspace",
+      "to": "membership",
+      "label": "grants",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "r4",
+      "from": "user_account",
+      "to": "membership",
+      "label": "joins",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "r5",
+      "from": "workspace",
+      "to": "audit_event",
+      "label": "records",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "r6",
+      "from": "user_account",
+      "to": "audit_event",
+      "label": "triggers",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    }
+  ]
+}

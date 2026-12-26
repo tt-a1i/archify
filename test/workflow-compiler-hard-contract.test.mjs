@@ -331,8 +331,13 @@ test('readable-v2 expands an outside corridor without moving the lane geometry',
   const route = first.receipt.edges.find(({ id }) => id === 'e3')?.points;
   assert.ok(route);
   assertOrthogonal(route);
-  assert.ok(Math.max(...route.map(([x]) => x)) > 1200, JSON.stringify(route));
-  assert.ok(first.receipt.viewBox[0] < 1400, JSON.stringify(first.receipt.viewBox));
+  const unconnected = compileWorkflow({ workflow: { ...document, edges: [] }, qualityProfile: 'showcase' });
+  assert.deepEqual(first.receipt.nodes, unconnected.receipt.nodes);
+  const lane = first.svg.match(/<rect\b[^>]+data-composition-frame-id="lane-0"[^>]*>/)[0];
+  const laneRight = Number(lane.match(/\bx="([\d.]+)"/)[1]) + Number(lane.match(/\bwidth="([\d.]+)"/)[1]);
+  const right = Math.max(...route.map(([x]) => x));
+  assert.ok(right > laneRight && right < first.receipt.viewBox[0]);
+  assert.ok(first.receipt.viewBox[0] <= 1240, JSON.stringify(first.receipt.viewBox));
 });
 
 test('readable-v2 may expand an unlabeled edge around already placed labels', () => {
@@ -1021,6 +1026,92 @@ test('workflow validate verifies removal of only the infeasible straight preset'
   assert.equal(missing.ok, false);
   assert.equal(missing.diagnostics[0]?.code, 'workflow/input-contract');
 });
+
+function groupLabelHandoff({ groups, nodes = [], edges = [] }) {
+  return {
+    ...workflow({
+      lanes: [{ id: 'signals', label: 'Signals' }, { id: 'responders', label: 'Response' }],
+      nodes: [
+        { id: 'alert', lane: 'signals', col: 0, type: 'messagebus', label: 'Alert' },
+        { id: 'page', lane: 'responders', col: 1, type: 'external', label: 'Page' },
+        ...nodes.map(([id, col]) => ({ id, lane: 'responders', col, type: 'backend', label: id })),
+      ],
+      edges: [{ from: 'alert', to: 'page', route: 'drop', fromSide: 'bottom', toSide: 'top' }, ...edges],
+    }),
+    groups: groups.map(([id, fromCol, toCol]) => ({ id, label: 'Incident command', lane: 'responders', fromCol, toCol })),
+  };
+}
+
+function groupMembers({ nodes, groups }, id) {
+  const group = groups.find((entry) => entry.id === id);
+  return nodes.filter(({ lane, col }) => lane === group.lane && col >= group.fromCol && col <= group.toCol)
+    .map((node) => node.id);
+}
+
+function groupLabelConflict(document, id) {
+  const result = compileWorkflow({ workflow: document, qualityProfile: 'showcase' });
+  assert.equal(result.ok, false);
+  const [{ code, evidence, supportedFixes }] = result.diagnostics;
+  assert.equal(code, 'workflow/route-preset-conflict');
+  assert.equal(evidence.compositionObstacle?.kind, 'group-label');
+  assert.equal(evidence.compositionObstacle.id, id);
+  return { evidence, fixes: supportedFixes.filter((fix) => fix.startsWith('set fromCol ')) };
+}
+
+function applyGroupFix(document, [fix]) {
+  const [, id, fromCol] = /^set fromCol on group "([^"]+)" to (\d) so /.exec(fix);
+  const repaired = clone(document);
+  repaired.groups.find((group) => group.id === id).fromCol = Number(fromCol);
+  return repaired;
+}
+
+test('readable-v2 group label conflict advertises a placement that keeps its members', () => {
+  const document = groupLabelHandoff({ groups: [['command', 1, 3]], nodes: [['triage', 3], ['later', 5]] });
+  const original = clone(document);
+  const { evidence, fixes } = groupLabelConflict(document, 'command');
+  assert.equal(evidence.segmentIndex, 2);
+  assert.equal(fixes.length, 1);
+  const repaired = applyGroupFix(document, fixes);
+  const result = compileWorkflow({ workflow: repaired, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(groupMembers(repaired, 'command'), ['page', 'triage']);
+  assert.equal(result.svg.match(/data-node-context="Response › Incident command"/g).length, 2);
+  assert.deepEqual(document, original);
+});
+
+test('readable-v2 group label conflict reports the blocked edge label', () => {
+  const document = groupLabelHandoff({ groups: [['command', 1, 2]], nodes: [['close', 2]] });
+  document.nodes[0].col = 2;
+  document.edges = [{
+    from: 'close', to: 'alert', route: 'straight', label: 'acknowledge the incident page', labelSegment: 0,
+  }];
+  const { evidence, fixes } = groupLabelConflict(document, 'command');
+  assert.equal(evidence.segmentIndex, undefined);
+  const { labelRect, compositionObstacle } = evidence;
+  assert.ok(labelRect.x < compositionObstacle.x + compositionObstacle.width);
+  assert.ok(labelRect.y + labelRect.height > compositionObstacle.y);
+  assert.equal(compileWorkflow({ workflow: applyGroupFix(document, fixes), qualityProfile: 'showcase' }).ok, true);
+});
+
+for (const [name, id, shape, compiles] of [
+  ['absorb a node owned by an overlapping group', 'zcommand', {
+    groups: [['aother', 0, 1], ['zcommand', 1, 1]], nodes: [['earlier', 0]],
+  }, true],
+  ['take a node from a group with the same label', 'zcommand', {
+    groups: [['aother', 0, 2], ['zcommand', 1, 1]],
+  }, true],
+  ['leave another edge blocked', 'command', {
+    groups: [['command', 1, 1]], nodes: [['later', 5]], edges: [{ from: 'page', to: 'later', route: 'drop' }],
+  }, false],
+]) {
+  test(`readable-v2 group label conflict withholds a placement that would ${name}`, () => {
+    const document = groupLabelHandoff(shape);
+    const { fixes } = groupLabelConflict(document, id);
+    assert.deepEqual(fixes, []);
+    document.groups.find((group) => group.id === id).fromCol = 0;
+    assert.equal(compileWorkflow({ workflow: document, qualityProfile: 'showcase' }).ok, compiles);
+  });
+}
 
 test('readable-v2 never accepts a same-lane drop through the preset-only fallback', () => {
   const document = oneLaneWorkflow([{

@@ -1,13 +1,16 @@
 import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { roundedRoutePaths } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
-import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance } from '../archify/renderers/shared/route-crossings.mjs';
+import {
+  prepareCrossingPath, visibleCrossings, drawnPathRectClearance, drawnPathViolatesClearance, countRoundedRectCrossings,
+} from '../archify/renderers/shared/route-crossings.mjs';
 
 const spec = name => fileURLToPath(new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url));
 const path = d => prepareCrossingPath(analyzeSvgPath(d).subpaths[0].commands);
@@ -95,6 +98,39 @@ test('a common tangent can cross at a command join only when the branches change
   assert.deepEqual(visibleCrossings(lineIntoCorner, sameSide), []);
 });
 
+test('rounded frame crossings follow the SVG rectangle through corner joins', () => {
+  const frame = { x: 100, y: 100, width: 80, height: 80, radius: 12 };
+  const count = d => countRoundedRectCrossings(path(d), frame);
+  for (const [d, crossings] of [
+    // The top-left arc meets the flat top at (112, 100).
+    ['M 112 60 L 112 150', 1],
+    ['M 112 60 L 112 100 L 112 190', 2],
+    // The arc at x=102 starts between y=105 and y=106.
+    ['M 102 60 L 102 105', 0],
+    ['M 102 60 L 102 106', 1],
+    ['M 80 100 L 190 100', 0],
+    ['M 80 100 L 140 100 L 140 150', 1],
+    ['M 120 80 Q 150 120 170 80', 0],
+    ['M 120 80 Q 150 122 170 80', 2],
+  ]) assert.equal(count(d), crossings, d);
+  // The narrow rect clamps rx to 5. Its ry stays at 12.
+  assert.equal(countRoundedRectCrossings(path('M 101 80 L 101 103'), { ...frame, width: 10 }), 0);
+
+  // Adding the frame radius can round up across a power of two.
+  for (const radius of [8, 12]) {
+    for (const y of [0.1, 248.1, 500.2, 508.2, 999.9]) {
+      const runs = t => path(`M 130 ${y + 10} V ${t} H 140 V ${y + 10}`);
+      const translated = { ...frame, y, radius };
+      assert.equal(countRoundedRectCrossings(runs(y), translated), 0);
+      assert.equal(countRoundedRectCrossings(runs(y - 0.1), translated), 2);
+    }
+  }
+  // At t = 0.5, the quadratic reaches the arc-to-flat join at (112, 500.2).
+  const translated = { ...frame, y: 500.2 };
+  assert.equal(countRoundedRectCrossings(path('M 104 507.2 Q 112 493.2 120 507.2'), translated), 0);
+  assert.equal(countRoundedRectCrossings(path('M 104 507.1 Q 112 493.1 120 507.1'), translated), 2);
+});
+
 test('the renderer and checker accept a rounded shared-origin near miss', async t => {
   const output = join(scratch(t), 'chart.html');
   const render = await run(['render', 'architecture', spec('shared-origin-rounded-near-miss'), output]);
@@ -171,4 +207,109 @@ test('the artifact checker measures ownership against the drawn quadratic', asyn
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   assert.ok(!JSON.parse(checked.stdout).composition.issues.some(({ code }) =>
     code === 'composition/label-route-ownership'));
+});
+
+test('Architecture advises on the selected routes without failing showcase or changing delivery', async t => {
+  const source = fileURLToPath(new URL('../examples/rag-pipeline.architecture.json', import.meta.url));
+  const result = await run(['validate', 'architecture', source, '--json', '--with-layout']);
+  assert.equal(result.status, 0, result.stderr);
+  const { diagnostics = [], composition, nextAction } = JSON.parse(result.stdout);
+  assert.deepEqual(composition.summary, { errors: 0, warnings: 0 });
+  assert.equal(nextAction.command, 'finalize');
+  const vectors = diagnostics.find(d => d.subject.id === 'embedder-to-vectordb');
+  assert.equal(vectors?.code, 'architecture/outline-run');
+  assert.ok(vectors.message.includes('"vectors"') && vectors.message.includes('Query Runtime'));
+  const [nearest] = vectors.evidence.runs;
+  assert.equal(nearest.frameLabel, 'Query Runtime');
+  assert.equal(nearest.side, 'bottom');
+  assert.equal(nearest.distancePx, 1);
+  assert.equal(nearest.overlapLengthPx, 175.5);
+  assert.ok(vectors.evidence.runs.some(r => r.componentId === 'reranker' && r.side === 'bottom' && r.distancePx === 21));
+  const raw = diagnostics.find(d => d.subject.id === 'sources-to-loader');
+  assert.equal(raw?.code, 'architecture/label-drift');
+  assert.equal(raw.evidence.label, 'raw docs');
+  assert.ok(Math.abs(raw.evidence.distancePx - 48.6) < 0.05);
+  assert.match(raw.message, /48\.6 px/);
+  assert.ok(raw.supportedFixes.some(fix => fix.includes('labelAt')));
+  assert.ok(diagnostics.every(d => d.severity === 'warning' && d.supportedFixes.length));
+  const delivered = await run(['deliver', 'architecture', source, join(scratch(t), 'rag.html'), '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr);
+  const receipt = JSON.parse(delivered.stdout);
+  assert.equal(receipt.validation.warnings, 0);
+  assert.deepEqual(receipt.diagnostics, diagnostics);
+});
+
+test('a multiline caption or frame title stays in one warning and survives in the evidence', async t => {
+  const diagram = JSON.parse(readFileSync(new URL('../examples/rag-pipeline.architecture.json', import.meta.url)));
+  const connection = diagram.connections.find(c => c.label === 'raw docs');
+  delete connection.id;
+  connection.label = 'raw\ndocs';
+  diagram.boundaries[0].label = 'Query\r\nRuntime';
+  const source = join(scratch(t), 'multiline.json');
+  writeFileSync(source, JSON.stringify(diagram));
+  const result = await run(['validate', 'architecture', source, '--json', '--quality', 'standard']);
+  assert.equal(result.status, 0, result.stdout);
+  const { diagnostics } = JSON.parse(result.stdout);
+  const lines = result.stderr.trimEnd().split(/\r\n|[\r\n\u2028\u2029]/);
+  assert.deepEqual(lines, diagnostics.map(d => `archify: ${d.message}`));
+  const raw = diagnostics.find(d => d.evidence.label === connection.label);
+  assert.equal(raw.subject.index, diagram.connections.indexOf(connection));
+  assert.ok(diagnostics.some(d => d.evidence.runs?.some(r => r.frameLabel === diagram.boundaries[0].label)));
+});
+
+test('outline advice measures a continuous visible run, even across a straight waypoint', () => {
+  const boxes = new Map([['card', { id: 'card', x: 20, y: 40, width: 80, height: 40 }]]);
+  const runs = (points, from = 'a') => {
+    const route = { relation: { from, to: 'b' }, relationIndex: 3, points };
+    const advice = architectureRouteAdvisories({ boxes, titles: { boundaries: [] }, routes: [route], labels: [] });
+    return advice.flatMap(d => d.evidence.runs);
+  };
+  // The straight top starts at x=28. The bend at x=52 leaves only 12px before the curve.
+  assert.deepEqual(runs([[0, 16], [52, 16], [52, 100]]), []);
+  assert.deepEqual(runs([[0, 15], [100, 15]]), []);
+  assert.deepEqual(runs([[0, 16], [100, 16]], 'card'), []);
+  assert.deepEqual(runs([[0, 16], [36, 16], [48, 16]]), [
+    { componentId: 'card', side: 'top', segmentIndex: 0, distancePx: 24, overlapLengthPx: 20 },
+  ]);
+  assert.deepEqual(runs([[0, 16], [20, 16], [100, 16]]).map(r => r.segmentIndex), [1]);
+  assert.deepEqual(runs([[120, 16], [92, 16], [20, 16]]).map(r => r.segmentIndex), [1]);
+});
+
+test('one vertical line can follow either side of a frame without duplicating a border violation', () => {
+  const frame = { x: 120, y: 40, width: 240, height: 360, kind: 'region', label: 'API', authoredIndex: 0 };
+  const routes = [96, 120, 144, 145].map((x, relationIndex) => ({
+    relation: { from: 'a', to: 'b' }, relationIndex, points: [[x, 420], [x, 20]],
+  }));
+  const diagnostics = architectureRouteAdvisories({
+    boxes: new Map(), titles: { boundaries: [frame] }, labels: [], routes,
+  });
+  assert.deepEqual(diagnostics.map(d => d.subject.index), [0, 2]);
+  for (const { evidence } of diagnostics) {
+    assert.deepEqual(evidence.runs, [{
+      frameLabel: 'API', frameKind: 'region', frameIndex: 0, side: 'left',
+      segmentIndex: 0, distancePx: 24, overlapLengthPx: 336,
+    }]);
+  }
+});
+
+test('label drift follows the actual rounded path and the authored connection index', () => {
+  const advice = (x, y, placement, points = [[0, 100], [100, 100], [100, 200]]) => {
+    const relation = { from: 'a', to: 'b', label: 'Send', ...placement };
+    const owner = { relation, relationIndex: 4 };
+    return architectureRouteAdvisories({
+      boxes: new Map(), titles: { boundaries: [] },
+      routes: [{ ...owner, points }],
+      labels: [{ ...owner, label: relation.label, x, y, width: 20, height: 14 }],
+    });
+  };
+  assert.deepEqual(advice(40, 62, { labelDy: -18 }), []); // Exactly 24px.
+  assert.match(advice(40, 61.99, { labelDy: -18.01 })[0].message, /24\.01 px/);
+  assert.deepEqual(advice(40, 61, {}), []); // No author override.
+  const [straight] = advice(40, 30, { labelDy: -50, labelSegment: 0 }, [[0, 100], [100, 100]]);
+  assert.deepEqual(straight.supportedFixes.join(' ').match(/label[A-Z]\w+/g), ['labelDy']);
+  // The square corner is 22.6px away. Rounding pulls the wire back to 26.9px.
+  const [drift] = advice(116, 70, { labelAt: [126, 80], labelDy: -40 });
+  assert.equal(drift.subject.path, '/connections/4');
+  assert.deepEqual(drift.supportedFixes.join(' ').match(/label[A-Z]\w+/g), ['labelAt']);
+  assert.ok(Math.abs(drift.evidence.distancePx - Math.hypot(19, 19)) < 0.0001);
 });

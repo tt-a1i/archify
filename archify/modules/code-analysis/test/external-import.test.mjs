@@ -290,6 +290,35 @@ test('SARIF reference ownership: an unresolved primary is not replaced by a rela
   assert.ok(Object.entries(statuses).every(([id, review]) => id === uses.id || review.status !== 'accepted-changed'));
 });
 
+test('SARIF categories map chosen rules to the boundary category without changing identity, severity or review state', t => {
+  const w = workspace(t, { 'src/OrderController.java': 'class OrderController {}\n', 'src/Naming.java': 'class naming {}\n' });
+  const at = file => [{ physicalLocation: { artifactLocation: { uri: file }, region: { startLine: 1 } } }];
+  const report = { version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }, { id: 'NAMING-01' }] } }, results: [
+    { ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Controller calls Repository' }, locations: at('src/OrderController.java') },
+    { ruleId: 'NAMING-01', level: 'warning', message: { text: 'NAMING-01: class name' }, locations: at('src/Naming.java') },
+  ] }] };
+  const plain = w.load('sarif', report);
+  const mapped = w.load('sarif', report, { source: { categories: { 'architecture/boundary': ['LAYER-01'] } } });
+  const byRule = result => Object.fromEntries(result.diagnostics.map(d => [d.external.ruleId, d]));
+  const before = byRule(plain), after = byRule(mapped);
+  assert.equal(after['LAYER-01'].dimension, 'architecture');
+  assert.equal(after['LAYER-01'].external.category, 'architecture/boundary');
+  assert.equal(after['LAYER-01'].code, 'conventions/archunit', 'the code still names the source tool');
+  assert.deepEqual(after['NAMING-01'], before['NAMING-01'], 'unmapped rules are unchanged');
+  for (const field of ['id', 'severity', 'evidenceDigest']) assert.deepEqual(after['LAYER-01'][field], before['LAYER-01'][field], field);
+  assert.equal(after['LAYER-01'].external.reviewDigest, before['LAYER-01'].external.reviewDigest);
+  assert.equal(plain.sources[0].importSettingsDigest, mapped.sources[0].importSettingsDigest);
+  assert.deepEqual(mapped.sources[0].categories, { 'architecture/boundary': ['LAYER-01'] });
+  assert.equal(plain.sources[0].categories, undefined);
+  const baseline = acceptFinding(before['LAYER-01'], { reason: 'Reviewed layer exception.' });
+  assert.equal(reviewFindings(mapped.diagnostics, { baseline }).findings[before['LAYER-01'].id].status, 'accepted', 'adding a mapping does not reopen an accepted finding');
+
+  for (const categories of [[], { 'architecture/cycle': ['LAYER-01'] }, { 'architecture/boundary': [] }, { 'architecture/boundary': 'LAYER-01' }, { 'architecture/boundary': ['LAYER-01', 'LAYER-01'] }, { 'architecture/boundary': [''] }]) {
+    assert.throws(() => w.load('sarif', report, { source: { categories } }),
+      e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid', JSON.stringify(categories));
+  }
+});
+
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
   const w = workspace(t, { 'app.py': 'pass\n' });
   const head = 'a'.repeat(40);
@@ -308,6 +337,39 @@ test('GitHub review imports preserve old diff coordinates and replies without cl
   const updated = w.load('github-review', { ...report, comments: [{ ...comment, body: 'Updated review claim' }] }, { source: { tool: 'CodeRabbit' }, facts }).diagnostics[0];
   assert.equal(updated.id, d.id);
   assert.notEqual(updated.external.reviewDigest, d.external.reviewDigest);
+});
+
+test('GitHub review indexes roots by original position and keeps empty and out-of-order replies as context', t => {
+  const w = workspace(t);
+  const comments = [
+    { id: 1, in_reply_to_id: 3, body: '', user: { login: 'reviewer' } },
+    { id: 2, body: 'Other thread', user: { login: 'another' } },
+    { id: 3, body: 'Check the return value', user: { login: 'reviewer' } },
+    { id: 4, in_reply_to_id: 3, body: 'Checked', user: { login: 'author' } },
+    { id: 5, in_reply_to_id: 2, body: 'Unrelated' },
+  ];
+  const result = w.load('github-review', { author: 'reviewer', comments });
+  assert.equal(result.diagnostics.length, 1);
+  const { external } = result.diagnostics[0];
+  assert.equal(external.reportPointer, '/comments/2');
+  assert.deepEqual(external.origin.replies.map(reply => [reply.id, reply.body]), [[1, ''], [4, 'Checked']]);
+  assert.throws(() => w.load('github-review', [{ id: 1, body: '' }]), e => e.diagnostics[0].code === 'external/report-invalid');
+});
+
+test('GitHub review uses only ordered positive integer start lines for current ranges', t => {
+  const w = workspace(t, { 'app.py': 'one\ntwo\nthree\n' });
+  const head = 'a'.repeat(40);
+  const facts = { repository: { revision: head }, files: [] };
+  const comments = [1, 3, 0, -1, 4, 1.5, '2', null].map((start_line, id) => ({
+    id, body: 'Check the range', path: 'app.py', commit_id: head, side: 'RIGHT', line: 3, start_line,
+  }));
+  const { diagnostics } = w.load('github-review', { headCommit: head, comments }, { facts });
+  assert.equal(diagnostics.length, comments.length);
+  for (const { subject, external } of diagnostics) {
+    const { commentId, startLine } = external.origin;
+    assert.equal(startLine, comments[commentId].start_line);
+    assert.deepEqual(subject, { file: 'app.py', line: commentId === 0 ? 1 : 3, endLine: 3 });
+  }
 });
 
 test('CodeQL line-hash adaptation retains upstream reference vectors and newline equivalence', () => {

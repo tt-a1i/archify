@@ -23,9 +23,9 @@ function read(relativePath) {
 }
 
 function switcherAgents() {
-  const start = read('docs/start.html');
+  const start = read('website/src/scripts/start.js');
   const known = start.match(/KNOWN_AGENTS = new Set\(\[([^\]]+)\]\)/);
-  assert.ok(known, 'start page must name its switcher agents');
+  assert.ok(known, 'start script must name its switcher agents');
   return [...known[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
 }
 
@@ -36,8 +36,6 @@ function withoutDetails(markdown) {
 test('llms.txt states the package version and the bounded install', () => {
   const version = JSON.parse(read('archify/package.json')).version;
   const root = read('llms.txt');
-  const site = read('docs/llms.txt');
-  assert.equal(site, root);
   assert.match(root, new RegExp(`^Version: ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
   assert.match(root, /https:\/\/github\.com\/tt-a1i\/archify/);
   assert.match(root, /https:\/\/archify\.si/);

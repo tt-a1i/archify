@@ -6,8 +6,8 @@ import { parse } from 'parse5';
 import { renderExplainer } from '../archify/explainer/render.mjs';
 import { parseExplainer } from '../archify/explainer/parse.mjs';
 import { computeExplainerRevision } from '../archify/explainer/revision.mjs';
-import { unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
-import { scanHtml } from '../archify/explainer/check.mjs';
+import { EXPLAINER_READER_WORDS, explainerLocaleKey, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
+import { checkExplainerHtml, scanHtml } from '../archify/explainer/check.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const all = (node, test) => [ ...(test(node) ? [node] : []), ...(node.childNodes || []).flatMap(child=>all(child,test)) ];
@@ -42,9 +42,14 @@ test('Markdown feedback_links=false removes feedback links from the rendered Exp
   assert.ok(parsed.document, JSON.stringify(parsed.diagnostics));
   assert.equal(parsed.document.meta.feedback_links, false);
   const feedbackLink = /<a\b[^>]*href="https:\/\/github\.com\/tt-a1i\/archify\/issues\/new\/choose"/;
-  assert.match(renderExplainer(parseExplainer(source).document), feedbackLink);
+  const shown = renderExplainer(parseExplainer(source).document);
+  assert.match(shown, feedbackLink);
+  assert.match(shown, /<meta name="generator" content="archify [^"]+">/);
+  assert.match(shown, /href="https:\/\/archify\.si"/);
   const html = renderExplainer(parsed.document);
   assert.doesNotMatch(html, feedbackLink);
+  assert.doesNotMatch(html, /href="https:\/\/archify\.si"/);
+  assert.doesNotMatch(html, /href="https:\/\/github\.com\/tt-a1i\/archify"/);
   assert.doesNotMatch(html, /<(?:details|a)\b[^>]*(?:data-feedback-menu|class="colophon-star")/);
 });
 
@@ -84,7 +89,104 @@ test('renderer: canonical input, draft hash, child bytes and prepared bundle sur
   assert.equal(manifest.documentSha256,sha(JSON.stringify(input)));
   assert.equal(manifest.children['native-diagram'].sha256,sha(nativeHtml));
   assert.equal(manifest.children['native-diagram'].bytes,Buffer.byteLength(nativeHtml));
-  assert.equal(all(tree,node=>node.tagName === 'script' && !attr(node,'type')).length,1,'input must not create executable scripts');
+  const scripts = all(tree,node=>node.tagName === 'script' && !attr(node,'type'));
+  assert.ok(scripts.length >= 1,'expected core reader script');
+  for (const script of scripts) {
+    const id = attr(script,'id');
+    const chunk = attr(script,'data-explainer-chunk');
+    assert.ok(id === 'explainer-reader' || ['export','viewer','walks','follow-ups','sources'].includes(chunk),
+      `input must not create unexpected executable scripts (got id=${id}, chunk=${chunk})`);
+  }
+  assert.ok(scripts.filter(script=>attr(script,'id') === 'explainer-reader').length === 1,'expected exactly one core reader script');
+});
+
+test('renderer: core reader stays slim and injects feature chunks only on demand',()=>{
+  const proseDoc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'prose-only', title: 'Simple note', locale: 'en' },
+    answer: { summary: 'Just prose.' },
+    panels: [{ id: 'p1', title: 'Details', blocks: [{ id: 'b1', type: 'prose', text: 'No diagrams, no sources.' }] }],
+    sources: [],
+  };
+  const proseHtml = renderExplainer(proseDoc);
+  const proseTree = parse(proseHtml);
+  const proseCore = text(all(proseTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(proseCore) <= 35_000, `expected core <= 35,000 B, got ${Buffer.byteLength(proseCore)}`);
+  const proseChunks = all(proseTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(proseChunks,['export','follow-ups']);
+
+  const bareHtml = renderExplainer(proseDoc, { features: { export: false, followUps: false } });
+  const bareTree = parse(bareHtml);
+  const bareChunks = all(bareTree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.deepEqual(bareChunks,[]);
+  const bareCore = text(all(bareTree,n=>n.tagName==='script' && attr(n,'id')==='explainer-reader')[0]);
+  assert.ok(Buffer.byteLength(bareCore) <= 30_000, `expected bare core <= 30,000 B, got ${Buffer.byteLength(bareCore)}`);
+  assert.equal(all(bareTree,n=>attr(n,'data-export-image')!==undefined).length,0);
+  assert.equal(all(bareTree,n=>attr(n,'class')?.includes('ask-button')).length,0);
+});
+
+test('renderer: allow_relative_links emits same-tab local-page-link anchors for prose and sources',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'bundle-index', title: 'Bundle', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Read [State](./resources/state.html#top) and [Guide](docs/guide.md).' },
+    panels: [{ id: 'p1', title: 'Links', blocks: [{ id: 'b1', type: 'prose', text: 'See [Diagram](assets/arch.svg).' }] }],
+    sources: [{ id: 's1', title: 'Subpage', url: './resources/state.html' }],
+  };
+  const html = renderExplainer(doc);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html#top">State<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="docs\/guide\.md">Guide<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="assets\/arch\.svg">Diagram<\/a>/);
+  assert.match(html,/<a class="local-page-link" href="\.\/resources\/state\.html">Subpage<\/a>/);
+  assert.doesNotMatch(html,/href="\.\/resources\/state\.html[^"]*"[^>]*target="_blank"/);
+});
+
+test('renderer: architecture steps with inline diagram links load walks chunk without nested anchors',()=>{
+  const doc = {
+    schema_version: 1,
+    diagram_type: 'explainer',
+    meta: { id: 'arch-steps', title: 'Arch steps', locale: 'en', allow_relative_links: true },
+    answer: { summary: 'Walk the architecture.' },
+    panels: [{
+      id: 'p1',
+      title: 'Flow',
+      blocks: [
+        { id: 'native-diagram', type: 'diagram', diagramType: 'architecture', spec: { schema_version: 1, diagram_type: 'architecture', meta: { title: 'System' }, components: [{ id: 'api', label: 'API', type: 'backend' }, { id: 'db', label: 'DB', type: 'database' }], connections: [{ id: 'read', from: 'api', to: 'db', label: 'read' }] } },
+        { id: 'steps', type: 'steps', items: [
+          { id: 's1', text: 'Call [API](node:native-diagram.api)' },
+          { id: 's2', text: 'Read [DB](node:native-diagram.db)' },
+        ] },
+      ],
+    }],
+    sources: [],
+  };
+  const archResources = resources();
+  archResources.preparedDiagrams.diagrams['native-diagram'] = { ...diagram, diagramType: 'architecture' };
+  const html = renderExplainer(doc, archResources);
+  const tree = parse(html);
+  const chunks = all(tree,n=>n.tagName==='script' && attr(n,'data-explainer-chunk')).map(n=>attr(n,'data-explainer-chunk'));
+  assert.ok(chunks.includes('walks'), `expected walks chunk for inline step links, got ${JSON.stringify(chunks)}`);
+
+  const nestedDoc = structuredClone(doc);
+  nestedDoc.panels[0].blocks[1].items = [
+    { id: 's1', text: 'If [maintenance mode](guide.html) is off, start the API.', target: { diagram: 'native-diagram', node: 'api' } },
+    { id: 's2', text: '[Only guide](guide.html)', target: { diagram: 'native-diagram', node: 'db' } },
+    { id: 's3', text: 'Open [Docs](https://example.com)', target: { diagram: 'native-diagram', node: 'api' } },
+  ];
+  const nestedTree = parse(renderExplainer(nestedDoc, archResources));
+  const stepLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'data-diagram-link') === 'native-diagram');
+  assert.equal(stepLinks.length, 3);
+  for (const link of stepLinks) {
+    assert.equal(all(link, child => child !== link && child.tagName === 'a').length, 0, 'diagram-link must not contain nested <a>');
+    assert.ok(text(link).replace(/↗/g, '').trim().length > 0, 'diagram-link must retain a non-empty label');
+  }
+  const s1Heading = text(all(find(nestedTree, 's1'), n => n.tagName === 'b')[0]);
+  assert.ok(s1Heading.startsWith('If maintenance mode is off, start the API.'), `authored sentence order must be preserved, got: ${s1Heading}`);
+  const guideLinks = all(nestedTree, n => n.tagName === 'a' && attr(n, 'class') === 'local-page-link' && attr(n, 'href') === 'guide.html');
+  assert.equal(guideLinks.length, 2, 'inline local-page links must remain intact as siblings');
+  assert.equal(all(nestedTree, n => n.tagName === 'a' && attr(n, 'href') === 'https://example.com').length, 1);
 });
 
 test('renderer: resources fail closed and native previews preserve identity without leaking styles',()=>{
@@ -101,6 +203,19 @@ test('renderer: resources fail closed and native previews preserve identity with
   assert.match(styles,/\.preview-native-diagram\[data-theme="dark"\]/);
   assert.doesNotMatch(styles,/height:100vh/);
   assert.equal(attr(all(tree,node=>attr(node,'data-diagram-link') === 'native-diagram')[0],'data-diagram-edges'),'["write"]');
+});
+
+test('renderer: native CSS cannot close the preview style element early', () => {
+  for (const close of ['</style >', '</STYLE\n>', '</style/x>', '</sty/**/le >', '</sty<style>le >']) {
+    const prepared = resources();
+    const styles = '<style>text{--sample:"' + close + '<span id=escaped>outside</span>";fill:red}</style>';
+    prepared.preparedDiagrams.diagrams['native-diagram'] = { ...diagram, styles };
+    const tree = parse(renderExplainer(fixture(), prepared));
+    assert.ok(!find(tree, 'escaped'), close);
+    const preview = find(tree, 'native-diagram');
+    assert.match(text(all(preview, node => node.tagName === 'style')[0]), /fill:red/);
+    assert.ok(find(preview, 'preview-native-diagram-diagram-svg'));
+  }
 });
 
 test('renderer: no-script content includes scope, system theme and inert operation controls',()=>{
@@ -287,4 +402,86 @@ test('renderer: inline reader keeps parsing after a Live Server style injection 
   const injectedReader=scanHtml(injected).scripts.find(script=>!script.attrs.type);
   assert.ok(injectedReader,'the reader script survives the injection');
   assert.doesNotThrow(()=>new Script(injectedReader.text),'a reload script injected before the first closing body tag must not cut the reader script short');
+});
+
+test('renderer: walkthrough step with both inline diagram link and explicit target prefers data-step-target',()=>{
+  const input=fixture();
+  const base=resources();
+  base.preparedDiagrams.diagrams['native-diagram'].semantic.nodes.push({id:'db',label:'DB'});
+  input.panels[0].blocks.push({
+    id:'walk-step-target',
+    type:'steps',
+    items:[
+      {
+        text:'After checking [DB](node:native-diagram.db), start the API.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+      {
+        text:'Verify health.',
+        target:{diagram:'native-diagram',node:'api'},
+      },
+    ],
+  });
+  const html=renderExplainer(input,base);
+  const tree=parse(html);
+  const items=all(find(tree,'walk-step-target'),node=>node.tagName==='li');
+  assert.equal(items.length,2);
+  const firstLinks=all(items[0],node=>node.tagName==='a');
+  assert.equal(firstLinks.length,2,'inline prose link and explicit step target link stay adjacent siblings');
+  assert.equal(attr(firstLinks[0],'data-diagram-hash'),'focus=db');
+  assert.equal(attr(firstLinks[0],'data-step-target'),undefined);
+  assert.equal(attr(firstLinks[1],'data-diagram-hash'),'focus=api');
+  assert.equal(attr(firstLinks[1],'data-step-target'),'true');
+  assert.match(text(items[0]),/After checking DB.*, start the API\./);
+  assert.equal(attr(all(items[1],node=>node.tagName==='a')[0],'data-step-target'),'true');
+  assert.match(html,/\.diagram-link\[data-step-target\]/);
+});
+
+test('renderer and checker: zh-TW family emits Traditional Chinese chrome while zh-CN and en stay untouched',()=>{
+  const build = locale => {
+    const input = fixture();
+    input.meta.locale = locale;
+    input.panels[0].blocks.push(
+      {id:'cmp',type:'comparison',columns:['Option A'],rows:[{id:'r1',label:'Cost',cells:[{text:'Higher',assessment:'caution'}]}]},
+      {id:'diff-blk',type:'diff',text:'--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-old\n+new\n'},
+    );
+    const prepared = resources();
+    prepared.preparedSources.sources['code-source'].revision = 'abc1234567890';
+    return { html: renderExplainer(input, prepared), input };
+  };
+  const simplifiedChrome = ['结论','个面板','个来源','张图已通过结构校验','代码固定在提交','打印 / PDF','导出','样式','打开交互图','查看追问','保存追问','有代价','代码改动','跳至正文','主题','典型值说明','复制失败，请手动复制选中文本'];
+  for (const locale of ['zh-TW','zh-Hant','zh-HK','zh-MO','zh-Hant-TW','ZH-TW']) {
+    assert.equal(explainerLocaleKey(locale),'zh-TW',locale);
+    const { html } = build(locale);
+    const tree = parse(html);
+    assert.deepEqual(payload(tree,'explainer-reader-words'),EXPLAINER_READER_WORDS['zh-TW'],locale);
+    for (const expected of ['結論','1 個面板','5 個來源','1 張圖已通過結構驗證','程式碼固定於提交 abc1234','列印 / PDF','匯出','樣式','開啟互動圖','檢視追問','儲存追問','有代價','程式碼變更','跳至本文','主題','典型值說明','複製失敗，請手動複製選取的文字。']) {
+      assert.ok(html.includes(expected),`${locale} missing "${expected}"`);
+    }
+    for (const leaked of simplifiedChrome) {
+      assert.ok(!html.includes(leaked),`${locale} leaked Simplified string "${leaked}"`);
+    }
+    assert.ok(!checkExplainerHtml(html).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} reader words must validate`);
+    const swapped = html.replace(
+      /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
+      (_, open, body, close) => `${open}${JSON.stringify(EXPLAINER_READER_WORDS.zh)}${close}`,
+    );
+    assert.ok(checkExplainerHtml(swapped).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} must reject Simplified reader words`);
+  }
+  for (const locale of ['zh-CN','zh','zh-Hans']) {
+    assert.equal(explainerLocaleKey(locale),'zh',locale);
+    const { html } = build(locale);
+    assert.deepEqual(payload(parse(html),'explainer-reader-words'),EXPLAINER_READER_WORDS.zh,locale);
+    for (const expected of ['结论','1 个面板','5 个来源','1 张图已通过结构校验','代码固定在提交 abc1234','打印 / PDF','跳至正文']) {
+      assert.ok(html.includes(expected),`${locale} missing "${expected}"`);
+    }
+    assert.ok(!checkExplainerHtml(html).diagnostics.some(d => d.code === 'explainer/reader-words'),`${locale} reader words must validate`);
+  }
+  assert.equal(explainerLocaleKey('en'),'en');
+  assert.equal(explainerLocaleKey('es'),'en');
+  const { html: enHtml } = build('en');
+  assert.deepEqual(payload(parse(enHtml),'explainer-reader-words'),EXPLAINER_READER_WORDS.en);
+  assert.ok(enHtml.includes('Print / PDF'));
+  assert.ok(enHtml.includes('1 panel'));
+  assert.ok(!checkExplainerHtml(enHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
 });

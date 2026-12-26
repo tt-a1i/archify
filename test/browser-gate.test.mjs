@@ -16,6 +16,30 @@ const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const supportsConcurrency = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 19);
 const supportsNamePattern = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 11);
 
+test('all real Chrome suites are registered, including those without a browser suffix', () => {
+  const missing = [];
+  function scan(directory) {
+    for (const entry of fs.readdirSync(path.join(repoRoot, 'test', directory), { withFileTypes: true })) {
+      const file = directory ? directory + '/' + entry.name : entry.name;
+      const absolute = path.join(repoRoot, 'test', file);
+      if (entry.isDirectory()) {
+        scan(file);
+        continue;
+      }
+      if (!file.endsWith('.test.mjs') || file === 'browser-gate.test.mjs') continue;
+      // The site integration runs in the website browser shards checked below.
+      if (file === 'site-language-continuity.test.mjs') continue;
+      const source = fs.readFileSync(absolute, 'utf8');
+      const usesChrome = /\bfindChrome\(\s*\)|\bdesktopBrowser\(|\bnew ChromeVisualBrowser\(\s*\w/.test(source)
+        || /(?:skip:\s*!|Boolean\()process\.env\.ARCHIFY_CHROME\b|Object\.hasOwn\(process\.env, ['"]ARCHIFY_CHROME['"]\)/.test(source)
+        || /from ['"][^'"]*helpers\/[^'"]*browser\.mjs['"]/.test(source);
+      if (usesChrome && !browserTestFiles.includes(file)) missing.push(file);
+    }
+  }
+  scan('');
+  assert.deepEqual(missing, [], 'Register these suites in scripts/browser-test-inventory.mjs');
+});
+
 test('ordinary Node browser suites never probe for an implicit system Chrome', (t) => {
   // Static guard across the entire maintained browser inventory: every bare
   // findChrome() call must sit behind an explicit ARCHIFY_CHROME gate.
@@ -420,10 +444,10 @@ for (const outcome of [{ status: 7, signal: null }, { status: null, signal: 'SIG
   });
 }
 
-test('CI and release share the browser, WebM and site integration gates', () => {
+test('CI and release share the browser, WebM and website gates', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(manifest.scripts['test:browser'], 'node scripts/run-browser-tests.mjs');
-  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs');
   const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
   const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs;
   assert.equal(release[release.release.needs].uses, './.github/workflows/ci.yml');
@@ -436,8 +460,6 @@ test('CI and release share the browser, WebM and site integration gates', () => 
   assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
   assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
   const website = jobs['website-verify'];
-  const language = website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
-  assert.equal(language?.if, "matrix.shard == 'checks'", 'the site contract must survive a Pages-only PR');
   for (const job of [jobs['browser-regression'], jobs['webm-decode'], website]) {
     const setup = job.steps.find(step => step.uses === './.github/actions/setup-chrome');
     const checks = job.steps.filter(step => step.env?.ARCHIFY_CHROME);
@@ -447,8 +469,6 @@ test('CI and release share the browser, WebM and site integration gates', () => 
       assert.equal(step.env.ARCHIFY_CHROME, '${{ steps.' + setup.id + '.outputs.chrome-path }}');
     }
   }
-  const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
-  assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
 });
 
 test('Chrome uses a working system version from 120 onward and otherwise provisions stable Chrome', t => {
@@ -472,7 +492,7 @@ test('Chrome uses a working system version from 120 onward and otherwise provisi
       exit ${version === '130.0' ? 1 : 0}
     `, { mode: 0o755 });
     fs.writeFileSync(output, '');
-    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { shift; "$@"; }
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { [[ "$1" = -k && "$2" = 5 && "$3" = 15 ]] || { echo "unexpected timeout args: $*" >&2; return 2; }; shift 3; "$@"; }
 ${probe.run}`], {
       encoding: 'utf8', env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH, GITHUB_OUTPUT: output },
     });
@@ -489,6 +509,9 @@ test('WebM checks the sandbox and installs FFmpeg only when absent', () => {
   assert.match(sandbox.run, /apparmor_parser -r/);
   assert.match(sandbox.run, /--dump-dom about:blank/);
   assert.doesNotMatch(sandbox.run, /--no-sandbox/);
+  const decode = steps.find(step => step.run?.includes('webm-artifact.smoke.mjs'));
+  assert.equal(decode.env.ARCHIFY_CHROME, sandbox.env.CHROME_PATH);
+  assert.equal(decode.env.ARCHIFY_CHROME_NO_SANDBOX, undefined);
   const install = steps.find(step => step.name === 'Install the WebM decoder');
   for (const installed of [true, false]) {
     const run = spawnSync('bash', ['-e', '-c', `
@@ -553,11 +576,19 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
       return files;
     });
     assert.deepEqual(shards.flat().sort(), expected.sort());
+    const separate = names => {
+      const owners = names.map(name => shards.findIndex(files => files.includes(`${name}.test.mjs`)));
+      assert.ok(owners.every(index => index >= 0), names.join(', '));
+      assert.equal(new Set(owners).size, names.length, names.join(', '));
+    };
+    separate(['code-analysis-review-browser', 'code-analysis-task-browser', 'code-analysis-workbench-browser',
+      'code-analysis-browser']);
     if (env.CI_STORY_BROWSER_OWNER === 'webm') {
-      assert.notEqual(
-        shards.findIndex(files => files.includes('desktop-reader-browser.test.mjs')),
-        shards.findIndex(files => files.includes('packaged-examples-browser.test.mjs')),
-      );
+      separate(['desktop-reader-browser', 'packaged-examples-browser', 'visual-check', 'export-browser']);
+      separate(['visual-check', 'motion-governor-browser', 'viewer-camera-browser', 'export-browser']);
+      separate(['explainer-browser', 'explainer-embeds-browser', 'i18n-browser', 'i18n-locales-browser']);
+      separate(['export-browser', 'export-cleanup-browser', 'export-filename-browser', 'export-selection-browser']);
+      separate(['joint-layout-browser', 'export-selection-browser', 'export-browser', 'visual-check']);
     }
   }
   for (const env of [{ CI_BROWSER_PROFILE: 'atals' }, { CI_STORY_BROWSER_OWNER: 'unknown' }]) {
@@ -751,6 +782,18 @@ test('website CI runs both browser shards and preserves one evidence artifact pe
   const verify = jobs['website-verify'];
   assert.equal(verify.strategy['fail-fast'], false);
   assert.deepEqual(verify.strategy.matrix.shard, [1, 2]);
+  const checks = verify.steps.find(step => step.run?.includes('pnpm run check'));
+  assert.equal(checks.if, "matrix.shard == 'checks'");
+  assert.doesNotMatch(checks.run, /test:browser|ARCHIFY_SITE_INTEGRATION=1/);
+  assert.notEqual(checks.env?.ARCHIFY_SITE_INTEGRATION, '1');
+  for (const step of [
+    verify.steps.find(step => step.uses === './.github/actions/setup-chrome'),
+    verify.steps.find(step => step.id === 'zh-font-cache'),
+    verify.steps.find(step => step.run?.includes('fonts-noto-cjk')),
+  ]) {
+    assert.ok(step, 'website browser shards require Chrome and Chinese fonts');
+    assert.equal(step.if, "matrix.shard != 'checks'", step.name ?? step.id);
+  }
   const gate = verify.steps.find(step => step.env?.ARCHIFY_SITE_ROOT?.endsWith('/website/dist'));
   assert.equal(gate.if, "matrix.target == 'pages' && matrix.shard != 'checks'");
   assert.equal(gate.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/2');

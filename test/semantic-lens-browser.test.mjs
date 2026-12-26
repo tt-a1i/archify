@@ -41,7 +41,8 @@ test('Semantic Lens preserves selection, legend preview and panel contracts', {
   execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), traceInput, files.trace]);
   // Initialization fixtures alter only inputs immediately before Lens captures DOM/media.
   const original = fs.readFileSync(files.architecture, 'utf8');
-  assert.ok(original.includes('    Archify.semanticLens = (function () {'), 'Lens fixture anchor');
+  const lensAnchor = /Archify\.semanticLens\s*=\s*\(function\s*\(\)\s*\{/;
+  assert.match(original, lensAnchor, 'Lens fixture anchor');
   for (const [name, source] of Object.entries({
     absent: `document.querySelector('[data-legend-bridge]').remove();`,
     small: `document.querySelectorAll('[data-legend-kind]').forEach((e,i)=>{if(i>1)e.remove();});`,
@@ -49,7 +50,7 @@ test('Semantic Lens preserves selection, legend preview and panel contracts', {
     coarse: `window.lensMatchMedia=window.matchMedia;window.matchMedia=q=>q==='(hover: hover) and (pointer: fine)'?{matches:false}:lensMatchMedia(q);`,
   })) {
     files[name] = path.join(scratch, name + '.html');
-    fs.writeFileSync(files[name], original.replace('    Archify.semanticLens = (function () {', source + '\n    Archify.semanticLens = (function () {'));
+    fs.writeFileSync(files[name], original.replace(lensAnchor, (match) => source + '\n' + match));
   }
   const browser = desktopBrowser(chrome);
   t.after(() => browser.close());

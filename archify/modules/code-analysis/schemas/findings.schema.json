@@ -57,6 +57,15 @@
             }
           }
         },
+        "tsCompiledOutputs": {
+          "type": "array",
+          "description": "Compiled outputs that package import resolution selected or probed, with their presence (raw facts languageScope.compiledOutputs). A shared output whose presence or unique source differs makes two runs not directly comparable.",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["path", "present"],
+            "properties": { "path": { "type": "string", "minLength": 1 }, "present": { "type": "boolean" }, "source": { "type": "string", "minLength": 1 } }
+          }
+        },
         "tsSdks": {
           "type": "array",
           "items": {
@@ -218,6 +227,7 @@
         "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "comparisonLineSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "relatedLocations": { "const": "reference" },
+        "category": { "const": "architecture/boundary" },
         "locations": { "type": "array", "items": { "$ref": "#/$defs/externalLocation" } },
         "origin": { "type": "object" }, "suggestions": { "type": "array", "items": { "type": "string" } }
       }
@@ -236,8 +246,19 @@
         "command": { "type": "string" }, "reportFile": { "type": "string" },
         "severityPolicy": { "enum": ["source", "warning"] },
         "importSettingsDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "categories": { "type": "object", "propertyNames": { "enum": ["architecture/boundary"] }, "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } } },
         "sourceHashes": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
-        "sourceTextHashes": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        "sourceTextHashes": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
+        "ruleOutcomes": {
+          "type": "object", "additionalProperties": false, "required": ["reported", "counts", "unreported"],
+          "description": "SARIF only: the outcome the report states for each rule. passed and notApplicable come only from explicit kind: pass / notApplicable results; a declared rule without a result is counted in unreported, never as passed.",
+          "properties": {
+            "reported": { "type": "array", "maxItems": 200, "items": { "type": "object", "additionalProperties": false, "required": ["ruleId", "outcome"], "properties": { "ruleId": { "type": "string", "minLength": 1 }, "outcome": { "enum": ["failed", "suppressed", "notApplicable", "passed"] } } } },
+            "counts": { "type": "object", "additionalProperties": false, "required": ["failed", "suppressed", "notApplicable", "passed"], "properties": { "failed": { "type": "integer", "minimum": 0 }, "suppressed": { "type": "integer", "minimum": 0 }, "notApplicable": { "type": "integer", "minimum": 0 }, "passed": { "type": "integer", "minimum": 0 } } },
+            "unreported": { "type": "integer", "minimum": 0, "description": "Rules declared in tool.driver.rules and extensions without any result." },
+            "truncated": { "type": "integer", "minimum": 1, "description": "Reported rules left out of reported above its cap; counts stay exact." }
+          }
+        }
       }
     }
   }

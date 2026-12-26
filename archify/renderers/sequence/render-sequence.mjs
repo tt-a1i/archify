@@ -14,7 +14,7 @@ import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointRefer
   applyRepairChanges, canProbeSceneRepairs, endpointReferenceSearch, oneEditAway,
   referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, measureLegend, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
+import { componentFill, arrowClassMap, rectsOverlap, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, polylinePath, routePointsValue, asArray, isFinitePoint, edgeLabelAccent } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -33,7 +33,10 @@ const participantTextFit = {
 
 let defaultTemplate;
 
-function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
+function evaluateSequence(sequence, {
+  reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile, clearBars = true,
+} = {}) {
+  const originalSequence = sequence;
   let exceedsTimelineHeight = false;
   const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
@@ -84,7 +87,10 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Showcase is the fast-authoring default; standard retains legacy label geometry.
   const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
-  const messageLabelHeight = readableMessages ? 18 : 16;
+  // Leave the bottom of the opaque mask clear of the arrowhead. Collision
+  // checks against other messages still reserve four more pixels.
+  const messageMaskHeight = readableMessages ? 14 : 12;
+  const messageLabelHeight = messageMaskHeight + 4;
   // Keep short messages narrow. For a long identifier reserve up to
   // 320 source pixels per line at the showcase advance, over three rows.
   const wrappedMessages = new Map();
@@ -117,29 +123,80 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       ? Math.max(width + columnGutter, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
   }
 
-  const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+  const automaticShowcase = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
+  const avoidBars = clearBars && automaticShowcase && sequence.activations?.length;
+  const activationHalfWidth = 5;
+  const barClearance = 2;
+  const maskTop = message => message.y - 20 - extraHeight(message);
+  const spansMask = (message, start, end) => start < message.y - 20 + messageMaskHeight && end > maskTop(message);
+  let adjustedForBars = false;
   function sublabelMinimumAt(canvasWidth) {
-    return readableAutomaticSublabel
+    return automaticShowcase
       ? Math.max(participantTextFit.sublabelMinimum, Math.ceil(minimumReadableSourceTextPx(canvasWidth) * 10) / 10)
       : participantTextFit.sublabelMinimum;
   }
 
+  const selfMessageLayout = {
+    minimumWidth: 56,
+    labelPadding: 15,
+    height: 42,
+    canvasMargin: 40,
+    lifelineClearance: 18,
+  };
+
+  const selfMessageDirection = index => participantCount > 1 && index === participantCount - 1 ? -1 : 1;
+  const selfMessageWidth = labelWidth => Math.max(selfMessageLayout.minimumWidth, labelWidth + selfMessageLayout.labelPadding);
+
+  function selfMessageGeometry(message, cx, index) {
+    const direction = selfMessageDirection(index);
+    const start = cx + direction * 7;
+    const outer = cx + direction * selfMessageWidth(messageLabelWidth(message));
+    return {
+      self: true, direction, start, end: start, outer, center: (start + outer) / 2,
+      points: [[start, message.y], [outer, message.y],
+        [outer, message.y + selfMessageLayout.height], [start, message.y + selfMessageLayout.height]],
+    };
+  }
+
+  function selfMessageBoundary(neighbourCx, direction, width) {
+    return direction > 0
+      ? (neighbourCx ?? width - selfMessageLayout.canvasMargin) - selfMessageLayout.lifelineClearance
+      : (neighbourCx ?? selfMessageLayout.canvasMargin) + selfMessageLayout.lifelineClearance;
+  }
+
   function timelineLabelWidths() {
+    let minimumGap = 0;
     const messages = asArray(sequence.messages).flatMap((message) => {
       const from = participantIndexById.get(message.from);
       const to = participantIndexById.get(message.to);
-      return from === undefined || to === undefined || from === to ? []
-        : [{ column: (from + to) / 2, halfWidth: messageLabelWidth(message) / 2 }];
+      if (from === undefined || to === undefined) return [];
+      const labelWidth = messageLabelWidth(message);
+      // A mask trapped between two active neighbours cannot slide away.
+      // Only these rows can ask the automatic canvas for more room.
+      if (avoidBars && Math.abs(from - to) === 1 && [message.from, message.to].every(id =>
+        asArray(sequence.activations).some(bar => bar.participant === id
+          && spansMask(message, bar.from, bar.to)))) {
+        minimumGap = Math.max(minimumGap, labelWidth + 2 * activationHalfWidth);
+      }
+      return from === to
+        ? [{ column: from, loopWidth: selfMessageWidth(labelWidth) }]
+        : [{ column: (from + to) / 2, halfWidth: labelWidth / 2 }];
     });
     const minimumSegmentWidth = Math.max(0, ...asArray(sequence.segments).map((segment) => 56 + segmentLabelWidth(segment) + 48));
-    return { messages, minimumSegmentWidth };
+    return { messages, minimumSegmentWidth, minimumGap };
   }
 
   function timelineLabelsFit(canvasWidth, labels, { width, margin, gap } = participantSpreadGeometry(canvasWidth)) {
     if (labels.minimumSegmentWidth > canvasWidth) return false;
-    return labels.messages.every(({ column, halfWidth }) => {
-      const center = margin + width / 2 + column * gap;
-      return center - halfWidth >= 0 && center + halfWidth <= canvasWidth;
+    const centerAt = index => margin + width / 2 + index * gap;
+    return labels.messages.every(({ column, halfWidth, loopWidth }) => {
+      const center = centerAt(column);
+      if (loopWidth === undefined) return center - halfWidth >= 0 && center + halfWidth <= canvasWidth;
+      const direction = selfMessageDirection(column);
+      const neighbourIndex = column + direction;
+      const boundary = selfMessageBoundary(
+        participantList[neighbourIndex] ? centerAt(neighbourIndex) : null, direction, canvasWidth);
+      return loopWidth <= direction * (boundary - center) + 0.0001;
     });
   }
 
@@ -158,7 +215,10 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       if (participantCount <= 3) {
         for (const candidate of [560, 640, 720, 800, 920]) {
           const box = spreadParticipantWidth(candidate);
-          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) return candidate;
+          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) {
+            participantWidth = candidate;
+            break;
+          }
         }
       }
     } else {
@@ -169,7 +229,17 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       participantWidth = Math.min(readableCanvasWidth, Math.max(920, Math.ceil((Math.min(190, needed) + 25) * participantCount + 124)));
     }
     const nominal = participantSpreadGeometry(participantWidth);
-    if (headerRowFits(participantWidth, nominal) && timelineLabelsFit(participantWidth, labels, nominal)) return participantWidth;
+    // Remember the first legal width. If the bars cannot be separated
+    // within the Reader budget, retain that width and the original masks.
+    let firstFit;
+    function fitsGap(width, gap) {
+      firstFit ??= width;
+      if (gap < labels.minimumGap + (width === firstFit ? 0 : 2 * barClearance)) return false;
+      adjustedForBars = width !== firstFit;
+      return true;
+    }
+    if (headerRowFits(participantWidth, nominal) && timelineLabelsFit(participantWidth, labels, nominal)
+      && fitsGap(participantWidth, nominal.gap)) return participantWidth;
 
     // Check integer candidates within the existing readable budget. A wide
     // timeline label alone must never make a previously fitting header fail.
@@ -178,13 +248,15 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       if (!headerRowFits(candidate, geometry)) continue;
       if (timelineLabelsFit(candidate, labels, geometry)
         && participantsFit(geometry.width, sublabelMinimumAt(candidate))
-        && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
+        && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))
+        && fitsGap(candidate, geometry.gap)) return candidate;
     }
+    if (firstFit !== undefined) return firstFit;
     // Some rows cannot fit even minimum-size cards at the usual 7px
     // sublabel budget. Grow the type with the canvas, keeping secondary
     // text below the 11px heading size. Notes still need the original
     // budget because they may use 7px text in a narrow lifeline gap.
-    if (readableAutomaticSublabel && rowWidth(86) > readableCanvasWidth
+    if (automaticShowcase && rowWidth(86) > readableCanvasWidth
       && !asArray(sequence.messages).some(message => message.note)) {
       const limit = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * 10 / MIN_PROJECTED_NODE_TEXT_PX);
       for (let width = 86; rowWidth(width) <= limit; width += 1) {
@@ -224,11 +296,11 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Use the Reader's target size in the card when it fits. Otherwise the
   // Reader would enlarge the entire timeline just to lift a small subtitle.
   const readableSublabelPreferred = Math.max(readableSublabelMinimum,
-    readableAutomaticSublabel ? detailSize : participantTextFit.sublabelPreferred);
+    automaticShowcase ? detailSize : participantTextFit.sublabelPreferred);
 
   function participantSpreadGeometry(canvasWidth) {
     const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * columnGutter) / participantCount));
-    if (readableAutomaticSublabel && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
+    if (automaticShowcase && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
     const nominal = spreadColumnGeometry(canvasWidth);
     // Preserve every already-fitting row and all authored/fixed geometry. Only
     // a failed primary label opens this bounded use of spare horizontal room.
@@ -373,10 +445,16 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   function noteGeometry(message) {
     const fromIndex = participantIndexById.get(message.from);
     const toIndex = participantIndexById.get(message.to);
-    if (!message.note || typeof message.y !== 'number' || fromIndex === undefined || toIndex === undefined || fromIndex === toIndex) return null;
-    const gap = noteGapIndex(fromIndex, toIndex);
+    if (!message.note || typeof message.y !== 'number' || fromIndex === undefined || toIndex === undefined) return null;
+    const geometry = messageGeometry(message);
+    const gap = geometry.self
+      ? (geometry.direction > 0 ? fromIndex : fromIndex - 1)
+      : noteGapIndex(fromIndex, toIndex);
     const x = participantX(gap) + NOTE_ARROW_INSET + NOTE_TEXT_INSET;
-    return { x, maxWidth: Math.max(1, participantX(gap + 1) - NOTE_LIFELINE_CLEARANCE - x) };
+    const right = gap + 1 < participantCount
+      ? participantX(gap + 1) - NOTE_LIFELINE_CLEARANCE
+      : canvasWidth - selfMessageLayout.canvasMargin;
+    return { x, right, maxWidth: Math.max(1, right - x), rightAligned: geometry.self && geometry.direction < 0 };
   }
 
   function noteLines(text, maxWidth, fontSize) {
@@ -385,16 +463,21 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
 
   function measureNote(message, geometry, fontSize, compact = false) {
     const lines = noteLines(message.note, geometry.maxWidth, fontSize);
-    const baseline = message.y + (compact ? Math.ceil(fontSize * 1.2) + 4 : NOTE_BASELINE_OFFSET);
+    const baseline = routeBottom(message) + (compact ? Math.ceil(fontSize * 1.2) + 4 : NOTE_BASELINE_OFFSET);
     // Chrome's fallback fonts can occupy nearly 12px at 8.5px. Reclaim
     // outer padding, never the space between the lines.
     const lineHeight = compact || wrap ? Math.ceil(fontSize * 1.5) : NOTE_LINE_HEIGHT;
+    const lineWidths = lines.map((line) => noteTextWidth(line, fontSize));
+    const width = Math.max(...lineWidths);
     return {
-      x: geometry.x,
+      x: geometry.rightAligned ? geometry.right - width : geometry.x,
+      textX: geometry.rightAligned ? geometry.right : geometry.x,
+      anchor: geometry.rightAligned ? 'end' : null,
       baseline,
       lines,
+      lineWidths,
       fontSize,
-      width: Math.max(...lines.map((line) => noteTextWidth(line, fontSize))),
+      width,
       // Include fallback-font ascent in the same bounds used for title clearance.
       top: baseline - fontSize * 1.2,
       compact, lineHeight,
@@ -408,9 +491,9 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   function noteHits(message, note, rect) {
     if (!rectsOverlap(noteRect(message, note), rect, 2)) return false;
     if (!note.compact) return true;
-    return note.lines.some((line, i) => rectsOverlap({
-      x: note.x, y: note.top + i * note.lineHeight,
-      width: noteTextWidth(line, note.fontSize),
+    return note.lineWidths.some((width, i) => rectsOverlap({
+      x: note.anchor ? note.textX - width : note.textX, y: note.top + i * note.lineHeight,
+      width,
       height: note.bottom - note.top - (note.lines.length - 1) * note.lineHeight,
     }, rect, 2));
   }
@@ -423,6 +506,28 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     ];
   }
 
+  function simultaneousSelfCalls(first, second) {
+    return first !== second && first.y === second.y
+      && first.from === first.to && second.from === second.to;
+  }
+
+  function simultaneousNotesOverlap(note, other) {
+    if (!note || !other) return false;
+    // Both loops return at the same y and use the same line advance. Compare
+    // corresponding rows so a wide line cannot occupy another row's space.
+    return note.lineWidths.some((width, index) => {
+      const otherWidth = other.lineWidths[index];
+      if (otherWidth === undefined) return false;
+      const row = (layout, rowWidth) => ({
+        x: layout.anchor === 'end' ? layout.textX - rowWidth : layout.textX,
+        y: layout.baseline + index * layout.lineHeight,
+        width: rowWidth,
+        height: layout.lineHeight,
+      });
+      return rectsOverlap(row(note, width), row(other, otherWidth), 2);
+    });
+  }
+
   function largerNotesLoseClearance(preferred, fallback) {
     const obstacles = asArray(sequence.messages).map((message) => ({
       message,
@@ -431,8 +536,14 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     }));
     for (const [message, note] of preferred) {
       const larger = noteRect(message, note);
-      const smaller = noteRect(message, fallback.get(message));
+      const smallerNote = fallback.get(message);
+      const smaller = noteRect(message, smallerNote);
       for (const other of obstacles) {
+        if (simultaneousSelfCalls(message, other.message)) {
+          if (simultaneousNotesOverlap(note, preferred.get(other.message))
+            && !simultaneousNotesOverlap(smallerNote, fallback.get(other.message))) return true;
+          continue;
+        }
         if (typeof other.message.y !== 'number' || other.message.y <= message.y) continue;
         if (other.preferred.some(([, rect], index) => {
           const original = other.fallback[index][1];
@@ -462,7 +573,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     return NOTE_FONT_SIZE;
   }
 
-  const noteFontSize = wrap ? detailSize : selectNoteFontSize();
   const participantLines = new Map(participantList.map(node => {
     const width = brandLabelFitWidth(node, participantW);
     const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
@@ -474,9 +584,21 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   if (reflow) {
     sequence = reflowTimeline(sequence, 82 + participantHeight + (sequence.segments?.length ? 28 : 0), message => {
       const gap = noteGeometry(message);
-      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, noteFontSize).bottom - message.y : 6 };
+      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, detailSize).bottom - message.y : routeBottom(message) - message.y + 6 };
     });
   }
+  const messageList = asArray(sequence.messages);
+  const hasSelfMessages = messageList.some(message => message.from === message.to);
+  function activationRect(activation) {
+    const index = participantIndexById.get(activation.participant);
+    if (index === undefined) return;
+    return {
+      x: participantX(index) - activationHalfWidth, y: activation.from,
+      width: 2 * activationHalfWidth, height: activation.to - activation.from,
+    };
+  }
+  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
+  const noteFontSize = wrap ? detailSize : selectNoteFontSize();
 
   function noteLayout(message) {
     if (noteLayouts.has(message)) return noteLayouts.get(message);
@@ -485,12 +607,14 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     // Only reposition a multiline note that reaches a later arrow or caption.
     // The spare left inset gives the text the same lifeline clearance on both
     // sides. Keep its font, its own gap and every authored timeline position.
-    if (result && readableMessages && result.lines.length > 1) {
+    // Opposite loops compare matching rows. Keep their shared baseline and advance.
+    if (result && readableMessages && result.lines.length > 1
+      && !messageList.some(other => other.note && simultaneousSelfCalls(message, other))) {
       const crowded = note => asArray(sequence.messages).some(other => other.y > message.y && other.y < note.bottom + 22
         && noteObstacles(other, null).some(([, box]) => box && noteHits(message, note, box)));
       if (crowded(result)) {
         const extra = NOTE_ARROW_INSET + NOTE_TEXT_INSET - NOTE_LIFELINE_CLEARANCE;
-        const expanded = { x: geometry.x - extra, maxWidth: geometry.maxWidth + extra };
+        const expanded = { ...geometry, x: geometry.x - extra, maxWidth: geometry.maxWidth + extra };
         const compact = measureNote(message, expanded, noteFontSize, true);
         if (!crowded(compact)) result = compact;
       }
@@ -500,7 +624,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   }
 
   function messageBottom(message) {
-    return message.note ? noteLayout(message)?.bottom ?? message.y + 22 : message.y + 6;
+    return message.note ? noteLayout(message)?.bottom ?? routeBottom(message) + 22 : routeBottom(message) + 6;
   }
 
   const contentBottom = Math.max(
@@ -524,7 +648,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Timeline clearance is independent of legend visibility. Messages need 18px
   // before the lifeline bottom; notes, activations and frames need their footer.
   const timelineRequiredHeight = Math.max(contentBottom + 65,
-    ...asArray(sequence.messages).map((message) => message.y + 18 + 65));
+    ...asArray(sequence.messages).map((message) => routeBottom(message) + 18 + 65));
   const automaticHeight = Math.max(SEQUENCE_MIN_AUTO_HEIGHT, timelineRequiredHeight, legendHeight);
   const viewBox = sequence.meta?.viewBox || [automaticWidth, automaticHeight];
   // The timeline scales with viewBox height: a taller viewBox gains message room,
@@ -540,14 +664,13 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     participantH: participantHeight,
     participantLabelY: 29,
     participantSingleLabelY: 34,
-    participantSublabelY: readableAutomaticSublabel ? 45 : 43,
+    participantSublabelY: automaticShowcase ? 45 : 43,
     lifelineTop: 82 + participantHeight,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
     leftX,
     colGap,
   };
-  const maxMessageY = layout.lifelineBottom - 18;
   const noteFloor = layout.lifelineBottom + 20;
 
   function legendOverflowsVertically(bottom) {
@@ -593,35 +716,105 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     if (fromIndex === undefined || toIndex === undefined || typeof message.y !== 'number') return null;
     const from = participantX(fromIndex);
     const to = participantX(toIndex);
+    if (message.from === message.to) return selfMessageGeometry(message, from, fromIndex);
     const direction = to > from ? 1 : -1;
     const start = from + direction * 7;
     const end = to - direction * 7;
-    return { start, end, center: (start + end) / 2 };
+    return { self: false, start, end, center: (start + end) / 2,
+      points: [[start, message.y], [end, message.y]] };
+  }
+
+  function routeBottom(message) {
+    return message.y + (message.from === message.to ? selfMessageLayout.height : 0);
+  }
+
+  function messageArrowYs(message) {
+    return message.from === message.to ? [message.y, routeBottom(message)] : [message.y];
+  }
+
+  let sortedArrowYs;
+  function clearMessageEdge(message, edge, border) {
+    const { above, value } = clearSegmentEdge(message.y, edge, border, routeBottom(message));
+    if (!discoverFixes || !hasSelfMessages) return { above, value };
+    // Return legs can interleave with later starts. Walk once in the repair
+    // direction, then let segmentEdgeFitsAt verify the final phase membership.
+    sortedArrowYs ??= messageList.flatMap(messageArrowYs).filter(Number.isFinite).sort((a, b) => a - b);
+    const step = above ? 1 : -1;
+    let candidate = value;
+    for (let i = above ? 0 : sortedArrowYs.length - 1; i >= 0 && i < sortedArrowYs.length; i += step) {
+      const arrow = sortedArrowYs[i];
+      if (phaseBorderCrowdsArrow(candidate, arrow)) candidate = arrow + step * SEGMENT_CLEARANCE;
+    }
+    return { above, value: candidate };
+  }
+
+  // A repair may reunite a loop, but must not introduce a new split.
+  function splitsLoop(message, edge, border) {
+    return message.from === message.to && messageBeforeEdge(message.y, edge, border)
+      && !messageBeforeEdge(routeBottom(message), edge, border);
+  }
+
+  function phaseBorderCrowdsArrow(border, arrowY) {
+    // Compare the same bounds that repair uses, including fractional coordinates.
+    return border > arrowY - SEGMENT_CLEARANCE && border < arrowY + SEGMENT_CLEARANCE;
+  }
+
+  function messageMaximumY(message) {
+    return layout.lifelineBottom - (message.from === message.to ? selfMessageLayout.height + 4 : 18);
+  }
+
+  function messageSpan(message) {
+    const geometry = messageGeometry(message);
+    if (geometry?.self) return [Math.min(geometry.start, geometry.outer), Math.max(geometry.start, geometry.outer)];
+    const from = participantX(participantIndexById.get(message.from));
+    const to = participantX(participantIndexById.get(message.to));
+    return [Math.min(from, to), Math.max(from, to)];
   }
 
   function messageLabelBox(message, relationIndex = null) {
     const geometry = messageGeometry(message);
     if (!geometry) return null;
     const width = messageLabelWidth(message);
-    return {
+    const box = {
       relation: message,
       relationIndex,
       label: message.label,
       x: geometry.center - width / 2,
-      y: message.y - 20 - extraHeight(message),
+      y: maskTop(message),
       width,
       height: messageLabelHeight + extraHeight(message),
     };
+    if (!avoidBars || geometry.self) return box;
+
+    // Keep the centre on the arrow. Prefer the nearest clear side of a bar,
+    // including its opening call unless an already active bar takes priority.
+    const active = activationBars.filter(bar => spansMask(message, bar.y, bar.y + bar.height));
+    const hits = (x, bar) => x < bar.x + bar.width && x + width > bar.x;
+    const blockers = active.some(bar => hits(box.x, bar))
+      ? active : [...active, ...activationBars.filter(bar => bar.y === message.y)];
+    if (!blockers.some(bar => hits(box.x, bar))) return box;
+    const slots = blockers.flatMap(bar => [bar.x - barClearance - width, bar.x + bar.width + barClearance]);
+    slots.sort((a, b) => Math.abs(a - box.x) - Math.abs(b - box.x));
+    for (const x of slots) {
+      const center = x + width / 2;
+      if (x < 0 || x + width > canvasWidth || center < Math.min(geometry.start, geometry.end)
+          || center > Math.max(geometry.start, geometry.end)) continue;
+      if (blockers.some(bar => hits(x, bar))) continue;
+      adjustedForBars = true;
+      return { ...box, x };
+    }
+    return box;
   }
 
   function messageRouteBox(message) {
     const geometry = messageGeometry(message);
     if (!geometry) return null;
+    const xs = geometry.points.map(([x]) => x);
     return {
-      x: Math.min(geometry.start, geometry.end),
+      x: Math.min(...xs) - (geometry.self ? 2 : 0),
       y: message.y - 2,
-      width: Math.abs(geometry.end - geometry.start),
-      height: 4,
+      width: Math.max(...xs) - Math.min(...xs) + (geometry.self ? 4 : 0),
+      height: routeBottom(message) - message.y + 4,
     };
   }
 
@@ -672,13 +865,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const behindHeaders = label => layout.topY + layout.participantH - label.y > label.height / 2;
   const mostlyInFrame = (label, frame) =>
     Math.min(label.y + label.height, frame.to) - Math.max(label.y, frame.from) > label.height / 2;
-  function activationRect(activation) {
-    const participant = participants.get(activation.participant);
-    return participant && {
-      x: participant.cx - 5, y: activation.from, width: 10, height: activation.to - activation.from,
-    };
-  }
-  const activationBars = asArray(sequence.activations).map(activationRect).filter(Boolean);
   const originalScene = segments.length ? segmentLabelScene(asArray(sequence.messages)) : null;
 
   function nominalSegmentLabel(segment) {
@@ -822,11 +1008,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     // an already inverted sequence usable.
     if (messages.some((message, index) => index > 0 && message.y < messages[index - 1].y)) return false;
     if (y < layout.lifelineTop + 18) return false;
-    const span = (message) => {
-      const from = participants.get(message.from)?.cx;
-      const to = participants.get(message.to)?.cx;
-      return [Math.min(from, to), Math.max(from, to)];
-    };
     const message = messages[messageIndex];
     const simultaneous = messages.filter(other => sameScheduleTime(message, other));
     if (simultaneous.length > 1) {
@@ -837,22 +1018,27 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     }
     const moved = { ...message, y };
     if (Array.isArray(sequence.meta?.viewBox)) {
-      if (y > maxMessageY || (readableMessages && noteLayout(moved)?.bottom > noteFloor)) return false;
+      if (y > messageMaximumY(message) || ((readableMessages || message.from === message.to) && noteLayout(moved)?.bottom > noteFloor)) return false;
       if (crowdsLegendFurther(messageBottom(moved))) return false;
     }
     const movedNote = noteRect(moved);
     if (!preservesMessageRegions(sequence, message, moved, noteRect(message), movedNote)) return false;
-    const [left, right] = span(moved);
+    const [left, right] = messageSpan(moved);
     const movedRects = [messageLabelBox(moved), messageRouteBox(moved), movedNote].filter(Boolean);
     for (const segment of segments) {
-      if (Math.abs(y - segment.from) < SEGMENT_CLEARANCE || Math.abs(y - segment.to) < SEGMENT_CLEARANCE) return false;
+      for (const edge of ['from', 'to']) {
+        const border = segment[edge];
+        if (messageArrowYs(moved).some(arrow => phaseBorderCrowdsArrow(border, arrow))) return false;
+        if (splitsLoop(moved, edge, border) && !splitsLoop(message, edge, border)) return false;
+      }
     }
     for (const [otherIndex, other] of messages.entries()) {
       if (otherIndex === messageIndex || !Number.isFinite(other.y)) continue;
       // The input is ordered, so declaration order also breaks ties between rows.
       if (otherIndex < messageIndex ? y <= other.y : y >= other.y) return false;
-      const [otherLeft, otherRight] = span(other);
-      if (Math.abs(other.y - y) < 28 && left < otherRight && otherLeft < right) return false;
+      const [otherLeft, otherRight] = messageSpan(other);
+      const separation = y >= other.y ? y - routeBottom(other) : other.y - routeBottom(moved);
+      if (separation < 28 && left < otherRight && otherLeft < right) return false;
       const otherRects = [messageLabelBox(other), messageRouteBox(other), noteRect(other)].filter(Boolean);
       if (movedRects.some(rect => otherRects.some(otherRect => rectsOverlap(rect, otherRect, 2)))) return false;
     }
@@ -873,8 +1059,9 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       Number.isFinite(boundary) && Math.sign(segment[edge] - boundary) !== Math.sign(value - boundary)))) return false;
     const messages = asArray(sequence.messages);
     for (const message of messages) {
-      if (Math.abs(value - message.y) < SEGMENT_CLEARANCE) return false;
+      if (messageArrowYs(message).some(y => phaseBorderCrowdsArrow(value, y))) return false;
       if (regionOrder(segment, message.y) !== regionOrder(moved, message.y)) return false;
+      if (splitsLoop(message, edge, value) && !splitsLoop(message, edge, segment[edge])) return false;
       const note = noteRect(message);
       if (!note) continue;
       if (!preservesNoteSide(note, segment[edge], note, value)) return false;
@@ -938,6 +1125,8 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   }));
 
   function messagePath(message) {
+    const geometry = messageGeometry(message);
+    if (geometry?.self) return { points: geometry.points };
     return {
       points: participants.has(message.from) && participants.has(message.to)
         ? [[participants.get(message.from).cx, message.y], [participants.get(message.to).cx, message.y]]
@@ -996,7 +1185,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
         const availableTextW = availableNodeTextWidth(layout.participantW);
         const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? detailSize : readableSublabelMinimum)));
         if (minimumW > availableTextW) {
-          const minimumDescription = readableAutomaticSublabel
+          const minimumDescription = automaticShowcase
             ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
             : `${readableSublabelMinimum}px legible minimum`;
           const message = `Sublabel "${participant.sublabel}" needs ~${Math.ceil(minimumW)}px at the ${minimumDescription}, but participant "${participant.id}" provides ${availableTextW}px — shorten the sublabel (${participantBoxWidthNote}).`;
@@ -1006,7 +1195,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       }
     }
 
-    const messageList = asArray(sequence.messages);
     for (const [messageIndex, message] of messageList.entries()) {
       for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
         if (participants.has(message[field])) continue;
@@ -1025,39 +1213,43 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
         problems.push(problem);
       }
       if (typeof message.y !== 'number') problems.push(`Message "${message.label}" must provide a numeric y.`);
-      if (message.y < layout.lifelineTop + 18 || message.y > maxMessageY) {
-        const problem = `Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${maxMessageY}.`;
-        if (message.y > maxMessageY) {
+      const maximumY = messageMaximumY(message);
+      if (message.y < layout.lifelineTop + 18 || message.y > maximumY) {
+        const problem = `Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${maximumY}${message.from === message.to ? ' so its self-call loop stays inside the lifeline' : ''}.`;
+        if (message.from === message.to) {
+          if (message.y > maximumY) exceedsTimelineHeight = true;
+          const requiredHeight = Math.ceil(Math.max(routeBottom(message) + 69,
+            (noteLayout(message)?.bottom ?? 0) + 45, legendHeight));
+          report(problem, {
+            code: 'sequence/self-message-timeline',
+            subject: { diagramType: 'sequence', path: `/messages/${messageIndex}/y`, from: message.from, to: message.to },
+            evidence: { y: message.y, minimumY: layout.lifelineTop + 18, maximumY, loopHeight: selfMessageLayout.height,
+              ...(message.y > maximumY ? { requiredViewBoxHeight: requiredHeight } : {}) },
+            supportedFixes: message.y > maximumY && discoverFixes ? [`set /meta/viewBox/1 to ${requiredHeight}`] : [],
+          });
+        } else if (message.y > maximumY) {
           exceedsTimelineHeight = true;
           reportHeight(problem);
         } else problems.push(problem);
       }
       if (participants.has(message.from) && participants.has(message.to)) {
         if (message.from === message.to) {
-          const problem = `Message "${message.label}" is a self-message on participant "${message.from}"; this Sequence renderer supports only messages between distinct participants. Participant spacing cannot repair it. Preserve the internal step's meaning and order in a supported representation such as a note on a real message or a card; do not invent a participant.`;
-          diagnostics.push({
-            code: 'sequence/self-message-unsupported', severity: 'error', message: problem,
-            subject: {
-              diagramType: 'sequence',
-              message: message.label,
-              collection: 'messages',
-              index: messageIndex,
-              path: `/messages/${messageIndex}`,
-              ...(message.id ? { id: message.id } : {}),
-              from: message.from,
-              to: message.to,
-              fromPath: `/messages/${messageIndex}/from`,
-              toPath: `/messages/${messageIndex}/to`,
-            },
-            evidence: {
-              participant: message.from,
-              participantPath: `/participants/${participantIndexById.get(message.from)}`,
-              y: message.y,
-              supportedMessageGeometry: 'horizontal-between-distinct-participants',
-            },
-            supportedFixes: [],
-          });
-          problems.push(problem);
+          const geometry = messageGeometry(message);
+          if (!geometry) continue;
+          const index = participantIndexById.get(message.from);
+          const neighbour = participantList[index + geometry.direction];
+          const boundary = selfMessageBoundary(
+            neighbour ? participants.get(neighbour.id).cx : null, geometry.direction, viewBox[0]);
+          if (geometry.direction * (geometry.outer - boundary) > 0.0001) {
+            const problem = `Self-message "${message.label}" does not fit beside participant "${message.from}" — increase meta.viewBox[0], use meta.column_fit "spread", or shorten the label while preserving its meaning.`;
+            problems.push(problem);
+            diagnostics.push({
+              code: 'sequence/self-message-space', severity: 'error', message: problem,
+              subject: { diagramType: 'sequence', path: `/messages/${messageIndex}/label`, from: message.from, to: message.to },
+              evidence: { outerX: geometry.outer, boundaryX: boundary, direction: geometry.direction, labelWidth: messageLabelWidth(message) },
+              supportedFixes: [],
+            });
+          }
         } else {
           const distance = Math.abs(participants.get(message.to).cx - participants.get(message.from).cx);
           if (distance < 60) problems.push(`Message "${message.label}" spans ${Math.round(distance)}px (minimum 60px) — give its participants more column distance.`);
@@ -1117,22 +1309,31 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
 
     // Vertical crowding only matters when the arrows share horizontal space;
     // disjoint arrows may legitimately run in parallel rows.
-    const placed = asArray(sequence.messages)
-      .flatMap((m, index) => participants.has(m.from) && participants.has(m.to) ? [{
-        index,
-        label: m.label,
-        y: m.y,
-        x1: Math.min(participants.get(m.from).cx, participants.get(m.to).cx),
-        x2: Math.max(participants.get(m.from).cx, participants.get(m.to).cx)
-      }] : [])
-      .sort((a, b) => a.y - b.y);
+    const placed = messageList.flatMap((message, index) => {
+      if (!messageGeometry(message)) return [];
+      const [left, right] = messageSpan(message);
+      return [{ message, index, left, right, bottom: routeBottom(message) }];
+    }).sort((a, b) => a.message.y - b.message.y);
     for (let i = 0; i < placed.length; i += 1) {
-      for (let j = i + 1; j < placed.length && placed[j].y - placed[i].y < 28; j += 1) {
-        if (placed[i].x1 < placed[j].x2 && placed[j].x1 < placed[i].x2) {
-          report(`Messages "${placed[i].label}" and "${placed[j].label}" are less than 28px apart and share horizontal space — spread their y values.`, {
+      const earlier = placed[i];
+      for (let j = i + 1; j < placed.length && placed[j].message.y - earlier.bottom < 28; j += 1) {
+        const later = placed[j];
+        if (earlier.left >= later.right || later.left >= earlier.right) continue;
+        const { message, index } = later;
+        const subject = { diagramType: 'sequence', path: `/messages/${index}/y` };
+        if (earlier.message.from === earlier.message.to || message.from === message.to) {
+          const requiredY = earlier.bottom + 28;
+          report(`Messages "${earlier.message.label}" and "${message.label}" crowd a self-call loop — leave at least 28px after the earlier route ends at y=${earlier.bottom}, including room for the next label.`, {
+            code: 'sequence/self-message-overlap',
+            subject: { ...subject, from: message.from, to: message.to },
+            evidence: { earlierMessage: earlier.message.label, routeBottomY: earlier.bottom, y: message.y, requiredY },
+            supportedFixes: discoverFixes && messageFitsAt(index, requiredY) ? [`set ${subject.path} to ${requiredY}`] : [],
+          });
+        } else {
+          report(`Messages "${earlier.message.label}" and "${message.label}" are less than 28px apart and share horizontal space — spread their y values.`, {
             code: 'sequence/message-spacing',
-            subject: { diagramType: 'sequence', path: `/messages/${placed[j].index}/y` },
-            evidence: { otherMessageIndex: placed[i].index, minimumClearancePx: 28 },
+            subject,
+            evidence: { otherMessageIndex: earlier.index, minimumClearancePx: 28 },
           });
         }
       }
@@ -1175,17 +1376,18 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
 
     // A wrapped note keeps every character (#676), so a note that still reaches a
     // later message or the canvas bottom needs the diagram changed; authored y
-    // values and viewBox stay as written. Showcase only, so standard keeps
-    // accepting existing diagrams.
+    // values and viewBox stay as written. Standard also checks the canvas
+    // limit for self-calls since their notes begin below the return leg.
     const bounds = (rect) => ({
       x: Math.round(rect.x * 10) / 10,
       y: Math.round(rect.y * 10) / 10,
       width: Math.round(rect.width * 10) / 10,
       height: Math.round(rect.height * 10) / 10,
     });
-    if (readableMessages) {
-      const messages = asArray(sequence.messages);
+    if (readableMessages || hasSelfMessages) {
+      const messages = messageList;
       messages.forEach((message, messageIndex) => {
+        if (!readableMessages && message.from !== message.to) return;
         const note = noteLayout(message);
         if (!note) return;
         const lines = note.lines.length === 1 ? '1 line' : `${note.lines.length} lines`;
@@ -1212,26 +1414,41 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
             supportedFixes: [fix],
           });
         }
+        if (!readableMessages) return;
         const blocker = messages
           .map((other, otherIndex) => {
-            if (otherIndex === messageIndex || typeof other.y !== 'number' || other.y <= message.y) return null;
-            const hit = noteObstacles(other).find(([, rect]) => rect && noteHits(message, note, rect));
+            // Keep a simultaneous pair together and report its overlap once.
+            const simultaneous = otherIndex > messageIndex && simultaneousSelfCalls(message, other);
+            if (!simultaneous && !(typeof other.y === 'number' && other.y > message.y)) return null;
+            const hit = simultaneous
+              ? (simultaneousNotesOverlap(note, noteLayout(other)) ? ['note', noteRect(other)] : null)
+              : noteObstacles(other).find(([, rect]) => rect && noteHits(message, note, rect));
             return hit ? { message: other, index: otherIndex, kind: hit[0], rect: hit[1] } : null;
           })
           .filter(Boolean)
           .sort((a, b) => a.message.y - b.message.y)[0];
         if (!blocker) return;
+        const simultaneous = blocker.message.y === message.y;
+        const blockerPath = `/messages/${blocker.index}/${simultaneous ? 'note' : 'y'}`;
+        const evidence = {
+          lines: note.lines.length,
+          note: bounds(ownRect),
+          blocker: { message: blocker.message.label ?? null, path: blockerPath, y: blocker.message.y, kind: blocker.kind, bounds: bounds(blocker.rect) },
+        };
+        if (simultaneous) {
+          report(`Note on message "${message.label}" overlaps the note on simultaneous message "${blocker.message.label}" — shorten a note or give both notes more horizontal room.`, {
+            code: 'sequence/note-overlap',
+            subject,
+            evidence,
+            supportedFixes: [],
+          });
+          return;
+        }
         const requiredY = Math.ceil(note.bottom + 22);
-        const blockerPath = `/messages/${blocker.index}/y`;
         report(`Note on message "${message.label}" wraps to ${lines} (down to y=${bottom}) and reaches message "${blocker.message.label}" at y=${blocker.message.y} — move "${blocker.message.label}" and later messages down so it sits at y=${requiredY} or below, or shorten the note.`, {
           code: 'sequence/note-overlap',
           subject,
-          evidence: {
-            lines: note.lines.length,
-            note: bounds(ownRect),
-            blocker: { message: blocker.message.label ?? null, path: blockerPath, y: blocker.message.y, kind: blocker.kind, bounds: bounds(blocker.rect) },
-            requiredY,
-          },
+          evidence: { ...evidence, requiredY },
           supportedFixes: discoverFixes && messageFitsAt(blocker.index, requiredY) ? [`set ${blockerPath} to ${requiredY}`] : [],
         });
       });
@@ -1256,16 +1473,18 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
           const border = segment[edge];
           const path = `/segments/${segmentIndex}/${edge}`;
           for (const [messageIndex, message] of messageList.entries()) {
-            if (!Number.isFinite(message.y) || Math.abs(border - message.y) >= SEGMENT_CLEARANCE) continue;
-            const { above, value } = clearSegmentEdge(message.y, edge, border);
+            if (!Number.isFinite(message.y)) continue;
+            const arrowY = messageArrowYs(message).find(y => phaseBorderCrowdsArrow(border, y));
+            if (arrowY === undefined) continue;
+            const { above, value } = clearMessageEdge(message, edge, border);
             const move = discoverFixes && segmentEdgeFitsAt(segmentIndex, edge, value)
               ? `to ${value} to leave the message ${above ? 'above' : 'below'} it` : null;
             const advice = move ? `move the edge ${move}`
               : 'adjust message spacing and phase boundaries together to preserve phase membership and clear the arrows';
-            report(`Segment "${segment.label}" ${edge === 'from' ? 'top' : 'bottom'} edge at y ${border} runs along message "${message.label}" (arrow at y ${message.y}) — ${advice}.`, {
+            report(`Segment "${segment.label}" ${edge === 'from' ? 'top' : 'bottom'} edge at y ${border} runs along message "${message.label}" (arrow at y ${arrowY}) — ${advice}.`, {
               code: 'sequence/segment-message-border-run',
               subject: { diagramType: 'sequence', collection: 'segments', index: segmentIndex, path },
-              evidence: { segmentLabel: segment.label, edge, borderY: border, messageIndex, messageLabel: message.label, messageY: message.y, minimumClearancePx: SEGMENT_CLEARANCE },
+              evidence: { segmentLabel: segment.label, edge, borderY: border, messageIndex, messageLabel: message.label, messageY: arrowY, minimumClearancePx: SEGMENT_CLEARANCE },
               supportedFixes: move ? [`set ${path} ${move}`] : [],
             });
           }
@@ -1301,6 +1520,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
               index: segmentIndex,
               segment: segment.label ?? null,
               path: ownPath,
+              otherPath,
             },
             evidence: {
               part: ownKind,
@@ -1340,7 +1560,9 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
           for (const candidate of [segment.from + distance, segment.from - distance]) {
             if (candidate < layout.topY || candidate >= segment.to) continue;
             if (!messageList.every(m => typeof m.y !== 'number' || m.y === segment.from || (m.y < segment.from) === (m.y < candidate))) continue;
-            if (readableMessages && messageList.some(m => typeof m.y === 'number' && Math.abs(candidate - m.y) < SEGMENT_CLEARANCE)) continue;
+            if (hasSelfMessages && messageList.some(m => splitsLoop(m, 'from', candidate) && !splitsLoop(m, 'from', segment.from))) continue;
+            if (readableMessages && messageList.some(m => typeof m.y === 'number'
+              && messageArrowYs(m).some(y => phaseBorderCrowdsArrow(candidate, y)))) continue;
             const moved = { ...segment, from: candidate };
             const movedPlacement = placeSegmentLabel(moved, segment);
             if (segmentLabelBlocker(movedPlacement)) continue;
@@ -1626,19 +1848,15 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
         <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`;
   }
 
-  function messageLabel(message, x1, x2) {
+  function messageLabel(message) {
     const box = messageLabelBox(message);
-    const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
-    const y = message.y - 10 - extraHeight(message);
-    const labelW = box?.width || messageLabelWidth(message);
-    // Keep the opaque lifeline mask tight below text descenders so it never
-    // extends into the arrowhead band (up to 6.3px above message.y).
-    const maskHeight = (readableMessages ? 14 : 12) + extraHeight(message);
+    const center = box.x + box.width / 2;
+    const y = box.y + 10;
     // A colored line gets a label in the same color, as in the legend swatches.
     // Gray lines (default and return) keep the readable muted text color.
     const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
     return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${maskHeight}" rx="3" class="c-mask"/>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height - 4}" rx="3" class="c-mask"/>
           <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${lineSpans(messageLines(message), center, 16, renderChangeEdgePrefix(message))}</text>
         </g>`;
   }
@@ -1660,7 +1878,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   }
 
   function renderMessage(message, index) {
-    const { start, end } = messageGeometry(message);
+    const { points } = messageGeometry(message);
     const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
     const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
     const isReturn = message.variant === 'return';
@@ -1669,16 +1887,16 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const startPort = isReturn ? '' : ` marker-start="url(#${portMarkerId(markerTone(effectiveMarker))})"`;
     const noteBox = noteLayout(message);
     const noteContent = noteBox?.lines.length > 1
-      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? noteBox.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.textX}" dy="${lineIndex ? noteBox.lineHeight : 0}">${esc(line)}</tspan>`).join('')
       : esc(message.note);
     // Notes carry message conditions and already reserve timeline space. Keep
     // them readable at the default depth; Map still hides context without reflow.
     const note = noteBox
-      ? `\n        <text data-detail="context" x="${noteBox.x}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}">${noteContent}</text>`
+      ? `\n        <text data-detail="context" x="${noteBox.textX}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}"${noteBox.anchor ? ` text-anchor="${noteBox.anchor}"` : ''}>${noteContent}</text>`
       : '';
     return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
-${messageLabel(message, start, end)}
-          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}" stroke-linecap="round"${dash}${startPort} marker-end="url(#${effectiveMarker})"/>${noteBackdrop(message)}${note}
+${messageLabel(message)}
+          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue(points)}" d="${polylinePath(points)}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}" stroke-linecap="round"${dash}${startPort} marker-end="url(#${effectiveMarker})"/>${noteBackdrop(message)}${note}
         </g>`;
   }
 
@@ -1751,6 +1969,9 @@ ${legend}
     }, { capture: discoverFixes });
   } catch (error) {
     if (!error.archifyDiagnostics?.length) throw error;
+    // Keep the original schedule and diagnostics if an offset loses
+    // clearance from another label, note or phase title.
+    if (adjustedForBars) return evaluateSequence(originalSequence, { reflow, wrap, discoverFixes, qualityProfile, clearBars: false });
     // Measure visibility on the rejected layout without replacing its original diagnostics.
     const legend = renderLegend('hide');
     const hasVisibleLegend = Boolean(legend.trim());
@@ -1805,9 +2026,9 @@ function messageBeforeEdge(y, edge, border) {
   return edge === 'to' ? y <= border : y < border;
 }
 
-function clearSegmentEdge(y, edge, border) {
+function clearSegmentEdge(y, edge, border, endY = y) {
   const above = messageBeforeEdge(y, edge, border);
-  return { above, value: y + (above ? SEGMENT_CLEARANCE : -SEGMENT_CLEARANCE) };
+  return { above, value: above ? endY + SEGMENT_CLEARANCE : y - SEGMENT_CLEARANCE };
 }
 
 function preservesNoteSide(note, border, movedNote, movedBorder) {
@@ -1949,8 +2170,8 @@ export function renderSequence(sequence, {
     template, sourceEvidence, qualityProfile,
     hasVisibleLegend: result.hasVisibleLegend || result.expectsVisibleLegend,
   });
-  addReferenceRepairs(sequence, diagnostics, verifyReference);
   const canProbe = canProbeSceneRepairs(sequence, { template, discoverFixes });
+  addReferenceRepairs(sequence, diagnostics, verifyReference);
   for (const diagnostic of diagnostics) {
     if (diagnostic.code !== 'sequence/segment-label-overlap' || !diagnostic.supportedFixes?.length) continue;
     const segmentIndex = Number(diagnostic.subject.path.split('/')[2]);
@@ -2003,8 +2224,9 @@ function addPresentationRepair(sequence, diagnostics, result, verifyReference, v
   }
 
   const errors = diagnostics.filter(({ severity }) => severity === 'error');
-  const heightProblems = errors.filter(({ code }) =>
-    code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
+  const heightProblems = errors.filter(({ code, evidence }) =>
+    (code === 'sequence/self-message-timeline' && evidence.requiredViewBoxHeight !== undefined)
+    || code === 'sequence/timeline-height' || code === 'sequence/note-canvas-limit' || code === 'legend/vertical-overflow');
   const viewBox = sequence.meta?.viewBox;
   if (Array.isArray(viewBox)) {
     const widthProblems = errors.filter(({ code }) => code === 'sequence/participant-canvas-width');
@@ -2088,6 +2310,14 @@ function addReferenceRepairs(sequence, diagnostics, verifyReference) {
   }
   addReferenceBundles(sequence, 'participants', diagnostics, {
     role: 'participant', verifiedField: 'verifiedParticipantId', verifyReference, reference,
+    // Correct misspellings without changing an inter-participant message into a loop.
+    valid: (candidate, edits) => edits.every(({ path }) => {
+      const [, collection, index] = path.split('/');
+      if (collection !== 'messages') return true;
+      const { from, to } = candidate.messages[index];
+      const original = sequence.messages[index];
+      return from !== to || original.from === original.to;
+    }),
   });
 }
 

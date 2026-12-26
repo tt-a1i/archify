@@ -4,7 +4,7 @@ import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
   cleanEndpointSideProblems, cleanFlowProblems, cleanLabelCanvasContainmentProblems,
   cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectArrowheadCollisions,
-  isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
+  hasAuthoredLabelPlacement, isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
   reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelPairFix,
 } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -14,6 +14,7 @@ import {
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
   workflowLabelWidth,
 } from './workflow-layout.mjs';
+import { hasAbsoluteRoutePins } from './workflow-pins.mjs';
 import { phasePaint } from './workflow-svg.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -197,6 +198,7 @@ export function createWorkflowValidation(scene, router, {
     labelRepairIndex, workflowSceneLabelObstacles,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
+  const authoredEdges = asArray(qualityResolvedWorkflow.edges);
 
   function validPhase(phase) {
     return Number.isInteger(phase.fromCol) && Number.isInteger(phase.toCol)
@@ -300,18 +302,17 @@ export function createWorkflowValidation(scene, router, {
 
   function mainPathStepDiagnostics() {
     const mainPath = asArray(workflow.mainPath);
-    const edges = asArray(qualityResolvedWorkflow.edges);
     return mainPath.slice(0, -1).flatMap((from, index) => {
       const to = mainPath[index + 1];
       if (!nodes.has(from) || !nodes.has(to)) return [];
       const fromPath = `/mainPath/${index}`;
       const toPath = `/mainPath/${index + 1}`;
       const diagnostics = [];
-      if (!edges.some(edge => edge.from === from && edge.to === to)) diagnostics.push({
+      if (!authoredEdges.some(edge => edge.from === from && edge.to === to)) diagnostics.push({
         code: 'workflow/main-path-missing-edge', severity: 'error',
         message: `mainPath step "${from}" -> "${to}" has no matching edge — consecutive mainPath entries require a direct edge.`,
         subject: { diagramType: 'workflow', from, to, path: fromPath },
-        evidence: { fromPath, toPath, adjacentEdges: edges.flatMap((edge, edgeIndex) =>
+        evidence: { fromPath, toPath, adjacentEdges: authoredEdges.flatMap((edge, edgeIndex) =>
           edge.from === from || edge.to === to ? [{ from: edge.from, to: edge.to, path: `/edges/${edgeIndex}` }] : []) },
         supportedFixes: ['Check the source for the intended mainPath steps and direct relationships.'],
       });
@@ -331,9 +332,7 @@ export function createWorkflowValidation(scene, router, {
   }
 
   function hasReadableRoutePin(edge) {
-    return Array.isArray(edge.via)
-      || edge.channelX !== undefined
-      || edge.channelY !== undefined
+    return hasAbsoluteRoutePins(edge)
       || (typeof edge.route === 'string' && edge.route !== 'auto');
   }
 
@@ -366,8 +365,6 @@ export function createWorkflowValidation(scene, router, {
   }
 
   function validateWorkflow() {
-    // Report edges by their authored index; the canonical order is internal.
-    const authoredEdges = asArray(qualityResolvedWorkflow.edges);
     const problems = [];
     if (workflow.schema_version !== 1 && workflow.schema_version !== 2) {
       problems.push('Workflow files must set "schema_version" to 1 or 2.');
@@ -564,10 +561,22 @@ export function createWorkflowValidation(scene, router, {
       });
     }
 
+    const manual = authoredEdges.some(hasAbsoluteRoutePins);
+    const endpointIds = new Set(nodes.keys());
+    // Shared checks name any controls present on their relations. Keep
+    // routing on the original objects while exposing only logical choices.
+    const routeChecks = {
+      relations: manual ? authoredEdges : authoredEdges.map(({ id, from, to, label, role, variant, width }, index) =>
+        ({ id, from, to, label, role, variant, width, index })),
+      pathFor: manual ? pathFor : relation => pathFor(authoredEdges[relation.index]),
+      endpointIds,
+      diagramType: 'workflow',
+      relationCollection: 'edges',
+      profile: workflow.meta?.quality_profile,
+      profileIsAuthoritative: true,
+    };
     problems.push(...cleanEndpointSideProblems({
-      relations: authoredEdges,
-      endpointIds: new Set(nodes.keys()),
-      pathFor,
+      relations: authoredEdges, endpointIds, pathFor,
       diagramType: 'workflow',
       relationCollection: 'edges',
       fromSideFor: (edge) => edgeSides(edge).fromSide,
@@ -575,42 +584,33 @@ export function createWorkflowValidation(scene, router, {
       routeHint: 'keep automatic routing, or choose fromSide/toSide and via points whose first and final segments cross node borders perpendicularly',
     }));
     problems.push(...cleanFlowProblems({
-      relations: authoredEdges,
+      ...routeChecks,
       obstacles: nodes.values(),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
       obstacleKind: 'node',
-      routeHint: 'adjust fromSide/toSide, set route/via or channel coordinates, or move the node to a clearer lane/column'
+      routeHint: manual
+        ? 'adjust fromSide/toSide, set route/via or channel coordinates, or move the node to a clearer lane/column'
+        : 'move the node to a clearer lane/column or reorder independent steps within their lanes',
     }));
     problems.push(...cleanCrossingProblems({
-      relations: authoredEdges,
-      endpointIds: new Set(nodes.keys()),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
-      profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
+      ...routeChecks,
       mergeForwardCollinearWaypoints: workflow.schema_version === 2,
       includeSharedEndpoints: () => workflow.schema_version === 2,
       warnInStandard: workflow.schema_version === 2,
       ...(workflow.schema_version === 2 ? { onDiagnostic: diagnostic => workflowDiagnostics.push(diagnostic) } : {}),
-      routeHint: 'adjust route/via, bias, or channel coordinates so the edges use separate lane corridors'
+      routeHint: manual
+        ? 'adjust route/via, bias, or channel coordinates so the edges use separate lane corridors'
+        : 'order independent branches consistently across lanes so their edges do not cross',
     }));
     problems.push(...cleanAmbiguousCorridorProblems({
-      relations: authoredEdges,
-      endpointIds: new Set(nodes.keys()),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
-      profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
+      ...routeChecks,
       includeSharedEndpoints: () => workflow.schema_version === 2,
       minOverlapPx: workflow.layout?.mode === 'auto' ? 0 : 8,
       allowShortWorkflowTrunks: workflow.schema_version === 2
         && (workflow.layout?.mode !== 'auto' || workflow.meta?.quality_profile !== 'showcase'),
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
-      routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
+      routeHint: manual
+        ? 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
+        : 'separate unrelated handoffs into different columns or reorder independent steps within their lanes',
     }));
     // The automatic corridor check includes even the shortest reversed
     // entry. Authored geometry retains its separate sub-8px diagnostic.
@@ -680,25 +680,17 @@ export function createWorkflowValidation(scene, router, {
       }
     }
     problems.push(...cleanBorderRunProblems({
-      relations: authoredEdges,
-      endpointIds: new Set(nodes.keys()),
+      ...routeChecks,
       frames: workflowCompositionFrames(),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
-      profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
-      routeHint: 'adjust route/via, bias, or channel coordinates so the edge crosses the lane or group perpendicularly instead of following its border'
+      routeHint: manual
+        ? 'adjust route/via, bias, or channel coordinates so the edge crosses the lane or group perpendicularly instead of following its border'
+        : 'align the connected steps across the lane or group boundary by adjusting their column or order',
     }));
     problems.push(...cleanRouteRhythmProblems({
-      relations: authoredEdges,
-      endpointIds: new Set(nodes.keys()),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
-      profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
-      routeHint: 'adjust route/via, bias, or channel coordinates so each turn has a readable run-up'
+      ...routeChecks,
+      routeHint: manual
+        ? 'adjust route/via, bias, or channel coordinates so each turn has a readable run-up'
+        : 'leave more columns between the connected steps or place their lanes next to each other',
     }));
 
     if (Array.isArray(workflow.mainPath)) {
@@ -753,20 +745,23 @@ export function createWorkflowValidation(scene, router, {
     const probeV1 = labelRepairIndex !== undefined && workflow.schema_version === 1
       && resolvedQualityProfile !== 'showcase';
     problems.push(...cleanLabelRouteClearanceProblems({
-      relations: authoredEdges,
-      labels: labelRects.map((rect) => ({
-        // The rect remembers canonical edge order. The diagnostic has to name the authored edge.
-        ...rect,
-        relationIndex: sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex,
-      })).filter(rect => !probeV1 || rect.relationIndex === labelRepairIndex),
-      endpointIds: new Set(nodes.keys()),
-      pathFor,
-      diagramType: 'workflow',
-      relationCollection: 'edges',
-      profile: workflow.meta?.quality_profile,
-      profileIsAuthoritative: true,
+      ...routeChecks,
+      labels: labelRects.map(rect => {
+        const relationIndex = sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex;
+        const relation = routeChecks.relations[relationIndex];
+        if (manual || !hasAuthoredLabelPlacement(rect.relation)) return { ...rect, relation, relationIndex };
+        // Keep release advice for an explicitly placed label only.
+        const { labelAt, labelDx, labelDy, labelSegment } = rect.relation;
+        return { ...rect, relationIndex, relation: { ...relation, labelAt, labelDx, labelDy, labelSegment } };
+      }).filter(rect => !probeV1 || rect.relationIndex === labelRepairIndex),
+      routeHint: manual ? undefined : 'reorder independent steps or separate the labeled edge and the other handoff into different columns',
       showcaseOnly: workflow.schema_version !== 2 && !probeV1,
-      onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
+      onDiagnostic: diagnostic => {
+        if (!manual && hasAuthoredLabelPlacement(authoredEdges[diagnostic.subject.index])) {
+          diagnostic.supportedFixes.push('adjust the authored label position with labelAt, labelDx, labelDy, or labelSegment');
+        }
+        workflowDiagnostics.push(diagnostic);
+      },
     }));
     if (workflow.schema_version === 2) {
       const sceneObstacles = renderedHeadingObstacles();
@@ -872,9 +867,6 @@ export function createWorkflowValidation(scene, router, {
     ));
     const authoredNodes = [...workflow.nodes].sort((left, right) => (
       sourceIndexes.nodes.get(left) - sourceIndexes.nodes.get(right)
-    ));
-    const authoredEdges = [...workflow.edges].sort((left, right) => (
-      sourceIndexes.edges.get(left) - sourceIndexes.edges.get(right)
     ));
 
     const firstLaneIndex = new Map();

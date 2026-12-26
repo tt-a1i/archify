@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { buildGallery } from './build-gallery.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +29,7 @@ function portableRelative(from, to) {
 export const scenes = [
   {
     id: 'signal-flow',
-    artifact: 'docs/gallery/artifacts/agent-tool-call.workflow.html',
+    artifact: 'gallery/artifacts/agent-tool-call.workflow.html',
     hash: '#focus=planner&reach=downstream',
     eyebrow: 'WORKFLOW · SIGNAL FLOW',
     title: 'Agent Tool Call',
@@ -37,7 +38,7 @@ export const scenes = [
   },
   {
     id: 'blueprint',
-    artifact: 'docs/gallery/artifacts/production-deployment.architecture.html',
+    artifact: 'gallery/artifacts/production-deployment.architecture.html',
     hash: '#lens=backend~database',
     eyebrow: 'ARCHITECTURE · BLUEPRINT',
     title: 'Production Deployment',
@@ -46,7 +47,7 @@ export const scenes = [
   },
   {
     id: 'classic',
-    artifact: 'docs/gallery/artifacts/cache-miss.sequence.html',
+    artifact: 'gallery/artifacts/cache-miss.sequence.html',
     hash: '#route=web~db',
     eyebrow: 'SEQUENCE · CLASSIC',
     title: 'Cache Miss Request',
@@ -120,8 +121,8 @@ function esc(value) {
   })[char]);
 }
 
-function wrapperHtml(scene, index) {
-  const artifact = path.join(repoRoot, scene.artifact);
+function wrapperHtml(scene, index, tempRoot) {
+  const artifact = path.join(tempRoot, scene.artifact);
   const artifactUrl = `${pathToFileURL(artifact).href}?embed=1&theme=dark${scene.hash}`;
   return `<!doctype html>
 <html lang="en" style="--accent:${esc(scene.accent)};--fade:1">
@@ -243,7 +244,7 @@ async function captureFrames(chromePath, tempRoot) {
     let frameIndex = 0;
     for (const [sceneIndex, scene] of scenes.entries()) {
       const wrapperPath = path.join(tempRoot, `showcase-${scene.id}.html`);
-      fs.writeFileSync(wrapperPath, wrapperHtml(scene, sceneIndex));
+      fs.writeFileSync(wrapperPath, wrapperHtml(scene, sceneIndex, tempRoot));
       const loaded = cdp.waitFor('Page.loadEventFired', sessionId);
       loaded.catch(() => {});
       try {
@@ -326,11 +327,12 @@ export function verifyShowcaseSceneArtifacts(scenes, rootDir = repoRoot) {
 }
 
 async function main() {
-  verifyShowcaseSceneArtifacts(scenes);
   const chromePath = findChrome();
   if (!chromePath) throw new Error('Chrome or Chromium is required. Set ARCHIFY_CHROME to its executable path.');
   const ffmpeg = requireCommand('ffmpeg', 'Install it with your system package manager.');
   await withCaptureDirectory(async (tempRoot) => {
+    await buildGallery(tempRoot);
+    verifyShowcaseSceneArtifacts(scenes, tempRoot);
     const { framesRoot, frameCount } = await captureFrames(chromePath, tempRoot);
     buildGif(ffmpeg, framesRoot);
     const receipt = {
@@ -347,7 +349,7 @@ async function main() {
       scenes: scenes.map(scene => ({
         id: scene.id,
         artifact: scene.artifact,
-        artifactSha256: sha256(path.join(repoRoot, scene.artifact)),
+        artifactSha256: sha256(path.join(tempRoot, scene.artifact)),
         hash: scene.hash,
         eyebrow: scene.eyebrow,
         title: scene.title,

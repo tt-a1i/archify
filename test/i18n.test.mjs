@@ -76,6 +76,14 @@ test('explicit en, zh-CN, and ko preserve complete authored field inventories ac
       const locale = candidate.document.meta.locale;
       const result = await run(type, candidate.document);
       assert.equal(result.status, 0, `${type}/${locale}: ${result.stderr || result.stdout}`);
+      if (type === 'architecture') {
+        const { components, boundaries } = candidate.document;
+        const tags = components.map(c => c.tag).filter(Boolean);
+        assert.ok(tags.length && boundaries?.length, 'exercise both tags and frame titles');
+        for (const text of [...tags, ...boundaries.map(b => b.label)]) {
+          assert.ok(candidate.authored.includes(text) && result.html.includes(`>${text}</text>`), text);
+        }
+      }
       assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
       assert.match(result.html, new RegExp(`<svg\\b[^>]*\\blang="${locale}"`));
       assert.match(result.html, new RegExp(`"locale":"${locale}"`));
@@ -576,6 +584,14 @@ test('every Viewer message reference resolves through the shared catalog', () =>
     !key.endsWith('.') && !keys.has(key) && !(keys.has(`${key}.one`) && keys.has(`${key}.other`))
   ));
   assert.deepEqual(unresolved, []);
+});
+
+test('bundled WebM menu hints and recording messages do not promise a fixed duration', () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const key of ['viewer.export.motion6s', 'viewer.export.recording']) {
+      assert.doesNotMatch(translateMessage(locale, key), /\p{Nd}/u, `${locale}: ${key}`);
+    }
+  }
 });
 
 test('every supported catalog is complete and preserves interpolation variables', () => {

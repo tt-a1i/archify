@@ -30,6 +30,7 @@ import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parent
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 let graphemeSegmenter;
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const MAX_COMPARISON_NODES = 48;
 
 function clearBranches({ nodes, edges }) {
@@ -173,71 +174,49 @@ export function compileTree(tree, {
   for (const node of asArray(tree.nodes)) if (node.parent !== undefined) childrenOf.get(node.parent).push(node.id);
 
   // ---- Measurement ---------------------------------------------------------------
-  // Labels wrap at word boundaries (CJK at any character) inside a bounded box,
-  // so a long name grows the node downward instead of overflowing or being cut.
   const ADVANCE = nodeTextFit.widthFactor;
-
-  const CJK_GRAPHEME_RE = /^[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/u;
-
-  function tokenizeTreeLabel(text) {
-    graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    const tokens = [];
-    let word = '';
-    let inTrailingSpace = false;
-    for (const { segment } of graphemeSegmenter.segment(String(text))) {
-      const isSpace = /^\s+$/u.test(segment);
-      if (!isSpace && CJK_GRAPHEME_RE.test(segment)) {
-        if (word) { tokens.push(word); word = ''; inTrailingSpace = false; }
-        tokens.push(segment);
-      } else if (isSpace) {
-        if (word) { word += segment; inTrailingSpace = true; }
-        else if (tokens.length && /^\s+$/u.test(tokens[tokens.length - 1])) tokens[tokens.length - 1] += segment;
-        else tokens.push(segment);
-      } else {
-        if (inTrailingSpace) { tokens.push(word); word = ''; inTrailingSpace = false; }
-        word += segment;
-      }
-    }
-    if (word) tokens.push(word);
-    return tokens.length ? tokens : [String(text)];
-  }
-
   const lineLimit = (font, maxWidth) => Math.max(4, maxWidth / (font * ADVANCE));
+
+  function balanced(text, limit) {
+    // Tree breaks long paths after the slash. Charging it to the next
+    // component can split a filename that would otherwise fit exactly.
+    if (text.includes('/') && text.split(/\s+/u).some(word => word.includes('/') && measureText(word) > limit)) return;
+    // Convert measured advances to the wrapper's units, then check each line
+    // separately since a mixed label need not have a uniform glyph width.
+    const units = textUnits(text);
+    const capacity = measureText === textUnits ? limit : limit * units / measureText(text);
+    const lines = identifierLines(text, Math.min(capacity, units - 1), Infinity)
+      .map(line => line.trim()).filter(Boolean);
+    if (lines.every(line => measureText(line) <= limit)) return lines;
+  }
 
   function wrapText(text, font, maxWidth) {
     const limit = lineLimit(font, maxWidth);
     if (measureText(text) <= limit) return [text];
-    // Prefer whole words (including file extensions). Only open up path
-    // separators when the token cannot fit on a line of its own.
-    const tokens = tokenizeTreeLabel(text).flatMap(token => measureText(token.trimEnd()) <= limit
-      ? [token] : token.split(/(?<=[/.·])(?=\S)/u));
+    // Size mixed labels with whole identifiers before committing to a row count.
+    if (CJK.test(text)) {
+      const lines = balanced(text, limit);
+      if (lines) return lines;
+    }
+
+    // Measure whole words without charging trailing spaces. Fall back to
+    // graphemes only for parts too wide even with the measured advances.
+    const parts = (text.match(/\S+\s*/gu) ?? []).flatMap(word => measureText(word.trimEnd()) <= limit
+      ? [word] : word.split(/(?<=[/.·])(?=\S)/u));
     const lines = [];
     let current = '';
-    for (const token of tokens) {
-      if (measureText((current + token).trimEnd()) <= limit) {
-        current += token;
-        continue;
+    function append(part) {
+      if (current && measureText((current + part).trimEnd()) > limit) {
+        lines.push(current.trimEnd());
+        current = '';
       }
-      if (current.trim()) lines.push(current.trimEnd());
-      current = token.trimStart();
-      const trimmed = current.trimEnd();
-      if (measureText(trimmed) > limit) {
-        const trailing = current.slice(trimmed.length);
+      current += part;
+    }
+    for (const part of parts) {
+      if (measureText(part.trimEnd()) <= limit) append(part);
+      else {
         graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-        let piece = '';
-        let pieceUnits = 0;
-        for (const { segment } of graphemeSegmenter.segment(trimmed)) {
-          const segUnits = measureText(segment);
-          if (piece && pieceUnits + segUnits > limit) {
-            lines.push(piece);
-            piece = segment;
-            pieceUnits = segUnits;
-          } else {
-            piece += segment;
-            pieceUnits += segUnits;
-          }
-        }
-        current = piece + trailing;
+        for (const { segment } of graphemeSegmenter.segment(part)) append(segment);
       }
     }
     if (current.trim()) lines.push(current.trimEnd());
@@ -330,15 +309,16 @@ export function compileTree(tree, {
     const natural = Math.ceil(Math.max(measureText(node.label) * labelAdvance, node.sublabel ? measureText(node.sublabel) * layout.sublabelFont * ADVANCE : 0) + layout.padX * 2 + 2);
     // A stacked list shares one width anyway, so its entries are not balanced.
     let width = Math.min(cap, Math.max(floor, natural));
-    const target = linesAt(width);
+    let target = linesAt(width);
     for (let candidate = floor; !stacked && candidate < width; candidate += 4) {
       const lines = linesAt(candidate);
       if (lines.label.length <= target.label.length && lines.sublabel.length <= target.sublabel.length) {
         width = candidate;
+        target = lines;
         break;
       }
     }
-    const { label: labelLines, sublabel: sublabelLines } = linesAt(width);
+    const { label: labelLines, sublabel: sublabelLines } = target;
     const contentHeight = labelLines.length * layout.labelLine + (sublabelLines.length ? 4 + sublabelLines.length * layout.sublabelLine : 0);
     return [node.id, { ...node, isRoot, labelFont, labelLines, sublabelLines, width, height: Math.ceil(layout.padY * 2 + evidenceHeader + contentHeight), contentHeight, evidenceHeader, depth: depthOf.get(node.id), stacked }];
   }));
@@ -374,15 +354,13 @@ export function compileTree(tree, {
   }
 
   function balanceLines(text, lines, limit) {
-    if (lines.length < 2 || !/\s/u.test(text)) return lines;
-    // Keep the allocated line count. A wider shared column may otherwise
-    // collapse a caption into a single long line or split a file extension.
-    const balanced = identifierLines(text, Math.min(limit, textUnits(text) - 1), lines.length)
-      .map(line => line.trim());
-    if (balanced.length !== lines.length || balanced.some(line => !line || measureText(line) > limit)) return lines;
-    if (balanced.join(' ') === text && lines.join(' ') !== text) return balanced;
+    if (lines.length < 2) return lines;
+    // A wider column can improve breaks, but the row count is already fixed.
+    const candidate = balanced(text, limit);
+    if (candidate?.length !== lines.length) return lines;
+    if (CJK.test(text) || (candidate.join(' ') === text && lines.join(' ') !== text)) return candidate;
     const longest = parts => Math.max(...parts.map(measureText));
-    return longest(balanced) < longest(lines) ? balanced : lines;
+    return longest(candidate) < longest(lines) ? candidate : lines;
   }
 
   // Shared columns and stacks may now have room to keep a token together.

@@ -420,6 +420,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // profiles from accumulating Windows Security Event 4625 failures and
     // tripping local account lockout (Event 4740) across repeated headless runs.
     '--disable-features=AutofillAiWalletPrivatePasses',
+    // Keep Chromium off the Linux desktop keyring (Secret Service/KWallet): a
+    // locked keyring shows an unlock prompt even for headless runs, and the
+    // temporary profile stores no secrets.
+    '--password-store=basic',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
@@ -458,7 +462,10 @@ function isTransportEnd(error) {
   return ['read pipe', 'write pipe', 'process exit'].includes(error?.transportStage);
 }
 
-export async function stopChromeProcess(child, cdp, timeoutMs) {
+const CHROME_SHUTDOWN_TIMEOUT_MS = 1500;
+const CHROME_KILL_TIMEOUT_MS = 5000;
+
+export async function stopChromeProcess(child, cdp, timeoutMs, killTimeoutMs = timeoutMs) {
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   if (exited()) return true;
 
@@ -472,10 +479,10 @@ export async function stopChromeProcess(child, cdp, timeoutMs) {
     child.once('exit', onExit);
     child.once('close', onExit);
   });
-  const waitForExit = async (attempt) => {
+  const waitForExit = async (attempt, waitMs = timeoutMs) => {
     let timer;
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, timeoutMs, false);
+      timer = setTimeout(resolve, waitMs, false);
     });
     try {
       return await Promise.race([exit, timeout, attempt()]);
@@ -487,14 +494,19 @@ export async function stopChromeProcess(child, cdp, timeoutMs) {
     if (cdp && await waitForExit(() => cdp.send('Browser.close', {}, undefined, timeoutMs).then(
       () => exit,
       (error) => isTransportEnd(error) && error.writeCompleted ? exit : false,
-    ))) return true;
+    ), timeoutMs)) return true;
 
-    for (const signal of ['SIGTERM', 'SIGKILL']) {
+    for (const [signal, waitMs] of [['SIGTERM', timeoutMs], ['SIGKILL', killTimeoutMs]]) {
       if (ended || exited()) return true;
       if (await waitForExit(() => {
-        child.kill(signal);
+        try {
+          child.kill(signal);
+        } catch (error) {
+          if (error?.code === 'ESRCH') return true;
+          throw error;
+        }
         return exit;
-      })) return true;
+      }, waitMs)) return true;
     }
     return ended || exited();
   } finally {
@@ -537,7 +549,10 @@ export class ChromeVisualBrowser {
       getuid = typeof process.getuid === 'function' ? () => process.getuid() : null,
       spawnImpl = spawn,
       startupTimeoutMs = CHROME_STARTUP_TIMEOUT_MS,
-      shutdownTimeoutMs = 1500,
+      shutdownTimeoutMs = CHROME_SHUTDOWN_TIMEOUT_MS,
+      killTimeoutMs = options.shutdownTimeoutMs !== undefined
+        ? shutdownTimeoutMs
+        : CHROME_KILL_TIMEOUT_MS,
     } = options;
     assertDesktopBrowserLaunchAllowed(chromePath, { platform, env });
     const endpoint = options.desktop ? process.env.ARCHIFY_CHROME_DESKTOP_DAEMON : process.env.ARCHIFY_CHROME_DAEMON;
@@ -545,6 +560,7 @@ export class ChromeVisualBrowser {
       && !options.isolatedProcess && !('spawnImpl' in options) && !('env' in options) && !('userDataDir' in options)
       && (!env.ARCHIFY_CHROME || sameEntry(env.ARCHIFY_CHROME, chromePath).status === 'match');
     this.shutdownTimeoutMs = shutdownTimeoutMs;
+    this.killTimeoutMs = killTimeoutMs;
     this.startupTimeoutMs = startupTimeoutMs;
     this.stderr = '';
     if (shared) {
@@ -995,7 +1011,7 @@ export class ChromeVisualBrowser {
     let stopped;
     let failure;
     try {
-      stopped = await stopChromeProcess(this.child, this.cdp, this.shutdownTimeoutMs);
+      stopped = await stopChromeProcess(this.child, this.cdp, this.shutdownTimeoutMs, this.killTimeoutMs);
     } catch (error) {
       failure = error;
     } finally {

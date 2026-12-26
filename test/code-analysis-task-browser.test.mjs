@@ -100,10 +100,10 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   await run("var selected = JSON.parse(document.getElementById('bauify-analysis').textContent).findings.find(f => f.id === document.querySelector('#bauify-detail .ai-task').getAttribute('data-task-id')); window.__archifyBuildTask(selected.id, selected.reviewTarget).then(p => { window.fixtureTask = p; })");
   assert.match(await run("document.querySelector('#bauify-detail .task-preview').value"), /dispatch_workflow_with_a_long_descriptive_name/);
   // Clipboard rejection retains a selectable exact copy of the server Markdown.
-  await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); document.querySelector('#bauify-detail .task-copy').click()");
+  await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); window.__origExecCommand = document.execCommand; document.execCommand = () => false; document.querySelector('#bauify-detail .task-copy').click()");
   await wait("/Automatic copy unavailable/.test(document.querySelector('#bauify-detail .task-status').textContent)");
   assert.equal(await run("document.querySelector('#bauify-detail .task-preview').selectionEnd === document.querySelector('#bauify-detail .task-preview').value.length"), true);
-  await run("navigator.clipboard.writeText = async text => { window.copiedTask = text; }; window.copiedTask = ''; document.querySelector('#bauify-detail .task-copy').click()");
+  await run("document.execCommand = window.__origExecCommand; navigator.clipboard.writeText = async text => { window.copiedTask = text; }; window.copiedTask = ''; document.querySelector('#bauify-detail .task-copy').click()");
   await wait("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value && ['Copied','已复制'].includes(document.querySelector('#bauify-detail .quick-copy').getAttribute('aria-label'))");
   assert.equal(await run("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value"), true);
   const downloads = path.join(scratch, 'downloads'); fs.mkdirSync(downloads);
@@ -439,4 +439,73 @@ test('external task reader: source identity and the displayed claim survive same
     assert.equal(await run("document.querySelectorAll('#bauify-detail .external-related').length"), 1, 'legacy snapshots without role retain the prior first-primary convention');
     assert.equal(await run("document.querySelectorAll('#bauify-detail > .external-evidence').length"), 1);
   });
+});
+
+test('external sources: a SARIF source lists the rule outcomes its report states', {
+  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
+}, async t => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-rule-outcomes-reader-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'repo');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'main.mjs'), 'export const value = 1;\n');
+  // The #1850 case: one failure, one explicit pass, one explicit
+  // not-applicable result, and a declared rule the report says nothing about.
+  // LAYER-010 is a second failure whose id and message contain "LAYER-01",
+  // so opening LAYER-01 must match the rule id exactly.
+  fs.writeFileSync(path.join(root, 'archunit.sarif'), JSON.stringify({ version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ArchUnit', version: '1.4.0', rules: ['CYCLE-01', 'JPA-01', 'LAYER-01', 'LAYER-010', 'NAMING-01'].map(id => ({ id })) } },
+    results: [
+      { ruleId: 'LAYER-01', level: 'error', message: { text: 'Layer access violated' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'main.mjs' }, region: { startLine: 1 } } }] },
+      { ruleId: 'LAYER-010', level: 'warning', message: { text: 'Unlike LAYER-01, this checks module names' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'main.mjs' }, region: { startLine: 1 } } }] },
+      { ruleId: 'CYCLE-01', kind: 'pass', message: { text: 'No cycles' } },
+      { ruleId: 'JPA-01', kind: 'notApplicable', message: { text: 'No entities' } },
+    ],
+  }] }));
+  const config = path.join(scratch, 'config.json');
+  fs.writeFileSync(config, JSON.stringify({ external: { sources: [{ id: 'archunit', format: 'sarif', file: 'archunit.sarif' }] } }));
+  const ir = path.join(scratch, 'input.json');
+  fs.writeFileSync(ir, JSON.stringify({ schema_version: 1, diagram_type: 'architecture', meta: { title: 'Rule outcomes', output: 'architecture.html' },
+    components: [{ id: 'app', type: 'backend', label: 'App', pos: [40, 40], size: [170, 64] }], connections: [] }));
+  const view = await startAnalysisView([root, '--ir', ir, '--out', path.join(scratch, 'view'), '--language', 'ts', '--config', config]);
+  t.after(() => new Promise(resolve => { view.server.close(resolve); view.server.closeAllConnections(); }));
+  const browser = new ChromeVisualBrowser(chrome);
+  t.after(() => browser.close());
+  const session = await browser.sessionPromise;
+  const send = (method, params = {}) => browser.cdp.send(method, params, session);
+  const run = async expression => {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
+    return result.result?.value;
+  };
+  const wait = async expression => {
+    const until = Date.now() + 30000;
+    while (Date.now() < until) {
+      if (await run(`Boolean(${expression})`)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error(`Timed out: ${expression}`);
+  };
+  const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+  await send('Page.navigate', { url: view.url }); await loaded;
+  await run("document.getElementById('code-analysis-start').click()");
+  await wait("document.documentElement.getAttribute('data-bauify') === 'on' && document.querySelector('.external-findings')");
+  await run("document.querySelector('.external-findings').click()");
+  await wait("document.querySelector('.view-sources')");
+  await run("document.querySelector('.view-sources').click()");
+  await wait("document.querySelector('.rule-outcomes summary')");
+  assert.equal(await run("document.querySelector('.rule-outcomes summary').textContent"),
+    'Rules · 4 reported · 2 failed · 1 passed · 1 not applicable · 1 declared without a result');
+  assert.deepEqual(await run("[...document.querySelectorAll('.rule-outcome')].map(row => [row.querySelector('code').textContent, row.lastElementChild.textContent])"),
+    [['CYCLE-01', 'Passed'], ['JPA-01', 'Not applicable'], ['LAYER-01', 'Failed'], ['LAYER-010', 'Failed']]);
+  assert.equal(await run("document.querySelector('.rule-outcomes').textContent.includes('NAMING-01')"), false, 'a declared rule without a result is counted, never listed as passed');
+  await run("document.querySelector('.rule-outcomes').open = true; document.querySelector('.rule-findings[data-rule=\"LAYER-01\"]').click()");
+  await wait("document.querySelector('.finding-list [data-finding]')");
+  assert.deepEqual(await run("[...document.querySelectorAll('.finding-list [data-finding] code')].map(code => code.textContent)"), ['LAYER-01'],
+    'only LAYER-01, not LAYER-010 whose id and message contain it');
+  assert.equal(await run("document.getElementById('finding-search').value"), '', 'the rule filter is not the free-text search');
+  assert.equal(await run("document.querySelector('[aria-label=\"Finding review status\"]').value"), 'all', 'accepted findings of the rule stay visible');
+  assert.equal(await run("document.querySelector('.clear-rule').textContent"), 'Rule LAYER-01 · show all');
+  await run("document.querySelector('.clear-rule').click()");
+  await wait("document.querySelectorAll('.finding-list [data-finding]').length === 2");
 });

@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -51,6 +52,44 @@ const ffmpeg = executable([process.env.ARCHIFY_FFMPEG, 'ffmpeg']);
 
 assert.ok(chrome, 'Chrome/Chromium is required for the WebM artifact smoke test (or set ARCHIFY_CHROME)');
 assert.ok(ffmpeg, 'ffmpeg is required for the WebM artifact smoke test (or set ARCHIFY_FFMPEG)');
+
+function spawnStoryTests() {
+  const ffprobe = executable([process.env.ARCHIFY_FFPROBE, 'ffprobe']);
+  assert.ok(ffprobe, 'ffprobe is required for the Story audio gate (or set ARCHIFY_FFPROBE)');
+  // The browser suite normally allows skips. A requested media check requires Chrome.
+  assert.ok(findChrome({ env: { ...process.env, ARCHIFY_CHROME: chrome } }), 'Story media tests require an executable Chrome');
+  const child = spawn(process.execPath, ['--test', path.join(__dirname, storyMediaBrowserTest)], {
+    env: { ...process.env, ARCHIFY_CHROME: chrome, ARCHIFY_FFMPEG: ffmpeg, ARCHIFY_FFPROBE: ffprobe },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGTERM');
+    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 2_000).unref();
+  }, 60_000);
+  timer.unref();
+  const done = new Promise((resolve, reject) => {
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      if (stdout) process.stdout.write(stdout);
+      if (stderr) process.stderr.write(stderr);
+      if (timedOut) reject(new Error('Story browser tests timed out after 60000ms'));
+      else if (signal) reject(new Error(`Story browser tests terminated by ${signal}`));
+      else if (code !== 0) reject(new Error(`Story browser tests exited with code ${code}`));
+      else resolve();
+    });
+  });
+  return { child, done };
+}
 
 function runStoryTests() {
   const ffprobe = executable([process.env.ARCHIFY_FFPROBE, 'ffprobe']);
@@ -359,7 +398,7 @@ const chromeProcess = spawn(chrome, [
   '--headless=new',
   '--disable-gpu',
   '--disable-dev-shm-usage',
-  '--no-sandbox',
+  ...(process.env.ARCHIFY_CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
   '--allow-file-access-from-files',
   '--autoplay-policy=no-user-gesture-required',
   '--log-level=3',
@@ -689,12 +728,6 @@ try {
     })`);
     assert.deepEqual(advanced, { selected: 'relationship:fraud-check', pressed: 'true' });
 
-    await evaluate(cdp, sessionId, `document.querySelector('[role="tab"][data-target="base"]').click()`);
-    const pausedKey = await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`);
-    await delay(1550);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), pausedKey);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('#review-play').getAttribute('aria-pressed')`), 'false');
-
     const overview = await evaluate(cdp, sessionId, `(() => {
       document.querySelector('[role="tab"][data-target="delta"]').click();
       document.querySelector('#review-overview').click();
@@ -705,82 +738,6 @@ try {
       };
     })()`);
     assert.deepEqual(overview, { active: false, current: 0, selected: 0 });
-
-    await navigateReady(file, readyCondition, 'architecture-delta manual lifecycle navigator');
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    await waitForSelected('relationship:fraud-check', 'architecture-delta previous control');
-    const previousPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-previous').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(previousPause, { selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    const nextPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-next').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(nextPause, { selected: 'relationship:fraud-check', pressed: 'false' });
-
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    const rowPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('.change-row[data-change-key="component:queue"]').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(rowPause, { selected: 'component:queue', pressed: 'false' });
-
-    await navigateReady(file, readyCondition, 'architecture-delta focus lifecycle navigator');
-    const focusedPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      document.querySelector('#review-next').focus();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(focusedPause, { selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await navigateReady(file, readyCondition, 'architecture-delta hidden lifecycle navigator');
-    const hiddenPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
-      document.dispatchEvent(new Event('visibilitychange'));
-      return {
-        hidden: document.hidden,
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(hiddenPause, { hidden: true, selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await navigateReady(file, readyCondition, 'architecture-delta print lifecycle navigator');
-    const printPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      window.dispatchEvent(new Event('beforeprint'));
-      return {
-        status: document.querySelector('#review-status').textContent,
-        selected: document.querySelectorAll('.change-row[aria-current="step"]').length,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(printPause, { status: 'Overview · 11 authored changes', selected: 0, pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelectorAll('.change-row[aria-current="step"]').length`), 0);
 
     const keyboard = await evaluate(cdp, sessionId, `(() => {
       document.querySelector('details').open = true;
@@ -793,21 +750,9 @@ try {
     })()`);
     assert.deepEqual(keyboard, { focused: 'relationship:fraud-check', selected: 'relationship:fraud-check' });
 
-    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
-    await navigateReady(file, readyCondition, 'architecture-delta reduced-motion navigator');
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    await delay(1550);
-    const reduced = await evaluate(cdp, sessionId, `({
-      selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-      pressed: document.querySelector('#review-play').getAttribute('aria-pressed'),
-      nextDisabled: document.querySelector('#review-next').disabled
-    })`);
-    assert.deepEqual(reduced, { selected: 'component:fraud', pressed: 'false', nextDisabled: false });
-    await evaluate(cdp, sessionId, `document.querySelector('#review-next').click()`);
-
     await evaluate(cdp, sessionId, `document.querySelector('.change-row').click()`);
     await cdp.send('Emulation.setEmulatedMedia', { media: 'print' }, sessionId);
-    await delay(200);
+    await evaluate(cdp, sessionId, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
     const printState = await evaluate(cdp, sessionId, `({
       strip: getComputedStyle(document.querySelector('.review-strip')).display,
       base: getComputedStyle(document.querySelector('[data-view="base"]')).display,
@@ -890,11 +835,119 @@ try {
     assert.ok(exportProof.size > 20_000, `Architecture Delta Share Card is unexpectedly small (${exportProof.size} bytes)`);
     assert.equal(exportProof.signature, '89504e470d0a1a0a');
 
-    // The first step ran on the wall clock. Let Chrome execute the same real
-    // callbacks for full playback and replay without waiting for every dwell.
-    // Run this last on this target so the media recorder retains its real clock.
-    await navigateReady(file, readyCondition, 'architecture-delta finite navigator');
+    // Run all virtual-time checks last on this target so the media recorder
+    // and Share Card export retain the real clock. Reuse one paused document so
+    // Chrome executes every real timer callback without stalling reloads or
+    // sleeping for every REVIEW_DWELL_MS interval.
+    await navigateReady(file, readyCondition, 'architecture-delta virtual-time lifecycle navigator');
     await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' }, sessionId);
+    const resetReview = () => evaluate(cdp, sessionId, `document.querySelector('#review-overview').click()`);
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'relationship:fraud-check');
+    await evaluate(cdp, sessionId, `document.querySelector('[role="tab"][data-target="base"]').click()`);
+    const pausedKey = await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`);
+    await advanceReviewTime(1550);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), pausedKey);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('#review-play').getAttribute('aria-pressed')`), 'false');
+
+    await resetReview();
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'relationship:fraud-check');
+    const previousPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-previous').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(previousPause, { selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    const nextPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-next').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(nextPause, { selected: 'relationship:fraud-check', pressed: 'false' });
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    const rowPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('.change-row[data-change-key="component:queue"]').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(rowPause, { selected: 'component:queue', pressed: 'false' });
+
+    await resetReview();
+    const focusedPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      document.querySelector('#review-next').focus();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(focusedPause, { selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await resetReview();
+    const hiddenPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const result = {
+        hidden: document.hidden,
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+      delete document.hidden;
+      return result;
+    })()`);
+    assert.deepEqual(hiddenPause, { hidden: true, selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await resetReview();
+    const printPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      window.dispatchEvent(new Event('beforeprint'));
+      return {
+        status: document.querySelector('#review-status').textContent,
+        selected: document.querySelectorAll('.change-row[aria-current="step"]').length,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(printPause, { status: 'Overview · 11 authored changes', selected: 0, pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelectorAll('.change-row[aria-current="step"]').length`), 0);
+
+    await resetReview();
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1550);
+    const reduced = await evaluate(cdp, sessionId, `({
+      selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+      pressed: document.querySelector('#review-play').getAttribute('aria-pressed'),
+      nextDisabled: document.querySelector('#review-next').disabled
+    })`);
+    assert.deepEqual(reduced, { selected: 'component:fraud', pressed: 'false', nextDisabled: false });
+    await evaluate(cdp, sessionId, `document.querySelector('#review-next').click()`);
+    await cdp.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+    }, sessionId);
+
+    await resetReview();
     const playbackState = `({
       selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
       label: document.querySelector('#review-play').textContent,
@@ -1660,77 +1713,103 @@ try {
     console.log(`ok ${label} Reach Card: ${reachPayload.size} bytes, ${reachPayload.snapshot.nodeIds.length} nodes, ${reachPayload.snapshot.edges.length} authored links`);
   }
 
-  await verifyResolvedLegendContract(legendOutputs);
-  await verifySemanticPassportDismissal(path.resolve(skillRoot, '../docs/gallery/artifacts/production-deployment.architecture.html'));
-  await captureRouteShareCard(routeOutputs.architecture, 'architecture-route', 'users', 'api', { journeyInvariance: true });
-  await captureRouteShareCard(routeOutputs.workflow, 'workflow-route', 'user', 'approval');
-  await captureRouteShareCard(routeOutputs.sequence, 'sequence-route', 'web', 'db');
-  await captureRouteShareCard(routeOutputs.dataflow, 'dataflow-route', 'web', 'dashboard');
-  await captureRouteShareCard(routeOutputs.lifecycle, 'lifecycle-route', 'executing', 'cancelled');
-  await captureRouteShareCard(parallelOutput, 'parallel-route', 'users', 'cdn');
-  await captureRouteShareCard(specialRouteOutput, 'special-10-hop-route', 'Route_Source-01', 'Route_Target-10', {
-    expectedHops: 10,
-    expectedSourceLabel: specialSourceLabel,
-    expectedTargetLabel: specialTargetLabel,
-  });
-  await captureRouteVisualMatrix(routeOutputs.architecture, 'architecture-route', 'users', 'api');
-  await captureRouteVisualMatrix(routeOutputs.sequence, 'sequence-route', 'web', 'db');
-  await captureReachShareCard(routeOutputs.architecture, 'architecture-reach', 'users', 'downstream', { matrix: true });
-  await captureReachShareCard(routeOutputs.workflow, 'workflow-reach', 'user', 'downstream');
-  await captureReachShareCard(routeOutputs.sequence, 'sequence-reach', 'web', 'downstream');
-  await captureReachShareCard(routeOutputs.dataflow, 'dataflow-reach', 'web', 'downstream');
-  await captureReachShareCard(routeOutputs.lifecycle, 'lifecycle-reach', 'executing', 'downstream');
-  if (externalReachSource) {
-    assert.ok(fs.existsSync(externalReachSource), `external Reach Card source does not exist: ${externalReachSource}`);
-    await captureReachShareCard(
-      externalReachSource,
-      'external-reach',
-      process.env.ARCHIFY_REACH_CARD_ORIGIN || 'router',
-      process.env.ARCHIFY_REACH_CARD_DIRECTION || 'downstream',
-      { outputPath: externalReachOutput },
-    );
-    console.log(`ok external Reach Card artifact: ${externalReachOutput}`);
-  }
-  await verifyDynamicReducedMotionRoute(routeOutputs.architecture, 'architecture-route reduced motion', 'users', 'api');
-  await navigateReady(output, '!!(window.Archify && Archify.motion && Archify.motion.canRecord())', 'motion artifact');
-
-  const payload = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
-    try {
-      var blob = await Archify.motion.recordWebm({ duration: 1400, fps: 12 });
-      var bytes = new Uint8Array(await blob.arrayBuffer());
-      var binary = '';
-      for (var offset = 0; offset < bytes.length; offset += 32768) {
-        binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 32768));
-      }
-      return { ok: true, type: blob.type, size: blob.size, base64: btoa(binary) };
-    } catch (error) {
-      return { ok: false, error: String(error && error.message || error) };
+  const storyTask = profile === 'full' ? spawnStoryTests() : null;
+  storyTask?.done.catch(() => {});
+  let viewerError = null;
+  try {
+    await verifyResolvedLegendContract(legendOutputs);
+    await verifySemanticPassportDismissal(siteArtifact('gallery/artifacts/production-deployment.architecture.html'));
+    await captureRouteShareCard(routeOutputs.architecture, 'architecture-route', 'users', 'api', { journeyInvariance: true });
+    await captureRouteShareCard(routeOutputs.workflow, 'workflow-route', 'user', 'approval');
+    await captureRouteShareCard(routeOutputs.sequence, 'sequence-route', 'web', 'db');
+    await captureRouteShareCard(routeOutputs.dataflow, 'dataflow-route', 'web', 'dashboard');
+    await captureRouteShareCard(routeOutputs.lifecycle, 'lifecycle-route', 'executing', 'cancelled');
+    await captureRouteShareCard(parallelOutput, 'parallel-route', 'users', 'cdn');
+    await captureRouteShareCard(specialRouteOutput, 'special-10-hop-route', 'Route_Source-01', 'Route_Target-10', {
+      expectedHops: 10,
+      expectedSourceLabel: specialSourceLabel,
+      expectedTargetLabel: specialTargetLabel,
+    });
+    await captureRouteVisualMatrix(routeOutputs.architecture, 'architecture-route', 'users', 'api');
+    await captureRouteVisualMatrix(routeOutputs.sequence, 'sequence-route', 'web', 'db');
+    await captureReachShareCard(routeOutputs.architecture, 'architecture-reach', 'users', 'downstream', { matrix: true });
+    await captureReachShareCard(routeOutputs.workflow, 'workflow-reach', 'user', 'downstream');
+    await captureReachShareCard(routeOutputs.sequence, 'sequence-reach', 'web', 'downstream');
+    await captureReachShareCard(routeOutputs.dataflow, 'dataflow-reach', 'web', 'downstream');
+    await captureReachShareCard(routeOutputs.lifecycle, 'lifecycle-reach', 'executing', 'downstream');
+    if (externalReachSource) {
+      assert.ok(fs.existsSync(externalReachSource), `external Reach Card source does not exist: ${externalReachSource}`);
+      await captureReachShareCard(
+        externalReachSource,
+        'external-reach',
+        process.env.ARCHIFY_REACH_CARD_ORIGIN || 'router',
+        process.env.ARCHIFY_REACH_CARD_DIRECTION || 'downstream',
+        { outputPath: externalReachOutput },
+      );
+      console.log(`ok external Reach Card artifact: ${externalReachOutput}`);
     }
-  })()`, true), 20_000, 'WebM recording');
-  assert.equal(payload?.ok, true, payload?.error || 'WebM recording failed');
-  assert.match(payload.type, /^video\/webm/);
-  assert.ok(payload.size > 10_000, `WebM is unexpectedly small (${payload.size} bytes)`);
+    await verifyDynamicReducedMotionRoute(routeOutputs.architecture, 'architecture-route reduced motion', 'users', 'api');
+    await navigateReady(output, '!!(window.Archify && Archify.motion && Archify.motion.canRecord())', 'motion artifact');
 
-  const webm = path.join(tmp, 'motion.webm');
-  fs.writeFileSync(webm, Buffer.from(payload.base64, 'base64'));
-  const frameMd5 = execFileSync(ffmpeg, [
-    '-v', 'error',
-    '-i', webm,
-    '-vf', 'fps=6,scale=320:-2',
-    '-f', 'framemd5',
-    '-',
-  ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
-  const hashes = frameMd5
-    .split('\n')
-    .filter((line) => line && !line.startsWith('#'))
-    .map((line) => line.split(',').at(-1).trim());
-  const uniqueFrames = new Set(hashes);
+    const payload = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
+      try {
+        var blob = await Archify.motion.recordWebm({ duration: 1400, fps: 12 });
+        var bytes = new Uint8Array(await blob.arrayBuffer());
+        var binary = '';
+        for (var offset = 0; offset < bytes.length; offset += 32768) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 32768));
+        }
+        return { ok: true, type: blob.type, size: blob.size, base64: btoa(binary) };
+      } catch (error) {
+        return { ok: false, error: String(error && error.message || error) };
+      }
+    })()`, true), 20_000, 'WebM recording');
+    assert.equal(payload?.ok, true, payload?.error || 'WebM recording failed');
+    assert.match(payload.type, /^video\/webm/);
+    assert.ok(payload.size > 10_000, `WebM is unexpectedly small (${payload.size} bytes)`);
 
-  assert.ok(hashes.length >= 4, `decoded only ${hashes.length} WebM frames`);
-  assert.ok(uniqueFrames.size >= 2, 'decoded WebM frames are static');
-  console.log(`ok WebM artifact: ${payload.size} bytes, ${hashes.length} sampled frames, ${uniqueFrames.size} unique`);
-  await verifyArchitectureDeltaNavigator(path.resolve(skillRoot, '../examples/checkout-platform-delta.html'));
-  if (profile === 'full') runStoryTests();
+    const webm = path.join(tmp, 'motion.webm');
+    fs.writeFileSync(webm, Buffer.from(payload.base64, 'base64'));
+    const frameMd5 = execFileSync(ffmpeg, [
+      '-v', 'error',
+      '-i', webm,
+      '-vf', 'fps=6,scale=320:-2',
+      '-f', 'framemd5',
+      '-',
+    ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    const hashes = frameMd5
+      .split('\n')
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => line.split(',').at(-1).trim());
+    const uniqueFrames = new Set(hashes);
+
+    assert.ok(hashes.length >= 4, `decoded only ${hashes.length} WebM frames`);
+    assert.ok(uniqueFrames.size >= 2, 'decoded WebM frames are static');
+    console.log(`ok WebM artifact: ${payload.size} bytes, ${hashes.length} sampled frames, ${uniqueFrames.size} unique`);
+    await verifyArchitectureDeltaNavigator(path.resolve(skillRoot, '../examples/checkout-platform-delta.html'));
+  } catch (error) {
+    viewerError = error;
+    if (storyTask && storyTask.child.exitCode === null && storyTask.child.signalCode === null) {
+      storyTask.child.kill('SIGTERM');
+      const forceKill = setTimeout(() => {
+        if (storyTask.child.exitCode === null && storyTask.child.signalCode === null) {
+          storyTask.child.kill('SIGKILL');
+        }
+      }, 3_000);
+      forceKill.unref();
+      storyTask.child.once('close', () => clearTimeout(forceKill));
+    }
+    throw error;
+  } finally {
+    if (storyTask) {
+      try {
+        await storyTask.done;
+      } catch (storyError) {
+        if (!viewerError) throw storyError;
+        console.error(`Story browser check also failed: ${storyError.message}`);
+      }
+    }
+  }
 } finally {
   if (cdp && targetId) await withTimeout(cdp.send('Target.closeTarget', { targetId }), 500, 'target close').catch(() => {});
   if (cdp) cdp.socket.close();

@@ -347,17 +347,6 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   }
 });
 
-test('release docs disclose that mutable Release assets are verified only at deployment time', () => {
-  const design = fs.readFileSync(
-    path.join(repoRoot, 'docs', 'skill-embedded-optional-update-notifier-design.md'),
-    'utf8',
-  );
-  assert.match(design, /部署时点/);
-  assert.match(design, /部署后替换[^。]*不会自动触发复验/);
-  assert.match(design, /immutable release/i);
-  assert.doesNotMatch(design, /即使 Release 资产后来可被替换，也不能脱离/);
-});
-
 test('GitHub Pages deploys the verified website artifact only after every repository gate succeeds', () => {
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
   const job = workflowJob(workflow, 'deploy-pages');
@@ -403,7 +392,7 @@ test('GitHub Pages deploys the verified website artifact only after every reposi
   );
   assert.ok(jobs.website.needs.includes('website-verify'));
   const website = workflowJob(workflow, 'website-verify');
-  assert.match(website, /pnpm run check && pnpm run build && pnpm test/);
+  assert.match(website, /pnpm run check && pnpm exec astro build && pnpm run test:built/);
   assert.match(website, /ARCHIFY_SITE_ROOT:.*website\/dist/);
   assertPinnedAction(
     website,
@@ -807,25 +796,57 @@ test('built archives contain the embedded notifier runtime', () => {
 
 test('archive build excludes untracked files and external symlinks from the live working tree', () => {
   const marker = `.package-negative-${process.pid}-${Date.now()}`;
-  const untracked = path.join(repoRoot, 'archify', `${marker}.txt`);
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-negative-repo-'));
+  const untracked = path.join(fixture, 'archify', `${marker}.txt`);
   const externalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-external-'));
   const externalTarget = path.join(externalRoot, 'secret.txt');
-  const externalLink = path.join(repoRoot, 'archify', `${marker}.link`);
+  const externalLink = path.join(fixture, 'archify', `${marker}.link`);
   const outputRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-negative-'));
   const archive = path.join(outputRoot, 'archify.zip');
 
   try {
+    // Isolate untracked/symlink mutations from the live checkout so concurrent shard tests
+    // staging repoRoot/archify/ never observe directory mtime/ctime changes mid-read.
+    const tracked = execFileSync(
+      'git',
+      ['ls-files', '-z', '--', 'archify/', 'scripts/', 'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md'],
+      { cwd: repoRoot, encoding: 'utf8' },
+    ).split('\0').filter(Boolean);
+    for (const relative of tracked) {
+      const source = path.join(repoRoot, relative);
+      const dest = path.join(fixture, relative);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(source, dest);
+    }
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: fixture, encoding: 'utf8' }).status, 0);
+    assert.equal(
+      spawnSync('git', ['add', '--', 'archify', 'scripts', 'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md'], {
+        cwd: fixture,
+        encoding: 'utf8',
+      }).status,
+      0,
+    );
+
     fs.writeFileSync(untracked, 'must not ship\n');
     fs.writeFileSync(externalTarget, 'external content must not ship\n');
     fs.symlinkSync(externalTarget, externalLink, 'file');
 
-    buildSample(archive);
+    if (canonicalZipRuntime) {
+      const build = spawnBash([path.join(fixture, 'scripts', 'build-zip.sh'), archive], {
+        cwd: fixture,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: nodePath },
+      });
+      assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
+    } else {
+      buildTestArchive(fixture, archive);
+    }
 
-    const listing = listZipEntries(archive).join('\n');
-    assert.doesNotMatch(listing, new RegExp(marker), 'untracked files and symlinks must not enter the archive');
+    const entries = listZipEntries(archive);
+    assert.ok(entries.includes('archify/SKILL.md'), 'expected canonical Skill files in the built archive');
+    assert.doesNotMatch(entries.join('\n'), new RegExp(marker), 'untracked files and symlinks must not enter the archive');
   } finally {
-    fs.rmSync(untracked, { force: true });
-    fs.rmSync(externalLink, { force: true });
+    fs.rmSync(fixture, { recursive: true, force: true });
     fs.rmSync(externalRoot, { recursive: true, force: true });
     fs.rmSync(outputRoot, { recursive: true, force: true });
   }
@@ -1610,11 +1631,11 @@ test('CI tests the declared Node floor plus every maintained current lane', () =
   }
   const canonicalJob = workflowJob(workflow, 'canonical-test');
   assert.match(canonicalJob, /name: test \(22\)/);
-  assert.match(canonicalJob, /node-version:\s*22/);
+  assert.match(canonicalJob, /node-version:\s*'22\.23\.5'/);
 
   const packageSmokeJob = workflowJob(workflow, 'package-smoke');
   assert.match(packageSmokeJob, /name: package smoke \(\$\{\{ matrix.os \}\}\)/);
-  assert.match(packageSmokeJob, /node-version:\s*22/);
+  assert.match(packageSmokeJob, /node-version:\s*'22\.23\.5'/);
 });
 
 test('CI and tagged releases keep real Windows paths on both Nodes and detailed matrices on canonical Node', () => {
@@ -1632,16 +1653,23 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   const workflow = parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'));
   const automation = workflow.jobs['windows-test-portability'];
   const lanes = automation.strategy.matrix.include.map(lane => [lane['node-version'], lane.profile]);
-  assert.deepEqual(lanes, [[22, '--controlled'], [22, '--contracts-1'], [22, '--contracts-2'], [22, '--portability'], [24, '--smoke']]);
+  assert.deepEqual(lanes, [[22, '--controlled'], [22, '--shard-1'], [22, '--shard-2'], [24, '--smoke']]);
   const canonical = lanes.filter(([node]) => node === 22).map(([, profile]) => list(profile));
   assert.equal(canonical.filter(lane => lane.controlledPaths).length, 1);
-  const [first, second, portability] = canonical.flatMap(lane => lane.groups);
+  const [, firstLane, secondLane] = canonical;
+  const [firstContracts, firstPortability] = firstLane.groups;
+  const [secondContracts, secondPortability] = secondLane.groups;
   const [contracts, completePortability] = complete.groups;
-  const contractFiles = [...first.slice(2), ...second.slice(2)];
-  assert.deepEqual(first.slice(0, 2), contracts.slice(0, 2));
-  assert.deepEqual(second.slice(0, 2), contracts.slice(0, 2));
+  const contractFiles = [...firstContracts.slice(2), ...secondContracts.slice(2)];
+  assert.deepEqual(firstContracts.slice(0, 2), contracts.slice(0, 2));
+  assert.deepEqual(secondContracts.slice(0, 2), contracts.slice(0, 2));
   assert.deepEqual(contractFiles.sort(), contracts.slice(2).sort());
-  assert.deepEqual(portability, completePortability);
+  assert.equal(new Set(contractFiles).size, contracts.slice(2).length);
+  const portabilityFiles = [...firstPortability.slice(3), ...secondPortability.slice(3)];
+  assert.deepEqual(firstPortability.slice(0, 3), completePortability.slice(0, 3));
+  assert.deepEqual(secondPortability.slice(0, 3), completePortability.slice(0, 3));
+  assert.deepEqual(portabilityFiles.sort(), completePortability.slice(3).sort());
+  assert.equal(new Set(portabilityFiles).size, completePortability.slice(3).length);
   const invalidCombination = spawnSync(process.execPath, [runnerPath, '--list', '--controlled', '--smoke']);
   assert.notEqual(invalidCombination.status, 0);
 
@@ -1662,7 +1690,6 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   }
   const fullSuites = [
     'test/release-package-gates.test.mjs',
-    'test/copy-site-assets.test.mjs',
     'test/path-boundary-contract.test.mjs',
     'test/path-semantics.test.mjs',
     'test/portable-path.test.mjs',
@@ -1810,7 +1837,7 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   const job = workflowJob(ci, 'windows-test-portability');
   assert.equal(automation.if, "needs.scope.outputs.windows == 'true'");
   assert.match(job, /runs-on:\s*windows-latest/);
-  assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
+  assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version == 22 && '22\.23\.5' \|\| matrix\.node-version \}\}/);
   assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
   assert.match(job, /node scripts\/run-windows-path-tests\.mjs \$\{\{ matrix\.profile \}\}/);
   const setup = automation.steps.find(step => step.id === 'windows-path-fixtures');

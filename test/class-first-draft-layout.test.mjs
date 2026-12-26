@@ -205,6 +205,23 @@ test('a Class replay retains the column space measured for a long relationship l
   assert.equal((await assertGridReplay(explicit, withGap)).replay, 'fixed-gap');
 });
 
+test('a clear two-column stack gives way to a shorter desktop grid without crossing the hierarchy', async () => {
+  const ids = ['entry', 'reader', 'writer', 'pool', 'session', 'agent', 'job', 'queue'];
+  const links = [[1, 0], [2, 0], [2, 3], [1, 2], [1, 4], [1, 5], [5, 4], [6, 4], [6, 2], [7, 6], [7, 5]];
+  const diagram = gridDiagram('Task state', ids.map(id => [id, id]), links.map(([a, b], i) =>
+    ['r' + i, ids[a], ids[b], b ? 'dependency' : 'realization', b ? 'uses' : undefined]));
+  diagram.types[0].kind = 'interface';
+  for (const type of diagram.types) {
+    type.methods = ['getStatus', 'setStatus'].map(name => ({ name, parameters: 'request: TaskRequest', returns: 'TaskStatus' }));
+  }
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const { types } = await assertGridReplay(diagram, result);
+  assert.ok(new Set(types.map(t => t.row)).size <= 3);
+  assert.ok(types[0].row < types[1].row && types[0].row < types[2].row);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+});
+
 test('a tall automatic grid spends spare width on wrapped members while authored cells keep their sizing', async () => {
   const diagram = wrappedTaskGrid('dispatch', 'DeliveryResult');
   const ids = diagram.types.map(type => type.id);

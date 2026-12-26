@@ -56,7 +56,16 @@ function showcaseReadingContract() {
   return { showcase, blocks: blocks.map(block => [block.id, block.dataset.blockType]), invalidPreviews, invalidFootnotes };
 }
 
-async function measurePublicHtml(nativeClipping=true) {
+async function measurePublicHtml(javascript=true) {
+  const nativeClipping = javascript;
+  // The reader publishes fit after fonts and paint. Static SVG bounds exist before then.
+  if (javascript && document.getElementById('explainer-reader') && document.documentElement.classList.contains('js')) {
+    const deadline = performance.now() + 5000;
+    while (document.querySelector('.diagram-preview:not([data-diagram-fit]) > svg')) {
+      if (performance.now() >= deadline) throw new Error('Timed out waiting for native diagram layout.');
+      await new Promise(requestAnimationFrame);
+    }
+  }
   const visible=e=>{const c=getComputedStyle(e),r=e.getBoundingClientRect();return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)!==0&&r.width>0&&r.height>0;};
   const owner=e=>e.closest('[data-block-type],.panel')?.id || e.id || e.tagName.toLowerCase();
   const domPath=e=>{const parts=[];for(let p=e;p;p=p.parentElement){const tag=p.localName,peers=p.parentElement?Array.from(p.parentElement.children).filter(c=>c.localName===tag):[p];parts.unshift(`${tag}:nth-of-type(${peers.indexOf(p)+1})`);}return parts.join(' > ');};
@@ -129,23 +138,50 @@ async function measurePublicHtml(nativeClipping=true) {
 
 async function keyboardTraversal(browser, controlCount) {
   const session=await browser.sessionPromise;
-  await evaluate(browser,"(function(){document.activeElement.blur();window.scrollTo(0,0);})()");
+  if(controlCount===0)return {count:0,reached:0,missing:[],ok:true,steps:0,unkeyedStops:0,stopReason:'all-reached'};
+  await evaluate(browser,"(function(){document.activeElement?.blur?.();window.scrollTo(0,0);window.__archifyQaTraversal={ids:new WeakMap(),next:1};})()");
   const reached=new Set();
-  // Radio groups intentionally expose one tab stop; Arrow keys reach siblings.
-  const record=async()=>{const state=await evaluate(browser,"({key:document.activeElement?.dataset.qaKey,radio:document.activeElement?.type==='radio',name:document.activeElement?.name})");if(state?.key!==undefined)reached.add(state.key);return state;};
+  const seen=new Set();
+  const repeatCycle=new Set();
   const arrowGroups=new Set();
-  for(let i=0;i<controlCount+3;i++) {
-    await browser.cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9},session);
-    await browser.cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9},session);
-    const state=await record();
-    if(state.radio&&!arrowGroups.has(state.name)) {
-      arrowGroups.add(state.name);
-      const siblings=await evaluate(browser,`document.querySelectorAll('input[type=radio][name="${state.name}"][data-qa-key]').length`);
-      for(let step=0;step<siblings;step++) {for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39},session);await record();}
+  let steps=0,unkeyedStops=0,stopReason='step-limit';
+  // Unkeyed native stops (SVG nodes with focus listeners, scrollable <pre>, reused floating
+  // cards) legitimately extend a single Tab pass past controlCount. Walk until every keyed
+  // control is reached, focus leaves the document, or a full cycle completes with no new stop.
+  const maxSteps=Math.max(2000,controlCount*20);
+  // Radio groups intentionally expose one tab stop; Arrow keys reach siblings.
+  const record=async()=>{const state=await evaluate(browser,"(()=>{const el=document.activeElement,atBoundary=!el||el===document.body||el===document.documentElement;let visitId=null;if(!atBoundary){const t=window.__archifyQaTraversal||(window.__archifyQaTraversal={ids:new WeakMap(),next:1});visitId=t.ids.get(el);if(!visitId){visitId=t.next++;t.ids.set(el,visitId);}}return {key:el?.dataset?.qaKey,radio:el?.type==='radio',name:el?.name,atBoundary,visitId};})()");if(state?.key!==undefined)reached.add(state.key);return state;};
+  const pressKey=async(key,code,windowsVirtualKeyCode)=>{for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode},session);};
+  try {
+    for(let i=0;i<maxSteps;i++) {
+      await pressKey('Tab','Tab',9);
+      steps++;
+      const state=await record();
+      if(state.atBoundary){stopReason='document-end';break;}
+      if(seen.has(state.visitId)) {
+        if(repeatCycle.has(state.visitId)){stopReason='cycle';break;}
+        repeatCycle.add(state.visitId);
+      } else {
+        seen.add(state.visitId);
+        repeatCycle.clear();
+        if(state.key===undefined)unkeyedStops++;
+      }
+      if(state.radio&&!arrowGroups.has(state.name)) {
+        arrowGroups.add(state.name);
+        const siblings=await evaluate(browser,`document.querySelectorAll('input[type=radio][name="${state.name}"][data-qa-key]').length`);
+        for(let step=0;step<siblings;step++) {
+          await pressKey('ArrowRight','ArrowRight',39);
+          const siblingState=await record();
+          if(!siblingState.atBoundary&&siblingState.visitId!==null&&!seen.has(siblingState.visitId)){seen.add(siblingState.visitId);repeatCycle.clear();}
+        }
+      }
+      if(reached.size===controlCount){stopReason='all-reached';break;}
     }
+    const missing=await evaluate(browser,`Array.from(document.querySelectorAll('[data-qa-key]')).filter(e=>!${JSON.stringify([...reached])}.includes(e.dataset.qaKey)).map(e=>({key:e.dataset.qaKey,stableComponent:e.dataset.qaPath,text:e.textContent.trim().slice(0,160),href:e.getAttribute('href')||null,tag:e.tagName,component:e.closest('[data-block-type],.panel')?.id||e.id||e.tagName.toLowerCase(),label:e.getAttribute('aria-label')||e.textContent.trim()||e.name,tabIndex:e.tabIndex,type:e.type,reason:'This active control was not reached by Tab or native radio ArrowRight navigation.'}))`);
+    return {count:controlCount,reached:reached.size,missing,ok:reached.size===controlCount,steps,unkeyedStops,stopReason};
+  } finally {
+    try { await evaluate(browser,'delete window.__archifyQaTraversal'); } catch {}
   }
-  const missing=await evaluate(browser,`Array.from(document.querySelectorAll('[data-qa-key]')).filter(e=>!${JSON.stringify([...reached])}.includes(e.dataset.qaKey)).map(e=>({key:e.dataset.qaKey,stableComponent:e.dataset.qaPath,text:e.textContent.trim().slice(0,160),href:e.getAttribute('href')||null,tag:e.tagName,component:e.closest('[data-block-type],.panel')?.id||e.id||e.tagName.toLowerCase(),label:e.getAttribute('aria-label')||e.textContent.trim()||e.name,tabIndex:e.tabIndex,type:e.type,reason:'This active control was not reached by Tab or native radio ArrowRight navigation.'}))`);
-  return {count:controlCount,reached:reached.size,missing,ok:reached.size===controlCount};
 }
 
 export async function inspectPublicHtml(browser,{artifactPath,width=1440,height=900,theme='light',themeControl='query',javascript=true,media='screen',keyboard=true,screenshotPath,writeScreenshot}={}) {

@@ -1,0 +1,26 @@
+.page-faq { margin-top:2.75rem; padding-top:1.75rem; border-top:1px solid var(--line-hi); }
+.page-faq-list { display:grid; gap:1rem; margin-top:1.1rem; }
+.page-faq-item { padding:1.05rem 1.2rem; border:1px solid var(--line-hi); border-radius:12px; background:var(--surface); }
+.page-faq-item h3 { margin:0 0 .45rem; font-family:var(--font-grot); font-size:1.02rem; font-weight:500; line-height:1.38; color:var(--text); }
+.page-faq-item p { margin:0; font-size:.9375rem; line-height:1.72; color:var(--text-2); }
+.playbook-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:1.35rem 0 1.5rem; }
+.playbook-card { min-width:0; padding:1rem 1.05rem; border:1px solid var(--line-hi); border-radius:12px; background:var(--surface); }
+.playbook-card h3 { margin:0 0 .45rem; font-family:var(--font-grot); font-size:1rem; font-weight:600; color:var(--text); }
+.playbook-card p { margin:0 0 .65rem; font-size:.875rem; line-height:1.6; color:var(--text-2); }
+.playbook-card code { word-break:break-word; }
+@media(max-width:960px) { .playbook-grid { grid-template-columns:1fr; } }
+.agent-guide--wide-tables { max-width:1340px; }
+.agent-guide--wide-tables .article-grid { grid-template-columns:200px minmax(0,1fr); gap:36px; }
+.agent-guide--wide-tables .article-body { max-width:none; }
+.agent-guide--wide-tables .article-body table { font-size:.78rem; line-height:1.45; }
+.agent-guide--wide-tables .article-body th,
+.agent-guide--wide-tables .article-body td { min-width:0; padding:.48rem .5rem; overflow-wrap:normal; word-break:normal; }
+.agent-guide--wide-tables .article-body th { font-size:.73rem; line-height:1.35; }
+.agent-guide--wide-tables .article-body td code { font-size:.74rem; white-space:nowrap; }
+.agent-guide--wide-tables .article-body td:first-child { min-width:7.5rem; }
+@media(max-width:960px) {
+  .agent-guide--wide-tables .article-grid { grid-template-columns:1fr; gap:2rem; }
+  .agent-guide--wide-tables .article-body th,
+  .agent-guide--wide-tables .article-body td { min-width:4.5rem; }
+  .agent-guide--wide-tables .article-body td:first-child { min-width:8.5rem; }
+}

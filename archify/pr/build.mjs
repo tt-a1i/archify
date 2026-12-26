@@ -5,8 +5,9 @@ import { publishOutputAtomically } from '../renderers/shared/cli.mjs';
 import { SvgExportError, exportOutputPaths, exportSvgArtifacts, renderDiagramHtml, themesFor } from '../renderers/shared/svg-export.mjs';
 import { loadViewerStyles } from '../renderers/shared/svg-bake.mjs';
 import { PACK_PLATFORMS, PrPackError, alignDiagramRevisions, loadPrPack, packDiagnostic, verifyPackRevisions } from './manifest.mjs';
-import { PACK_END, PACK_START, packPlaceholderAssets, renderPackMarkdown, sha256 } from './markdown.mjs';
-import { compilePrStorySvg, upgradeSvgNodeBadges, validatePrStory } from './story-svg.mjs';
+import { PACK_END, PACK_START, htmlHasPayloads, isArchifyViewerHtml, packPlaceholderAssets, renderPackMarkdown, sha256 } from './markdown.mjs';
+import { upgradeSvgNodeBadges, validatePrStory } from './story-model.mjs';
+import { compilePrStorySvg } from './story-svg.mjs';
 
 export const RECEIPT_FILE = 'pr-pack.receipt.json';
 export const MARKDOWN_FILE = 'pr-pack.md';
@@ -30,7 +31,7 @@ function exportFailure(error, view, snapshotPath) {
 
 // Validates the manifest and every view without writing anything.
 export function validatePrPack(manifestInput, { repoRoot } = {}) {
-  const pack = loadPrPack(manifestInput);
+  const pack = loadPrPack(manifestInput, { skipLocalStorySources: Boolean(repoRoot) });
   planPackOutputs(pack, pack.platform, 'views');
   const revisions = repoRoot ? verifyPackRevisions(pack, repoRoot) : { baseSha: pack.manifest.baseSha ?? null, headSha: pack.manifest.headSha ?? null, mergeBase: null, verified: false };
   const views = pack.views.map((view) => {
@@ -132,7 +133,7 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
   if (platform !== undefined && !PACK_PLATFORMS.includes(platform)) {
     throw optionFailure('cli/unsupported-option', `Unknown platform "${platform}". Expected one of: ${PACK_PLATFORMS.join(', ')}`, [`pass --platform ${PACK_PLATFORMS.join('|')}`]);
   }
-  const pack = loadPrPack(manifestInput);
+  const pack = loadPrPack(manifestInput, { skipLocalStorySources: Boolean(repoRoot) });
   const resolvedPlatform = platform || pack.platform;
   const outputRoot = path.resolve(outDir);
   const viewsDir = path.join(outputRoot, 'views');
@@ -161,6 +162,24 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
     let exported;
     try {
       rendered = renderDiagramHtml({ type: view.type, input: snapshotPath, out: htmlPath, env });
+      if (html) {
+        const renderedBytes = Buffer.from(rendered, 'utf8');
+        const writtenBytes = fs.readFileSync(htmlPath);
+        if (!writtenBytes.equals(renderedBytes)) {
+          throw optionFailure('pr-pack/html-integrity-mismatch', `Rendered HTML for view "${view.id}" does not match the bytes written to disk.`, ['retry the build without concurrent modifications to the output directory']);
+        }
+        const writtenText = writtenBytes.toString('utf8');
+        if (!isArchifyViewerHtml(writtenText)) {
+          throw optionFailure('pr-pack/html-integrity-mismatch', `Rendered HTML for view "${view.id}" is missing required Archify Viewer markers.`, ['rebuild with a valid Archify renderer']);
+        }
+        view.htmlIntegrity = {
+          relativePath: path.posix.join('views', `${view.id}.html`),
+          bytes: writtenBytes.length,
+          sha256: sha256(writtenBytes),
+          format: 'archify-viewer-html',
+          payloads: htmlHasPayloads(writtenText),
+        };
+      }
       exported = await exportSvgArtifacts({
         type: view.type,
         input: snapshotPath,
@@ -210,6 +229,7 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
       });
     }
     bakedViews.set(view.id, byTheme);
+    const htmlIntegrity = html ? view.htmlIntegrity : null;
     views.push({
       id: view.id,
       title: view.title,
@@ -220,7 +240,8 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
       input: view.inputPath,
       snapshot: snapshotPath,
       html: html ? htmlPath : null,
-      payloads: html ? rendered.includes('id="archify-payloads-data"') : null,
+      htmlIntegrity,
+      payloads: html ? htmlIntegrity.payloads : null,
       evidence: { declared: view.evidence, verified: view.evidence && Boolean(repoRoot) },
       theme: view.storyOnly ? storyThemeSelection : themeSelection,
       preset: exported.preset,
@@ -292,8 +313,13 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
   try {
     markdown = renderPackMarkdown(packForMarkdown, placeholders);
   } catch (error) {
-    if (error.code !== 'pr-pack/risk-verdict') throw error;
-    throw new PrPackError(error.message, { code: error.code, stage: 'manifest', diagnostics: [packDiagnostic({ code: error.code, message: error.message, evidence: { verdict: error.verdict }, supportedFixes: ['replace the verdict with objective counts or evidence'] })] });
+    if (error.code === 'pr-pack/risk-verdict') {
+      throw new PrPackError(error.message, { code: error.code, stage: 'manifest', diagnostics: [packDiagnostic({ code: error.code, message: error.message, evidence: { verdict: error.verdict }, supportedFixes: ['replace the verdict with objective counts or evidence'] })] });
+    }
+    if (error.code === 'pr-pack/reserved-placeholder') {
+      throw new PrPackError(error.message, { code: error.code, stage: 'manifest', diagnostics: [packDiagnostic({ code: error.code, message: error.message, supportedFixes: ['remove {{archify:asset:...}} or {{archify:pr-url...}} from authored text'] })] });
+    }
+    throw error;
   }
   const markdownPath = path.join(outputRoot, MARKDOWN_FILE);
   publishOutputAtomically(markdownPath, `${markdown}\n`);

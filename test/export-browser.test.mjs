@@ -12,6 +12,7 @@ const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
 test('Export preserves menu, clipboard, semantic cards and recording lifecycles', {
   skip: chrome ? false : 'Set ARCHIFY_CHROME to run real-browser Export checks.',
+  concurrency: 2,
 }, async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-export-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -19,94 +20,105 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   const records = [];
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   t.after(() => { if (evidence) fs.writeFileSync(path.join(evidence, 'observations.json'), JSON.stringify(records, null, 2) + '\n'); });
-  const input = path.join(scratch, 'motion.json');
-  const file = path.join(scratch, 'motion.html');
-  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
-  delete source.meta.animation;
-  source.meta.visual_preset = 'signal-flow';
-  fs.writeFileSync(input, JSON.stringify(source));
-  await renderFixture('architecture', input, file);
-  const browser = new ChromeVisualBrowser(chrome);
-  t.after(() => browser.close());
-  const session = await browser.sessionPromise;
-  const send = (method, params = {}) => browser.cdp.send(method, params, session);
-  await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  async function run(expression) {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
-    return result.result?.value;
+  const baseSource = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  delete baseSource.meta.animation;
+  baseSource.meta.visual_preset = 'signal-flow';
+
+  // Each lane owns its own rendered fixture path and isolated Chrome process so
+  // mutating fixture tests never collide and MediaRecorder tests run sequentially.
+  async function createLane(laneName, laneTest) {
+    const laneScratch = path.join(scratch, laneName);
+    fs.mkdirSync(laneScratch, { recursive: true });
+    const input = path.join(laneScratch, 'motion.json');
+    const file = path.join(laneScratch, 'motion.html');
+    fs.writeFileSync(input, JSON.stringify(baseSource));
+    await renderFixture('architecture', input, file);
+    const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
+    laneTest.after(() => browser.close());
+    const session = await browser.sessionPromise;
+    const send = (method, params = {}) => browser.cdp.send(method, params, session);
+    await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    async function run(expression) {
+      const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
+      return result.result?.value;
+    }
+    // Instrument browser boundaries only: all serialization, drawing and encoding
+    // remain production code. Each navigation restores the original environment.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.exportErrors=[];window.exportAlerts=[];window.exportConsole=[];
+      addEventListener('error',e=>exportErrors.push(e.message));
+      addEventListener('unhandledrejection',e=>exportErrors.push(String(e.reason)));
+      window.alert=message=>exportAlerts.push(message);
+      console.error=(...args)=>exportConsole.push(args.map(String).join(' '));
+      window.exportUrls=new Map();window.exportDownloads=[];window.exportTracks=[];window.exportCancelled=[];
+      const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL=blob=>{const url=create(blob);exportUrls.set(url,{blob,revoked:false,revocations:0});return url;};
+      URL.revokeObjectURL=url=>{const item=exportUrls.get(url);if(item){item.revoked=true;item.revocations++;}revoke(url);};
+      const click=HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click=function(){if(this.download){exportDownloads.push({name:this.download,blob:exportUrls.get(this.href).blob,attached:this.isConnected});return;}return click.call(this);};
+      const capture=HTMLCanvasElement.prototype.captureStream;
+      if(capture)HTMLCanvasElement.prototype.captureStream=function(...args){const stream=capture.apply(this,args);exportTracks.push(...stream.getTracks());return stream;};
+      const cancel=window.cancelAnimationFrame;
+      window.cancelAnimationFrame=id=>{exportCancelled.push(id);return cancel(id);};
+      // Activation can survive asynchronous work. Observe the actual handler
+      // stack so even a microtask cannot masquerade as synchronous construction.
+      window.copyInClickHandler=false;
+      const listen=EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener=function(type,listener,options){
+        if(this.id==='export-menu'&&type==='click'&&typeof listener==='function'){
+          const handler=listener;
+          listener=function(event){
+            copyInClickHandler=true;
+            try{return handler.call(this,event);}finally{copyInClickHandler=false;}
+          };
+        }
+        return listen.call(this,type,listener,options);
+      };
+      window.exportWait=(predicate,limit=12000)=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>limit)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
+      const fault=new URL(location.href).searchParams.get('fault');
+      if(fault==='unsupported'){window.MediaRecorder=undefined;window.ClipboardItem=undefined;HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,';}
+    ` });
+    async function load({ width = 1440, theme = 'dark', extra = '' } = {}) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
+      await send('Page.navigate', { url: pathToFileURL(file).href + '?theme=' + theme + extra });
+      await loaded;
+      await run('Archify.layoutStability.whenStable()');
+    }
+    async function key(key, code, windowsVirtualKeyCode) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+    }
+    async function click(selector) {
+      const point = await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    }
+    async function record(label) {
+      const value = await run(`({open:Archify.exportMenu.isOpen(),expanded:document.getElementById('btn-export').getAttribute('aria-expanded'),
+        active:document.activeElement.id||document.activeElement.dataset.action||document.activeElement.dataset.format,
+        downloads:exportDownloads.map(d=>({name:d.name,type:d.blob.type,attached:d.attached})),
+        urls:[...exportUrls.values()].map(u=>({type:u.blob.type,revoked:u.revoked})),tracks:exportTracks.map(t=>t.readyState),
+        receipt:Object.fromEntries([...document.documentElement.attributes].filter(a=>a.name.startsWith('data-last-export-')&&!a.name.endsWith('-bytes')).map(a=>[a.name,a.value])),
+        errors:exportErrors,alerts:exportAlerts,console:exportConsole,
+        external:performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/^https?:/.test(n))})`);
+      assert.deepEqual(value.errors, [], label);
+      assert.deepEqual(value.external, [], label);
+      records.push({ label, ...value });
+      return value;
+    }
+    return { scratch: laneScratch, input, file, browser, session, send, run, load, key, click, record };
   }
-  // Instrument browser boundaries only: all serialization, drawing and encoding
-  // remain production code. Each navigation restores the original environment.
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    window.exportErrors=[];window.exportAlerts=[];window.exportConsole=[];
-    addEventListener('error',e=>exportErrors.push(e.message));
-    addEventListener('unhandledrejection',e=>exportErrors.push(String(e.reason)));
-    window.alert=message=>exportAlerts.push(message);
-    console.error=(...args)=>exportConsole.push(args.map(String).join(' '));
-    window.exportUrls=new Map();window.exportDownloads=[];window.exportTracks=[];window.exportCancelled=[];
-    const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL=blob=>{const url=create(blob);exportUrls.set(url,{blob,revoked:false,revocations:0});return url;};
-    URL.revokeObjectURL=url=>{const item=exportUrls.get(url);if(item){item.revoked=true;item.revocations++;}revoke(url);};
-    const click=HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click=function(){if(this.download){exportDownloads.push({name:this.download,blob:exportUrls.get(this.href).blob,attached:this.isConnected});return;}return click.call(this);};
-    const capture=HTMLCanvasElement.prototype.captureStream;
-    if(capture)HTMLCanvasElement.prototype.captureStream=function(...args){const stream=capture.apply(this,args);exportTracks.push(...stream.getTracks());return stream;};
-    const cancel=window.cancelAnimationFrame;
-    window.cancelAnimationFrame=id=>{exportCancelled.push(id);return cancel(id);};
-    // Activation can survive asynchronous work. Observe the actual handler
-    // stack so even a microtask cannot masquerade as synchronous construction.
-    window.copyInClickHandler=false;
-    const listen=EventTarget.prototype.addEventListener;
-    EventTarget.prototype.addEventListener=function(type,listener,options){
-      if(this.id==='export-menu'&&type==='click'&&typeof listener==='function'){
-        const handler=listener;
-        listener=function(event){
-          copyInClickHandler=true;
-          try{return handler.call(this,event);}finally{copyInClickHandler=false;}
-        };
-      }
-      return listen.call(this,type,listener,options);
-    };
-    window.exportWait=(predicate,limit=12000)=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>limit)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
-    const fault=new URL(location.href).searchParams.get('fault');
-    if(fault==='unsupported'){window.MediaRecorder=undefined;window.ClipboardItem=undefined;HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,';}
-  ` });
-  async function load({ width = 1440, theme = 'dark', extra = '' } = {}) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
-    await send('Page.navigate', { url: pathToFileURL(file).href + '?theme=' + theme + extra });
-    await loaded;
-    await run('Archify.layoutStability.whenStable()');
-  }
-  async function key(key, code, windowsVirtualKeyCode) {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
-  }
-  async function click(selector) {
-    const point = await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
-  }
-  async function record(label) {
-    const value = await run(`({open:Archify.exportMenu.isOpen(),expanded:document.getElementById('btn-export').getAttribute('aria-expanded'),
-      active:document.activeElement.id||document.activeElement.dataset.action||document.activeElement.dataset.format,
-      downloads:exportDownloads.map(d=>({name:d.name,type:d.blob.type,attached:d.attached})),
-      urls:[...exportUrls.values()].map(u=>({type:u.blob.type,revoked:u.revoked})),tracks:exportTracks.map(t=>t.readyState),
-      receipt:Object.fromEntries([...document.documentElement.attributes].filter(a=>a.name.startsWith('data-last-export-')&&!a.name.endsWith('-bytes')).map(a=>[a.name,a.value])),
-      errors:exportErrors,alerts:exportAlerts,console:exportConsole,
-      external:performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/^https?:/.test(n))})`);
-    assert.deepEqual(value.errors, [], label);
-    assert.deepEqual(value.external, [], label);
-    records.push({ label, ...value });
-    return value;
-  }
+  const errorToastReady = `(()=>{const el=document.querySelector('.archify-toast');return Boolean(el&&el.getAttribute('role')==='alert'&&el.getAttribute('data-tone')==='error'&&el.classList.contains('show')&&el.textContent.trim().length>0);})()`;
   const route = `Archify.routeProbe.begin({source:'users',focusNode:false});if(!Archify.routeProbe.choose('db',{updateUrl:false}))throw new Error('route fixture failed');`;
   const reach = `Archify.focus.set('api',{toggle:false,updateUrl:false});if(!Archify.focus.reach('downstream',{toggle:false,updateUrl:false,reveal:false}))throw new Error('reach fixture failed');`;
 
-  await t.test('removed share actions cannot be invoked through the menu or old API', async () => {
+  const runMenuAndStaticLane = async (st) => {
+    const { scratch: laneScratch, input, file, browser, session, send, run, load, key, click, record } = await createLane('menu-static', st);
+    await st.test('removed share actions cannot be invoked through the menu or old API', async () => {
     await load();
     assert.equal(await run(`document.querySelector('[data-format="share-card"], [data-action="copy-share-card"]') === null`), true);
     assert.equal(await run(`typeof Archify.exportMenu.copyShareCard`), 'undefined');
@@ -119,7 +131,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     assert.deepEqual(state.console, []);
   });
 
-  await t.test('native menu input skips unavailable entries and preserves focus and mutual exclusion', async () => {
+    await st.test('native menu input skips unavailable entries and preserves focus and mutual exclusion', async () => {
     for (const width of [390, 720, 1440]) {
       await load({ width, extra: '&fault=unsupported' });
       assert.deepEqual(await run('Object.keys(Archify.exportMenu).sort()'), ['close','downloadReachShareCard','downloadRouteShareCard','isOpen','open','run','shareCard','syncReachShare','syncRouteShare'].sort());
@@ -175,7 +187,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
-  await t.test('auto-open and themed menu rendering keep stable layout', async () => {
+    await st.test('auto-open and themed menu rendering keep stable layout', async () => {
     for (const theme of ['dark', 'light']) {
       await load({ theme, extra: '&openExport=1' });
       await run('exportWait(()=>Archify.exportMenu.isOpen())');
@@ -199,7 +211,26 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
-  await t.test('semantic card downloads retain snapshots, receipts and URL lifetime', async () => {
+    await st.test('Excalidraw export keeps label edits when an edge plate has an empty transform', async () => {
+    await load();
+    const result = await run(`(async () => {
+      const edit = Archify.directEdit;
+      edit.enter();
+      const applied = edit.applyPatch({ ...edit.patch(), edges: { 'api-sql': { hidden: true } } });
+      const plate = document.querySelector('g[data-edge-id="api-sql"]');
+      plate.setAttribute('transform', '');
+      await Archify.exportMenu.run('excalidraw');
+      edit.reset();
+      if (!exportDownloads.length) return { alerts: exportAlerts, errors: exportErrors };
+      const scene = JSON.parse(await exportDownloads[0].blob.text());
+      return { applied, alerts: exportAlerts, type: scene.type, transform: plate.getAttribute('transform'),
+        hidden: scene.elements.some(el => el.containerId === 'edge-api-sql'),
+        visible: scene.elements.find(el => el.containerId === 'edge-cache-read-through')?.originalText };
+    })()`);
+    assert.deepEqual(result, { applied: true, alerts: [], type: 'excalidraw', transform: '', hidden: false, visible: 'read-through' });
+  });
+
+    await st.test('semantic card downloads retain snapshots, receipts and URL lifetime', async () => {
     for (const variant of ['route', 'reach']) {
       await load();await run(variant === 'route' ? route : reach);
       await run(`Archify.exportMenu.open();document.querySelector('[data-action="${variant}-share-card"]').focus()`);
@@ -217,9 +248,16 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       await run(`Archify.exportMenu.open();${variant === 'route' ? 'Archify.routeProbe.clear()' : 'Archify.focus.clearReach()'};`);
       assert.equal(await run(`document.querySelector('[data-action="${variant}-share-card"]').hidden`), true);
       await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}()`);
+      await run(`exportWait(()=>${errorToastReady})`);
       const missing = await record(variant + '-invalidated');
       assert.equal(missing.receipt['data-last-export-error-format'], 'share-card');
-      assert.equal(missing.receipt['data-last-export-variant'], undefined);assert.equal(missing.alerts.length, 1);
+      assert.equal(missing.receipt['data-last-export-variant'], undefined);
+      assert.deepEqual(missing.alerts, []);
+      // Verify rapid consecutive error toasts keep the latest message and dismiss after display.
+      await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();`);
+      await run(`exportWait(()=>${errorToastReady})`);
+      assert.equal(await run(`document.querySelector('.archify-toast').classList.contains('show')`), true);
+      await run(`exportWait(()=>!document.querySelector('.archify-toast').classList.contains('show')&&document.querySelector('.archify-toast').textContent.length>0)`);
       // An invalid provider snapshot must not be sanitized into a different route.
       await run(variant === 'route' ? route : reach);
       await run(`(()=>{const provider=${variant === 'route' ? 'Archify.routeProbe' : 'Archify.focus'};const method=${JSON.stringify(variant === 'route' ? 'exportSnapshot' : 'reachabilitySnapshot')};const snapshot=provider[method]();snapshot.nodeIds=['missing'];provider[method]=()=>snapshot;})()`);
@@ -228,7 +266,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
-  await t.test('clipboard keeps promise construction in the click and distinct fallback/error receipts', async () => {
+    await st.test('clipboard keeps promise construction in the click and distinct fallback/error receipts', async () => {
     for (const mode of ['promise','fallback','reject']) {
       const action = 'copy';
       await load();
@@ -237,7 +275,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write(items){copyCalls.push({write:true});if(${JSON.stringify(mode)}==='reject'){copyDone=true;return Promise.reject(new Error('clipboard denied'));}return Promise.resolve(items[0].value).then(blob=>{copyBlob=blob;copyDone=true;});}}});
         document.querySelector('[data-action="${action}"]').disabled=false;Archify.exportMenu.open();`);
       await click(`[data-action="${action}"]`);
-      await run(`exportWait(()=>copyDone&&(${JSON.stringify(mode)}==='reject'?exportAlerts.length>0:document.querySelector('.archify-toast').textContent.length>0))`);
+      await run(`exportWait(()=>copyDone&&(${JSON.stringify(mode)}==='reject'?${errorToastReady}:document.querySelector('.archify-toast').textContent.length>0))`);
       const calls = await run('copyCalls');
       assert.deepEqual(calls[0], { promise: true, gesture: true, inClickHandler: true });
       if (mode === 'fallback') assert.equal(calls[1].inClickHandler, false, 'Blob fallback remains asynchronous');
@@ -250,7 +288,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
         assert.ok(dims[0] > 1200);
         assert.equal(state.receipt['data-last-export-format'], undefined);
       } else {
-        assert.equal(state.alerts.length,1);
+        assert.deepEqual(state.alerts, []);
         assert.equal(state.receipt['data-last-export-error-format'], undefined);
       }
       await run('exportWait(()=>[...exportUrls.values()].every(u=>u.revoked))');
@@ -260,7 +298,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     assert.equal((await record('clipboard-unavailable')).alerts.length, 0);
   });
 
-  await t.test('raster failures release sources and retain retry and synchronous SVG behavior', async () => {
+    await st.test('raster failures release sources and retain retry and synchronous SVG behavior', async () => {
     for (const fault of ['image','context','null-blob']) {
       await load();
       await run(`window.savedImage=Image;window.savedContext=HTMLCanvasElement.prototype.getContext;window.savedToBlob=HTMLCanvasElement.prototype.toBlob;`);
@@ -268,8 +306,9 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       if (fault === 'context') await run('HTMLCanvasElement.prototype.getContext=()=>null');
       if (fault === 'null-blob') await run('HTMLCanvasElement.prototype.toBlob=function(callback){callback(null)}');
       await run(`Archify.exportMenu.run('png')`);
+      await run(`exportWait(()=>${errorToastReady})`);
       const state = await record('raster-' + fault);
-      assert.equal(state.receipt['data-last-export-error-format'],'png');assert.equal(state.alerts.length,1);
+      assert.equal(state.receipt['data-last-export-error-format'],'png');assert.deepEqual(state.alerts,[]);
       assert.equal(state.urls.length,1);assert.equal(state.urls[0].revoked,true);assert.deepEqual(state.downloads,[]);
       await run(`window.Image=savedImage;HTMLCanvasElement.prototype.getContext=savedContext;HTMLCanvasElement.prototype.toBlob=savedToBlob;Archify.exportMenu.run('png')`);
       await run('exportWait(()=>exportDownloads.length===1)');
@@ -280,7 +319,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     assert.equal(sync,true);assert.deepEqual((await record('svg-sync-throw')).receipt,{});
   });
 
-  await t.test('standalone SVG keeps intrinsic dimensions without changing Viewer or raster sizing', async () => {
+    await st.test('standalone SVG keeps intrinsic dimensions without changing Viewer or raster sizing', async () => {
     const fixtures = [
       ['architecture', 'web-app.architecture.json'],
       ['workflow', 'agent-tool-call.workflow.json'],
@@ -305,7 +344,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
           await run(`Archify.exportMenu.run('svg')`);
           await run('exportWait(()=>exportDownloads.length===1)');
           const svgText = await run('exportDownloads[0].blob.text()');
-          const svgFile = path.join(evidence || scratch, `${mode}-${theme}.svg`);
+          const svgFile = path.join(evidence || laneScratch, `${mode}-${theme}.svg`);
           fs.writeFileSync(svgFile, svgText);
           assert.match(svgText, /<metadata id="archify-software-notices">/);
           assert.match(svgText, /Copyright \(c\) 2025 Cocoon AI/);
@@ -382,7 +421,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
-  await t.test('SVG download declares UTF-8 and preserves mixed-script label shapes', async () => {
+    await st.test('SVG download declares UTF-8 and preserves mixed-script label shapes', async () => {
     const originalInput = fs.readFileSync(input, 'utf8');
     try {
       const cjkSource = JSON.parse(originalInput);
@@ -421,7 +460,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
-  await t.test('classic preset hides background grid in viewer and exported standalone SVGs without affecting PNG', async () => {
+    await st.test('classic preset hides background grid in viewer and exported standalone SVGs without affecting PNG', async () => {
     const originalInput = fs.readFileSync(input, 'utf8');
     try {
       const classicSource = JSON.parse(originalInput);
@@ -440,7 +479,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
           await run(`Archify.exportMenu.run('${format}')`);
           await run(`exportWait(() => exportDownloads.length === ${countBefore + 1})`);
           const svgText = await run('exportDownloads.at(-1).blob.text()');
-          const exportPath = path.join(scratch, `classic-${format}-${theme}.svg`);
+          const exportPath = path.join(laneScratch, `classic-${format}-${theme}.svg`);
           fs.writeFileSync(exportPath, svgText);
 
           const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
@@ -470,7 +509,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       await run(`Archify.exportMenu.run('svg')`);
       await run(`exportWait(() => exportDownloads.length === ${bpCountBefore + 1})`);
       const bpSvgText = await run('exportDownloads.at(-1).blob.text()');
-      const bpExportPath = path.join(scratch, 'blueprint-svg.svg');
+      const bpExportPath = path.join(laneScratch, 'blueprint-svg.svg');
       fs.writeFileSync(bpExportPath, bpSvgText);
       const bpLoaded = browser.cdp.waitFor('Page.loadEventFired', session);
       await send('Page.navigate', { url: pathToFileURL(bpExportPath).href });
@@ -485,8 +524,11 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       await renderFixture('architecture', input, file);
     }
   });
+  };
 
-  await t.test('recording succeeds with real encoding and releases tracks and the background URL', async () => {
+  const runRecordingLane = async (st) => {
+    const { run, load, click, record } = await createLane('recording', st);
+    await st.test('recording succeeds with real encoding and releases tracks and the background URL', async () => {
     await load();assert.equal(await run('Archify.motion.canRecord()'),true);
     const result = await run(`(async()=>{const blob=await Archify.motion.recordWebm({duration:500,fps:10});window.recordedBlob=blob;const url=URL.createObjectURL(blob),video=document.createElement('video');video.muted=true;video.src=url;await new Promise((resolve,reject)=>{video.onloadeddata=resolve;video.onerror=()=>reject(new Error('WebM decode failed'));});const dimensions=[video.videoWidth,video.videoHeight];await video.play();await new Promise(resolve=>video.requestVideoFrameCallback(resolve));video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);return {type:blob.type,nonempty:blob.size>0,dimensions,cancelled:exportCancelled.length>0};})()`);
     assert.match(result.type,/^video\/webm/);assert.equal(result.nonempty,true);assert.equal(result.cancelled,true);assert.ok(result.dimensions.every(n=>n>0&&n%2===0));
@@ -494,7 +536,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     if(evidence){const bytes=await run(`(async()=>Array.from(new Uint8Array(await recordedBlob.arrayBuffer())))()`);fs.writeFileSync(path.join(evidence,'recording.webm'),Buffer.from(bytes));}
   });
 
-  await t.test('menu recording writes its receipt and downloads the real default-duration WebM', async () => {
+    await st.test('menu recording writes its receipt and downloads the real default-duration WebM', async () => {
     await load();await run('Archify.exportMenu.open()');
     await click('[data-format="webm"]');
     await run('exportWait(()=>exportDownloads.length===1,20000)');
@@ -554,7 +596,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   }
 
   for (const fault of ['image','context-null','context-throw','capture','start','first-frame','later-frame','async-error','stop']) {
-    await t.test('recording settles and releases its resources after ' + fault, async () => {
+    await st.test('recording settles and releases its resources after ' + fault, async () => {
       await load();
       await recordingFault(fault);
       const outcome = await recordingOutcome();
@@ -575,7 +617,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     });
   }
 
-  await t.test('recording failures reach the menu receipt and a later same-page recording succeeds', async () => {
+  await st.test('recording failures reach the menu receipt and a later same-page recording succeeds', async () => {
     await load();
     await recordingFault('capture');
     const outcome=await recordingOutcome(`Archify.exportMenu.run('webm').then(()=>new Blob())`);
@@ -594,7 +636,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'),[1,1]);
   });
 
-  await t.test('recording keeps flush best-effort and isolates overlapping calls', async () => {
+  await st.test('recording keeps flush best-effort and isolates overlapping calls', async () => {
     await load();
     await recordingFault('flush');
     const flushed=await recordingOutcome();
@@ -646,7 +688,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     assert.deepEqual(await run('[...exportUrls.values()].map(u=>u.revocations)'),[1,1,1]);
   });
 
-  await t.test('recording constructor/error/empty failures clean up and public run disables WebM', async () => {
+  await st.test('recording constructor/error/empty failures clean up and public run disables WebM', async () => {
     await load();
     let previousTracks = 0;
     // Consecutive failures must release their own resources without a page
@@ -670,4 +712,52 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     const state=await record('webm-unavailable');assert.equal(state.receipt['data-last-export-error-format'],'webm');assert.deepEqual(state.alerts,[]);
     assert.deepEqual(await run(`(()=>{const b=document.querySelector('[data-format="webm"]');return {disabled:b.disabled,opacity:b.style.opacity};})()`),{disabled:true,opacity:'0.5'});
   });
+
+  await st.test('recording waits for a delayed first WebM chunk instead of failing empty', async () => {
+    await load();
+    await run(`(() => {
+      const origCapture = HTMLCanvasElement.prototype.captureStream;
+      window.__delayedRequestFrame = 0;
+      window.__delayedStopCalls = 0;
+      HTMLCanvasElement.prototype.captureStream = function (...args) {
+        const stream = origCapture.apply(this, args);
+        stream.getVideoTracks().forEach(track => {
+          const orig = track.requestFrame?.bind(track);
+          track.requestFrame = () => { window.__delayedRequestFrame++; if (orig) orig(); };
+        });
+        return stream;
+      };
+      window.MediaRecorder = class {
+        static isTypeSupported() { return true; }
+        constructor() { this.state = 'inactive'; this.mimeType = 'video/webm'; }
+        start() { this.state = 'recording'; }
+        requestData() {
+          setTimeout(() => {
+            if (this.state === 'recording' && this.ondataavailable) {
+              this.ondataavailable({ data: new Blob(['delayed-webm-chunk'], { type: 'video/webm' }) });
+            }
+          }, 260);
+        }
+        stop() {
+          window.__delayedStopCalls++;
+          this.state = 'inactive';
+          this.onstop();
+        }
+      };
+    })()`);
+    const outcome = await recordingOutcome('Archify.motion.recordWebm({duration:250,fps:10})');
+    assert.equal(outcome.status, 'resolved', JSON.stringify(outcome));
+    assert.ok(outcome.bytes > 0);
+    assert.ok(await run('window.__delayedRequestFrame >= 1'), 'requests a canvas frame before flushing');
+    assert.equal(await run('window.__delayedStopCalls'), 1, 'stops the recorder once after the delayed chunk arrives');
+    const state = await record('webm-delayed-chunk');
+    assert.ok(state.urls.every(u => u.revoked));
+    assert.ok(state.tracks.every(s => s === 'ended'));
+  });
+  };
+
+  await Promise.all([
+    t.test('menu, clipboard, semantic cards, SVG/raster sizing and presets', runMenuAndStaticLane),
+    t.test('WebM recording lifecycles, receipts and fault cleanup', runRecordingLane),
+  ]);
 });

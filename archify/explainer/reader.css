@@ -347,6 +347,7 @@ footer{padding:28px 0 32px}
 .colophon-mark svg{width:19px;height:auto}
 .colophon-words{display:grid;gap:4px;min-width:0}
 .colophon-name{font:650 13.5px/1 var(--sans);letter-spacing:-.01em;transition:color .15s}
+.colophon-domain{font-size:12px;font-weight:450;color:var(--muted)}
 .colophon-brand:hover .colophon-name{color:var(--accent)}
 .colophon-tagline{font-size:11.5px;line-height:1.3;color:var(--muted)}
 .colophon-aside{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 12px;margin-left:auto}

@@ -1,22 +1,36 @@
 # Viewer source
 
-Edit `reader-layout.js` for Adaptive Reader Layout, `viewer-chrome-layout.js`
-for desktop title and navigation clearance, `viewer-camera.js` for camera interactions and
-transactions, `semantic-radar.js` for the overview map, `motion-governor.js` for
-motion mode and ownership, `node-finder.js` for node search and endpoint picking,
-`intent-trace.js` for hover/focus previews, `semantic-lens.js` for type selection
-and legend previews, `route-probe.js` for directed paths and Route Journey,
-`focus.js` for semantic selection, relationships, reachability and shared flow tokens,
-`tree-branches.js` for hierarchy expand/collapse (active only on tree diagrams),
-`sketch-surface.js` for deterministic hand-drawn SVG decoration on `sketch`,
-`pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
-engineering/editorial presets; headless `svg-bake` and Story Stage bake the
-matching palettes and Excalifont typography without DOM-rewritten overlays),
-`direct-edit.js` for opt-in selection, movement, text, styling, history and local drafts,
-`export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
-`export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
-main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
-subsets, and `template.source.html` for the remaining shell.
+[Assembly](#assembly) · [Direct Edit](#direct-edit) · [Export](#export-contract) · [Cleanup](#export-cleanup-contract) · [WebM](#webm-录制失败与资源生命周期)
+
+[Focus](#focus--semantic-explorer-contract) · [Route](#route-probe-contract) · [Lens](#semantic-lens-contract) · [Intent Trace](#intent-trace-contract) · [Finder](#node-finder-contract)
+
+[Reader](#reader-contract) · [Chrome](#viewer-chrome-layout-contract) · [Camera](#camera-contract) · [Radar](#semantic-radar-contract) · [Motion](#motion-governor-contract)
+
+## Assembly
+
+[generate-viewer.mjs](../scripts/generate-viewer.mjs) fills markers in
+`template.source.html`. Edit the shell for the remaining markup and script.
+The generator reads these sources in the order shown.
+
+| Source | Responsibility |
+| --- | --- |
+| `fonts.css`, `css/` | Embedded WOFF2 subsets and ordered Viewer styles |
+| [Code Analysis entry.css](../archify/modules/code-analysis/overlay/client/entry.css) | Code Analysis entry control |
+| `export.js` | Menus, serialization, clipboard, images, cards, Excalidraw and WebM |
+| `sketch-surface.js` | Hand-drawn SVG treatment for `sketch`, `pastel`, `playbook` and `notebook` |
+| `reader-layout.js`, `viewer-chrome-layout.js` | Adaptive Reader Layout and desktop title/navigation clearance |
+| `viewer-camera.js`, `semantic-radar.js` | Camera transactions and the overview map |
+| `motion-governor.js` | Motion modes and ownership |
+| `node-finder.js`, `node-outline.js` | Node search, endpoint selection and the grouped node index |
+| `tree-branches.js` | Tree expansion and collapse |
+| `focus.js`, `intent-trace.js` | Selection, reachability, shared flow tokens and hover/focus previews |
+| `semantic-lens.js`, `route-probe.js` | Type selection, legend previews, directed paths and Route Journey |
+| `direct-edit.js` | Opt-in movement, text, styling, history and local drafts |
+| `export-cleanup.js` | Private SVG clone cleanup inside `export.js` |
+
+Headless `svg-bake` and Story Stage use the matching palettes and Excalifont
+typography without the Viewer's DOM overlays.
+
 `archify/assets/template.html` is the committed generated artifact, consumed
 unchanged by all ten renderers and the installed Skill. These maintainer
 sources live outside the packaged `archify/` directory.
@@ -128,12 +142,13 @@ compares SVG, PNG and Excalidraw bytes before editing and after Reset.
 
 `export.js` contains the complete Export heading and IIFE. It initializes once
 at its original position after Theme/Preset and before Motion Governor and
-Source Evidence. `export-cleanup.js` stays private to that closure. Assembly has
-one explicit child relationship: Export must contain exactly one EXPORT_CLEANUP
-marker and no other known marker. The shell owns EXPORT; all other fragments
-reject nested markers. Export is expanded before Cleanup in the fixed list,
-without changing the generated script's execution order. This is not a recursive
-loader or a second runtime initialization step.
+Source Evidence. `export-cleanup.js` stays private to that closure. Assembly has explicit child
+relationships owned by Export: `export.js` must contain exactly one
+EXPORT_CLEANUP marker and one EXCALIDRAW_SCENE marker, and no other known
+marker. The shell owns EXPORT; all other fragments reject nested markers.
+Export is expanded before its children in the fixed list, without changing the
+generated script's execution order. This is not a recursive loader or a second
+runtime initialization step.
 
 ### Interface and dependencies
 
@@ -180,12 +195,12 @@ are part of the interface, not normalized by the extraction.
   similar; styles remain in the main template.
 - **Excalidraw (.excalidraw)** saves editable shapes, routed arrows and bound
   text from the cleaned SVG in the active preset and theme. It runs offline.
-  The standalone script embeds `excalidrawScene` from
-  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs).
-  When editing that function, copy its declaration without `export` into the
-  marked block in `export.js` with six spaces of indentation. Run
-  `node --test test/excalidraw-export.test.mjs` from the repository root to
-  check parity before generating the Viewer.
+  The Viewer generator injects `excalidrawScene` directly from
+  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs)
+  into the `/* ARCHIFY:EXCALIDRAW_SCENE */` marker in `export.js` (indented six
+  spaces, without `export`). After editing that function, run
+  `pnpm --dir archify run generate:viewer` and
+  `node --test test/excalidraw-export.test.mjs` from the repository root.
 - Cleanup affects the clone. Canonical output excludes transient camera/focus/
   preview/route state; semantic cards intentionally apply their own share
   markers and styles afterwards. This does not promise that menu-driven focus
@@ -734,6 +749,8 @@ probing or arranging follow-up work; `receipt` may measure if no receipt exists.
   schedules measurement again. Concurrent probes reuse the pending Promise.
   A non-baseline camera or an empty baseline only schedules and resolves false;
   a completed probe resolves true. Reader rejection is caught as before.
+  Font readiness and a same-value `data-preset` write only schedule a
+  measurement: neither is a viewport mode change.
 - Writing a changed reserve calls Reader's `schedule`. Chrome's `whenStable`
   uses the shared waiter, including font readiness and the pending frame/probe
   checks. It has the same sampling limits described in the Reader contract.
@@ -763,9 +780,12 @@ after scrolling. Empty lanes and hidden content leave room for it to float.
 If lifting would obscure content or the diagram exceeds the per-frame
 measurement budget, the controls remain reachable below the stage.
 
-ResizeObserver watches the toolbar, header, navigation, SVG and legend.
-The observer schedules measurement for the next animation frame so the
-header can move below the toolbar without changing layout in the callback.
+Resize, load, print and the existing observers retain their roles. Font
+readiness now schedules a measurement instead of a baseline reprobe, so no
+rail-free frames are painted while fonts settle (registration with a changed
+preset still reprobes). ResizeObserver watches the toolbar, header, navigation,
+SVG and legend. The observer schedules measurement for the next animation frame
+so the header can move below the toolbar without changing layout in the callback.
 A separate container-size observation updates dock lift when Camera changes page flow,
 without remeasuring the baseline rail. The stability waiter includes that lift
 frame and its final value.

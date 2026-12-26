@@ -25,7 +25,7 @@ for (const lang of ['en', 'zh']) {
     for (const term of lang === 'en' ? ['Mermaid'] : ['Mermaid', '架构图', 'draw.io', 'D2', 'ProcessOn']) {
       assert.ok(title.includes(term), `${lang}: compare title includes ${term}`);
     }
-    if (lang === 'en') assert.match(title, /^Mermaid Alternatives for AI Coding Agents/);
+    if (lang === 'en') assert.match(title, /^Mermaid Alternatives for AI Agents/);
     const base = new URL(attr(all.find(node => node.tagName === 'base'), 'href'), documentUrl);
     const article = all.find(node => node.tagName === 'article');
     assert.ok(article, file);
@@ -54,6 +54,15 @@ for (const lang of ['en', 'zh']) {
     assert.equal(dimensions.length, 7);
     for (const row of dimensions) {
       assert.equal(nodes(row).filter(node => node.tagName === 'td' && text(node).trim()).length, tools.length + 1);
+    }
+    const prEvidenceRow = dimensions.find(row => /PR/.test(text(nodes(row).filter(node => node.tagName === 'td')[0])));
+    assert.ok(prEvidenceRow, `${lang}: PR evidence row`);
+    const prEvidenceCells = nodes(prEvidenceRow).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+    for (const option of ['auto', 'compare', 'code-analysis', 'ts', 'py', 'java', 'kotlin']) {
+      assert.ok(prEvidenceCells[4].includes(option), `${lang}: Archify PR cell includes ${option}`);
+    }
+    if (lang === 'zh') {
+      assert.ok(prEvidenceCells[5].includes('版本快照'), 'zh: ProcessOn PR cell keeps its review guidance');
     }
     for (const term of ['Git diff', 'Dagre', 'ELK', 'TALA', 'CLI', 'GitHub README', 'PR']) {
       assert.ok(text(engineering).includes(term), `${lang}: ${term}`);

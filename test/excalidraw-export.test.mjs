@@ -1,9 +1,11 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { run, sha256, skillRoot, tmp } from './helpers/cli.mjs';
 import { runCli } from '../archify/bin/cli/dispatch.mjs';
+import { compactJs } from '../scripts/generate-viewer.mjs';
 import { excalidrawScene, svgToExcalidraw } from '../archify/renderers/shared/excalidraw-export.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
@@ -11,9 +13,15 @@ const diagram = name => fs.readFileSync(path.join(skillRoot, '..', 'examples', n
 const ofType = (scene, type) => scene.elements.filter(el => el.type === type);
 
 test('the standalone Viewer bundles the same converter as the installed CLI', () => {
-  const source = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
-  const bundled = String(excalidrawScene).replace(/^(.+)$/gm, '      $1');
-  assert.ok(source.includes(bundled), 'Refresh the excalidrawScene block in viewer/export.js before generating the Viewer.');
+  const exportSource = fs.readFileSync(path.join(skillRoot, '../viewer/export.js'), 'utf8');
+  assert.equal(
+    exportSource.split('/* ARCHIFY:EXCALIDRAW_SCENE */').length,
+    2,
+    'viewer/export.js must inject excalidrawScene through its marker rather than copying it manually.',
+  );
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const bundled = compactJs(String(excalidrawScene));
+  assert.ok(template.includes(bundled), 'Regenerate archify/assets/template.html after editing excalidrawScene.');
 });
 
 function checkScene(scene, leftAlignedCards = false) {
@@ -227,7 +235,7 @@ test('changed edges retain a mark without a label and never duplicate an SVG pre
 });
 
 test('the shared abort exit keeps its outlined frame behind the deployment states and routes', () => {
-  const html = fs.readFileSync(path.join(skillRoot, '../docs/gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
+  const html = fs.readFileSync(siteArtifact('gallery/artifacts/deployment-release.lifecycle.html'), 'utf8');
   const scene = svgToExcalidraw(html);
   const frame = ofType(scene, 'rectangle').find(el => el.strokeStyle === 'dashed');
   assert.ok(frame);

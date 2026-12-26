@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "order-payment-refund",
+  "title": "Order Payment and Refund Lifecycle",
+  "description": "State machine covering authorization, capture, settlement, failure retry, void, and refund states.",
+  "diagramFamily": "lifecycle",
+  "difficulty": "medium",
+  "nodes": [
+    {
+      "id": "created",
+      "label": "Created"
+    },
+    {
+      "id": "authorized",
+      "label": "Authorized"
+    },
+    {
+      "id": "captured",
+      "label": "Captured"
+    },
+    {
+      "id": "settled",
+      "label": "Settled"
+    },
+    {
+      "id": "failed",
+      "label": "Failed"
+    },
+    {
+      "id": "refund_pending",
+      "label": "Refund Pending"
+    },
+    {
+      "id": "refunded",
+      "label": "Refunded"
+    },
+    {
+      "id": "voided",
+      "label": "Voided"
+    }
+  ],
+  "edges": [
+    {
+      "from": "created",
+      "to": "authorized",
+      "label": "auth ok"
+    },
+    {
+      "from": "created",
+      "to": "failed",
+      "label": "auth declined"
+    },
+    {
+      "from": "failed",
+      "to": "authorized",
+      "label": "retry ok"
+    },
+    {
+      "from": "failed",
+      "to": "voided",
+      "label": "cancel order"
+    },
+    {
+      "from": "authorized",
+      "to": "captured",
+      "label": "capture"
+    },
+    {
+      "from": "authorized",
+      "to": "voided",
+      "label": "void hold"
+    },
+    {
+      "from": "captured",
+      "to": "settled",
+      "label": "bank settle"
+    },
+    {
+      "from": "captured",
+      "to": "refund_pending",
+      "label": "request refund"
+    },
+    {
+      "from": "settled",
+      "to": "refund_pending",
+      "label": "dispute refund"
+    },
+    {
+      "from": "refund_pending",
+      "to": "refunded",
+      "label": "refund ok"
+    },
+    {
+      "from": "refund_pending",
+      "to": "settled",
+      "label": "refund rejected"
+    }
+  ]
+}

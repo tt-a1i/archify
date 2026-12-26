@@ -80,7 +80,9 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
       return arc.call(this, x, y, r, start, end, ...rest);
     };
   })()` });
-  for (const locale of ['en', 'zh-CN']) {
+  for (const locale of ['en', 'zh-CN', 'zh-TW']) {
+    const isZh = locale !== 'en';
+    const isTw = locale === 'zh-TW';
     await viewport(1440, 900);
     const result = spawnSync(process.execPath, [cli, 'code-analysis', 'prepare', root, '--out', path.join(dir, locale), '--locale', locale], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -92,16 +94,19 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     await wait(canvasSized, 'Atlas did not size its canvas');
     const atlas = await run("JSON.parse(document.getElementById('bauify-atlas-data').textContent)");
     assert.deepEqual(await run("Array.from(document.querySelectorAll('.atlas-side .stats b'), b => b.textContent)"), [atlas.files.length, atlas.edges.length, atlas.functions.length, atlas.modules.length].map(n => n.toLocaleString('en-US')));
-    assert.equal(await run("document.querySelector('.atlas-title').firstChild.textContent"), locale === 'zh-CN' ? '整仓星图' : 'Atlas');
-    assert.equal(await run("document.querySelector('.atlas-stats .k').textContent"), locale === 'zh-CN' ? '本次统计' : 'Totals');
+    assert.equal(await run("document.querySelector('.atlas-title').firstChild.textContent"), isTw ? '全儲存庫星圖' : isZh ? '整仓星图' : 'Atlas');
+    assert.equal(await run("document.querySelector('.atlas-stats .k').textContent"), isTw ? '本次統計' : isZh ? '本次统计' : 'Totals');
     assert.equal(await run("!!document.querySelector('.atlas-selection .note') && !document.querySelector('.atlas-selection .selected')"), true, 'with nothing selected the selection shows how to start');
     assert.equal(await run("!document.querySelector('.atlas-side .module-page,.atlas-side .atlas-more-modules')"), true);
-    assert.equal(await run("document.querySelector('.atlas-stats .stat span').textContent"), locale === 'zh-CN' ? '文件' : 'files');
+    assert.equal(await run("document.querySelector('.atlas-stats .stat span').textContent"), isTw ? '檔案' : isZh ? '文件' : 'files');
+    if (isTw) {
+      assert.doesNotMatch(await run('document.body.innerText'), /个文件|个函数|个模块|条导入|整仓/);
+    }
     await hover('.priority-card .priority-level');
-    assert.match(await run("document.querySelector('.analysis-tooltip:not([hidden])').textContent"), locale === 'zh-CN' ? /^(错误|提醒|参考):/ : /^(error|warning|info):/);
+    assert.match(await run("document.querySelector('.analysis-tooltip:not([hidden])').textContent"), isZh ? /^(错误|錯誤|提醒|参考|參考):/ : /^(error|warning|info):/);
     await click('.atlas-expand');
     assert.equal(await run("document.querySelector('.atlas-expand').getAttribute('aria-pressed')"), 'false');
-    assert.equal(await run("document.querySelector('.atlas-expand').textContent"), locale === 'zh-CN' ? '开启扇区缩放' : 'Enable sector zoom');
+    assert.equal(await run("document.querySelector('.atlas-expand').textContent"), isTw ? '開啟扇區縮放' : isZh ? '开启扇区缩放' : 'Enable sector zoom');
     await click('.atlas-expand');
     for (const theme of ['light', 'dark']) for (const [width, height] of [[1440, 900], [390, 844]]) {
       await viewport(width, height);
@@ -117,7 +122,7 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
           centered: c.left + c.width / 2 === icon.left + icon.width / 2 && c.top + c.height / 2 === icon.top + icon.height / 2,
           visible: c.top >= Math.max(0, r.top) && c.bottom <= Math.min(innerHeight, r.bottom) && c.right <= r.right,
           overflow: document.documentElement.scrollWidth > innerWidth, emptySwitch: !!document.querySelector('.atlas-classic,.reader-atlas'),
-          noise: /not on this diagram|未映射到架构图/.test(document.getElementById('bauify-overview').innerText),
+          noise: /not on this diagram|未映射到架构图|未對應到架構圖/.test(document.getElementById('bauify-overview').innerText),
           extraDetails: !!card.querySelector('.what,.where,.priority-evidence,.priority-source') };
       })()`);
       assert.deepEqual(state, { lang: locale, separate: true, copy: [24, 24], tag: [24, 24], aligned: true, centered: true, visible: true, overflow: false, emptySwitch: false, noise: false, extraDetails: false }, `${locale} ${theme} ${width}`);
@@ -129,11 +134,11 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     await wait('window.__copied', 'the first-screen icon did not copy');
     assert.equal(await run("window.__copied===(()=>{const d=JSON.parse(document.getElementById('bauify-analysis').textContent);return d.tasks[d.overview.priorities[0]].markdown})()"), true);
     assert.equal(await run("document.getElementById('bauify-detail').hidden"), true, 'copy never opens the finding');
-    await run("navigator.clipboard.writeText = async () => { throw Error('denied'); }");
+    await run("navigator.clipboard.writeText = async () => { throw Error('denied'); }; window.__origExecCommand = document.execCommand; document.execCommand = () => false;");
     await click(copy);
     await wait("document.querySelector('.priority-card .ai-task').open && document.activeElement.matches('.task-preview')", 'clipboard refusal did not open the manual copy fallback');
     assert.equal(await run("document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === window.__copied.length"), true);
-    await run("document.querySelector('.priority-card .ai-task').open = false; document.getElementById('bauify-overview').scrollTop = 0");
+    await run("document.execCommand = window.__origExecCommand; document.querySelector('.priority-card .ai-task').open = false; document.getElementById('bauify-overview').scrollTop = 0");
 
     const id = await run("document.querySelector('.priority-card [data-finding]').dataset.finding");
     await click(priority);
@@ -176,7 +181,7 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
       CanvasRenderingContext2D.prototype.drawImage = function (...args) { if (this.canvas === canvas) paints++; return original.apply(this, args); };
       setTimeout(() => { CanvasRenderingContext2D.prototype.drawImage = original; resolve(paints); }, 160);
     })`), 0, 'Files does not keep repainting the hidden cycle');
-    assert.equal(await run("document.querySelector('#atlas-tab-files').textContent"),locale==='zh-CN'?'文件':'Files');
+    assert.equal(await run("document.querySelector('#atlas-tab-files').textContent"), isTw ? '檔案' : isZh ? '文件' : 'Files');
     await click('.atlas-file-query');
     await send('Input.insertText',{text:atlas.files[0][0]});
     await click('.atlas-file-list [data-file="0"]');

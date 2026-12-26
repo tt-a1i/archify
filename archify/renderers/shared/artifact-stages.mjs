@@ -10,18 +10,18 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // side effects. Check bytes BEFORE import. Update the corresponding SHA-256
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
-  ['scripts/check-render-output.mjs', '3435c53afd9785240dec4e74c0bbf941d8255164f876ea3ad7236cc197326783'],
-  ['renderers/architecture/render-architecture.mjs', '751aea88ac519d9c653e2df0a4cd91f835be670667c1bb0105a90c781dd46c2d'],
-  ['renderers/class/render-class.mjs', 'b46af6967c5fcc57f1de515ab352a421b014b5d6f54f5d92d0ed64d2d9dc774b'],
+  ['scripts/check-render-output.mjs', '9325b516f838bfdf1ab0ea630814f2e40b740a080b55a416b2f85e9f77ba8067'],
+  ['renderers/architecture/render-architecture.mjs', '203d429cd0bf3137c6ceb187406129afe2bd7444378a9ebc7186db35ec257453'],
+  ['renderers/class/render-class.mjs', 'e906238f3822ada66a425806a40eb06950997ee987d0cc7f78385fa9c8b7e5eb'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', 'd00c834c4b92ce42acb66895397ff70a563b33b91d749d2a45c9c85b9012ebe1'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
-  ['renderers/lifecycle/render-lifecycle.mjs', '101519174b3c82c2925d6a8a8aed4a62ac5147a8fc4427acc8054414c4631140'],
-  ['renderers/sequence/render-sequence.mjs', '82f03991f0a3e7f2bbcba0a4469acc6d9c1fbf185b65d964f59c4e85fec56125'],
-  ['renderers/timeline/render-timeline.mjs', '374e69816ba9940d50c3541c18e678e87cfc8442a6426f68038537c6c0ffb20b'],
-  ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
+  ['renderers/lifecycle/render-lifecycle.mjs', '3421d1553434a5762211ac2ba5a3ee187b98010901aa99d58e4af0945f78ebb5'],
+  ['renderers/sequence/render-sequence.mjs', '95415717cdfd8d8d3ca33f42eecb94c3723e436b98f417652f30cee6f1f85312'],
+  ['renderers/timeline/render-timeline.mjs', '26dc5ef320fb5484a78e23fb80fffe6c3f93bc173f7c56c9997e019ace6113a3'],
+  ['renderers/tree/render-tree.mjs', 'ddacbc6dd15ab2a6e869b23c7bf691b4b9b1fc79ff876ad2388e2c4861700b28'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
-  ['renderers/workflow/render-workflow.mjs', 'f323f331256fd35e2de7f69c86dcd3347e4022b9703d90cdaf4a82394410c5af'],
+  ['renderers/workflow/render-workflow.mjs', 'a4a4916310536d2d71dfbe1b1bd55c5d93612181eb4f186a9567323fe020175a'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
 
 export function isBundledStage(script) {

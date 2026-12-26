@@ -39,11 +39,12 @@ test('Story Stage steps through settled shots, presents, and returns to playback
     assert.equal(response.exceptionDetails, undefined, response.exceptionDetails?.exception?.description);
     return response.result.value;
   };
-  const key = async (key, code = key) => {
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code });
+  const key = async (key, code = key, modifiers = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, modifiers });
   };
   const resize = width => send('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: false });
   await resize(768);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
   await send('Page.navigate', { url: pathToFileURL(path.join(dir, 'stage.html')).href });
   await loaded;
@@ -75,6 +76,22 @@ test('Story Stage steps through settled shots, presents, and returns to playback
   await evaluate('StoryStage.seek(0); StoryStage.nextShot()');
   const middle = await checkShot(1, false);
   assert.deepEqual(await evaluate(`['[data-node-id="queue"]', '#story-source-detail'].map(s => getComputedStyle(document.querySelector(s)).opacity)`), ['1', '1']);
+  // Block between frames so a pause that is still pending would settle late and move the shot.
+  const held = await evaluate(`(async () => {
+    StoryStage.play();
+    const animations = document.querySelector('.stage-pane > svg').getAnimations({ subtree: true });
+    await Promise.all(animations.map(a => a.ready));
+    await new Promise(resolve => setTimeout(resolve)); // Leave the frame that resolved ready.
+    StoryStage.seek(0);
+    StoryStage.nextShot();
+    const target = animations.map(a => a.currentTime);
+    const until = performance.now() + 100;
+    while (performance.now() < until);
+    await Promise.all(animations.map(a => a.ready));
+    return { drift: Math.max(...animations.map((a, i) => Math.abs(a.currentTime - target[i]))),
+      detail: getComputedStyle(document.querySelector('#story-source-detail')).opacity };
+  })()`);
+  assert.deepEqual(held, { drift: 0, detail: '1' });
   await evaluate('StoryStage.prevShot(); StoryStage.prevShot()');
   await checkShot(0, false);
   await key('p', 'KeyP');
@@ -124,6 +141,27 @@ test('Story Stage steps through settled shots, presents, and returns to playback
   assert.equal(await evaluate('StoryStage.state().time'), 0);
   await key('Escape');
   assert.equal(await evaluate('document.activeElement.id'), 'stage-preset');
+  await t.test('Tab leaves each open menu in one focus move and Shift+Tab follows the reverse order', async () => {
+    for (const id of ['stage-preset', 'stage-export']) {
+      for (const backwards of [false, true]) {
+        await evaluate(`document.getElementById('${id}').click();
+          window.firstFocus = null;
+          document.addEventListener('focusin', e => { firstFocus = e.target; }, { once: true });`);
+        await key('Tab', 'Tab', backwards ? 8 : 0);
+        const state = await evaluate(`(() => {
+          const focused = document.activeElement;
+          const trigger = document.getElementById('${id}');
+          return { expanded: trigger.getAttribute('aria-expanded'), id: focused.id,
+            movedOnce: firstFocus === focused, outside: focused !== document.body && !trigger.nextElementSibling.contains(focused) };
+        })()`);
+        assert.equal(state.expanded, 'false');
+        assert.ok(state.movedOnce && state.outside, JSON.stringify(state));
+        if (backwards) assert.equal(state.id, id);
+        else if (id === 'stage-preset') assert.equal(state.id, 'stage-export');
+        else assert.notEqual(state.id, id);
+      }
+    }
+  });
   await evaluate('document.getElementById("stage-range").focus()');
   await key('ArrowRight');
   assert.equal(await evaluate('StoryStage.state().shotIndex'), 0);

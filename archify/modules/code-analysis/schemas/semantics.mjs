@@ -43,7 +43,7 @@ const isPoint = (point) => Number.isInteger(point.line) && point.line >= 1 && Nu
 const CALL_MODELS = {
   py: { prefix: 'python-lexical', latest: 2 },
   java: { prefix: 'java-static-lexical', latest: 6 },
-  kotlin: { prefix: 'kotlin-static-lexical', latest: 1 },
+  kotlin: { prefix: 'kotlin-static-lexical', latest: 2 },
   go: { prefix: 'go-source-direct', latest: 4 },
   rust: { prefix: 'rust-source-direct', latest: 15 },
   c: { prefix: 'cpp-source-direct', latest: 1 },

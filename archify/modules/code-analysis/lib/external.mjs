@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fail, matcher } from '../core/index.mjs';
-import { readInside } from './evidence.mjs';
+import { matchesSourceTextHash, readInside } from './evidence.mjs';
 import { parseEslint } from '../import/eslint.mjs';
 import { parseRuff } from '../import/ruff.mjs';
 import { parseSarif } from '../import/sarif.mjs';
@@ -19,6 +19,8 @@ const MAX_CAPTURE_BYTES = 32 * 1024 * 1024;
 const MAX_RECORDS = 100000;
 const SHA256 = /^[a-f0-9]{64}$/;
 const textOrder = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+// Archify categories an imported rule may be counted under, and the dimension each implies.
+const CATEGORY_DIMENSIONS = { 'architecture/boundary': 'architecture' };
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
 export function importExternal({ root, config = {}, facts = null }) {
@@ -35,6 +37,10 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (source.author !== undefined && (typeof source.author !== 'string' || !source.author.trim())) configError('GitHub review author must be a non-empty login string.', source.id);
     if (source.pathMappings !== undefined && (!Array.isArray(source.pathMappings) || source.pathMappings.some(m => !object(m) || typeof m.from !== 'string' || !m.from || typeof m.to !== 'string'))) configError('External pathMappings must be an array of { from, to } path strings.', source.id);
     if (source.relatedLocations !== undefined && !['owner', 'reference'].includes(source.relatedLocations)) configError('External relatedLocations must be "owner" or "reference".', source.id);
+    if (source.categories !== undefined && (!object(source.categories) || Object.keys(source.categories).some(category => !Object.hasOwn(CATEGORY_DIMENSIONS, category))
+      || Object.values(source.categories).some(rules => !Array.isArray(rules) || !rules.length || rules.some(rule => typeof rule !== 'string' || !rule) || new Set(rules).size !== rules.length))) {
+      configError(`External categories must map ${Object.keys(CATEGORY_DIMENSIONS).join(', ')} to a non-empty list of unique source rule ids.`, source.id);
+    }
   }
   let absRoot;
   try { absRoot = fs.realpathSync(root); } catch { configError('External imports require a readable analysis root.'); }
@@ -52,7 +58,13 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (excluded(file)) value = { status: 'unverifiable', reason: 'file matches the analysis exclusion patterns' };
     else if (captured.has(file)) {
       const current = readInside(absRoot, file);
-      value = { status: 'ok', text: captured.get(file), ...(current.status === 'ok' && current.text === captured.get(file) ? { byteSha256: current.byteSha256 } : {}) };
+      value = {
+        status: 'ok',
+        text: captured.get(file),
+        ...(current.status === 'ok' && current.text === captured.get(file)
+          ? { byteSha256: current.byteSha256, ...(current.bomText ? { bomText: current.bomText } : {}) }
+          : {}),
+      };
     }
     else {
       let size = 0;
@@ -129,10 +141,15 @@ export function importExternal({ root, config = {}, facts = null }) {
           const value = sourceText(file), expected = evidenceHashes.get(file);
           if (value.status !== 'ok' || !expected?.length) { verified = false; continue; }
           for (const assertion of expected) {
-            const actual = assertion.kind === 'text' ? sha256(value.text) : value.byteSha256;
-            if (!actual) { verified = false; continue; }
-            if (assertion.hash !== actual) return 'changed';
+            if (assertion.kind === 'text') {
+              if (!matchesSourceTextHash(value, assertion.hash)) return 'changed';
+            } else {
+              if (!value.byteSha256) { verified = false; continue; }
+              if (assertion.hash !== value.byteSha256) return 'changed';
+            }
           }
+          const distinctTextHashes = new Set(expected.filter((entry) => entry.kind === 'text').map((entry) => entry.hash));
+          if (distinctTextHashes.size > 1) verified = false;
         }
         return verified ? 'verified' : 'unverified';
       };
@@ -143,6 +160,10 @@ export function importExternal({ root, config = {}, facts = null }) {
       const ai = source.format === 'github-review';
       const code = `${ai ? 'external' : 'conventions'}/${toolSlug(tool)}`;
       const severityPolicy = ai ? 'warning' : settings.severity || 'warning';
+      // Category mappings change how findings are grouped and counted, not their identity,
+      // severity or review digests, so a mapping can be added without reopening accepted findings.
+      const categoryOf = new Map(ai ? [] : Object.entries(source.categories || {}).flatMap(([category, rules]) => rules.map(rule => [rule, category])));
+      const categories = categoryOf.size ? Object.fromEntries(Object.entries(source.categories).map(([category, rules]) => [category, [...rules].sort(textOrder)]).sort(([a], [b]) => textOrder(a, b))) : null;
       const importSettingsDigest = sha256(JSON.stringify({ format: source.format, tool, severityPolicy, pathBase: source.pathBase || '.', pathMappings: source.pathMappings || [], author: source.author || null }));
       const sourceHashEntries = [], sourceTextHashEntries = [];
       for (const [file, assertions] of evidenceHashes) {
@@ -163,6 +184,8 @@ export function importExternal({ root, config = {}, facts = null }) {
         ...(Object.keys(sourceHashes).length ? { sourceHashes } : {}),
         ...(Object.keys(sourceTextHashes).length ? { sourceTextHashes } : {}),
         ...(manifest?.command ? { command: manifest.command } : {}), reportFile: source.file,
+        ...(categories ? { categories } : {}),
+        ...(run.ruleOutcomes ? { ruleOutcomes: run.ruleOutcomes } : {}),
       };
       const seenRecords = new Set(), seenDuplicates = new Set(), identityCounts = new Map();
       // Sort physical occurrences so a report's output ordering does not reassign ids.
@@ -226,6 +249,7 @@ export function importExternal({ root, config = {}, facts = null }) {
           ...(comparisonLineSha256 ? { comparisonLineSha256 } : {}),
           // Ownership only: identity and review digests ignore it, so accepted findings stay accepted.
           ...(source.relatedLocations === 'reference' ? { relatedLocations: 'reference' } : {}),
+          ...(categoryOf.has(record.ruleId) ? { category: categoryOf.get(record.ruleId) } : {}),
           reviewDigest: sha256(JSON.stringify([tool, context.toolVersion, context.configDigest, context.adapterRevision, context.identityRevision, importSettingsDigest, record.ruleId, record.message, record.originalSeverity, severity, record.helpUri, record.suggestions, reviewOrigin(record.origin), ...(source.format === 'sarif' ? [locations] : []), ...(component?.identityAmbiguous ? [context.reportSha256] : [])])),
           locations,
           origin: { ...(record.origin || {}), nativeLocations: record.locations },
@@ -238,7 +262,7 @@ export function importExternal({ root, config = {}, facts = null }) {
           ? { files, sha256: sha256(JSON.stringify(files.map(file => [file, sha256(sourceText(file).text)]))) } : null;
         diagnostics.push({
           id, code,
-          dimension: ai ? 'external-review' : 'conventions', severity, confidence: null,
+          dimension: ai ? 'external-review' : CATEGORY_DIMENSIONS[categoryOf.get(record.ruleId)] || 'conventions', severity, confidence: null,
           message: record.message, subject: { ...primary, ...(locations.length > 1 || locations.some(loc => loc.role === 'related') ? { locations } : {}) },
           evidence: { sourceId, reportPointer: record.pointer }, supportedFixes: record.suggestions,
           external, ...(evidenceDigest ? { evidenceDigest } : {}),
@@ -283,13 +307,14 @@ function readManifest(value, root, id) {
 }
 
 function repoPath(raw, source, root) {
-  if (typeof raw !== 'string' || !raw || raw.includes('\0')) return { reason: 'The source location has no supported file path.' };
+  if (typeof raw !== 'string' || !raw || /\p{Cc}/u.test(raw)) return { reason: 'The source location has no supported file path.' };
   let file = raw;
   if (/^file:/i.test(file)) {
     try {
       const uri = new URL(file);
       if (uri.search || uri.hash) return { reason: 'File URIs with query or fragment components need an explicit local path.' };
       file = decodeURIComponent(uri.pathname);
+      if (/\p{Cc}/u.test(file)) return { reason: 'The source file URI contains a control character.' };
       if (uri.hostname && uri.hostname !== 'localhost') file = `//${uri.hostname}${file}`;
       file = file.replace(/^\/([A-Za-z]:\/)/, '$1');
     } catch { return { reason: 'The source file URI could not be decoded.' }; }

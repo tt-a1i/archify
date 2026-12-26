@@ -361,7 +361,10 @@ function options(testFixture, fetchImpl, overrides = {}) {
     fetchImpl,
     now: () => baseTime,
     random: () => 0.5,
-    timeoutMs: 50,
+    // Claim coordination does real disk I/O while some fetches are held open,
+    // so this budget must absorb busy-CI jitter. The dedicated timeout test
+    // overrides it with 10ms and still verifies the silent timeout path.
+    timeoutMs: 2_000,
     ...overrides,
   };
 }
@@ -405,6 +408,41 @@ function snooze(testFixture, eventKey, nowMs = baseTime) {
   });
 }
 
+async function holdRefresh(testFixture, nextRelease) {
+  let markStarted;
+  let release;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const result = checkForUpdate(options(testFixture, async () => {
+    markStarted();
+    await gate;
+    return response(nextRelease);
+  }, {
+    now: () => baseTime + (73 * 60 * 60 * 1_000),
+    timeoutMs: 2_000,
+  }));
+  assert.equal(await Promise.race([started, result]), undefined, 'the refresh must start a network request');
+  return { release, result };
+}
+
+async function snoozeDuringRefresh(testFixture, eventKey, refresh, nowMs) {
+  // Only the snooze is running while fetch is held. Its second claim read
+  // proves that the first attempt found the refresh busy and retried.
+  const owner = path.join(stateDirectory(testFixture), 'active-claim', 'owner.json');
+  let reads = 0;
+  const retry = pauseOpenOnce(target => target === owner && ++reads === 2);
+  const preference = snooze(testFixture, eventKey, nowMs);
+  try {
+    const earlyResult = await Promise.race([retry.reached, preference, refresh.result]);
+    refresh.release();
+    await refresh.result;
+    assert.equal(earlyResult, undefined, 'the preference must retry before either operation completes');
+  } finally {
+    retry.restore();
+  }
+  return preference;
+}
+
 function snoozed(eventKey, nowMs = baseTime) {
   return {
     status: 'snoozed', eventKey,
@@ -441,7 +479,7 @@ function runCheckInChild(testFixture) {
         },
         now: () => ${baseTime},
         random: () => 0.5,
-        timeoutMs: 50,
+        timeoutMs: 2_000,
       });
       process.stdout.write(JSON.stringify({ result, requests }));
     } finally {
@@ -2118,24 +2156,10 @@ test('a snooze waits briefly for an in-flight refresh instead of losing the choi
     testFixture,
     async () => response(remoteRelease()),
   ));
-  let releaseRefresh;
-  let markRefreshStarted;
-  const refreshStarted = new Promise((resolve) => { markRefreshStarted = resolve; });
-  const refresh = checkForUpdate(options(testFixture, async () => {
-    markRefreshStarted();
-    return new Promise((resolve) => { releaseRefresh = resolve; });
-  }, {
-    now: () => baseTime + (73 * 60 * 60 * 1_000),
-  }));
-  await refreshStarted;
-
+  const refresh = await holdRefresh(testFixture, remoteRelease());
   const snoozeTime = baseTime + (73 * 60 * 60 * 1_000) + 1;
-  const preference = snooze(testFixture, offered.eventKey, snoozeTime);
-  await new Promise((resolve) => setTimeout(resolve, 25));
-  releaseRefresh(response(remoteRelease()));
-  await refresh;
-
-  assert.deepEqual(await preference, snoozed(offered.eventKey, snoozeTime));
+  const preference = await snoozeDuringRefresh(testFixture, offered.eventKey, refresh, snoozeTime);
+  assert.deepEqual(preference, snoozed(offered.eventKey, snoozeTime));
   const later = await checkForUpdate(options(testFixture, async () => response(remoteRelease()), {
     now: () => baseTime + (74 * 60 * 60 * 1_000),
   }));
@@ -2152,31 +2176,17 @@ test('a snooze for a superseded release never suppresses the newer candidate', a
     testFixture,
     async () => response(firstRelease),
   ));
-  let releaseRefresh;
-  let markRefreshStarted;
-  const refreshStarted = new Promise((resolve) => { markRefreshStarted = resolve; });
-  // Hold this request across the overlapping reader and preference operations.
-  const refresh = checkForUpdate(options(testFixture, async () => {
-    markRefreshStarted();
-    return new Promise((resolve) => { releaseRefresh = resolve; });
-  }, {
-    now: () => baseTime + (73 * 60 * 60 * 1_000),
-    timeoutMs: 2_000,
-  }));
-  await refreshStarted;
-
+  const refresh = await holdRefresh(testFixture, secondRelease);
   const visibleDuringRefresh = await checkForUpdate(options(testFixture, async () => {
     assert.fail('an overlapping reader must not start another network request');
   }, {
     now: () => baseTime + (73 * 60 * 60 * 1_000),
   }));
   assert.equal(visibleDuringRefresh.eventKey, offered.eventKey);
-  const preference = snooze(testFixture, visibleDuringRefresh.eventKey);
-  await new Promise((resolve) => setTimeout(resolve, 25));
-  releaseRefresh(response(secondRelease));
-  const newer = await refresh;
+  const preference = await snoozeDuringRefresh(testFixture, visibleDuringRefresh.eventKey, refresh);
+  const newer = await refresh.result;
   assert.equal(newer.latestVersion, '2.17.0');
-  assert.deepEqual(await preference, { status: 'silent', reason: 'invalid-preference' });
+  assert.deepEqual(preference, { status: 'silent', reason: 'invalid-preference' });
   const repeated = await checkForUpdate(options(testFixture, async () => {
     assert.fail('a fresh cache must not start another network request');
   }));
@@ -2996,7 +3006,7 @@ test('legacy CLI acknowledgement is a harmless one-line no-op', async (t) => {
     fetchImpl: async () => response(remoteReleaseForVersion(candidateVersion)),
     now: () => baseTime,
     random: () => 0.5,
-    timeoutMs: 50,
+    timeoutMs: 2_000,
   });
   assert.equal(offered.status, 'update_available');
 

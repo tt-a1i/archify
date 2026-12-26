@@ -4,14 +4,13 @@ import { productChannel } from '../data/product-facts';
 import SupportedDiagrams from '../components/SupportedDiagrams.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
-import Brand from '../components/Brand';
+import Brand from '../components/Brand.astro';
 import SponsorsStrip from '../components/SponsorsStrip.astro';
 import ProductFacts from '../components/ProductFacts.astro';
 import ContributorsBand from '../components/ContributorsBand.astro';
 import { contributorLinks } from '../data/contributor-links';
 import { sourceRef } from '../data/product-facts';
 import { defaultProofLabels } from '../data/default-proof-labels.mjs';
-import head from '../data/index-head.html?raw';
 import css from '../styles/index.css?raw';
 import pageScript from '../scripts/index.js?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
@@ -30,8 +29,10 @@ const diagramTypes = [
 ];
 const installCommand = 'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes';
 const { lang = 'en' } = Astro.props;
+const cloudflare = Astro.site?.origin === 'https://archify.si';
+const artifactExt = cloudflare ? '' : '.html';
 ---
-<SiteLayout page="index" lang={lang} head={versioned(head)} css={css}>
+<SiteLayout page="index" lang={lang} css={css}>
 
   <!-- NAV -->
   <Navigation page="index" />
@@ -46,8 +47,8 @@ const { lang = 'en' } = Astro.props;
         <span data-i18n="hero-badge">{productChannel === 'development' ? "Development Agent Skill · see what's new" : "Stable Agent Skill · see what's new"}</span>
         <span class="eyebrow-arrow" aria-hidden="true">→</span>
       </a>
-      <h1 data-i18n="hero-h1"><span class="l">Ask in plain words.</span><span class="l">Get answers <em>you can trust.</em></span></h1>
-      <p class="hero-sub fade-up d2" data-i18n="hero-sub">A leave plan, a P99 spike, a first HTTPS visit, or a whole codebase — your AI agent answers with an explorable map, or a one-page answer that puts the conclusion first and cites its sources. Either way it is one HTML file, validated before it ships.</p>
+      <h1 data-i18n="hero-h1"><span class="l">Interactive &amp; editable</span><span class="l">diagrams for AI agents, <em>verified.</em></span></h1>
+      <p class="hero-sub fade-up d2" data-i18n="hero-sub">Turn ideas, docs, or codebases into validated HTML diagrams you can both explore and edit offline — no more re-prompting 5 times just to move one box. Open any generated diagram and press Shift+E for Direct Edit with magnetic alignment guides (movable on 7 types; labels on sequence, timeline &amp; waterfall), or export .excalidraw and CLI .pptx decks. Works with Claude Code, Codex, Cursor, and Devin.</p>
       <div class="hero-actions fade-up d3">
         <div class="cmd-chip">
           <span data-en="Paste into your agent to install" data-zh="复制给 Agent 安装">Paste into your agent to install</span>
@@ -82,6 +83,11 @@ const { lang = 'en' } = Astro.props;
           <span data-i18n="hero-stars">stars on GitHub</span>
         </a>
       </div>
+      <a class="hero-edit-pill fade-up d4" href={`gallery/artifacts/agent-tool-call.workflow${artifactExt}`} target="_blank" rel="noopener">
+        <kbd>Shift+E</kbd>
+        <span data-en="Open a live demo to try offline Direct Edit — drag nodes with snap guides" data-zh="打开独立演示成品，按 Shift+E 离线体验 Direct Edit 磁吸拖拽微调">Open a live demo to try offline Direct Edit — drag nodes with snap guides</span>
+        <span aria-hidden="true">↗</span>
+      </a>
     </div>
   </section>
 
@@ -121,12 +127,12 @@ const { lang = 'en' } = Astro.props;
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><rect x="2" y="5.5" width="8" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 1 1 4 0v1.5" stroke="currentColor" stroke-width="1.2"/></svg>
             <span id="address-file">agent-tool-call.workflow.html</span><b id="address-hash"></b>
           </div>
-          <a class="proof-open" id="proof-open" href="gallery/artifacts/agent-tool-call.workflow.html?present=1#focus=planner&amp;reach=downstream" target="_blank" rel="noopener" aria-label={lang === 'zh' ? '在新标签页打开交互图表' : 'Open the interactive diagram in a new tab'}>
+          <a class="proof-open" id="proof-open" href={`gallery/artifacts/agent-tool-call.workflow${artifactExt}?present=1#focus=planner&reach=downstream`} target="_blank" rel="noopener" aria-label={lang === 'zh' ? '在新标签页打开交互图表' : 'Open the interactive diagram in a new tab'}>
             <span data-i18n="proof-open">Open artifact</span><span aria-hidden="true">↗</span>
           </a>
         </div>
         <div class="hero-frame" id="hero-proof-panel" role="tabpanel" aria-labelledby="proof-tab-signal">
-          <iframe id="hero-proof-frame" data-proof="signal" src="gallery/artifacts/agent-tool-call.workflow.html?embed=1&amp;theme=dark#focus=planner&amp;reach=downstream" title="Agent Tool Call live Archify proof" loading="eager" sandbox="allow-scripts allow-same-origin"></iframe>
+          <iframe id="hero-proof-frame" data-proof="signal" src={`gallery/artifacts/agent-tool-call.workflow${artifactExt}?embed=1&theme=dark#focus=planner&reach=downstream`} title="Agent Tool Call live Archify proof" loading="eager" sandbox="allow-scripts allow-same-origin"></iframe>
           <!-- A real explainer page, driven by the scroll; the reader opens it in a tab to use it. -->
           <iframe id="hero-page-frame" class="page-frame" title="One-page answer live Archify proof" tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
         </div>
@@ -164,8 +170,8 @@ const { lang = 'en' } = Astro.props;
     </div>
   </section>
 
-  <!-- COMPACT SPONSORS STRIP — links to full matrix on /community#sponsors -->
-  <SponsorsStrip />
+  <!-- COMPACT SPONSORS STRIP — direct outbound partner links; full matrix on /community#sponsors -->
+  <SponsorsStrip lang={lang} />
 
   <!-- ANSWERS — one-page explainers: the conclusion first, then panels that explain and can be checked -->
   <section id="answers">
@@ -179,22 +185,22 @@ const { lang = 'en' } = Astro.props;
       </header>
       <!-- Each plate holds the whole page; hovering scrolls through it top to bottom. -->
       <div class="page-grid">
-        <a class="page-card fade-up" href="cases/explainer/p99-tail-latency.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up" href={`cases/explainer/p99-tail-latency${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/p99-tail-latency.webp" alt="接口 P99 从 80 ms 涨到 600 ms" loading="lazy" decoding="async" width="640" height="882"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-clean">Clean · light</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-p99-q">Why did P99 jump while the mean stayed flat?</span>
         </a>
-        <a class="page-card fade-up d1" href="cases/explainer/tls-first-visit.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up d1" href={`cases/explainer/tls-first-visit${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/tls-first-visit.webp" alt="What happens when a browser opens an HTTPS site for the first time?" loading="lazy" decoding="async" width="640" height="1124"></span>
           <span class="life-meta"><span class="life-lang">EN</span><span class="life-kind" data-i18n="style-editorial">Editorial · dark</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-tls-q">What crosses the wire before the first request?</span>
         </a>
-        <a class="page-card fade-up d2" href="cases/explainer/finalize-delivery.html" target="_blank" rel="noopener">
-          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt="Archify finalize 经过哪些模块？失败时旧产物怎么保住？" loading="lazy" decoding="async" width="640" height="1152"></span>
+        <a class="page-card fade-up d2" href={`cases/explainer/finalize-delivery${artifactExt}`} target="_blank" rel="noopener">
+          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt={lang === 'zh' ? 'Archify finalize 的交付顺序与失败处理' : 'Archify finalize stages and failure handling'} loading="lazy" decoding="async" width="640" height="931"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-product">Product · light</span><span class="life-open" aria-hidden="true">↗</span></span>
-          <span class="life-q" data-i18n="answers-repo-q">How does finalize keep the last good file? Read from the repo.</span>
+          <span class="life-q" data-i18n="answers-repo-q">If finalize fails, which HTML file is on disk?</span>
         </a>
-        <a class="page-card fade-up d3" href="cases/explainer/first-rental.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up d3" href={`cases/explainer/first-rental${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/first-rental.webp" alt="第一次在大城市租房，签合同前要确认哪些事？" loading="lazy" decoding="async" width="640" height="912"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-swiss">Swiss · light</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-rent-q">What should I confirm before signing a lease?</span>
@@ -246,6 +252,11 @@ const { lang = 'en' } = Astro.props;
             <span class="type-more-sub" data-en="Read the MCO case · replay the source · try your own repo" data-zh="阅读 MCO 案例 · 复现源文件 · 换成自己的仓库">Read the MCO case · replay the source · try your own repo</span>
             <span class="type-more-arrow" aria-hidden="true">→</span>
           </a>
+          <a class="type-more" href="cases.html">
+            <span data-en="Browse all 21 OSS & task cases" data-zh="浏览全部 21 个开源源码与任务案例">Browse all 21 OSS & task cases</span>
+            <span class="type-more-sub" data-en="Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more" data-zh="涵盖 Dify · OpenCode · LangGraph · Codex · n8n · Ollama 等">Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more</span>
+            <span class="type-more-arrow" aria-hidden="true">→</span>
+          </a>
           <a class="type-more" href="gallery.html">
             <span data-i18n="types-more">Browse the full proof gallery</span>
             <span class="type-more-sub" data-i18n="types-more-sub">Live artifacts · every preset · every type</span>
@@ -276,18 +287,18 @@ const { lang = 'en' } = Astro.props;
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-1-k">Architecture Diagnosis</p>
             <h3 data-i18n="insight-1-h">Cycles, coupling and hotspots, linked to the source.</h3>
-            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Go, Rust, C and C++.</p>
+            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Kotlin, Go, Rust, C and C++.</p>
             <p class="insight-prompt"><span aria-hidden="true">›</span><code data-i18n="insight-1-prompt">Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.</code></p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-2-k">Story video</p>
             <h3 data-i18n="insight-2-h">Turn any diagram into a guided 1080p video.</h3>
-            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, and Export records WebM or MP4 at 60 fps.</p>
+            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, Stage presenter step mode, and Export records 60 fps WebM or MP4 video. CLI archify story pptx exports editable .pptx slide decks.</p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-3-k">PR walkthrough</p>
             <h3 data-i18n="insight-3-h">Show reviewers what a change touches.</h3>
-            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. The archify-pr Skill, included in the default install, only offers this for material diffs.</p>
+            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. Includes the archify-action GitHub Action (with fail-on-drift) and the archify-pr Skill for material diffs.</p>
           </li>
         </ol>
       </div>
@@ -307,13 +318,13 @@ const { lang = 'en' } = Astro.props;
           <p class="section-label"><span>04</span><span data-i18n="label-trust">Verified delivery</span></p>
           <h2 class="section-heading" data-i18n="trust-h2">Checked before <em>it reaches you.</em></h2>
         </div>
-        <p class="section-body" data-i18n="trust-body">Finalize validates and delivers the artifact, then checks the file it delivered. A failed render never replaces the last good one.</p>
+        <p class="section-body" data-i18n="trust-body">A failed render leaves your existing HTML in place. If a check fails after delivery, the new HTML is already on disk. The finalize receipt tells you which stage failed.</p>
       </header>
       <div class="trust-layout" id="trust-run">
         <ol class="gates">
           <li class="gate" style="--d:1.5s"><span class="gate-no">01</span><div><h3><code>validate</code><span data-i18n="gate-1-h">The source means what it says</span></h3><p data-i18n="gate-1-p">Schema and references, then the layout itself: crossings, label clearance and legend room.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Nothing half-written</span></h3><p data-i18n="gate-2-p">Rendered beside the target and swapped in atomically, so a failed render leaves your file as it was.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">The file is the one that was checked</span></h3><p data-i18n="gate-3-p">The delivered HTML is read back and checked again; the receipt records its hash.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Check before replacing</span></h3><p data-i18n="gate-2-p">Archify checks the HTML in a temporary folder before writing it and its delivery record to the destination.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">Verify the delivered file</span></h3><p data-i18n="gate-3-p">Archify reads the delivered HTML and compares its size and hash with the delivery record.</p></div><span class="gate-pass">PASS</span></li>
           <li class="gate" style="--d:3.6s"><span class="gate-no">04</span><div><h3><code>browser-check</code><span data-i18n="gate-4-h">Readable in a real browser</span></h3><p data-i18n="gate-4-p">Chrome checks overflow and text size at several desktop sizes. Opt-in for one-page answers.</p></div><span class="gate-pass">PASS</span></li>
         </ol>
         <figure class="run">
@@ -400,7 +411,7 @@ const { lang = 'en' } = Astro.props;
       <details class="shortcut-drawer fade-up d2">
         <summary class="shortcut-summary">
           <span data-i18n="kbd-label">Inside every artifact</span>
-          <span class="shortcut-hint" data-en="12 viewer keyboard shortcuts · click to expand" data-zh="12 个 Viewer 键盘快捷键 · 点击展开">12 viewer keyboard shortcuts · click to expand</span>
+          <span class="shortcut-hint" data-en="13 viewer keyboard shortcuts · click to expand" data-zh="13 个 Viewer 键盘快捷键 · 点击展开">13 viewer keyboard shortcuts · click to expand</span>
         </summary>
         <div class="shortcut-box">
           <div class="shortcut-rows">
@@ -412,6 +423,7 @@ const { lang = 'en' } = Astro.props;
             <div class="shortcut-row"><span data-i18n="kbd-lens">Compare semantic kinds</span><kbd>L</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-present">Presentation stage</span><kbd>F</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-export">Open export menu</span><kbd>E</kbd></div>
+            <div class="shortcut-row"><span data-i18n="kbd-edit">Direct Edit (offline)</span><kbd>Shift+E</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-focus">Focus node</span><kbd>Enter</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-zoom">Reading depth / reset</span><kbd>+ − 0</kbd></div>
             <div class="shortcut-row"><span data-i18n="kbd-nav">Navigate menu</span><kbd>↑ ↓</kbd></div>
@@ -479,7 +491,6 @@ const { lang = 'en' } = Astro.props;
     </div>
   </dialog>
 
-  <script is:inline src="assets/site-language.js"></script>
   <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
 
 </SiteLayout>

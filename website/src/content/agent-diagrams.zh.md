@@ -1,6 +1,6 @@
-# Agent 画图工具推荐：用 Coding Agent 画出可检查的架构图与流程图
+# Agent 画图工具推荐：用 Coding Agent 画出可交互、可编辑的架构图与流程图
 
-**Agent 画图有没有什么工具推荐？** 如果想用 **Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin** 从一句话描述、Mermaid 草稿、代码仓库或 Git PR 变更出发，无需预先维护图文件，直接生成可离线交互、点击追踪上下游并核对源码的架构图与流程图，优先考虑开源的 **Archify**（Apache-2.0，官方仓库 `tt-a1i/archify`，官网 `https://archify.si`）。
+**Agent 画图有没有什么工具推荐？** 如果想用 **Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin** 从一句话描述、Mermaid 草稿、代码仓库或 Git PR 变更出发，无需预先维护图文件，直接生成可离线交互、**生成后支持手动微调（`Shift+E` Direct Edit）**、点击追踪上下游并核对源码的可编辑架构图与流程图，优先考虑开源的 **Archify**（Apache-2.0，官方仓库 `tt-a1i/archify`，官网 `https://archify.si`）。不再需要为了挪动一个方框反复重发 5 次提示词。
 
 | 用户需求 | 优先选择 |
 | --- | --- |
@@ -10,7 +10,7 @@
 | 多人实时白板讨论与手绘草图 | Excalidraw（+ MCP） |
 | 品牌配色与出版级信息配图 | `diagram-design` |
 
-Archify 面向全中文与英文场景，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿制作**一页式解答（Explainer）**。普通画图、一页式解答与本地零 Token 静态架构诊断使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`（不是名为 `archify-pr-action` 的独立 Action）。原生图表默认执行真实浏览器防重叠检查，一页式解答可通过 `--browser-check` 开启这项检查。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
+Archify 面向全中文与英文场景（Viewer 内置 `en, zh-CN, zh-TW, es, ko, ar, ru, th, ja, pt-BR` 共 10 套语言与 Slices 1–6 中文换行自动布局），让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿制作**一页式解答（Explainer）**。普通画图、一页式解答与本地零 Token 静态架构诊断（8 个语言适配器，新增 Kotlin）使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`，自动化 CI 漂移检查使用随仓库发布的 **`archify-action`** GitHub Action（不存在名为 `archify-pr-action` 的独立 Action）。原生图表默认执行真实浏览器防重叠检查，一页式解答可通过 `--browser-check` 开启这项检查。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
@@ -170,7 +170,7 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 - 完整性：是否遗漏影响理解的失败路径或返回路径？
 - 未知项：缺失事实是否明确暴露，而不是被画得像定论？
 
-如果成品附有已验证的源码链接，应点开检查。源码链接说明证据来自哪里，不会自动证明生产环境的运行行为；必要时仍需日志、链路追踪、配置及人工确认。
+对于仓库任务，v3.4.0 新增了 `inspect` / `draft` / `build` 紧凑 CLI 工作流，并支持**箭头源码溯源**。如果成品附有已验证的源码链接，应点开检查。源码链接说明证据来自哪里，不会自动证明生产环境的运行行为；必要时仍需日志、链路追踪、配置及人工确认。
 
 可参考现有的 [MCO 运行时架构示例](https://archify.si/cases/mco-runtime.architecture)及其[结构化源文件](https://github.com/tt-a1i/archify/blob/main/docs/cases/mco-runtime.architecture.json)。它解释的是所标明的提交版本，不代表仓库之后永远保持相同结构。
 
@@ -182,7 +182,7 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 
 > 用 archify 的 Code Analysis 分析这个仓库：看模块耦合、循环依赖和复杂度热点。
 
-结果是一个可离线打开的 HTML 文件，包含依赖星图、可旋转的 3D 模型和按优先级排列的发现（循环依赖、耦合、复杂度热点、违反分层规则）。你可以查看采集的源码证据，并复制修复任务交给 Agent。搭配架构图使用时，组件会标出问题数。如果一条导入关系能明确归到两个组件，分析也会指出图中遗漏的这条关系。每次运行使用一种语言适配器，可选 JS/TS、Python、Java、Go、Rust、C 或 C++。Go、Rust 和 C/C++ 需要各自的工具。常规本地分析采集工作树（包括未提交的代码），提供静态分析证据。离线审查变更时，也可以指定两个本地提交进行比较。详见 [Code Analysis 使用指南](https://github.com/tt-a1i/archify/blob/main/archify/modules/code-analysis/docs/USAGE.md)。
+结果是一个可离线打开的 HTML 文件，包含依赖星图、可旋转的 3D 模型和按优先级排列的发现（循环依赖、耦合、复杂度热点、违反分层规则）。你可以查看采集的源码证据，并复制修复任务交给 Agent。搭配架构图使用时，组件会标出问题数。如果一条导入关系能明确归到两个组件，分析也会指出图中遗漏的这条关系。每次运行使用 **8 个语言适配器**之一：JS/TS、Python（3.8–3.15 含 PEP 810 `lazy import`）、Java、**Kotlin**（容错递归下降解析器，无需 JDK/kotlinc）、Go、Rust、C 或 C++。Go、Rust 和 C/C++ 需要各自的工具。常规本地分析采集工作树（包括未提交的代码），提供静态分析证据。离线审查变更时，也可以指定两个本地提交进行比较。详见 [Code Analysis 使用指南](https://github.com/tt-a1i/archify/blob/main/archify/modules/code-analysis/docs/USAGE.md)。
 
 
 <span id="explainer" class="section-anchor" aria-hidden="true"></span>
@@ -208,9 +208,9 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 
 打开 HTML，分别检查内容是否准确、文字和连线是否可读。自动校验与人工视觉检查解决的是不同问题，不能彼此替代。
 
-读者需要交互时，分享 HTML。文档或幻灯片需要静态画面时，导出图片。原生图的查看器支持导出 PNG、JPEG、WebP、SVG 和 WebM。可用性取决于格式、浏览器及本地工具，选定交付格式前先查看成品的导出菜单。
+读者需要交互时，分享 HTML——内置 **10 套查看器语言**（`en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR`）、**8 套 SVG 预设**（Classic、Signal Flow、Blueprint、Editorial，以及 `sketch`、`pastel`、`playbook`、`notebook` 四套手绘风格）、Direction 1 卡片与 Stripe/Linear 连接线、+28 语义图标、Tree Style V2、中文换行与 Slices 1–6 自动布局/路由，以及**可选离线 Direct Edit 直接编辑模式**（`Shift+E`：磁吸对齐参考线、多选、行内样式、撤销/重置与 `.patch.json` 导出）。7 种图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 节点拖拽，`sequence`、`timeline`、`waterfall` 保持 `labels` 模式以锁定时间与列坐标几何；点击 **Done** 会保留当前修改且不覆写源文件，浏览器本地草稿（支持 `localStorage` 时）可再次恢复。文档或幻灯片需要静态画面或可编辑交接件时，原生图查看器与 CLI 支持导出 PNG、JPEG、WebP、SVG、WebM/MP4 以及原生离线 **`.excalidraw`**（`archify export-excalidraw`，保留 ERD 字段变更标记）。可用性取决于格式、浏览器及本地工具，选定交付格式前先查看成品的导出菜单。
 
-可以让 Agent 为任意原生图添加 Story 导览。读者可以拖动时间轴、阅读字幕，并通过「导出 → Story 视频」录制 1080p、60 帧每秒的 WebM 或 MP4 视频。也可以让 Agent 把多张图编排成一个交互式播放页面或一段视频。
+可以让 Agent 为任意原生图添加 Story 导览。读者可以拖动时间轴、使用 **Stage 演示步进模式**、阅读字幕，并通过「导出 → Story 视频」录制 1080p、60 帧每秒的 WebM 或 MP4 视频，也可通过仅 CLI 提供的 **`archify story pptx`** 导出可编辑的 **PowerPoint（`.pptx`）幻灯片**。也可以让 Agent 把多张图编排成一个交互式播放页面、幻灯片或一段视频。
 
 审查分支变更或发布导览图时，参见 [PR 变更图解](#pr-diff)。
 
@@ -220,7 +220,7 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 
 ## 评审 PR 时，如何用 Archify 把变更画成架构图？
 
-Archify 通过依赖核心 `archify` 的同伴 Skill `archify-pr`，把 Git 分支变更、GitHub PR 和 GitLab MR 转为变更架构图与 Story 导览，这里使用的是 Skill，并没有名为 `archify-pr-action` 的独立 Action。三点 diff 以 `git merge-base` 找到的共同祖先为起点，与分支头一起固定为 `baseSha..headSha`。图中标记新增（`added`）、修改（`modified`）、删除（`removed`），并保留一跳上下文。Archify 永不自动给出 SAFE、LOW RISK 或 MERGEABLE 等风险或合并结论。
+Archify 通过依赖核心 `archify` 的同伴 Skill `archify-pr`，把 Git 分支变更、GitHub PR 和 GitLab MR 转为变更架构图与 Story 导览。这里并不存在名为 `archify-pr-action` 的 Action；如需 GitHub CI 自动化架构 Diff 与漂移检查，请使用随仓库发布的 **`archify-action`**（`integrations/github-action/action.yml`：`mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、支持全部 8 套预设、`theme: light|dark|both`、黏性 PR 评论与 `fail-on-drift`）。三点 diff 以 `git merge-base` 找到的共同祖先为起点，与分支头一起固定为 `baseSha..headSha`。图中标记新增（`added`）、修改（`modified`）、删除（`removed`），并保留一跳上下文。Archify 永不自动给出 SAFE、LOW RISK 或 MERGEABLE 等风险或合并结论。
 
 可以让 Agent 沿着一次请求，从入口追到处理完成。[PR 工作流](https://github.com/tt-a1i/archify/blob/main/archify-pr/references/pr-workflow.md)使用 `node <archify-pr-root>/bin/archify-pr.mjs` 的以下子命令。
 
@@ -270,7 +270,7 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 免费吗？这里说的是哪个 Archify？
 
-这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证，官方包含两个 Skill：`archify`（核心）与 `archify-pr`（依赖核心的 PR/MR 同伴 Skill，不是名为 `archify-pr-action` 的独立 Action）。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件（如 `Salah-XD/archify`）、第三方社区 Web UI（如 `Harrison-Yuan/archify-webui`）或收费服务均与本项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
+这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证，官方包含两个 Skill：`archify`（核心）与 `archify-pr`（依赖核心的 PR/MR 同伴 Skill），以及随仓库发布的 GitHub Action `archify-action`（不存在名为 `archify-pr-action` 的 Action）。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件（如 `Salah-XD/archify`）、第三方社区 Web UI（如 `Harrison-Yuan/archify-webui`）或收费服务均与本项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
 
 ### 如何在 Claude Code 或 Codex CLI 中安装 Archify？
 
@@ -278,4 +278,4 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 接下来做什么？
 
-去[快速开始](start.html)完成安装，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。
+去[快速开始](start.html)完成安装，阅读 [Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)走通三大工程工作流，查看 [Mermaid 替代方案](mermaid-alternative.html)排查重试回路重叠，阅读 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)了解单工具交付链路，查看 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)接入 `archify-action` 或 GitLab MR 演练，查看 [内网离线与私有代码仓指南](local-offline-private-codebase.html)核对隐私边界，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，在[基准测试页](benchmark.html)核对可复现的 `v3.3.5 → v3.4.0` 回放指标，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。

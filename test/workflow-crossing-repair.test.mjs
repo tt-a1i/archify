@@ -56,6 +56,17 @@ test('a crossing reports an executable full-workflow repair without applying it 
   assert.equal(success.receipt.edges.length, original.edges.length);
 });
 
+test('relative routing preferences do not expose tuning fields in crossing advice', () => {
+  const workflow = fixture();
+  workflow.edges[0].bias = 0.5;
+  const result = compileWorkflow({ workflow, qualityProfile: 'standard' });
+  const crossing = result.receipt.diagnostics.find(d => d.code === 'composition/proper-crossing');
+  assert.ok(crossing);
+  for (const text of [crossing.message, ...crossing.supportedFixes]) {
+    assert.doesNotMatch(text, /\b(?:via|channelX|channelY|bias|fromSide|toSide|exception)\b/i);
+  }
+});
+
 test('repair paths use authored edge indexes after source reordering', () => {
   const workflow = fixture();
   workflow.edges.reverse();

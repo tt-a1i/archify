@@ -5,13 +5,12 @@ import SupportedDiagrams from '../components/SupportedDiagrams.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import RecipeReference from '../components/RecipeReference.astro';
-import head from '../data/guide-head.html?raw';
 import css from '../styles/guide.css?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
 import pageScript from '../scripts/guide.js?raw';
 const { lang = 'en' } = Astro.props;
 ---
-<SiteLayout page="guide" lang={lang} head={versioned(head)} css={css}>
+<SiteLayout page="guide" lang={lang} css={css}>
 
   <div class="grid-bg" aria-hidden="true"></div>
 
@@ -59,6 +58,10 @@ const { lang = 'en' } = Astro.props;
       <a href="agent-diagrams.html" data-en="From prompt to a diagram you can trust →" data-zh="从提示词到可检查的图 →">From prompt to a diagram you can trust →</a>
       <p data-en="Learn how to author, review and share diagrams with your coding agent." data-zh="了解如何用 Coding Agent 编写、检查和分享图表。">Learn how to author, review and share diagrams with your coding agent.</p>
     </aside>
+    <aside class="agent-guide-link" aria-label={lang === 'zh' ? '案例库' : 'Case library'}>
+      <a href="cases.html" data-en="Browse 21 OSS, review & task cases →" data-zh="浏览全部 21 个开源源码、评审与任务案例 →">Browse 21 OSS, review & task cases →</a>
+      <p data-en="Inspect real architecture diagrams for Dify, OpenCode, LangGraph, Codex, n8n, Ollama, and more." data-zh="查看 Dify、OpenCode、LangGraph、Codex、n8n、Ollama 等开源项目的固定提交交互架构图。">Inspect real architecture diagrams for Dify, OpenCode, LangGraph, Codex, n8n, Ollama, and more.</p>
+    </aside>
     <aside class="agent-guide-link" aria-label={lang === 'zh' ? '工具对比' : 'Tool comparison'}>
       <a href="compare.html" data-en="Compare Mermaid, Excalidraw and PlantUML →" data-zh="对比 Mermaid、Excalidraw 与 PlantUML →">Compare Mermaid, Excalidraw and PlantUML →</a>
       <p data-en="See when another diagramming tool is the better fit." data-zh="看看什么时候其他画图工具更合适。">See when another diagramming tool is the better fit.</p>
@@ -68,7 +71,6 @@ const { lang = 'en' } = Astro.props;
   <footer><div class="shell"><span data-i18n="footerLeft">Generated from the same recipe source as the Archify CLI.</span><span>archify guide "your scenario"</span><span data-i18n="versionLabel">Scenario guide / {productChannel} / v{version}</span></div></footer>
 
   <script is:inline id="guide-data" type="application/json" set:html={jsonScript(guide)}></script>
-  <script is:inline src="assets/site-language.js"></script>
   <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
 
 </SiteLayout>

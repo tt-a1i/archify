@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { chartSeriesPlan } from './chart-series.mjs';
 import { compileExplainerDiagram } from './diagrams.mjs';
 import { parseInline } from './inline.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 
-const TYPES = new Set(['architecture','workflow','sequence','dataflow','lifecycle','erd','class','tree','timeline','waterfall']);
+const TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const stable = (kind, value) => `${kind}-${createHash('sha256').update(value).digest('hex').slice(0, 12)}`;
 const pointerKey = value => String(value).replaceAll('~','~0').replaceAll('/','~1');
@@ -215,7 +216,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         }
       }
       const allowed = {
-        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','feedback_links','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
+        source:['title','url','path','lines','revision'],meta:['locale','quality_profile','style','feedback_links','allow_relative_links','repo_url','repo_revision','repo_provider','repo_link_mode'],answer:['scope','span'],
         prose:['id','text'],list:['id','ordered'],callout:['id','level','title','text'],facts:['id'],metric:['id','label','value','limit','unit','note','typical'],steps:['id'],diagram:['id','source','spec','title','changes'],code:['id','source','language'],diff:['id','caption'],image:['id','path','alt','caption'],comparison:['id','columns','label'],chart:['id','title','type','data','x','y','unit','orientation','series']
       }[type];
       if (!allowed) { fail(at+1,'directive',`Unsupported component @${type}.`,'@facts\n| key | value |'); return; }
@@ -242,6 +243,13 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
           }
           document.meta.feedback_links = a.feedback_links === 'true';
           map('/meta/feedback_links', document.meta.feedback_links, location);
+        }
+        if (a.allow_relative_links !== undefined) {
+          if (a.allow_relative_links !== 'false' && a.allow_relative_links !== 'true') {
+            fail(at+1,type,'allow_relative_links must be true or false.','@meta allow_relative_links=true');
+          }
+          document.meta.allow_relative_links = a.allow_relative_links === 'true';
+          map('/meta/allow_relative_links', document.meta.allow_relative_links, location);
         }
         if (a.repo_url || a.repo_revision) {
           document.meta.repository = {

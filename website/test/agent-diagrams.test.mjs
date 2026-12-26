@@ -22,7 +22,7 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
     assert.equal(nodes(article).filter(node => node.tagName === 'h1').length, 1);
     const visible = text(article);
     if (lang === 'en') {
-      assert.match(text(all.find(node => node.tagName === 'title')), /^Interactive Architecture Diagram Skill for AI Agents/);
+      assert.match(text(all.find(node => node.tagName === 'title')), /^Editable AI Agent Architecture Diagram Skill/);
       assert.match(text(nodes(article).find(node => node.tagName === 'h1')), /^Interactive architecture diagram skill/);
     } else {
       const zhTitle = text(all.find(node => node.tagName === 'title'));
@@ -147,7 +147,11 @@ test('README entry points link directly to the matching language guide', () => {
       ? '[用 Agent 画图并检查结果](https://archify.si/zh/agent-diagrams)'
       : '[Create and check diagrams with your agent](https://archify.si/agent-diagrams)';
     assert.ok(source.includes(link), `${name}: descriptive guide discovery`);
-    assert.ok(source.indexOf(link) < source.indexOf('<a id="sponsors">'), `${name}: link stays with quick start`);
+    const explainerHeading = name === 'README_ZH.md'
+      ? '## 问一个问题，得到一页讲清楚的答案'
+      : '## Ask a question, get a one-page answer';
+    assert.ok(source.indexOf('<a id="start">') < source.indexOf(link), `${name}: link stays with quick start`);
+    assert.ok(source.indexOf(link) < source.indexOf(explainerHeading), `${name}: link stays before explainer section`);
   }
   assert.equal(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8'), fs.readFileSync(new URL('../../README_EN.md', import.meta.url), 'utf8'));
 });
@@ -181,7 +185,7 @@ test('description workflow exposes pinned evidence, honest limits and localized 
     const file = `cases/life/leave-plan.workflow.${extension}`;
     const published = fs.readFileSync(new URL(file, output));
     const original = extension === 'html' ? Buffer.from(stripPublishedArtifactMetadata(published.toString('utf8'))) : published;
-    assert.deepEqual(original, fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
+    assert.deepEqual(original, fs.readFileSync(new URL(`../.public/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
   }
 });
 

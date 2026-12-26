@@ -344,15 +344,15 @@
               var sel = rule.selectorText || '';
               if (/(^|,)\s*(svg|:root|\[data-theme|\[data-preset|\.c-|\.t-|\.a-|\.m-|\.sk-)/.test(sel)) {
                 out.push(rule.cssText);
-              } else if (opts.figure && sel.indexOf('.diagram-container > svg') !== -1) {
+              } else if (opts.figure && /\.diagram-container\s*>\s*svg/.test(sel)) {
                 // Figures look like the Viewer canvas: keep its preset/theme paint
                 // (quiet grid, lifted nodes) by rescoping matching rules to svg.
                 var scoped = sel.split(',').map(function (part) {
-                  var at = part.indexOf('.diagram-container > svg');
-                  if (at === -1) return null;
-                  var prefix = part.slice(0, at).trim();
+                  var match = /\.diagram-container\s*>\s*svg/.exec(part);
+                  if (!match) return null;
+                  var prefix = part.slice(0, match.index).trim();
                   try { if (prefix && !document.documentElement.matches(prefix)) return null; } catch (_) { return null; }
-                  return 'svg' + part.slice(at + '.diagram-container > svg'.length);
+                  return 'svg' + part.slice(match.index + match[0].length);
                 }).filter(Boolean);
                 if (scoped.length) out.push(scoped.join(', ') + ' { ' + rule.style.cssText + ' }');
               }
@@ -509,461 +509,7 @@
       }
 
       // BEGIN bundled excalidrawScene from archify/renderers/shared/excalidraw-export.mjs
-      function excalidrawScene(svg, { preset, style, variable }) {
-        const sketch = preset === 'sketch' || style === 'sketch';
-        const roughness = sketch || ['pastel', 'playbook', 'notebook'].includes(preset) ? 1 : 0;
-        const elements = [];
-        const ids = new Set();
-        const nodes = [];
-        const frames = [];
-        const edges = new Map();
-        const directions = new Set();
-        const captions = [];
-        const guides = [];
-        const accents = [];
-        const sequence = attr(svg, 'data-sequence-column-fit') !== null;
-
-        function attr(el, name) {
-          return el?.getAttribute ? el.getAttribute(name) : el?.attrs?.find(a => a.name === name)?.value ?? null;
-        }
-        function has(el, cls) {
-          return (attr(el, 'class') || '').split(/\s+/).includes(cls);
-        }
-        function children(el) {
-          return Array.from(el.childNodes).filter(child => child.tagName);
-        }
-        function content(el, nested = false) {
-          if (!el) return '';
-          if (el.nodeName === '#text') return el.nodeValue ?? el.value;
-          const value = Array.from(el.childNodes || [], child => {
-            const gap = attr(child, 'dy') || attr(child, 'y') ? '\n' : attr(child, 'dx') ? ' ' : '';
-            return gap + content(child, true);
-          }).join('');
-          return nested ? value : value.trim();
-        }
-        function finite(value) {
-          const number = Number(value);
-          if (value == null || value === '' || !Number.isFinite(number)) throw new Error('Invalid SVG geometry.');
-          return number;
-        }
-        function box(rect) {
-          const x = finite(attr(rect, 'x') ?? 0);
-          const y = finite(attr(rect, 'y') ?? 0);
-          const width = finite(attr(rect, 'width'));
-          const height = finite(attr(rect, 'height'));
-          if (width <= 0 || height <= 0) throw new Error('Invalid diagram rectangle.');
-          return { x, y, width, height };
-        }
-
-        // Only emit literal colors. Eight-digit hex carries the palette's alpha
-        // independently of the outline, including translucent lane backgrounds.
-        function color(name, fallback = '#1e1e1e') {
-          const paint = variable('--' + name)?.trim();
-          if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(paint)) return paint;
-          const channels = paint?.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/);
-          if (!channels) return fallback;
-          const hex = n => Math.round(n).toString(16).padStart(2, '0');
-          return '#' + channels.slice(1, 4).map(hex).join('') + (channels[4] ? hex(255 * Number(channels[4])) : '');
-        }
-        function tone(el, prefix) {
-          return (attr(el, 'class') || '').split(/\s+/).find(cls => cls.startsWith(prefix))?.slice(prefix.length);
-        }
-        function textColor(el) {
-          const key = tone(el, 't-');
-          if (key === 'muted' || key === 'dim') return color('text-' + key, color('text-muted'));
-          if (key?.startsWith('edge-')) return color(key === 'edge-default' ? 'edge-label' : 'arrow-' + key.slice(5));
-          return key ? color(key + '-stroke', color('text')) : color('text');
-        }
-        function hash(id) {
-          let value = 2166136261;
-          for (let i = 0; i < id.length; i++) value = Math.imul(value ^ id.charCodeAt(i), 16777619);
-          return (value & 0x7fffffff) || 1;
-        }
-        function add(type, id, fields) {
-          if (ids.has(id)) throw new Error('Duplicate diagram element: ' + id);
-          ids.add(id);
-          const element = {
-            id, type, angle: 0, strokeColor: color('text'), backgroundColor: 'transparent',
-            fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness,
-            opacity: 100, groupIds: [], frameId: null, index: null, roundness: null,
-            seed: hash(id), version: 1, versionNonce: hash('version-' + id),
-            isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,
-            ...fields,
-          };
-          for (const n of [element.x, element.y, element.width, element.height]) finite(n);
-          if (element.width < 0 || element.height < 0 || (!element.width && !element.height)) {
-            throw new Error('Empty or invalid diagram element: ' + id);
-          }
-          elements.push(element);
-          return element;
-        }
-
-        // Deterministic advances avoid a canvas/font-loading dependency in either
-        // host. Leave the editor room to remeasure Excalifont and CJK fallbacks.
-        function advance(line) {
-          let width = 0;
-          for (const ch of line) {
-            width += /[^\u0000-\u02ff]/.test(ch) ? 1 : /[ilj.,'! |:]/.test(ch) ? 0.32 : /[MW@%]/.test(ch) ? 0.92 : 0.62;
-          }
-          return width;
-        }
-        function wrap(line, limit) {
-          const lines = [];
-          let part = '';
-          let width = 0;
-          for (const word of line.split(' ')) {
-            const next = advance(word);
-            if (part && width + advance(' ') + next > limit) {
-              lines.push(part);
-              part = '';
-              width = 0;
-            }
-            width += (part ? advance(' ') : 0) + next;
-            part += (part ? ' ' : '') + word;
-          }
-          return [...lines, part];
-        }
-        function longest(lines) {
-          return lines.reduce((width, line) => Math.max(width, advance(line)), 1);
-        }
-        function text(value, x, y, size, strokeColor, align = 'left', container = null) {
-          if (!value) return;
-          let lines = value.split('\n');
-          let units = longest(lines);
-          const lineHeight = 1.25;
-          let fontSize = size;
-          if (container?.type === 'rectangle') {
-            const w = Math.max(1, container.width - 12);
-            const h = Math.max(1, container.height - 10);
-            fontSize = Math.min(size, w / units, h / (lineHeight * lines.length));
-            // Wrap long descriptions when a second line buys a larger readable
-            // label. Keep the authored line breaks for subsequent text edits.
-            for (let candidate = Math.min(10, size); candidate > fontSize + 0.5; candidate -= 0.5) {
-              const wrapped = lines.flatMap(line => wrap(line, w / candidate));
-              if (wrapped.length * lineHeight * candidate > h) continue;
-              const widest = longest(wrapped);
-              if (widest * candidate > w) continue;
-              units = widest;
-              lines = wrapped;
-              fontSize = candidate;
-              break;
-            }
-          }
-          const width = units * fontSize;
-          const height = fontSize * lineHeight * lines.length;
-          const id = container ? 'text-' + container.id : 'caption-' + elements.length;
-          if (container) container.boundElements.push({ type: 'text', id });
-          return add('text', id, {
-            groupIds: container?.groupIds ?? [],
-            x: x - (align === 'center' ? width / 2 : align === 'right' ? width : 0),
-            y: y - (container ? height / 2 : fontSize), width, height,
-            strokeColor, fontFamily: 5, fontSize, lineHeight, text: lines.join('\n'), originalText: value,
-            textAlign: align, verticalAlign: container ? 'middle' : 'top',
-            containerId: container?.id ?? null, autoResize: true,
-          });
-        }
-        function caption(el) {
-          const first = children(el)[0];
-          const anchor = attr(el, 'text-anchor');
-          return text(content(el), finite(attr(el, 'x') ?? attr(first, 'x') ?? 0), finite(attr(el, 'y') ?? attr(first, 'y') ?? 0),
-            finite(attr(el, 'font-size') || 12), textColor(el), anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left');
-        }
-
-        function frame(rect, index) {
-          const outline = { ...box(rect), strokeStyle: 'dashed', roundness: { type: 3 } };
-          if (attr(rect, 'data-lifecycle-frame') !== null) {
-            add('rectangle', 'frame-' + index, {
-              ...outline, strokeColor: color('arrow'),
-              opacity: Math.round(100 * finite(attr(rect, 'stroke-opacity') ?? 1)),
-            });
-            return;
-          }
-          const region = has(rect, 'c-region');
-          const security = has(rect, 'c-security-group');
-          const kind = region ? 'cloud' : security ? 'security' : 'lane';
-          const paint = region ? 'sketch-region' : security ? 'sketch-sg' : 'lane';
-          const fill = color(paint + '-fill', color(kind + '-fill'));
-          const boundary = add('rectangle', 'frame-' + index, {
-            ...outline, strokeColor: color(paint + '-stroke', color(kind + '-stroke')),
-            backgroundColor: fill.length === 7 ? fill + '30' : fill,
-          });
-          const title = attr(rect, 'data-composition-frame-label');
-          if (title && !captionValues.has(title)) {
-            text(title, boundary.x + 10, boundary.y + 16, 11, boundary.strokeColor);
-          }
-        }
-
-        function paintedRect(rect, id, kind, fillStyle = 'solid') {
-          const width = finite(attr(rect, 'stroke-width') || 1);
-          return add('rectangle', id, {
-            ...box(rect), roundness: { type: 3 }, fillStyle,
-            strokeColor: color(kind + '-stroke', color('external-stroke')),
-            backgroundColor: color(kind + '-fill', color('external-fill')),
-            // Fractional SVG pen widths can leave empty hachures in the editor.
-            strokeWidth: fillStyle === 'hachure' ? Math.max(1, Math.round(width)) : width || 1,
-          });
-        }
-
-        function changeLabel(change, metadata, el) {
-          const mark = change === 'added' ? '+' : change === 'modified' ? '~' : change === 'removed' ? '−' : '';
-          const value = metadata || content(el);
-          // Without metadata the visible SVG label may already include the badge.
-          if (!mark || (!metadata && (value === mark || value.startsWith(mark + ' ')))) return value;
-          return value ? mark + ' ' + value : mark;
-        }
-
-        function node(group) {
-          const parts = children(group);
-          const rect = parts.find(el => el.tagName === 'rect' && attr(el, 'data-animate') === 'node')
-            || parts.find(el => el.tagName === 'rect' && !has(el, 'c-mask') && attr(el, 'data-tree-stack') === null);
-          const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
-          const id = 'node-' + attr(group, 'data-node-id');
-          const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
-          const detail = attr(group, 'data-node-detail');
-          if (detail) card.customData = { detail };
-          const labels = parts.filter(el => el.tagName === 'text');
-          const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
-          const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
-          const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
-            el !== heading && attr(el, 'data-node-step') === null && (has(el, 't-muted') || !attr(el, 'class'))));
-          const size = finite(attr(heading, 'font-size') || 14);
-          // A Waterfall bar encodes duration and can be narrower than one glyph.
-          // Bind the name in its own column and group it with the unscaled bar
-          // and duration. The full timing description stays on the bar.
-          if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
-            card.groupIds = ['row-' + id];
-            card.customData = { ...card.customData, sublabel };
-            const row = box(parts.find(el => has(el, 'wf-row')));
-            const x = finite(attr(heading, 'x')) - 6;
-            const cell = add('rectangle', 'operation-' + id, {
-              x, y: row.y, width: finite(attr(timeAxis, 'x1')) - x - 4, height: row.height,
-              strokeColor: 'transparent', groupIds: card.groupIds,
-            });
-            text(label, cell.x + cell.width / 2, cell.y + cell.height / 2, size, color('text'), 'center', cell);
-            for (const el of labels) {
-              if (el === heading) continue;
-              const entry = caption(el);
-              if (entry) entry.groupIds = card.groupIds;
-            }
-            return;
-          }
-          const time = labels.find(el => has(el, 'tl-time'));
-          const tag = attr(group, 'data-node-tag');
-          const lines = [time ? content(time) + ' · ' + label : label, sublabel].filter(Boolean);
-          if (tag && !lines.includes(tag) && labels.some(el => content(el) === tag)) lines.push(tag);
-          // ER fields and Class signatures share a baseline across several text
-          // runs. Keep one editable row per baseline inside the bound label.
-          for (const section of parts) {
-            if (attr(section, 'data-er-row') === null && attr(section, 'data-class-compartment') === null) continue;
-            const rows = new Map();
-            for (const run of children(section).filter(el => el.tagName === 'text')) {
-              const y = attr(run, 'y');
-              rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(' '));
-            }
-            const change = attr(section, 'data-er-row') !== null ? attr(section, 'data-change') : null;
-            for (const row of rows.values()) lines.push(changeLabel(change, row));
-          }
-          // Keep one editable bound label. Decorative SVG badges stay out of the
-          // element list, so the label can use the rectangle's whole padded width.
-          const left = attr(group, 'data-node-card') !== null && attr(heading, 'text-anchor') === 'start';
-          text(lines.join('\n'), card.x + (left ? 6 : card.width / 2), card.y + card.height / 2,
-            size, color('text'), left ? 'left' : 'center', card);
-        }
-
-        // Archify's composition points are the route before corner rounding and
-        // crossover masks. Older paths and Waterfall guides carry only SVG commands.
-        function route(path) {
-          const encoded = attr(path, 'data-composition-points');
-          if (encoded) return encoded.split(';').map(pair => {
-            const values = pair.split(',');
-            if (values.length !== 2) throw new Error('Invalid SVG route points.');
-            return values.map(finite);
-          });
-          const d = attr(path, 'data-sk-orig-d') || attr(path, 'd') || '';
-          const tokens = d.match(/[a-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || [];
-          const points = [];
-          let command, x = 0, y = 0;
-          for (let i = 0; i < tokens.length;) {
-            if (/^[a-z]$/i.test(tokens[i])) command = tokens[i++];
-            if (!command || !/^[MLHVQ]$/i.test(command)) throw new Error('Unsupported diagram path.');
-            const relative = command === command.toLowerCase();
-            const originX = relative ? x : 0;
-            const originY = relative ? y : 0;
-            if (/q/i.test(command)) {
-              points.push([originX + finite(tokens[i++]), originY + finite(tokens[i++])]);
-            }
-            if (!/v/i.test(command)) x = originX + finite(tokens[i++]);
-            if (!/h/i.test(command)) y = originY + finite(tokens[i++]);
-            points.push([x, y]);
-          }
-          return points;
-        }
-        function arrowhead(marker) {
-          if (!marker || marker === 'none') return null;
-          // A connector departure dot is decoration, not an Excalidraw arrowhead.
-          if (marker.includes('#edge-port-')) return null;
-          if (marker.includes('#cl-triangle')) return 'triangle_outline';
-          if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
-          if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
-          if (marker.includes('#er-one')) return marker.includes('optional') ? 'cardinality_zero_or_one' : 'cardinality_one';
-          return 'arrow';
-        }
-        function linear(type, id, coords, fields) {
-          if (coords.length < 2) throw new Error('Incomplete diagram route.');
-          const [x, y] = coords[0];
-          const points = coords.map(([px, py]) => [finite(px - x), finite(py - y)]);
-          const span = axis => points.reduce((max, p) => Math.max(max, p[axis]), 0)
-            - points.reduce((min, p) => Math.min(min, p[axis]), 0);
-          return add(type, id, {
-            x, y, width: span(0), height: span(1), points,
-            startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null,
-            lastCommittedPoint: null, ...fields,
-          });
-        }
-        function edgePaint(path, group) {
-          const key = name => attr(path, name) ?? attr(group, name);
-          const variant = tone(path, 'a-') || key('data-edge-variant');
-          const dash = key('stroke-dasharray');
-          const dashed = (dash && dash !== 'none') || ['security', 'dashed', 'return'].includes(variant)
-            || has(path, 'cl-dashed') || key('data-edge-role') === 'return';
-          const hue = tone(path, 'tree-hue-');
-          const stroke = color('arrow-' + variant, color('arrow'));
-          return {
-            strokeStyle: dashed ? 'dashed' : 'solid',
-            strokeWidth: finite(key('data-sk-orig-sw') || key('stroke-width') || 1.5),
-            strokeColor: hue ? color(hue + '-stroke', stroke) : stroke,
-          };
-        }
-        function arrow({ path, group, labels }, index) {
-          if (!path) throw new Error('Missing diagram edge path.');
-          const key = name => attr(path, name) ?? attr(group, name);
-          const id = key('data-edge-id') ? 'edge-' + key('data-edge-id') : 'route-' + (key('data-edge-key') || index);
-          const coords = route(path);
-          let startArrowhead = arrowhead(key('marker-start'));
-          let endArrowhead = arrowhead(key('marker-end'));
-          // The Class renderer reverses the painted bus, but leaves the original
-          // composition points in logical source-to-target order.
-          if (key('data-class-bus') && key('data-composition-points')) [startArrowhead, endArrowhead] = [endArrowhead, startArrowhead];
-          if (!startArrowhead && key('marker-end') === null
-            && !['cl-relationship', 'wf-guide', 'tree-edge'].some(cls => has(path, cls))) endArrowhead = 'arrow';
-          // A smooth spline through right-angle bends can cut through a card.
-          // Excalidraw's elbow arrows keep the original orthogonal segments.
-          const elbowed = coords.length > 2 && coords.every(([x, y], i) =>
-            !i || x === coords[i - 1][0] || y === coords[i - 1][1]);
-          const edge = linear('arrow', id, coords, {
-            startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
-          });
-          const label = labels[0];
-          if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
-          const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
-          for (const extra of labels.slice(1)) {
-            // The classification moves with the Dataflow label. Use its semantic
-            // class because Viewer cleanup removes progressive detail attributes.
-            if (!sequence && has(extra, 't-dim')) lines.push(content(extra));
-            else captions.push(extra);
-          }
-          const value = lines.filter(Boolean).join('\n');
-          if (value) {
-            const size = finite(attr(label, 'font-size') || 11);
-            const center = Math.floor(coords.length / 2);
-            const mid = axis => (coords[center][axis] + coords[Math.floor((coords.length - 1) / 2)][axis]) / 2;
-            const tx = finite(attr(label, 'x') ?? mid(0));
-            const ty = attr(label, 'y') === null ? mid(1) : finite(attr(label, 'y')) - size * 0.35;
-            const bound = text(value, tx, ty, size, label ? textColor(label) : edge.strokeColor, 'center', edge);
-            // Native labels snap to the arrow midpoint. Stagger reciprocal vertical
-            // transitions towards their respective sources so the labels stay legible.
-            if (!edge.width && edge.height && directions.has(JSON.stringify([key('data-edge-to'), key('data-edge-from')]))) {
-              bound.labelPosition = Math.max(0.3, 0.5 - bound.height / edge.height);
-              bound.x = edge.x - bound.width / 2;
-              bound.y = edge.y + edge.points.at(-1)[1] * bound.labelPosition - bound.height / 2;
-            }
-          }
-        }
-
-        function edgeFor(el) {
-          const from = attr(el, 'data-edge-from');
-          const to = attr(el, 'data-edge-to');
-          if (from && to) directions.add(JSON.stringify([from, to]));
-          const index = attr(el, 'data-edge-key');
-          const key = index !== null ? 'index-' + index : attr(el, 'data-edge-id') ? 'id-' + attr(el, 'data-edge-id') : el;
-          if (!edges.has(key)) edges.set(key, { labels: [] });
-          return edges.get(key);
-        }
-        function accent(el, index) {
-          const id = 'accent-' + index;
-          if (el.tagName === 'rect') {
-            paintedRect(el, id, tone(el, 'c-'));
-          } else if (el.tagName === 'path') {
-            linear('line', id, route(el), edgePaint(el));
-          } else {
-            const r = finite(attr(el, 'r'));
-            const fill = tone(el, 't-') ? textColor(el) : color('arrow-emphasis');
-            add('rectangle', id, {
-              x: finite(attr(el, 'cx')) - r, y: finite(attr(el, 'cy')) - r, width: 2 * r, height: 2 * r,
-              strokeColor: fill, backgroundColor: fill, roundness: { type: 3 },
-            });
-          }
-        }
-        function visit(el, edge) {
-          const tag = el.tagName;
-          if (['defs', 'style', 'script', 'metadata', 'symbol', 'marker', 'svg'].includes(tag)
-            || ['data-sketch-art', 'data-tree-toggle', 'data-tree-expand-all', 'data-ambient-flow-overlay']
-              .some(name => attr(el, name) !== null)) return;
-          if (tag === 'g' && attr(el, 'data-node-id') !== null) {
-            nodes.push(el);
-            return;
-          }
-          if (tag === 'g' && attr(el, 'data-edge-from') !== null) {
-            edge = edgeFor(el);
-            edge.group = el;
-          }
-          if (tag === 'g' && attr(el, 'data-legend-semantic-kind') !== null) {
-            const swatch = children(el).find(item => item.tagName === 'circle'
-              || (item.tagName === 'rect' && tone(item, 'c-')) || (item.tagName === 'path' && tone(item, 'a-')));
-            if (swatch) accents.push(swatch);
-          }
-          if (tag === 'rect' && (attr(el, 'data-lifecycle-frame') !== null
-            || ['c-region', 'c-security-group', 'c-lane', 'tl-lane'].some(cls => has(el, cls)))) {
-            frames.push(el);
-          } else if (sequence && tag === 'rect' && el.parentNode === svg && tone(el, 'c-') && !has(el, 'c-mask')) {
-            accents.push(el);
-          } else if (tag === 'path' && (edge || attr(el, 'data-edge-from') !== null || attr(el, 'data-composition-edge-from') !== null || has(el, 'tree-edge'))) {
-            (edge || edgeFor(el)).path = el;
-          } else if (tag === 'text') {
-            (edge ? edge.labels : captions).push(el);
-          } else if (tag === 'line' && ['tl-lane-line', 'tl-stem', 'tl-axis', 'wf-axis'].some(cls => has(el, cls))) {
-            guides.push([[finite(attr(el, 'x1')), finite(attr(el, 'y1'))], [finite(attr(el, 'x2')), finite(attr(el, 'y2'))]]);
-          } else if (sequence && tag === 'path' && el.parentNode === svg && has(el, 'a-default') && attr(el, 'stroke-dasharray')) {
-            guides.push(route(el));
-          }
-          if (tag === 'g' || tag === 'a') {
-            for (const child of children(el)) visit(child, edge);
-          }
-        }
-        const roots = children(svg);
-        const timeAxis = roots.find(el => has(el, 'wf-axis'));
-        for (const el of roots) visit(el);
-        if (!nodes.length) throw new Error('The diagram SVG contains no Archify nodes.');
-        const captionValues = new Set(captions.map(el => content(el)));
-        frames.forEach(frame);
-        guides.forEach((points, index) => linear('line', 'guide-' + index, points, {
-          strokeColor: color('lane-stroke'), strokeStyle: sequence ? 'dashed' : 'solid',
-          roughness: 0,
-        }));
-        accents.forEach(accent);
-        Array.from(edges.values()).forEach(arrow);
-        nodes.forEach(node);
-        const title = content(roots.find(el => el.tagName === 'title'));
-        if (title && !captionValues.has(title)) {
-          const [x, y] = (attr(svg, 'viewBox') || '0 0').trim().split(/[\s,]+/).map(finite);
-          text(title, x + 24, y - 16, 22, color('text'));
-        }
-        captions.forEach(caption);
-        return {
-          type: 'excalidraw', version: 2, source: 'https://archify.si', elements,
-          appState: { viewBackgroundColor: color('bg', '#ffffff'), gridSize: null }, files: {},
-        };
-      }
+/* ARCHIFY:EXCALIDRAW_SCENE */
       // END bundled excalidrawScene
 
       // The shared converter consumes absolute SVG geometry and semantic
@@ -981,8 +527,8 @@
           // Plates are translated as a unit, including wrapped text runs.
           // The converter reads absolute label anchors, ignoring transforms.
           if (part.matches('g[transform]') && !part.querySelector('path')) {
-            var shift = part.transform.baseVal.consolidate().matrix;
-            part.querySelectorAll('text, tspan').forEach(function (el) {
+            var shift = part.transform?.baseVal?.consolidate()?.matrix;
+            if (shift) part.querySelectorAll('text, tspan').forEach(function (el) {
               if (el.hasAttribute('x')) el.setAttribute('x', Number(el.getAttribute('x')) + shift.e);
               if (el.hasAttribute('y')) el.setAttribute('y', Number(el.getAttribute('y')) + shift.f);
             });
@@ -1386,14 +932,16 @@
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var governor = Archify.motionGovernor;
-        var sequence = governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null;
+        var plan = governor && governor.recordingPlan ? governor.recordingPlan()
+          : (governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null);
         var timeScale = (governor && governor.timeScale) || 1;
-        // Without a caller duration, capture the scaled Sequence cycle or the
-        // scaled default length. A caller duration stays exact; a Sequence
-        // cycle is fitted into it so handoffs and the final arrival stay visible.
-        var duration = Math.max(250, Number(options.duration) || (sequence ? sequence.cycle * 1000 : MOTION_DURATION) * timeScale);
-        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
-        var clockScale = sequence ? 1 : timeScale;
+        // Without a caller duration, capture the scaled choreography cycle
+        // (Sequence or Lifecycle walk) or the scaled default length. A caller
+        // duration stays exact; a planned cycle is fitted into it so handoffs
+        // and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (plan ? plan.cycle * 1000 : MOTION_DURATION) * timeScale);
+        var secondsPerPlanSecond = plan ? duration / (1000 * plan.cycle) : 1;
+        var clockScale = plan ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -1435,8 +983,8 @@
           }
 
           var edges = Array.prototype.slice.call(root.querySelectorAll('[data-animate="edge"]')).map(function (element, index) {
-            var cue = sequence && sequence.edges.get(element);
-            if (sequence && !cue) return null;
+            var cue = plan && plan.edges.get(element);
+            if (plan && !cue) return null;
             var computed = getComputedStyle(element);
             return {
               points: samplesFor(element),
@@ -1447,23 +995,25 @@
             };
           }).filter(function (edge) { return edge && edge.points.length > 1; });
 
-          var nodeSelector = sequence ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
+          var nodeSelector = plan ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
           var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
-            var wrapper = sequence ? element.closest('[data-node-id]') : element;
+            var wrapper = plan ? element.closest('[data-node-id]') : element;
             if (!wrapper) return null;
+            var windows = plan && plan.nodes[wrapper.getAttribute('data-node-id')];
+            if (plan && !(windows && windows.length)) return null;
             var box;
             try { box = element.getBBox(); } catch (_) { return null; }
             var painted = element.querySelector('[class*="c-"]') || element;
             var computed = getComputedStyle(painted);
-            var windows = sequence && sequence.nodes[wrapper.getAttribute('data-node-id')];
             return {
               x: box.x,
               y: box.y,
               width: box.width,
               height: box.height,
               color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
-              pulses: sequence ? (windows || []).map(function (window) {
-                return { delay: window.start * secondsPerPlanSecond, duration: 0.35 * secondsPerPlanSecond };
+              pulses: plan ? windows.map(function (window) {
+                var span = Math.max(0.35, Number.isFinite(window.end) ? window.end - window.start : 0);
+                return { delay: window.start * secondsPerPlanSecond, duration: span * secondsPerPlanSecond };
               }) : [{ delay: Math.min(12, authoredStep(element, index)) * 0.16, duration: 2.6 }]
             };
           }).filter(Boolean);
@@ -1607,8 +1157,24 @@
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var capturing = true;
+                var awaitingChunk = false;
+                var flushDelayMs = 120;
+                var emptyChunkGraceMs = 1200;
+                function stopRecorder() {
+                  if (settled || !recorder || recorder.state === 'inactive') return;
+                  awaitingChunk = false;
+                  try { recorder.stop(); }
+                  catch (error) { finish(error); }
+                }
+                function requestCanvasFrame() {
+                  if (!stream || typeof stream.getVideoTracks !== 'function') return;
+                  stream.getVideoTracks().forEach(function (track) {
+                    try { if (track && typeof track.requestFrame === 'function') track.requestFrame(); } catch (_) {}
+                  });
+                }
                 function draw(now) {
-                  if (settled) return;
+                  if (settled || !capturing) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
                     drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
@@ -1616,7 +1182,13 @@
                   } catch (error) { finish(error); }
                 }
                 recorder.ondataavailable = function (event) {
-                  if (!settled && event.data && event.data.size) chunks.push(event.data);
+                  if (settled || !event.data || !event.data.size) return;
+                  chunks.push(event.data);
+                  if (awaitingChunk) {
+                    awaitingChunk = false;
+                    clearTimeout(flushTimer);
+                    flushTimer = setTimeout(stopRecorder, 0);
+                  }
                 };
                 recorder.onerror = function (event) {
                   finish(event.error || exportError('viewer.export.error.mediaRecorder'));
@@ -1636,14 +1208,20 @@
                 raf = requestAnimationFrame(draw);
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === 'inactive') return;
+                  // Stop drawing once duration elapses so encoder drain never
+                  // paints extra frames past the requested timeline.
+                  capturing = false;
+                  cancelAnimationFrame(raf);
+                  raf = 0;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
+                  requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}
                   if (settled) return;
-                  flushTimer = setTimeout(function () {
-                    if (settled) return;
-                    try { if (recorder.state !== 'inactive') recorder.stop(); }
-                    catch (error) { finish(error); }
-                  }, 120);
+                  // If software encoding has not emitted any chunk yet at the end
+                  // of duration, wait up to a bounded grace window and stop as soon
+                  // as the first non-empty chunk arrives.
+                  awaitingChunk = chunks.length === 0;
+                  flushTimer = setTimeout(stopRecorder, awaitingChunk ? emptyChunkGraceMs : flushDelayMs);
                 }, duration);
               } catch (error) { finish(error); }
             };
@@ -1657,6 +1235,7 @@
 
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
+      var shortcutOrigin = null;
       var routeShareItem = menu.querySelector('button[data-action="route-share-card"]');
       var reachShareItem = menu.querySelector('button[data-action="reach-share-card"]');
       var items = function () {
@@ -1722,33 +1301,83 @@
       toastEl.setAttribute('role', 'status');
       document.body.appendChild(toastEl);
       var toastTimer = null;
+      var toastFrame = null;
 
-      function toast(msg) {
+      function toast(msg, isError) {
+        if (toastFrame !== null) {
+          cancelAnimationFrame(toastFrame);
+          toastFrame = null;
+        }
+        clearTimeout(toastTimer);
+        toastTimer = null;
+        toastEl.setAttribute('role', isError ? 'alert' : 'status');
+        if (isError) {
+          toastEl.setAttribute('data-tone', 'error');
+          toastEl.style.maxWidth = 'min(32rem, calc(100vw - 2rem))';
+          toastEl.style.whiteSpace = 'normal';
+          toastEl.style.borderColor = 'var(--security-stroke, #fb7185)';
+        } else {
+          toastEl.removeAttribute('data-tone');
+          toastEl.style.maxWidth = '';
+          toastEl.style.whiteSpace = '';
+          toastEl.style.borderColor = '';
+        }
         toastEl.textContent = '';
-        requestAnimationFrame(function () {
+        toastEl.classList.remove('show');
+        toastFrame = requestAnimationFrame(function () {
+          toastFrame = null;
           toastEl.textContent = msg;
           toastEl.classList.add('show');
+          toastTimer = setTimeout(function () {
+            toastTimer = null;
+            toastEl.classList.remove('show');
+          }, isError ? 4500 : 1500);
         });
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1500);
       }
 
-      function open(focusLast) {
+      function toastError(msg) {
+        toast(msg, true);
+      }
+
+      function syncToolbarBottom() {
+        var bottom = btn.closest('.toolbar').getBoundingClientRect().bottom;
+        menu.style.setProperty('--toolbar-bottom', bottom + 'px');
+      }
+
+      function open(focusLast, origin) {
+        shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
         if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
         if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
         syncRouteShareItem();
         syncReachShareItem();
+        syncToolbarBottom();
+        window.addEventListener('scroll', syncToolbarBottom, { passive: true });
+        window.addEventListener('resize', syncToolbarBottom);
         menu.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
         var available = items().filter(function (i) { return !i.hidden && !i.disabled; });
         var target = focusLast ? available[available.length - 1] : available[0];
         if (target) target.focus();
       }
-      function close(focusTrigger) {
+      function close(restoreFocus) {
+        window.removeEventListener('scroll', syncToolbarBottom);
+        window.removeEventListener('resize', syncToolbarBottom);
         menu.classList.remove('open');
         btn.setAttribute('aria-expanded', 'false');
-        if (focusTrigger) btn.focus();
+        var origin = shortcutOrigin;
+        shortcutOrigin = null;
+        if (!restoreFocus) return;
+        // The E shortcut can be used while the toolbar is offscreen.
+        if (origin && origin !== document.body && origin.isConnected && !origin.disabled) {
+          var rect = origin.getBoundingClientRect();
+          if (rect.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+              rect.right > 0 && rect.left < innerWidth && getComputedStyle(origin).visibility === 'visible') {
+            origin.focus({ preventScroll: true });
+            if (document.activeElement === origin) return;
+          }
+        }
+        btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
 
@@ -1776,7 +1405,7 @@
 
       // Keyboard navigation inside the menu.
       //   Menu items: Up/Down, Home/End.
-      //   Esc closes + returns focus to trigger; Tab closes.
+      //   Esc closes + restores focus to the opener; Tab closes.
       menu.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
         if (e.key === 'Tab')    { close(false); return; }
@@ -1850,7 +1479,7 @@
             toast(viewerText('viewer.export.webmUnavailable'));
             return;
           }
-          alert(viewerText('viewer.export.failed', { message: message }));
+          toastError(viewerText('viewer.export.failed', { message: message }));
         });
       }
 
@@ -1872,7 +1501,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.routeFailed', { message: message }));
+          toastError(viewerText('viewer.export.routeFailed', { message: message }));
         });
       }
 
@@ -1896,7 +1525,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.reachFailed', { message: message }));
+          toastError(viewerText('viewer.export.reachFailed', { message: message }));
         });
       }
 
@@ -1961,7 +1590,7 @@
         close(true);
         clearExportReceipt();
         if (!canCopyImage()) {
-          alert(viewerText('viewer.export.clipboardUnsupported.short'));
+          toastError(viewerText('viewer.export.clipboardUnsupported.short'));
           return;
         }
         var blobPromise = rasterize('png');
@@ -1969,7 +1598,7 @@
           toast(viewerText('viewer.export.copiedPng'));
         }).catch(function (err) {
           console.error(err);
-          alert(viewerText('viewer.export.copyFailed', {
+          toastError(viewerText('viewer.export.copyFailed', {
             message: exportMessage(err)
           }));
         });

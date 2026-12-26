@@ -1,4 +1,5 @@
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
+import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import {
   applyNodeRelabel,
   attachNodeMetricMarkup,
@@ -10,35 +11,22 @@ import {
   markEdgePathLength,
   prepareStageSvg,
   serializeXmlNode,
+  textUnits,
   visitAst,
 } from './component-stage.mjs';
 import { failChoreography, validatePlanAgainstParts } from './choreography-plan.mjs';
 import { highlightSourceLines } from './code-highlight.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
+import {
+  CANVAS_HEIGHT, CANVAS_WIDTH, CAPTION_BAND_BOTTOM, PLOT, VIEWPORT,
+  CODE_DIVIDER_X, CODE_FONT_FAMILY, CODE_TEXT_X, CODE_WIDTH, CODE_X, CODE_Y, STORY_FONT_FALLBACK,
+  StoryTimeline, easedProgress, fitCamera, fitFontSize, formatTransform,
+} from './story-primitives.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, compileColorMix, loadViewerStyles, parseColor, resolveThemeVariables, svgMetadata } from './svg-bake.mjs';
 
-export const CANVAS_WIDTH = 960;
-export const CANVAS_HEIGHT = 560;
-export const CAPTION_BAND_BOTTOM = 104;
-const VIEWPORT = { x: 18, y: 112, width: 924, height: 432 };
-const PLOT = { x: 38, y: 124, w: 884, h: 400 };
+export { CANVAS_HEIGHT, CANVAS_WIDTH, CAPTION_BAND_BOTTOM };
+
 const LEFT_PLOT = { x: 28, y: 140, w: 440, h: 370 };
 const DETAIL_CONTEXT_OPACITY = 0.16;
-const CODE_X = 530;
-const CODE_Y = 144;
-const CODE_DIVIDER_X = 506;
-const CODE_WIDTH = 396;
-const CODE_FONT_FAMILY = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
-const STORY_FONT_FALLBACK = "'JetBrains Mono', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif";
-
-function textUnits(text) {
-  return [...String(text ?? '')].reduce((sum, ch) => sum + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.58), 0);
-}
-
-function fitFontSize(text, maxWidth, preferred, minimum) {
-  const units = Math.max(1, textUnits(text));
-  const raw = maxWidth / units;
-  return Math.max(minimum, Math.min(preferred, Math.floor(raw * 10) / 10));
-}
 
 function wrapLines(text, maxWidth, fontSize) {
   const raw = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -82,16 +70,28 @@ function layoutCaptionBody(body, maxWidth, subject) {
   return null;
 }
 
-function fitCamera(box, area, maxScale = 2) {
-  const scale = Math.min(maxScale, area.w / (box.width + 28), area.h / (box.height + 28));
-  return {
-    scale,
-    x: area.x + area.w / 2 - (box.x + box.width / 2) * scale,
-    y: area.y + area.h / 2 - (box.y + box.height / 2) * scale,
-  };
+// The camera that participant cards follow: the diagram camera, except that it never lifts the row above the plot.
+function headerCamera(part, camera) {
+  if (!part.headerRow) return camera;
+  return { ...camera, y: Math.max(camera.y, PLOT.y - part.headerRow.y * camera.scale) };
 }
 
-const formatTransform = (camera) => `translate(${camera.x.toFixed(3)}px,${camera.y.toFixed(3)}px) scale(${camera.scale.toFixed(5)})`;
+// A pinned view animates its camera as numbers on the view group: x, y and scale, plus h, the y of the participant row.
+function cameraVariables(part, camera, flag = '') {
+  const numbers = { x: camera.x.toFixed(3), y: camera.y.toFixed(3), s: camera.scale.toFixed(5), h: headerCamera(part, camera).y.toFixed(3) };
+  return Object.entries(numbers).map(([name, value]) => `--cam-${name}:${value}${flag}`).join(';');
+}
+
+// Both layers of a pinned view read the same numbers, so they cannot drift apart. Unregistered, the numbers would step
+// between keyframes instead of easing.
+function pinnedCameraCss(views) {
+  if (!views.length) return [];
+  const pose = (y) => `transform:translate(calc(var(--cam-x)*1px),calc(var(--cam-${y})*1px)) scale(var(--cam-s));transform-origin:0 0`;
+  return [
+    ...['x', 'y', 's', 'h'].map((name) => `@property --cam-${name}{syntax:"<number>";inherits:true;initial-value:0}`),
+    ...views.flatMap((view) => [`#camera-${view}{${pose('y')}}`, `#pin-window-${view},#headers-${view}{${pose('h')}}`]),
+  ];
+}
 
 function relativeLuminance(color) {
   const channels = parseColor(color).slice(0, 3).map(channel => {
@@ -142,155 +142,6 @@ function storyStageColors(styles, theme, preset) {
     ...Object.entries(palette).map(([name, color]) => [`--story-${name}`, color]),
     ...Object.entries(code).map(([name, color]) => [`--story-code-${name}`, color]),
   ]);
-}
-
-function parseStyleDeclarations(styleText) {
-  const decls = new Map();
-  for (const part of String(styleText || '').split(';')) {
-    const colon = part.indexOf(':');
-    if (colon === -1) continue;
-    decls.set(part.slice(0, colon).trim(), part.slice(colon + 1).trim());
-  }
-  return decls;
-}
-
-function easedProgress(easing, progress) {
-  if (progress <= 0 || progress >= 1) return progress;
-  if (easing === 'step-end') return 0;
-  const controls = /^cubic-bezier\(([^)]+)\)$/.exec(easing)?.[1].split(',').map(Number);
-  if (!controls || controls.length !== 4 || !controls.every(Number.isFinite)) return progress;
-  const curve = (t, a, b) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t ** 2 * b + t ** 3;
-  let low = 0, high = 1;
-  for (let i = 0; i < 24; i++) {
-    const mid = (low + high) / 2;
-    if (curve(mid, controls[0], controls[2]) < progress) low = mid;
-    else high = mid;
-  }
-  return curve((low + high) / 2, controls[1], controls[3]);
-}
-
-function interpolateCssValue(prop, a, b, alpha, easing) {
-  if (a === b || alpha <= 0) return a;
-  if (alpha >= 1) return b;
-  if (easing === 'step-end' || prop === 'marker-end') return a;
-  const numA = Number(a);
-  const numB = Number(b);
-  if (Number.isFinite(numA) && Number.isFinite(numB)) {
-    return String(Number((numA + (numB - numA) * alpha).toFixed(4)));
-  }
-  const pctA = /^(-?[\d.]+)%$/.exec(a);
-  const pctB = /^(-?[\d.]+)%$/.exec(b);
-  if (pctA && pctB) {
-    return `${(Number(pctA[1]) + (Number(pctB[1]) - Number(pctA[1])) * alpha).toFixed(3)}%`;
-  }
-  if (prop === 'transform') {
-    const numsA = a.match(/-?[\d.]+/g)?.map(Number);
-    const numsB = b.match(/-?[\d.]+/g)?.map(Number);
-    if (numsA && numsB && numsA.length === numsB.length && a.replace(/-?[\d.]+/g, '#') === b.replace(/-?[\d.]+/g, '#')) {
-      let i = 0;
-      return a.replace(/-?[\d.]+/g, () => {
-        const va = numsA[i];
-        const vb = numsB[i];
-        i += 1;
-        return Number((va + (vb - va) * alpha).toFixed(4));
-      });
-    }
-  }
-  return alpha < 0.5 ? a : b;
-}
-
-class StoryTimeline {
-  constructor(duration, iteration, theme, switchable) {
-    this.duration = duration;
-    this.iteration = iteration;
-    this.theme = theme;
-    this.root = switchable ? 'svg[data-story-switchable]' : `svg[data-theme="${theme}"][data-archify-bake]`;
-    this.keyframesCss = [];
-    this.tracks = new Map();
-    this.index = 0;
-  }
-
-  add(selector, channel, points, ease = 'cubic-bezier(.65,0,.35,1)') {
-    if (!this.tracks.has(selector)) this.tracks.set(selector, new Map());
-    const channels = this.tracks.get(selector);
-    const existing = channels.get(channel);
-    if (!existing) {
-      channels.set(channel, { points: [...points], ease });
-      return;
-    }
-    const anchor = points.find((p, idx) => idx > 0 && p.styleText !== points[0].styleText);
-    const startIndex = anchor ? Math.max(0, points.indexOf(anchor) - 1) : 0;
-    const anchorTime = points[startIndex].t;
-    const kept = existing.points.filter((p) => p.t < anchorTime - 0.0001);
-    const holdValue = kept.at(-1)?.styleText;
-    const spliced = points.slice(startIndex).map((p, idx) => (idx === 0 && holdValue ? { ...p, styleText: holdValue } : p));
-    existing.points = [...kept, ...spliced];
-  }
-
-  copyIdTracks(idMap) {
-    for (const [selector, channels] of [...this.tracks]) {
-      const mapped = selector.replace(/#([A-Za-z0-9_.:-]+)/g, (match, id) => idMap.has(id) ? `#${idMap.get(id)}` : match);
-      if (mapped === selector) continue;
-      for (const [channel, { points, ease }] of channels) this.add(mapped, channel, points, ease);
-    }
-  }
-
-  emitCss() {
-    const bindings = [];
-    for (const [selector, channels] of this.tracks.entries()) {
-      const anims = [];
-      for (const { points, ease } of channels.values()) {
-        const sorted = [...points].sort((a, b) => a.t - b.t);
-        const name = `sf-${this.theme}-${this.index++}`;
-        const stops = sorted.map(({ t, styleText, easing }) => {
-          const pct = `${((Math.max(0, Math.min(this.duration, t)) / this.duration) * 100).toFixed(5)}%`;
-          return `${pct}{${styleText};animation-timing-function:${easing || ease}}`;
-        }).join('');
-        this.keyframesCss.push(`@keyframes ${name}{${stops}}`);
-        anims.push(`${name} ${this.duration}s linear ${this.iteration}`);
-      }
-      bindings.push(`${this.root} :is(${selector}){animation:${anims.join(',')}}`);
-    }
-    return [...this.keyframesCss, ...bindings];
-  }
-
-  // Evaluates every track at fixed timestamp `t` so static keyframe SVGs require zero animation.
-  sampleCssAt(t) {
-    const time = Math.max(0, Math.min(this.duration, t));
-    const rules = [];
-    for (const [selector, channels] of this.tracks.entries()) {
-      const merged = new Map();
-      for (const { points, ease } of channels.values()) {
-        const sorted = [...points].sort((a, b) => a.t - b.t);
-        if (!sorted.length) continue;
-        let p0 = sorted[0];
-        let p1 = sorted[sorted.length - 1];
-        for (let i = 0; i < sorted.length - 1; i += 1) {
-          if (time >= sorted[i].t && time <= sorted[i + 1].t) {
-            p0 = sorted[i];
-            p1 = sorted[i + 1];
-            break;
-          }
-        }
-        if (time <= sorted[0].t) p1 = p0;
-        else if (time >= sorted.at(-1).t) p0 = sorted.at(-1);
-        const span = p1.t - p0.t;
-        const alpha = span > 0 ? Math.max(0, Math.min(1, (time - p0.t) / span)) : 1;
-        const declA = parseStyleDeclarations(p0.styleText);
-        const declB = parseStyleDeclarations(p1.styleText);
-        const easing = p0.easing || ease;
-        for (const prop of new Set([...declA.keys(), ...declB.keys()])) {
-          const valA = declA.get(prop) ?? declB.get(prop);
-          const valB = declB.get(prop) ?? declA.get(prop);
-          merged.set(prop, interpolateCssValue(prop, valA, valB, easedProgress(easing, alpha), easing));
-        }
-      }
-      if (merged.size) {
-        rules.push(`${selector}{${[...merged.entries()].map(([k, v]) => `${k}:${v}!important`).join(';')}}`);
-      }
-    }
-    return rules;
-  }
 }
 
 function wrapSourceLines(text, maxUnits = 27.5) {
@@ -398,7 +249,7 @@ function buildDetailMarkup(detail, detailIndex, totalDetails, timeline, duration
       cursor = end;
     }
     code += escapeXml(row.text.slice(cursor));
-    content += `<text x="${CODE_X + 34}" y="${yy}" font-size="${font}" fill="${palette.text}" xml:space="preserve" style="font-family:${CODE_FONT_FAMILY};white-space:pre">${code}</text>`;
+    content += `<text x="${CODE_TEXT_X}" y="${yy}" font-size="${font}" fill="${palette.text}" xml:space="preserve" style="font-family:${CODE_FONT_FAMILY};white-space:pre">${code}</text>`;
   });
 
   const inAt = Math.min(duration, detail.start + 0.5);
@@ -613,13 +464,41 @@ function pathBounds(d) {
   return { x: minX, y: minY, width: Math.max(1, Math.max(...xs) - minX), height: Math.max(1, Math.max(...ys) - minY) };
 }
 
+// A node's card with the badge row that sits on its top edge.
+function cardBox(node) {
+  return { x: node.x, y: node.y - 12, width: node.width, height: node.height + 12 };
+}
+
 // Visual box of a node for camera framing. Sequence participants own their lifeline below the head box.
 function nodeFrameBox(part, node) {
-  const box = { x: node.x, y: node.y - 12, width: node.width, height: node.height + 12 };
+  const box = cardBox(node);
   if (part.type === 'sequence' && part.contentBox) {
     box.height = Math.max(box.height, part.contentBox.y + part.contentBox.height - box.y);
   }
   return box;
+}
+
+// Camera framing that keeps a participant's column but only the time span of `messages`, with room above for the pinned row.
+function belowHeaderRow(part, column, messages) {
+  const reserve = part.headerRow.height + PINNED_HEADER_GAP;
+  return { x: column.x, width: column.width, y: messages.y - reserve, height: messages.height + reserve };
+}
+
+// Visual box of a sequence message with its label and note. Edge ids repeat when messages share endpoints, so match the key.
+function messageBounds(part, route) {
+  const group = route.key !== undefined
+    && visitAst(part.svgNode).find((el) => el.tagName === 'g' && attr(el, 'data-edge-key') === route.key);
+  const boxes = [pathBounds(route.d)];
+  for (const el of visitAst(group)) {
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((name) => Number(attr(el, name)));
+    if (el.tagName === 'rect') boxes.push({ x, y, width, height });
+    if (el.tagName !== 'text') continue;
+    const lines = visitAst(el).filter((line) => line.nodeName === '#text').map((line) => minimumNodeTextWidth(line.value, Number(attr(el, 'font-size'))));
+    const textWidth = Math.max(0, ...lines);
+    const before = { middle: textWidth / 2, end: textWidth }[attr(el, 'text-anchor')] ?? 0;
+    boxes.push({ x: x - before, y, width: textWidth, height: visitAst(el).reduce((sum, line) => sum + (Number(attr(line, 'dy')) || 0), 4) });
+  }
+  return boundsOf(boxes.filter(Boolean));
 }
 
 // Edges and nodes that a step actively narrates: focused nodes, detail nodes, traced edges and their endpoints.
@@ -642,10 +521,10 @@ function stepNarration(plan, part, view, win, { includeFocus = true } = {}) {
       edges.add(route.id);
       if (route.from != null) nodes.add(route.from);
       if (route.to != null) nodes.add(route.to);
-      const box = pathBounds(route.d);
+      const box = part.headerRow ? messageBounds(part, route) : pathBounds(route.d);
       if (box) edgeBoxes.push(box);
       const ends = [route.from, route.to].map((id) => part.nodes.find((n) => n.id === id)).filter((n) => n && Number.isFinite(n.x));
-      const hopBoxes = [...(box ? [box] : []), ...ends.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height }))];
+      const hopBoxes = [...(box ? [box] : []), ...ends.map((n) => (part.headerRow ? belowHeaderRow(part, n, box) : { x: n.x, y: n.y, width: n.width, height: n.height }))];
       if (hopBoxes.length) hops.push({ t: trace.times[i], travel: trace.travel ?? 1.4, box: boundsOf(hopBoxes) });
     }
   }
@@ -656,6 +535,8 @@ function stepNarration(plan, part, view, win, { includeFocus = true } = {}) {
 // Below this scale native labels stop being readable at 960px; the camera crops instead of shrinking further.
 const MIN_FOCUS_SCALE = 0.5;
 const MAX_FOCUS_SCALE = 1.55;
+const PINNED_HEADER_GAP = 14;
+const HEADER_EDGE_INSET = 4;
 
 function focusCamera(selection, anchor, area) {
   const pad = 14;
@@ -677,6 +558,40 @@ function focusCamera(selection, anchor, area) {
   const cx = axis(selection.x, selection.width, anchor.x, anchor.width, area.w);
   const cy = axis(selection.y, selection.height, anchor.y, anchor.height, area.h);
   return { scale, x: area.x + area.w / 2 - cx * scale, y: area.y + area.h / 2 - cy * scale };
+}
+
+// Pans, and zooms out when it must, until the frame edges fall between participant cards instead of cutting through one.
+// The cards inside `box` stay in frame. All cards together always qualify, so a camera is always found.
+function frameWholeHeaders(part, camera, box, area) {
+  const cards = [...part.nodes].sort((a, b) => a.x - b.x);
+  const right = (card) => card.x + card.width;
+  const frame = { left: VIEWPORT.x, right: area === LEFT_PLOT ? CODE_DIVIDER_X : VIEWPORT.x + VIEWPORT.width };
+  const inner = {
+    left: frame.left + HEADER_EDGE_INSET,
+    right: frame.right - HEADER_EDGE_INSET,
+  };
+  const centerX = area.x + area.w / 2;
+  const centerY = area.y + area.h / 2;
+  let best = null;
+  for (let first = 0; first < cards.length; first += 1) {
+    for (let last = first; last < cards.length; last += 1) {
+      const start = Math.min(cards[first].x, box.x);
+      const end = Math.max(right(cards[last]), box.x + box.width);
+      const before = cards[first - 1];
+      const after = cards[last + 1];
+      if ((before && right(before) > start) || (after && after.x < end)) continue;
+      const scale = Math.min(camera.scale, (inner.right - inner.left) / (end - start));
+      const lowest = Math.max(inner.left - start * scale, after ? frame.right + HEADER_EDGE_INSET - after.x * scale : -Infinity);
+      const highest = Math.min(inner.right - end * scale, before ? frame.left - HEADER_EDGE_INSET - right(before) * scale : Infinity);
+      if (lowest > highest + 0.001) continue;
+      const centered = centerX - ((centerX - camera.x) / camera.scale) * scale;
+      const x = Math.min(highest, Math.max(lowest, centered));
+      const shift = Math.abs(x - centered);
+      if (best && (scale < best.scale || (scale === best.scale && shift >= best.shift))) continue;
+      best = { scale, shift, x, y: centerY - ((centerY - camera.y) / camera.scale) * scale };
+    }
+  }
+  return { scale: best.scale, x: best.x, y: best.y };
 }
 
 function viewEntranceAt(plan, view) {
@@ -708,11 +623,13 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
       : win;
     const narration = stepNarration(plan, part, op.view, opWin, { includeFocus: false });
     const selected = [...narration.edgeBoxes];
+    const messages = part.headerRow && selected.length ? boundsOf(selected) : null;
+    const frameBox = (node) => (messages ? belowHeaderRow(part, node, messages) : nodeFrameBox(part, node));
     const frameNode = (nodeId) => {
       const node = part.nodes.find((n) => n.id === nodeId);
       if (!node || !Number.isFinite(node.x)) return;
-      selected.push(nodeFrameBox(part, node));
-      for (const extra of part.extraBoxes.filter((b) => b.id === nodeId)) selected.push(extra);
+      selected.push(frameBox(node));
+      for (const extra of part.extraBoxes.filter((b) => b.id === nodeId)) selected.push(messages ? frameBox(extra) : extra);
     };
     op.nodes.forEach(frameNode);
     // Trace endpoints and active detail nodes of this beat stay in frame, not other timed focus ops.
@@ -720,7 +637,7 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
     const selection = boundsOf(selected);
     const activeDetails = plan.details.filter((d) => d.view === op.view && d.start < opWin.end && d.end > opWin.start);
     const detailNodes = activeDetails.flatMap((d) => d.nodes);
-    const anchorBoxes = detailNodes.map((id) => part.nodes.find((n) => n.id === id)).filter(Boolean).map((n) => nodeFrameBox(part, n));
+    const anchorBoxes = detailNodes.map((id) => part.nodes.find((n) => n.id === id)).filter(Boolean).map(frameBox);
     const anchor = anchorBoxes.length ? boundsOf(anchorBoxes) : selection;
     // When a code panel is active during this beat, frame inside LEFT_PLOT so the opaque code
     // backdrop never covers focused nodes or labels (even if focus.area was explicitly "center").
@@ -738,8 +655,11 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
       const spansView = selection.width >= part.contentBox.width * 0.75 || selection.height >= part.contentBox.height * 0.75;
       if (spansView && nextCamera.scale <= overview.scale * 1.15) nextCamera = overview;
     }
+    const settle = (camera, box) => (part.headerRow ? frameWholeHeaders(part, camera, box, area) : camera);
+    // A camera closer than the full fit has cropped onto the anchor.
+    nextCamera = settle(nextCamera, nextCamera.scale > fitSelection.scale ? anchor : selection);
     const follow = cropped && sequential
-      ? narration.hops.filter((h) => h.t < opWin.end).map((h) => ({ t: h.t, camera: focusCamera(selection, h.box, area), travel: h.travel }))
+      ? narration.hops.filter((h) => h.t < opWin.end).map((h) => ({ t: h.t, camera: settle(focusCamera(selection, h.box, area), h.box), travel: h.travel }))
       : [];
     const firstCamera = follow.length ? follow[0].camera : nextCamera;
     const prevCamera = cameraMoves[op.view].at(-1).camera;
@@ -773,7 +693,8 @@ function applyFocusCameraTracks(plan, parts, cameras, timeline, duration) {
   for (const [viewId, points] of Object.entries(cameraMoves)) {
     if (points.length <= 1) continue;
     points.push({ t: duration, camera: points.at(-1).camera });
-    timeline.add(`#camera-${viewId}`, 'transform', points.map((p) => ({ t: p.t, styleText: `transform:${formatTransform(p.camera)}` })));
+    if (parts[viewId].headerRow) timeline.add(`#view-${viewId}`, 'camera', points.map((p) => ({ t: p.t, styleText: cameraVariables(parts[viewId], p.camera) })));
+    else timeline.add(`#camera-${viewId}`, 'transform', points.map((p) => ({ t: p.t, styleText: `transform:${formatTransform(p.camera)}` })));
   }
   return cameraMoves;
 }
@@ -1116,11 +1037,25 @@ function buildTraceTokenLayers(plan, parts, timeline, staticCss, duration, palet
   return tokenMarkupByView;
 }
 
+// Splits the participant cards into their own layer and clips the messages to the window beneath them.
+function splitPinnedHeaders(part, view, camera, stageOpacity, tokens) {
+  const { svgNode, headerRow, viewBox: [x, y, width, height] } = part;
+  const isHeader = (child) => visitAst(child).some((el) => attr(el, 'data-node-id') !== undefined);
+  const layer = (childNodes) => ({ ...svgNode, childNodes });
+  const top = headerRow.y + headerRow.height;
+  const headers = { ...layer(svgNode.childNodes.filter(isHeader)), attrs: svgNode.attrs.filter((entry) => entry.name !== 'id') };
+  return `<g id="view-${view}" class="view-stage" data-native-key="${part.key}" style="opacity:${stageOpacity};${cameraVariables(part, camera)}">`
+    + `<clipPath id="pin-${part.key}"><rect id="pin-window-${view}" x="${x}" y="${top}" width="${width}" height="${y + height - top}"/></clipPath>`
+    + `<g clip-path="url(#pin-${part.key})"><g id="camera-${view}">${serializeXmlNode(layer(svgNode.childNodes.filter((child) => !isHeader(child))))}${tokens}</g></g>`
+    + `<g id="headers-${view}">${serializeXmlNode(headers)}</g></g>`;
+}
+
 function buildStageLayers(plan, parts, cameras, stageOpacity, tokenMarkupByView) {
   return plan.stages.map((stage) => {
     const part = parts[stage.view];
     const tokens = tokenMarkupByView.get(stage.view) || '';
     const tokenWrap = tokens ? `<g data-story-tokens="">${tokens}</g>` : '';
+    if (part.headerRow) return splitPinnedHeaders(part, stage.view, cameras[stage.view], stageOpacity[stage.view], tokenWrap);
     return (
       `<g id="view-${stage.view}" class="view-stage" data-native-key="${part.key}" style="opacity:${stageOpacity[stage.view]}">`
       + `<g id="camera-${stage.view}" style="transform:${formatTransform(cameras[stage.view])};transform-origin:0 0">${serializeXmlNode(part.svgNode)}${tokenWrap}</g></g>`
@@ -1159,7 +1094,7 @@ function buildCaptionLayers(plan, timeline, duration, palette) {
   });
 }
 
-function buildReducedMotionRule(plan, cameras) {
+function buildReducedMotionRule(plan, parts, cameras) {
   const repView = plan.steps.at(-1)?.view || plan.transitions.at(-1)?.to || plan.stages.at(-1).view;
   const repCaptionIdx = Math.max(0, plan.steps.length - 1);
   return [
@@ -1168,7 +1103,9 @@ function buildReducedMotionRule(plan, cameras) {
     `[data-story-tokens],[data-story-token],.story-shared-layer,.story-source-detail{display:none!important}`,
     `.view-stage{opacity:0!important}`,
     `#view-${repView}{opacity:1!important}`,
-    `#camera-${repView}{transform:${formatTransform(cameras[repView])}!important}`,
+    parts[repView].headerRow
+      ? `#view-${repView}{${cameraVariables(parts[repView], cameras[repView], '!important')}}`
+      : `#camera-${repView}{transform:${formatTransform(cameras[repView])}!important}`,
     `#view-${repView} [data-node-id],#view-${repView} [data-edge-id],#view-${repView} [data-story-edge-id],#view-${repView} [data-story-edge-wrap]{opacity:1!important;visibility:visible!important;transform:none!important;stroke-dashoffset:0!important}`,
     `.story-caption{opacity:0!important}`,
     `#story-caption-${repCaptionIdx}{opacity:1!important;transform:none!important}`,
@@ -1176,14 +1113,16 @@ function buildReducedMotionRule(plan, cameras) {
   ].join('');
 }
 
-function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timelineCss, stageLayers, sharedLayers, detailMarkup, captionLayers, stillAt, switchable }) {
+function assembleStorySvgMarkup({
+  plan, theme, preset, palette, staticCss, timelineCss, stageLayers, sharedLayers,
+  detailMarkup, captionLayers, metadata, stillAt, switchable,
+}) {
   const css = [...staticCss, ...timelineCss].join('\n');
   if (css.includes(']]>')) {
     throw new Error('story-svg: generated stylesheet contains forbidden CDATA terminator');
   }
   const storyTitle = plan.title || 'Story Walkthrough';
   const storyDesc = `${storyTitle}: ${plan.steps.map((s) => s.title).join(' -> ')}`;
-  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices)}</metadata>`;
   const bakeKind = stillAt === null ? 'story' : 'story-still';
   const loopAttr = stillAt === null ? ` data-story-loop="${plan.loop ? 'infinite' : 'finite'}"` : ` data-story-still="${stillAt}"`;
   const switchableAttr = switchable ? ' data-story-switchable=""' : '';
@@ -1216,7 +1155,7 @@ function assembleStorySvgMarkup({ plan, theme, preset, palette, staticCss, timel
 // allowing animated SVG and arbitrary static still snapshots without repeating AST passes.
 export function createCompiledStoryTheme({
   plan, bakedViews, viewTypes = new Map(), theme, preset = 'classic',
-  styles = loadViewerStyles(), reducedMotionFallback = true, switchable = false,
+  styles = loadViewerStyles(), reducedMotionFallback = true, switchable = false, feedbackLinks = true,
 }) {
   const duration = plan.duration;
   const iteration = plan.loop === false ? '1 both' : 'infinite';
@@ -1255,15 +1194,22 @@ export function createCompiledStoryTheme({
   }
 
   attachStoryMetrics(plan, parts, timeline, duration, palette);
+  const pinnedViews = plan.pinHeaders.filter((view) => parts[view]);
+  for (const view of pinnedViews) {
+    parts[view].headerRow = boundsOf([...parts[view].nodes.map(cardBox), ...parts[view].extraBoxes]);
+  }
+  staticCss.push(...pinnedCameraCss(pinnedViews));
   const cameras = computeInitialCameras(plan, parts);
   const overviewCameras = { ...cameras };
   const incomingTr = new Map(plan.transitions.map((tr) => [tr.to, tr]));
   const outgoingTr = new Map(plan.transitions.map((tr) => [tr.from, tr]));
   const stageOpacity = applyStageOpacityTracks(plan, incomingTr, outgoingTr, timeline, duration);
   const cameraMoves = applyFocusCameraTracks(plan, parts, cameras, timeline, duration);
+  const nodeMoves = Object.fromEntries(Object.entries(cameraMoves).map(([view, moves]) => [view, moves.map((p) => ({ ...p, camera: headerCamera(parts[view], p.camera) }))]));
+  const nodeCameras = Object.fromEntries(Object.entries(cameras).map(([view, camera]) => [view, headerCamera(parts[view], camera)]));
   applyRelabelOps(plan, parts, timeline, duration, palette);
   const { sharedLayers, hiddenByView } = buildSharedTransitionLayers({
-    plan, parts, cameras, cameraMoves, incomingTr, outgoingTr, timeline, staticCss, duration, palette,
+    plan, parts, cameras: nodeCameras, cameraMoves: nodeMoves, incomingTr, outgoingTr, timeline, staticCss, duration, palette,
   });
 
   applyEnterOps(plan, parts, timeline, staticCss, duration);
@@ -1275,7 +1221,10 @@ export function createCompiledStoryTheme({
   const stageLayers = buildStageLayers(plan, parts, cameras, stageOpacity, tokenMarkupByView);
   const captionLayers = buildCaptionLayers(plan, timeline, duration, palette);
   let cachedAnimatedCss = null;
-  const baseMarkup = { plan, theme, preset, palette, staticCss, stageLayers, sharedLayers, detailMarkup, captionLayers, switchable };
+  const baseMarkup = {
+    plan, theme, preset, palette, staticCss, stageLayers, sharedLayers, detailMarkup, captionLayers, switchable,
+    metadata: svgMetadata(escapeXml(softwareNotices), feedbackLinks),
+  };
 
   return {
     meta: {
@@ -1290,7 +1239,7 @@ export function createCompiledStoryTheme({
     renderAnimatedSvg() {
       if (!cachedAnimatedCss) {
         cachedAnimatedCss = timeline.emitCss();
-        if (reducedMotionFallback) cachedAnimatedCss.push(buildReducedMotionRule(plan, overviewCameras));
+        if (reducedMotionFallback) cachedAnimatedCss.push(buildReducedMotionRule(plan, parts, overviewCameras));
       }
       return assembleStorySvgMarkup({ ...baseMarkup, timelineCss: cachedAnimatedCss, stillAt: null });
     },
@@ -1305,6 +1254,6 @@ export function compileStorySvg(options) {
   return createCompiledStoryTheme(options).renderAnimatedSvg();
 }
 
-export function compileStoryStillSvg({ plan, bakedViews, viewTypes, theme, preset = 'classic', styles = loadViewerStyles(), atTime = null }) {
-  return createCompiledStoryTheme({ plan, bakedViews, viewTypes, theme, preset, styles }).renderStillSvg(atTime);
+export function compileStoryStillSvg({ plan, bakedViews, viewTypes, theme, preset, styles, feedbackLinks, atTime = null }) {
+  return createCompiledStoryTheme({ plan, bakedViews, viewTypes, theme, preset, styles, feedbackLinks }).renderStillSvg(atTime);
 }

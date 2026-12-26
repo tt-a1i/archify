@@ -96,6 +96,17 @@ test('a tsconfig created after capture cannot change analysis options', t => {
   assert.equal(result.imports[0].typeOnly, true);
 });
 
+test('a backslash in the project path preserves the TypeScript config syntax diagnostic', t => {
+  // A separator on Windows and a literal character on POSIX. TypeScript
+  // normalizes it in the diagnostic on both platforms.
+  const invalid = '{ "compilerOptions": ';
+  const dir = fixture(t, { 'apps\\cli/entry.ts': 'export {};', 'apps\\cli/tsconfig.json': invalid });
+  const root = path.join(dir, 'apps\\cli');
+  const expected = ts.readConfigFile('tsconfig.json', () => invalid).error.messageText;
+  assert.throws(() => extract(root, config), error => error.diagnostics?.[0].code === 'extract/tsconfig-invalid'
+    && error.diagnostics[0].evidence.errors.includes(expected));
+});
+
 test('excluded source stays outside facts but remains known to resolution', t => {
   const root = fixture(t, { 'entry.ts': 'import "./types";', 'types.d.ts': 'export interface T {}' });
   const facts = extract(root, config);

@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -548,6 +549,11 @@ test('headless Chrome args disable AutofillAiWalletPrivatePasses to avoid Window
     .map((name) => name.trim())
     .filter(Boolean);
   assert.ok(disabledFeatures.includes('AutofillAiWalletPrivatePasses'));
+});
+
+test('headless Chrome args use the basic password store so Linux launches skip the desktop keyring', () => {
+  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
+  assert.ok(args.includes('--password-store=basic'));
 });
 
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
@@ -3600,7 +3606,7 @@ const nodeFixFields = {
 };
 
 function showcaseCopy(dir, name, family, scene, edit, args = []) {
-  const original = path.join(__dirname, '..', 'docs', 'gallery', 'artifacts', `${scene}.${family}.html`);
+  const original = siteArtifact(`gallery/artifacts/${scene}.${family}.html`);
   const output = path.join(dir, `${name}.html`);
   if (edit) {
     const html = fs.readFileSync(original, 'utf8');

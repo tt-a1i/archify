@@ -709,6 +709,34 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
     }, alternatives.supportedFixes);
   }
 
+  // Both bends of a return to the original lane can use the same face.
+  // Reserve the outgoing bend first if it goes back to an earlier rank
+  // or closes a loop over a straight connection.
+  function reserveReturnTurns() {
+    const backward = new Map(), inputs = new Map();
+    const pending = [];
+    for (const edge of workflow.edges) {
+      const from = nodes.get(edge.from), to = nodes.get(edge.to);
+      if (!from || !to || from.col === to.col) continue;
+      const path = pathCache.get(edge);
+      if (path?.points.length === 2 && from.lane === to.lane && from.col > to.col) {
+        backward.set(from, to);
+      }
+      if (path || from.lane === to.lane || !independentAutomaticRoute(edge)) continue;
+      if (!inputs.has(edge.to)) inputs.set(edge.to, []);
+      inputs.get(edge.to).push(from);
+      pending.push(edge);
+    }
+    const turns = pending.filter(edge => {
+      const end = nodes.get(edge.to);
+      return inputs.get(edge.from)?.some(start => start.lane === end.lane
+        && (start.col > end.col || backward.get(end) === start));
+    });
+    turns.sort((a, b) => nodes.get(b.from).cx - nodes.get(a.from).cx || nodes.get(a.to).cx - nodes.get(b.to).cx
+      || nodes.get(a.from).cy - nodes.get(b.from).cy || nodes.get(a.to).cy - nodes.get(b.to).cy);
+    for (const edge of turns) pathFor(edge);
+  }
+
   function validateReadablePinnedGeometry() {
     if (workflow.schema_version !== 2) return;
     // Reserve absolute geometry at contested nodes before automatic routing,
@@ -746,6 +774,16 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
+    // Keep the straight reservations centred. Fit local turns before spanning
+    // drops, then work inward from the side with room for the outer wraps.
+    if (layoutFeedback.parallelTracks) {
+      const span = edge => Math.abs(nodes.get(edge.from).cy - nodes.get(edge.to).cy);
+      const skipsColumn = edge => Math.abs(nodes.get(edge.from).col - nodes.get(edge.to).col) > 1;
+      const pending = workflow.edges.filter(edge => !pathCache.has(edge) && independentAutomaticRoute(edge));
+      pending.sort((a, b) => span(a) - span(b) || Number(skipsColumn(a)) - Number(skipsColumn(b))
+        || nodes.get(b.to).cx - nodes.get(a.to).cx || nodes.get(b.from).cx - nodes.get(a.from).cx);
+      for (const edge of pending) pathFor(edge);
+    }
     // Routing order feedback: an automatic edge that an earlier automatic edge
     // forced into a shared corridor or crossing is planned first on a retry.
     for (const index of asArray(layoutFeedback.routeFirst)) {
@@ -754,11 +792,37 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
     }
+    // The inner skip and outer retry can share a card's top face.
+    // Assign their ports from inside out, independent of edge IDs.
+    for (const edge of layout.topTracks ?? []) pathFor(edge);
+    // Reserve the paired turns around a branch before any of the
+    // shorter drops can take the outside ports they need.
+    const branchTracks = layoutFeedback.joinProbe?.branchTracks;
+    if (branchTracks) {
+      for (const edge of workflow.edges) if (branchTracks.get(edge.from)?.to === edge.to) pathFor(edge);
+    }
+    // The return needs the port between two departures on the same face.
+    const innerArrivals = layoutFeedback.joinProbe?.innerArrivals;
+    if (innerArrivals) {
+      for (const edge of workflow.edges) if (innerArrivals.get(edge.from) === edge.to) pathFor(edge);
+    }
+    // If one sibling can rise straight to the join, the other's turn
+    // must clear it before a longer drop comes across from the fork.
+    for (const [join, exits] of layoutFeedback.joinProbe?.siblingReturns ?? []) {
+      const returns = workflow.edges.filter(e => e.to === join && exits.includes(e.from));
+      if (!returns.some(e => pathCache.get(e)?.points.length === 2)) continue;
+      for (const edge of returns) pathFor(edge);
+    }
     // A return rising between two adjacent outcomes can block the
     // shorter drop into its sibling. Reserve the drops before the fan.
     const drops = layoutFeedback.joinProbe?.drops;
     if (drops) {
-      for (const edge of workflow.edges) if (drops.has(edge.to)) pathFor(edge);
+      // Reserve the deepest drops first, then the rising arrivals from
+      // below. The short turn must keep its port beside the longer one.
+      const reserved = workflow.edges.filter(e => drops.has(e.to));
+      reserved.sort((a, b) => nodes.get(b.to).cy - nodes.get(a.to).cy || nodes.get(a.to).cx - nodes.get(b.to).cx
+        || nodes.get(b.from).cy - nodes.get(a.from).cy || nodes.get(a.from).cx - nodes.get(b.from).cx);
+      for (const edge of reserved) pathFor(edge);
       // Reserve the outer turns before a shorter return can take a
       // middle slot on the join's bottom face.
       const joins = layoutFeedback.joinProbe.recoveryJoins;
@@ -788,6 +852,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       // terminal drop can take its port on the join.
       if (local) for (const edge of workflow.edges) if (edge.from === target) pathFor(edge);
     }
+    if (layout.insetBottomTracks && !hasLabelAtOrSegment) reserveReturnTurns();
     // Nest the short exits next to the stack before longer branches take
     // their only clear approach. When nesting right-hand wraps, reserve
     // the innermost turn for the rightmost outcome at a fork.

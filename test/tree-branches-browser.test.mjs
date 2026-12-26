@@ -45,8 +45,10 @@ test('Tree branches collapse in place, follow the keyboard, reveal selections, a
   const large = await render('archify-repository.tree.json', 'large.html');
   // Private export hook in this disposable copy only, as in export-cleanup-browser.
   const html = fs.readFileSync(small, 'utf8');
-  const hooked = html.replace('      function download(blob, filename) {',
-    '      window.treeExportTest = { serialize: serializeSvg, clean: cleanExportClone };\n      function download(blob, filename) {');
+  const downloadAnchor = /function download\(blob,\s*filename\)\s*\{/;
+  assert.match(html, downloadAnchor, 'export hook anchor');
+  const hooked = html.replace(downloadAnchor,
+    (match) => `window.treeExportTest = { serialize: serializeSvg, clean: cleanExportClone };\n${match}`);
   assert.notEqual(hooked, html, 'export hook anchor');
   fs.writeFileSync(small, hooked);
 
