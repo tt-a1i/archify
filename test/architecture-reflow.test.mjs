@@ -209,3 +209,25 @@ test('a diagonal reciprocal pair can align with another neighbor still attached'
   assertDirectLink(layout, 'a', 'c', true);
   assert.equal(crossingCount(layout.connections), 0);
 });
+
+test('a tall vertical chain with return and shortcut edges folds into a compact canvas', async t => {
+  const layout = await render(t, [
+    ['api_gw', [160, 60]], ['checkout', [164, 60]], ['metrics', [160, 60]], ['alertmgr', [160, 60]],
+    ['pager', [160, 60]], ['runbook', [149, 60]], ['slack', [160, 60]], ['status', [160, 60]],
+  ], [
+    ['api_gw', 'checkout', 'gRPC order'],
+    ['checkout', 'metrics', 'export 5xx'],
+    ['metrics', 'alertmgr', 'SLO breach'],
+    ['alertmgr', 'pager', 'sev1 page'],
+    ['alertmgr', 'slack', 'open thread'],
+    ['pager', 'runbook', 'trigger checks'],
+    ['runbook', 'checkout', 'health probe'],
+    ['runbook', 'slack', 'post diagnostics'],
+    ['slack', 'status', 'update incident'],
+    ['pager', 'slack', 'ack status'],
+  ]);
+  const [width, height] = layout.viewBox;
+  assert.ok(height < 720, `expected folded height < 720, got ${width} × ${height}`);
+  assert.ok(width / height > 0.7, `expected balanced aspect ratio > 0.7, got ${width} × ${height}`);
+  assert.equal(crossingCount(layout.connections), 0);
+});
