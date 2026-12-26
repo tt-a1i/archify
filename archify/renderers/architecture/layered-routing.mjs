@@ -4,7 +4,7 @@ import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs';
-import { BYPASS_CLEARANCE, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
+import { BYPASS_CLEARANCE, OUTLINE_RUN_GAP, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
 
 export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
 const outerGap = 24;
@@ -18,9 +18,9 @@ function rect(left, top, right, bottom) {
   return { left, top, right, bottom };
 }
 
-function obstacles(boxes, frames) {
+function obstacles(boxes, frames, grid) {
   const cards = [...boxes.values()].map(c => rect(c.x, c.y, c.x + c.width, c.y + c.height));
-  const entries = frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  const entries = grid ? frames : frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
   const right = Math.max(...cards.map(c => c.right)) + 60;
   const minimumFont = minimumReadableSourceTextPx(right);
   const titleTracks = [], titleInsets = [];
@@ -95,7 +95,7 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
       }
       // Allow for the marker on either end of the open strip. For a
       // vertical pair, leave the rim free for a same-tier approach.
-      if (straight && rims.length === 1 && (horizontal || sideEntry)) {
+      if (straight && rims.length === 1 && (horizontal || sideEntry || obstacles.grid)) {
         const outer = rims[0] - min > max - rims[0] ? min : max;
         const middle = (rims[0] + outer) / 2;
         if (Math.abs(middle - outer) >= half + Math.max(start, end)) {
@@ -108,9 +108,10 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
           if (gap < 0 || gap >= READABLE_FRAME_GAP) continue;
         }
         const middle = (rims[j - 1] + rims[j]) / 2;
-        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight ? 1 : 0);
+        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight && !obstacles.grid ? 1 : 0);
       }
     }
+    if (straight && obstacles.grid) tryAt((s.left + s.right) / 2, (s.top + s.bottom) / 2, 0);
     tryAt(x, y, 0);
     if (high > low && (high - low >= 28 || straight || !results.length)) {
       tryAt(horizontal ? low : x, horizontal ? y : low, 3);
@@ -186,7 +187,12 @@ function routes(a, b, label, scene, edge, paired) {
   const faces = verticalPorts(a, b);
   // Mirror the two shafts across the card centre. The middle port would
   // displace a wide reply caption to the very end of the opposite shaft.
-  const preferred = paired ? -dy * Math.round(a.width / 3) : 0;
+  // A grid pair has space reserved across its column. Keep wide
+  // captions inside that column even when it sits against a frame.
+  const pairOffset = paired && scene.grid
+    ? Math.max(a.width / 4, (label.width + stationGaps.border) / 2)
+    : Math.round(a.width / 3);
+  const preferred = paired ? -dy * pairOffset : 0;
   const sideOffset = paired && !dy ? dx * Math.min(faces[1], label.height / 2 + 4) : 0;
   const sideEntry = paired && [a, b].some(c => scene.peers.get(c.id).some(p => p.cy === c.cy));
   const portCost = ([x, y], card) => x === card.x || x === card.x + card.width
@@ -194,6 +200,12 @@ function routes(a, b, label, scene, edge, paired) {
 
   function offer(points, penalty = 0) {
     if (!exits(points[0], points[1], a) || !exits(points.at(-1), points.at(-2), b)) return;
+    // Grid columns can differ in width. A mirrored corner port on the
+    // wider card must not land outside the narrower card's face.
+    if (scene.grid && [a, b].some((box, i) => {
+      const [x, y] = i ? points.at(-1) : points[0];
+      return x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height;
+    })) return;
     let length = 0;
     const segments = [];
     const bounds = rect(Infinity, Infinity, -Infinity, -Infinity);
@@ -210,7 +222,7 @@ function routes(a, b, label, scene, edge, paired) {
         const source = c.left === a.x && c.top === a.y;
         const target = c.left === b.x && c.top === b.y;
         if ((i === 1 && source) || (i === points.length - 1 && target)) continue;
-        if (near(c, s, source || target ? 10 : BYPASS_CLEARANCE)) return;
+        if (near(c, s, source || target ? 10 : scene.bypassClearance)) return;
       }
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
@@ -441,14 +453,14 @@ function clearsFrameWalls({ segments }, edge, frames) {
   });
 }
 
-export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames) {
+export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, frames) {
   const peers = new Map([...boxes.keys()].map(id => [id, []]));
   for (const { from, to } of edges) {
     peers.get(from).push(boxes.get(to));
     peers.get(to).push(boxes.get(from));
   }
-  // Two edges cannot leave through the same port. All cards have the
-  // same width, but a shorter neighbor may introduce extra side ports.
+  // Two edges cannot leave through the same port. A shorter neighbor
+  // may introduce extra side ports.
   // Leave overloaded tiers to the bank router before searching for paths.
   for (const [id, neighbors] of peers) {
     const box = boxes.get(id);
@@ -456,7 +468,9 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     if (neighbors.length > 2 * (horizontalPorts(box, 1).length + sides.size)) return;
   }
   const scene = {
-    ...obstacles(boxes, frames),
+    ...obstacles(boxes, frames, grid),
+    grid,
+    bypassClearance: grid ? OUTLINE_RUN_GAP + 1 : BYPASS_CLEARANCE,
     peers,
     xTracks: axisTracks(boxes.values(), false),
     yTracks: axisTracks(rows, true),
@@ -476,7 +490,7 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     const label = stations?.get(edge) ?? labelStation(edge, !narrow && span < 204 ? span : 0);
     // Even a wide gutter can lose both side slots to the frame rims.
     // Reserve aligned request and reply captions on their own shafts.
-    const tightRow = a.cy === b.cy && (narrow || frames.some(f => f.wraps.includes(a.id) !== f.wraps.includes(b.id)));
+    const tightRow = a.cy === b.cy && (grid || narrow || frames.some(f => f.wraps.includes(a.id) !== f.wraps.includes(b.id)));
     const paired = (a.cx === b.cx || tightRow) && hasReplyCaption(edge, edges);
     const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
