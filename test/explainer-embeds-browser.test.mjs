@@ -612,3 +612,28 @@ test('phone native previews keep readable text with local keyboard scrolling and
   assert.ok(printed.svg<=printed.box+1,'Print contains the complete diagram instead of clipping the mobile scroll surface');
  }finally{await browser.close();}
 });
+
+test('node-sources-only diagram nodes open the source card from the keyboard',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const rows=['enter | Enter','check | Check?','enter > check'];
+ const doc=formalDocument();doc.meta.id='node-source-only';
+ doc.sources.push({id:'node-source',title:'Node source',path:'src/node.js',lines:[1,2],text:'const x = 1;\nconst y = 2;'});
+ doc.panels.push({id:'source-panel',title:'Where does the check come from?',blocks:[{id:'retry',type:'diagram',diagramType:'workflow',
+  spec:compileExplainerDiagram('workflow',rows,{id:'retry',title:'Check source'}),nodeSources:{check:'node-source'}}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,quality:'showcase'});
+ const browser=await pool.acquire();
+ try {
+  const file=artifact('content-node-source',renderExplainer(doc,{preparedDiagrams,sourceText:JSON.stringify(doc)}));
+  await browser.resetPage();const measured=await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
+  assert.deepEqual(measured.consoleErrors,[]);assert.deepEqual(measured.overflowElements,[]);
+  const attrs=await pageValue(browser,`(function(){const node=document.querySelector('#retry [data-node-id="check"]');return {tabindex:node.getAttribute('tabindex'),role:node.getAttribute('role'),label:node.getAttribute('aria-label'),describedby:node.getAttribute('aria-describedby')};})()`);
+  assert.deepEqual(attrs,{tabindex:'0',role:'button',label:'Check?',describedby:null});
+  const opened=await pageValue(browser,`(function(){const node=document.querySelector('#retry [data-node-id="check"]');node.focus();const card=document.querySelector('.source-card');return {focused:document.activeElement===node,visible:!card.hidden,text:card.textContent};})()`);
+  assert.equal(opened.focused,true);assert.equal(opened.visible,true);assert.match(opened.text,/Node source/);
+  const keys=await pageValue(browser,`(function(){const node=document.querySelector('#retry [data-node-id="check"]');const result={};for(const key of ['Enter',' ']){const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true});node.dispatchEvent(event);result[key===' '?'space':key]=event.defaultPrevented;}return result;})()`);
+  assert.deepEqual(keys,{Enter:true,space:true});
+  await pageValue(browser,`document.querySelector('#retry [data-node-id="check"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+  await waitForPageState(browser,`document.querySelector('.source-card').hidden`,'Escape closes the source card');
+ }finally{await browser.close();}
+});
