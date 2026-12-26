@@ -1,11 +1,11 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
-import { hasNonFiniteSvgNumber, isNumericSvgAttribute } from '../renderers/shared/svg-tags.mjs';
+import { hasNonFiniteSvgNumber, isNumericSvgAttribute, parseAttrs } from '../renderers/shared/svg-tags.mjs';
 import { parse } from '../shared/vendor/html-parser.mjs';
 import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
 const COMPARATOR_VERSION = 1;
-const CANONICAL_VERSION = 1;
+const CANONICAL_VERSION = 2;
 
 export class ArchitectureDeltaError extends Error {
   constructor(code, message, details = {}) {
@@ -87,8 +87,9 @@ function normalizeBoundary(boundary) {
   return { ...boundary, wraps: sorted(boundary.wraps || []) };
 }
 
-export function canonicalArchitecture(diagram) {
+export function canonicalArchitecture(diagram, side = 'architecture') {
   const meta = { ...(diagram.meta || {}) };
+  const boundaries = boundaryIndex(diagram.boundaries, side);
   delete meta.output;
   if (meta.repository) meta.repository = normalizeRepository(meta.repository);
   return {
@@ -97,14 +98,28 @@ export function canonicalArchitecture(diagram) {
     meta,
     ...(diagram.layout ? { layout: diagram.layout } : {}),
     components: sortedBy((diagram.components || []).map(normalizeCitations), (component) => component.id),
-    boundaries: sortedBy((diagram.boundaries || []).map(normalizeBoundary), boundaryKey),
+    boundaries: sorted(boundaries.keys()).map(key => normalizeBoundary(boundaries.get(key))),
     connections: sortedBy((diagram.connections || []).map(normalizeCitations), (connection) => connection.id || ''),
     ...(diagram.cards ? { cards: diagram.cards } : {}),
   };
 }
 
 export function canonicalArchitectureJson(diagram) {
-  return canonical(canonicalArchitecture(diagram));
+  // The render input and its entities are fresh copies. Keep authored geometry
+  // for rendering and comparison, but exclude it from the semantic digest.
+  const snapshot = canonicalArchitecture(diagram);
+  delete snapshot.layout;
+  delete snapshot.meta.viewBox;
+  for (const [items, fields] of [
+    [snapshot.components, COMPONENT_FIELDS],
+    [snapshot.connections, CONNECTION_FIELDS],
+    [snapshot.boundaries, BOUNDARY_FIELDS],
+  ]) {
+    for (const item of items) {
+      for (const field of fields.geometry) delete item[field];
+    }
+  }
+  return canonical(snapshot);
 }
 
 function fail(code, message, details) {
@@ -147,21 +162,20 @@ function stableIndex(items, collection, side, missingCode = 'delta/stable-id-req
   return index;
 }
 
-const boundaryKey = (boundary) => `${boundary.kind}\u001f${boundary.label}`;
-
-function boundaryIndex(boundaries, side) {
-  const index = new Map();
+function boundaryIndex(boundaries = [], side) {
+  const index = stableIndex(boundaries.filter(boundary => boundary.id !== undefined), 'boundaries', side);
   const ambiguous = [];
-  for (const boundary of boundaries || []) {
-    const key = boundaryKey(boundary);
-    if (index.has(key)) ambiguous.push(`${boundary.kind}:${boundary.label}`);
+  for (const boundary of boundaries) {
+    if (boundary.id !== undefined) continue;
+    const key = `${boundary.kind}:${boundary.label}`;
+    if (index.has(key)) ambiguous.push(key);
     else index.set(key, boundary);
   }
   if (ambiguous.length) {
     fail('delta/boundary-key-ambiguous', `${side} boundary kind + label keys must be unique.`, {
       side,
       boundaries: sorted(new Set(ambiguous)),
-      supportedFixes: ['rename one duplicate boundary or add stable boundary ids in a future schema version'],
+      supportedFixes: ['rename one duplicate boundary or assign unique boundary ids'],
     });
   }
   return index;
@@ -196,7 +210,7 @@ const CONNECTION_FIELDS = {
   evidence: ['citations'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
-const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
+const BOUNDARY_FIELDS = { scope: ['kind', 'wraps'], geometry: ['pad'], semantic: ['label', 'change', 'emphasis'] };
 
 function statusFor(classifications, kind) {
   if (classifications.some((value) => ['topology', 'semantic', 'scope'].includes(value))) return 'changed';
@@ -302,8 +316,13 @@ export function compareArchitecture(base, head, evidence = {}) {
     ...(before ? { base: { from: before.from, to: before.to, label: before.label || '', ...(before.detail ? { detail: before.detail } : {}) } } : {}),
     ...(after ? { head: { from: after.from, to: after.to, label: after.label || '', ...(after.detail ? { detail: after.detail } : {}) } } : {}),
   }));
-  const boundaries = compareEntities(baseBoundaries, headBoundaries, 'boundary', BOUNDARY_FIELDS, (_key, before, after) => ({
-    key: `${(after || before).kind}:${(after || before).label}`,
+  const boundaries = compareEntities(baseBoundaries, headBoundaries, 'boundary', BOUNDARY_FIELDS, (key, before, after) => ({
+    key,
+    ...((after || before).id ? {
+      id: key,
+      ...(before && { baseKind: before.kind, baseLabel: before.label }),
+      ...(after && { headKind: after.kind, headLabel: after.label }),
+    } : {}),
     kind: (after || before).kind,
     label: (after || before).label,
   }));
@@ -346,12 +365,12 @@ export function compareArchitecture(base, head, evidence = {}) {
     identity: {
       components: 'components[].id',
       connections: 'connections[].id (required)',
-      boundaries: 'boundaries[].kind + boundaries[].label (derived)',
+      boundaries: 'boundaries[].id when present, otherwise boundaries[].kind + boundaries[].label',
     },
     view: { visualPreset: head.meta?.visual_preset || 'classic' },
     limitations: [
       'Authored Architecture IR only; no runtime impact, causality, risk, or mergeability is inferred.',
-      'Boundary identity is conservatively derived from kind + label.',
+      'Renaming a boundary without a stable id is reported as removal and addition.',
     ],
   };
 }
@@ -376,10 +395,6 @@ export function extractArtifactCss(html) {
 
 function changeMap(changes) {
   return new Map(changes.map((change) => [change.id, change]));
-}
-
-function boundaryChangeMap(changes) {
-  return new Map(changes.map((change) => [`${change.kind}:${esc(change.label)}`, change]));
 }
 
 function addState(tag, change, side, forcedState) {
@@ -463,52 +478,66 @@ function transformNodeGroups(svg, transform) {
   return parts.join('');
 }
 
-const BOUNDARY_FRAME_RE = /<rect data-graph-role="structural-frame"[^>]*data-composition-frame-kind="([^"]+)"[^>]*data-composition-frame-label="([^"]+)"[^>]*\/>/g;
-const BOUNDARY_LABEL_RE = /<g data-graph-role="structural-frame-label"[^>]*data-composition-frame-kind="([^"]+)"[^>]*data-composition-frame-label="([^"]+)"[^>]*>[\s\S]*?<\/g>/g;
+const BOUNDARY_FRAME_RE = /<rect\b[^>]*\sdata-graph-role="structural-frame"[^>]*\/>/g;
+const BOUNDARY_LABEL_RE = /<g\b[^>]*\sdata-graph-role="structural-frame-label"[^>]*>[\s\S]*?<\/g>/g;
 
-function boundaryElements(svg) {
-  const collect = (pattern, part) => [...svg.matchAll(pattern)].map((match) => ({
-    start: match.index,
-    end: match.index + match[0].length,
-    markup: match[0],
-    // Native frame attributes can contain literal CRs. Match the escaped Delta key.
-    key: `${match[1]}:${match[2]}`.replaceAll('\r', '&#13;'),
-    part,
-  }));
-  return [
-    ...collect(BOUNDARY_FRAME_RE, 'frame'),
-    ...collect(BOUNDARY_LABEL_RE, 'label'),
-  ].sort((left, right) => left.start - right.start);
+function boundaryElements(svg, changes, side) {
+  if (!changes.length) return [];
+  const byId = new Map();
+  const byLabel = new Map();
+  for (const change of changes) {
+    if (change.status === (side === 'base' ? 'added' : 'removed')) continue;
+    if (change.id) byId.set(change.id, change);
+    const kind = change[`${side}Kind`] ?? change.kind;
+    const label = change[`${side}Label`] ?? change.label;
+    const key = `${kind}:${esc(label)}`;
+    byLabel.set(key, byLabel.has(key) ? null : change);
+  }
+  const elements = [];
+  for (const [pattern, part] of [[BOUNDARY_FRAME_RE, 'frame'], [BOUNDARY_LABEL_RE, 'label']]) {
+    for (const match of svg.matchAll(pattern)) {
+      const markup = match[0];
+      const attrs = parseAttrs(markup.slice(0, markup.indexOf('>') + 1));
+      const id = attrs['data-boundary-id'];
+      // Native frame attributes can contain literal CRs. Match the escaped Delta key.
+      const key = `${attrs['data-composition-frame-kind']}:${attrs['data-composition-frame-label']}`.replaceAll('\r', '&#13;');
+      const change = id === undefined ? byLabel.get(key) : byId.get(id);
+      if (change === null) {
+        fail('delta/boundary-key-ambiguous', `${side} SVG needs data-boundary-id to distinguish boundaries with the same kind and label.`, { side, key });
+      }
+      if (change) elements.push({ start: match.index, markup, part, change });
+    }
+  }
+  return elements.sort((left, right) => left.start - right.start);
 }
 
-function transformBoundaryElements(svg, transform) {
-  let cursor = 0;
-  const parts = [];
-  for (const element of boundaryElements(svg)) {
-    parts.push(svg.slice(cursor, element.start));
-    parts.push(transform(element.markup, element.key, element.part));
-    cursor = element.end;
+function markBoundary({ markup, part, change }, state = change.status) {
+  const key = esc(change.key);
+  const identity = tag => (change.id && !/\sdata-boundary-id\s*=/.test(tag) ? ` data-boundary-id="${esc(change.id)}"` : '')
+    + ` data-delta-boundary-key="${key}"`;
+  if (part === 'frame') {
+    return addState(markup, change, 'delta', state).replace(/\/>$/, () => `${identity(markup)}/>`);
   }
-  parts.push(svg.slice(cursor));
-  return parts.join('');
+  if (state === 'removed' || state === 'moved-from') {
+    markup = markup.replace(/<rect data-graph-role="structural-frame-label-mask"[^>]*\/>/,
+      tag => addState(tag, change, 'delta', state)
+        .replace(/\/>$/, () => ` data-delta-boundary-state="${state}" data-delta-boundary-mask-key="${key}"/>`));
+  }
+  return markup.replace(/<text[^>]*>/, tag => tag.replace(/>$/, () =>
+    ` data-delta-state="${state}" data-delta-boundary-state="${state}"${identity(tag)}>`));
 }
 
 export function annotateArchitectureSideSvg(svg, receipt, side) {
   const nodes = changeMap(receipt.changes.components);
   const edges = changeMap(receipt.changes.connections);
-  const boundaries = boundaryChangeMap(receipt.changes.boundaries);
-  let result = transformBoundaryElements(svg, (markup, key, part) => {
-    const change = boundaries.get(key);
-    if (!change) return markup;
-    if (part === 'frame') {
-      return addState(markup, change, side)
-        .replace(/\/>$/, () => ` data-delta-boundary-key="${esc(change.key)}"/>`);
-    }
-    return markup.replace(
-      /<text[^>]*>/,
-      (tag) => tag.replace(/>$/, () => ` data-delta-state="${change.status}" data-delta-boundary-state="${change.status}" data-delta-boundary-key="${esc(change.key)}">`),
-    );
-  });
+  let cursor = 0;
+  const parts = [];
+  for (const element of boundaryElements(svg, receipt.changes.boundaries, side)) {
+    parts.push(svg.slice(cursor, element.start), markBoundary(element));
+    cursor = element.start + element.markup.length;
+  }
+  parts.push(svg.slice(cursor));
+  let result = parts.join('');
   result = transformNodeGroups(result, (group, id) => {
     const change = nodes.get(id);
     if ((side === 'base' && change?.status === 'added') || (side === 'head' && change?.status === 'removed')) return group;
@@ -544,30 +573,6 @@ function forceElementState(markup, state, classifications = []) {
   return result;
 }
 
-function boundaryMarkupByKey(svg, key) {
-  return boundaryElements(svg)
-    .filter((element) => element.key === key)
-    .map((element) => element.markup)
-    .join('\n');
-}
-
-function boundaryMarkupParts(markup) {
-  const parts = { frame: '', label: '' };
-  for (const element of boundaryElements(markup)) parts[element.part] = element.markup;
-  return parts;
-}
-
-function forceBoundaryState(markup, state, key, classifications = []) {
-  return markup
-    .replace(/^<rect[^>]+\/>/, (tag) => addState(tag, { classifications }, 'delta', state).replace(/\/>$/, () => ` data-delta-boundary-key="${esc(key)}"/>`))
-    .replace(
-      /<rect data-graph-role="structural-frame-label-mask"[^>]*\/>/,
-      (tag) => addState(tag, { classifications }, 'delta', state)
-        .replace(/\/>$/, () => ` data-delta-boundary-state="${state}" data-delta-boundary-mask-key="${esc(key)}"/>`),
-    )
-    .replace(/<text[^>]*>/, (tag) => tag.replace(/>$/, () => ` data-delta-state="${state}" data-delta-boundary-state="${state}" data-delta-boundary-key="${esc(key)}">`));
-}
-
 function viewBoxSize(svg) {
   const match = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   return match ? [Number(match[1]), Number(match[2])] : [0, 0];
@@ -598,7 +603,6 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
   const baseRelationshipsSvg = prefixSvgIds(baseSvg, 'base');
   const nodes = changeMap(receipt.changes.components);
   const edges = changeMap(receipt.changes.connections);
-  const boundaries = boundaryChangeMap(receipt.changes.boundaries);
   const baseNodePhantoms = [];
   const baseEdgePhantoms = [];
   const baseBoundaryFramePhantoms = [];
@@ -631,34 +635,38 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
       edgeMarkers.push(edgeSymbolMarkup(phantom, 'moved-from'));
     }
   }
-  for (const change of boundaries.values()) {
-    const renderedKey = `${change.kind}:${esc(change.label)}`;
-    if (change.status === 'removed') {
-      const phantom = forceBoundaryState(boundaryMarkupByKey(baseSvg, renderedKey), 'removed', change.key, change.classifications);
-      const parts = boundaryMarkupParts(phantom);
-      baseBoundaryFramePhantoms.push(parts.frame);
-      baseBoundaryLabelPhantoms.push(parts.label);
-      boundaryMarkers.push(boundarySymbolMarkup(phantom, 'removed'));
-    }
-    else if (change.status === 'changed' || change.status === 'geometry-changed') {
-      const phantom = forceBoundaryState(boundaryMarkupByKey(baseSvg, renderedKey), 'moved-from', change.key, change.classifications);
-      const parts = boundaryMarkupParts(phantom);
-      baseBoundaryFramePhantoms.push(parts.frame);
-      baseBoundaryLabelPhantoms.push(parts.label);
+  for (const element of boundaryElements(baseSvg, receipt.changes.boundaries, 'base')) {
+    const state = element.change.status === 'removed' ? 'removed' : 'moved-from';
+    const phantom = markBoundary(element, state);
+    if (element.part === 'frame') {
+      baseBoundaryFramePhantoms.push(phantom);
+      // Keep the marker on the first (baseline) frame, as in the original overlay.
+      boundaryMarkers.push(boundarySymbolMarkup(phantom, element.change.status));
+    } else {
+      baseBoundaryLabelPhantoms.push(phantom);
     }
   }
 
   // Insert generated markup literally: authored labels can contain replacement
   // tokens such as $$, $&, and $` that string replacements would interpret.
   let delta = annotateArchitectureSideSvg(headSvg, receipt, 'head');
+  // Compact SVGs can omit the native layer comments. Keep baseline frames
+  // and their labels behind current content even without those insertion points.
+  const framesAnchor = '        <!-- Boundaries (behind everything) -->';
+  const componentsAnchor = '        <!-- Components -->';
+  const unplaced = [
+    ...(!delta.includes(framesAnchor) ? baseBoundaryFramePhantoms : []),
+    ...(!delta.includes(componentsAnchor) ? baseBoundaryLabelPhantoms : []),
+  ];
+  if (unplaced.length) delta = delta.replace(/^<svg\b[^>]*>/, tag => tag + unplaced.join('\n'));
   if (baseEdgePhantoms.length) {
     const baseDefinitions = baseRelationshipsSvg.match(/<defs>([\s\S]*?)<\/defs>/)?.[1] || '';
     delta = delta.replace('</defs>', () => `${baseDefinitions}</defs>`);
   }
   delta = delta.replace(/^<svg[^>]+>/, (tag) => tag.replace(/viewBox="[^"]+"/, `viewBox="0 0 ${Math.max(baseW, headW) + 24} ${Math.max(baseH, headH) + 24}"`));
-  delta = delta.replace('        <!-- Boundaries (behind everything) -->', () => `        <!-- Baseline boundary frame phantoms -->\n${baseBoundaryFramePhantoms.filter(Boolean).join('\n')}\n\n        <!-- Boundaries (behind everything) -->`);
+  delta = delta.replace(framesAnchor, () => `        <!-- Baseline boundary frame phantoms -->\n${baseBoundaryFramePhantoms.join('\n')}\n\n${framesAnchor}`);
   delta = delta.replace('        <!-- Connection paths (before components for correct z-order) -->', () => `        <!-- Baseline relationship phantoms -->\n${baseEdgePhantoms.join('\n')}\n\n        <!-- Connection paths (before components for correct z-order) -->`);
-  delta = delta.replace('        <!-- Components -->', () => `        <!-- Baseline boundary label phantoms (below current components) -->\n${baseBoundaryLabelPhantoms.filter(Boolean).join('\n')}\n\n        <!-- Baseline removed and move-from component phantoms -->\n${baseNodePhantoms.join('\n')}\n\n        <!-- Components -->`);
+  delta = delta.replace(componentsAnchor, () => `        <!-- Baseline boundary label phantoms (below current components) -->\n${baseBoundaryLabelPhantoms.join('\n')}\n\n        <!-- Baseline removed and move-from component phantoms -->\n${baseNodePhantoms.join('\n')}\n\n${componentsAnchor}`);
 
   for (const change of edges.values()) {
     if (['added', 'changed', 'evidence-changed', 'rerouted'].includes(change.status)) {
@@ -666,10 +674,9 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
       edgeMarkers.push(edgeSymbolMarkup(current, change.status === 'changed' && change.classifications.includes('topology') ? 'added' : change.status));
     }
   }
-  for (const change of boundaries.values()) {
-    if (!['added', 'changed', 'geometry-changed'].includes(change.status)) continue;
-    const renderedKey = `${change.kind}:${esc(change.label)}`;
-    boundaryMarkers.push(boundarySymbolMarkup(boundaryMarkupByKey(delta, renderedKey), change.status));
+  const addedBoundaries = receipt.changes.boundaries.filter(change => change.status === 'added');
+  for (const element of boundaryElements(headSvg, addedBoundaries, 'head')) {
+    if (element.part === 'frame') boundaryMarkers.push(boundarySymbolMarkup(element.markup, 'added'));
   }
   delta = delta.replace('        <!-- Legend -->', () => `        <!-- Delta relationship symbols -->\n${edgeMarkers.filter(Boolean).join('\n')}\n\n        <!-- Delta boundary symbols -->\n${boundaryMarkers.filter(Boolean).join('\n')}\n\n        <!-- Legend -->`);
   return prefixSvgIds(staticize(delta), 'delta');

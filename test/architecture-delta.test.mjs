@@ -7,9 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import Ajv2020 from 'ajv/dist/2020.js';
 import {
   ArchitectureDeltaError,
   architectureDeltaChangeRows,
+  canonicalArchitecture,
   canonicalArchitectureJson,
   compareArchitecture,
   renderArchitectureDeltaHtml,
@@ -189,7 +191,7 @@ test('the Architecture comparison accounts for every schema field', () => {
       statuses: { topology: 'changed', semantic: 'changed', evidence: 'evidence-changed', geometry: 'rerouted' },
     },
     boundaries: {
-      keys: { kind: 'security-group', label: 'Primary region' },
+      keys: { id: 'edge-vpc', kind: 'security-group', label: 'Primary region' },
       groups: { scope: { wraps: ['edge'] }, geometry: { pad: 25 }, semantic: { change: 'modified', emphasis: true } },
       statuses: { scope: 'changed', geometry: 'geometry-changed', semantic: 'changed' },
     },
@@ -207,6 +209,11 @@ test('the Architecture comparison accounts for every schema field', () => {
       for (const [field, value] of Object.entries(fields)) {
         const head = structuredClone(base);
         head[collection][0][field] = value;
+        assert.equal(canonicalArchitectureJson(head) === canonicalArchitectureJson(base), group === 'geometry',
+          `semantic hash input for ${collection}.${field}`);
+        const rendered = canonicalArchitecture(head)[collection].find(item => collection === 'boundaries'
+          ? item.label === head.boundaries[0].label : item.id === head[collection][0].id);
+        assert.deepEqual(rendered[field], value, `render input for ${collection}.${field}`);
         const changes = compareArchitecture(base, head).changes[collection];
         assert.equal(changes.length, 1, `${collection}.${field}`);
         const { key, id, status, classifications, changedFields } = changes[0];
@@ -227,9 +234,14 @@ test('the Architecture comparison accounts for every schema field', () => {
   assert.deepEqual([metaPresentation, provenance, ignoredMeta].flatMap(Object.keys).sort(), Object.keys(properties.meta.properties).sort());
   for (const [fields, presentationChanged, provenanceChanged] of [[metaPresentation, true, false], [provenance, false, true], [ignoredMeta, false, false]]) {
     for (const [field, value] of Object.entries(fields)) {
-      const { summary } = compareArchitecture(base, { ...base, meta: { ...base.meta, [field]: value } });
+      const head = { ...base, meta: { ...base.meta, [field]: value } };
+      const { summary } = compareArchitecture(base, head);
       assert.equal(summary.presentationChanged, presentationChanged, `meta.${field}`);
       assert.equal(summary.provenanceChanged, provenanceChanged, `meta.${field}`);
+      if (field === 'viewBox') {
+        assert.equal(canonicalArchitectureJson(head), canonicalArchitectureJson(base));
+        assert.deepEqual(canonicalArchitecture(head).meta.viewBox, value);
+      }
     }
   }
 
@@ -237,8 +249,74 @@ test('the Architecture comparison accounts for every schema field', () => {
   const shape = ['schema_version', 'diagram_type']; // Checked before comparing entities.
   assert.deepEqual([...shape, 'meta', ...Object.keys(entities), ...Object.keys(topLevelPresentation)].sort(), Object.keys(properties).sort());
   for (const [field, value] of Object.entries(topLevelPresentation)) {
-    assert.equal(compareArchitecture(base, { ...base, [field]: value }).summary.presentationChanged, true, field);
+    const head = { ...base, [field]: value };
+    assert.equal(compareArchitecture(base, head).summary.presentationChanged, true, field);
+    assert.equal(canonicalArchitectureJson(head) === canonicalArchitectureJson(base), field === 'layout', field);
+    assert.deepEqual(canonicalArchitecture(head)[field], value);
   }
+});
+
+test('boundary ids validate, sort independently of labels, and identify renamed boundaries', () => {
+  const validate = new Ajv2020({ strict: true })
+    .addSchema(read(path.join(skillRoot, 'schemas/common.schema.json')))
+    .compile(read(path.join(skillRoot, 'schemas/architecture.schema.json')));
+  const base = read(baseFixture);
+  assert.ok(validate(base));
+  base.boundaries[0].id = 'edge-vpc';
+  base.boundaries[1].id = 'checkout-zone';
+  assert.ok(validate(base), JSON.stringify(validate.errors));
+  assert.deepEqual(canonicalArchitecture(base).boundaries.map(item => item.id), ['checkout-zone', 'edge-vpc']);
+  const head = structuredClone(base);
+  head.boundaries[0].label = 'New region';
+  const receipt = compareArchitecture(base, head);
+  assert.deepEqual(receipt.summary.boundaries, { added: 0, removed: 0, changed: 1, geometryChanged: 0 });
+  const [change] = receipt.changes.boundaries;
+  assert.equal(change.key, 'edge-vpc');
+  assert.equal(change.status, 'changed');
+  assert.deepEqual(change.changedFields, ['/label']);
+  assert.equal(change.baseLabel, base.boundaries[0].label);
+  assert.equal(change.headLabel, head.boundaries[0].label);
+  assert.notEqual(canonicalArchitectureJson(base), canonicalArchitectureJson(head));
+
+  head.boundaries[1].id = 'edge-vpc';
+  for (const run of [() => compareArchitecture(base, head), () => canonicalArchitecture(head)]) {
+    assert.throws(run, error => error.code === 'delta/duplicate-stable-id'
+      && error.details.collection === 'boundaries' && error.details.ids.includes('edge-vpc'));
+  }
+  head.boundaries[1].id = 'invalid id';
+  assert.equal(validate(head), false);
+  assert.equal(validate.errors[0].instancePath, '/boundaries/1/id');
+});
+
+test('compare validates boundary ids and annotates renamed native frames without changing raw proof', async () => {
+  const base = read(baseFixture);
+  base.boundaries[0].id = 'edge-vpc';
+  const head = structuredClone(base);
+  head.boundaries[0].label = 'New region';
+  const inputs = [base, head].map((snapshot, index) => {
+    const file = path.join(tmp, `named-boundary-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(snapshot, null, 2));
+    return file;
+  });
+  const output = path.join(tmp, 'named-boundary.html');
+  const run = () => runFast(['compare', 'architecture', ...inputs, output, '--json']);
+  const result = await run();
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.base.rawSha256, createHash('sha256').update(fs.readFileSync(inputs[0])).digest('hex'));
+  assert.notEqual(receipt.base.semanticSha256, receipt.head.semanticSha256);
+  assert.deepEqual(receipt.changes.boundaries.map(change => change.changedFields), [['/label']]);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.match(html, /data-change-key="boundary:edge-vpc"/);
+  const delta = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)[1];
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="Production region"[^>]*data-delta-state="moved-from"[^>]*data-boundary-id="edge-vpc"/);
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="New region"[^>]*data-delta-state="changed"[^>]*data-boundary-id="edge-vpc"/);
+
+  head.boundaries[0].id = 'invalid id';
+  fs.writeFileSync(inputs[1], JSON.stringify(head));
+  const invalid = await run();
+  assert.notEqual(invalid.status, 0);
+  assert.equal(JSON.parse(invalid.stdout).diagnostics[0].subject.path, '/boundaries/0/id');
 });
 
 test('canonical architecture ignores formatting, entity order, and set-like order', () => {
@@ -435,6 +513,11 @@ test('baseline boundary title masks stay below current components and carry delt
 
   const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.base.semanticSha256, receipt.head.semanticSha256);
+  assert.notEqual(receipt.base.rawSha256, receipt.head.rawSha256);
+  assert.equal(receipt.summary.components.moved, 1);
+  assert.equal(receipt.summary.boundaries.geometryChanged, 1);
   const html = fs.readFileSync(output, 'utf8');
   const delta = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)?.[1] || '';
   const currentComponents = delta.indexOf('<!-- Components -->');

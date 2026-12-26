@@ -68,7 +68,7 @@ function decodeEntities(value) {
 
 // Deterministic layout evidence read back from the rendered SVG, for renderers
 // whose geometry lives in a render closure rather than a layout model: every
-// node reports the box of its first drawn rect, every edge the points its route
+// node reports its shape bounds, every edge the points its route
 // publishes for composition checks.
 export const LAYOUT_V2_CONTRACT = 'archify-layout/v2';
 export const WORKFLOW_LABEL_EDGE_INDEX = Symbol.for('archify.workflowLabelEdgeIndex');
@@ -444,9 +444,32 @@ export function layoutReportV2FromSvg(svg, diagramType, options = {}) {
   return layoutReportToV2({ ...base, groups, edges }, { ...options, diagramType });
 }
 
+function svgNodeBounds(body) {
+  const rect = body.match(/<rect\b[^>]*>/);
+  if (rect) {
+    const attrs = tagAttributes(rect[0]);
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(key => Number(attrs[key]));
+    if ([x, y, width, height].every(Number.isFinite)) return { x, y, width, height };
+  }
+  const circle = body.match(/<circle\b[^>]*>/);
+  if (circle) {
+    const attrs = tagAttributes(circle[0]);
+    const [cx, cy, r] = [Number(attrs.cx), Number(attrs.cy), Number(attrs.r)];
+    if ([cx, cy, r].every(Number.isFinite)) return { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r };
+  }
+  const polygon = body.match(/<polygon\b[^>]*>/);
+  const points = polygon && tagAttributes(polygon[0]).points?.trim().split(/[\s,]+/).map(Number);
+  if (!points?.length || points.length % 2 || !points.every(Number.isFinite)) return {};
+  const xs = points.filter((_, index) => index % 2 === 0);
+  const ys = points.filter((_, index) => index % 2 === 1);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(1, Math.max(...xs) - x), height: Math.max(1, Math.max(...ys) - y) };
+}
+
 export function layoutReportFromSvg(svg, diagramType) {
   const viewBoxMatch = svg.match(/<svg[^>]*\sviewBox="([^"]*)"/);
-  const viewBox = viewBoxMatch ? viewBoxMatch[1].trim().split(/\s+/).map(Number).slice(2) : null;
+  const viewBox = viewBoxMatch ? viewBoxMatch[1].trim().split(/[\s,]+/).map(Number).slice(2) : null;
   const nodes = [];
   const seenNodes = new Set();
   const nodePattern = /<g\b([^>]*\bdata-node-id="[^"]*"[^>]*)>([\s\S]*?)<\/g>/g;
@@ -455,60 +478,54 @@ export function layoutReportFromSvg(svg, diagramType) {
     const id = decodeEntities(group['data-node-id']);
     if (seenNodes.has(id)) continue;
     seenNodes.add(id);
-    const rectTag = match[2].match(/<rect\b[^>]*>/);
-    const rect = rectTag ? tagAttributes(rectTag[0]) : {};
-    const box = ['x', 'y', 'width', 'height'].map((key) => Number(rect[key]));
     nodes.push({
       id,
       label: decodeEntities(group['data-node-label'] || id),
       ...(group['data-node-kind'] ? { kind: decodeEntities(group['data-node-kind']) } : {}),
-      ...(box.every(Number.isFinite) ? { x: box[0], y: box[1], width: box[2], height: box[3] } : {}),
+      ...svgNodeBounds(match[2]),
     });
   }
   const edges = [];
-  const seenEdges = new Set();
+  const byId = new Map();
   const groups = [];
   for (const [tag, closing, name, attributes] of svg.matchAll(/<(\/?)(g|path)\b([^>]*)>/gi)) {
-    if (name.toLowerCase() === 'g') {
-      if (closing) groups.pop();
-      else if (!/\/\s*>$/.test(tag)) {
-        const values = tagAttributes(attributes);
-        const from = values['data-edge-from'];
-        const to = values['data-edge-to'];
-        groups.push(from !== undefined && to !== undefined ? {
-          from, to, explicitId: values['data-edge-id'], key: values['data-edge-key'], label: values['data-edge-label'],
-        } : null);
-      }
+    const group = name.toLowerCase() === 'g';
+    if (closing) {
+      if (group) groups.pop();
       continue;
     }
-    if (closing) continue;
     const values = tagAttributes(attributes);
-    const route = values['data-composition-points'];
-    if (route === undefined) continue;
     let from = values['data-edge-from'] ?? values['data-composition-edge-from'];
     let to = values['data-edge-to'] ?? values['data-composition-edge-to'];
-    let parentEdge;
-    for (let index = groups.length - 1; index >= 0; index--) {
-      const group = groups[index];
-      if (group && (from === undefined || from === group.from) && (to === undefined || to === group.to)) {
-        parentEdge = group;
+    let id = values['data-edge-id'] ?? values['data-composition-edge-id'];
+    let label = values['data-edge-label'];
+    if (group) {
+      if (!/\/\s*>$/.test(tag)) {
+        groups.push(from !== undefined && to !== undefined ? { from, to, id, key: values['data-edge-key'], label } : null);
+      }
+    } else {
+      for (let index = groups.length - 1; index >= 0; index--) {
+        const parent = groups[index];
+        if (!parent || (from !== undefined && from !== parent.from) || (to !== undefined && to !== parent.to)) continue;
+        from ??= parent.from;
+        to ??= parent.to;
+        id ??= parent.id ?? values['data-edge-key'] ?? parent.key;
+        label ??= parent.label;
         break;
       }
     }
-    from ??= parentEdge?.from;
-    to ??= parentEdge?.to;
     if (from === undefined || to === undefined) continue;
-    const pathId = values['data-edge-id'] ?? values['data-composition-edge-id'];
-    const edgeKey = pathId ?? values['data-edge-key'] ?? parentEdge?.explicitId ?? parentEdge?.key ?? `${from}~${to}`;
-    if (seenEdges.has(edgeKey)) continue;
-    seenEdges.add(edgeKey);
-    const label = values['data-edge-label'] ?? parentEdge?.label;
-    edges.push({
-      id: decodeEntities(pathId ?? parentEdge?.explicitId ?? edgeKey),
-      from: decodeEntities(from), to: decodeEntities(to),
-      ...(label !== undefined ? { label: decodeEntities(label) } : {}),
-      points: route.split(';').filter(Boolean).map((point) => point.split(',').map(Number)),
-    });
+    const route = values['data-composition-points'];
+    if (route === undefined && label === undefined) continue;
+    // A separate label group can precede or follow the routed path.
+    id ??= values['data-edge-key'] ?? `${from}~${to}`;
+    const entry = byId.get(id) ?? { id: decodeEntities(id), from: decodeEntities(from), to: decodeEntities(to) };
+    byId.set(id, entry);
+    if (label !== undefined) entry.label = decodeEntities(label);
+    if (route !== undefined && !entry.points) {
+      entry.points = route.split(';').filter(Boolean).map(point => point.split(',').map(Number));
+      edges.push(entry);
+    }
   }
   return {
     ok: true,
