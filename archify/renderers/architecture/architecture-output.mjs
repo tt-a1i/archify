@@ -109,8 +109,21 @@ export function createArchitectureOutput({
       ...(c.change ? { change: c.change } : {}),
       ...(Array.isArray(c.sources) ? { sources: c.sources } : {}),
     }));
+    const usedGroupIds = new Set(boundaries.filter(b => b.id !== undefined).map(b => String(b.id)));
     const groups = boundaries.map((b, index) => {
-      const id = String(b.id ?? `${b.kind || 'boundary'}-${index}`);
+      let id;
+      if (b.id !== undefined) {
+        id = String(b.id);
+      } else {
+        const prefix = b.kind || 'boundary';
+        let suffix = index;
+        id = `${prefix}-${suffix}`;
+        while (usedGroupIds.has(id)) {
+          suffix += 1;
+          id = `${prefix}-${suffix}`;
+        }
+        usedGroupIds.add(id);
+      }
       return {
         id,
         external_id: String(b.external_id ?? b.externalId ?? id),
@@ -228,7 +241,7 @@ export function createArchitectureOutput({
   function renderBoundaryFrame(b, index) {
     const cls = b.kind === 'security-group' ? 'c-security-group' : 'c-region';
     const rx = boundaryRadius(b);
-    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-id="${index}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)} x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" class="${cls}" stroke-width="1"/>`;
+    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-id="${index}" data-composition-frame-label="${esc(b.label)}"${b.id !== undefined ? ` data-boundary-id="${esc(b.id)}"` : ''}${changeFrameAttrs(changeReview, b)} x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" class="${cls}" stroke-width="1"/>`;
   }
 
   function renderBoundaryLabel(b, index) {
@@ -257,7 +270,7 @@ export function createArchitectureOutput({
     const label = b.title.lines
       ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? leading : 0}"${fit(line)}>${esc(line)}</tspan>`).join('')
       : esc(b.label);
-    return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)}>
+    return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${b.id !== undefined ? ` data-boundary-id="${esc(b.id)}"` : ''}${changeFrameAttrs(changeReview, b)}>
           <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="3" class="c-mask"/>
           <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;

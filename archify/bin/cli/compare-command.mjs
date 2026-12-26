@@ -948,11 +948,17 @@ async function commandCompare(args, { prepare = false } = {}) {
       }
     }
 
-    // Validation must see the exact authored inputs. Only after both sides
-    // pass do we canonicalize their collection order for deterministic SVG
-    // geometry and stable artifact bytes.
-    const canonicalBase = canonicalArchitecture(base);
-    const canonicalHead = canonicalArchitecture(head);
+    // Validate in authored order before sorting for deterministic SVG geometry.
+    let canonicalBase;
+    let canonicalHead;
+    try {
+      canonicalBase = canonicalArchitecture(base, 'base');
+      canonicalHead = canonicalArchitecture(head, 'head');
+    } catch (error) {
+      if (!(error instanceof ArchitectureDeltaError)) throw error;
+      reportCompareFailure({ json: options.json, stage: 'compare', error: error.message, code: error.code, details: error.details });
+      return;
+    }
     canonicalBase.meta.output = base.meta.output;
     canonicalHead.meta.output = head.meta.output;
     const canonicalBaseBytes = Buffer.from(JSON.stringify(canonicalBase));
