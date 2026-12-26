@@ -316,8 +316,12 @@ test('story messages and stage chrome cover every bundled locale without collaps
     ja:{play:'再生',pause:'一時停止',present:'プレゼンテーション',exporting:'1080p 動画を書き出し中…',playbackTime:'ストーリー再生位置',steps:'ストーリーのステップ',feedback:'フィードバック'},
     'pt-BR':{play:'Reproduzir',pause:'Pausar',present:'Apresentar',exporting:'Exportando vídeo 1080p…',playbackTime:'Tempo de reprodução da história',steps:'Etapas da história',feedback:'Feedback'},
   };
+  const englishKeys=Object.keys(messages.en||{}).sort();
+  for(const key of ['viewer.story.label','viewer.story.next','viewer.story.switch'])assert.ok(englishKeys.includes(key),'en defines '+key);
   for(const locale of SUPPORTED_LOCALES){
-    assert.deepEqual(Object.keys(messages[locale]||{}).sort(),['viewer.story.label','viewer.story.next','viewer.story.switch'],locale);
+    const keys=Object.keys(messages[locale]||{});
+    assert.deepEqual(keys.filter(key=>!englishKeys.includes(key)),[],locale+' defines only keys that en has');
+    for(const key of ['viewer.story.label','viewer.story.next','viewer.story.switch'])assert.ok(keys.includes(key),locale+' defines '+key);
     const html=buildStoryStageHtml({
       plan:{title:'Stage',locale,duration:10,loop:false,steps:[{at:0,title:'One',body:''}]},
       stageSvg:'<svg viewBox="0 0 100 100"></svg>',
@@ -370,4 +374,13 @@ test('story messages and stage chrome cover every bundled locale without collaps
   }finally{
     registerLocale('ru');
   }
+});
+
+test('story attachment resolves every label from the catalog with an English fallback',()=>{
+  const messages=JSON.parse(fs.readFileSync(path.join(skill,'story/messages.json'),'utf8'));
+  const source=fs.readFileSync(path.join(skill,'story/story-attachment.js'),'utf8');
+  const used=[...source.matchAll(/viewerText\('([^']+)'\)/g)].map(match=>match[1]);
+  assert.ok(used.length>=15,'the attachment localizes its chrome');
+  for(const key of used)assert.ok(Object.hasOwn(messages.en,key),'en defines '+key);
+  for(const locale of Object.keys(messages))for(const key of Object.keys(messages[locale]))assert.ok(Object.hasOwn(messages.en,key),locale+' defines no key that en lacks: '+key);
 });
