@@ -449,6 +449,18 @@ export function rankedWorkflowCards(workflow, feedback) {
   // Wrapped cards still need the reserved return ports. Falling back
   // to fixed pitch here can push the join past the readability limit.
   const fallback = feedback.joinProbe?.recoveryJoins ? { ...feedback, compact: true, rankPitch: 0 } : feedback;
+  // Before falling back to vertical stacking, lift wide same-lane inline
+  // edge labels onto existing top channels when a multi-lane layout still overflows.
+  if (feedback.alignHandoffs && workflow.lanes.length >= 3
+      && !workflow.phases?.length && !workflow.meta?.viewBox) {
+    const nodes = measureAutomaticCards(workflow.nodes);
+    if (createReadableLayout({ ...workflow, nodes }, fallback).defaultViewBoxWidth > SUBLABEL_CANVAS_LIMIT) {
+      const plan = { ...fallback, compactLabels: true };
+      if (createReadableLayout({ ...workflow, nodes }, plan).defaultViewBoxWidth <= SUBLABEL_CANVAS_LIMIT) {
+        return { nodes, feedback: plan };
+      }
+    }
+  }
   return { nodes: measureAutomaticCards(workflow.nodes), feedback: fallback };
 }
 
@@ -893,7 +905,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const laneInset = automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
   const columnStart = 94;
   const maxLayoutIterations = 3;
-  const channelDetourBudgetPx = 4 * 28;
+  const channelDetourBudgetPx = layoutFeedback.compactLabels ? HARD_ROUTE_RHYTHM.direct : 4 * HARD_ROUTE_RHYTHM.direct;
   const constraints = [];
   const feedbackConstraints = [];
   const channelLabelEdgeKeys = new Set();
