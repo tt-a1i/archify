@@ -50,7 +50,7 @@ test('literal packaged-skill path references resolve inside the installed skill 
   }
 });
 
-test('native routes use matching schemas and examples, with automatic Architecture layout', () => {
+test('native routes use matching schemas and examples, with zero-pixel Architecture layouts', () => {
   const router = skill.split(/^## Type router\r?$/m)[1]?.split(/^## /m)[0] ?? '';
   const rows = router.split('\n');
   for (const type of NATIVE_DIAGRAM_TYPES) {
@@ -61,17 +61,26 @@ test('native routes use matching schemas and examples, with automatic Architectu
     for (const file of examples) {
       const diagram = JSON.parse(readFileSync(path.join(skillRoot, file), 'utf8'));
       assert.equal(diagram.diagram_type, type, file);
-      if (type === 'architecture') assertAutomaticLayout(diagram, file);
+      if (type === 'architecture') {
+        assertZeroPixelArchitecture(diagram, file, file.includes('-grid.') ? 'grid' : 'auto');
+      }
     }
   }
 
-  function assertAutomaticLayout(diagram, file) {
-    assert.deepEqual(diagram.layout, { mode: 'auto' }, file);
+  function assertZeroPixelArchitecture(diagram, file, expectedMode) {
+    assert.deepEqual(diagram.layout, { mode: expectedMode }, file);
     function assertOmitted(object, fields) {
       for (const field of fields) assert.ok(!Object.hasOwn(object, field), `${file} must omit ${field}`);
     }
+    assertOmitted(diagram.layout, ['origin', 'gapX', 'gapY', 'cellW', 'cellH']);
     assertOmitted(diagram.meta, ['viewBox', 'animation', 'visual_preset', 'subtitle']);
-    for (const node of diagram.components) assertOmitted(node, ['pos', 'row', 'col', 'size']);
+    for (const node of diagram.components) {
+      assertOmitted(node, expectedMode === 'grid' ? ['pos', 'size'] : ['pos', 'row', 'col', 'size']);
+      if (expectedMode === 'grid') {
+        assert.ok(Number.isInteger(node.row) && node.row >= 0, `${file}: ${node.id} needs integer row`);
+        assert.ok(Number.isInteger(node.col) && node.col >= 0, `${file}: ${node.id} needs integer col`);
+      }
+    }
     for (const boundary of diagram.boundaries ?? []) assertOmitted(boundary, ['pad']);
     for (const edge of diagram.connections ?? []) {
       assertOmitted(edge, [
@@ -160,10 +169,12 @@ function section(source, heading) {
   return source.split(heading)[1]?.split(/^##+ /m)[0].replace(/\s+/g, ' ') ?? '';
 }
 
-test('Architecture drafts restrain gratuitous boundaries and keep edge labels concise', () => {
+test('Architecture drafts default to semantic macro-grid, clean domain boundaries and concise edge labels', () => {
   const arch = section(defaults, '## Architecture');
-  assert.match(arch, /one boundary around the core service or trust zone/i);
-  assert.match(arch, /leave clients, external actors and standalone stores outside/i);
+  assert.match(arch, /"layout":\s*\{"mode":\s*"grid"\}/);
+  assert.match(arch, /2–3 clean, non-overlapping rectangular `boundaries`/i);
+  assert.match(arch, /leave external actors outside/i);
+  assert.match(arch, /`layout:\s*\{"mode":\s*"auto"\}` only as a fallback/i);
   assert.match(arch, /long route paths or extra qualifiers into `detail`/i);
   const composition = section(defaults, '## Composition and meaning');
   assert.doesNotMatch(composition, /runtime, or persistence facts/i);
@@ -187,7 +198,23 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /rejection[^.]*cancellation[^.]*rollback[^.]*recovery/i);
   assert.match(workflow, /`evidence\.verifiedRepair`[^.]*before[^.]*route/i);
   assert.match(workflow, /only if[^.]*positions can change/i);
-  assert.match(workflow, /keep automatic `col` placement and entry-first lane order/i);
+  assert.match(workflow, /keep clean grid `col` alignment and entry-first lane order/i);
+  assert.match(workflow, /omit `layout\.mode: "auto"`/i);
+  assert.match(workflow, /aligning each failure under its triggering step/i);
+  assert.match(workflow, /validation.*authentication.*authorization.*rate limiting.*policy checks.*normal path.*`backend`.*`external`.*IdP/i);
+  assert.match(workflow, /never mark a normal check as `type: "security"`/i);
+  assert.match(workflow, /reserve rose `type: "security"` exclusively for .*rejections.*4xx\/5xx.*terminal failures in `EX`/i);
+  assert.match(workflow, /failure edge `role: "error"` and `variant: "security"`/i);
+  assert.match(workflow, /Semantic Honesty Rule.*NEVER move a normal step \(such as progress reporting or normal completion\) into the `EX` exception lane or rename a lane to evade a geometry crossing\./);
+});
+
+test('repository layout defaults distinguish compact build patches from native finalize inputs', () => {
+  const compact = section(repositoryAuthoring, '## Compact graphs');
+  assert.match(compact, /compact Architecture patch.*"mode": "auto".*omit `row` and `col`/i);
+  assert.match(compact, /compact Workflow v2 patch without `layout`.*integer `col`.*preserves explicit `lane` \+ `col`.*omitting `col`.*"mode": "auto"/i);
+  const native = section(repositoryAuthoring, '## Author from evidence');
+  assert.match(native, /full native JSON.*`finalize`.*Architecture.*`layout.mode: "grid"`.*`row`.*`col`/i);
+  assert.match(native, /Workflow v2.*`lane`.*`col`.*omit `layout.mode: "auto"`/i);
 });
 
 test('repository guidance follows task identity through the recipient’s read', () => {

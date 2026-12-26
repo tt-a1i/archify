@@ -105,9 +105,9 @@ Read branch references only when their trigger applies. Inspect implementation o
 if diagnostics remain unactionable after focused repairs.
 
 1. Choose a type from the [Type router](#type-router).
-2. Run `node bin/archify.mjs guide --draft <type>` once for the complete first-draft reference.
-   It includes shared and type-specific guidance, text budgets, an example, the schema and all referenced definitions.
-   Check new fields, enums and constrained text there.
+2. Run `node bin/archify.mjs guide --draft <type>` once for core rules and text budgets. For the complete first-draft reference, add `--json`.
+   The default includes an example and a schema summary. JSON includes all referenced definitions and full guidance.
+   Check new fields, enums and constrained text against the full schema as needed.
    Read raw files only if the CLI is unavailable, output is truncated, a `$ref` is missing or you are investigating a diagnostic.
    Look up only what you need in [Authoring defaults](references/authoring-defaults.md), the Type router's schema and example, or `schemas/common.schema.json`.
 3. With the requested scope and required [source evidence](references/repository-authoring.md),
@@ -158,7 +158,7 @@ Never install or update on your own initiative.
 
 | Type | Use for | Schema | Example |
 |---|---|---|---|
-| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-auto.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
+| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-grid.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
 | `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
 | `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |

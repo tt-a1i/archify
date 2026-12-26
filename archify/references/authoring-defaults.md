@@ -1,6 +1,6 @@
 # Authoring defaults
 
-For fresh drafts, `node bin/archify.mjs guide --draft <type>` includes the [first draft checks](#first-draft-checks), [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes) and your type's section. Consult those sections here only if the CLI is unavailable, output is truncated, a `$ref` is missing or a diagnostic needs investigation. Frozen inputs need these only for authorized edits.
+For fresh drafts, `node bin/archify.mjs guide --draft <type>` summarizes the core checks and schema alongside your type's guidance and example. Add `--json` for the complete [first draft checks](#first-draft-checks), [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes), type section, schema and referenced definitions. Frozen inputs need these only for authorized edits.
 
 [Architecture](#architecture) · [Workflow](#workflow) · [Sequence](#sequence) · [Dataflow](#dataflow) · [Lifecycle](#lifecycle) · [ERD](#erd) · [Class](#class) · [Tree](#tree) · [Timeline](#timeline) · [Waterfall](#waterfall)
 
@@ -15,7 +15,7 @@ Respect a narrow request. Otherwise trace adjacent responsibilities until the re
 
 Compact graphs accept native `cards`, `activations` and explicit message times. Inventory patches omit presentation fields. Use full native JSON and `finalize` for rich cards, precise timing, dense ERDs or representative Tree branches and Class contracts when extraction misses the intended scope.
 
-Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise omit optional positions, sizes, ports, routes, label offsets and canvas dimensions, even when present in an example. Automatic Workflow v2 uses `layout.mode: "auto"` and can omit `col`. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
+Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise place the semantic macro-grid for Architecture (`layout.mode: "grid"`, `row`/`col`) and Workflow v2 (`lane` + `col`, omitting `layout.mode: "auto"`), and omit pixel positions, sizes, spacing, ports, routes, label offsets and canvas dimensions, even when present in an example. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
 
 Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. Test one exception, including in cards. Does one or every input trigger it? Is the limit per call? Check “only” and “always” against bypass flags and alternate callers. For streams, distinguish what is sent immediately, buffered and finally stored. Follow errors through handlers to the caller's result. Omit unverified extras.
 
@@ -27,13 +27,14 @@ The text budgets in `guide --draft` and `inspect` are estimates in text units. K
 
 ## Architecture
 
-Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Mark the primary request/write path with `variant: "emphasis"`. Use one `database` node per physical database (list table groups in `sublabel` or `detail` instead of splitting one store into multiple cards). Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
+Start fresh native Architecture with `"layout": {"mode": "grid"}` and integer 0-indexed `row`/`col` (3–5 cols × 3–4 rows, landscape); in compact `build` patches that omit `layout`, omit `row`/`col`. Mark the primary path `variant: "emphasis"`, and use one `database` node per physical database (list table groups in `sublabel` or `detail`).
 
-- Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
-- Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
+- Group components spatially by domain: clients/entry on top or left, core backend as an aligned sub-grid in the center, persistence/storage together, and workers/subprocesses together.
+- Use 2–3 clean, non-overlapping rectangular `boundaries` (`kind: "region"` or `"security-group"`) when genuinely distinct runtime, storage or process domains exist. Leave external actors outside unless they share real isolation or deployment ownership, and wrap a single component only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
+- Omit pixel and spacing controls (`pos`, `size`, `origin`, `gapX`, `gapY`, `cellW`, `cellH`, `via`, `labelAt`, `meta.viewBox`, boundary `pad`) unless user-supplied; the engine computes exact sizing, spacing and routing. Preserve any supplied geometry as written. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
+- Use `layout: {"mode": "auto"}` only as a fallback when no grid is given or for compact graphs (and omit `row`/`col` in `auto` mode).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
 - In a full system overview, trace verified paths end to end (often 10–14 components when the repository has that many distinct roles). Include companion entrypoints such as a CLI or thumbnail extension. Draw key source discovery, return and read-back edges.
-- Prefer one boundary around the core service or trust zone; leave clients, external actors and standalone stores outside unless their group marks real isolation or deployment ownership, and wrap a single component only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
 - Keep relationship labels to the distinguishing action or guard; move long route paths or extra qualifiers into `detail` so narrow gaps do not split identifiers mid-word.
 - Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery, runtime or PTY processes and process boundaries visible. Group helpers with their owners.
 - Reserve `variant: "security"` for authentication, authorization, external writes and isolation at trust boundaries. For ordinary internal database reads and writes (e.g. Service → D1) and RPC calls, use `variant: "emphasis"` on the primary path and omit `variant` elsewhere. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
@@ -57,7 +58,7 @@ Keep actions and guards recognizable on the canvas. Use a plain-text `detail` on
 
 Preserve every requested responsibility, relationship direction, protocol, and behavior-changing condition. Show approval, authorization, and state-transition gates on the affected node or relationship. Even a detailed card alone cannot qualify an otherwise unconditional arrow. Keep source evidence with each asserted claim.
 
-Boundaries express real isolation, ownership, or runtime containment. Prefer framing the core service or trust zone rather than wrapping every client, external actor, or standalone store in its own box. When one view covers both local and remote configurations of a component, omit the machine outline. Put the location on each relevant node, including the configurable one. A machine outline fits a single named deployment or separately drawn deployment alternatives. In either case, the box and the labels must agree about where each component runs.
+Boundaries express real isolation, ownership, or runtime containment. Group genuinely distinct runtime, storage, or process domains into 2–3 clean non-overlapping rectangles rather than wrapping every client, external actor, or standalone store in its own box. When one view covers both local and remote configurations of a component, omit the machine outline. Put the location on each relevant node, including the configurable one. A machine outline fits a single named deployment or separately drawn deployment alternatives. In either case, the box and the labels must agree about where each component runs.
 
 Cards answer additional reader questions. Keep required topology visible in the diagram. There is no node, edge, source, card, or boundary quota. Let the requested scope determine the number of views. If an authored overview needs regrouping after failure, use [Composition repair](authoring-contract.md#composition-repair). Keep user-supplied or agreed topology fixed.
 
@@ -108,23 +109,27 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it. Give every transition edge a brief action or condition `label`.
+For a fresh Workflow v2, use explicit `lane` + `col` (`0..5`, 4–6 cols; omit `layout.mode: "auto"`). Supply `mainPath` for a clear primary route, branch each exception from its triggering step, and label every edge with its action or guard. Keep normal validation/auth checks in active roles (`backend`, or `external` for an IdP), reserving `type: "security"` strictly for rejections and failures in `EX`.
 
-Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
+Keep validation, authentication, authorization, rate limiting and policy checks on the normal path in their actual roles. Use `backend` for internal checks and `external` for an outside IdP. Never mark a normal check as `type: "security"`. The bundled `agent-tool-call` example shows field shapes only. In a fresh draft, keep its Approval Gate in the normal agent lane as `backend` and branch to a separate denial in `EX`.
+
+Keep each main lane to 1 horizontal row progressing left-to-right, start independent parallel entry flows at `col: 0`, and align cross-lane handoffs vertically (same `col` or `col + 1`). Omit pixel and routing controls (`via`, `channelX`, `channelY`, `labelAt`, `meta.viewBox`, `width`, `height`) unless fixing a measured diagnostic; do not add empty canvas just to satisfy a viewport ratio. Use `layout.mode: "auto"` (omitting `col`) only as a fallback for compact or legacy graphs. Preserve supplied fixed geometry and v1 sources.
 
 Choose lanes by responsibility or meaningful phase, ordered from entry to execution (keep final outcomes at the right or in their phase, never in a top lane above the entry). Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
+**Semantic Honesty Rule.** NEVER move a normal step (such as progress reporting or normal completion) into the `EX` exception lane or rename a lane to evade a geometry crossing.
+
 - Mark every edge between consecutive `mainPath` steps with `variant: "emphasis"`. Give every failure edge `role: "error"` and `variant: "security"`.
-- Put rejection and failure lanes last (`EX`), below all main-path lanes, with `variant: "exception"`. Use `type: "security"` for rejections, 4xx/5xx and other failures.
+- Put the `EX` lane last, below all main-path lanes, with `variant: "exception"`, aligning each failure under its triggering step. Reserve rose `type: "security"` exclusively for actual rejections, 4xx/5xx responses and other terminal failures in `EX`.
 - Connect each fallback, retry or recovery step to the step it resumes or feeds. Only a clearly labeled terminal outcome may have no outgoing edge.
-- Match `type` to the actual role. Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
+- Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
 - If a default legend name does not fit the steps, set `meta.legend.entries.<kind>.label` (e.g. “Agent logic” for planners and routers). Use edge labels for actions or conditions without repeating the destination card’s title.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
-If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change; otherwise adjust only the conflicting step or lane and keep automatic `col` placement and entry-first lane order.
+If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change; otherwise adjust only the conflicting step or lane and keep clean grid `col` alignment and entry-first lane order.
 
-In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
+In an unpinned draft, omit node `width` and `height`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
 
 ## Sequence
 

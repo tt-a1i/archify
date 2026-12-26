@@ -19,7 +19,7 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 ## Schema lookup
 
-Use the mode schema and referenced definitions in `guide --draft <type>`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
+Use the mode schema and referenced definitions in `guide --draft <type> --json`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
 
 For raw lookup follow the [fallback rules](../SKILL.md#native-diagram-authoring).
 Use the [schema index](../schemas/README.md#files) to locate a collection.
@@ -290,20 +290,20 @@ If a diagnostic supplies `evidence.verifiedRepair`, read its condition before ed
 
 Choose overview or mechanism detail using [Composition and meaning](authoring-defaults.md#composition-and-meaning). Use one obvious primary reading path, which may step across meaningful rows when the requested topology needs room. Keep the overview readable at its chosen abstraction; expand implementation details when they answer the reader's question. Group only real ownership, trust, process, or deployment boundaries. Boundaries do not replace relationships.
 
-For a fresh Architecture, set `"layout": {"mode": "auto"}` at the top level. Supply the real components and directed connections. The renderer computes positions for components without a `pos` and measures cards with no `size` from their text. Let it fit the canvas by omitting `meta.viewBox`. For example, these top-level fields place the two endpoints of a relationship:
+For a fresh Architecture, set `"layout": {"mode": "grid"}` at the top level with integer 0-indexed `row` and `col` on every component. Supply the real components and directed connections. The renderer computes exact sizing, spacing, and routing automatically when pixel controls (`pos`, `size`, `origin`, `gapX`, `gapY`, `cellW`, `cellH`, `via`, `labelAt`, `meta.viewBox`) are omitted. For example:
 
 ```json
 {
-  "layout": {"mode": "auto"},
+  "layout": {"mode": "grid"},
   "components": [
-    {"id": "client", "type": "frontend", "label": "Client"},
-    {"id": "api", "type": "backend", "label": "API"}
+    {"id": "client", "type": "frontend", "label": "Client", "row": 0, "col": 0},
+    {"id": "api", "type": "backend", "label": "API", "row": 0, "col": 1}
   ],
   "connections": [{"from": "client", "to": "api", "label": "HTTP"}]
 }
 ```
 
-Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "grid"` for row/column assignments. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
+Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "auto"` (omitting `row`/`col`) only as a fallback when no grid is given or for compact graphs. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
 
 Keep external actors outside the system boundary when that is factually true. A boundary is drawn as the padded box around all of its members, so place them as one compact axis-aligned cluster (no empty bay that lets a non-member sit inside the padded frame) and keep every non-member outside that box; `layout/boundary-encloses-non-member` reports a component the box swallows in showcase quality. Standard retains its existing acceptance behavior.
 
