@@ -2,6 +2,10 @@
 
 All notable changes are documented here. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+> Development identity: `v3.5.1-dev.1`. Not a stable release.
+
 ## [3.5.0] — 2026-12-27
 
 ### Added
