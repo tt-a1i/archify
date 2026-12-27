@@ -86,8 +86,8 @@ function render(t, document, { requireTrunk = true } = {}) {
   for (const authored of document.relationships) {
     const route = relationships.find(candidate => candidate.attrs['data-edge-id'] === authored.id);
     assert.deepEqual([route.attrs['data-edge-from'], route.attrs['data-edge-to']], [authored.from, authored.to]);
-    assert.equal(route.attrs['marker-start'], `url(#er-${authored.fromCardinality}-start)`);
-    assert.equal(route.attrs['marker-end'], `url(#er-${authored.toCardinality}-end)`);
+    assert.equal(route.attrs['marker-start'], `url(#er-${authored.fromCardinality}${authored.fromOptional ? '-optional' : ''}-start)`);
+    assert.equal(route.attrs['marker-end'], `url(#er-${authored.toCardinality}${authored.toOptional ? '-optional' : ''}-end)`);
     assert.equal(route.attrs.class, authored.identifying === false ? 'a-dashed' : 'a-default');
     if (authored.via) assert.deepEqual(route.points.slice(1, -1), authored.via, '显式途经点不能为了总线而移动');
   }
@@ -201,4 +201,16 @@ test('ERD unbundled relationships do not get trunk junction dots', t => {
   assert.equal(trunks.length, 0);
   assert.equal(junctions.length, 0);
   assert.doesNotMatch(svg, /data-connector-port|edge-port-/);
+});
+
+test('ERD optionality rings stay visible beside short shared-trunk joints', t => {
+  const document = fixture();
+  for (const relationship of document.relationships) {
+    relationship.fromOptional = true;
+    relationship.toOptional = true;
+  }
+  const { svg, junctions } = render(t, document);
+  assert.deepEqual(junctions.map(dot => Number(dot.cy)).sort((a, b) => a - b), [48, 328]);
+  assert.match(svg, /id="er-many-optional-start"/);
+  assert.match(svg, /id="er-one-optional-end"/);
 });

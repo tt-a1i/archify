@@ -12,10 +12,10 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeItemAttrs, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 
 import { arrowClassMap, collectLabelCanvasOverflow, routePointsValue, variantAccent } from '../shared/geometry.mjs';
-import { edgeLabelPillAttrs, renderConnectorJunctions } from '../shared/connector-style.mjs';
+import { JUNCTION_DOT_RADIUS, JUNCTION_HALO_WIDTH, edgeLabelPillAttrs, renderConnectorJunctions } from '../shared/connector-style.mjs';
 
 export function createErdSvg({ er, discoverFixes, layoutState, getRouting, getValidation, getRelationshipPlan }) {
-  const { grid, readerMinimumTextPx, layout, KEY_ACCENT, ROW_CHANGE_BADGE_FONT, keyRoles, renderKeyGlyphs, metrics, gridOwnsGeometry, entityDiffGutter, RELATIONSHIP_LABEL_FONT, bands, entities, relationships, domainGroups, domainBandBox, rectContains, DOMAIN_HUES, hueClassOf, renderDomainBands, entitySteps, markerStyleOf, cardinalityMarkerId, MARKER_TOE_X, cardinalityGlyphParts, renderCardinalityDefs, KEY_KINDS, relationshipEnds, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, autoViewBox, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx } = layoutState;
+  const { grid, readerMinimumTextPx, layout, KEY_ACCENT, ROW_CHANGE_BADGE_FONT, keyRoles, renderKeyGlyphs, metrics, gridOwnsGeometry, entityDiffGutter, RELATIONSHIP_LABEL_FONT, bands, entities, relationships, domainGroups, domainBandBox, rectContains, DOMAIN_HUES, hueClassOf, renderDomainBands, entitySteps, markerStyleOf, cardinalityMarkerId, MARKER_TOE_X, MARKER_CIRCLE_X, MARKER_CIRCLE_RADIUS, MARKER_STROKE_WIDTH, cardinalityGlyphParts, renderCardinalityDefs, KEY_KINDS, relationshipEnds, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, autoViewBox, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx } = layoutState;
 
   function renderEntityColumnRows(entity) {
     const diffGutter = entityDiffGutter(entity);
@@ -89,10 +89,38 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     const plan = getRelationshipPlan();
     const indexes = new Map(relationships.map((relationship, index) => [relationship, index]));
     const junctions = new Map();
+    // An optionality ring is drawn on the relationship line just outside its
+    // port. A junction dot on a short trunk branch can land on that ring, so
+    // suppress only the dot whose halo would cover the ring. The ring and all
+    // routes stay untouched.
+    const ringOffset = MARKER_TOE_X - MARKER_CIRCLE_X;
+    const junctionClearance = JUNCTION_DOT_RADIUS + JUNCTION_HALO_WIDTH
+      + MARKER_CIRCLE_RADIUS + MARKER_STROKE_WIDTH / 2;
+    const direction = ([ax, ay], [bx, by]) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const length = Math.hypot(dx, dy);
+      return length ? [dx / length, dy / length] : [0, 0];
+    };
+    const optionalRings = [];
+    for (const relationship of relationships) {
+      if (!getValidation().renderableRelationship(relationship)) continue;
+      const { points } = plan.pathFor(relationship);
+      if (points.length < 2) continue;
+      if (relationship.fromOptional) {
+        const [dx, dy] = direction(points[0], points[1]);
+        if (dx || dy) optionalRings.push([points[0][0] + dx * ringOffset, points[0][1] + dy * ringOffset]);
+      }
+      if (relationship.toOptional) {
+        const [dx, dy] = direction(points.at(-1), points.at(-2));
+        if (dx || dy) optionalRings.push([points.at(-1)[0] + dx * ringOffset, points.at(-1)[1] + dy * ringOffset]);
+      }
+    }
     const add = (relationship, point, end) => {
       if (!getValidation().renderableRelationship(relationship)) return;
       const group = plan.trunkAssignments.get(relationship);
       if (!group) return;
+      if (optionalRings.some(([x, y]) => Math.hypot(point[0] - x, point[1] - y) <= junctionClearance)) return;
       const keys = new Set();
       for (const member of group.members) {
         const index = indexes.get(member);
