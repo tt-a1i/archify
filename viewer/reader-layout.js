@@ -360,13 +360,17 @@
           minWidth = Math.min(readableMinimumWidth, viewportCap);
         }
         var primaryWidth = primaryReadingWidth();
-        var bottomFit = oneScreenEligible() && !widthFirstReading && !(hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT);
-        var wantOneScreen = bottomFit && !oneScreenRejected;
+        var oneScreenCandidate = oneScreenEligible() && !widthFirstReading;
+        var bottomFit = oneScreenCandidate && !oneScreenRejected &&
+          !(hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT);
+        var wantOneScreen = bottomFit;
         setOneScreen(wantOneScreen);
-        if (oneScreenEligible() && !widthFirstReading && hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT) {
+        if (oneScreenCandidate && hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT) {
           oneScreenRejected = true;
         }
-        if (bottomFit) primaryWidth = 0;
+        // Keep primaryWidth independent of width-sensitive card height and
+        // oneScreenRejected so fallback cannot oscillate between reader widths.
+        if (oneScreenCandidate) primaryWidth = 0;
         if (primaryWidth > 0) minWidth = Math.max(minWidth, Math.min(maxWidth, primaryWidth + chrome.diagramX));
         chrome = chromeMetrics();
         var cardsHeight = wantOneScreen && hasCards() ? outerHeight(cards) : 0;

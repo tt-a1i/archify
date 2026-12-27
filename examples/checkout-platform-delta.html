@@ -7111,13 +7111,15 @@ minWidth=Math.min(readableMinimumWidth,maxWidth);
 minWidth=Math.min(readableMinimumWidth,viewportCap);
 }
 var primaryWidth=primaryReadingWidth();
-var bottomFit=oneScreenEligible()&amp;&amp;!widthFirstReading&amp;&amp;!(hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT);
-var wantOneScreen=bottomFit&amp;&amp;!oneScreenRejected;
+var oneScreenCandidate=oneScreenEligible()&amp;&amp;!widthFirstReading;
+var bottomFit=oneScreenCandidate&amp;&amp;!oneScreenRejected&amp;&amp;
+!(hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT);
+var wantOneScreen=bottomFit;
 setOneScreen(wantOneScreen);
-if(oneScreenEligible()&amp;&amp;!widthFirstReading&amp;&amp;hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT){
+if(oneScreenCandidate&amp;&amp;hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT){
 oneScreenRejected=true;
 }
-if(bottomFit)primaryWidth=0;
+if(oneScreenCandidate)primaryWidth=0;
 if(primaryWidth&gt;0)minWidth=Math.max(minWidth,Math.min(maxWidth,primaryWidth+chrome.diagramX));
 chrome=chromeMetrics();
 var cardsHeight=wantOneScreen&amp;&amp;hasCards()?outerHeight(cards):0;
@@ -19146,13 +19148,15 @@ minWidth=Math.min(readableMinimumWidth,maxWidth);
 minWidth=Math.min(readableMinimumWidth,viewportCap);
 }
 var primaryWidth=primaryReadingWidth();
-var bottomFit=oneScreenEligible()&amp;&amp;!widthFirstReading&amp;&amp;!(hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT);
-var wantOneScreen=bottomFit&amp;&amp;!oneScreenRejected;
+var oneScreenCandidate=oneScreenEligible()&amp;&amp;!widthFirstReading;
+var bottomFit=oneScreenCandidate&amp;&amp;!oneScreenRejected&amp;&amp;
+!(hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT);
+var wantOneScreen=bottomFit;
 setOneScreen(wantOneScreen);
-if(oneScreenEligible()&amp;&amp;!widthFirstReading&amp;&amp;hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT){
+if(oneScreenCandidate&amp;&amp;hasCards()&amp;&amp;outerHeight(cards)&gt;MAX_ONESCREEN_CARDS_HEIGHT){
 oneScreenRejected=true;
 }
-if(bottomFit)primaryWidth=0;
+if(oneScreenCandidate)primaryWidth=0;
 if(primaryWidth&gt;0)minWidth=Math.max(minWidth,Math.min(maxWidth,primaryWidth+chrome.diagramX));
 chrome=chromeMetrics();
 var cardsHeight=wantOneScreen&amp;&amp;hasCards()?outerHeight(cards):0;
