@@ -10,6 +10,28 @@ import {
   documentTest, formalDocument, pageValue, keyboardActivate, keyboardPress, generateFollowUpPage, followUpNavigation,
 } from './helpers/explainer-browser.mjs';
 
+async function waitForPageState(browser, condition, message, stableMs = 0, describe = null) {
+ const matched = await pageValue(browser,`(async () => {
+  const deadline = performance.now() + 5000;
+  let since;
+  do {
+   if (${condition}) {
+    since ??= performance.now();
+    if (performance.now() - since >= ${stableMs}) return true;
+   } else {
+    since = undefined;
+   }
+   await new Promise(requestAnimationFrame);
+  } while (performance.now() < deadline);
+  return false;
+ })()`);
+ if (!matched && describe) {
+  const details = await pageValue(browser, describe);
+  assert.equal(matched, true, `${message} (${JSON.stringify(details)})`);
+ }
+ assert.equal(matched, true, message);
+}
+
 test('native Viewer inspection finds srcdoc iframes with either CDP parent field',async()=>{
  for (const field of ['parentFrameId','parentId']) {
   const frameId='outer';
@@ -44,6 +66,7 @@ test('native Viewer inspection finds srcdoc iframes with either CDP parent field
 
 
 documentTest('native step opens the complete Viewer and focuses exact nodes and edges with readable graph text', nativeFocus);
+documentTest('a Viewer that fails to inflate reports the error and opens on the next click', retryFailedViewer);
 documentTest('a hosted Viewer keeps preset controls and blueprint decoration without standalone badges', hostedPreset);
 documentTest('wide frozen native previews keep every node visible at 1280 and reclaim the 1440 text floor on live resize', responsivePreview);
 
@@ -71,12 +94,18 @@ test('retry layout and referenced node explanations remain readable and keyboard
    const accessible=tree.nodes.find(node=>node.role?.value==='button'&&node.name?.value==='Check?');
    assert.equal(accessible?.description?.value,text.replaceAll('`',''),'assistive readers get the same current paragraph');
   }
-  await pageValue(browser,'document.querySelector(\'#retry [data-node-id="check"]\').focus();document.querySelector(".source-card").hidden=true');
+  // Exercise delayed dismissal on a real blur before measuring normal Tab order.
+  await pageValue(browser,`document.querySelector('#retry [data-node-id="check"]').blur()`);
+  await waitForPageState(browser,`document.querySelector('.source-card').hidden`, 'blur dismisses the source card');
+  await keyboardActivate(browser,'#retry [data-node-id="check"]','Escape');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
   const nextFocus = await pageValue(browser,'document.activeElement.dataset.qaKey');
   assert.ok(nextFocus, 'the invoking node has a normal next keyboard destination');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
-  assert.equal(await pageValue(browser,'new Promise(resolve=>setTimeout(()=>{const card=document.querySelector(".source-card");resolve(!card.hidden&&document.activeElement===card.querySelector("a"));},220))'),true,'Tab reaches a paragraph link that remains visible after the hide delay');
+  // An immediate match could miss a pending dismissal from the opener's blur.
+  await waitForPageState(browser,`!document.querySelector('.source-card').hidden &&
+    document.activeElement === document.querySelector('.source-card a')`,
+    'Tab reaches a paragraph link that remains visible through the hide delay', 160);
   await keyboardActivate(browser,'.source-card a','Tab',true);
   assert.equal(await pageValue(browser,'document.activeElement===document.querySelector(\'#retry [data-node-id="check"]\')'),true,'Shift+Tab returns to the invoking node');
   await keyboardActivate(browser,'#retry [data-node-id="check"]','Tab');
@@ -126,6 +155,34 @@ async function nativeFocus(artifact,dir){
  }finally{await browser.close();}
 }
 
+async function retryFailedViewer(artifact,dir){
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
+ const doc=formalDocument();doc.meta.id='viewer-retry';doc.meta.quality_profile='showcase';
+ doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'source.json'),quality:'showcase'});
+ const file=artifact('viewer-retry',renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
+ const browser=await pool.acquire();try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
+  const open='[data-open-diagram="native"]';
+  const state=`(()=>{const d=document.querySelector('#diagram-dialog'),t=document.querySelector('#toast');return {open:d.open,loading:!d.querySelector('.dialog-loading').hidden,frames:d.querySelectorAll('iframe').length,ready:d.dataset.nativeReady,toast:t.classList.contains('visible')&&t.textContent};})()`;
+  // Read the gzip payload as zlib: the browser rejects the stream as it does for a damaged one.
+  await pageValue(browser,`(()=>{const Native=window.DecompressionStream;window.__restoreInflate=()=>{window.DecompressionStream=Native;};window.DecompressionStream=class{constructor(){return new Native('deflate');}};return true;})()`);
+  for(const attempt of ['first','second']) {
+   await pageValue(browser,`document.querySelector('#toast').classList.remove('visible')`);
+   await keyboardActivate(browser,open);
+   await waitForPageState(browser,`document.querySelector('#toast').classList.contains('visible')`,`the ${attempt} failure is reported`,0,state);
+   const failed=await pageValue(browser,state);
+   assert.deepEqual({...failed,toast:Boolean(failed.toast)},{open:false,loading:false,frames:0,ready:'false',toast:true},`${attempt} failure: ${JSON.stringify(failed)}`);
+  }
+  await pageValue(browser,'(()=>{window.__restoreInflate();return true;})()');
+  await keyboardActivate(browser,open);
+  await waitForPageState(browser,`document.querySelector('#diagram-dialog').dataset.nativeReady==='true'`,'the next click opens the Viewer',0,state);
+  const opened=await pageValue(browser,state);
+  assert.deepEqual([opened.open,opened.loading,opened.frames],[true,false,1],JSON.stringify(opened));
+ }finally{await browser.close();}
+}
+
 async function hostedPreset(artifact,dir){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['role backend | Cache engine','actor api | API | backend','actor redis | Redis | database','api | redis | Read cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
@@ -135,14 +192,26 @@ async function hostedPreset(artifact,dir){
  const browser=await pool.acquire();try {
   await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
   await keyboardActivate(browser,'[data-block-type=steps] [data-diagram-hash="focus=api"]');
-  // The host applies the page's preset once the Viewer reports ready.
-  let viewer;for(let attempt=0;attempt<40;attempt++){viewer=await inspectNativeViewer(browser);if(viewer.available&&viewer.preset==='editorial')break;await new Promise(resolve=>setTimeout(resolve,50));}
+  // The preset is applied before the child restores focus and reports it after paint.
+  await waitForPageState(browser,`document.querySelector('#diagram-dialog').dataset.nativeFocus`,
+    'the hosted Viewer finishes its initial focus request');
+  const viewer=await inspectNativeViewer(browser);
   assert.equal(viewer.preset,'editorial',JSON.stringify(viewer));
   assert.deepEqual(viewer.badges,['none','none'],'The header badge and the plate stay off in a hosted Viewer');
   // Enter the hosted frame as a reader would. Chrome 158 keeps child focus
   // on body when DevTools calls .focus() before the host enters that frame.
-  await keyboardActivate(browser,'[data-close-diagram]','Tab');
-  assert.equal(await pageValue(browser,`document.activeElement.matches('#diagram-dialog iframe')`),true,'Tab enters the native Viewer from the dialog close button');
+  // Wait for the dialog and iframe layout to settle after Target.detachFromTarget
+  // and focus emulation before dispatching Tab across the frame boundary.
+  await waitForPageState(browser,`(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),r=f?.getBoundingClientRect();return Boolean(d?.open&&d.dataset.nativeReady==='true'&&d.querySelector('.dialog-loading')?.hidden&&r&&r.width>0&&r.height>0);})()`,
+    'the hosted Viewer dialog and iframe are ready for keyboard focus');
+  await browser.cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true},await browser.sessionPromise);
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  assert.equal(await pageValue(browser,`(function(){const e=document.querySelector('[data-close-diagram]');if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e;})()`),true,'[data-close-diagram]');
+  await pageValue(browser,`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  await keyboardPress(browser,'Tab');
+  await waitForPageState(browser,`document.activeElement.matches('#diagram-dialog iframe')`,
+    'Tab enters the native Viewer from the dialog close button', 0,
+    `(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),a=document.activeElement,r=f?.getBoundingClientRect();return {activeTag:a?.tagName||null,activeId:a?.id||null,activeClass:a?.className||null,activeHtml:a?.outerHTML?.slice(0,240)||null,hasFocus:document.hasFocus(),dialogOpen:Boolean(d?.open),nativeReady:d?.dataset.nativeReady||null,loadingHidden:Boolean(d?.querySelector('.dialog-loading')?.hidden),iframeRect:r?{width:r.width,height:r.height}:null};})()`);
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:viewer.targetId,flatten:true});
   try {
    const lens=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{document.querySelector('#btn-semantic-lens').click();return {title:document.querySelector('#semantic-lens-title').textContent,instruction:document.querySelector('.semantic-lens-instruction').textContent,backendKind:document.querySelector('.semantic-lens-kind[data-kind="backend"]')?.textContent||''};})()`,returnByValue:true},attached.sessionId);
@@ -175,14 +244,20 @@ async function responsivePreview(artifact,dir){
  const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'responsive.json'),quality:'showcase'}),frozen=Object.fromEntries(Object.entries(preparedDiagrams.diagrams).map(([id,c])=>[id,{sha256:hash(c.html),bytes:Buffer.byteLength(c.html)}]));
  const html=renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}),file=artifact('responsive-native',html),browser=await pool.acquire();
  const assertFit=(measurements,width)=>{assert.equal(measurements.length,2);for(const entry of measurements){assert.equal(new Set(entry.nodes.map(n=>n.id)).size,entry.component==='pg-only'?3:4);assert.deepEqual(entry.outsidePreview,[],JSON.stringify(entry));assert.equal(entry.fit,'fit');assert.ok(entry.scrollWidth<=entry.clientWidth+1,JSON.stringify(entry));assert.equal(parseFloat(entry.minWidth),0);assert.ok(entry.minimum>=10,JSON.stringify(entry));if(width===1440)assert.ok(entry.ratio>=.75,JSON.stringify(entry));}};
+ const resizePreview=async width=>{
+  // Both widths can report "fit". The reading floor changes when relayout handles the resize.
+  const previous=await pageValue(browser,"document.querySelector('.diagram-preview').dataset.diagramMinimumText");
+  await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
+  await waitForPageState(browser,`Array.from(document.querySelectorAll('.diagram-preview')).every(e=>e.dataset.diagramMinimumText && e.dataset.diagramMinimumText!==${JSON.stringify(previous)})`,
+    `Native previews update their reading floor at ${width}px`);
+ };
  try {
   for(const theme of ['light','dark']) {
    for(const width of [1280,1440]) {
     await browser.resetPage();const common=await inspectPublicHtml(browser,{artifactPath:file,width,theme,keyboard:false});assert.equal(common.scrollWidth,width);assert.deepEqual(common.overflowElements,[]);assert.deepEqual(common.consoleErrors,[]);assertFit(await inspectNativePreviewLayout(browser),width);
    }
    const wide=await inspectNativePreviewLayout(browser);assert.ok(wide.every(e=>parseFloat(e.minWidth)===0&&e.scrollWidth<=e.clientWidth+1),'Complete desktop previews must fit without local horizontal scrolling');
-   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
-   await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+   await resizePreview(1280);
    const narrow=await inspectNativePreviewLayout(browser);assertFit(narrow,1280);assert.ok(narrow.every(e=>e.scrollWidth<=e.clientWidth+1&&parseFloat(e.minWidth)===0),'The prior desktop min-width must not remain after a live resize');
   }
   await browser.resetPage();const dark=await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'dark',themeControl:'system',javascript:false,keyboard:false});
@@ -211,8 +286,7 @@ async function responsivePreview(artifact,dir){
   await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:thresholdFile,width:1280,theme:'light',keyboard:false});
   await assertThreshold('fit');
   for(const [width,expected] of [[1440,'insufficient'],[1280,'fit']]){
-   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
-   await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+   await resizePreview(width);
    await assertThreshold(expected);
   }
   const corrupted=artifact('responsive-retained-floor',html.replace('</style>','\n.diagram-preview>svg{min-width:1321px!important}\n</style>'));await browser.resetPage();await inspectPublicHtml(browser,{artifactPath:corrupted,width:1280,theme:'light',keyboard:false});assert.ok((await inspectNativePreviewLayout(browser)).some(e=>e.outsidePreview.length>0),'A retained desktop floor must be detected through actual clipped node bounds');
@@ -326,8 +400,8 @@ test('text names light their diagram nodes and walk-throughs step through steps 
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('sequence',['actor api | API | backend','actor redis | Redis | database','api | redis | Read cache','redis | api | Return cache'],{title:'Cache lookup',id:'native',quality:'showcase'});
  const flow=compileExplainerDiagram('workflow',['alert | Alert','check | Check signal','fix | Fix','alert > check','check > fix'],{title:'Triage',id:'flow',quality:'showcase'});
- const doc=formalDocument();doc.meta.id='walk-browser';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'why',type:'prose',text:'The API asks Redis first, and Redis answers from memory.'},{id:'step',type:'steps',items:[{id:'read-step',text:'Read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}},{id:'return-step',text:'Return cache',target:{diagram:'native',node:'redis',edges:['redis-to-api-1']}}]}]});
- doc.panels.push({id:'triage',title:'How is it handled?',blocks:[{id:'flow',type:'diagram',diagramType:'workflow',spec:flow}]});
+ const doc=formalDocument();doc.meta.id='walk-browser';doc.meta.quality_profile='showcase';doc.panels.push({id:'how',title:'Where does the request go?',blocks:[{id:'native',type:'diagram',diagramType:'sequence',spec},{id:'why',type:'prose',text:'The API asks Redis first, and Redis answers from memory.'},{id:'step',type:'steps',items:[{id:'read-step',text:'After checking [Check signal](node:flow.check), read cache',target:{diagram:'native',node:'api',edges:['api-to-redis-1']}},{id:'return-step',text:'Return cache',target:{diagram:'native',node:'redis',edges:['redis-to-api-1']}}]}]});
+ doc.panels.push({id:'triage',title:'How is it handled?',blocks:[{id:'flow',type:'diagram',diagramType:'workflow',spec:flow},{id:'flow-note',type:'steps',items:[{id:'flow-single',text:'Inspect triage',target:{diagram:'flow',node:'check'}}]}]});
  const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'walk.json'),quality:'showcase'});
  const file=artifact('walk',renderExplainer(doc,{sourceText:JSON.stringify(doc),preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
  const browser=await pool.acquire();try {
@@ -337,12 +411,14 @@ test('text names light their diagram nodes and walk-throughs step through steps 
    const redis=document.querySelector('#why .term[data-node="redis"]');redis.dispatchEvent(new MouseEvent('mouseenter'));
    const lit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);redis.dispatchEvent(new MouseEvent('mouseleave'));
    const step=document.querySelector('#return-step');step.dispatchEvent(new MouseEvent('mouseenter'));const stepHover=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);step.dispatchEvent(new MouseEvent('mouseleave'));const cleared=!document.querySelector('#native .reader-highlight');
-   const steps=document.querySelector('ol.steps').previousElementSibling;steps.click();document.querySelector('.walk-bar [data-walk=next]').click();
+   const steps=document.querySelector('ol.steps').previousElementSibling;steps.click();
+   const firstCurrent=document.querySelector('.walk-current')?.id,firstStepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId),firstFlowLit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
+   document.querySelector('.walk-bar [data-walk=next]').click();
    const current=document.querySelector('.walk-current')?.id,stepLit=[...document.querySelectorAll('#native .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);
    document.querySelector('.walk-bar [data-walk=end]').click();const ended=!document.querySelector('.walk-bar')&&!document.querySelector('.walk-current');
    const messages=document.querySelector('#native figcaption .walk-start');messages.click();
    const text=document.querySelector('.walk-text').textContent;
-   return {terms,lit,stepHover,cleared,current,stepLit,ended,text};})()`);
+   return {terms,lit,stepHover,cleared,firstCurrent,firstStepLit,firstFlowLit,current,stepLit,ended,text};})()`);
   assert.deepEqual(result.terms,['API','Redis'],'each name is linked once per panel');
   assert.deepEqual(result.lit,['redis']);
   const flowWalk=await pageValue(browser,`(function(){const start=document.querySelector('#flow figcaption .walk-start');start.click();const hidden=start.hidden;document.querySelector('.walk-bar [data-walk=next]').click();const lit=[...document.querySelectorAll('#flow .reader-highlight')].map(e=>e.dataset.nodeId||e.dataset.edgeId);const text=document.querySelector('.walk-text').textContent;document.querySelector('.walk-bar [data-walk=end]').click();return {hidden,lit,text,restored:!start.hidden&&!document.querySelector('.walk-bar')};})()`);
@@ -352,6 +428,9 @@ test('text names light their diagram nodes and walk-throughs step through steps 
   assert.equal(flowWalk.restored,true);
   assert.deepEqual(result.stepHover.sort(),['redis','redis-to-api-1'],'hovering anywhere in a step lights its node and edge');
   assert.equal(result.cleared,true);
+  assert.equal(result.firstCurrent,'read-step');
+  assert.ok(result.firstStepLit.includes('api-to-redis-1'),'step walkthrough follows explicit target over prose link');
+  assert.deepEqual(result.firstFlowLit,[],'step walkthrough does not highlight prose-linked workflow');
   assert.equal(result.current,'return-step');
   assert.ok(result.stepLit.includes('redis-to-api-1'));
   assert.equal(result.ended,true);

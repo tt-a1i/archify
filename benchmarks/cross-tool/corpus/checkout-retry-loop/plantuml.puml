@@ -1,0 +1,31 @@
+@startuml
+title Checkout Retry Loop
+left to right direction
+rectangle "Cart Submit" as cart
+rectangle "Order API" as order_api
+rectangle "Order Confirmed" as confirm
+rectangle "Order Cancelled" as cancel
+rectangle "Idempotency Check" as idemp
+rectangle "Fraud Screen" as fraud
+rectangle "Payment Gateway" as gateway
+rectangle "Order Ledger" as ledger
+rectangle "Retry Queue" as retry_q
+rectangle "Backoff Worker" as backoff
+rectangle "Manual Review" as manual
+rectangle "Dead Letter Queue" as dlq
+cart --> order_api : submit order
+order_api --> idemp : check key
+idemp --> fraud : new key
+idemp ..> confirm : duplicate ok
+fraud --> gateway : low risk
+fraud --> manual : high risk
+gateway --> ledger : captured
+ledger --> confirm : paid
+gateway --> retry_q : timeout
+retry_q --> backoff : schedule
+backoff ..> gateway : retry charge
+backoff --> dlq : exhausted
+manual ..> gateway : approved
+manual --> cancel : rejected
+dlq --> cancel : abort order
+@enduml

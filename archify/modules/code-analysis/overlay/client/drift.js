@@ -6,43 +6,41 @@
   const svg = diagram?.querySelector('g[data-node-id]')?.ownerSVGElement;
   if (!embedded || !toolbar || !diagram || !svg) return;
   const data = JSON.parse(embedded.textContent);
-  const zh = data.locale === 'zh-CN';
-  const tr = (en, cn) => zh ? cn : en;
+  const messagesNode = document.getElementById('architecture-drift-messages');
+  const messages = messagesNode ? JSON.parse(messagesNode.textContent) : {};
+  const tr = window.__archifyMakeAnalysisTranslator(messages);
   const labels = {
-    'new-undeclared': tr('New, not declared', '新增，图上未声明'),
-    'new-declared': tr('New, already declared', '新增，图上已声明'),
-    'previously-observed': tr('Previously observed', '此前已观测'),
-    'not-observed-at-head': tr('Not observed at head', '当前版本未观测到'),
-    inconclusive: tr('Inconclusive', '无法判断'),
+    'new-undeclared': tr('New, not declared'),
+    'new-declared': tr('New, already declared'),
+    'previously-observed': tr('Previously observed'),
+    'not-observed-at-head': tr('Not observed at head'),
+    inconclusive: tr('Inconclusive'),
   };
   const reasons = {
-    'adapter-changed': tr('Analyzer changed', '分析器变化'),
-    'unverified-edge-evidence': tr('Edge evidence could not be verified', '关系证据无法核验'),
-    'ambiguous-ownership': tr('Component ownership is ambiguous', '组件归属不唯一'),
-    'component-not-mapped-on-both-sides': tr('Component is not mapped on both sides', '组件未同时映射到两个版本'),
-    'unresolved-imports-changed': tr('Unresolved imports differ', '未解析导入有变化'),
-    'resolution-inputs-changed': tr('Compiler or package resolution inputs changed', '编译或包解析输入有变化'),
-    'affected-parse-errors': tr('A relevant source file failed to parse', '相关源文件解析失败'),
-    'skipped-tree-entries-changed': tr('Skipped symlink or submodule entries changed', '被跳过的符号链接或子模块有变化'),
+    'adapter-changed': tr('Analyzer changed'),
+    'unverified-edge-evidence': tr('Edge evidence could not be verified'),
+    'ambiguous-ownership': tr('Component ownership is ambiguous'),
+    'component-not-mapped-on-both-sides': tr('Component is not mapped on both sides'),
+    'unresolved-imports-changed': tr('Unresolved imports differ'),
+    'resolution-inputs-changed': tr('Compiler or package resolution inputs changed'),
+    'affected-parse-errors': tr('A relevant source file failed to parse'),
+    'skipped-tree-entries-changed': tr('Skipped symlink or submodule entries changed'),
   };
   const filename = 'architecture-drift.md';
-  const title = tr('Architecture drift', '架构漂移');
+  const title = tr('Architecture drift');
   const ns = 'http://www.w3.org/2000/svg';
   const name = new Map(data.components.map(c => [c.id, c.label]));
   const node = new Map(Array.from(svg.querySelectorAll('g[data-node-id]'), g => [g.dataset.nodeId, g]));
   const counts = side => {
     const c = data.coverage[side];
     const unresolved = (c.unresolvedImports?.unknown || 0) + (c.unresolvedImports?.opaque || 0) + (c.unresolvedImports?.outside || 0);
-    return tr(
-      c.files + ' files · ' + c.mappedComponents + ' mapped components · ' + c.unmappedModules + ' unmapped modules · ' +
-        c.ambiguousModules + ' ambiguous · ' + c.scopedParseErrors + ' scoped parse errors · ' + unresolved + ' unresolved · ' + c.skippedLinks + ' skipped links',
-      c.files + ' 个文件 · ' + c.mappedComponents + ' 个组件已映射 · ' + c.unmappedModules + ' 个模块未映射 · ' +
-        c.ambiguousModules + ' 个归属不明 · ' + c.scopedParseErrors + ' 个范围内解析失败 · ' + unresolved + ' 个未解析 · ' + c.skippedLinks + ' 个跳过的链接'
-    );
+    return tr('{files} files · {mapped} mapped components · {unmapped} unmapped modules · {ambiguous} ambiguous · {parseErrors} scoped parse errors · {unresolved} unresolved · {skipped} skipped links', {
+      files: c.files, mapped: c.mappedComponents, unmapped: c.unmappedModules,
+      ambiguous: c.ambiguousModules, parseErrors: c.scopedParseErrors, unresolved, skipped: c.skippedLinks,
+    });
   };
-  const limit = tr('Only static value imports between mapped components. This is not a runtime or whole-repository assessment.',
-    '仅检查已映射组件之间的静态值导入。结论不代表运行时行为或全仓库覆盖。');
-  const sideName = side => side === 'base' ? tr('Base', '基线') : tr('Head', '当前版本');
+  const limit = tr('Only static value imports between mapped components. This is not a runtime or whole-repository assessment.');
+  const sideName = side => side === 'base' ? tr('Base') : tr('Head');
   const pairLabel = edge => name.get(edge.from) + ' → ' + name.get(edge.to);
   const sorted = [...data.edges].sort((a, b) => Object.keys(labels).indexOf(a.state) - Object.keys(labels).indexOf(b.state));
   const filterDefault = sorted.some(e => e.state !== 'previously-observed') ? 'changes' : 'all';
@@ -73,12 +71,14 @@
   const bar = element('header');
   const heading = element('h2', title);
   heading.tabIndex = -1;
-  const close = button(tr('Close', '关闭'), () => setOpen(false));
+  const close = button(tr('Close'), () => setOpen(false));
   bar.append(heading, close);
-  const summary = element('p', tr(data.summary.newUndeclared + ' new undeclared · ' + data.summary.inconclusive + ' inconclusive',
-    data.summary.newUndeclared + ' 条新增且未声明 · ' + data.summary.inconclusive + ' 条无法判断'), 'drift-summary');
+  const summary = element('p', tr('{newUndeclared} new undeclared · {inconclusive} inconclusive', {
+    newUndeclared: data.summary.newUndeclared,
+    inconclusive: data.summary.inconclusive,
+  }), 'drift-summary');
   const coverage = element('details');
-  coverage.append(element('summary', tr('Pins and coverage', '版本与覆盖范围')));
+  coverage.append(element('summary', tr('Pins and coverage')));
   for (const side of ['base', 'head']) {
     coverage.append(element('p', sideName(side) + ': ' + counts(side)), element('code', data.pins[side], 'drift-pin'));
   }
@@ -87,9 +87,9 @@
   detail.setAttribute('aria-live', 'polite');
   const choice = element('select');
   choice.id = 'architecture-drift-filter';
-  const choiceLabel = element('label', tr('Show relationships', '显示关系'));
+  const choiceLabel = element('label', tr('Show relationships'));
   choiceLabel.htmlFor = choice.id;
-  for (const [value, label] of [['changes', tr('Changes and inconclusive', '变动与无法判断')], ['all', tr('All observed pairs', '所有已观测关系')], ...Object.entries(labels)]) {
+  for (const [value, label] of [['changes', tr('Changes and inconclusive')], ['all', tr('All observed pairs')], ...Object.entries(labels)]) {
     const option = element('option', label);
     option.value = value;
     choice.append(option);
@@ -186,7 +186,7 @@
       li.append(b);
       list.append(li);
     }
-    if (!list.children.length) list.append(element('li', tr('No relationships in this view.', '此筛选下没有关系。')));
+    if (!list.children.length) list.append(element('li', tr('No relationships in this view.')));
   }
   function selectTitle(edge) {
     const h = element('h3', pairLabel(edge));
@@ -197,7 +197,7 @@
     active = edge;
     highlight(edge);
     Array.from(list.querySelectorAll('button'), b => b.setAttribute('aria-pressed', String(b.dataset.driftPair === edge.from + ':' + edge.to)));
-    const dismiss = button(tr('Clear selection', '清除选择'), () => {
+    const dismiss = button(tr('Clear selection'), () => {
       detail.replaceChildren();
       active = null;
       clearHighlight();
@@ -218,18 +218,18 @@
         b.dataset.driftLocation = side + '-' + i;
         group.append(b);
       }
-      if (edge[side].count > locations.length) group.append(element('p', tr('Showing first ', '仅显示前 ') + locations.length));
+      if (edge[side].count > locations.length) group.append(element('p', tr('Showing first {count}', { count: locations.length })));
       detail.append(group);
     }
-    detail.append(button(tr('Download .md', '下载 .md'), () => download(edge)));
+    detail.append(button(tr('Download .md'), () => download(edge)));
     if (edge.task) {
-      detail.append(button(tr('Download verification task .json', '下载验证任务 .json'), () =>
+      detail.append(button(tr('Download verification task .json'), () =>
         save(JSON.stringify(edge.task, null, 2) + '\n', edge.task.id + '.json', 'application/json')));
     }
   }
   function showSource(edge, side, loc, reference) {
     sourceReturn = reference;
-    const back = button(tr('Back to relationship', '返回关系'), () => {
+    const back = button(tr('Back to relationship'), () => {
       showEdge(edge);
       detail.querySelector('[data-drift-location="' + reference + '"]')?.focus();
       sourceReturn = null;
@@ -237,7 +237,7 @@
     detail.replaceChildren(selectTitle(edge), back,
       element('p', sideName(side) + ' · ' + loc.path + ':' + loc.line, 'drift-location'),
       element('code', data.pins[side], 'drift-pin'),
-      element('pre', loc.line + '  ' + loc.text), element('p', tr('Resolves to: ', '解析到：') + loc.target));
+      element('pre', loc.line + '  ' + loc.text), element('p', tr('Resolves to: {target}', { target: loc.target })));
     back.focus();
   }
   function literal(text) {
@@ -246,22 +246,21 @@
   function download(edge) {
     const out = ['# ' + title, '', '## ' + literal(pairLabel(edge)), '', labels[edge.state],
       '', '- ' + sideName('base') + ': ' + data.pins.base, '- ' + sideName('head') + ': ' + data.pins.head,
-      '- ' + tr('Observed sites', '观测到的导入位置数') + ': ' + edge.base.count + ' → ' + edge.head.count,
-      '- ' + tr('Authored IR SHA-256', '架构 IR SHA-256') + ': ' + data.inputs.irSha256,
-      '- ' + tr('Mapping SHA-256', '映射 SHA-256') + ': ' + data.inputs.mapSha256,
-      '- ' + tr('Effective config SHA-256', '配置 SHA-256') + ': ' + data.inputs.configSha256,
-      '- ' + tr('Analyzer', '分析器') + ': ' + data.inputs.analyzer + ' / ' + data.inputs.adapterRevision, '', limit];
+      '- ' + tr('Observed sites') + ': ' + edge.base.count + ' → ' + edge.head.count,
+      '- ' + tr('Authored IR SHA-256') + ': ' + data.inputs.irSha256,
+      '- ' + tr('Mapping SHA-256') + ': ' + data.inputs.mapSha256,
+      '- ' + tr('Effective config SHA-256') + ': ' + data.inputs.configSha256,
+      '- ' + tr('Analyzer') + ': ' + data.inputs.analyzer + ' / ' + data.inputs.adapterRevision, '', limit];
     if (edge.reasons.length) out.push('', edge.reasons.map(r => reasons[r] || r).join(' · '));
-    if (edge.task) out.push('', '## ' + tr('Follow-up', '变更后复核'), '',
-      tr('Task', '任务') + ': ' + edge.task.id,
-      tr('Use the separately downloaded verification task JSON. Capture from this report’s head to a new Git commit with the same IR, mapping and configuration. Pass `--from-report original/architecture-drift.json` to the capture, then run:',
-        '使用另行下载的验证任务 JSON，以此报告的当前版本为基线，使用相同的 IR、映射和配置生成到新提交的报告。生成时传入 `--from-report original/architecture-drift.json`，然后运行：'),
+    if (edge.task) out.push('', '## ' + tr('Follow-up'), '',
+      tr('Task') + ': ' + edge.task.id,
+      tr('Use the separately downloaded verification task JSON. Capture from this report’s head to a new Git commit with the same IR, mapping and configuration. Pass `--from-report original/architecture-drift.json` to the capture, then run:'),
       '', '```sh', 'archify code-analysis verify-drift original/architecture-drift.json --task ' + edge.task.id +
         '.json --after follow-up/architecture-drift.json', '```');
     for (const side of ['base', 'head']) {
       out.push('', '### ' + sideName(side), '', counts(side));
       for (const loc of edge[side].locations) out.push('- ' + literal(loc.path) + ':' + loc.line + ' → ' + literal(loc.target));
-      if (edge[side].count > edge[side].locations.length) out.push(tr('Evidence list truncated.', '证据列表已截断。'));
+      if (edge[side].count > edge[side].locations.length) out.push(tr('Evidence list truncated.'));
     }
     save(out.join('\n') + '\n', filename, 'text/markdown;charset=utf-8');
   }

@@ -54,7 +54,11 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
             const allowed = controls[0].dispatchEvent(key('ArrowRight', { [modifier]: true }));
             return { allowed, focus: identify() };
           });
-          return { sequence, count: controls.length, first, second, returned, end, last, home, right, forwardWrap, wrappedFirst, backwardWrap, wrappedLast, modified };
+          const offscreen = controls.filter(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.left < 0 || rect.right > innerWidth;
+          }).map(button => button.id);
+          return { sequence, offscreen, count: controls.length, first, second, returned, end, last, home, right, forwardWrap, wrappedFirst, backwardWrap, wrappedLast, modified };
         };
         return {
           page: run(document.querySelector('.toolbar'), '#btn-theme, #btn-preset, #btn-motion, #btn-present, #btn-export'),
@@ -69,6 +73,7 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
       })()`, returnByValue: true,
     });
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
+    assert.deepEqual(result.result.value.page.offscreen, [], `${width}: focused page controls stay inside the viewport`);
     assert.deepEqual(result.result.value.page.sequence, ['btn-theme', 'btn-preset', 'btn-motion', 'btn-present', 'btn-export'], `${width}: every visible page-toolbar trigger is reachable in order`);
     for (const [name, value] of Object.entries(result.result.value)) {
       assert.ok(value.count > 1, `${width}/${name}: expected multiple enabled controls`);
@@ -89,4 +94,5 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
   }
   await observe(1440);
   await observe(640);
+  await observe(390);
 });

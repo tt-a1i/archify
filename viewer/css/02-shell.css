@@ -23,6 +23,13 @@ html[data-preset="signal-flow"][data-theme="light"] body {
     radial-gradient(circle at 18% -8%, rgba(6, 182, 212, 0.12), transparent 34rem),
     radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.08), transparent 30rem);
 }
+@media (prefers-color-scheme: light) {
+  html[data-preset="signal-flow"]:not([data-theme-resolved])[data-theme="dark"] body {
+    background-image:
+      radial-gradient(circle at 18% -8%, rgba(6, 182, 212, 0.12), transparent 34rem),
+      radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.08), transparent 30rem);
+  }
+}
 html[data-preset="blueprint"] body {
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),

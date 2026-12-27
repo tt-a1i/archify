@@ -7,6 +7,8 @@ interface Props {
 
 const { lang = 'en' } = Astro.props;
 const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
+const leadSponsor = sponsorsList.find((sponsor) => sponsor.id === 'modelflare');
+const matrixSponsors = sponsorsList.filter((sponsor) => sponsor.id !== 'modelflare');
 ---
 
 <section id="sponsors" class="sponsors-section" aria-labelledby="sponsors-heading">
@@ -68,6 +70,52 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
         </a>
       </div>
 
+      <!-- 1B. LEAD PAID SPONSOR SOLO ROW: MODELFLARE (DIRECTLY BELOW DEVIN) -->
+      {leadSponsor && (
+        <div class="featured-tier is-solo featured-tier-lead">
+          <a
+            class="feature-card feature-modelflare"
+            href={leadSponsor.href}
+            target="_blank"
+            rel="noopener sponsored"
+          >
+            <div class="feature-top">
+              <span class="feature-eyebrow">
+                <i class="feature-dot" aria-hidden="true"></i>
+                <span>{leadSponsor.index} / </span>
+                <span data-en={leadSponsor.category.en} data-zh={leadSponsor.category.zh}>{leadSponsor.category.en}</span>
+              </span>
+              <span class="feature-badge" data-en={leadSponsor.highlight.en} data-zh={leadSponsor.highlight.zh}>
+                {leadSponsor.highlight.en}
+              </span>
+            </div>
+
+            <div class="feature-brand" aria-label={leadSponsor.name.en}>
+              <div class="modelflare-logo feature-logo" aria-hidden="true">
+                <img src={`${sponsorAssetBase}/modelflare-logo-dark.png`} width="1968" height="588" alt="" loading="lazy" decoding="async" />
+              </div>
+            </div>
+
+            {leadSponsor.headline && (
+              <h3 class="feature-headline" data-en={leadSponsor.headline.en} data-zh={leadSponsor.headline.zh}>
+                {leadSponsor.headline.en}
+              </h3>
+            )}
+            <p class="feature-summary" data-en={leadSponsor.summary.en} data-zh={leadSponsor.summary.zh}>
+              {leadSponsor.summary.en}
+            </p>
+
+            <div class="feature-foot">
+              <span class="feature-cta">
+                <span data-en={leadSponsor.cta.en} data-zh={leadSponsor.cta.zh}>{leadSponsor.cta.en}</span>
+                <span class="feature-cta-arrow" aria-hidden="true">→</span>
+              </span>
+              {leadSponsor.domain && <span class="feature-domain">{leadSponsor.domain}</span>}
+            </div>
+          </a>
+        </div>
+      )}
+
 
       <!-- DIVIDER RAIL -->
       <div class="plate-rail">
@@ -75,14 +123,14 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
           <i class="rail-dot" aria-hidden="true"></i>
           <span data-en="SPONSORS & PARTNERS" data-zh="赞助与合作伙伴">SPONSORS & PARTNERS</span>
         </span>
-        <span class="plate-rail-meta" data-en="01 — 02 · UNIFIED SPONSOR MATRIX" data-zh="01 — 02 · 赞助伙伴矩阵">
-          01 — 02 · UNIFIED SPONSOR MATRIX
+        <span class="plate-rail-meta" data-en="02 — 03 · UNIFIED SPONSOR MATRIX" data-zh="02 — 03 · 赞助伙伴矩阵">
+          02 — 03 · UNIFIED SPONSOR MATRIX
         </span>
       </div>
 
       <!-- 2. UNIFIED GRID FOR THE REMAINING SPONSORS IN EXACT README ORDER -->
       <div class="sponsors-grid">
-        {sponsorsList.map((sponsor) => (
+        {matrixSponsors.map((sponsor) => (
           <a
             class="sponsor-card"
             href={sponsor.href}
@@ -115,6 +163,12 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
                 <div class="yuzuapi-logo" aria-hidden="true">
                   <img class="yuzuapi-logo-light" src={`${sponsorAssetBase}/yuzuapi-logo-light.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
                   <img class="yuzuapi-logo-dark" src={`${sponsorAssetBase}/yuzuapi-logo-dark.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
+                </div>
+              )}
+
+              {sponsor.id === 'modelflare' && (
+                <div class="modelflare-logo" aria-hidden="true">
+                  <img src={`${sponsorAssetBase}/modelflare-logo-dark.png`} width="1968" height="588" alt="" loading="lazy" decoding="async" />
                 </div>
               )}
 
@@ -277,8 +331,12 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   .featured-tier.is-solo {
     grid-template-columns: minmax(0, 1fr);
   }
-  .featured-tier.is-solo .feature-devin {
+  .featured-tier.is-solo .feature-devin,
+  .featured-tier.is-solo .feature-modelflare {
     border-left: 0;
+  }
+  .featured-tier-lead {
+    border-top: 1px solid var(--line-hi);
   }
   /* Wide solo card: brand + headline on the left, summary + CTA on the right */
   @media (min-width: 1081px) {
@@ -413,9 +471,10 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   .feature-foot {
     align-self: end;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.65rem 1rem;
     padding-top: 1.15rem;
     border-top: 1px solid var(--line);
   }
@@ -491,7 +550,7 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   /* ══════════════════════════════════════
      2. UNIFIED SPONSOR MATRIX (IDENTICAL IN SCALE & WEIGHT)
   ══════════════════════════════════════ */
-  /* Two paid sponsors remain (OpenLux, Yuzuapi): two columns so no empty cell is left on wide screens. */
+  /* Remaining paid sponsors (OpenLux, Yuzuapi): symmetric two-column matrix. */
   .sponsors-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -509,10 +568,10 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     background: transparent;
     transition: background 0.22s var(--ease-out);
   }
-  .sponsor-card:nth-child(3n + 1) {
+  .sponsor-card:nth-child(2n + 1) {
     border-left: 0;
   }
-  .sponsor-card:nth-child(-n + 3) {
+  .sponsor-card:nth-child(-n + 2) {
     border-top: 0;
   }
   .sponsor-card:hover,
@@ -576,14 +635,40 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
 
   /* The Yuzuapi perk is a full sentence; stack the footer so the CTA does not cut it off. */
-  .sponsor-card:has(.yuzuapi-logo) .card-bottom {
+  .sponsor-card .card-bottom {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.6rem;
   }
-  .sponsor-card:has(.yuzuapi-logo) .card-perk {
+  .sponsor-card .card-perk {
     max-width: 100%;
     white-space: normal;
+  }
+  .modelflare-logo {
+    display: inline-flex;
+    align-items: center;
+    height: 44px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    background: #000;
+  }
+  .modelflare-logo img {
+    display: block;
+    height: 32px;
+    width: auto;
+    max-width: 100%;
+  }
+  .feature-modelflare .feature-brand {
+    height: auto;
+    min-height: 60px;
+  }
+  .feature-modelflare .modelflare-logo {
+    height: 60px;
+    padding: 4px 12px;
+    border-radius: 12px;
+  }
+  .feature-modelflare .modelflare-logo img {
+    height: 52px;
   }
 
   .sponsor-svg {
@@ -721,14 +806,8 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .sponsors-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .sponsor-card:nth-child(3n + 1) {
-      border-left: 1px solid var(--line-hi);
-    }
     .sponsor-card:nth-child(2n + 1) {
       border-left: 0;
-    }
-    .sponsor-card:nth-child(3) {
-      border-top: 1px solid var(--line-hi);
     }
   }
 
@@ -742,6 +821,11 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     .feature-card {
       padding: 1.5rem 1.25rem 1.25rem;
     }
+    .feature-foot {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.6rem;
+    }
     .feature-top {
       margin-bottom: 1.5rem;
     }
@@ -751,6 +835,17 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     }
     .devin-logo {
       height: 31px;
+    }
+    .feature-modelflare .feature-brand {
+      min-height: 50px;
+    }
+    .feature-modelflare .modelflare-logo {
+      height: 50px;
+      padding: 3px 10px;
+      border-radius: 10px;
+    }
+    .feature-modelflare .modelflare-logo img {
+      height: 44px;
     }
     .plate-rail {
       flex-direction: column;

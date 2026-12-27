@@ -244,6 +244,102 @@ test('SARIF text assertions keep uncited scanned files bound during task verific
   assert.equal(JSON.parse(required.stdout).evidence, 'changed');
 });
 
+test('SARIF text assertions preserve UTF-8 BOM on supplemental Kotlin files during import and task verification', (t) => {
+  const run = capturedRun(t);
+  const kotlinWithBom = '\ufefffun helper(): Int = 1\n';
+  fs.writeFileSync(path.join(run.root, 'Helper.kt'), kotlinWithBom);
+  const report = { version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ExampleLint', version: '1.0' } },
+    artifacts: [
+      { location: { uri: 'main.ts' }, contents: { text: run.files['main.ts'] } },
+      { location: { uri: 'Helper.kt' }, contents: { text: kotlinWithBom } },
+    ],
+    results: [{ ruleId: 'example-rule', message: { text: 'Review Kotlin helper.' }, locations: [
+      { physicalLocation: { artifactLocation: { index: 1 }, region: { startLine: 1 } } },
+    ] }],
+  }] };
+  fs.writeFileSync(path.join(run.root, 'report-kt.json'), JSON.stringify(report));
+  const imported = importExternal({
+    root: run.root,
+    facts: run.facts,
+    config: { external: { sources: [{ id: 'example-kt-sarif', format: 'sarif', file: 'report-kt.json' }] } },
+  });
+  assert.equal(imported.sources[0].binding, 'verified');
+  const findings = {
+    ...run.findings,
+    diagnostics: imported.diagnostics,
+    externalEvidence: imported.evidenceFiles,
+    analysis: { ...run.findings.analysis, external: imported.sources },
+  };
+  const id = imported.diagnostics[0].id;
+  const task = buildTask({ findings, facts: run.facts, ids: [id] });
+  assert.equal(verifyTask(task, run.root).evidence.status, 'valid');
+  const taskFile = path.join(run.root, 'task-kt.json');
+  fs.writeFileSync(taskFile, JSON.stringify(task));
+  const verified = spawnSync(process.execPath, [BIN, '--verify', taskFile, '--root', run.root, '--require-valid', '--json'], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(verified.status, 0, verified.stderr || verified.stdout);
+  assert.equal(JSON.parse(verified.stdout).evidence, 'valid');
+
+  fs.writeFileSync(path.join(run.root, 'Helper.kt'), '\ufefffun helper(): Int = 2\n');
+  assert.equal(verifyTask(task, run.root).evidence.status, 'changed');
+});
+
+test('SARIF text verification catches Latin-1 Python re-encoding and keeps dual-BOM assertions unverified', (t) => {
+  const run = capturedRun(t);
+  const latin1Py = '# coding: latin-1\nLABEL = "café"\n';
+  fs.writeFileSync(path.join(run.root, 'latin1.py'), Buffer.from(latin1Py, 'latin1'));
+  const report = { version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ExampleLint', version: '1.0' } },
+    artifacts: [
+      { location: { uri: 'main.ts' }, contents: { text: run.files['main.ts'] } },
+      { location: { uri: 'latin1.py' }, contents: { text: latin1Py } },
+    ],
+    results: [{ ruleId: 'example-rule', message: { text: 'Review entry.' }, locations: [
+      { physicalLocation: { artifactLocation: { index: 0 }, region: { startLine: 1 } } },
+    ] }],
+  }] };
+  fs.writeFileSync(path.join(run.root, 'report-latin1.json'), JSON.stringify(report));
+  const imported = importExternal({
+    root: run.root,
+    facts: run.facts,
+    config: { external: { sources: [{ id: 'latin1-sarif', format: 'sarif', file: 'report-latin1.json' }] } },
+  });
+  assert.equal(imported.sources[0].binding, 'verified');
+  const findings = {
+    ...run.findings,
+    diagnostics: imported.diagnostics,
+    externalEvidence: imported.evidenceFiles,
+    analysis: { ...run.findings.analysis, external: imported.sources },
+  };
+  const task = buildTask({ findings, facts: run.facts, ids: [imported.diagnostics[0].id] });
+  assert.equal(verifyTask(task, run.root).evidence.status, 'valid');
+  // Resaving as UTF-8 while keeping `# coding: latin-1` changes what Python parses.
+  fs.writeFileSync(path.join(run.root, 'latin1.py'), Buffer.from(latin1Py, 'utf8'));
+  assert.equal(verifyTask(task, run.root).evidence.status, 'changed');
+
+  // Distinct BOM and non-BOM text assertions for the same file cannot both be retained in sourceTextHashes.
+  const kotlinPlain = 'fun helper(): Int = 1\n';
+  fs.writeFileSync(path.join(run.root, 'Helper.kt'), `\ufeff${kotlinPlain}`);
+  const dualReport = { version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ExampleLint', version: '1.0' } },
+    artifacts: [
+      { location: { uri: 'main.ts' }, contents: { text: run.files['main.ts'] } },
+      { location: { uri: 'Helper.kt' }, contents: { text: `\ufeff${kotlinPlain}` } },
+      { location: { uri: './Helper.kt' }, contents: { text: kotlinPlain } },
+    ],
+    results: [{ ruleId: 'example-rule', message: { text: 'Review entry.' }, locations: [
+      { physicalLocation: { artifactLocation: { index: 0 }, region: { startLine: 1 } } },
+    ] }],
+  }] };
+  fs.writeFileSync(path.join(run.root, 'report-dual.json'), JSON.stringify(dualReport));
+  const dualImported = importExternal({
+    root: run.root,
+    facts: run.facts,
+    config: { external: { sources: [{ id: 'dual-bom-sarif', format: 'sarif', file: 'report-dual.json' }] } },
+  });
+  assert.equal(dualImported.sources[0].binding, 'unverified');
+});
+
 test('external task: verified report binding cannot upgrade an exhausted source digest budget', (t) => {
   const run = capturedRun(t);
   const captured = new Map(Object.entries(run.files));

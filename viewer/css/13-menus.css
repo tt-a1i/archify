@@ -776,18 +776,23 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  /* Keep keyboard-opened Export in the viewport, clear of any visible toolbar rows. */
+  .toolbar .export-menu {
+    --export-menu-top: max(4.5rem, var(--toolbar-bottom, 0px) + 0.5rem);
+    top: var(--export-menu-top);
+    max-height: calc(100dvh - var(--export-menu-top) - 1rem);
+  }
   .toolbar {
     position: relative;
     top: auto;
     right: auto;
+    flex-wrap: wrap;
     justify-content: flex-end;
     width: max-content;
     max-width: 100%;
     margin-left: auto;
     margin-bottom: 1rem;
   }
-  .toolbar:has(> #code-analysis-info),
-  .toolbar:has(> #btn-return) { flex-wrap: wrap; }
   .header { margin-bottom: 1.25rem; padding-right: 0; }
   html[data-preset="signal-flow"] .header,
   html[data-preset="blueprint"] .header,
@@ -990,16 +995,22 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     grid-template-columns: 1fr;
     margin-top: 1rem;
   }
-  html[data-present="true"]:not([data-embed="true"]) body { padding: 0.5rem; }
+  /* Let wrapped controls take their actual height before sizing the diagram. */
+  html[data-present="true"]:not([data-embed="true"]) body {
+    display: flex;
+    flex-direction: column;
+    padding: 0.5rem;
+  }
   html[data-present="true"]:not([data-embed="true"]) .container {
     gap: 0.5rem;
-    height: calc(100dvh - 1rem);
+    height: auto;
+    min-height: 0;
+    flex: 1;
   }
   html[data-present="true"]:not([data-embed="true"]) .toolbar {
-    position: fixed;
-    top: 0.5rem;
-    right: 0.5rem;
-    margin: 0;
+    flex: none;
+    right: auto;
+    margin-bottom: 0.75rem;
     gap: 0.25rem;
   }
   html[data-present="true"]:not([data-embed="true"]) .toolbar button {
@@ -1008,7 +1019,7 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   html[data-present="true"]:not([data-embed="true"]) .header {
     min-height: 2.25rem;
-    padding: 3.5rem 0 0;
+    padding: 0;
   }
   html[data-present="true"]:not([data-embed="true"]) .header-row {
     min-height: 2.25rem;

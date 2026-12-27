@@ -6,6 +6,7 @@ import {
   viewerCatalog,
 } from './i18n.mjs';
 
+import { normalizeCardDot } from './diagnostics-core.mjs';
 import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
 
 export { esc };
@@ -130,14 +131,14 @@ const SIGIL_SHAPE = {
 export const SEMANTIC_SIGIL_SIZE = 11;
 export const SIGIL_BADGE_SIZE = 24;
 
-export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize } = {}) {
+export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize, tone } = {}) {
   if (icon === 'none') return '';
   const selected = icon ?? kind;
   const normalized = Object.hasOwn(SIGIL_SHAPE, selected) ? selected : 'neutral';
-  const tone = SIGIL_TONE[kind] || 'external';
+  const resolvedTone = SIGIL_TONE[tone ?? kind] || 'external';
   const scale = badgeSize ? badgeSize / SIGIL_BADGE_SIZE : size / 16;
   const tile = badgeSize ? '<rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>' : '';
-  return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}" transform="translate(${x} ${y}) scale(${scale})">${tile}
+  return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${resolvedTone}" transform="translate(${x} ${y}) scale(${scale})">${tile}
             ${SIGIL_SHAPE[normalized]}
           </g>`;
 }
@@ -148,7 +149,7 @@ export function renderCards(cards) {
     <div class="cards">
 ${list.map((card) => `      <div class="card">
         <div class="card-header">
-          <div class="card-dot ${esc(card.dot)}"></div>
+          <div class="card-dot ${esc(normalizeCardDot(card.dot))}"></div>
           <h3>${esc(card.title)}</h3>
         </div>
         <ul>

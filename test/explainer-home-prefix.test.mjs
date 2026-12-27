@@ -25,6 +25,15 @@ test('isWithinHome rejects a path on a different volume', () => {
   assert.equal(isWithinHome('D:/Users/alice/project', 'C:/Users/alice'), false);
 });
 
+test('home detection recognizes mixed-case roots while comparisons follow the path platform', () => {
+  const home = homePrefix('c:\\uSeRs\\Alice\\private');
+  assert.equal(home, 'C:/uSeRs/Alice');
+  assert.equal(isWithinHome('c:\\USERS\\alice\\project', home), true);
+  assert.equal(isWithinHome('C:/users/Alice2/project', home), false);
+  assert.equal(homePrefix('/HOME/Alice/private'), '/HOME/Alice');
+  assert.equal(isWithinHome('/home/alice/project', '/home/Alice'), process.platform === 'win32');
+});
+
 test('isWithinHome requires a directory boundary', () => {
   assert.equal(isWithinHome('/Users/alice2/project', '/Users/alice'), false);
   assert.equal(isWithinHome('/Users/alice/project', '/Users/alice'), true);

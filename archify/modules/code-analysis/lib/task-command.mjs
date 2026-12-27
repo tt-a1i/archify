@@ -4,8 +4,7 @@
 // pass encoded argv to Node instead of attempting another shell escape layer.
 export function taskCommand(cli, id, root, out, platform = process.platform) {
   if (!out) return null;
-  const quote = platform === 'win32' ? cmdQuote : posixQuote;
-  return nodeCommand([cli, 'code-analysis', 'task', out, '--root', root, '--format', 'json'], platform) + ` --finding ${quote(id)}`;
+  return nodeCommand([cli, 'code-analysis', 'task', out, '--root', root, '--format', 'json', '--finding', id], platform);
 }
 
 // The command that records today's findings as a baseline, so a project can
@@ -28,9 +27,11 @@ export function analysisStartCommand(cli, root, { ir, out, locale, language, con
 export function nodeCommand(args, platform = process.platform) {
   const windows = platform === 'win32';
   if (windows && args.some((arg) => /[%!"\r\n]/.test(arg))) {
-    const payload = Buffer.from(JSON.stringify(args)).toString('base64');
+    // Keep only the fixed template placeholder editable when paths need encoding.
+    const placeholder = args.at(-2) === '--finding' && args.at(-1) === '<id>';
+    const payload = Buffer.from(JSON.stringify(placeholder ? args.slice(0, -1) : args)).toString('base64');
     const launcher = "const r=require('node:child_process').spawnSync(process.execPath,JSON.parse(Buffer.from(process.argv[1],'base64').toString('utf8')).concat(process.argv.slice(2)),{stdio:'inherit'});if(r.error)console.error(r.error.message);process.exit(r.status??2)";
-    return `node -e "${launcher}" ${payload}`;
+    return `node -e "${launcher}" ${payload}${placeholder ? ' "<id>"' : ''}`;
   }
   return `node ${args.map(windows ? cmdQuote : posixQuote).join(' ')}`;
 }

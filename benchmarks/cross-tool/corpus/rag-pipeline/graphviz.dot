@@ -1,0 +1,21 @@
+digraph rag_pipeline {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  docs [label="Source Docs"];
+  chunker [label="Text Chunker"];
+  embedder [label="Embedding Model"];
+  vectordb [label="Vector Store"];
+  query_api [label="Query API"];
+  retriever [label="Top-K Retriever"];
+  llm [label="LLM Generator"];
+  answer [label="Cited Answer"];
+  docs -> chunker [label="raw text"];
+  chunker -> embedder [label="chunks"];
+  embedder -> vectordb [label="vectors"];
+  query_api -> embedder [label="query text"];
+  query_api -> retriever [label="query vector"];
+  vectordb -> retriever [label="top-k matches"];
+  retriever -> llm [label="context pack"];
+  llm -> answer [label="cited answer"];
+}

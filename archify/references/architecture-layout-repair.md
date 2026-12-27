@@ -1,5 +1,24 @@
 # Architecture layout repair
 
+## Lines near borders and labels far from their lines
+
+Trace the line from its source to the arrowhead at the size your readers will see.
+If you can follow it and tell which label belongs to it, keep the drawing.
+These warnings leave both quality profiles unchanged. They never require a retry
+or authorize edits to frozen input.
+
+Read `diagnostics[]` in `validate --json`, `deliver --json` or `finalize --json`.
+If the compact summary omits a warning, open the full receipt at `evidence.receipt`.
+
+- `architecture/outline-run` means a line follows a card or frame within 24 px
+  for more than 12 px. The message names the closest edge. `evidence.runs`
+  lists the sides, gaps and lengths, closest first. Rounded corners and the straight
+  segments leaving or entering their own cards don't count. A line directly
+  on a frame still goes through the existing border check.
+- `architecture/label-drift` means the edge of a manually positioned label is
+  more than 24 px from the nearest point on its line, including bends. In an editable draft,
+  check that moving the label closer won't put it on top of a card or another line.
+
 ## Passing Architecture with crossovers
 
 Use `affectedRoutes` and any `hints` to find the crossing. Trace each line from its source to its arrowhead at the intended reading size. If both paths read clearly, keep the passing result. A recommendation alone never authorizes editing a frozen input.

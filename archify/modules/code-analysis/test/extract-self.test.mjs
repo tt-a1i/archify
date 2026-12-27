@@ -63,13 +63,14 @@ test('extract: archify/ self-bootstrap is deterministic and preserves known impo
   const artifactImports = facts.imports.filter((i) => i.from === 'bin/cli/artifact-commands.mjs' && i.resolved);
   assert.ok(artifactImports.some((i) => i.kind === 'dynamic' && i.to.startsWith('renderers/')));
   // roles: test wins over generated (test/generated-artifact-xml.test.mjs is a test).
-  // The two real generated files carry the generated role, and vendored bundles
+  // The generated files carry the generated role, and vendored bundles
   // default to generated so they are not reported as first-party complexity.
   for (const f of facts.files) if (f.path.startsWith('test/')) assert.equal(f.role, 'test', f.path);
   for (const f of facts.files) if (f.path.includes('/extract/py/upstream/') || f.path.endsWith('/extract/py/analyze.mjs')) assert.equal(f.role, 'generated', f.path);
   const generated = facts.files.filter((f) => f.role === 'generated').map((f) => f.path);
   assert.ok(generated.includes('renderers/shared/generated-brand-marks.mjs'));
+  assert.ok(generated.includes('renderers/shared/generated-architecture.mjs'));
   assert.ok(generated.includes('renderers/shared/generated-validators.mjs'));
-  assert.ok(generated.includes('story/vendor/html-parser.mjs'));
+  assert.ok(generated.includes('shared/vendor/html-parser.mjs'));
   assert.ok(generated.some((p) => p.startsWith('explainer/vendor/pele/chunks/')));
 });

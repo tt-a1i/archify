@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "redis-cache-aside",
+  "title": "Redis Cache-Aside Read Path",
+  "description": "Sequence showing cache miss lookup, primary database read, cache population, and response return.",
+  "diagramFamily": "sequence",
+  "difficulty": "easy",
+  "nodes": [
+    {
+      "id": "client",
+      "label": "Web Client"
+    },
+    {
+      "id": "api",
+      "label": "Catalog API"
+    },
+    {
+      "id": "redis",
+      "label": "Redis Cache"
+    },
+    {
+      "id": "db",
+      "label": "Primary DB"
+    }
+  ],
+  "edges": [
+    {
+      "from": "client",
+      "to": "api",
+      "label": "GET /items/42"
+    },
+    {
+      "from": "api",
+      "to": "redis",
+      "label": "GET item:42"
+    },
+    {
+      "from": "redis",
+      "to": "api",
+      "label": "cache miss"
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "label": "SELECT item 42"
+    },
+    {
+      "from": "db",
+      "to": "api",
+      "label": "row payload"
+    },
+    {
+      "from": "api",
+      "to": "redis",
+      "label": "SETEX 300s"
+    },
+    {
+      "from": "redis",
+      "to": "api",
+      "label": "OK"
+    },
+    {
+      "from": "api",
+      "to": "client",
+      "label": "200 JSON"
+    },
+    {
+      "from": "client",
+      "to": "api",
+      "label": "next read hit"
+    }
+  ]
+}

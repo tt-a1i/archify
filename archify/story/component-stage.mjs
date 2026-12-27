@@ -1,98 +1,7 @@
 import { parseStylesheet } from './svg-bake.mjs';
-import { parse } from './vendor/html-parser.mjs';
+import { parse } from '../shared/vendor/html-parser.mjs';
 import { cardLineLayout, fitCardText } from '../renderers/shared/text-fit.mjs';
-
-function tagAttributes(tag) {
-  const values = {};
-  for (const match of tag.matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)="([^"]*)"/g)) values[match[1]] = match[2];
-  return values;
-}
-
-function decodeEntities(value) {
-  return value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-}
-
-function measureNodeGroupBox(groupBody) {
-  const rectTag = groupBody.match(/<rect\b[^>]*>/);
-  if (rectTag) {
-    const box = ['x', 'y', 'width', 'height'].map((key) => Number(tagAttributes(rectTag[0])[key]));
-    if (box.length === 4 && box.every(Number.isFinite)) return box;
-  }
-  const circleTag = groupBody.match(/<circle\b[^>]*>/);
-  if (circleTag) {
-    const c = tagAttributes(circleTag[0]);
-    const [cx, cy, r] = [Number(c.cx), Number(c.cy), Number(c.r)];
-    if ([cx, cy, r].every(Number.isFinite)) return [cx - r, cy - r, r * 2, r * 2];
-  }
-  const polyTag = groupBody.match(/<polygon\b[^>]*\bpoints="([^"]*)"/);
-  if (polyTag) {
-    const nums = polyTag[1].trim().split(/[\s,]+/).map(Number);
-    const xs = nums.filter((_, idx) => idx % 2 === 0);
-    const ys = nums.filter((_, idx) => idx % 2 === 1);
-    if (xs.length && ys.length && xs.every(Number.isFinite) && ys.every(Number.isFinite)) {
-      const minX = Math.min(...xs);
-      const minY = Math.min(...ys);
-      return [minX, minY, Math.max(1, Math.max(...xs) - minX), Math.max(1, Math.max(...ys) - minY)];
-    }
-  }
-  return [];
-}
-
-function extractSvgLayoutNodes(svg) {
-  const nodes = [];
-  const seenNodes = new Set();
-  for (const match of svg.matchAll(/<g\b([^>]*\bdata-node-id="[^"]*"[^>]*)>([\s\S]*?)<\/g>/g)) {
-    const group = tagAttributes(match[1]);
-    const id = decodeEntities(group['data-node-id']);
-    if (seenNodes.has(id)) continue;
-    seenNodes.add(id);
-    const box = measureNodeGroupBox(match[2]);
-    nodes.push({
-      id,
-      label: decodeEntities(group['data-node-label'] || id),
-      ...(group['data-node-kind'] ? { kind: decodeEntities(group['data-node-kind']) } : {}),
-      ...(box.length === 4 ? { x: box[0], y: box[1], width: box[2], height: box[3] } : {}),
-    });
-  }
-  return nodes;
-}
-
-function extractSvgLayoutEdges(svg) {
-  const edges = [];
-  const seenEdges = new Set();
-  const pending = new Map();
-  for (const match of svg.matchAll(/<(?:g|path)\b[^>]*>/g)) {
-    const values = tagAttributes(match[0]);
-    const from = values['data-edge-from'] ?? values['data-composition-edge-from'];
-    const to = values['data-edge-to'] ?? values['data-composition-edge-to'];
-    if (from === undefined || to === undefined) continue;
-    const id = values['data-edge-id'] ?? values['data-composition-edge-id'] ?? values['data-edge-key'] ?? `${from}~${to}`;
-    const entry = pending.get(id) || { id: decodeEntities(id), from: decodeEntities(from), to: decodeEntities(to) };
-    if (values['data-edge-label'] !== undefined) entry.label = decodeEntities(values['data-edge-label']);
-    if (values['data-composition-points'] !== undefined) {
-      entry.points = values['data-composition-points'].split(';').filter(Boolean).map((point) => point.split(',').map(Number));
-    }
-    pending.set(id, entry);
-    if (entry.points && !seenEdges.has(id)) {
-      seenEdges.add(id);
-      edges.push(entry);
-    }
-  }
-  return edges;
-}
-
-function layoutReportFromSvg(svg, diagramType) {
-  const viewBoxMatch = svg.match(/<svg[^>]*\sviewBox="([^"]*)"/);
-  const viewBox = viewBoxMatch ? viewBoxMatch[1].trim().split(/[\s,]+/).map(Number).slice(2) : null;
-  return {
-    ok: true,
-    diagram_type: diagramType,
-    contract: `archify-${diagramType}-layout-v1`,
-    ...(viewBox ? { viewBox } : {}),
-    nodes: extractSvgLayoutNodes(svg),
-    edges: extractSvgLayoutEdges(svg),
-  };
-}
+import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 
 export const STATIC_RELATION_TYPES = new Set(['erd', 'class', 'tree']);
 
@@ -105,7 +14,7 @@ export const escapeXml = (value) => String(value ?? '')
 
 export const escapeCssAttr = (value) => String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
-function textUnits(value) {
+export function textUnits(value) {
   return [...String(value ?? '')].reduce((sum, ch) => sum + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.58), 0);
 }
 
@@ -282,7 +191,7 @@ function renderPillChildren(badge, { x, y, width, text, tone, palette }) {
   badge.childNodes = children;
 }
 
-function badgeTextWidth(text, fontSize) {
+export function badgeTextWidth(text, fontSize) {
   let units = 0;
   for (const ch of String(text ?? '')) units += /[\u2E80-\uFFFF]/u.test(ch) ? 2 : 1;
   return units * fontSize * 0.62;
@@ -307,7 +216,7 @@ function nodeTextBoxesAst(group) {
   return boxes;
 }
 
-function pillOverlapsText(pill, boxes, pad = 2) {
+export function pillOverlapsText(pill, boxes, pad = 2) {
   return boxes.some((box) => pill.x < box.x + box.width + pad
     && box.x < pill.x + pill.width + pad
     && pill.y < box.y + box.height + pad
@@ -330,7 +239,7 @@ function arrowheadPointsAst(svgNode) {
   return points;
 }
 
-function pillCoversArrowhead(pill, points) {
+export function pillCoversArrowhead(pill, points) {
   const pad = 10;
   return points.some((point) => point.x + pad > pill.x && point.x - pad < pill.x + pill.width
     && point.y + pad > pill.y && point.y - pad < pill.y + pill.height);
@@ -564,8 +473,9 @@ export function prepareStageSvg({ view, rawSvg, statusBadges = 'auto', callouts 
   const viewBox = rawViewBox ? rawViewBox.trim().split(/[\s,]+/).map(Number) : [0, 0, ...(layout.viewBox || [800, 400])];
 
   for (const node of visitAst(svgNode)) {
-    if (node.tagName === 'metadata' && attr(node, 'id') === 'archify-software-notices') removeNodeFromParent(node);
-    else if (node.tagName === 'rect' && (attr(node, 'class') === 'archify-bake-background' || attr(node, 'fill') === 'url(#grid)')) {
+    if (node.tagName === 'metadata' && ['archify-software-notices', 'archify-generator'].includes(attr(node, 'id'))) {
+      removeNodeFromParent(node);
+    } else if (node.tagName === 'rect' && (attr(node, 'class') === 'archify-bake-background' || attr(node, 'fill') === 'url(#grid)')) {
       removeNodeFromParent(node);
     }
   }

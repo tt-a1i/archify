@@ -2,7 +2,7 @@ import { taskCasePages } from './task-cases.mjs';
 import { sourceCasePages } from './source-cases.mjs';
 
 export const canonicalOrigin = 'https://archify.si';
-export const sitePages = ['index', 'guide', 'start', 'gallery', 'community', 'agent-diagrams', 'compare', 'cases/mco-runtime', 'cases/git-architecture-review', ...taskCasePages, ...sourceCasePages];
+export const sitePages = ['index', 'guide', 'start', 'gallery', 'cases', 'community', 'agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'mermaid-editor', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', ...taskCasePages, ...sourceCasePages];
 export function canonicalPath(page, lang = 'en') {
   return page === 'index' ? (lang === 'zh' ? '/zh' : '/') : `${lang === 'zh' ? '/zh/' : '/'}${page}`;
 }

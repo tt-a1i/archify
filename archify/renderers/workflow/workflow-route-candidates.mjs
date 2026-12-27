@@ -7,8 +7,9 @@ import {
 } from '../shared/geometry.mjs';
 import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP,
-  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT, hardRouteSegmentMinimum,
-  recoveryPortSpacing, workflowLabelWidth, workflowLaneInset,
+  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT,
+  WORKFLOW_CRAFT_EDGE_ASCENT, WORKFLOW_CRAFT_EDGE_HEIGHT,
+  hardRouteSegmentMinimum, recoveryPortSpacing, workflowEdgeCaptionBox, workflowEdgeStrokeWidth, workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
@@ -114,8 +115,8 @@ export function properAxisCrossing(a, b, c, d) {
 }
 
 // Two interior shafts share a column gap regardless of their directions.
-// Keep the existing counterflow rule for short stubs and horizontal runs.
-function parallelDeficit(points, otherPoints, columnTracks) {
+// The column retry also separates horizontal runs, keeping the existing stub rule.
+function parallelDeficit(points, otherPoints, columnTracks, parallelTracks) {
   const left = normalizeRoutePoints(points);
   const right = normalizeRoutePoints(otherPoints);
   let worst = 0;
@@ -127,14 +128,15 @@ function parallelDeficit(points, otherPoints, columnTracks) {
         && Math.abs(right[b][0] - right[b - 1][0]) <= 0.0001;
       if (!horizontal && !vertical) continue;
       const axis = horizontal ? 0 : 1;
-      const shafts = columnTracks && vertical && a > 1 && a < left.length - 1 && b > 1 && b < right.length - 1;
-      if (!shafts && (left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
-      const pitch = shafts ? HARD_ROUTE_RHYTHM.interior : 8;
+      const interiorRuns = (parallelTracks || (columnTracks && vertical))
+        && a > 1 && a < left.length - 1 && b > 1 && b < right.length - 1;
+      if (!interiorRuns && (left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
+      const pitch = !interiorRuns ? HARD_ROUTE_RHYTHM.endpoint : parallelTracks ? TRACK_PITCH_PX : HARD_ROUTE_RHYTHM.interior;
       const gap = Math.abs(left[a][1 - axis] - right[b][1 - axis]);
       if (gap <= 0.0001 || gap >= pitch) continue;
       const overlap = Math.min(Math.max(left[a][axis], left[a - 1][axis]), Math.max(right[b][axis], right[b - 1][axis]))
         - Math.max(Math.min(left[a][axis], left[a - 1][axis]), Math.min(right[b][axis], right[b - 1][axis]));
-      worst = Math.max(worst, Math.max(0, overlap - (shafts ? 0 : 24)) * (pitch - gap));
+      worst = Math.max(worst, Math.max(0, overlap - (interiorRuns ? 0 : 24)) * (pitch - gap));
     }
   }
   return worst;
@@ -158,9 +160,12 @@ export function createWorkflowRouteCandidates(scene, {
     workflowSceneLabelObstacles, gapYBetween,
   } = scene;
   const laneRight = layout.laneX + layout.laneW;
-  const outsideRight = laneRight + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
+  const outsideRight = laneRight + (layout.automaticSpacing || layoutFeedback.parallelTracks
+    ? HARD_ROUTE_RHYTHM.interior : TRACK_PITCH_PX);
   const semantic = workflow.layout?.mode === 'auto';
   const finalJoin = layoutFeedback.joinProbe?.finalJoin;
+  const branchTracks = layoutFeedback.joinProbe?.branchTracks;
+  const bottomBypass = layoutFeedback.joinProbe?.bottomBypass;
   let innerReturnX = 0;
   for (const id of finalJoin?.blockers ?? []) {
     const card = nodes.get(id);
@@ -297,9 +302,12 @@ export function createWorkflowRouteCandidates(scene, {
     return routingEdge;
   }
 
+  const craft = Boolean(layout.craft);
+  const edgeLabelH = craft ? WORKFLOW_CRAFT_EDGE_HEIGHT : EDGE_LABEL_HEIGHT;
+  const edgeLabelAscent = craft ? WORKFLOW_CRAFT_EDGE_ASCENT : EDGE_LABEL_ASCENT;
   function captionBox(edge, point) {
     // A fixed-v1 labelAt pins the original single-line mask to this baseline.
-    return edgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt });
+    return workflowEdgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt, craft });
   }
 
   function candidateLabelRect(edge, points) {
@@ -307,8 +315,8 @@ export function createWorkflowRouteCandidates(scene, {
     return captionBox(edge, workflowEdgeLabelPoint(labelRoutingEdge(edge), points));
   }
 
-  function labelRouteClearanceDeficit(edge, points, threshold = 8) {
-    const candidateLabel = candidateLabelRect(edge, points);
+  function labelRouteClearanceDeficit(edge, points, candidateLabel = candidateLabelRect(edge, points)) {
+    const threshold = LANE_LABEL_GAP;
     const candidateExtent = routeBounds(points);
     if (candidateLabel) {
       const labelExtent = rectToBounds(candidateLabel);
@@ -522,7 +530,8 @@ export function createWorkflowRouteCandidates(scene, {
   }
 
   function routeFitsCanvasOrigin(points, label) {
-    return points.every(([x, y]) => x >= 0 && y >= 0)
+    const inset = layoutFeedback.parallelTracks ? HARD_ROUTE_RHYTHM.endpoint : 0;
+    return points.every(([x, y]) => x >= inset && y >= inset)
       && (!label || (label.x >= 0 && label.y >= 0 && label.x + label.width >= 0 && label.y + label.height >= 0));
   }
 
@@ -534,7 +543,7 @@ export function createWorkflowRouteCandidates(scene, {
     if (!orthogonalRoute(points)) return 'orthogonal non-zero segments';
     // When two stubs align, an intermediate track can double back over
     // the same shaft. It has no visible bend and leaves a dangling line.
-    if (layout.automaticSpacing && points.some(([x, y], i) => i > 0 && i + 1 < points.length
+    if ((layout.automaticSpacing || layoutFeedback.parallelTracks) && points.some(([x, y], i) => i > 0 && i + 1 < points.length
         && ((x - points[i - 1][0]) * (points[i + 1][0] - x) < 0
           || (y - points[i - 1][1]) * (points[i + 1][1] - y) < 0))) return 'route doubles back';
     if (!routeMeetsHardRhythm(points)) return 'readable segment rhythm';
@@ -594,6 +603,16 @@ export function createWorkflowRouteCandidates(scene, {
       const obstacle = [...nodes.values()].find((node) => rectsOverlap(labelRect, node, -2));
       return { invariant, labelRect, obstacleNode: obstacle?.id };
     }
+    if (invariant === 'lane/phase/group label clearance') {
+      const labelRect = candidateLabelRect(edge, points);
+      for (const compositionObstacle of sceneLabelObstacles()) {
+        const segmentIndex = points.slice(0, -1).findIndex((start, index) => (
+          segmentIntersectsRect({ start, end: points[index + 1] }, compositionObstacle)
+        ));
+        if (segmentIndex >= 0) return { invariant, segmentIndex, compositionObstacle };
+        if (labelRect && rectsOverlap(labelRect, compositionObstacle)) return { invariant, labelRect, compositionObstacle };
+      }
+    }
     return { invariant };
   }
 
@@ -620,9 +639,10 @@ export function createWorkflowRouteCandidates(scene, {
     let sharedCorridorPx = 0;
     let parallelTrackDeficit = 0;
     const extent = routeBounds(points);
+    const yMargin = layoutFeedback.parallelTracks ? TRACK_PITCH_PX : HARD_ROUTE_RHYTHM.endpoint;
     const nearbyRoutes = obstacleGrid.query({
-      minX: extent.minX - HARD_ROUTE_RHYTHM.interior, minY: extent.minY - 8,
-      maxX: extent.maxX + HARD_ROUTE_RHYTHM.interior, maxY: extent.maxY + 8,
+      minX: extent.minX - HARD_ROUTE_RHYTHM.interior, minY: extent.minY - yMargin,
+      maxX: extent.maxX + HARD_ROUTE_RHYTHM.interior, maxY: extent.maxY + yMargin,
     })
       .filter((item) => item.kind === 'route')
       .sort((left, right) => left.sequence - right.sequence);
@@ -635,7 +655,8 @@ export function createWorkflowRouteCandidates(scene, {
         unrelatedBendContactCount += polylineBendContacts(points, routed.points).length;
       }
       if (isReadableAutomaticRoute(edge)) {
-        parallelTrackDeficit += parallelDeficit(points, routed.points, layout.automaticSpacing && !layout.nodeOffsets);
+        parallelTrackDeficit += parallelDeficit(points, routed.points,
+          layout.automaticSpacing && !layout.nodeOffsets, layoutFeedback.parallelTracks);
       }
       sharedCorridorPx += collectAmbiguousCorridors({
         routedRelations: [{ relation: edge, points }, { relation: otherEdge, points: routed.points }],
@@ -677,13 +698,15 @@ export function createWorkflowRouteCandidates(scene, {
   }
 
   // A branch can skip a stage and rejoin the main path above or below it.
-  // The last straight input identifies the card whose approach to protect.
+  // Protect a straight approach even when it leaves the join to go back
+  // up to the intervening card.
   function bypassedStage(edge, from, to) {
     if (from.col >= to.col || from.cy === to.cy || edge.bias !== undefined
       || fixedGeometry || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge)) return;
     for (const link of workflow.edges) {
-      if (link.to !== edge.to || pathCache.get(link)?.points.length !== 2) continue;
-      const step = nodes.get(link.from);
+      const rising = layout.automaticSpacing && from.cy < to.cy && link.from === edge.to;
+      if ((!rising && link.to !== edge.to) || pathCache.get(link)?.points.length !== 2) continue;
+      const step = nodes.get(rising ? link.to : link.from);
       if (step?.col === to.col && (step.cy - to.cy) * (step.cy - from.cy) < 0) return step;
     }
   }
@@ -749,6 +772,13 @@ export function createWorkflowRouteCandidates(scene, {
     // approach. Prefer the reserved tracks after checking crossings.
     if (to.id === finalJoin?.id && from.lane === workflow.lanes.at(-1).id
         && points.at(-1)[0] < innerReturnX - 0.0001) return 1;
+    // Enter between the join's straight drop and its turn back to the
+    // shared output. Entering from the left seals that turn.
+    if (layoutFeedback.joinProbe?.innerArrivals?.get(from.id) === to.id
+        && (points.at(-1)[1] !== to.y + to.height || points.at(-1)[0] >= to.cx)) return 1;
+    if ((layout.topTracks?.includes(edge) || branchTracks?.get(from.id)?.to === to.id
+        || (bottomBypass?.from === from.id && bottomBypass.to === to.id))
+        && !reservedApproaches.has(points)) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
         && points.length > 2 && !reservedApproaches.has(points)) return 1;
@@ -876,13 +906,31 @@ export function createWorkflowRouteCandidates(scene, {
     // Even a compact return can invalidate all sublabels by expanding
     // the canvas past the readable width.
     const borderDeficit = laneBorderDeficit(points);
-    let laneEscapePx = 0;
+    const label = candidateLabelRect(edge, points);
+    let laneEscapePx = 0, captionDeficit = 0;
+    if (layoutFeedback.parallelTracks) {
+      const outside = Math.max(layout.laneX - minX, maxX - laneRight);
+      if (outside > 0) {
+        // Prefer an interior gap, then the nearer flank of the occupied
+        // columns. A shaft hugging a frame is harder to distinguish.
+        const preferRight = from.cx + to.cx >= leftmostNodeEdge + rightmostNodeEdge;
+        laneEscapePx = 1 + Number(preferRight !== (maxX > laneRight)) + Math.max(0, TRACK_PITCH_PX - outside);
+      }
+    }
     if (semantic && !layoutFeedback.relaxLaneEscape) {
-      const climb = !layout.columnFrames && main && from.cy > to.cy;
+      const climb = !layout.columnFrames && from.cy > to.cy
+        && (main || edge.role === 'return' || to.id === finalJoin?.id);
       laneEscapePx = drop || climb ? Math.max(borderDeficit, layout.laneX - minX, maxX - laneRight)
         : Math.max(0, maxX - SUBLABEL_CANVAS_LIMIT);
-      if (drop) laneEscapePx = Math.max(laneEscapePx,
+      const local = layout.insetBottomTracks && from.lane === to.lane;
+      if (drop || local) laneEscapePx = Math.max(laneEscapePx,
         laneTop(from.lane) - minY, maxY - laneTop(to.lane) - laneHeight(to.lane));
+      // Once the route fits, prefer the inward-facing caption. A short
+      // label clearance must never favor an exterior route.
+      if (drop && !laneEscapePx && label) captionDeficit = Math.max(0,
+        layout.laneX + LANE_LABEL_GAP - label.x, label.x + label.width + LANE_LABEL_GAP - laneRight,
+        laneTop(from.lane) + LANE_LABEL_GAP - label.y,
+        label.y + label.height + LANE_LABEL_GAP - laneTop(to.lane) - laneHeight(to.lane));
     }
     return {
       exceptionOutlineDeficit,
@@ -892,7 +940,7 @@ export function createWorkflowRouteCandidates(scene, {
       unrelatedBendContactCount: interaction.unrelatedBendContactCount,
       sharedCorridorPx: interaction.sharedCorridorPx,
       laterArrivalBlockCount: laterArrivalBlockCount(edge, points),
-      labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
+      labelRouteClearanceDeficit: captionDeficit + labelRouteClearanceDeficit(edge, points, label),
       parallelTrackDeficit: interaction.parallelTrackDeficit,
       interiorPreferred28Deficit,
       excessiveVerticalTravelPx,
@@ -978,20 +1026,55 @@ export function createWorkflowRouteCandidates(scene, {
       if (edge.label) candidateLabels.set(points, [x, y + baseline]);
       candidates.push({ family, points });
     }
+    const right = fromSide === 'right';
+    const sameSide = fromSide === toSide && (right || fromSide === 'left');
+    const sideX = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
+    const inset = right ? laneRight - sideX : sideX - layout.laneX;
+    const clearance = sameSide && edge.label ? LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2 : 0;
     // Enter a shared exit from below or climb past a final join's
     // occupied column. Both turns use the reserved last-lane footer.
-    const track = layoutFeedback.joinProbe?.bottomBypass;
-    if (track?.from === from.id && track.to === to.id && fromSide === 'bottom') {
-      const rising = from.cy > to.cy;
+    if (bottomBypass?.from === from.id && bottomBypass.to === to.id && fromSide === 'bottom') {
+      const viaRight = from.cy > to.cy && toSide === 'right';
       const last = workflow.lanes.at(-1);
-      const y = laneTop(last.id) + laneHeight(last.id) - workflowLaneInset(last);
-      const x = rising ? rightmostNodeEdge + interior : end[0];
-      if (toSide === (rising ? 'right' : 'bottom') && x <= laneRight - interior) {
-        const turn = rising ? [[x, end[1]]] : [];
-        bypass([start, [start[0], y], [x, y], ...turn, end], (start[0] + x) / 2, y, 'bottom-corridor');
+      const outer = layoutFeedback.joinProbe.recoveryJoins?.get(bottomBypass.outerJoin)?.length ?? 0;
+      const y = laneTop(last.id) + laneHeight(last.id) - workflowLaneInset(last) - outer * layout.returnPitch;
+      const x = viaRight ? rightmostNodeEdge + interior : end[0];
+      if ((viaRight || toSide === 'bottom') && x <= laneRight - interior) {
+        const turn = viaRight ? [[x, end[1]]] : [];
+        // Keep the shortcut's caption by its arrow, separate from the
+        // recovery captions on the enclosing tracks.
+        const below = outer && workflow.lanes[scene.laneIndex.get(to.lane) + 1];
+        const label = below ? [x, gapYBetween(to.lane, below.id)] : [(start[0] + x) / 2, y];
+        const points = [start, [start[0], y], [x, y], ...turn, end];
+        reservedApproaches.add(points);
+        bypass(points, ...label, 'bottom-corridor');
       }
     }
     if (from.cy >= to.cy) {
+      function climb(x, offset, bothSides = true) {
+        const next = workflow.lanes[scene.laneIndex.get(to.lane) + 1];
+        const y = gapYBetween(to.lane, next.id);
+        const points = [start, [x, start[1]], [x, end[1]], end];
+        bypass(points, x + offset, y);
+        if (edge.label && bothSides) bypass(points.slice(), x - offset, y);
+      }
+      // Climb beside the column unless a shared recovery owns its
+      // approaches. Label the far side first to leave room for a drop.
+      if (sameSide && from.col === to.col && inset >= OUTER_TRACK_INSET && !layoutFeedback.joinProbe?.sharedDrops?.has(from.id)) {
+        climb(sideX, right ? clearance : -clearance);
+      }
+      // Put a retry beside the outermost card, with its caption in
+      // the first gutter below the target. Keep the outside fallback.
+      if (edge.role === 'return' && sameSide && right && rightmostNodeEdge + 2 * interior <= laneRight) {
+        const x = rightmostNodeEdge + interior;
+        climb(x, -clearance, x + 2 * clearance <= laneRight);
+      }
+      // A backward handoff can turn above the first row of cards while
+      // staying below the lane border.
+      if (from.col > to.col && fromSide === 'top' && toSide === 'top' && to.lane === workflow.lanes[0].id) {
+        candidates.push({ family: 'top-corridor',
+          via: corridorViaY(start, end, fromSide, toSide, to.y - interior) });
+      }
       // Turn up just beyond the destination column. The outside track
       // can then carry a longer drop past this return.
       if (fromSide === 'top' && toSide === 'right' && from.col < to.col
@@ -1015,9 +1098,18 @@ export function createWorkflowRouteCandidates(scene, {
     }
     // Keep exits on the approach side of a fork clear of its returns.
     // The farther exit passes beside the nearer one in the first gutter.
-    const leftDrop = next.id !== to.lane && from.col > to.col && workflow.lanes[targetRow].variant === 'exception';
+    const longExit = next.id !== to.lane && workflow.lanes[targetRow].variant === 'exception';
+    const leftDrop = longExit && from.col > to.col;
     if (leftDrop && fromSide === 'left' && toSide === 'right') {
       const x = end[0] + interior;
+      bypass([start, [x, start[1]], [x, end[1]], end], x, gapYBetween(from.lane, next.id));
+    }
+    // A condition wider than the gap between facing ports can still
+    // sit on the shaft, without an extra turn to carry its caption.
+    const span = end[0] - start[0];
+    if (longExit && right && toSide === 'left' && edge.label
+        && span >= 2 * interior && span < workflowLabelWidth(edge.label, edge)) {
+      const x = (start[0] + end[0]) / 2;
       bypass([start, [x, start[1]], [x, end[1]], end], x, gapYBetween(from.lane, next.id));
     }
     // A handoff spanning busy lanes can turn through both gaps without
@@ -1046,14 +1138,19 @@ export function createWorkflowRouteCandidates(scene, {
         }
       }
     }
-    if (fromSide === toSide && (fromSide === 'right' || fromSide === 'left')) {
-      const right = fromSide === 'right';
-      const x = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
+    if (sameSide) {
+      const x = sideX;
+      const offset = right ? -clearance : clearance;
       const outer = right ? outsideRight : layout.laneX - OUTER_TRACK_INSET;
-      const inset = right ? layout.laneX + layout.laneW - x : x - layout.laneX;
-      const offset = edge.label ? (right ? -1 : 1) * (LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2) : 0;
       const first = gapYBetween(from.lane, next.id);
-      for (const track of inset < OUTER_TRACK_INSET ? [outer] : [x, outer]) {
+      const tracks = inset < OUTER_TRACK_INSET ? [outer] : [x, outer];
+      // An intervening row can extend beyond both endpoints. Try
+      // the shaft beside that row before going outside the frame.
+      if (right && next.id !== to.lane) {
+        const inner = rightEdge(false) + interior;
+        if (inner > x && inner <= laneRight - interior) tracks.push(inner);
+      }
+      for (const track of tracks) {
         const points = [start, [track, start[1]], [track, end[1]], end];
         // If two captions only just fit in the first gutter, try the
         // free side of the bypass before moving to a different gutter.
@@ -1100,7 +1197,8 @@ export function createWorkflowRouteCandidates(scene, {
       return source?.lane === from.lane && source.cx < to.cx;
     });
     const sources = returns.map(other => nodes.get(other.from).cx);
-    if (sources.length < 2 || new Set(sources).size !== sources.length) return;
+    const enclosing = bottomBypass?.outerJoin === to.id;
+    if ((!enclosing && sources.length < 2) || new Set(sources).size !== sources.length) return;
     const height = Math.max(EDGE_LABEL_HEIGHT, ...returns.filter(e => e.label).map(e => captionBox(e, [0, 0]).height));
     function labeledRun(points, x, y) {
       if (edge.label) candidateLabels.set(points, [x, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
@@ -1113,15 +1211,18 @@ export function createWorkflowRouteCandidates(scene, {
     if (sources.length > 2 || inside) {
       if (toSide !== 'bottom' || to.width < (sources.length + 1) * pitch) return;
       const rank = sources.filter(x => x > from.cx).length;
-      if (fromSide !== (rank ? 'bottom' : 'right')) return;
-      const first = rank ? [from.x + from.width - TRACK_PITCH_PX, start[1]] : start;
+      // Level zero runs beside the cards. A shortcut on level one
+      // moves even the nearest return to level two, in the same port order.
+      const level = enclosing ? rank + 2 : rank;
+      if (fromSide !== (level ? 'bottom' : 'right')) return;
+      const first = level ? [from.x + from.width - TRACK_PITCH_PX, start[1]] : start;
       const spacing = inside ? recoveryPortSpacing(to, sources.length, layoutFeedback.compact) : pitch;
       const left = Math.max(to.x + spacing, to.id === finalJoin?.id ? innerReturnX : 0);
       if (left + sources.length * spacing > to.x + to.width + 0.0001) return;
       const last = [left + rank * spacing, end[1]];
       if (!automaticPortClearance(edge, from, fromSide)(first) || !automaticPortClearance(edge, to, toSide)(last)) return;
-      if (!rank) return { family: 'horizontal-then-vertical', points: [first, [last[0], first[1]], last] };
-      const y = inside ? from.y + from.height + rank * layout.returnPitch
+      if (!level) return { family: 'horizontal-then-vertical', points: [first, [last[0], first[1]], last] };
+      const y = inside ? from.y + from.height + level * layout.returnPitch
         : bottomY + height / 2 + (rank - 1) * (height + LANE_LABEL_GAP);
       return labeledRun([first, [first[0], y], [last[0], y], last], (first[0] + last[0]) / 2, y);
     }
@@ -1147,9 +1248,28 @@ export function createWorkflowRouteCandidates(scene, {
     return labeledRun(points, (out[0] + x) / 2, y);
   }
 
+  const reservedApproaches = new WeakSet();
+  // Pass just the intervening card. Use a quarter of the crowded face
+  // to keep its center port free for a straight handoff.
+  function branchApproach(edge, from, to, fromSide, toSide) {
+    const track = branchTracks?.get(from.id);
+    if (track?.to !== to.id || fromSide !== toSide || fromSide !== (track.above ? 'top' : 'bottom')) return;
+    const card = nodes.get(track.above ?? track.below);
+    const start = anchor(from, fromSide), end = anchor(to, toSide);
+    if (track.above) start[0] += from.width / 4;
+    if (from.lane !== card.lane) end[0] -= to.width / 4;
+    const y = track.above ? (laneTop(card.lane) + card.y) / 2
+      : gapYBetween(card.lane, workflow.lanes[scene.laneIndex.get(card.lane) + 1].id);
+    if (!automaticPortClearance(edge, from, fromSide)(start) || !automaticPortClearance(edge, to, toSide)(end)) return;
+    const points = [start, [start[0], y], [end[0], y], end];
+    reservedApproaches.add(points);
+    if (edge.label) candidateLabels.set(points,
+      [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+    return { family: 'lane-gap-corridor', points };
+  }
+
   // The farthest drop needs the lowest port. The aligned step can
   // share the top with a straight return leaving from its center.
-  const reservedApproaches = new WeakSet();
   function recoveryApproach(edge, from, to, fromSide, toSide) {
     const fan = layoutFeedback.joinProbe?.sharedDrops?.get(to.id);
     if (!fan) return;
@@ -1163,6 +1283,8 @@ export function createWorkflowRouteCandidates(scene, {
       if (toSide !== 'left' || from.cx >= to.cx) return;
       const outer = rank < count - 1;
       const start = anchor(from, fromSide);
+      // The shortcut through the lower row owns the middle port.
+      if (fromSide === 'bottom' && branchTracks?.get(from.id)?.below) start[0] -= from.width / 4;
       const step = Math.max(pitch, (to.height - 2 * pitch) / Math.max(1, count - 1));
       const y = to.cy + ((count - 1) / 2 - rank) * step;
       let x = start[0];
@@ -1194,6 +1316,43 @@ export function createWorkflowRouteCandidates(scene, {
     return { family: 'column-gap-corridor', points };
   }
 
+  // Moving only the shaft leaves both horizontal arms on the old track.
+  // Move the turns with it, allowing extra clearance for a heading or label.
+  function addParallelTracks(plans, edge, from, to, start, end, fromSide, toSide, topY, bottomY) {
+    const { interior, endpoint } = HARD_ROUTE_RHYTHM;
+    const verticalStart = fromSide === 'top' || fromSide === 'bottom';
+    const verticalEnd = toSide === 'top' || toSide === 'bottom';
+    const shared = verticalEnd && to.width >= 4 * interior
+      && workflow.edges.some(other => other !== edge && other.to === edge.to && !pathCache.has(other));
+    for (let rank = 0; rank < layoutFeedback.parallelTracks; rank++) {
+      const offset = rank * interior;
+      if (rank) {
+        for (const y of [topY - offset, bottomY + offset]) {
+          if (y >= endpoint) plans.push({ family: 'parallel-row', via: corridorViaY(start, end, fromSide, toSide, y) });
+        }
+      }
+      if (from.lane === to.lane) continue;
+      const stub = interior + offset;
+      for (const x of [layout.laneX - stub, outsideRight + offset]) {
+        if (x < endpoint) continue;
+        // A wrap arriving from the left or right takes the near slot first,
+        // leaving the centre clear for the next, enclosing turn.
+        let target = end;
+        if (shared) {
+          const slot = [to.cx + Math.sign(x - to.cx) * interior, end[1]];
+          if (automaticPortClearance(edge, to, toSide)(slot)) target = slot;
+        }
+        for (const distance of [stub, stub + interior, stub + 2 * interior]) {
+          const via = corridorViaX(start, target, fromSide, toSide, x, distance);
+          if (!verticalStart) via.shift();
+          if (!verticalEnd) via.pop();
+          plans.push({ family: 'parallel-column', points: joinRoutePoints(start, via, target) });
+          if (!verticalStart && !verticalEnd) break;
+        }
+      }
+    }
+  }
+
   function readableAutomaticCandidateSet(
     edge,
     from,
@@ -1209,15 +1368,16 @@ export function createWorkflowRouteCandidates(scene, {
     } = {},
   ) {
     const midX = (start[0] + end[0]) / 2;
+    const { endpoint, interior } = HARD_ROUTE_RHYTHM;
     const laneGapY = from.lane === to.lane
-      ? laneTop(from.lane) - 16
+      ? laneTop(from.lane) - interior
       : gapYBetween(from.lane, to.lane, edge.bias ?? 0.5);
-    const topY = Math.max(8, Math.min(laneTop(from.lane), laneTop(to.lane)) - 16);
+    const topY = Math.max(endpoint, Math.min(laneTop(from.lane), laneTop(to.lane)) - interior);
     const bottomY = Math.max(
       laneTop(from.lane) + laneHeight(from.lane),
       laneTop(to.lane) + laneHeight(to.lane),
-    ) + 16;
-    const outsideLeft = layout.laneX - 20;
+    ) + interior;
+    const outsideLeft = layout.laneX - (layoutFeedback.parallelTracks ? interior : 20);
     const rawCandidates = [
       { family: 'facing-straight', via: [] },
       { family: 'horizontal-then-vertical', via: [[end[0], start[1]]] },
@@ -1230,6 +1390,24 @@ export function createWorkflowRouteCandidates(scene, {
       nestedBottomReturn(edge, from, to, start, end, fromSide, toSide, bottomY)
         ?? { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
     ];
+    const parallel = layoutFeedback.parallelTracks && independentAutomaticRoute(edge)
+      && !hasAuthoredLabelPlacement(edge) && edge.bias === undefined;
+    if (parallel) {
+      addParallelTracks(rawCandidates, edge, from, to, start, end, fromSide, toSide, topY, bottomY);
+    }
+    if (craft && from.col === to.col && from.lane !== to.lane && independentAutomaticRoute(edge)) {
+      const span = Math.abs(scene.laneIndex.get(from.lane) - scene.laneIndex.get(to.lane));
+      if (edge.role === 'return' || (edge.role !== 'error' && span <= 3)) {
+        const colLeft = Math.min(from.x, to.x);
+        const colRight = Math.max(from.x + from.width, to.x + to.width);
+        for (const offset of [interior, 2 * interior]) {
+          rawCandidates.push(
+            { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, colLeft - offset) },
+            { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, colRight + offset) },
+          );
+        }
+      }
+    }
     const entry = nodes.get(layoutFeedback.joinProbe?.returns?.get(from.id));
     if (entry && from.lane === to.lane && fromSide === 'top' && toSide === 'top') {
       rawCandidates.push({ family: 'top-corridor',
@@ -1275,7 +1453,6 @@ export function createWorkflowRouteCandidates(scene, {
     if (from.lane === to.lane && facingRows && independentAutomaticRoute(edge)) {
       const [upper, lower] = from.cy < to.cy ? [from, to] : [to, from];
       const y = (upper.y + upper.height + lower.y) / 2;
-      const { interior } = HARD_ROUTE_RHYTHM;
       if (![...nodes.values()].some(node => node.lane === from.lane
         && node.y < y + interior && node.y + node.height > y - interior)) {
         rawCandidates.push({ family: 'interior-row-corridor', via: corridorViaY(start, end, fromSide, toSide, y) });
@@ -1285,25 +1462,55 @@ export function createWorkflowRouteCandidates(scene, {
     if (bypass) rawCandidates.push(bypass);
     const recovery = recoveryApproach(edge, from, to, fromSide, toSide);
     if (recovery) rawCandidates.push(recovery);
+    const branch = branchApproach(edge, from, to, fromSide, toSide);
+    if (branch) rawCandidates.push(branch);
     const rising = layoutFeedback.joinProbe?.rising;
-    const entering = rising?.entry === from.id && rising.from === to.id;
-    if (fromSide === 'top' && toSide === 'top'
-        && (entering || (rising?.from === from.id && rising.to === to.id))) {
-      const center = (layout.laneY + Math.min(...[...nodes.values()].map(node => node.y))) / 2;
-      const y = rising.entry ? center + (entering ? 1 : -1) * HARD_ROUTE_RHYTHM.direct / 2 : center;
-      const points = [start, [start[0], y], [end[0], y], end];
+    const entering = (edge === layout.topTracks?.[0] && from.lane === to.lane)
+      || (rising?.entry === from.id && rising.from === to.id);
+    const enclosing = edge === layout.topTracks?.[1] || (rising?.from === from.id && rising.to === to.id);
+    // A retry within the skipped lane must clear the whole entry row
+    // and approach from the left, leaving the top port for the descent.
+    const aroundEntry = enclosing && from.lane === to.lane;
+    if ((entering || enclosing) && fromSide === 'top' && toSide === (aroundEntry ? 'left' : 'top')) {
+      const first = Math.min(...[...nodes.values()].map(node => node.y));
+      const y = aroundEntry ? first - HARD_ROUTE_RHYTHM.interior
+        : (layout.laneY + first + (entering ? 1 : -1) * layout.topPitch) / 2;
+      const x = aroundEntry ? layout.laneX + OUTER_TRACK_INSET : end[0];
+      const points = [start, [start[0], y], [x, y], ...(aroundEntry ? [[x, end[1]]] : []), end];
+      if (!rising) reservedApproaches.add(points);
       if (edge.label) candidateLabels.set(points,
-        [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+        [(start[0] + x) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
       rawCandidates.push({ family: 'top-corridor', points });
     }
     // Diagnostics also inspect the geometry of rejected candidates.
-    for (const candidate of rawCandidates) candidate.points ??= joinRoutePoints(start, candidate.via, end);
+    for (const candidate of rawCandidates) {
+      candidate.points ??= joinRoutePoints(start, candidate.via, end);
+      // Test a skip on its reserved track before a caption in the next
+      // gutter can rule out both bottom ports.
+      if (candidate.family === 'bottom-corridor' && from.lane === to.lane
+          && fromSide === 'bottom' && toSide === 'bottom' && Math.abs(from.col - to.col) >= 2) {
+        const arch = centeredArch(edge, from, to, { points: candidate.points, fromSide, toSide });
+        if (arch) candidate.points = arch;
+      }
+    }
+    // Keep the mask on its own run instead of taking the neighbouring track.
+    const fits = points => {
+      if (parallel && edge.label && points.length >= 4) {
+        const width = workflowLabelWidth(edge.label, edge);
+        for (let i = 1; i < points.length - 2; i++) {
+          const [x, y] = points[i], [u, v] = points[i + 1];
+          if (y !== v || Math.abs(u - x) < width + interior) continue;
+          candidateLabels.set(points, [(x + u) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+          if (readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) return true;
+          candidateLabels.delete(points);
+        }
+      }
+      return readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide);
+    };
     const candidates = rawCandidates.map((candidate, ordinal) => ({
       ...candidate,
       ordinal: ordinalOffset + ordinal,
-    })).filter(({ points }) => (
-      readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
-    )).map((candidate) => ({
+    })).filter(({ points }) => fits(points)).map((candidate) => ({
       ...candidate,
       cost: readableCandidateCost(
         edge,
@@ -1331,15 +1538,15 @@ export function createWorkflowRouteCandidates(scene, {
     const middle = points.length / 2;
     const [x, y1] = points[middle - 1], [x2, y2] = points[middle];
     if (x !== x2 || (x > from.x && x < from.x + from.width)) return false;
-    const half = workflowLabelWidth(edge.label, edge) / 2;
+    const half = workflowLabelWidth(edge.label, edge, true, craft) / 2;
     const side = Math.sign(x - from.cx);
     const offset = side * (half + 8);
     const gap = y2 > y1 ? from.y + from.height + HARD_ROUTE_RHYTHM.interior : from.y - HARD_ROUTE_RHYTHM.interior;
-    const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
+    const baseline = edgeLabelAscent - edgeLabelH / 2;
     for (const [lx, cy] of [[x + offset, (y1 + y2) / 2], [x - offset, gap]]) {
       // Leave the source's centre port open for a later direct continuation.
       if ((lx - from.cx) * side < half + 4) continue;
-      if (cy - EDGE_LABEL_HEIGHT / 2 < Math.min(y1, y2) + 6 || cy + EDGE_LABEL_HEIGHT / 2 > Math.max(y1, y2) - 6
+      if (cy - edgeLabelH / 2 < Math.min(y1, y2) + 6 || cy + edgeLabelH / 2 > Math.max(y1, y2) - 6
         || lx - half < 8 || lx + half > layout.laneX + layout.laneW - 8) continue;
       candidateLabels.set(points, [lx, cy + baseline]);
       if (fits()) return true;
@@ -1355,10 +1562,10 @@ export function createWorkflowRouteCandidates(scene, {
     const [x1, y1] = points[segment], [x2, y2] = points[segment + 1];
     if (y1 === y2) {
       const gap = 6;
-      const y = offset > 0 ? y1 + EDGE_LABEL_ASCENT + gap : y1 - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT) - gap;
+      const y = offset > 0 ? y1 + edgeLabelAscent + gap : y1 - (edgeLabelH - edgeLabelAscent) - gap;
       candidateLabels.set(points, [(x1 + x2) / 2, y]);
     } else {
-      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge) / 2 + 8);
+      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge, true, craft) / 2 + 8);
       candidateLabels.set(points, [x, (y1 + y2) / 2]);
     }
   }
@@ -1397,11 +1604,11 @@ export function createWorkflowRouteCandidates(scene, {
   function singleLaneChange(edge, [start, first, , , last, end], { fromSide, toSide }) {
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     const x = (start[0] + end[0]) / 2;
-    if (edge.label && workflowLabelWidth(edge.label, edge) + 8 > Math.abs(end[0] - start[0])) return null;
+    if (edge.label && workflowLabelWidth(edge.label, edge, true, craft) + 8 > Math.abs(end[0] - start[0])) return null;
     for (const y of [first[1], last[1]]) {
       const points = [start, [start[0], y], [end[0], y], end];
-      const above = y - EDGE_LABEL_HEIGHT + EDGE_LABEL_ASCENT - 8;
-      const below = y + EDGE_LABEL_ASCENT + 8;
+      const above = y - edgeLabelH + edgeLabelAscent - 8;
+      const below = y + edgeLabelAscent + 8;
       const positions = y < (start[1] + end[1]) / 2 ? [below, above] : [above, below];
       for (const baseline of edge.label ? positions : [null]) {
         if (edge.label) candidateLabels.set(points, [x, baseline]);
@@ -1412,10 +1619,18 @@ export function createWorkflowRouteCandidates(scene, {
   }
 
   function directLabelPoint(edge, points) {
-    const preferred = labelPoint(edge, points);
+    let preferred = labelPoint(edge, points);
+    if (craft && !edge.labelAt && points[0][1] === points[1][1]) {
+      const dir = Math.sign(points[1][0] - points[0][0]);
+      const arrowShift = dir * Math.max(0, Math.ceil((9 * workflowEdgeStrokeWidth(edge) - 10) / 2));
+      preferred = [
+        (points[0][0] + points[1][0]) / 2 - arrowShift + (edge.labelDx || 0),
+        points[0][1] + (edgeLabelAscent - edgeLabelH / 2) + (edge.labelDy || 0),
+      ];
+    }
     if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
       || points[0][1] !== points[1][1]) return preferred;
-    const width = workflowLabelWidth(edge.label, edge);
+    const width = workflowLabelWidth(edge.label, edge, true, craft);
     const room = (Math.abs(points[1][0] - points[0][0]) - width) / 2 - 8;
     if (room < TRACK_PITCH_PX) return preferred;
     const [cx, y] = preferred;
@@ -1424,8 +1639,8 @@ export function createWorkflowRouteCandidates(scene, {
       // The overlap check adds 4px. Reserve the remaining 4px of the
       // preferred 8px clearance before comparing against bent alternatives.
       const rect = {
-        x: x - width / 2 - 4, y: y - EDGE_LABEL_ASCENT - 4,
-        width: width + 8, height: EDGE_LABEL_HEIGHT + 8,
+        x: x - width / 2 - 4, y: y - edgeLabelAscent - 4,
+        width: width + 8, height: edgeLabelH + 8,
       };
       if (!routeClearsPlacedLabels(edge, points, rect) || !routeLabelClearsNodes(rect)
         || !routeClearsSceneLabelObstacles(points, rect)) continue;
@@ -1459,6 +1674,15 @@ export function createWorkflowRouteCandidates(scene, {
       return point;
     }
     if (candidateLabels.has(points)) return candidateLabels.get(points);
+    // On a long drop, use the first gutter for the caption so a
+    // handoff in the intervening row can leave above its sibling.
+    if (layoutFeedback.joinProbe?.drops?.has(edge.to) && points.length === 3 && points[0][1] === points[1][1]) {
+      const from = nodes.get(edge.from), to = nodes.get(edge.to);
+      const next = workflow.lanes[scene.laneIndex.get(from.lane) + 1];
+      if (next && next.id !== to.lane && hasStraightExit(edge, from, to)) {
+        return [points[1][0], gapYBetween(from.lane, next.id) + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2];
+      }
+    }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
@@ -1476,8 +1700,8 @@ export function createWorkflowRouteCandidates(scene, {
         if (incoming.length && incoming.every(value => value < x)) labelSide = 1;
         else if (incoming.length && incoming.every(value => value > x)) labelSide = -1;
       }
-      return [x + labelSide * (workflowLabelWidth(edge.label, edge) / 2 + 8),
-        (points[0][1] + points[1][1]) / 2];
+      return [x + labelSide * (workflowLabelWidth(edge.label, edge, true, craft) / 2 + 8),
+        (points[0][1] + points[1][1]) / 2 + (craft ? edgeLabelAscent - edgeLabelH / 2 + 2 : 0)];
     }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment) && points.length === 2) {
       return directLabelPoint(edge, points);
@@ -1499,7 +1723,8 @@ export function createWorkflowRouteCandidates(scene, {
     ));
     const pointOn = (labelSegment) => {
       const point = labelPoint({ ...edge, labelSegment }, points);
-      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
+      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += craft ? 10 + (edgeLabelAscent - edgeLabelH / 2) : 10;
+      else if (craft) point[1] += 10 + (edgeLabelAscent - edgeLabelH / 2);
       else if (layout.automaticSpacing && !layout.columnFrames && nodes.get(edge.from).lane === nodes.get(edge.to).lane) {
         // On a skip above the row, leave room for both the frame and
         // pill strokes while keeping the mask at least 4px off its line.

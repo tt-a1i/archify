@@ -73,7 +73,7 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           button.scrollIntoView({ block: 'center', behavior: 'instant' }); button.focus({ preventScroll: true });
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          let events = 0; const onCopy = () => { events++; };
+          let events = []; const onCopy = (e) => { events.push(e.detail?.step); };
           window.addEventListener('archify:start-funnel', onCopy);
           const before = { areas: document.querySelectorAll('textarea').length, scroll: scrollY };
           button.click();
@@ -92,7 +92,16 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
         assert.equal(receipt.focus, true); assert.equal(receipt.areas, 0);
         assert.equal(receipt.scrollDelta, 0, `${lang} ${page} ${selector} ${api}/${fallback}: temporary textarea must not jump scroll`);
         assert.equal(receipt.role, 'status'); assert.equal(receipt.live, 'polite');
-        if (page === 'start') assert.equal(receipt.events, ok ? 1 : 0, 'only successful copies emit conversion events');
+        if (page === 'start') {
+          const expectedSteps = {
+            '[data-copy-source="agent-install-prompt"]': 'agent_install_prompt_copy',
+            '[data-copy-source="install-command"]': 'global_install_copy',
+            '[data-copy-source="project-command"]': 'project_install_copy',
+            '#copy-prompt': 'prompt_copy',
+            '#copy-starter': 'starter_copy',
+          };
+          assert.deepEqual(receipt.events, ok ? [expectedSteps[selector]] : [], 'only successful copies emit the exact conversion event');
+        }
       }
       if (page === 'start') {
         const lifecycle = await evaluate(`(async () => {

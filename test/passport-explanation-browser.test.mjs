@@ -14,11 +14,12 @@ const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 async function clickControl(send, run, id) {
     await run(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'nearest' })`);
     await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    const point = await run(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
+    const point = await run(`(() => { const el = document.getElementById(${JSON.stringify(id)}); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return {x, y, hitOk: el.contains(hit), hit: hit ? {tag: hit.tagName, id: hit.id, className: String(hit.className || '')} : null}; })()`);
     assert.ok(point.x > 0 && point.y > 0, JSON.stringify(point));
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+    assert.equal(point.hitOk, true, `click target #${id} is covered: ${JSON.stringify(point)}`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
     await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   }
 
@@ -53,8 +54,7 @@ test('Semantic Passport flips to an authored explanation and back without moving
   await send('Page.navigate', { url: pathToFileURL(output).href + '?theme=dark&keep=yes' });
   await loaded;
   await checkPointer();
-  await run('document.fonts.ready');
-  await run('Archify.viewerChromeLayout.whenStable()');
+  await run('Archify.layoutStability.whenStable()');
 
   const click = id => clickControl(send, run, id);
   const state = () => run(`(() => { const chip = document.getElementById('focus-chip'); const face = document.getElementById('focus-explanation'); const r = chip.getBoundingClientRect();
@@ -84,10 +84,27 @@ test('Semantic Passport flips to an authored explanation and back without moving
     fs.writeFileSync(path.join(process.env.ARCHIFY_TEST_EVIDENCE_DIR, 'short-1440x900.png'), Buffer.from(capture.data, 'base64'));
   }
 
-  const exported = await run(`(() => { const clone = Archify.exportMenu && Archify.exportMenu.snapshot ? null : null; const svg = document.querySelector('.diagram-container > svg').outerHTML; return { svg }; })()`);
+  const exported = await run(`(async () => {
+    const create = URL.createObjectURL;
+    let artifact;
+    URL.createObjectURL = blob => {
+      if (blob.type.startsWith('image/svg+xml')) artifact = blob;
+      return create.call(URL, blob);
+    };
+    try {
+      await Archify.exportMenu.run('svg');
+      const svg = await artifact.text();
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      return { hasUsers: !!doc.querySelector('svg [data-node-id="users"]'), svg };
+    } finally {
+      URL.createObjectURL = create;
+    }
+  })()`);
+  assert.equal(exported.hasUsers, true, 'the exported SVG contains the explained node');
   assert.doesNotMatch(exported.svg, /Anyone with the app installed/, 'prose stays outside the canonical SVG');
 
   await click('focus-explanation-back');
+  await run('Archify.layoutStability.whenStable()');
   const back = await state();
   assert.equal(back.explaining, false);
   assert.equal(back.attr, null);
@@ -133,10 +150,19 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
     return result.result?.value;
   };
   const settle = () => run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const waitForExplanationScroll = () => run(`new Promise(resolve => {
+    const body = document.getElementById('focus-explanation-body');
+    const deadline = performance.now() + 2000;
+    function check() {
+      if (body && body.scrollTop > 0) return resolve(true);
+      if (performance.now() >= deadline) return resolve(false);
+      requestAnimationFrame(check);
+    }
+    check();
+  })`);
   const viewport = async (width, height) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await run('Archify.readerLayout.whenStable()');
-    await run('Archify.viewerChromeLayout.whenStable()');
+    await run('Archify.layoutStability.whenStable()');
     await settle();
   };
   const key = async (key, code, virtualKey, modifiers = 0) => {
@@ -147,15 +173,16 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
   const click = id => clickControl(send, run, id);
   const state = () => run(`(() => {
     const chip=document.getElementById('focus-chip'), back=document.getElementById('focus-explanation-back'), body=document.getElementById('focus-explanation-body'), explain=document.getElementById('btn-focus-explain');
+    const title=document.getElementById('focus-explanation-title'), tr=title.getBoundingClientRect(), hit=document.elementFromPoint(tr.left+tr.width/2,tr.top+tr.height/2);
     const box=element=>{const r=element.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height};};
-    return {chip:box(chip),back:box(back),body:box(body),explain:box(explain),lineHeight:parseFloat(getComputedStyle(body.querySelector('p')||body).lineHeight),fontSize:getComputedStyle(body.querySelector('p')||body).fontSize,panelPosition:getComputedStyle(chip).position,pageScroll:scrollY,parentBackVisible:!document.querySelector('.parent-back-bar').hidden,titleVisible:(()=>{const title=document.getElementById('focus-explanation-title'),r=title.getBoundingClientRect();return title.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})(),viewport:{width:innerWidth,height:innerHeight},scrollHeight:body.scrollHeight,clientHeight:body.clientHeight,scrollTop:body.scrollTop,
+    return {chip:box(chip),back:box(back),body:box(body),explain:box(explain),lineHeight:parseFloat(getComputedStyle(body.querySelector('p')||body).lineHeight),fontSize:getComputedStyle(body.querySelector('p')||body).fontSize,panelPosition:getComputedStyle(chip).position,pageScroll:scrollY,parentBackVisible:!document.querySelector('.parent-back-bar').hidden,titleVisible:title.contains(hit),titleRect:{top:tr.top,bottom:tr.bottom,left:tr.left,right:tr.right},titleHit:hit?{tag:hit.tagName,id:hit.id,className:String(hit.className||''),rect:box(hit)}:null,viewport:{width:innerWidth,height:innerHeight},scrollHeight:body.scrollHeight,clientHeight:body.clientHeight,scrollTop:body.scrollTop,
       text:[...body.querySelectorAll('p')].map(p=>p.textContent).join(String.fromCharCode(10, 10)),focused:document.activeElement.id,focusVisible:back.matches(':focus-visible'),explaining:Archify.focus.explaining()};
   })()`);
   const visible = value => {
     assert.ok(value.chip.top >= 0 && value.chip.bottom <= value.viewport.height + 1, JSON.stringify(value));
     assert.ok(value.back.top >= value.chip.top && value.back.bottom <= value.chip.bottom + 1, JSON.stringify(value));
     assert.ok(value.back.left >= 0 && value.back.right <= value.viewport.width + 1, JSON.stringify(value));
-    assert.equal(value.titleVisible,true,'the explanation title stays above overlapping controls');
+    assert.equal(value.titleVisible,true,'the explanation title stays above overlapping controls: ' + JSON.stringify({titleRect:value.titleRect,titleHit:value.titleHit,chip:value.chip,panelPosition:value.panelPosition,viewport:value.viewport}));
     assert.ok(value.clientHeight >= 2 * value.lineHeight, 'at least two complete prose lines remain readable: ' + JSON.stringify(value));
   };
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -164,11 +191,13 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
   const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
   await send('Page.navigate', { url: pathToFileURL(output).href + '?theme=light' });
   await loaded;
-  await run('document.fonts.ready');
-  await run('Archify.readerLayout.whenStable()');
+  await run('Archify.layoutStability.whenStable()');
   await run(`Archify.focus.set('users')`);
+  await run('Archify.layoutStability.whenStable()');
   await settle();
   await click('btn-focus-explain');
+  await run('Archify.layoutStability.whenStable()');
+  await settle();
   const opened = await state();
   if (process.env.ARCHIFY_TEST_EVIDENCE_DIR) {
     fs.mkdirSync(process.env.ARCHIFY_TEST_EVIDENCE_DIR, { recursive: true });
@@ -184,6 +213,7 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
   await key('Tab', 'Tab', 9, 8);
   assert.equal((await state()).focused, 'focus-explanation-body');
   await key('End', 'End', 35);
+  assert.equal(await waitForExplanationScroll(), true, 'End scrolls the focused explanation body');
   const scrolled = await state();
   assert.ok(scrolled.scrollTop > 0, JSON.stringify(scrolled));
   visible(scrolled);

@@ -42,7 +42,13 @@ test('Cloudflare publishes only the checked artifact at the current main SHA', (
   assert.equal(browser.if, build.if);
   assert.equal(browser.env.ARCHIFY_SITE_BASE, '');
   assert.equal(browser.env.ARCHIFY_SITE_INTEGRATION, '1');
-  assert.equal(browser.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/2');
+  assert.equal(browser.env.CLOUDFLARE_FULL, '${{ needs.scope.outputs.cloudflareFull }}');
+  assert.match(browser.run, /pnpm run test:browser --shard=\$\{\{ matrix\.shard \}\}\/2/);
+  assert.match(browser.run, /\.\.\/test\/site-language-continuity\.test\.mjs test\/agent-diagrams-browser\.test\.mjs/);
+  assert.deepEqual(verify.strategy.matrix.exclude, [{
+    target: 'cloudflare',
+    shard: "${{ needs.scope.outputs.cloudflareFull == 'false' && 2 || 0 }}",
+  }]);
   assert.equal(verify.if, "needs.scope.outputs.website == 'true'");
   assert.equal(workflow.jobs.website.strategy.matrix.target,
     `\${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}`);
@@ -62,18 +68,21 @@ test('both deployments require successful shards testing identical website files
   const step = gate.steps.find(step => step.env?.VERIFY_RESULT);
   assert.equal(step.env.VERIFY_RESULT, '${{ needs.website-verify.result }}');
   assert.equal(step.env.TARGET, '${{ matrix.target }}');
+  assert.equal(step.env.CLOUDFLARE_FULL, '${{ needs.scope.outputs.cloudflareFull }}');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-website-gate-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const run = (target, result = 'success') => spawnSync('bash', ['-e', '-c', step.run], {
-    cwd, env: { ...process.env, TARGET: target, VERIFY_RESULT: result },
+  const run = (target, result = 'success', cloudflareFull = 'true') => spawnSync('bash', ['-e', '-c', step.run], {
+    cwd, env: { ...process.env, TARGET: target, VERIFY_RESULT: result, CLOUDFLARE_FULL: cloudflareFull },
   }).status;
   const write = (shard, content) => fs.writeFileSync(path.join(cwd, `${shard}.sha256`), content);
   write(1, 'build A');
-  assert.notEqual(run('cloudflare'), 0);
+  assert.equal(run('cloudflare', 'success', 'false'), 0, 'ordinary dev runs check shard 1 only for Cloudflare');
+  assert.notEqual(run('cloudflare', 'success', ''), 0, 'missing cloudflareFull fails closed to requiring both shards');
+  assert.notEqual(run('cloudflare', 'success', 'true'), 0, 'exhaustive runs require both Cloudflare shards');
   write(2, 'build B');
-  assert.notEqual(run('cloudflare'), 0);
+  assert.notEqual(run('cloudflare', 'success', 'true'), 0);
   write(2, 'build A');
-  assert.equal(run('cloudflare'), 0);
+  assert.equal(run('cloudflare', 'success', 'true'), 0);
   assert.notEqual(run('pages'), 0);
   write('checks', 'build B');
   assert.notEqual(run('pages'), 0);

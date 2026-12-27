@@ -1,0 +1,19 @@
+digraph rate_limiter_state {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  idle [label="Idle", shape=ellipse];
+  allowing [label="Allowing", shape=ellipse];
+  throttled [label="Throttled", shape=ellipse];
+  limited [label="Rate Limited", shape=ellipse];
+  cooldown [label="Cooldown", shape=ellipse];
+  blocked [label="Hard Blocked", shape=ellipse];
+  idle -> allowing [label="first request"];
+  allowing -> idle [label="quiet window", style=dashed];
+  allowing -> throttled [label="low tokens"];
+  throttled -> limited [label="bucket empty"];
+  limited -> cooldown [label="backoff timer"];
+  cooldown -> allowing [label="refilled", style=dashed];
+  limited -> blocked [label="repeat abuse"];
+  blocked -> cooldown [label="manual unban", style=dashed];
+}

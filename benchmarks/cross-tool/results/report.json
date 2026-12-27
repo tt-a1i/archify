@@ -1,0 +1,4170 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T13:28:22.468Z",
+  "environment": {
+    "gitSha": null,
+    "nodeVersion": "v22.14.0",
+    "platform": "linux",
+    "arch": "arm64"
+  },
+  "selectedTools": [
+    "archify",
+    "mermaid",
+    "d2",
+    "graphviz",
+    "plantuml"
+  ],
+  "taskCount": 12,
+  "toolEnv": {
+    "archify": {
+      "available": true,
+      "version": "archify 3.4.1-dev.1",
+      "binary": "/usr/local/bin/node"
+    },
+    "mermaid": {
+      "available": true,
+      "probeFailed": false,
+      "version": "11.4.2",
+      "binary": "mmdc",
+      "error": null
+    },
+    "d2": {
+      "available": true,
+      "probeFailed": false,
+      "version": "v0.6.9",
+      "binary": "d2",
+      "error": null
+    },
+    "graphviz": {
+      "available": true,
+      "probeFailed": false,
+      "version": "dot - graphviz version 2.43.0 (0)",
+      "binary": "dot",
+      "error": null
+    },
+    "plantuml": {
+      "available": true,
+      "probeFailed": false,
+      "version": "PlantUML version 1.2025.0 (Tue Jan 07 17:35:36 UTC 2025)",
+      "binary": "plantuml",
+      "error": null
+    }
+  },
+  "equivalenceFailures": [],
+  "summary": {
+    "archify": {
+      "available": true,
+      "probeFailed": false,
+      "probeError": null,
+      "version": "archify 3.4.1-dev.1",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 570.17,
+      "avgSvgBytes": 208260.08,
+      "avgProperCrossings": 0.17,
+      "avgTextOverlaps": 0,
+      "avgClippingCount": 0,
+      "minProjectedFontDesktopPx": 7.32,
+      "avgProjectedFontDesktopPx": 10,
+      "avgCanvasUtilization": 0.77
+    },
+    "mermaid": {
+      "available": true,
+      "probeFailed": false,
+      "probeError": null,
+      "version": "11.4.2",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 1936.75,
+      "avgSvgBytes": 30923.58,
+      "avgProperCrossings": 0.33,
+      "avgTextOverlaps": 0,
+      "avgClippingCount": 0.5,
+      "minProjectedFontDesktopPx": 5.98,
+      "avgProjectedFontDesktopPx": 11.63,
+      "avgCanvasUtilization": 0.94
+    },
+    "d2": {
+      "available": true,
+      "probeFailed": false,
+      "probeError": null,
+      "version": "v0.6.9",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 99.02,
+      "avgSvgBytes": 27108.92,
+      "avgProperCrossings": 0.33,
+      "avgTextOverlaps": 0.33,
+      "avgClippingCount": 0,
+      "minProjectedFontDesktopPx": 5.88,
+      "avgProjectedFontDesktopPx": 8.88,
+      "avgCanvasUtilization": 0.51
+    },
+    "graphviz": {
+      "available": true,
+      "probeFailed": false,
+      "probeError": null,
+      "version": "dot - graphviz version 2.43.0 (0)",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 13.42,
+      "avgSvgBytes": 8415.5,
+      "avgProperCrossings": 0.58,
+      "avgTextOverlaps": 1.25,
+      "avgClippingCount": 0,
+      "minProjectedFontDesktopPx": 8.09,
+      "avgProjectedFontDesktopPx": 12.98,
+      "avgCanvasUtilization": 0.92
+    },
+    "plantuml": {
+      "available": true,
+      "probeFailed": false,
+      "probeError": null,
+      "version": "PlantUML version 1.2025.0 (Tue Jan 07 17:35:36 UTC 2025)",
+      "total": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0,
+      "equivalencePassed": 12,
+      "avgRenderMs": 543.95,
+      "avgSvgBytes": 9476.92,
+      "avgProperCrossings": 0,
+      "avgTextOverlaps": 0.08,
+      "avgClippingCount": 0.08,
+      "minProjectedFontDesktopPx": 7.13,
+      "avgProjectedFontDesktopPx": 12.52,
+      "avgCanvasUtilization": 0.9
+    }
+  },
+  "runs": [
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 742.84,
+      "validationOk": true,
+      "svgBytes": 220485,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1181,
+          "height": 528,
+          "aspectRatio": 2.237,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 66,
+          "shapes": 75,
+          "texts": 50,
+          "paths": 30,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 12,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 50
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.084,
+            "min": 8.13,
+            "median": 8.67
+          },
+          "laptop1280x720": {
+            "fitScale": 0.975,
+            "min": 7.32,
+            "median": 7.8
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.731,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 2147.82,
+      "validationOk": null,
+      "svgBytes": 36610,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2997.71,
+          "height": 633.5,
+          "aspectRatio": 4.732,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 45,
+          "shapes": 45,
+          "texts": 18,
+          "paths": 15,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 12,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.427,
+            "min": 5.98,
+            "median": 5.98
+          },
+          "laptop1280x720": {
+            "fitScale": 0.384,
+            "min": 5.38,
+            "median": 5.38
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.982,
+        "clippingCount": 1,
+        "unmeasuredForeignObjectTexts": 12
+      }
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 155.86,
+      "validationOk": null,
+      "svgBytes": 32628,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 3483,
+          "height": 535,
+          "aspectRatio": 6.51,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 13,
+          "shapes": 13,
+          "texts": 27,
+          "paths": 15,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 12,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 27
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.367,
+            "min": 5.88,
+            "median": 5.88
+          },
+          "laptop1280x720": {
+            "fitScale": 0.331,
+            "min": 5.29,
+            "median": 5.29
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 2,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.588,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 14.83,
+      "validationOk": null,
+      "svgBytes": 14015,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1259,
+          "height": 294,
+          "aspectRatio": 4.282,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 19,
+          "texts": 30,
+          "paths": 27,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 12,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 12,
+          "max": 14,
+          "count": 30
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.017,
+            "min": 10.17,
+            "median": 12.2
+          },
+          "laptop1280x720": {
+            "fitScale": 0.915,
+            "min": 9.15,
+            "median": 10.98
+          }
+        },
+        "textBoxOverlaps": 1,
+        "textOverlapSamples": [
+          [
+            "Retry & Recovery",
+            "retry charge"
+          ]
+        ],
+        "edgeCrossings": {
+          "properCrossings": 5,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.928,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "checkout-retry-loop",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 12,
+      "edgeCount": 15,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 653.08,
+      "validationOk": null,
+      "svgBytes": 13356,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2334,
+          "height": 383,
+          "aspectRatio": 6.094,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 12,
+          "shapes": 27,
+          "texts": 28,
+          "paths": 15,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 11,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 15,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13,
+          "max": 14,
+          "count": 28
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.548,
+            "min": 7.13,
+            "median": 7.13
+          },
+          "laptop1280x720": {
+            "fitScale": 0.494,
+            "min": 6.42,
+            "median": 6.42
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 15,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.941,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 530.82,
+      "validationOk": true,
+      "svgBytes": 206821,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1247,
+          "height": 528,
+          "aspectRatio": 2.362,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 43,
+          "shapes": 43,
+          "texts": 33,
+          "paths": 19,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 33
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.026,
+            "min": 7.7,
+            "median": 8.21
+          },
+          "laptop1280x720": {
+            "fitScale": 0.924,
+            "min": 6.93,
+            "median": 7.39
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.732,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1893.39,
+      "validationOk": null,
+      "svgBytes": 26333,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2412.98,
+          "height": 196.75,
+          "aspectRatio": 12.264,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 31,
+          "shapes": 31,
+          "texts": 12,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 12
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.53,
+            "min": 7.43,
+            "median": 7.43
+          },
+          "laptop1280x720": {
+            "fitScale": 0.477,
+            "min": 6.68,
+            "median": 6.68
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.953,
+        "clippingCount": 3,
+        "unmeasuredForeignObjectTexts": 8
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 99.89,
+      "validationOk": null,
+      "svgBytes": 26044,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2827,
+          "height": 327,
+          "aspectRatio": 8.645,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 9,
+          "texts": 17,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 17
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.453,
+            "min": 7.24,
+            "median": 7.24
+          },
+          "laptop1280x720": {
+            "fitScale": 0.407,
+            "min": 6.52,
+            "median": 6.52
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.357,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 13.9,
+      "validationOk": null,
+      "svgBytes": 8767,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1003,
+          "height": 206,
+          "aspectRatio": 4.869,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 13,
+          "texts": 20,
+          "paths": 17,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 14,
+          "max": 14,
+          "count": 20
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.276,
+            "min": 12.76,
+            "median": 17.87
+          },
+          "laptop1280x720": {
+            "fitScale": 1.149,
+            "min": 11.49,
+            "median": 16.08
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.862,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "cicd-release-delivery",
+      "diagramFamily": "workflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 548.61,
+      "validationOk": null,
+      "svgBytes": 8209,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1836,
+          "height": 137,
+          "aspectRatio": 13.401,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 17,
+          "texts": 18,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13.5,
+          "max": 14,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.697,
+            "min": 9.06,
+            "median": 9.41
+          },
+          "laptop1280x720": {
+            "fitScale": 0.627,
+            "min": 8.16,
+            "median": 8.47
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.856,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 737.79,
+      "validationOk": true,
+      "svgBytes": 206377,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 789,
+          "height": 408,
+          "aspectRatio": 1.934,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 36,
+          "shapes": 37,
+          "texts": 27,
+          "paths": 22,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10.5,
+          "max": 14,
+          "count": 27
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.622,
+            "min": 16.22,
+            "median": 17.03
+          },
+          "laptop1280x720": {
+            "fitScale": 1.451,
+            "min": 14.51,
+            "median": 15.24
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.764,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1903.75,
+      "validationOk": null,
+      "svgBytes": 20500,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1629.59,
+          "height": 178,
+          "aspectRatio": 9.155,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 21,
+          "shapes": 21,
+          "texts": 7,
+          "paths": 7,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 7
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.785,
+            "min": 11,
+            "median": 11
+          },
+          "laptop1280x720": {
+            "fitScale": 0.707,
+            "min": 9.9,
+            "median": 9.9
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.932,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 7
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 84.61,
+      "validationOk": null,
+      "svgBytes": 25254,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2011,
+          "height": 397,
+          "aspectRatio": 5.065,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 8,
+          "texts": 14,
+          "paths": 7,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 14
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.636,
+            "min": 10.18,
+            "median": 10.18
+          },
+          "laptop1280x720": {
+            "fitScale": 0.573,
+            "min": 9.17,
+            "median": 9.17
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.444,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 12.6,
+      "validationOk": null,
+      "svgBytes": 6388,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1118,
+          "height": 98,
+          "aspectRatio": 11.408,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 8,
+          "texts": 14,
+          "paths": 14,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 12,
+          "max": 14,
+          "count": 14
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.145,
+            "min": 11.45,
+            "median": 13.74
+          },
+          "laptop1280x720": {
+            "fitScale": 1.03,
+            "min": 10.3,
+            "median": 12.36
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.912,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "k8s-ingress-path",
+      "diagramFamily": "architecture",
+      "difficulty": "easy",
+      "nodeCount": 7,
+      "edgeCount": 7,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 495.11,
+      "validationOk": null,
+      "svgBytes": 6887,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1314,
+          "height": 180,
+          "aspectRatio": 7.3,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 7,
+          "shapes": 14,
+          "texts": 15,
+          "paths": 7,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 7,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 14,
+          "max": 14,
+          "count": 15
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.974,
+            "min": 12.66,
+            "median": 13.64
+          },
+          "laptop1280x720": {
+            "fitScale": 0.877,
+            "min": 11.4,
+            "median": 12.27
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 7,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.873,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 358.61,
+      "validationOk": true,
+      "svgBytes": 204988,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1180,
+          "height": 620,
+          "aspectRatio": 1.903,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 42,
+          "shapes": 52,
+          "texts": 35,
+          "paths": 21,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 8,
+          "median": 9,
+          "max": 12,
+          "count": 35
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.085,
+            "min": 8.68,
+            "median": 9.76
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 7.64,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.792,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1943.46,
+      "validationOk": null,
+      "svgBytes": 23806,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 4,
+          "width": 2003.3,
+          "height": 230,
+          "aspectRatio": 8.71,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 25,
+          "shapes": 25,
+          "texts": 9,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 9
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.639,
+            "min": 8.95,
+            "median": 8.95
+          },
+          "laptop1280x720": {
+            "fitScale": 0.575,
+            "min": 8.05,
+            "median": 8.05
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.958,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 8
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 97.28,
+      "validationOk": null,
+      "svgBytes": 25455,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2587,
+          "height": 451,
+          "aspectRatio": 5.736,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 9,
+          "texts": 17,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 17
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.495,
+            "min": 7.92,
+            "median": 7.92
+          },
+          "laptop1280x720": {
+            "fitScale": 0.445,
+            "min": 7.12,
+            "median": 7.12
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.511,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 11.94,
+      "validationOk": null,
+      "svgBytes": 8118,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1411,
+          "height": 129,
+          "aspectRatio": 10.938,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 10,
+          "texts": 17,
+          "paths": 17,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 17
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.907,
+            "min": 9.07,
+            "median": 9.07
+          },
+          "laptop1280x720": {
+            "fitScale": 0.816,
+            "min": 8.16,
+            "median": 8.16
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.933,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "kafka-retry-dlq",
+      "diagramFamily": "dataflow",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 485.34,
+      "validationOk": null,
+      "svgBytes": 8685,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1654,
+          "height": 223,
+          "aspectRatio": 7.417,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 17,
+          "texts": 18,
+          "paths": 9,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13.5,
+          "max": 14,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.774,
+            "min": 10.06,
+            "median": 10.45
+          },
+          "laptop1280x720": {
+            "fitScale": 0.696,
+            "min": 9.05,
+            "median": 9.4
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.908,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1871.04,
+      "validationOk": true,
+      "svgBytes": 212471,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 474,
+          "height": 984,
+          "aspectRatio": 0.482,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 46,
+          "shapes": 52,
+          "texts": 34,
+          "paths": 29,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10.4,
+          "max": 14,
+          "count": 34
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.732,
+            "min": 7.32,
+            "median": 7.61
+          },
+          "laptop1280x720": {
+            "fitScale": 0.602,
+            "min": 6.02,
+            "median": 6.26
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.813,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1936.18,
+      "validationOk": null,
+      "svgBytes": 25754,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2297.51,
+          "height": 212.5,
+          "aspectRatio": 10.812,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 26,
+          "shapes": 26,
+          "texts": 10,
+          "paths": 10,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 10
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.557,
+            "min": 7.8,
+            "median": 7.8
+          },
+          "laptop1280x720": {
+            "fitScale": 0.501,
+            "min": 7.02,
+            "median": 7.02
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.956,
+        "clippingCount": 1,
+        "unmeasuredForeignObjectTexts": 8
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 110.35,
+      "validationOk": null,
+      "svgBytes": 26996,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2970,
+          "height": 423,
+          "aspectRatio": 7.021,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 9,
+          "texts": 18,
+          "paths": 10,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.431,
+            "min": 6.9,
+            "median": 6.9
+          },
+          "laptop1280x720": {
+            "fitScale": 0.388,
+            "min": 6.21,
+            "median": 6.21
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.486,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 12.44,
+      "validationOk": null,
+      "svgBytes": 8567,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1583,
+          "height": 114,
+          "aspectRatio": 13.886,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 11,
+          "texts": 18,
+          "paths": 18,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.809,
+            "min": 8.09,
+            "median": 8.09
+          },
+          "laptop1280x720": {
+            "fitScale": 0.728,
+            "min": 7.28,
+            "median": 7.28
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.929,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "microservice-incident-escalation",
+      "diagramFamily": "architecture",
+      "difficulty": "hard",
+      "nodeCount": 8,
+      "edgeCount": 10,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 539.35,
+      "validationOk": null,
+      "svgBytes": 9284,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1863,
+          "height": 216,
+          "aspectRatio": 8.625,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 18,
+          "texts": 19,
+          "paths": 10,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13,
+          "max": 14,
+          "count": 19
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.687,
+            "min": 8.93,
+            "median": 8.93
+          },
+          "laptop1280x720": {
+            "fitScale": 0.618,
+            "min": 8.04,
+            "median": 8.04
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.91,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 549.68,
+      "validationOk": true,
+      "svgBytes": 211157,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1050,
+          "height": 528,
+          "aspectRatio": 1.989,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 51,
+          "shapes": 54,
+          "texts": 38,
+          "paths": 22,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7.5,
+          "median": 8,
+          "max": 12,
+          "count": 38
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.219,
+            "min": 9.14,
+            "median": 9.75
+          },
+          "laptop1280x720": {
+            "fitScale": 1.097,
+            "min": 8.23,
+            "median": 8.78
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.728,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1937.48,
+      "validationOk": null,
+      "svgBytes": 29729,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2534.59,
+          "height": 489.5,
+          "aspectRatio": 5.178,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 35,
+          "shapes": 35,
+          "texts": 14,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 14
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.505,
+            "min": 7.07,
+            "median": 7.07
+          },
+          "laptop1280x720": {
+            "fitScale": 0.455,
+            "min": 6.36,
+            "median": 6.36
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.977,
+        "clippingCount": 1,
+        "unmeasuredForeignObjectTexts": 9
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 117.54,
+      "validationOk": null,
+      "svgBytes": 27720,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2918,
+          "height": 383,
+          "aspectRatio": 7.619,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 10,
+          "shapes": 10,
+          "texts": 20,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 20
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.439,
+            "min": 7.02,
+            "median": 7.02
+          },
+          "laptop1280x720": {
+            "fitScale": 0.395,
+            "min": 6.32,
+            "median": 6.32
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.44,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 16.44,
+      "validationOk": null,
+      "svgBytes": 10467,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 559,
+          "height": 427,
+          "aspectRatio": 1.309,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 15,
+          "texts": 23,
+          "paths": 20,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 14,
+          "max": 14,
+          "count": 23
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.686,
+            "min": 16.86,
+            "median": 23.61
+          },
+          "laptop1280x720": {
+            "fitScale": 1.386,
+            "min": 13.86,
+            "median": 19.41
+          }
+        },
+        "textBoxOverlaps": 2,
+        "textOverlapSamples": [
+          [
+            "Specialist Agents",
+            "draft code"
+          ],
+          [
+            "Verification & Gate",
+            "check scope"
+          ]
+        ],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.903,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "multi-agent-orchestration",
+      "diagramFamily": "workflow",
+      "difficulty": "hard",
+      "nodeCount": 9,
+      "edgeCount": 11,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 534.28,
+      "validationOk": null,
+      "svgBytes": 10019,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1933,
+          "height": 201,
+          "aspectRatio": 9.617,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 20,
+          "texts": 21,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13,
+          "max": 14,
+          "count": 21
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.662,
+            "min": 8.61,
+            "median": 8.61
+          },
+          "laptop1280x720": {
+            "fitScale": 0.596,
+            "min": 7.75,
+            "median": 7.75
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.844,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 326.19,
+      "validationOk": true,
+      "svgBytes": 200094,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 620,
+          "aspectRatio": 1.742,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 29,
+          "shapes": 31,
+          "texts": 25,
+          "paths": 26,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7,
+          "median": 9,
+          "max": 12,
+          "count": 25
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.161,
+            "min": 8.13,
+            "median": 10.45
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 6.68,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.742,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1831.95,
+      "validationOk": null,
+      "svgBytes": 28547,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": -50,
+          "y": -10,
+          "width": 1058,
+          "height": 621,
+          "aspectRatio": 1.704,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 10,
+          "shapes": 10,
+          "texts": 20,
+          "paths": 0,
+          "polylines": 0,
+          "lines": 15
+        },
+        "nodeCountDetected": 9,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 20
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.159,
+            "min": 18.55,
+            "median": 18.55
+          },
+          "laptop1280x720": {
+            "fitScale": 0.953,
+            "min": 15.25,
+            "median": 15.25
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.875,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 44.4,
+      "validationOk": null,
+      "svgBytes": 25921,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1055,
+          "height": 1228,
+          "aspectRatio": 0.859,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 6,
+          "shapes": 6,
+          "texts": 15,
+          "paths": 15,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 15
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.586,
+            "min": 9.38,
+            "median": 9.38
+          },
+          "laptop1280x720": {
+            "fitScale": 0.482,
+            "min": 7.71,
+            "median": 7.71
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.675,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "topology-ordered-edges-no-lifelines",
+      "status": "ok",
+      "renderMs": 14.52,
+      "validationOk": null,
+      "svgBytes": 7953,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 611,
+          "height": 219.31,
+          "aspectRatio": 2.786,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 11,
+          "texts": 15,
+          "paths": 15,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 15
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 2.095,
+            "min": 20.95,
+            "median": 20.95
+          },
+          "laptop1280x720": {
+            "fitScale": 1.885,
+            "min": 18.85,
+            "median": 18.85
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.951,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "oauth2-pkce-sequence",
+      "diagramFamily": "sequence",
+      "difficulty": "medium",
+      "nodeCount": 5,
+      "edgeCount": 10,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 550.58,
+      "validationOk": null,
+      "svgBytes": 8975,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 615,
+          "height": 454,
+          "aspectRatio": 1.355,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 15,
+          "shapes": 25,
+          "texts": 21,
+          "paths": 0,
+          "polylines": 0,
+          "lines": 15
+        },
+        "nodeCountDetected": 14,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 13,
+          "median": 14,
+          "max": 14,
+          "count": 21
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.586,
+            "min": 20.62,
+            "median": 22.2
+          },
+          "laptop1280x720": {
+            "fitScale": 1.304,
+            "min": 16.95,
+            "median": 18.26
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 10,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.931,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 346.16,
+      "validationOk": true,
+      "svgBytes": 209579,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 936,
+          "height": 500,
+          "aspectRatio": 1.872,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 42,
+          "shapes": 48,
+          "texts": 34,
+          "paths": 31,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 12,
+          "count": 34
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.368,
+            "min": 13.68,
+            "median": 13.68
+          },
+          "laptop1280x720": {
+            "fitScale": 1.184,
+            "min": 11.84,
+            "median": 11.84
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.809,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1949.49,
+      "validationOk": null,
+      "svgBytes": 22766,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 433.75,
+          "height": 722,
+          "aspectRatio": 0.601,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 27,
+          "shapes": 27,
+          "texts": 11,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 11
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.997,
+            "min": 13.96,
+            "median": 13.96
+          },
+          "laptop1280x720": {
+            "fitScale": 0.82,
+            "min": 11.48,
+            "median": 11.48
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.943,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 8
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 148.19,
+      "validationOk": null,
+      "svgBytes": 26158,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2271,
+          "height": 436,
+          "aspectRatio": 5.209,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 9,
+          "texts": 19,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 19
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.564,
+            "min": 9.02,
+            "median": 9.02
+          },
+          "laptop1280x720": {
+            "fitScale": 0.507,
+            "min": 8.12,
+            "median": 8.12
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.489,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 14.42,
+      "validationOk": null,
+      "svgBytes": 7747,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1299.13,
+          "height": 133,
+          "aspectRatio": 9.768,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 20,
+          "texts": 19,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 19
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.985,
+            "min": 9.85,
+            "median": 9.85
+          },
+          "laptop1280x720": {
+            "fitScale": 0.887,
+            "min": 8.87,
+            "median": 8.87
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.934,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "order-payment-refund",
+      "diagramFamily": "lifecycle",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 11,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 577.33,
+      "validationOk": null,
+      "svgBytes": 10552,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 464,
+          "height": 877,
+          "aspectRatio": 0.529,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 19,
+          "texts": 20,
+          "paths": 11,
+          "polylines": 0,
+          "lines": 8
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 11,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13,
+          "max": 14,
+          "count": 20
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.821,
+            "min": 10.67,
+            "median": 10.67
+          },
+          "laptop1280x720": {
+            "fitScale": 0.675,
+            "min": 8.78,
+            "median": 8.78
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 11,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.92,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 348.17,
+      "validationOk": true,
+      "svgBytes": 203392,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1180,
+          "height": 620,
+          "aspectRatio": 1.903,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 43,
+          "shapes": 48,
+          "texts": 33,
+          "paths": 18,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 8,
+          "median": 9,
+          "max": 12,
+          "count": 33
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.085,
+            "min": 8.68,
+            "median": 9.76
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 7.64,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.795,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1937.49,
+      "validationOk": null,
+      "svgBytes": 22584,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1973.84,
+          "height": 174,
+          "aspectRatio": 11.344,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 24,
+          "shapes": 24,
+          "texts": 8,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 8
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.648,
+            "min": 9.08,
+            "median": 9.08
+          },
+          "laptop1280x720": {
+            "fitScale": 0.584,
+            "min": 8.17,
+            "median": 8.17
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.932,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 8
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 100.2,
+      "validationOk": null,
+      "svgBytes": 26012,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2505,
+          "height": 394,
+          "aspectRatio": 6.358,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 9,
+          "shapes": 9,
+          "texts": 16,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 16
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.511,
+            "min": 8.18,
+            "median": 8.18
+          },
+          "laptop1280x720": {
+            "fitScale": 0.46,
+            "min": 7.36,
+            "median": 7.36
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.448,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 12.71,
+      "validationOk": null,
+      "svgBytes": 7406,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1377,
+          "height": 104,
+          "aspectRatio": 13.24,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 9,
+          "texts": 16,
+          "paths": 16,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 8,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 12,
+          "max": 14,
+          "count": 16
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.93,
+            "min": 9.3,
+            "median": 11.15
+          },
+          "laptop1280x720": {
+            "fitScale": 0.837,
+            "min": 8.37,
+            "median": 10.04
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.918,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rag-pipeline",
+      "diagramFamily": "dataflow",
+      "difficulty": "medium",
+      "nodeCount": 8,
+      "edgeCount": 8,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 523.38,
+      "validationOk": null,
+      "svgBytes": 7732,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1609,
+          "height": 187,
+          "aspectRatio": 8.604,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 16,
+          "texts": 17,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 14,
+          "max": 14,
+          "count": 17
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.796,
+            "min": 10.34,
+            "median": 11.14
+          },
+          "laptop1280x720": {
+            "fitScale": 0.716,
+            "min": 9.31,
+            "median": 10.02
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.892,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 336.67,
+      "validationOk": true,
+      "svgBytes": 200757,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1031,
+          "height": 368,
+          "aspectRatio": 2.802,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 29,
+          "shapes": 33,
+          "texts": 19,
+          "paths": 24,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 12,
+          "count": 19
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.242,
+            "min": 12.42,
+            "median": 12.42
+          },
+          "laptop1280x720": {
+            "fitScale": 1.117,
+            "min": 11.17,
+            "median": 11.17
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.768,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1952.99,
+      "validationOk": null,
+      "svgBytes": 18623,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 330.82,
+          "height": 611,
+          "aspectRatio": 0.541,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 20,
+          "shapes": 20,
+          "texts": 8,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 8
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.178,
+            "min": 16.5,
+            "median": 16.5
+          },
+          "laptop1280x720": {
+            "fitScale": 0.969,
+            "min": 13.56,
+            "median": 13.56
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.942,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 6
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 98.25,
+      "validationOk": null,
+      "svgBytes": 23745,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 2006,
+          "height": 381,
+          "aspectRatio": 5.265,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 7,
+          "shapes": 7,
+          "texts": 14,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 14
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.638,
+            "min": 10.21,
+            "median": 10.21
+          },
+          "laptop1280x720": {
+            "fitScale": 0.574,
+            "min": 9.19,
+            "median": 9.19
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.421,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 12.38,
+      "validationOk": null,
+      "svgBytes": 5965,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1147.54,
+          "height": 98.2,
+          "aspectRatio": 11.686,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 15,
+          "texts": 14,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 14
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.115,
+            "min": 11.15,
+            "median": 11.15
+          },
+          "laptop1280x720": {
+            "fitScale": 1.004,
+            "min": 10.04,
+            "median": 10.04
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.915,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "rate-limiter-state",
+      "diagramFamily": "lifecycle",
+      "difficulty": "easy",
+      "nodeCount": 6,
+      "edgeCount": 8,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 555.53,
+      "validationOk": null,
+      "svgBytes": 7917,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 358,
+          "height": 748,
+          "aspectRatio": 0.479,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 6,
+          "shapes": 14,
+          "texts": 15,
+          "paths": 8,
+          "polylines": 0,
+          "lines": 6
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 8,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13,
+          "max": 14,
+          "count": 15
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.963,
+            "min": 12.51,
+            "median": 12.51
+          },
+          "laptop1280x720": {
+            "fitScale": 0.791,
+            "min": 10.29,
+            "median": 10.29
+          }
+        },
+        "textBoxOverlaps": 1,
+        "textOverlapSamples": [
+          [
+            "first request",
+            "quiet window"
+          ]
+        ],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 8,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.891,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 334.16,
+      "validationOk": true,
+      "svgBytes": 198387,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 620,
+          "aspectRatio": 1.742,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 24,
+          "shapes": 28,
+          "texts": 22,
+          "paths": 21,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 4,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 7,
+          "median": 9,
+          "max": 12,
+          "count": 22
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.161,
+            "min": 8.13,
+            "median": 10.45
+          },
+          "laptop1280x720": {
+            "fitScale": 0.955,
+            "min": 6.68,
+            "median": 8.59
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.742,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1877.33,
+      "validationOk": null,
+      "svgBytes": 27196,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": -50,
+          "y": -10,
+          "width": 850,
+          "height": 569,
+          "aspectRatio": 1.494,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 8,
+          "shapes": 8,
+          "texts": 17,
+          "paths": 0,
+          "polylines": 0,
+          "lines": 13
+        },
+        "nodeCountDetected": 7,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 17
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.265,
+            "min": 20.25,
+            "median": 20.25
+          },
+          "laptop1280x720": {
+            "fitScale": 1.04,
+            "min": 16.65,
+            "median": 16.65
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.85,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 43.59,
+      "validationOk": null,
+      "svgBytes": 26066,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 805,
+          "height": 1138,
+          "aspectRatio": 0.707,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 5,
+          "shapes": 5,
+          "texts": 13,
+          "paths": 13,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 4,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 16,
+          "max": 16,
+          "count": 13
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.633,
+            "min": 10.12,
+            "median": 10.12
+          },
+          "laptop1280x720": {
+            "fitScale": 0.52,
+            "min": 8.32,
+            "median": 8.32
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.615,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "topology-ordered-edges-no-lifelines",
+      "status": "ok",
+      "renderMs": 12.22,
+      "validationOk": null,
+      "svgBytes": 6590,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 538,
+          "height": 176,
+          "aspectRatio": 3.057,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 10,
+          "texts": 13,
+          "paths": 13,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 4,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 10,
+          "max": 14,
+          "count": 13
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 2.379,
+            "min": 23.79,
+            "median": 23.79
+          },
+          "laptop1280x720": {
+            "fitScale": 2.141,
+            "min": 21.41,
+            "median": 21.41
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.943,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "redis-cache-aside",
+      "diagramFamily": "sequence",
+      "difficulty": "easy",
+      "nodeCount": 4,
+      "edgeCount": 9,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 493.7,
+      "validationOk": null,
+      "svgBytes": 7708,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 409,
+          "height": 422,
+          "aspectRatio": 0.969,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 12,
+          "shapes": 21,
+          "texts": 18,
+          "paths": 0,
+          "polylines": 0,
+          "lines": 13
+        },
+        "nodeCountDetected": 11,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 13,
+          "median": 13.5,
+          "max": 14,
+          "count": 18
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.706,
+            "min": 22.18,
+            "median": 23.03
+          },
+          "laptop1280x720": {
+            "fitScale": 1.403,
+            "min": 18.24,
+            "median": 18.94
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 9,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.921,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "archify",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 359.92,
+      "validationOk": true,
+      "svgBytes": 224613,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 976,
+          "height": 354,
+          "aspectRatio": 2.757,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 48,
+          "shapes": 54,
+          "texts": 70,
+          "paths": 26,
+          "polylines": 0,
+          "lines": 29
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "archify:data-node-id",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "archify:data-edge-from",
+        "rawFontPx": {
+          "min": 9,
+          "median": 10.5,
+          "max": 13,
+          "count": 70
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.311,
+            "min": 11.8,
+            "median": 13.77
+          },
+          "laptop1280x720": {
+            "fitScale": 1.18,
+            "min": 10.62,
+            "median": 12.39
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.825,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "mermaid",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 1929.71,
+      "validationOk": null,
+      "svgBytes": 88635,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1144.57,
+          "height": 773.75,
+          "aspectRatio": 1.479,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 6,
+          "shapes": 6,
+          "texts": 6,
+          "paths": 102,
+          "polylines": 0,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 14,
+          "median": 14,
+          "max": 14,
+          "count": 6
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.931,
+            "min": 13.03,
+            "median": 13.03
+          },
+          "laptop1280x720": {
+            "fitScale": 0.765,
+            "min": 10.71,
+            "median": 10.71
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.966,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 55
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "d2",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 88.05,
+      "validationOk": null,
+      "svgBytes": 33308,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1354,
+          "height": 795,
+          "aspectRatio": 1.703,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 13,
+          "shapes": 13,
+          "texts": 61,
+          "paths": 6,
+          "polylines": 0,
+          "lines": 18
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "d2:g.shape",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "native-or-marker-end",
+        "rawFontPx": {
+          "min": 16,
+          "median": 20,
+          "max": 24,
+          "count": 61
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 0.906,
+            "min": 14.49,
+            "median": 18.11
+          },
+          "laptop1280x720": {
+            "fitScale": 0.745,
+            "min": 11.91,
+            "median": 14.89
+          }
+        },
+        "textBoxOverlaps": 4,
+        "textOverlapSamples": [
+          [
+            "varchar(255)",
+            "UNQ"
+          ],
+          [
+            "workspace_id",
+            "uuid"
+          ],
+          [
+            "workspace_id",
+            "uuid"
+          ],
+          [
+            "joins",
+            "records"
+          ]
+        ],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.635,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "graphviz",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 12.64,
+      "validationOk": null,
+      "svgBytes": 9003,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 1044,
+          "height": 220.5,
+          "aspectRatio": 4.735,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 0,
+          "shapes": 7,
+          "texts": 30,
+          "paths": 12,
+          "polylines": 6,
+          "lines": 0
+        },
+        "nodeCountDetected": 6,
+        "nodeDetectionMethod": "graphviz:g.node",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "graphviz:g.edge",
+        "rawFontPx": {
+          "min": 10,
+          "median": 14,
+          "max": 14,
+          "count": 30
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.226,
+            "min": 12.26,
+            "median": 17.16
+          },
+          "laptop1280x720": {
+            "fitScale": 1.103,
+            "min": 11.03,
+            "median": 15.45
+          }
+        },
+        "textBoxOverlaps": 12,
+        "textOverlapSamples": [
+          [
+            "id : uuid (PK)",
+            "slug : varchar(64) (UK)"
+          ],
+          [
+            "slug : varchar(64) (UK)",
+            "name : varchar(120)"
+          ],
+          [
+            "id : uuid (PK)",
+            "tenant_id : uuid (FK)"
+          ],
+          [
+            "tenant_id : uuid (FK)",
+            "title : varchar(120)"
+          ],
+          [
+            "id : uuid (PK)",
+            "tenant_id : uuid (FK)"
+          ]
+        ],
+        "edgeCrossings": {
+          "properCrossings": 1,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.952,
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    },
+    {
+      "taskId": "saas-tenancy-erd",
+      "diagramFamily": "erd",
+      "difficulty": "medium",
+      "nodeCount": 6,
+      "edgeCount": 6,
+      "tool": "plantuml",
+      "equivalenceOk": true,
+      "workloadParity": "full",
+      "status": "ok",
+      "renderMs": 571.09,
+      "validationOk": null,
+      "svgBytes": 14399,
+      "metrics": {
+        "validSvg": true,
+        "viewBox": {
+          "x": 0,
+          "y": 0,
+          "width": 518,
+          "height": 537,
+          "aspectRatio": 0.965,
+          "source": "viewBox"
+        },
+        "elementCounts": {
+          "rects": 6,
+          "shapes": 18,
+          "texts": 31,
+          "paths": 6,
+          "polylines": 0,
+          "lines": 48
+        },
+        "nodeCountDetected": 5,
+        "nodeDetectionMethod": "heuristic-rects",
+        "edgeCountDetected": 6,
+        "edgeDetectionMethod": "stroke-only-open-path",
+        "rawFontPx": {
+          "min": 13,
+          "median": 14,
+          "max": 14,
+          "count": 31
+        },
+        "projectedFontPx": {
+          "desktop1440x900": {
+            "fitScale": 1.341,
+            "min": 17.43,
+            "median": 18.77
+          },
+          "laptop1280x720": {
+            "fitScale": 1.102,
+            "min": 14.33,
+            "median": 15.43
+          }
+        },
+        "textBoxOverlaps": 0,
+        "textOverlapSamples": [],
+        "edgeCrossings": {
+          "properCrossings": 0,
+          "comparedEdges": 6,
+          "skippedEdges": 0,
+          "method": "route-crossings-v1"
+        },
+        "canvasUtilization": 0.95,
+        "clippingCount": 1,
+        "unmeasuredForeignObjectTexts": 0
+      }
+    }
+  ]
+}

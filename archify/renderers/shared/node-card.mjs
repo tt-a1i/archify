@@ -2,19 +2,24 @@ import { brandMetadataFor, renderBrandMark } from './brand-marks.mjs';
 import {
   changeNodeAttrs, isChangeMarked, NODE_BADGE_CLEARANCE, nodeChangeBadgePos, renderChangeBadge,
 } from './change-marks.mjs';
-import { componentFill, componentText } from './geometry.mjs';
+import { componentFill, componentText, nodeVisualKind } from './geometry.mjs';
 import {
   animateAttr, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, wrapSingleChildAnchor,
 } from './svg-semantics.mjs';
 import { esc, renderSemanticSigil } from './utils.mjs';
 
+export const NODE_CARD_RADIUS = 8;
+
 // Keep each row and the semantic glyph as direct children of the node so
 // Viewer editing, selection, animation and offline exports share one scene.
 export function renderNodeCard(node, layout, {
-  meta, context, changeReview, animationStep, changeFontSize, rx = 8, extra = '',
+  meta, context, changeReview, animationStep, changeFontSize, rx = NODE_CARD_RADIUS, extra = '',
   stepDetail = layout.sigil.icon === 'none' ? 'context' : 'fine',
-  fill = componentFill[node.type] || 'c-external', accent = componentText[node.type] || 't-muted',
+  fill, accent,
 }) {
+  const visualKind = nodeVisualKind(node);
+  const resolvedFill = fill ?? (componentFill[visualKind] || 'c-external');
+  const resolvedAccent = accent ?? (componentText[visualKind] || 't-muted');
   const { x, y, width, height } = node;
   const { rows, sigil, lines, drilldowns, drilldownOffset, topInset } = layout;
   const passport = {
@@ -23,7 +28,10 @@ export function renderNodeCard(node, layout, {
   };
   const bounds = `x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}"`;
   const brand = renderBrandMark(node, { x: x + width - 22, y: y + Math.min(6, (height - 16) / 2) });
-  const icon = renderSemanticSigil(node.type, { ...sigil, x: x + sigil.x, y: y + sigil.y });
+  const icon = renderSemanticSigil(node.type, {
+    ...sigil, x: x + sigil.x, y: y + sigil.y,
+    ...(visualKind !== node.type ? { tone: visualKind } : {}),
+  });
   const mark = drilldowns.length ? renderDrilldownMark({ ...node, x: x - drilldownOffset }) : '';
 
   const extraHeight = row => (row.leading || 0) * ((row.parts?.length ?? 1) - 1);
@@ -56,12 +64,12 @@ export function renderNodeCard(node, layout, {
   const contents = [
     focusNodeTitle(node.label, passport),
     `<rect ${bounds} class="c-mask"/>`,
-    `<rect ${bounds} class="${fill}"${animateAttr(meta, 'node', animationStep)} stroke-width="1.5"/>${extra}`,
+    `<rect ${bounds} class="${resolvedFill}"${animateAttr(meta, 'node', animationStep)} stroke-width="1.5"/>${extra}`,
     sigil.titleAnchor ? `<g data-sigil-anchor=""${anchor}>${icon}</g>` : icon, brand,
-    text(rows.step, `data-node-step="" data-detail="${stepDetail}"`, accent, 700),
+    text(rows.step, `data-node-step="" data-detail="${stepDetail}"`, resolvedAccent, 700),
     text(rows.title, 'data-node-label=""' + anchor, 't-primary', 600),
     text(rows.sublabel, 'data-detail="context"' + (lines === 3 ? anchor : ''), 't-muted'),
-    text(rows.tag, 'data-detail="fine"', accent),
+    text(rows.tag, 'data-detail="fine"', resolvedAccent),
     mark, change && renderChangeBadge(node, { ...change, fontSize: changeFontSize ?? change.fontSize }),
   ].filter(Boolean).join('\n          ');
   return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, meta.locale)}${changeNodeAttrs(changeReview, node)} data-node-card="">

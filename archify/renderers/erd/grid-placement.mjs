@@ -137,12 +137,12 @@ function initialOrders(count, links) {
 // Compare cells cheaply before doing actual port, marker and label work.
 // A crossed pair costs more than several diagonal links, and putting a
 // supertype below its children costs more than any one crossing.
-function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, sameRowPenalty = 110, clusterHubs } = {}) {
+export function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, sameRowPenalty = 110, clusterHubs } = {}) {
   const x = [], y = [];
   const widths = Array(cols), heights = Array(rows);
   const gaps = links.some(link => link.gap) ? Array(cols - 1) : null;
   const degree = boxes.map(() => 0);
-  const children = new Map(), independent = [];
+  const children = new Map(), pairs = [];
   for (const [i, { from, to, generalization }] of links.entries()) {
     degree[from]++;
     degree[to]++;
@@ -150,27 +150,35 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, same
       if (!children.has(to)) children.set(to, []);
       children.get(to).push(from);
     }
-    for (const other of links.slice(0, i)) {
-      if (from !== other.from && from !== other.to && to !== other.from && to !== other.to) {
-        independent.push([from, to, other.from, other.to]);
-      }
+    for (const [j, other] of links.slice(0, i).entries()) {
+      if (from !== other.from && from !== other.to && to !== other.from && to !== other.to) pairs.push(i, j);
     }
   }
-  const turn = (a, b, c) => (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
+  const boxWidth = boxes.map(box => box.width), boxHeight = boxes.map(box => box.height);
+  const linkFrom = links.map(link => link.from), linkTo = links.map(link => link.to);
+  const linkGeneral = links.map(link => link.generalization);
+  const busy = links.map(({ from, to }) => clusterHubs && degree[from] >= hubDegree && degree[to] >= hubDegree);
+  const families = [...children].filter(([, group]) => group.length >= 2);
+  const independent = Int32Array.from(pairs);
+  // Each link's ends and bounds, refreshed per order for the crossing pass.
+  const ends = new Float64Array(links.length * 8);
   const stepCost = clusterHubs ? 4 : 2.5;
   const turnCost = clusterHubs ? 10 : 5.5;
   return (order, cutoff = Infinity) => {
     heights.fill(0);
     widths.fill(0);
     let cost = 0;
-    for (let slot = 0; slot < order.length; slot++) {
+    for (let slot = 0, col = 0, row = 0; slot < order.length; slot++, col++) {
+      if (col === cols) {
+        col = 0;
+        row++;
+      }
       const i = order[slot];
       if (i < 0) continue;
-      const col = slot % cols, row = Math.floor(slot / cols);
       x[i] = col;
       y[i] = row;
-      widths[col] = Math.max(widths[col], boxes[i].width);
-      heights[row] = Math.max(heights[row], boxes[i].height);
+      widths[col] = Math.max(widths[col], boxWidth[i]);
+      heights[row] = Math.max(heights[row], boxHeight[i]);
       cost += Math.abs(i - slot) * 0.01;
       if (centreHubs && degree[i] >= 4) {
         cost += (Math.abs(2 * col - cols + 1) + Math.abs(2 * row - rows + 1)) * Math.min(5, degree[i] - 2);
@@ -185,30 +193,46 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, same
         }
       }
     }
-    const width = grid.origin[0] + 24 + (gaps ? gaps.reduce((a, b) => a + b, 0) : (cols - 1) * grid.gapX)
-      + widths.reduce((a, b) => a + b, 0);
-    const height = grid.origin[1] + 58 + (rows - 1) * grid.gapY + heights.reduce((a, b) => a + b, 0);
+    let gapSum = 0, widthSum = 0, heightSum = 0;
+    if (gaps) for (const gap of gaps) gapSum += gap;
+    for (const w of widths) widthSum += w;
+    for (const h of heights) heightSum += h;
+    const width = grid.origin[0] + 24 + (gaps ? gapSum : (cols - 1) * grid.gapX) + widthSum;
+    const height = grid.origin[1] + 58 + (rows - 1) * grid.gapY + heightSum;
     cost += Math.max(0, width - widthLimit) * 1.5 + Math.max(0, height - width * 0.76) * 0.035
       + width * height / 90000 + (order.length - boxes.length) * 1.5;
-    for (const { from, to, generalization } of links) {
-      const dx = x[to] - x[from], dy = y[to] - y[from];
+    // Every term is non-negative, so a partial sum past the cutoff is final.
+    if (cost >= cutoff) return cost;
+    for (let l = 0; l < linkFrom.length; l++) {
+      const from = linkFrom[l], to = linkTo[l];
+      const x1 = x[from], y1 = y[from], x2 = x[to], y2 = y[to];
+      const dx = x2 - x1, dy = y2 - y1;
       const across = Math.abs(dx), down = Math.abs(dy);
       const distance = across + down;
       // A long connection between two busy types competes with the
       // branches at both ends. Prefer short links and direct approaches.
-      if (clusterHubs && degree[from] >= hubDegree && degree[to] >= hubDegree) cost += 2 * stepCost * distance;
+      if (busy[l]) cost += 2 * stepCost * distance;
       cost += distance * stepCost + (across && down ? turnCost : 0)
         + 3 * (Math.max(0, across - 1) + Math.max(0, down - 1));
       if ((!across || !down) && distance > 1) {
         const step = dx ? Math.sign(dx) : Math.sign(dy) * cols;
-        const start = y[from] * cols + x[from];
+        const start = y1 * cols + x1;
         for (let j = 1; j < distance; j++) if (order[start + j * step] >= 0) cost += 17;
       }
-      if (generalization) cost += (dy > 0 ? 110 + dy * 18 : dy === 0 ? sameRowPenalty : 0) + across * 1.5;
+      if (linkGeneral[l]) cost += (dy > 0 ? 110 + dy * 18 : dy === 0 ? sameRowPenalty : 0) + across * 1.5;
       else cost += (dx < 0 ? 0.25 : 0) + (dy < 0 ? 0.18 : 0);
+      if (cost >= cutoff) return cost;
+      const e = l * 8;
+      ends[e] = x1;
+      ends[e + 1] = y1;
+      ends[e + 2] = x2;
+      ends[e + 3] = y2;
+      ends[e + 4] = Math.min(x1, x2);
+      ends[e + 5] = Math.max(x1, x2);
+      ends[e + 6] = Math.min(y1, y2);
+      ends[e + 7] = Math.max(y1, y2);
     }
-    for (const [parent, group] of children) {
-      if (group.length < 2) continue;
+    for (const [parent, group] of families) {
       let first = rows, last = 0, sum = 0;
       for (const child of group) {
         first = Math.min(y[child], first);
@@ -220,8 +244,15 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, same
     // Crossings can only add cost. During a swap trial skip the remaining
     // pairs as soon as the candidate cannot beat the best order so far.
     if (cost >= cutoff) return cost;
-    for (const [a, b, c, d] of independent) {
-      if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) {
+    for (let k = 0; k < independent.length; k += 2) {
+      const p = independent[k] * 8, q = independent[k + 1] * 8;
+      // Segments that properly cross always have overlapping bounds.
+      if (ends[p + 5] < ends[q + 4] || ends[q + 5] < ends[p + 4]
+        || ends[p + 7] < ends[q + 6] || ends[q + 7] < ends[p + 6]) continue;
+      const ax = ends[p], ay = ends[p + 1], bx = ends[p + 2], by = ends[p + 3];
+      const cx = ends[q], cy = ends[q + 1], dx = ends[q + 2], dy = ends[q + 3];
+      if (((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * ((bx - ax) * (dy - ay) - (by - ay) * (dx - ax)) < 0
+        && ((dx - cx) * (ay - cy) - (dy - cy) * (ax - cx)) * ((dx - cx) * (by - cy) - (dy - cy) * (bx - cx)) < 0) {
         cost += 38;
         if (cost >= cutoff) return cost;
       }

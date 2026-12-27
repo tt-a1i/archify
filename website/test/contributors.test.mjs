@@ -107,7 +107,7 @@ test('card faces escape contributor-supplied text and keep long titles inside th
   assert.ok(!longest.includes('W'.repeat(39)) && longest.includes('…'));
 });
 
-test('built site publishes a card page in both languages, a social image and a sitemap entry for every contributor', () => {
+test('built site publishes a card page in both languages, a social image, and keeps only directory pages in sitemap', () => {
   const sitemap = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');
   for (const route of contributorRoutes(data)) {
     const html = fs.readFileSync(path.join(dist, `${route.slice(1)}.html`), 'utf8');
@@ -117,7 +117,11 @@ test('built site publishes a card page in both languages, a social image and a s
     assert.equal(attr(canonical[0], 'href'), `https://archify.si${route}`);
     const ogTypes = all.filter(node => attr(node, 'property') === 'og:type');
     assert.deepEqual(ogTypes.map(node => attr(node, 'content')), [route.endsWith('/contributors') ? 'website' : 'profile'], route);
-    assert.ok(sitemap.includes(`<loc>https://archify.si${route}</loc>`), `${route} missing from sitemap`);
+    if (route.endsWith('/contributors')) {
+      assert.match(sitemap, new RegExp(`<loc>https://archify\\.si${route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`), `${route} missing from sitemap with lastmod`);
+    } else {
+      assert.ok(!sitemap.includes(`<loc>https://archify.si${route}</loc>`), `${route} should be excluded from sitemap`);
+    }
     const base = attr(all.find(node => node.tagName === 'base'), 'href');
     assert.equal(base, '../'.repeat(route.split('/').length - 2) || './', route);
   }

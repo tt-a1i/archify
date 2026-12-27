@@ -1,0 +1,23 @@
+// Side-effect-free manifest of bundled example inputs and rendered HTML outputs.
+export const EXAMPLE_TARGETS = Object.freeze([
+  ['workflow', 'agent-tool-call.workflow.json', 'workflow-agent-tool-call-rendered.html'],
+  ['sequence', 'cache-miss-request.sequence.json', 'sequence-cache-miss-request.html'],
+  ['dataflow', 'product-analytics.dataflow.json', 'dataflow-product-analytics.html'],
+  ['lifecycle', 'agent-run.lifecycle.json', 'lifecycle-agent-run.html'],
+  ['architecture', 'web-app.architecture.json', 'web-app-rendered.html'],
+  ['erd', 'orders.erd.json', 'erd-orders-rendered.html'],
+  ['erd', 'subscription-billing.erd.json', 'subscription-billing-rendered.html'],
+  ['tree', 'payment-platform.tree.json', 'tree-payment-platform-rendered.html'],
+  ['tree', 'archify-repository.tree.json', 'tree-archify-repository-rendered.html'],
+  ['class', 'payments.class.json', 'class-payments-rendered.html'],
+  ['class', 'payment-processors.class.json', 'class-payment-processors-rendered.html'],
+  ['timeline', 'payment-incident.timeline.json', 'timeline-payment-incident-rendered.html'],
+  ['timeline', 'archify-dev-activity.timeline.json', 'timeline-archify-dev-activity-rendered.html'],
+  ['waterfall', 'checkout-request.waterfall.json', 'waterfall-checkout-request-rendered.html'],
+  ['waterfall', 'example-rebuild.waterfall.json', 'waterfall-example-rebuild-rendered.html'],
+  ['architecture', 'drilldown-overview.architecture.json', 'drilldown-overview.html'],
+  ['architecture', 'drilldown-platform.architecture.json', 'drilldown-platform.html'],
+  ['architecture', 'drilldown-integrations.architecture.json', 'drilldown-integrations.html'],
+  ['dataflow', 'drilldown-api.dataflow.json', 'drilldown-api-dataflow.html'],
+  ['sequence', 'drilldown-api.sequence.json', 'drilldown-api-sequence.html'],
+].map((entry) => Object.freeze(entry)));

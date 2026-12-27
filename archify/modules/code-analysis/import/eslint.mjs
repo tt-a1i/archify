@@ -23,7 +23,7 @@ export function parseEslint(report) {
         run.incomplete = true;
         run.notices.push({ code: 'external/tool-diagnostic', message: `${result.filePath}: ${message.message}` });
       }
-      const metadata = rules[message.ruleId];
+      const metadata = typeof message.ruleId === 'string' && Object.hasOwn(rules, message.ruleId) ? rules[message.ruleId] : undefined;
       const suggestions = (message.suggestions || []).map(s => s.desc || s.messageId).filter(s => typeof s === 'string');
       if (message.fix) suggestions.push('The source tool supplied a fix; regenerate the original report to inspect and apply it with project checks.');
       run.records.push({

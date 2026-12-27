@@ -21,6 +21,13 @@ export function driftResolutionInputs(root, reads) {
   return inputs;
 }
 
+// A compiled output that package resolution selected or probed is a resolution
+// input by presence: building or cleaning it can move an edge without a source change.
+export function addCompiledOutputInputs(inputs, facts) {
+  for (const output of facts.languageScope?.compiledOutputs || []) inputs.set(output.path, output.present ? 'compiled-output' : null);
+  return inputs;
+}
+
 function boundedText(line) {
   if (line.length <= 400) return line;
   return line.slice(0, 399) + '…';

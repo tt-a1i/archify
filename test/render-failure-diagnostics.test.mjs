@@ -6,14 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 
 const skillRoot = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(skillRoot, 'bin/archify.mjs');
 const diagnosticModule = new URL('../archify/renderers/shared/diagnostics.mjs', import.meta.url).href;
 const installBoundary = `import { installRendererDiagnosticBoundary } from ${JSON.stringify(diagnosticModule)}; installRendererDiagnosticBoundary();`;
 const examples = {
-  architecture: 'web-app.architecture.json',
+  architecture: 'web-app-auto.architecture.json',
   workflow: 'agent-tool-call.workflow.json',
   sequence: 'cache-miss-request.sequence.json',
   dataflow: 'product-analytics.dataflow.json',
@@ -161,7 +160,7 @@ test('locale warnings cannot classify an unrelated native renderer error', async
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   const helper = new URL('../archify/renderers/shared/cli.mjs', import.meta.url).href;
@@ -183,7 +182,7 @@ test('direct renderer warning modes preserve the successful artifact contract', 
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   const renderer = path.join(skillRoot, 'renderers/architecture/render-architecture.mjs');
@@ -204,7 +203,7 @@ test('public post-render checker failures retain the locale warning once', t => 
   const cwd = workspace(t);
   const input = path.join(cwd, 'warning.json');
   const output = path.join(cwd, 'diagram.html');
-  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  const document = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', examples.architecture), 'utf8'));
   document.meta.locale = 'en-US';
   fs.writeFileSync(input, JSON.stringify(document));
   fs.writeFileSync(output, 'trusted artifact');
@@ -403,14 +402,9 @@ test('invalid output arguments keep their implementation error instead of a file
 });
 
 test('renderer and standalone CLI format the same diagnostics consistently', async () => {
-  // Import the standalone CLI formatter from bin/cli/runtime.mjs (no command dispatch on import)
-  // and evaluate the renderer's internal formatter for exact parity.
+  // Import both formatters directly to assert exact parity with no command dispatch.
   const { formatDiagnostics: cliFormatDiagnostics } = await import('../archify/bin/cli/runtime.mjs');
-  const rendererSource = fs.readFileSync(path.join(skillRoot, 'renderers/shared/diagnostics.mjs'), 'utf8');
-  const start = rendererSource.indexOf('function formatDiagnostics(');
-  assert.notEqual(start, -1);
-  const end = rendererSource.indexOf('\n}', start) + 2;
-  const rendererFormatDiagnostics = vm.runInNewContext(`(${rendererSource.slice(start, end)})`);
+  const { formatDiagnostics: rendererFormatDiagnostics } = await import('../archify/renderers/shared/diagnostics.mjs');
   for (const diagnostics of [[], [
     { code: 'layout/constraint', message: '标签过宽', supportedFixes: ['widen size', 'shorten label'] },
     { code: 'internal/unclassified', message: 'No repair available' },

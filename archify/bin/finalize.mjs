@@ -827,10 +827,10 @@ export function compactFinalizeReceipt(receipt, { frozen = false, candidateBytes
     const path = entry.subject?.path;
     if (path !== undefined && isRepairOwner(index) && !ownersByPath.has(path)) ownersByPath.set(path, index);
   }
-  const retainOwner = index => {
+  const retainOwner = (index, requester) => {
     if (!isRepairOwner(index) || selectedIndexes.has(index)) return;
     if (selectedIndexes.size === diagnosticLimit) {
-      const replace = [...selectedIndexes].reverse().find(selected => !isRepairOwner(selected));
+      const replace = [...selectedIndexes].reverse().find(selected => selected !== requester && !isRepairOwner(selected));
       if (replace === undefined) return;
       selectedIndexes.delete(replace);
     }
@@ -838,9 +838,9 @@ export function compactFinalizeReceipt(receipt, { frozen = false, candidateBytes
   };
   for (const index of selectedIndexes) {
     const evidence = allDiagnostics[index].evidence;
-    if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex);
-    if (selectedIndexes.has(index) && evidence?.verifiedRepairAt !== undefined) {
-      retainOwner(ownersByPath.get(evidence.verifiedRepairAt));
+    if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex, index);
+    if (evidence?.verifiedRepairAt !== undefined) {
+      retainOwner(ownersByPath.get(evidence.verifiedRepairAt), index);
     }
   }
 

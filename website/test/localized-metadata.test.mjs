@@ -14,7 +14,7 @@ const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.valu
 const text = node => node?.nodeName === '#text' ? node.value : (node?.childNodes || []).map(text).join('');
 
 test('shared static localization translates authored copy and preserves markup contracts', () => {
-  const html = '<h1 data-i18n="title">English</h1><p data-en="A &amp; B" data-zh="甲 &lt;乙&gt;">A</p><input data-i18n-placeholder="input"><a href="start.html?agent=codex&amp;input=repository#install">Start</a><a href="#section">Section</a><script src="assets/site-language.js"></script>';
+  const html = '<h1 data-i18n="title">English</h1><p data-en="A &amp; B" data-zh="甲 &lt;乙&gt;">A</p><input data-i18n-placeholder="input"><a href="start.html?agent=codex&amp;input=repository#install">Start</a><a href="#section">Section</a>';
   const localized = localizeHtml(html, { page: 'guide', lang: 'zh', cloudflare: true, copy: { zh: { title: '中文 <em>标题</em>', input: '输入' } } });
   const all = nodes(parse(localized));
   assert.equal(text(all.find(node => node.tagName === 'h1')), '中文 标题');
@@ -22,7 +22,6 @@ test('shared static localization translates authored copy and preserves markup c
   assert.equal(text(all.find(node => node.tagName === 'p')), '甲 <乙>');
   assert.equal(attr(all.find(node => node.tagName === 'input'), 'placeholder'), '输入');
   assert.deepEqual(all.filter(node => node.tagName === 'a').map(node => attr(node, 'href')), ['zh/start?agent=codex&input=repository#install', 'zh/guide#section']);
-  assert.ok(!all.some(node => node.tagName === 'script'));
 });
 
 test('metadata points both hosts to real localized canonical pages and honest source schema', () => {
@@ -103,7 +102,7 @@ test('built pages contain localized HTML and reciprocal language metadata before
     assert.ok(description?.trim(), file);
     assert.equal(attr(one('meta', 'property', 'og:description'), 'content'), description, file);
     assert.equal(attr(one('meta', 'name', 'twitter:description'), 'content'), description, file);
-    const expectedType = ['agent-diagrams', 'compare'].includes(page) || page.startsWith('cases/') ? 'article' : 'website';
+    const expectedType = ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/') ? 'article' : 'website';
     assert.equal(attr(one('meta', 'property', 'og:type'), 'content'), expectedType, file);
     assert.equal(attr(one('meta', 'property', 'og:url'), 'content'), canonicalUrl(page, lang), file);
     if (page === 'index') {

@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.3.5",
-  "publishedAt": "2026-12-06T11:42:24Z",
+  "version": "3.4.0",
+  "publishedAt": "2026-12-18T18:39:02Z",
   "source": {
     "repository": "https://github.com/tt-a1i/archify",
-    "ref": "v3.3.5",
-    "treeSha": "daf4c4b8f234956f3fe267b5063780040e1e1c00"
+    "ref": "v3.4.0",
+    "treeSha": "d30c4c1501229edfcdd598c1d9f96044c2c4e65e"
   },
   "artifact": {
-    "sha256": "9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+    "sha256": "559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
-  "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
-  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+  "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
   "severity": "normal"
 }

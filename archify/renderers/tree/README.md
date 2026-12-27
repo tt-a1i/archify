@@ -86,7 +86,7 @@ that states how many descendants it hides. The Viewer module
   the focused branch node. Focus stays on the control that was used.
 - **Expand all** appears at the top-left while any branch is collapsed and
   restores the authored hierarchy.
-- Selecting a hidden node through Finder, Node Outline, guided views, or a
+- Selecting a hidden node through Finder, Node Outline, or a
   shared link expands its ancestors first.
 - `collapsed: true` only sets the initial Viewer state. The SVG always contains
   the complete tree.

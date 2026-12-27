@@ -1,0 +1,22 @@
+@startuml
+title Order Payment and Refund Lifecycle
+state "Created" as created
+state "Authorized" as authorized
+state "Captured" as captured
+state "Settled" as settled
+state "Failed" as failed
+state "Refund Pending" as refund_pending
+state "Refunded" as refunded
+state "Voided" as voided
+created --> authorized : auth ok
+created --> failed : auth declined
+failed --> authorized : retry ok
+failed --> voided : cancel order
+authorized --> captured : capture
+authorized --> voided : void hold
+captured --> settled : bank settle
+captured --> refund_pending : request refund
+settled --> refund_pending : dispute refund
+refund_pending --> refunded : refund ok
+refund_pending --> settled : refund rejected
+@enduml

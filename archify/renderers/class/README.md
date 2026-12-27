@@ -14,11 +14,15 @@ routes instead of writing HTML.
 
 ## Input
 
+Start with [payment-processors.class.json](../../examples/payment-processors.class.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Add at least one type to `types`.
+
 ```json
 {
   "schema_version": 1,
   "diagram_type": "class",
-  "meta": { "title": "Payment module types" },
+  "meta": { "title": "Payment module types", "output": "payment-types.html" },
   "types": [],
   "relationships": [],
   "cards": []

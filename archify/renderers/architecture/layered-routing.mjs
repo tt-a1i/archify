@@ -4,9 +4,10 @@ import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs';
-import { BYPASS_CLEARANCE, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
+import { BYPASS_CLEARANCE, OUTLINE_RUN_GAP, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
+import { gridStationGaps, stationGaps } from './grid-metrics.mjs';
 
-export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
+export { stationGaps };
 const outerGap = 24;
 
 export function hasReplyCaption(edge, edges) {
@@ -18,9 +19,9 @@ function rect(left, top, right, bottom) {
   return { left, top, right, bottom };
 }
 
-function obstacles(boxes, frames) {
+function obstacles(boxes, frames, grid) {
   const cards = [...boxes.values()].map(c => rect(c.x, c.y, c.x + c.width, c.y + c.height));
-  const entries = frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  const entries = grid ? frames : frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
   const right = Math.max(...cards.map(c => c.right)) + 60;
   const minimumFont = minimumReadableSourceTextPx(right);
   const titleTracks = [], titleInsets = [];
@@ -47,11 +48,12 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   const { width, height } = label;
   const straight = segments.length === 1;
   const results = [];
+  const gaps = obstacles.grid ? gridStationGaps : stationGaps;
   function tryAt(x, y, cost) {
     const box = rect(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
     if (box.left < 12 || box.right > obstacles.right || box.top < 12
         || obstacles.cards.some(c => near(c, box, 10))
-        || obstacles.borders.some(b => near(b, box, stationGaps.border))) return;
+        || obstacles.borders.some(b => near(b, box, gaps.border))) return;
     // A third track beside a request/reply pair can make either caption
     // look attached to the wrong shaft. Reserve the same gap on both sides.
     box.verticalTrackGap = paired && straight ? 10 : 8;
@@ -68,12 +70,12 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   }
   // Matching end insets put both captions on the same baseline and leave
   // the departure dot as much space as the opposing arrowhead.
-  const verticalStart = paired ? stationGaps.verticalTip : stationGaps.verticalStart;
+  const verticalStart = paired ? gaps.verticalTip : gaps.verticalStart;
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
     const horizontal = s.top === s.bottom;
-    const start = i === 0 ? (horizontal ? stationGaps.start : verticalStart) : 9;
-    const end = i + 1 === segments.length ? (horizontal ? stationGaps.tip : stationGaps.verticalTip) : 9;
+    const start = i === 0 ? (horizontal ? gaps.start : verticalStart) : 9;
+    const end = i + 1 === segments.length ? (horizontal ? gaps.tip : gaps.verticalTip) : 9;
     const half = (horizontal ? width : height) / 2;
     const min = horizontal ? s.left : s.top, max = horizontal ? s.right : s.bottom;
     const low = min + half + (s.forward ? start : end);
@@ -95,7 +97,7 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
       }
       // Allow for the marker on either end of the open strip. For a
       // vertical pair, leave the rim free for a same-tier approach.
-      if (straight && rims.length === 1 && (horizontal || sideEntry)) {
+      if (straight && rims.length === 1 && (horizontal || sideEntry || obstacles.grid)) {
         const outer = rims[0] - min > max - rims[0] ? min : max;
         const middle = (rims[0] + outer) / 2;
         if (Math.abs(middle - outer) >= half + Math.max(start, end)) {
@@ -108,8 +110,13 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
           if (gap < 0 || gap >= READABLE_FRAME_GAP) continue;
         }
         const middle = (rims[j - 1] + rims[j]) / 2;
-        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight ? 1 : 0);
+        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight && !obstacles.grid ? 1 : 0);
       }
+    }
+    if (straight && obstacles.grid) {
+      // Keep paired masks centered unless that would cover an arrow tip.
+      const middle = Math.max(low, Math.min(high, (min + max) / 2));
+      tryAt(horizontal ? middle : x, horizontal ? y : middle, 0);
     }
     tryAt(x, y, 0);
     if (high > low && (high - low >= 28 || straight || !results.length)) {
@@ -128,13 +135,14 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   return results.filter(clearOfCorners).sort((a, b) => a.cost - b.cost);
 }
 
-function axisTracks(cards, horizontal) {
+function axisTracks(cards, horizontal, grid) {
   const tracks = new Set();
+  const offsets = horizontal ? (grid ? [26, 40, 54, 68] : [20, 35, 50, 65]) : (grid ? [26, 40, 54] : [20, 40, 54]);
   for (const c of cards) {
     const start = horizontal ? c.y : c.x;
     const end = horizontal ? c.bottom : c.x + c.width;
-    for (const d of (horizontal ? [20, 35, 50, 65] : [20, 40, 54])) {
-      tracks.add(start - d);
+    for (const d of offsets) {
+      if (start - d >= 12) tracks.add(start - d);
       tracks.add(end + d);
     }
   }
@@ -143,14 +151,14 @@ function axisTracks(cards, horizontal) {
 
 // Retain a tight lane when a row track just misses a rim. Move only the
 // nearest track to each clearance limit so other port choices keep their rank.
-function stepTracks(tracks, frames) {
+function stepTracks(tracks, frames, clearance) {
   if (!frames.length) return tracks;
   return new Set(tracks.map(track => {
     let y = track;
     for (const frame of frames) {
       const bottom = frame.y + frame.height;
-      if (y < frame.y) y = Math.min(y, frame.y - BYPASS_CLEARANCE);
-      else if (y > bottom) y = Math.max(y, bottom + BYPASS_CLEARANCE);
+      if (y < frame.y) y = Math.min(y, frame.y - clearance);
+      else if (y > bottom) y = Math.max(y, bottom + clearance);
     }
     const shift = Math.abs(y - track);
     return shift && tracks.some(t => Math.abs(t - y) < shift) ? track : y;
@@ -186,7 +194,12 @@ function routes(a, b, label, scene, edge, paired) {
   const faces = verticalPorts(a, b);
   // Mirror the two shafts across the card centre. The middle port would
   // displace a wide reply caption to the very end of the opposite shaft.
-  const preferred = paired ? -dy * Math.round(a.width / 3) : 0;
+  // A grid pair has space reserved across its column. Keep wide
+  // captions inside that column even when it sits against a frame.
+  const pairOffset = paired && scene.grid
+    ? Math.max(a.width / 4, (label.width + gridStationGaps.border) / 2)
+    : Math.round(a.width / 3);
+  const preferred = paired ? -dy * pairOffset : 0;
   const sideOffset = paired && !dy ? dx * Math.min(faces[1], label.height / 2 + 4) : 0;
   const sideEntry = paired && [a, b].some(c => scene.peers.get(c.id).some(p => p.cy === c.cy));
   const portCost = ([x, y], card) => x === card.x || x === card.x + card.width
@@ -194,6 +207,12 @@ function routes(a, b, label, scene, edge, paired) {
 
   function offer(points, penalty = 0) {
     if (!exits(points[0], points[1], a) || !exits(points.at(-1), points.at(-2), b)) return;
+    // Grid columns can differ in width. A mirrored corner port on the
+    // wider card must not land outside the narrower card's face.
+    if (scene.grid && [a, b].some((box, i) => {
+      const [x, y] = i ? points.at(-1) : points[0];
+      return x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height;
+    })) return;
     let length = 0;
     const segments = [];
     const bounds = rect(Infinity, Infinity, -Infinity, -Infinity);
@@ -210,7 +229,7 @@ function routes(a, b, label, scene, edge, paired) {
         const source = c.left === a.x && c.top === a.y;
         const target = c.left === b.x && c.top === b.y;
         if ((i === 1 && source) || (i === points.length - 1 && target)) continue;
-        if (near(c, s, source || target ? 10 : BYPASS_CLEARANCE)) return;
+        if (near(c, s, !scene.grid && (source || target) ? 10 : scene.bypassClearance)) return;
       }
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
@@ -221,6 +240,7 @@ function routes(a, b, label, scene, edge, paired) {
       bounds.bottom = Math.max(bounds.bottom, s.bottom);
       segments.push(s);
     }
+    if (bounds.left < scene.minLeft || bounds.top < scene.minTop) return;
     const slots = stations(segments, label, scene, pinned && labelPoint(edge, points), paired, sideEntry);
     if (!slots.length) return;
     const bends = points.length - 2;
@@ -272,11 +292,41 @@ function routes(a, b, label, scene, edge, paired) {
   }
   const xTracks = scene.xTracks.filter(x => dx ? (x - sx) * dx > 0 && (ex - x) * dx > 0 : Math.abs(x - a.cx) < a.width / 2 + 80);
   const yTracks = scene.yTracks.filter(y => dy ? (y - sy) * dy > 0 && (ey - y) * dy > 0 : Math.abs(y - a.cy) < a.height / 2 + 80);
-  const walls = scene.frames.filter(f => !shared.includes(f)
+  let elbowTracks = scene.xTracks;
+  const rankGap = Math.abs(a.rank - b.rank);
+  if (!dy && shared.length && !pinned) {
+    const between = p => (p.cx - a.cx) * (p.cx - b.cx) < 0;
+    // At a fork the side caption may fit only in the middle of the
+    // gutter. Give the longer link a way around the nearer branch.
+    const [branch] = scene.peers.get(a.id).filter(p => p.rank === a.rank && between(p))
+      .sort((p, q) => dx * (p.cx - q.cx));
+    if (branch && label) elbowTracks = [...scene.xTracks, (a.cx + branch.cx) / 2];
+    // A same-tier link can close a cycle around a common dependency.
+    // The usual near-row tracks cut across one of its approaches.
+    for (const peer of scene.peers.get(b.id)) {
+      if (peer.rank !== b.rank + 1 || !between(peer) || shared.some(f => f.wraps.includes(peer.id))) continue;
+      if (scene.peers.get(peer.id).some(p => p.rank === b.rank && between(p))) {
+        yTracks.push(peer.y + peer.height + outerGap);
+      }
+    }
+  }
+  const canBypass = scene.outerLane && dx && !pinned && !shared.length;
+  // A second peer in the same row may occupy the direct elbow. Try
+  // facing both ports toward the gap just beyond that peer's row.
+  if (canBypass && rankGap === 1) for (const card of [a, b]) {
+    const between = scene.peers.get(card.id).some(p => p.rank === card.rank && (p.cx - a.cx) * (p.cx - b.cx) < 0);
+    if (!between) continue;
+    const sign = card === a ? -dy : dy;
+    for (const y of scene.yTracks) {
+      const distance = (y - card.cy) * sign - card.height / 2;
+      if (distance > 0 && distance < 80) yTracks.push(y);
+    }
+  }
+  const walls = scene.frames.filter(f => (scene.grid || !shared.includes(f))
     && f.x < Math.max(a.cx, b.cx) && f.x + f.width > Math.min(a.cx, b.cx));
-  for (const y of stepTracks(yTracks, walls)) {
-    const from = dy || Math.sign(y - a.cy);
-    const to = -dy || from;
+  for (const y of stepTracks(yTracks, walls, scene.bypassClearance)) {
+    const from = Math.sign(y - a.cy);
+    const to = Math.sign(y - b.cy);
     for (const x of xs) for (const u of xs) {
       if ((x * dx < 0 || u * dx < 0) && x && u) continue;
       if (!dx && (x === -u || Math.abs(x + u) > a.width - 45)) continue;
@@ -298,7 +348,7 @@ function routes(a, b, label, scene, edge, paired) {
       const dist = Math.abs(y - start.cy) - start.height / 2;
       return dist < 84 && dist > 14 && (!up || (y - start.cy) * up > 0);
     });
-    for (const x of scene.xTracks) {
+    for (const x of elbowTracks) {
       const dist = Math.abs(x - end.cx) - end.width / 2;
       if (dist < 16 || dist > 66 || (end.cx - x) * sign < 0) continue;
       for (const y of nearTracks) {
@@ -336,7 +386,8 @@ function routes(a, b, label, scene, edge, paired) {
     const points = [[from, port], [from, y], [x, y], [x, end.cy], [to, end.cy]];
     offer(flip ? points.reverse() : points);
   }
-  if (scene.outerLane && dx && !pinned && !shared.length && Math.abs(a.rank - b.rank) === 1) {
+  if (canBypass && (rankGap === 1 || (rankGap === 2 && scene.frames.some(f =>
+    f.y > Math.min(a.cy, b.cy) && f.y + f.height < Math.max(a.cy, b.cy))))) {
     outside(a, b, false);
     outside(b, a, true);
   }
@@ -359,7 +410,7 @@ function routes(a, b, label, scene, edge, paired) {
     }
   }
   // Allow a bypass around an intervening rank.
-  if (Math.abs(a.rank - b.rank) >= 2) {
+  if (rankGap >= 2) {
     // A busy diagonal may need one track beyond an outside peer.
     // Aligned endpoints can bypass the intervening card in their own
     // column's side lanes, without encircling the peer.
@@ -394,10 +445,10 @@ function side(tip, next) {
   return tip[0] < next[0] ? 'right' : 'left';
 }
 
-function clearsFrameWalls({ segments }, edge, frames) {
+function clearsFrameWalls({ segments }, edge, { frames, bypassClearance, grid }) {
   return frames.every(frame => {
     const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
-    if (from && to) return true;
+    if (from && to && !grid) return true;
     return segments.every(s => {
       if (s.vertical ? s.bottom <= frame.y || s.top >= frame.y + frame.height
           : s.right <= frame.x || s.left >= frame.x + frame.width) return true;
@@ -405,30 +456,35 @@ function clearsFrameWalls({ segments }, edge, frames) {
         : Math.min(s.top - frame.y, frame.y + frame.height - s.top);
       // Only an endpoint can enter this frame. Its approach must be
       // clearly inside or outside, never along the edge of the wall.
-      return inset <= -BYPASS_CLEARANCE || ((from || to) && inset >= BYPASS_CLEARANCE);
+      return inset <= -bypassClearance || ((from || to) && inset >= BYPASS_CLEARANCE);
     });
   });
 }
 
-export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames) {
+export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, frames) {
   const peers = new Map([...boxes.keys()].map(id => [id, []]));
   for (const { from, to } of edges) {
     peers.get(from).push(boxes.get(to));
     peers.get(to).push(boxes.get(from));
   }
-  // Two edges cannot leave through the same port. All cards have the
-  // same width, but a shorter neighbor may introduce extra side ports.
+  // Two edges cannot leave through the same port. A shorter neighbor
+  // may introduce extra side ports.
   // Leave overloaded tiers to the bank router before searching for paths.
   for (const [id, neighbors] of peers) {
     const box = boxes.get(id);
     const sides = new Set(neighbors.flatMap(peer => verticalPorts(box, peer)));
     if (neighbors.length > 2 * (horizontalPorts(box, 1).length + sides.size)) return;
   }
+  const obstacleState = obstacles(boxes, frames, grid);
   const scene = {
-    ...obstacles(boxes, frames),
+    ...obstacleState,
+    minLeft: Math.max(0, Math.min(12, ...obstacleState.cards.map(c => c.left))),
+    minTop: Math.max(0, Math.min(12, ...obstacleState.cards.map(c => c.top))),
+    grid,
+    bypassClearance: grid ? OUTLINE_RUN_GAP + 1 : BYPASS_CLEARANCE,
     peers,
-    xTracks: axisTracks(boxes.values(), false),
-    yTracks: axisTracks(rows, true),
+    xTracks: axisTracks(boxes.values(), false, grid),
+    yTracks: axisTracks(rows, true, grid),
   };
   if (outerLane) {
     scene.outerLane = {
@@ -445,7 +501,7 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     const label = stations?.get(edge) ?? labelStation(edge, !narrow && span < 204 ? span : 0);
     // Even a wide gutter can lose both side slots to the frame rims.
     // Reserve aligned request and reply captions on their own shafts.
-    const tightRow = a.cy === b.cy && (narrow || frames.some(f => f.wraps.includes(a.id) !== f.wraps.includes(b.id)));
+    const tightRow = a.cy === b.cy && (grid || narrow || frames.some(f => f.wraps.includes(a.id) !== f.wraps.includes(b.id)));
     const paired = (a.cx === b.cx || tightRow) && hasReplyCaption(edge, edges);
     const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
@@ -454,10 +510,10 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
   if (!assignRoutes(plan, peers)) return;
   // Removing alternatives changes hub priority. Preserve a clear assignment
   // and only reallocate ports if an actual bypass borrows a frame's inset.
-  if (scene.frames.length && plan.some(p => !clearsFrameWalls(p.choice, p.edge, scene.frames))) {
+  if (scene.frames.length && plan.some(p => !clearsFrameWalls(p.choice, p.edge, scene))) {
     for (const item of plan) {
       item.choice = null;
-      item.routes = item.routes.filter(r => clearsFrameWalls(r, item.edge, scene.frames));
+      item.routes = item.routes.filter(r => clearsFrameWalls(r, item.edge, scene));
       if (!item.routes.length) return;
     }
     if (!assignRoutes(plan, peers)) return;

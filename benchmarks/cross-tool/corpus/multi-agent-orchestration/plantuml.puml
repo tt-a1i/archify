@@ -1,0 +1,24 @@
+@startuml
+title Multi-Agent Orchestration
+left to right direction
+rectangle "Task Intake" as task_in
+rectangle "Planner Agent" as planner
+rectangle "Synthesizer" as synthesizer
+rectangle "Research Agent" as researcher
+rectangle "Coding Agent" as coder
+rectangle "Review Agent" as reviewer
+rectangle "Policy Gate" as policy
+rectangle "Test Sandbox" as sandbox
+rectangle "Final Report" as final_out
+task_in --> planner : parse goal
+planner --> researcher : gather facts
+planner --> coder : draft code
+researcher ..> coder : citations
+coder --> policy : check scope
+policy --> sandbox : allow exec
+sandbox --> reviewer : test logs
+reviewer --> coder : fix issues
+reviewer --> synthesizer : approved
+researcher ..> synthesizer : summary
+synthesizer --> final_out : publish
+@enduml

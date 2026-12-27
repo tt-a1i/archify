@@ -1,0 +1,19 @@
+flowchart LR
+  api_gw["API Gateway"]
+  checkout["Checkout Service"]
+  metrics["Prometheus"]
+  alertmgr["Alertmanager"]
+  pager["PagerDuty"]
+  runbook["Runbook Engine"]
+  slack["Incident Slack"]
+  status["Status Page"]
+  api_gw -->|gRPC order| checkout
+  checkout -.->|export 5xx| metrics
+  metrics -->|SLO breach| alertmgr
+  alertmgr -->|sev1 page| pager
+  alertmgr -->|open thread| slack
+  pager -->|trigger checks| runbook
+  runbook -.->|health probe| checkout
+  runbook -->|post diagnostics| slack
+  slack -->|update incident| status
+  pager -.->|ack status| slack

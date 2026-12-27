@@ -3,14 +3,13 @@ import SiteLayout from '../../layouts/SiteLayout.astro';
 import Navigation from '../../components/Navigation.astro';
 import { Content as English, getHeadings as englishHeadings } from '../../content/git-architecture-review.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../../content/git-architecture-review.zh.md';
-import head from '../../data/agent-diagrams-head.html?raw';
 import css from '../../styles/agent-diagrams.css?raw';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
 const sectionIds = ['review-pr', 'matrix', 'tool-inputs', 'selection-rule', 'limits'];
 const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
 ---
-<SiteLayout page="cases/git-architecture-review" lang={lang} head={head} css={css}>
+<SiteLayout page="cases/git-architecture-review" lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="cases/git-architecture-review" />
   <main class="agent-guide">
@@ -26,5 +25,5 @@ const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(
       <article class="article-body"><Content /></article>
     </div>
   </main>
-  <footer class="article-footer"><a href="compare.html">{lang === 'zh' ? '查看全部工具对比 →' : 'Compare all diagram tools →'}</a><a href="agent-diagrams.html#pr-diff">{lang === 'zh' ? '了解 archify-pr 变更图解 →' : 'Read the archify-pr guide →'}</a></footer>
+  <footer class="article-footer"><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex / Cursor 实战 →' : 'Claude Code, Codex & Cursor playbooks →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="compare.html">{lang === 'zh' ? '查看全部工具对比 →' : 'Compare all diagram tools →'}</a></footer>
 </SiteLayout>

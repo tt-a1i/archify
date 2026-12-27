@@ -11,18 +11,17 @@ const root = fileURLToPath(new URL('../archify/modules/code-analysis/', import.m
 const testFiles = fs.readdirSync(path.join(root, 'test'))
   .filter(file => file.endsWith('.test.mjs')).sort().map(file => path.join('test', file));
 
-// Node 22 file timings, longest suites first. Keep the Go and Rust users
-// together in the lighter column so only one CI machine cold-builds their
-// helpers. New files automatically join the alphabetical tail.
+// Each row fills shards 1, 2, 2, 1. Keep the Go and Rust consumers on
+// shard 2 so only one runner builds their helpers. Shard 1 checks generated
+// parsers and vendor bundles and runs extract-self, while self-check and
+// java-semantic move to shard 2 for balanced CPU time. Unlisted suites join
+// the alphabetical tail.
 const shardFirst = [
-  'extract-self', 'external-workflow', 'output-recovery', 'pull-request',
-  'duplicates', 'self-check', 'interactive', 'review',
-  'extract-py', 'change-question', 'verification', 'go-calls',
-  'rust-calls', 'duplicate-workflow', 'explain', 'task-command-shell',
-  'extract-regressions', 'check-coverage', 'task', 'comparability',
-  'java-projects', 'standalone', 'artifact-binding', 'extract-java',
-  'calls-java', 'cpp-analysis', 'ts-official-projects', 'duplicate-languages',
-  'go-module', 'external-serve-review', 'import-semantics', 'external-task',
+  'extract-self', 'external-workflow', 'go-calls', 'pull-request',
+  'review', 'rust-calls', 'output-recovery', 'change-question',
+  'interactive', 'duplicates', 'comparability', 'task',
+  'explain', 'duplicate-languages', 'self-check', 'check-coverage',
+  'task-command-shell', 'java-semantic', 'go-module', 'verification',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const parallelism = os.availableParallelism?.() ?? os.cpus().length;

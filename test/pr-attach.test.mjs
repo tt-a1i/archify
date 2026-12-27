@@ -314,7 +314,38 @@ test('cleanup failure after a comment upload deletes the temporary comment and r
     assert.ok(fs.existsSync(staging));
     assert.deepEqual(state.comments, []);
     const apiCalls = state.calls.filter(({ args }) => args[0] === 'api');
-    assert.deepEqual(apiCalls.map(({ args }) => args.slice(2)), [['DELETE', 'repos/acme/checkout/issues/comments/901', '--hostname', 'github.com']]);
+    assert.deepEqual(apiCalls.map(({ args }) => args.slice(2)), [
+      ['GET', 'repos/acme/checkout/issues/comments/901', '--hostname', 'github.com'],
+      ['DELETE', 'repos/acme/checkout/issues/comments/901', '--hostname', 'github.com'],
+    ]);
+  } finally {
+    fs.rmSync = remove;
+    if (staging) remove(staging, { recursive: true, force: true });
+  }
+});
+
+test('cleanup failure after a body upload still restores the original body', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'] });
+  const { gh: fake, state } = fakeGh({ body: HAND_WRITTEN });
+  let staging;
+  const gh = (request) => {
+    const index = request.args.indexOf('--attach');
+    if (index !== -1) staging = path.dirname(path.dirname(request.args[index + 1]));
+    return fake(request);
+  };
+  const remove = fs.rmSync;
+  fs.rmSync = (file, options) => {
+    if (file === staging) throw Object.assign(new Error('injected busy staging directory'), { code: 'EBUSY' });
+    return remove(file, options);
+  };
+  try {
+    await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', target: 'body', receipt: receiptPath, gh }), error => {
+      assert.equal(error.code, 'pr-attach/staging-cleanup-failed');
+      assert.equal(error.stage, 'cleanup');
+      assert.equal(error.rollback.restored, true);
+      return true;
+    });
+    assert.equal(state.body, HAND_WRITTEN);
   } finally {
     fs.rmSync = remove;
     if (staging) remove(staging, { recursive: true, force: true });
@@ -433,6 +464,41 @@ test('attach --target comment deletes its temporary comment when mapping fails',
   assert.equal(state.comments.length, 0);
 });
 
+test('attach --target comment deletes its temporary comment if final PATCH commits before failing, while preserving concurrent human edits', async () => {
+  const { receiptPath } = receiptFixture({ views: ['topology'] });
+  const base = fakeGh();
+  const gh = (call) => {
+    if (call.args[0] === 'api' && call.args.includes('PATCH')) {
+      // Simulate GitHub saving the final pack body before the connection drops.
+      base.gh(call);
+      return { status: 1, stdout: '', stderr: 'connection reset after PATCH' };
+    }
+    return base.gh(call);
+  };
+  await assert.rejects(
+    attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, target: 'comment', gh }),
+    (error) => error.code === 'pr-attach/gh-failed' && error.stage === 'write' && error.rollback.deletedComment === 901,
+  );
+  assert.equal(base.state.comments.length, 0);
+
+  // If a human edited the temporary comment concurrently when PATCH fails, rollback preserves it.
+  const humanEdited = fakeGh();
+  const humanBody = 'Human reviewer reply added concurrently.';
+  const ghRace = (call) => {
+    if (call.args[0] === 'api' && call.args.includes('PATCH')) {
+      humanEdited.state.comments[0].body = humanBody;
+      return { status: 1, stdout: '', stderr: 'HTTP 502' };
+    }
+    return humanEdited.gh(call);
+  };
+  await assert.rejects(
+    attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, target: 'comment', gh: ghRace }),
+    (error) => error.code === 'pr-attach/gh-failed' && error.stage === 'write' && error.rollback.deletedComment === null && error.rollback.reason === 'concurrent-edit',
+  );
+  assert.equal(humanEdited.state.comments.length, 1);
+  assert.equal(humanEdited.state.comments[0].body, humanBody);
+});
+
 test('attach preflight blocks oversized and excessive attachments, old gh, missing auth and bad references', async () => {
   const oversized = receiptFixture({ views: ['big'], bytes: 5 * 1024 * 1024 });
   const { gh, state } = fakeGh();
@@ -538,24 +604,49 @@ test('attach ignores malformed metadata and untrusted cached URLs', async () => 
 });
 
 
-test('an unchanged-asset refresh restores its original body when the final write fails', async () => {
-  const { receiptPath } = receiptFixture();
+test('an unchanged-asset refresh restores its original body when the final write fails, without overwriting concurrent human edits', async () => {
+  const { dir, receiptPath } = receiptFixture();
   const { gh, state } = fakeGh({ body: HAND_WRITTEN });
   await attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh });
   const original = state.body;
+  // Mutate the markdown slightly so the refresh writes a genuinely different body.
+  const markdownPath = path.join(dir, 'pr-pack.md');
+  const revisedDraft = fs.readFileSync(markdownPath, 'utf8').trimEnd().replace('## Ledger rollout', '## Ledger rollout v2');
+  fs.writeFileSync(markdownPath, `${revisedDraft}\n`);
+  const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+  receipt.markdown.sha256 = sha256(revisedDraft);
+  fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+
   state.calls.length = 0;
   let failed = false;
-  const failOnce = (call) => {
+  const failAfterCommit = (call) => {
     if (!failed && call.args.slice(0, 2).join(' ') === 'pr edit') {
       failed = true;
-      state.body = 'partially updated body';
+      state.body = call.input;
       return { status: 1, stdout: '', stderr: 'connection lost after write' };
     }
     return gh(call);
   };
-  await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh: failOnce }), (error) => error.code === 'pr-attach/write-failed' && error.rollback.restored);
+  await assert.rejects(attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh: failAfterCommit }), (error) => error.code === 'pr-attach/write-failed' && error.rollback.restored);
   assert.equal(state.body, original);
   assert.equal(state.calls.some((call) => call.args.includes('--attach')), false);
+
+  // If a human concurrently edited the body before the failed write rolls back, preserve the human edit.
+  const humanEdit = `${HAND_WRITTEN}\nReviewer note added concurrently.\n`;
+  let raced = false;
+  const failWithConcurrentHumanEdit = (call) => {
+    if (!raced && call.args.slice(0, 2).join(' ') === 'pr edit') {
+      raced = true;
+      state.body = humanEdit;
+      return { status: 1, stdout: '', stderr: 'HTTP 502' };
+    }
+    return gh(call);
+  };
+  await assert.rejects(
+    attachPrPack({ pullRequest: '42', repo: 'acme/checkout', receipt: receiptPath, gh: failWithConcurrentHumanEdit }),
+    (error) => error.code === 'pr-attach/write-failed' && error.rollback.restored === false && error.rollback.reason === 'concurrent-edit',
+  );
+  assert.equal(state.body, humanEdit);
 });
 
 test('a generic story pack built with --platform github passes attach preflight and pins gh lookups to github.com', async () => {

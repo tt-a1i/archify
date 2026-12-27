@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "kafka-retry-dlq",
+  "title": "Kafka Retry Topics and DLQ",
+  "description": "Event-driven billing consumer with tiered retry topics, dead-letter queue, alerting, and database commit.",
+  "diagramFamily": "dataflow",
+  "difficulty": "hard",
+  "nodes": [
+    {
+      "id": "producer",
+      "label": "Order Producer"
+    },
+    {
+      "id": "main_topic",
+      "label": "orders.events"
+    },
+    {
+      "id": "consumer",
+      "label": "Billing Consumer"
+    },
+    {
+      "id": "retry_5s",
+      "label": "orders.retry.5s"
+    },
+    {
+      "id": "retry_1m",
+      "label": "orders.retry.1m"
+    },
+    {
+      "id": "dlq",
+      "label": "orders.dlq"
+    },
+    {
+      "id": "ops",
+      "label": "On-Call Alert"
+    },
+    {
+      "id": "db",
+      "label": "Billing DB"
+    }
+  ],
+  "edges": [
+    {
+      "from": "producer",
+      "to": "main_topic",
+      "label": "publish event"
+    },
+    {
+      "from": "main_topic",
+      "to": "consumer",
+      "label": "consume batch"
+    },
+    {
+      "from": "consumer",
+      "to": "db",
+      "label": "commit charge"
+    },
+    {
+      "from": "consumer",
+      "to": "retry_5s",
+      "label": "transient fail"
+    },
+    {
+      "from": "retry_5s",
+      "to": "consumer",
+      "label": "requeue 5s"
+    },
+    {
+      "from": "retry_5s",
+      "to": "retry_1m",
+      "label": "still failing"
+    },
+    {
+      "from": "retry_1m",
+      "to": "consumer",
+      "label": "requeue 1m"
+    },
+    {
+      "from": "retry_1m",
+      "to": "dlq",
+      "label": "max retries"
+    },
+    {
+      "from": "dlq",
+      "to": "ops",
+      "label": "page on-call"
+    }
+  ]
+}

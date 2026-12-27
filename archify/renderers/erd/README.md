@@ -20,13 +20,15 @@ node archify/scripts/check-render-output.mjs output.html
 
 ## Input
 
-ERD JSON files must set:
+Start with [orders.erd.json](../../examples/orders.erd.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Add at least one entity to `entities`.
 
 ```json
 {
   "schema_version": 1,
   "diagram_type": "erd",
-  "meta": { "title": "Order management schema" },
+  "meta": { "title": "Order management schema", "output": "orders.html" },
   "entities": [],
   "relationships": [],
   "cards": []
@@ -89,9 +91,8 @@ spreading on a shared entity, the endpoint-side contract, the route-rhythm
 floors, and the universal Clean Flow gate. The ERD is a caller, not a fork: it
 passes `sideFor`, `maxPortSpacing`, `preferredCandidates`, and
 `compositionFloors: false`, and reads the planning-free `inferredSides` and the
-`ports` map. Each option is inert when omitted, which is how architecture and
-lifecycle keep their routing byte for byte. Five differences are specific to this
-renderer:
+`ports` map. Architecture also supplies `sideFor` and `preferredCandidates`
+when needed. Five differences are specific to ERD rendering:
 
 - Endpoints resolve horizontal-first, like every other non-architecture type: a
   relationship leaves and enters on the left/right whenever the tables sit side

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { FULL_SHA_RE, hasRepositoryEvidence, runGit, verifyRepositorySourceAnchors } from '../renderers/shared/repository-evidence.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { PrPackError, failPrPack as fail, packDiagnostic } from './errors.mjs';
-import { resolveStorySteps, validatePrStory } from './story-svg.mjs';
+import { resolveStorySteps, validatePrStory } from './story-model.mjs';
 
 export { PrPackError, packDiagnostic };
 export const PACK_PLATFORMS = ['github', 'gitlab', 'generic'];
@@ -32,7 +32,7 @@ function schemaFailure(error, stage, subject) {
 
 // Loads the manifest, validates it against the precompiled pr-pack schema,
 // and validates every referenced diagram against its own diagram schema.
-export function loadPrPack(manifestInput) {
+export function loadPrPack(manifestInput, { skipLocalStorySources = false } = {}) {
   const manifestPath = path.resolve(manifestInput);
   const manifestDir = path.dirname(manifestPath);
   const manifest = readJson(manifestPath, { stage: 'manifest', subject: { manifest: manifestPath } });
@@ -93,7 +93,7 @@ export function loadPrPack(manifestInput) {
     platform: manifest.platform || 'github',
     changeTableLimit: manifest.changeTableLimit || DEFAULT_CHANGE_TABLE_LIMIT,
   };
-  if (pack.story) validatePrStory(pack.story, pack, { manifestDir });
+  if (pack.story) validatePrStory(pack.story, pack, { manifestDir: skipLocalStorySources ? null : manifestDir });
   return pack;
 }
 

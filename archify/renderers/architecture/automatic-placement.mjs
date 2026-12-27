@@ -237,16 +237,20 @@ function directedRelationships(items, edges, orderFrames) {
   return { outgoing, incoming, neighbors };
 }
 
-// A depth-first walk ignores edges that return to an active ancestor for ranking.
-// Those relationships still reach the router with their original directions.
 function forwardOrder(items, incoming, outgoing) {
   const roots = items.filter((item) => incoming.get(item).length === 0);
   const feedbackTargets = items.filter((item) => incoming.get(item).length > 0
     && incoming.get(item).every((edge) => edge.variant === 'dashed'));
+  return depthFirstOrder([...roots, ...feedbackTargets, ...items], outgoing, edge => edge.to);
+}
+
+// A depth-first walk ignores edges that return to an active ancestor for ranking.
+// Those relationships still reach the router with their original directions.
+export function depthFirstOrder(starts, outgoing, target) {
   const state = new Map();
   const backward = new Set();
   const finished = [];
-  for (const root of [...roots, ...feedbackTargets, ...items]) {
+  for (const root of starts) {
     if (state.has(root)) continue;
     state.set(root, 'active');
     const stack = [{ item: root, next: 0 }];
@@ -260,10 +264,11 @@ function forwardOrder(items, incoming, outgoing) {
         continue;
       }
       const edge = edges[frame.next++];
-      if (state.get(edge.to) === 'active') backward.add(edge);
-      if (state.has(edge.to)) continue;
-      state.set(edge.to, 'active');
-      stack.push({ item: edge.to, next: 0 });
+      const to = target(edge);
+      if (state.get(to) === 'active') backward.add(edge);
+      if (state.has(to)) continue;
+      state.set(to, 'active');
+      stack.push({ item: to, next: 0 });
     }
   }
   return { order: finished.reverse(), backward };

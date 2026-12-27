@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,6 +42,7 @@ test('shared crossings retain actionable diagnostics in public compilation and l
     assert.equal(diagnostic.subject.id, 'ab');
     assert.equal(diagnostic.evidence.otherRelationship.id, 'ac');
     assert.deepEqual(diagnostic.evidence.point, [180, 165]);
+    assert.match(diagnostic.message, /adjust route\/via, bias, or channel coordinates/);
     assert.ok(diagnostic.supportedFixes.some(fix => /route\/via/.test(fix)));
 
     const input = path.join(dir, `${profile}.workflow.json`);
@@ -272,4 +273,62 @@ test('composition diagnostics name edges by their authored index', () => {
   assert.ok(diagnostic, JSON.stringify(compiled.receipt.diagnostics));
   const [first, second] = [...diagnostic.message.matchAll(/edges\[(\d+)\] id "([^"]+)"/g)].map(match => [Number(match[1]), match[2]]);
   for (const [index, id] of [first, second]) assert.equal(workflow.edges[index].id, id);
+});
+
+test('zero-pixel workflow validation preserves edge.role in short-trunk corridor checks', async () => {
+  const { createWorkflowValidation } = await import('../archify/renderers/workflow/workflow-validation.mjs');
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Role guard', output: 'role-guard.html', quality_profile: 'standard' },
+    lanes: [{ id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }],
+    nodes: [
+      { id: 'src', lane: 'top', col: 0, type: 'backend', label: 'Src' },
+      { id: 'dst1', lane: 'top', col: 1, type: 'backend', label: 'Dst1' },
+      { id: 'dst2', lane: 'bottom', col: 1, type: 'backend', label: 'Dst2' },
+    ],
+    edges: [
+      { id: 'e1', from: 'src', to: 'dst1', role: 'branch' },
+      { id: 'e2', from: 'src', to: 'dst2', role: 'return' },
+    ],
+  };
+  const nodeMap = new Map(workflow.nodes.map((n, i) => [n.id, { ...n, x: i === 0 ? 40 : 200, y: i === 2 ? 180 : 60, width: 80, height: 48, cx: i === 0 ? 80 : 240, cy: i === 2 ? 204 : 84 }]));
+  const paths = new Map([
+    [workflow.edges[0], { points: [[120, 84], [140, 84], [200, 84]] }],
+    [workflow.edges[1], { points: [[120, 84], [140, 84], [140, 204], [200, 204]] }],
+  ]);
+  const makeValidator = (wf, edgePaths) => {
+    const workflowDiagnostics = [];
+    const validator = createWorkflowValidation({
+      workflow: wf, qualityResolvedWorkflow: wf, resolvedQualityProfile: 'standard',
+      layout: { laneX: 40, laneY: 40, laneW: 320, laneH: 100, laneGap: 20, laneTitleH: 24, colXs: [80, 240], nodeW: 80, nodeH: 48 },
+      laneHeight: () => 100, laneGroupHeaderH: () => 0, laneTop: i => 40 + i * 120, legendY: 270,
+      nodeTextFit: new Map(), nodes: nodeMap,
+      sourceIndexes: { lanes: new Map(wf.lanes.map((l, i) => [l, i])), nodes: new Map(wf.nodes.map((n, i) => [n, i])), edges: new Map(wf.edges.map((e, i) => [e, i])) },
+      workflowCompositionFrames: () => [], phaseSpan: () => null,
+      workflowDiagnostics, discoverFixes: false, workflowSceneLabelObstacles: () => [],
+    }, {
+      edgeSides: () => ({ fromSide: 'right', toSide: 'left' }),
+      pathFor: e => edgePaths.get(e),
+      labelRectFor: () => null,
+    }, {
+      acceptsFix: () => false, compileLabelRepair: () => ({ ok: false }),
+      verifiedEndpointFixes: () => [], enforceLegacyColumnCapacity: () => {},
+      hasCompleteMeasuredPlan: () => true,
+    });
+    return { validator, workflowDiagnostics };
+  };
+  const mismatched = makeValidator(workflow, paths);
+  mismatched.validator.validateWorkflow();
+  const mismatchedCorridors = mismatched.workflowDiagnostics.filter(d => d.code === 'composition/ambiguous-corridor');
+  assert.equal(mismatchedCorridors.length, 1, 'mismatched roles must not share a short trunk');
+  assert.doesNotMatch(mismatchedCorridors[0].message, /\b(via|channelX|channelY)\b/);
+  const matched = { ...workflow, edges: workflow.edges.map(e => ({ ...e, role: 'branch' })) };
+  const matchedPaths = new Map([
+    [matched.edges[0], paths.get(workflow.edges[0])],
+    [matched.edges[1], paths.get(workflow.edges[1])],
+  ]);
+  const sameRole = makeValidator(matched, matchedPaths);
+  sameRole.validator.validateWorkflow();
+  assert.equal(sameRole.workflowDiagnostics.filter(d => d.code === 'composition/ambiguous-corridor').length, 0,
+    'matching roles may share a short 20px trunk');
 });

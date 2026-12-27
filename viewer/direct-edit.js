@@ -69,6 +69,9 @@
         return title ? title.textContent : document.title;
       }
       function edgeId(el) { return el.dataset.edgeId || el.dataset.edgeKey; }
+      // A label plate can be indexed without a matching route. An empty
+      // points list is valid when we can measure the path itself.
+      function hasRoute(edge) { return edge?.path && Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll('g[data-node-id]').forEach(el => {
           const card = el.querySelector(':scope > rect[data-animate="node"], :scope > rect[class*="c-"]:not(.c-mask)');
@@ -162,24 +165,59 @@
           }
         });
       }
-      // A connector junction dot marks where two routes leave one shared
-      // stem. Once a member route moves the stem no longer exists, so the dot
-      // stays hidden until every member returns to its authored geometry.
+      // Lifecycle buses also depend on routes passing through a junction.
+      // A crossing is not a junction: at least one route must turn here,
+      // and the bus must still continue on both sides.
+      function lifecycleJunctionAttached(dot, bus) {
+        const x = Number(dot.getAttribute('cx')), y = Number(dot.getAttribute('cy'));
+        let left = false, right = false, stem = false;
+        const near = (a, b) => Math.abs(a - b) < 0.01;
+        for (const edge of bus) {
+          const points = edge.path.dataset.compositionPoints.split(';').map(pair => pair.split(',').map(Number));
+          let previousAxis;
+          for (let i = 1; i < points.length; i++) {
+            const [ax, ay] = points[i - 1], [bx, by] = points[i];
+            const sameX = near(ax, bx), sameY = near(ay, by);
+            if (sameX && sameY) continue;
+            const axis = sameY ? 'horizontal' : sameX ? 'vertical' : null;
+            if (axis === 'horizontal' && near(ay, y) && near(by, y) &&
+                Math.min(ax, bx) <= x + 0.01 && Math.max(ax, bx) >= x - 0.01) {
+              left ||= Math.min(ax, bx) < x - 0.01;
+              right ||= Math.max(ax, bx) > x + 0.01;
+            }
+            if (axis && previousAxis && axis !== previousAxis && near(ax, x) && near(ay, y)) stem = true;
+            previousAxis = axis;
+          }
+          if (left && right && stem) return true;
+        }
+        return false;
+      }
       function indexJunctions() {
         const byKey = new Map();
-        edges.forEach(edge => edge.parts.forEach(part => {
-          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
-        }));
+        const buses = new Map();
+        edges.forEach(edge => {
+          edge.parts.forEach(part => {
+            if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+          });
+          const bus = edge.path?.dataset.compositionJunction;
+          if (bus && edge.points.length) {
+            if (!buses.has(bus)) buses.set(bus, []);
+            buses.get(bus).push(edge);
+          }
+        });
         svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
           const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
-          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+          if (!members.length) return;
+          const bus = dot.hasAttribute('data-lifecycle-junction') && buses.get(members[0].path?.dataset.compositionJunction);
+          junctions.push({ dot, members, bus, visibility: dot.getAttribute('visibility') });
         });
       }
       function syncJunctions() {
-        for (const { dot, members, visibility } of junctions) {
-          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
-            || (edge.frame && edge.frame.offset !== origin));
-          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        const moved = edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin ||
+          (edge.frame && edge.frame.offset !== origin);
+        for (const { dot, members, bus, visibility } of junctions) {
+          const detached = bus ? bus.some(moved) && !lifecycleJunctionAttached(dot, bus) : members.some(moved);
+          restore(dot, 'visibility', detached ? 'hidden' : visibility);
         }
       }
       function syncComposites(routes) {
@@ -483,6 +521,7 @@
         node.sublabel.added = true;
       }
       function createEdgeLabel(edge) {
+        if (!hasRoute(edge)) return;
         const part = edge.parts[0];
         const plate = shape('g', { 'data-detail': 'context' });
         for (const name of ['data-edge-from', 'data-edge-to', 'data-edge-key', 'data-edge-id', 'data-tree-ancestors']) {
@@ -572,11 +611,12 @@
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
           const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          const icon = tile?.firstElementChild;
           if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = {
               y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
-              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+              tag: tag?.getAttribute('y'), icon: icon?.getAttribute('transform')
             };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
@@ -589,8 +629,11 @@
             if (tile) {
               restore(tile, 'data-detail-anchor', anchor);
               // Reading depth owns the wrapper transform, including during edit.
-              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
-              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+              if (icon) {
+                const shift = 'translate(0 ' + (y - node.rows.y) + ')';
+                const transform = node.rows.icon;
+                restore(icon, 'transform', reset ? transform : shift + (transform ? ' ' + transform : ''));
+              }
             }
             if (tag) {
               const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
@@ -657,8 +700,11 @@
       }
       function refreshDescription(node) {
         const title = node.el.querySelector(':scope > title');
+        const currentTitle = Archify.hoverTooltips && typeof Archify.hoverTooltips.titleText === 'function'
+          ? Archify.hoverTooltips.titleText(node.el)
+          : (title && title.textContent);
         if (!node.description) node.description = {
-          title: title && title.textContent, aria: node.el.getAttribute('aria-label'),
+          title: currentTitle, aria: node.el.getAttribute('aria-label'),
           evidence: node.el.getAttribute('data-source-evidence-original-label')
         };
         const fields = [node.label, node.sublabel].filter(Boolean).map(field => [field.original, node.state[field.key]]);
@@ -686,7 +732,12 @@
           }
           return out + source.slice(start);
         }
-        if (title) title.textContent = describe(node.description.title);
+        const nextTitle = describe(node.description.title);
+        if (Archify.hoverTooltips && typeof Archify.hoverTooltips.setTitleText === 'function') {
+          Archify.hoverTooltips.setTitleText(node.el, nextTitle);
+        } else if (title) {
+          title.textContent = nextTitle;
+        }
         restore(node.el, 'aria-label', describe(node.description.aria));
         restore(node.el, 'data-source-evidence-original-label', describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);
@@ -863,7 +914,7 @@
           if (!record(entries)) return null;
           for (const [id, fields] of Object.entries(entries)) {
             const owner = collection.get(id);
-            if (!owner || !record(fields) || (collection === edges && !owner.path)) return null;
+            if (!owner || !record(fields) || (collection === edges && !hasRoute(owner))) return null;
             for (const [key, value] of Object.entries(fields)) {
               if (!Object.hasOwn(owner.base, key)) return null;
               if (key === 'dx' || key === 'dy') {
@@ -1088,6 +1139,7 @@
         refreshSelection();
       }
       function selectEdge(edge) {
+        if (!hasRoute(edge)) return clearSelection();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -1174,7 +1226,9 @@
         const toggle = node && event.shiftKey && selection.has(node);
         if (node && !selection.has(node)) selectNodes(event.shiftKey ? [...selection, node] : [node], node);
         else if (node) node.el.focus({ preventScroll: true });
-        const inverse = svg.getScreenCTM().inverse();
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
         const start = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
         drag = {
           node, toggle, inverse, start, scale: 1 / Math.hypot(inverse.a, inverse.b),
@@ -1275,7 +1329,9 @@
       function edgeRect(edge) {
         if (edge.plate?.isConnected && edge.pill) return edge.pill.getBoundingClientRect();
         const path = edge.path;
-        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        const matrix = path.getScreenCTM();
+        if (!matrix) return path.getBoundingClientRect();
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
         return new DOMRect(mid.x - 4, mid.y - 4, 8, 8);
       }
       function positionEditor() {
@@ -1339,11 +1395,12 @@
           const anchor = text.isConnected ? text : owner.el || owner.path;
           const style = getComputedStyle(anchor);
           const matrix = anchor.getScreenCTM();
+          const scale = matrix ? Math.hypot(matrix.c, matrix.d) : 1;
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
           input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * scale, compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';
           place(input, rect);
@@ -1449,6 +1506,7 @@
         event.preventDefault();
         event.stopPropagation();
         const { node, edge, field } = hit(event);
+        if (edge && !hasRoute(edge)) return;
         if (event.type === 'click' && event.detail !== 0) {
           if (fixedLayout && event.pointerType === 'touch') {
             if (edge) selectEdge(edge);

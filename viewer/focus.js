@@ -1313,6 +1313,9 @@
         while (nodeLayer && nodeLayer.parentNode && nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
         if (nodeLayer && nodeLayer.parentNode === svg) svg.insertBefore(relationshipHitOverlay, nodeLayer);
         else svg.appendChild(relationshipHitOverlay);
+        if (Archify.hoverTooltips && typeof Archify.hoverTooltips.sync === 'function') {
+          Archify.hoverTooltips.sync();
+        }
 
         relationshipHitOverlay.addEventListener('pointerdown', function (event) {
           if (event.target.closest('[data-relationship-hit-key]')) event.stopPropagation();

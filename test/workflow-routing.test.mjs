@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { alignedExitColumns } from '../archify/renderers/workflow/lane-channels.mjs';
-import { runRendererInProcess, skillRoot, tmp } from './helpers/cli.mjs';
+import { runRendererInProcess, skillRoot, tmp } from './helpers/renderer.mjs';
 
 async function checkedChoice(diagram) {
   const dir = fs.mkdtempSync(path.join(tmp, 'route-'));

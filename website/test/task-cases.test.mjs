@@ -7,15 +7,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
 import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
-import { galleryManifest, taskCases } from '../src/data/task-cases.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 import { canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { selectedArtifacts, validateTaskCases } from '../scripts/publish-seo.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
 const cloudflare = process.env.ARCHIFY_SITE_TARGET === 'cloudflare';
 const output = path.join(website, cloudflare ? 'dist-cloudflare' : 'dist');
+const galleryManifest = JSON.parse(fs.readFileSync(path.join(docs, 'gallery/manifest.json'), 'utf8'));
 const selected = selectedArtifacts(docs);
 const nodes = node => [node, ...(node.childNodes || []).flatMap(nodes)];
 const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
@@ -29,7 +30,7 @@ function rejects(records, pattern, artifacts = selected, root = docs) {
 test('task-case publication accepts the real bilingual Gallery bindings', () => {
   assert.equal(taskCases.length, 3);
   assert.deepEqual(taskCases.map(item => item.slug), ['cache-miss-flow', 'event-stream-delivery', 'checkout-request-waterfall']);
-  assert.equal(sitePages.filter(page => page.startsWith('cases/')).length, 18);
+  assert.equal(sitePages.filter(page => page.startsWith('cases/')).length, 21);
   validateTaskCases(clone(taskCases), clone(selected));
 });
 
@@ -93,7 +94,7 @@ test('task-case publication rejects changed artifact and source bytes before met
 
 test('all six built task answers publish static content, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
-  assert.equal(sitemapUrls.length, 296);
+  assert.equal(sitemapUrls.length, 141);
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
   assert.ok(!llms.includes('[[TASK_CASE_ANSWERS]]'));
   assert.ok(!sitemapUrls.some(url => /p99.*(?:task|answer)/.test(url)));

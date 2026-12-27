@@ -1,0 +1,246 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Checkout Retry Loop",
+    "quality_profile": "standard",
+    "output": "checkout-retry-loop.html"
+  },
+  "lanes": [
+    {
+      "id": "client",
+      "label": "Storefront & API"
+    },
+    {
+      "id": "payments",
+      "label": "Payment & Risk"
+    },
+    {
+      "id": "recovery",
+      "label": "Retry & Recovery",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "cart",
+    "order_api",
+    "idemp",
+    "fraud",
+    "gateway",
+    "ledger",
+    "confirm"
+  ],
+  "nodes": [
+    {
+      "id": "cart",
+      "lane": "client",
+      "col": 0,
+      "type": "frontend",
+      "label": "Cart Submit",
+      "sublabel": "customer click",
+      "width": 136
+    },
+    {
+      "id": "order_api",
+      "lane": "client",
+      "col": 1,
+      "type": "backend",
+      "label": "Order API",
+      "sublabel": "create pending",
+      "width": 136
+    },
+    {
+      "id": "confirm",
+      "lane": "client",
+      "col": 5,
+      "type": "backend",
+      "label": "Order Confirmed",
+      "sublabel": "receipt sent",
+      "width": 136
+    },
+    {
+      "id": "cancel",
+      "lane": "client",
+      "col": 3,
+      "type": "external",
+      "label": "Order Cancelled",
+      "sublabel": "release stock",
+      "width": 136
+    },
+    {
+      "id": "idemp",
+      "lane": "payments",
+      "col": 1,
+      "type": "security",
+      "label": "Idempotency Check",
+      "sublabel": "dedupe key",
+      "width": 136
+    },
+    {
+      "id": "fraud",
+      "lane": "payments",
+      "col": 2,
+      "type": "security",
+      "label": "Fraud Screen",
+      "sublabel": "risk score",
+      "width": 136
+    },
+    {
+      "id": "gateway",
+      "lane": "payments",
+      "col": 3,
+      "type": "cloud",
+      "label": "Payment Gateway",
+      "sublabel": "charge card",
+      "width": 136
+    },
+    {
+      "id": "ledger",
+      "lane": "payments",
+      "col": 4,
+      "type": "database",
+      "label": "Order Ledger",
+      "sublabel": "commit paid",
+      "width": 136
+    },
+    {
+      "id": "retry_q",
+      "lane": "recovery",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Retry Queue",
+      "sublabel": "transient errors",
+      "width": 136
+    },
+    {
+      "id": "backoff",
+      "lane": "recovery",
+      "col": 3,
+      "type": "backend",
+      "label": "Backoff Worker",
+      "sublabel": "exp backoff",
+      "width": 136
+    },
+    {
+      "id": "manual",
+      "lane": "recovery",
+      "col": 4,
+      "type": "security",
+      "label": "Manual Review",
+      "sublabel": "ops queue",
+      "width": 136
+    },
+    {
+      "id": "dlq",
+      "lane": "recovery",
+      "col": 5,
+      "type": "messagebus",
+      "label": "Dead Letter Queue",
+      "sublabel": "max attempts",
+      "width": 136
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "cart",
+      "to": "order_api",
+      "label": "submit order",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "order_api",
+      "to": "idemp",
+      "label": "check key"
+    },
+    {
+      "id": "e3",
+      "from": "idemp",
+      "to": "fraud",
+      "label": "new key"
+    },
+    {
+      "id": "e4",
+      "from": "idemp",
+      "to": "confirm",
+      "label": "duplicate ok",
+      "variant": "dashed"
+    },
+    {
+      "id": "e5",
+      "from": "fraud",
+      "to": "gateway",
+      "label": "low risk",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e6",
+      "from": "fraud",
+      "to": "manual",
+      "label": "high risk",
+      "variant": "security"
+    },
+    {
+      "id": "e7",
+      "from": "gateway",
+      "to": "ledger",
+      "label": "captured",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e8",
+      "from": "ledger",
+      "to": "confirm",
+      "label": "paid"
+    },
+    {
+      "id": "e9",
+      "from": "gateway",
+      "to": "retry_q",
+      "label": "timeout",
+      "variant": "security"
+    },
+    {
+      "id": "e10",
+      "from": "retry_q",
+      "to": "backoff",
+      "label": "schedule"
+    },
+    {
+      "id": "e11",
+      "from": "backoff",
+      "to": "gateway",
+      "label": "retry charge",
+      "variant": "dashed"
+    },
+    {
+      "id": "e12",
+      "from": "backoff",
+      "to": "dlq",
+      "label": "exhausted",
+      "variant": "security"
+    },
+    {
+      "id": "e13",
+      "from": "manual",
+      "to": "gateway",
+      "label": "approved",
+      "variant": "dashed"
+    },
+    {
+      "id": "e14",
+      "from": "manual",
+      "to": "cancel",
+      "label": "rejected",
+      "variant": "security"
+    },
+    {
+      "id": "e15",
+      "from": "dlq",
+      "to": "cancel",
+      "label": "abort order",
+      "variant": "security"
+    }
+  ]
+}

@@ -27,7 +27,7 @@ const FORBIDDEN = [
 
 function packTarball() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dsh-tarball-'));
-  const out = path.join(scratch, 'tt-a1i-archify-dsh-1.2.0.tgz');
+  const out = path.join(scratch, 'tt-a1i-archify-dsh-1.3.0.tgz');
   const result = spawnSync(process.execPath, [packScript, '--out', out, '--json'], {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -41,7 +41,7 @@ test('pack command emits a real npm tarball with the expected identity and file 
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.name, '@tt-a1i/archify-dsh');
-    assert.equal(receipt.version, '1.2.0');
+    assert.equal(receipt.version, '1.3.0');
     assert.equal(fs.existsSync(out), true);
     const files = receipt.files.map((file) => file.path.replace(/^package\//, ''));
     for (const required of [
@@ -68,7 +68,7 @@ test('pack command emits a real npm tarball with the expected identity and file 
       'skills/archify/scripts/check-update.mjs',
       'skills/archify/scripts/update-contract.mjs',
     ]) {
-      assert.equal(files.includes(notifierFile), true, `DSH 1.2.0 must contain ${notifierFile}`);
+      assert.equal(files.includes(notifierFile), true, `DSH 1.3.0 must contain ${notifierFile}`);
     }
     for (const file of files) {
       for (const forbidden of FORBIDDEN) {
@@ -95,10 +95,14 @@ test('packed Skill payload remains byte-identical to the declared immutable sour
     assert.equal(tar.status, 0, tar.stderr);
     const skillRoot = path.join(packedRoot, 'package', 'skills', 'archify');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(packedRoot, 'package', 'release.json'), 'utf8')), release);
+    const cleanedManifests = new Set([
+      'skills/archify/package.json',
+      'skills/archify/modules/code-analysis/package.json',
+    ]);
     const skillFiles = receipt.files
       .map((file) => file.path.replace(/^package\//, ''))
       .filter((file) => file.startsWith('skills/archify/'))
-      .filter((file) => file !== 'skills/archify/package.json');
+      .filter((file) => !cleanedManifests.has(file));
     for (const packagedPath of skillFiles) {
       const relative = packagedPath.slice('skills/archify/'.length);
       const tagged = spawnSync('git', [
@@ -130,6 +134,23 @@ test('packed Skill payload remains byte-identical to the declared immutable sour
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies',
       'peerDependencies', 'bundledDependencies', 'bundleDependencies']) {
       assert.equal(Object.hasOwn(skillPackage, field), false, `packaged Skill must not declare ${field}`);
+    }
+    const analysisManifestPath = path.join(skillRoot, 'modules', 'code-analysis', 'package.json');
+    if (fs.existsSync(analysisManifestPath)) {
+      const analysisPackage = JSON.parse(fs.readFileSync(analysisManifestPath, 'utf8'));
+      const sourceAnalysisManifest = spawnSync('git', ['show', `${DSH_RELEASE_REF}:archify/modules/code-analysis/package.json`], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+      });
+      assert.equal(sourceAnalysisManifest.status, 0, sourceAnalysisManifest.stderr);
+      const cleanAnalysisManifest = JSON.parse(sourceAnalysisManifest.stdout);
+      delete cleanAnalysisManifest.scripts;
+      delete cleanAnalysisManifest.devDependencies;
+      assert.deepEqual(analysisPackage, cleanAnalysisManifest, 'only development metadata is stripped from the Code Analysis manifest');
+      assert.equal(analysisPackage.license, 'MIT');
+      for (const field of ['scripts', 'devDependencies']) {
+        assert.equal(Object.hasOwn(analysisPackage, field), false, `packaged Code Analysis manifest must not declare ${field}`);
+      }
     }
     const skillRelease = JSON.parse(fs.readFileSync(path.join(skillRoot, 'skill-release.json'), 'utf8'));
     assert.equal(skillRelease.version, release.skillVersion);

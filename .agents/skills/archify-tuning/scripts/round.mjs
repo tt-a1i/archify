@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Usage: node round.mjs <project-path> [--types architecture,workflow,...] [--archify <archify-dir>] [--name <round>]
+// Usage: node round.mjs <project-path> --types architecture,workflow,... [--question "<reader question>"] [--archify <archify-dir>] [--name <round>]
 //
 // Prepares <tuning-home>/rounds/<round>/<type>/ for one generation round,
 // records the project and Archify revisions, and writes prompts.json: one
-// {type, title, task} per diagram type, each to be run as its own subagent.
+// {type, title, task} per explicitly selected diagram type.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,10 +18,12 @@ const option = (name, fallback) => {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const project = args[0] && !args[0].startsWith('--') ? path.resolve(args[0]) : null;
 const archify = path.resolve(option('--archify', path.join(here, '../../../../archify')));
-const types = (option('--types', DIAGRAM_TYPES.join(','))).split(',').map((type) => type.trim()).filter(Boolean);
+const typesRaw = option('--types', '');
+const types = typesRaw.split(',').map((type) => type.trim()).filter(Boolean);
+const question = option('--question', '').trim();
 const git = (cwd, ...command) => execFileSync('git', ['-C', cwd, ...command], { encoding: 'utf8' }).trim();
-if (!project || !fs.existsSync(path.join(archify, 'bin/archify.mjs')) || types.some((type) => !DIAGRAM_TYPES.includes(type))) {
-  console.error(`Usage: node round.mjs <project-path> [--types ${DIAGRAM_TYPES.join(',')}] [--archify <archify-dir>] [--name <round>]`);
+if (!project || !types.length || !fs.existsSync(path.join(archify, 'bin/archify.mjs')) || types.some((type) => !DIAGRAM_TYPES.includes(type))) {
+  console.error(`Usage: node round.mjs <project-path> --types <${DIAGRAM_TYPES.join('|')},...> [--question "<reader question>"] [--archify <archify-dir>] [--name <round>]`);
   process.exit(2);
 }
 
@@ -43,6 +45,7 @@ const record = {
   project: { path: project, revision: git(project, 'rev-parse', 'HEAD'), origin: (() => { try { return git(project, 'remote', 'get-url', 'origin'); } catch { return null; } })(), dirty },
   archify: { path: archify, revision: git(archify, 'rev-parse', 'HEAD'), dirty: archifyDirty },
   types,
+  ...(question ? { question } : {}),
 };
 const ignore = dirty.length
   ? `ignore its pre-existing uncommitted files (${dirty.join(', ')}) and do not cite them`
@@ -50,10 +53,13 @@ const ignore = dirty.length
 const prompts = types.map((type) => {
   const workdir = path.join(root, type);
   fs.mkdirSync(workdir, { recursive: true });
+  const lead = question
+    ? `围绕以下读者问题，画 ${project} 这个项目的${TYPE_NAMES_ZH[type]}：${question}`
+    : `画 ${project} 这个项目的${TYPE_NAMES_ZH[type]}。`;
   return {
     type,
     title: `${name} ${TYPE_NAMES_ZH[type]}`,
-    task: `画 ${project} 这个项目的${TYPE_NAMES_ZH[type]}。
+    task: `${lead}
 
 Use the Archify skill located at ${archify} (read ${archify}/SKILL.md first and follow it exactly, including the references it tells you to read). Do NOT install, update, or copy Archify anywhere; use the CLI directly as \`node ${archify}/bin/archify.mjs ...\`.
 
@@ -70,4 +76,4 @@ fs.writeFileSync(path.join(root, 'round.json'), `${JSON.stringify(record, null, 
 fs.writeFileSync(path.join(root, 'prompts.json'), `${JSON.stringify(prompts, null, 2)}\n`);
 console.log(`round ${name}: ${types.length} prompts in ${path.join(root, 'prompts.json')}`);
 if (archifyDirty.length) console.log(`warning: ${archify} has uncommitted changes; commit them or the round will not be reproducible.`);
-console.log('Run each prompt as its own background subagent, and do not edit the Archify tree until every subagent has finished.');
+console.log('Run each prompt in an isolated context, and do not edit the Archify tree until every run has finished.');

@@ -74,7 +74,7 @@ export function run({ graph, facts }) {
   const parts = partitionEdges(all, graph.edges);
 
   const labelOf = new Map(graph.modules.map((m) => [m.id, m.label]));
-  return all.sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : 1)).map((scc) => {
+  return all.sort((a, b) => b.length - a.length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((scc) => {
     const internal = parts.get(scc[0]);
 
     // Check this whole component. A smaller module-scope SCC may still be

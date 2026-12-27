@@ -1622,6 +1622,8 @@ test('compact authoring expands printed lines and preserves the full native cont
   fs.writeFileSync(path.join(root, 'main.ts'), 'dirty');
   const { candidate, briefCoverage } = await compile(input);
   assert.ok(briefCoverage.every(q => q.status === 'unresolved'));
+  const generatedId = candidate.connections[0].id;
+  assert.ok(generatedId && generatedId !== 'edge1');
   assert.deepEqual(candidate, {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
     meta: { ...input.meta, repository: session.repository, locale: 'zh-CN', quality_profile: 'showcase', output: 'architecture.html' },
@@ -1630,7 +1632,7 @@ test('compact authoring expands printed lines and preserves the full native cont
       { ...input.components[1], sources: [{ path: 'store.ts', line: 1, end_line: 1 }] },
     ],
     connections: [
-      { ...input.connections[0], id: 'edge2', citations: [{ path: 'main.ts', line: 3, end_line: 4 }, { path: 'store.ts', line: 1 }] },
+      { ...input.connections[0], id: generatedId, citations: [{ path: 'main.ts', line: 3, end_line: 4 }, { path: 'store.ts', line: 1 }] },
       { ...input.connections[1], citations: [{ path: 'main.ts', line: 4, end_line: 4 }] },
     ],
     cards: input.cards,
@@ -1736,6 +1738,71 @@ test('long evidence expansions advance under both numbered book and JSON byte li
     assert.equal(next.evidence[0].line, row.end_line + 1);
     assert.equal(row.text + '\n' + next.evidence[0].text, text);
   }
+});
+
+test('compact workflow IDs follow the relationship across reordering and reserve explicit IDs first', async () => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const session = { type: 'workflow', question: 'Save', evidence: [],
+    repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) } };
+  const nodes = ['start', 'end'].map((id, col) => ({ id, label: id, lane: 'api', col, type: 'backend', sources: 'api.js:1' }));
+  const build = edges => compactGraph(session, {
+    meta: { title: 'Save' }, lanes: [{ id: 'api', label: 'API' }], nodes, edges,
+  });
+  const first = { from: 'start', to: 'end', label: '保存', condition: 'OK', citations: 'api.js:2' };
+  const edges = [first, { ...first, condition: 'Retry' }, { ...first, from: 'end', to: 'start' }];
+  const graph = build(edges);
+  assert.equal(graph.layout, undefined);
+  assert.deepEqual(graph.nodes.map(node => node.col), [0, 1]);
+  const ids = graph.edges.map(edge => edge.id);
+  assert.equal(new Set(ids).size, edges.length);
+  assert.deepEqual(build([...edges].reverse()).edges.map(edge => edge.id).reverse(), ids);
+  const parallel = [{ ...first }, { ...first }, { ...first, id: ids[0] }];
+  const repeated = build(parallel).edges;
+  assert.equal(repeated[2].id, ids[0]);
+  assert.equal(new Set(repeated.map(edge => edge.id)).size, 3);
+  assert.deepEqual(build(parallel).edges, repeated);
+  const { pattern, maxLength } = JSON.parse(fs.readFileSync(new URL('../archify/schemas/common.schema.json', import.meta.url))).$defs.id;
+  for (const { id } of [...graph.edges, ...repeated]) {
+    assert.match(id, new RegExp(pattern));
+    if (maxLength !== undefined) assert.ok(id.length <= maxLength);
+  }
+  const phased = compactGraph(session, {
+    meta: { title: 'Save' },
+    lanes: [{ id: 'api', label: 'API' }],
+    phases: [{ id: 'p1', label: 'Phase 1', nodeIds: ['start', 'end'] }],
+    nodes,
+    edges,
+  });
+  assert.deepEqual(phased.layout, { mode: 'auto' });
+  const wide = compactGraph(session, {
+    meta: { title: 'Save' },
+    lanes: [{ id: 'api', label: 'API' }],
+    nodes: [nodes[0], { ...nodes[1], col: 6 }],
+    edges,
+  });
+  assert.deepEqual(wide.layout, { mode: 'auto' });
+  delete nodes[1].col;
+  assert.deepEqual(build(edges).layout, { mode: 'auto' });
+});
+
+test('compactGraph assignIds distinguishes parallel edges by canonicalized payload across reordering', async () => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const session = {
+    type: 'dataflow', question: 'Flow', evidence: [],
+    repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) },
+  };
+  const nodes = ['a', 'b'].map((id, stage) => ({ id, label: id, stage, row: 0, type: 'backend', sources: 'a.js:1' }));
+  const first = { from: 'a', to: 'b', label: 'Send', payload: { summary: 'Event', sample: { b: 2, a: 1 } }, citations: 'a.js:2' };
+  const second = { from: 'a', to: 'b', label: 'Send', payload: { summary: 'Event', sample: { a: 1, b: 3 } }, citations: 'a.js:2' };
+  const build = flows => compactGraph(session, {
+    meta: { title: 'Flow' }, stages: [{ label: 'S0' }, { label: 'S1' }], nodes, flows,
+  });
+  const forward = build([first, second]).flows.map(f => f.id);
+  const keyReordered = build([{ ...first, payload: { sample: { a: 1, b: 2 }, summary: 'Event' } }, second]).flows.map(f => f.id);
+  const reversed = build([second, first]).flows.map(f => f.id).reverse();
+  assert.equal(new Set(forward).size, 2);
+  assert.deepEqual(keyReordered, forward);
+  assert.deepEqual(reversed, forward);
 });
 
 test('compact examples compile for all graph types and respect authored message times', async () => {

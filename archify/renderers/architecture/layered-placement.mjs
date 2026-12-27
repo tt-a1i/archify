@@ -5,8 +5,9 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  architectureGraph, columnRanks, compactRanks, feedbackRanks, flowFrameRanks, flowOrder, foldedPathRanks,
-  layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks, sourceFrameRanks, splitPairRanks, throughFrameRanks,
+  approachRanks, callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks, hubFrameRanks,
+  foldedPathRanks, forwardForkRanks, layeredGraph, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
+  sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
@@ -177,8 +178,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       || arch.components.length < 5 || arch.components.length > 40
       || !(arch.connections?.length >= (landscape ? arch.components.length - 1 : 8)) || arch.connections.length > 64) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
-  const ordered = offsets ? arch : flowOrder(arch);
-  const graph = architectureGraph(ordered);
+  const { graph, connections, entryPlans } = layeredGraph(arch, { offsets });
   if (!graph || (landscape && graph.nested)) return [];
   const fan = !landscape && !offsets && fanColumns(graph);
   const naturalWidth = tierWidth(arch.components);
@@ -194,8 +194,10 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   }
   if (fan) return peerPlans('fan-', fan);
   const plans = [], seen = new Set();
-  function add(name, pitch, place, { keepPitch = false, outerLane = false, compact = false, fallback } = {}) {
-    const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
+  function add(name, pitch, place, {
+    keepPitch = false, outerLane = false, compact = false, fallback, alternateWidth = compactWidth,
+  } = {}) {
+    const widths = alternateWidth ? [[name, undefined], [name + '-compact', alternateWidth]] : [[name, undefined]];
     const primary = { place }, alternate = fallback && { place: fallback };
     for (const [planName, widthOverride] of widths) {
       // Share each rank search across widths, but tighten only the ranks
@@ -211,7 +213,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
         seen.add(key);
         const layout = measure(arch, ranks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
         if (!layout) return;
-        const router = routeLayers(layout, ordered.connections, arch.boundaries ?? []);
+        const router = routeLayers(layout, connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
       }
       function prepare() {
@@ -239,6 +241,8 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       const services = serviceRowRanks(graph, cols);
       if (services) add('service-row', 64, () => services, { outerLane: true, compact: true });
     }
+    const callers = callerRanks(graph, cols);
+    if (callers) add('callers', 64, () => callers, { outerLane: true });
     const source = sourceFrameRanks(graph, cols);
     if (source) add('source-frame', 64, () => source, { outerLane: true });
     const entry = { anchor: true, entryRow: true };
@@ -250,9 +254,14 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     if (arch.boundaries?.length >= 3) {
       add('adjacent-frames', 78, () => compactRanks(graph, cols, 0, 1, 0, { anchor: true, side: 'adjacent' }));
       for (const width of [cols, cols - 1]) {
-        add('flow-frames-' + width, compactPitch, () => flowFrameRanks(graph, width), {
+        const rows = flowFrameRanks(graph, width);
+        add('flow-frames-' + width, compactPitch, () => rows, {
           keepPitch: true, outerLane: true,
           fallback: () => flowFrameRanks(graph, width, { relaxed: true }),
+        });
+        const forward = rows && forwardForkRanks(graph, rows);
+        if (forward) add('forward-fork-' + width, compactPitch, () => forward, {
+          keepPitch: true, outerLane: true, alternateWidth: minimumTierWidth,
         });
       }
     }
@@ -261,6 +270,14 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   const entry = graph.links.filter(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame))
     .sort((u, v) => u.b.out.length - v.b.out.length || v.main - u.main)[0];
   const canMix = !offsets && !graph.nested;
+  if (entryPlans) {
+    // When every tier has a frame, its rim already provides clearance.
+    const pitch = graph.nodes.every(n => n.frame) ? compactPitch : 64;
+    for (const [name, ranks, options] of entryPlans) {
+      const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
+      add(name, options?.pitch ?? pitch, () => ranks, { compact: true, alternateWidth, ...options });
+    }
+  }
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
   // The ordinary tree planner can stack both the entry chain and every
   // local caller above the service. Try the side lane even for a tree.
@@ -269,7 +286,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     return plans;
   }
   const pair = canMix && splitPairRanks(graph);
-  if (pair) add('split-pair', 78, () => pair);
+  if (pair) add('split-pair', 78, () => pair, { compact: pair[0].length > 1 });
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {
@@ -289,6 +306,8 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   // the number of columns so even a full row leaves legible text space.
   const wide = arch.components.length > 12 ? 5 : 4, narrow = wide - 1;
   if (canMix && arch.boundaries?.length) {
+    const lane = entryLaneRanks(graph, 4);
+    if (lane) add('entry-lane', 64, () => lane, { outerLane: true, compact: true });
     const feedback = feedbackRanks(graph, wide);
     if (feedback) add('feedback', compactPitch, () => feedback, { keepPitch: true, compact: true });
   }
@@ -315,6 +334,12 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     add('mixed-frames-clear', 78, () => compactRanks(mixed, wide, 0, 0.5, 0, { anchor: true, clearSpans: true }));
   }
   if (canMix && (manyFrames || mixedFrames)) {
+    if (manyFrames) {
+      const hub = hubFrameRanks(graph);
+      if (hub) add('hub-frames', 78, () => hub, { outerLane: true, compact: true });
+      const approach = approachRanks(graph);
+      if (approach) add('approach', compactPitch, () => approach, { keepPitch: true, compact: true });
+    }
     const ranks = sharedSinkRanks(graph, wide);
     if (ranks) add('shared-sink', 78, () => ranks, { outerLane: true });
     else {
@@ -344,7 +369,9 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     fold(2, wide, 1, 2.5, 104);
     fold(5, wide + 1, 1, 1, 78);
     fold(7, narrow, 1, 0.25, 78);
-    fold(3, narrow, 0, 0.5, 94, { anchor: true });
+    // Keep callbacks close to the caller. The frame insets already
+    // separate the entry tier from the services answering it.
+    fold(3, narrow, 0, 0.5, canMix && graph.hasCallbacks ? compactPitch : 94, { anchor: true });
   }
   fold(8, wide, 1, 0.5, 78, { anchor: true });
   // An extra row in every narrow region quickly adds a screenful of height.

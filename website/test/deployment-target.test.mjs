@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse, parseFragment } from 'parse5';
-import { SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata, artifactMetadata, caseMetadata, contributorPaths } from '../scripts/publish-seo.mjs';
+import { SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata, cleanDocumentDescriptionMeta, artifactMetadata, caseMetadata, contributorPaths } from '../scripts/publish-seo.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
@@ -16,6 +16,7 @@ const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.valu
 const pages = sitePages;
 
 test('deployment publishes only the declared case metadata while retaining every original artifact and source byte', () => {
+  assert.deepEqual(fs.readdirSync(new URL('cases/', output)).filter(file => file.endsWith('.evidence.json')), []);
   for (const entry of PUBLISHED_CASES) {
     const html = fs.readFileSync(new URL(entry.artifact, output), 'utf8');
     assert.equal(html.split(SEO_BLOCK_START).length, 2);
@@ -29,7 +30,9 @@ test('deployment publishes only the declared case metadata while retaining every
     const canonical = all.filter(node => attr(node, 'rel') === 'canonical');
     assert.deepEqual(canonical.map(node => attr(node, 'href')), [`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`], entry.artifact);
     assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
-    assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), fs.readFileSync(new URL(`../../docs/${entry.artifact}`, import.meta.url)));
+    const original = fs.readFileSync(new URL(`../.public/${entry.artifact}`, import.meta.url), 'utf8');
+    const expected = entry.documentDescription ? cleanDocumentDescriptionMeta(original) : original;
+    assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), Buffer.from(expected));
     if (entry.input !== null) {
       assert.deepEqual(fs.readFileSync(new URL(entry.input, output)), fs.readFileSync(new URL(`../../docs/${entry.input}`, import.meta.url)));
     }
@@ -90,20 +93,27 @@ test('deployment preserves standalone proof outside its exact metadata block and
   assert.equal(published.split(SEO_BLOCK_END).length, 2);
   const start = published.indexOf(SEO_BLOCK_START), end = published.indexOf(SEO_BLOCK_END) + SEO_BLOCK_END.length;
   assert.ok(start > published.indexOf('<head>') && end < published.indexOf('</head>'));
-  const entry = JSON.parse(fs.readFileSync(new URL('../../docs/gallery/manifest.json', import.meta.url), 'utf8')).entries.find(entry => entry.artifact === file);
+  const entry = JSON.parse(fs.readFileSync(new URL('../.public/gallery/manifest.json', import.meta.url), 'utf8')).entries.find(entry => entry.artifact === file);
   const presentation = CASES.find(item => item.id === entry.id);
   const block = published.slice(start, end) + '\n';
   assert.equal(block, artifactMetadata(entry, presentation, { target }));
   const metadataNodes = nodes(parseFragment(block)).filter(node => node.tagName);
-  assert.deepEqual(metadataNodes.map(node => node.tagName), [...(cloudflare ? [] : ['meta']), 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'script']);
+  assert.deepEqual(metadataNodes.map(node => node.tagName), [...(cloudflare ? [] : ['meta']), 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'script']);
   const structured = metadataNodes.at(-1);
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(structured.attrs.length, 1);
   assert.equal(JSON.parse(structured.childNodes.map(node => node.value || '').join(''))['@type'], 'CreativeWork');
-  assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)));
-  for (const asset of ['skill-updates/archify/stable.json', 'assets/site-language.js']) {
-    assert.deepEqual(fs.readFileSync(new URL(asset, output)), fs.readFileSync(new URL(`../../docs/${asset}`, import.meta.url)), asset);
-  }
+  assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(published)), fs.readFileSync(new URL(`../.public/${file}`, import.meta.url)));
+  assert.deepEqual(
+    fs.readFileSync(new URL('skill-updates/archify/stable.json', output)),
+    fs.readFileSync(new URL('../../docs/skill-updates/archify/stable.json', import.meta.url)),
+    'skill-updates/archify/stable.json',
+  );
+  assert.deepEqual(
+    fs.readFileSync(new URL('llms.txt', output)),
+    fs.readFileSync(new URL('../../llms.txt', import.meta.url)),
+    'llms.txt',
+  );
   assert.equal(fs.existsSync(new URL('404.html', output)), cloudflare);
   if (cloudflare) {
     const dom = parse(fs.readFileSync(new URL('404.html', output), 'utf8'));

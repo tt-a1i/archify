@@ -1,7 +1,7 @@
 {
   "ts": {
     "fixture": "ts-basic",
-    "revision": 30,
+    "revision": 32,
     "digest": "8d705b8b1e62fc1ed438c9c55f5a706be62780554ff5b9f08384cce558eaafed"
   },
   "py": {
@@ -16,7 +16,7 @@
   },
   "kotlin": {
     "fixture": "kotlin-basic",
-    "revision": 2,
-    "digest": "35d99909648741f8c135fe8d6e2fd229be791743bedadd0ecbd9f418b13cc9b8"
+    "revision": 3,
+    "digest": "5a06fc389c9ab930192440282c5f0dfed43b96489fe5180344a2a91577652e87"
   }
 }

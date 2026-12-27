@@ -1,0 +1,15 @@
+stateDiagram-v2
+  state "Idle" as idle
+  state "Allowing" as allowing
+  state "Throttled" as throttled
+  state "Rate Limited" as limited
+  state "Cooldown" as cooldown
+  state "Hard Blocked" as blocked
+  idle --> allowing: first request
+  allowing --> idle: quiet window
+  allowing --> throttled: low tokens
+  throttled --> limited: bucket empty
+  limited --> cooldown: backoff timer
+  cooldown --> allowing: refilled
+  limited --> blocked: repeat abuse
+  blocked --> cooldown: manual unban

@@ -134,15 +134,16 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
     }
     function variant(name, { ratio, undeclaredFit = false, beforeViewer = '' } = {}) {
       let html = fs.readFileSync(artifacts.architecture, 'utf8');
+      const readerSetupAnchor = /<script>\s*var Archify\s*=\s*\{\};/;
       if (ratio !== undefined) assert.match(html, /<svg\b[^>]*\bviewBox="[^"]+"/, 'Reader viewBox fixture anchor');
-      if (beforeViewer) assert.ok(html.includes('  <script>\n    var Archify = {};'), 'Reader setup fixture anchor');
+      if (beforeViewer) assert.match(html, readerSetupAnchor, 'Reader setup fixture anchor');
       if (ratio !== undefined) html = html.replace(/(<svg\b[^>]*\bviewBox=")[^"]+(")/, (_, start, end) => `${start}0 0 ${ratio * 1000} 1000${end}`);
       if (undeclaredFit) {
         // Ratio-only cases must not inherit the compiler's independent
         // intrinsic-height eligibility declaration from the source fixture.
         html = html.replace(/<svg\b[^>]*>/, root => root.replace(' data-reader-fit="intrinsic-height"', ''));
       }
-      if (beforeViewer) html = html.replace('  <script>\n    var Archify = {};', () => `  <script>${beforeViewer}</script>\n  <script>\n    var Archify = {};`);
+      if (beforeViewer) html = html.replace(readerSetupAnchor, (match) => `<script>${beforeViewer}</script>\n${match}`);
       const file = path.join(scratch, `${name}.html`);
       fs.writeFileSync(file, html);
       return file;
@@ -229,6 +230,91 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
           }
         }
       }
+    });
+
+    check('wrapped toolbars clear the title and keep Export clickable at 320px in normal and presentation modes', async ({ scratch, load, evaluate, send }) => {
+      const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.architecture), 'utf8'));
+      doc.meta.locale = 'es';
+      // Force a second row even on platforms with narrow system fonts.
+      doc.meta.translations = { 'viewer.export.button': 'Exportar diagrama' };
+      doc.meta.title = 'Respuesta a incidentes en la plataforma de pagos';
+      const input = path.join(scratch, 'presentation.json');
+      const output = path.join(scratch, 'presentation.html');
+      fs.writeFileSync(input, JSON.stringify(doc));
+      await renderFixture('architecture', input, output);
+      for (const query of ['', '&present=1']) {
+        await load(output, { width: 320, height: 640, query });
+        const layout = await evaluate(`(() => {
+          const trigger = document.getElementById('btn-export');
+          const rect = trigger.getBoundingClientRect();
+          return {
+            label: trigger.textContent.trim(), exportTop: rect.top,
+            center: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+            firstRowBottom: document.querySelector('.toolbar-group').getBoundingClientRect().bottom,
+            toolbarBottom: document.querySelector('.toolbar').getBoundingClientRect().bottom,
+            titleTop: document.querySelector('.header h1').getBoundingClientRect().top,
+          };
+        })()`);
+        assert.equal(layout.label, 'Exportar diagrama');
+        assert.ok(layout.exportTop >= layout.firstRowBottom, 'Exportar wraps onto a second row');
+        assert.ok(layout.toolbarBottom <= layout.titleTop, JSON.stringify(layout));
+
+        async function clickExportCenter() {
+          for (const type of ['mousePressed', 'mouseReleased']) {
+            await send('Input.dispatchMouseEvent', { type, ...layout.center, button: 'left', clickCount: 1 });
+          }
+        }
+        await clickExportCenter();
+        const menu = await evaluate(`(async () => {
+          const menu = document.getElementById('export-menu');
+          await Promise.all(menu.getAnimations().map(animation => animation.finished));
+          const { top, bottom } = menu.getBoundingClientRect();
+          const hit = document.elementFromPoint(${layout.center.x}, ${layout.center.y});
+          return { top, bottom, viewport: innerHeight, triggerHit: document.getElementById('btn-export').contains(hit) };
+        })()`, true);
+        assert.ok(menu.bottom > menu.top, 'the first click opens Export');
+        assert.ok(menu.top >= layout.toolbarBottom && menu.bottom <= menu.viewport, JSON.stringify({ query, menu }));
+        assert.ok(menu.triggerHit, 'the open menu leaves the Export center clickable');
+        await clickExportCenter();
+        assert.equal(await evaluate("document.getElementById('export-menu').getClientRects().length"), 0,
+          'the second click at the same point closes Export');
+      }
+    });
+
+    check('the Export shortcut preserves focus and reading position below the mobile toolbar', async ({ load, evaluate, send }) => {
+      await load(artifacts.architecture, { width: 640, height: 480 });
+      const before = await evaluate(`(() => {
+        const node = document.getElementById('node-worker');
+        node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        node.focus({ preventScroll: true });
+        const { top, bottom } = node.getBoundingClientRect();
+        return { y: scrollY, toolbarBottom: document.querySelector('.toolbar').getBoundingClientRect().bottom,
+          focused: document.activeElement === node && top >= 0 && bottom <= innerHeight };
+      })()`);
+      assert.ok(before.focused && before.toolbarBottom < 0, JSON.stringify(before));
+      async function press(key, code, windowsVirtualKeyCode) {
+        for (const type of ['keyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+        }
+      }
+      await press('e', 'KeyE', 69);
+      const open = await evaluate(`(async () => {
+        const menu = document.getElementById('export-menu');
+        await Promise.all(menu.getAnimations().map(animation => animation.finished));
+        const { top, bottom } = menu.getBoundingClientRect();
+        return { y: scrollY, top, bottom, focused: menu.contains(document.activeElement) };
+      })()`, true);
+      assert.equal(open.y, before.y, 'opening Export must not scroll back to the toolbar');
+      assert.ok(open.focused && open.top >= 0 && open.bottom > open.top && open.bottom <= 480, JSON.stringify(open));
+      await press('Escape', 'Escape', 27);
+      assert.deepEqual(await evaluate('[Archify.exportMenu.isOpen(), scrollY, document.activeElement.id]'),
+        [false, before.y, 'node-worker'], 'Escape returns focus to the diagram without scrolling');
+      await press('e', 'KeyE', 69);
+      assert.equal(await evaluate('Archify.exportMenu.isOpen()'), true);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await send('Input.dispatchMouseEvent', { type, x: 5, y: 5, button: 'left', clickCount: 1 });
+      }
+      assert.deepEqual(await evaluate('[Archify.exportMenu.isOpen(), scrollY]'), [false, before.y]);
     });
 
     check('Guide and presentation keyboard controls preserve focus, URL context and authored geometry', async ({ send, evaluate, stable, snapshot, load }) => {
@@ -478,8 +564,9 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       const uncapped = path.join(scratch, 'compact-table-uncapped-control.html');
       // Keep identical automatic eligibility and authored geometry; only remove
       // the SVG enlargement cap to establish the normal outer reader area.
-      assert.ok(original.includes('var MAX_AUTOMATIC_SCALE = 1.5;'));
-      fs.writeFileSync(uncapped, original.replace('var MAX_AUTOMATIC_SCALE = 1.5;',
+      const scaleCapAnchor = /var MAX_AUTOMATIC_SCALE\s*=\s*1\.5;/;
+      assert.match(original, scaleCapAnchor);
+      fs.writeFileSync(uncapped, original.replace(scaleCapAnchor,
         'var MAX_AUTOMATIC_SCALE = Infinity;'));
       async function area() {
         return evaluate(`(function () {
@@ -955,11 +1042,11 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       // Isolate the 1px height-rounding boundary from a prior settle cap: the
       // cap can otherwise mask the wrong fit decision on this same canvas.
       const html = fs.readFileSync(shortWideFile, 'utf8');
-      const capAnchor = '        var width = Math.max(minWidth, Math.min(maxWidth, desiredWidth, settledCap || desiredWidth));';
-      assert.ok(html.includes(capAnchor), 'the test fixture can isolate the fit decision');
+      const capAnchor = /var width\s*=\s*Math\.max\(minWidth,\s*Math\.min\(maxWidth,\s*desiredWidth,\s*settledCap\s*\|\|\s*desiredWidth\)\);/;
+      assert.match(html, capAnchor, 'the test fixture can isolate the fit decision');
       const forcedCapFile = path.join(path.dirname(shortWideFile), 'short-wide-sequence-forced-cap.html');
       fs.writeFileSync(forcedCapFile, html.replace(capAnchor,
-        '        if (automaticSequence && viewBox.width === 560 && viewBox.height === 327) settledCap = 0;\n' + capAnchor));
+        (match) => 'if (automaticSequence && viewBox.width === 560 && viewBox.height === 327) settledCap = 0;\n' + match));
       await load(forcedCapFile, { width: 1396, height: 480 });
       const forcedCap = await stage('short-wide-sequence-forced-cap');
       assert.equal(forcedCap.sourceWidth, 560, 'exercise the reproduced 560 × 327 boundary');

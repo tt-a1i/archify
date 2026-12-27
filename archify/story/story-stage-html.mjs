@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localizeTemplate, translateMessage } from '../renderers/shared/i18n.mjs';
+import { localizeTemplate, resolveLocale, translateMessage } from '../renderers/shared/i18n.mjs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
 
@@ -23,35 +23,91 @@ function loadStageRuntimeAssets() {
   return cachedStageAssets;
 }
 
-const stageLabelsFor = (isZh) => (isZh
-  ? {
-      play: '播放', pause: '暂停', replay: '重播',
-      present: '演示', exit: '退出', previous: '上一步', next: '下一步',
-      video: '视频',
-      exporting: '正在导出 1080p 视频…',
-      hint: '空格键播放/暂停 · 点击步骤条跳转 · 按 P 演示，左右方向键切换步骤 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
-      feedbackLabel: '反馈与支持',
-      feedbackTagline: '把你想理解、规划或分享的事，变成可以互动的可视化作品。',
-      feedbackTrigger: '反馈', feedbackIssue: '提交 Issue', feedbackIssueHint: '反馈问题或功能建议',
-      feedbackEmail: '发邮件反馈', feedbackCopyEmail: '复制邮箱地址', feedbackCopied: '已复制',
-      feedbackStarPrompt: '如果 Archify 帮到了你',
-      feedbackStar: '点个 Star', feedbackStarLabel: '在 GitHub 给 Archify 点 Star',
-      feedbackStarTitle: '在 GitHub 支持 Archify', feedbackStarBody: '你的每一颗 Star，都是我们持续开源打磨的最大动力。',
-    }
-  : {
-      play: 'Play', pause: 'Pause', replay: 'Replay',
-      present: 'Present', exit: 'Exit', previous: 'Previous shot', next: 'Next shot',
-      video: 'Video',
-      exporting: 'Exporting 1080p video…',
-      hint: 'Space to play/pause · Click any step to seek · P to present · ← → to step · Streams 1080p 60fps MP4 / WebM offline',
-      feedbackLabel: 'Feedback and support',
-      feedbackTagline: 'Turn anything you want to understand, plan, or share into an interactive visual.',
-      feedbackTrigger: 'Feedback', feedbackIssue: 'Open an issue', feedbackIssueHint: 'Bug report or suggestion',
-      feedbackEmail: 'Send email', feedbackCopyEmail: 'Copy email address', feedbackCopied: 'Copied',
-      feedbackStarPrompt: 'If Archify helped you',
-      feedbackStar: 'Star', feedbackStarLabel: 'Star Archify on GitHub',
-      feedbackStarTitle: 'Support Archify on GitHub', feedbackStarBody: 'Every star helps us keep building and sharing it openly.',
-    });
+const STAGE_LABELS = {
+  en: {
+    play: 'Play', previous: 'Previous shot', next: 'Next shot', video: 'Video',
+    playbackTime: 'Story playback time', steps: 'Story steps',
+    exporting: 'Exporting 1080p video…',
+    hint: 'Space to play/pause · Click any step to seek · P to present · ← → to step · Streams 1080p 60fps MP4 / WebM offline',
+  },
+  'zh-CN': {
+    play: '播放', previous: '上一步', next: '下一步', video: '视频',
+    playbackTime: '讲解播放进度', steps: '讲解步骤',
+    exporting: '正在导出 1080p 视频…',
+    hint: '空格键播放/暂停 · 点击步骤条跳转 · 按 P 演示，左右方向键切换步骤 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
+  },
+  'zh-TW': {
+    play: '播放', previous: '上一步', next: '下一步', video: '影片',
+    playbackTime: '講解播放進度', steps: '講解步驟',
+    exporting: '正在匯出 1080p 影片…',
+    hint: '空白鍵播放/暫停 · 點擊步驟條跳轉 · 按 P 簡報，左右方向鍵切換步驟 · 支援離線串流匯出 1080p 60fps MP4 / WebM 影片',
+  },
+  es: {
+    play: 'Reproducir', previous: 'Paso anterior', next: 'Paso siguiente', video: 'Video',
+    playbackTime: 'Tiempo de reproducción de la historia', steps: 'Pasos de la historia',
+    exporting: 'Exportando video 1080p…',
+    hint: 'Espacio para reproducir/pausar · Haz clic en un paso para saltar · P para presentar · ← → para avanzar · Exporta MP4 / WebM 1080p 60fps sin conexión',
+  },
+  ko: {
+    play: '재생', previous: '이전 장면', next: '다음 장면', video: '동영상',
+    playbackTime: '스토리 재생 시간', steps: '스토리 단계',
+    exporting: '1080p 동영상 내보내는 중…',
+    hint: '스페이스바 재생/일시정지 · 단계를 클릭해 이동 · P 프레젠테이션 · ← → 단계 이동 · 오프라인 1080p 60fps MP4 / WebM 스트리밍 내보내기',
+  },
+  ar: {
+    play: 'تشغيل', previous: 'اللقطة السابقة', next: 'اللقطة التالية', video: 'فيديو',
+    playbackTime: 'وقت تشغيل القصة', steps: 'خطوات القصة',
+    exporting: 'جارٍ تصدير فيديو 1080p…',
+    hint: 'مسافة للتشغيل/الإيقاف · انقر أي خطوة للانتقال · P للعرض · ← → للتنقل · تصدير MP4 / WebM بدقة 1080p و60 إطارًا/ثانية دون اتصال',
+  },
+  ru: {
+    play: 'Воспроизвести', previous: 'Предыдущий шаг', next: 'Следующий шаг', video: 'Видео',
+    playbackTime: 'Время воспроизведения истории', steps: 'Шаги истории',
+    exporting: 'Экспорт видео 1080p…',
+    hint: 'Пробел — воспроизведение/пауза · Нажмите шаг для перехода · P — презентация · ← → — переключение шагов · Офлайн-экспорт 1080p 60fps MP4 / WebM',
+  },
+  th: {
+    play: 'เล่น', previous: 'ฉากก่อนหน้า', next: 'ฉากถัดไป', video: 'วิดีโอ',
+    playbackTime: 'เวลาเล่นเรื่องราว', steps: 'ขั้นตอนเรื่องราว',
+    exporting: 'กำลังส่งออกวิดีโอ 1080p…',
+    hint: 'Space เล่น/พัก · คลิกขั้นตอนเพื่อข้าม · P นำเสนอ · ← → สลับขั้นตอน · ส่งออก MP4 / WebM 1080p 60fps แบบออฟไลน์',
+  },
+  ja: {
+    play: '再生', previous: '前のステップ', next: '次のステップ', video: '動画',
+    playbackTime: 'ストーリー再生位置', steps: 'ストーリーのステップ',
+    exporting: '1080p 動画を書き出し中…',
+    hint: 'Space で再生/一時停止 · ステップをクリックして移動 · P でプレゼン · ← → で移動 · オフラインで 1080p 60fps MP4 / WebM を書き出し',
+  },
+  'pt-BR': {
+    play: 'Reproduzir', previous: 'Cena anterior', next: 'Próxima cena', video: 'Vídeo',
+    playbackTime: 'Tempo de reprodução da história', steps: 'Etapas da história',
+    exporting: 'Exportando vídeo 1080p…',
+    hint: 'Espaço para reproduzir/pausar · Clique em um passo para ir · P para apresentar · ← → para navegar · Exportação offline 1080p 60fps MP4 / WebM',
+  },
+};
+
+const stageLabelsFor = (locale) => ({
+  ...(STAGE_LABELS[locale] || STAGE_LABELS.en),
+  pause: translateMessage(locale, 'viewer.route.pause.label'),
+  replay: translateMessage(locale, 'viewer.route.replay.label'),
+  present: translateMessage(locale, 'viewer.present.present'),
+  exit: translateMessage(locale, 'viewer.present.exit.label'),
+  feedbackLabel: translateMessage(locale, 'viewer.feedback.label'),
+  feedbackTagline: translateMessage(locale, 'viewer.feedback.tagline'),
+  feedbackTrigger: translateMessage(locale, 'viewer.feedback.trigger'),
+  feedbackIssue: translateMessage(locale, 'viewer.feedback.issue'),
+  feedbackIssueHint: translateMessage(locale, 'viewer.feedback.issueHint'),
+  feedbackEmail: translateMessage(locale, 'viewer.feedback.email'),
+  feedbackCopyEmail: translateMessage(locale, 'viewer.feedback.copyEmail'),
+  feedbackCopied: translateMessage(locale, 'viewer.common.copied'),
+  feedbackStarPrompt: translateMessage(locale, 'viewer.feedback.starPrompt'),
+  feedbackStar: translateMessage(locale, 'viewer.feedback.star'),
+  feedbackStarLabel: translateMessage(locale, 'viewer.feedback.starLabel'),
+  feedbackStarTitle: translateMessage(locale, 'viewer.feedback.starTitle'),
+  feedbackStarBody: translateMessage(locale, 'viewer.feedback.starBody'),
+  themeDark: translateMessage(locale, 'viewer.theme.dark'),
+  themeLight: translateMessage(locale, 'viewer.theme.light'),
+});
 
 function stageThemeCss(styles) {
   const chrome = {
@@ -97,8 +153,8 @@ function stageToolbar(toolbar, locale, labels, switchable) {
             <span class="export-menu-heading" aria-hidden="true">${image}</span>
             ${row('png', 'PNG', '{{i18n:viewer.export.lossless}} · 1080p')}
           </div>
-          <div class="export-menu-section" role="group" aria-label="${labels.video}">
-            <span class="export-menu-heading" aria-hidden="true">${labels.video}</span>
+          <div class="export-menu-section" role="group" aria-label="${escapeHtml(labels.video)}">
+            <span class="export-menu-heading" aria-hidden="true">${escapeHtml(labels.video)}</span>
             ${row('mp4', 'MP4', videoHint)}
             ${row('webm', 'WebM', videoHint)}
           </div>
@@ -112,11 +168,9 @@ function stageToolbar(toolbar, locale, labels, switchable) {
 export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, defaultTheme = 'light', preset = 'classic', styles = loadViewerStyles() }) {
   const { containerCode, runtimeCode } = loadStageRuntimeAssets();
   const title = plan.title || 'Archify Story Stage';
-  const isZh = (plan.locale || '').toLowerCase().startsWith('zh');
-  const locale = isZh ? 'zh-CN' : 'en';
-  const labels = stageLabelsFor(isZh);
-  labels.themeDark = translateMessage(locale, 'viewer.theme.dark');
-  labels.themeLight = translateMessage(locale, 'viewer.theme.light');
+  const resolved = resolveLocale(plan.locale);
+  const locale = resolved === 'en' && (plan.locale || '').toLowerCase().startsWith('zh') ? 'zh-CN' : resolved;
+  const labels = stageLabelsFor(locale);
   defaultTheme = defaultTheme === 'dark' ? 'dark' : 'light';
   const stripXml = svg => svg.replace(/^<\?xml[^>]*>\s*/, '');
   const panes = stageSvg
@@ -293,29 +347,29 @@ body.is-presenting{padding:0;overflow:hidden}
     ${panes}
   </section>
   <section class="controls">
-    <button type="button" id="stage-play" aria-pressed="true">${labels.pause}</button>
-    <button type="button" id="stage-replay">${labels.replay}</button>
-    <div class="timeline-track"><div class="timeline-ticks" aria-hidden="true">${stageTicks}</div><input id="stage-range" class="timeline" type="range" min="0" max="${plan.duration}" step="0.02" value="0" aria-label="Story playback time"></div>
+    <button type="button" id="stage-play" aria-pressed="true">${escapeHtml(labels.pause)}</button>
+    <button type="button" id="stage-replay">${escapeHtml(labels.replay)}</button>
+    <div class="timeline-track"><div class="timeline-ticks" aria-hidden="true">${stageTicks}</div><input id="stage-range" class="timeline" type="range" min="0" max="${plan.duration}" step="0.02" value="0" aria-label="${escapeHtml(labels.playbackTime)}"></div>
     <span id="stage-clock" class="clock">0.0s / ${plan.duration.toFixed(1)}s</span>
     <div class="stage-navigation">
-      <button type="button" class="shot-arrow" id="stage-prev" aria-label="${labels.previous}" aria-keyshortcuts="ArrowLeft PageUp" title="${labels.previous} (←)" disabled></button>
+      <button type="button" class="shot-arrow" id="stage-prev" aria-label="${escapeHtml(labels.previous)}" aria-keyshortcuts="ArrowLeft PageUp" title="${escapeHtml(labels.previous)} (←)" disabled></button>
       <span id="stage-shot-count" aria-live="polite" aria-atomic="true">1 / ${plan.steps.length}</span>
-      <button type="button" class="shot-arrow" id="stage-next" aria-label="${labels.next}" aria-keyshortcuts="ArrowRight PageDown" title="${labels.next} (→)"></button>
-      <button type="button" id="stage-present" aria-pressed="false" aria-keyshortcuts="P" title="${labels.present} (P)">${labels.present}</button>
+      <button type="button" class="shot-arrow" id="stage-next" aria-label="${escapeHtml(labels.next)}" aria-keyshortcuts="ArrowRight PageDown" title="${escapeHtml(labels.next)} (→)"></button>
+      <button type="button" id="stage-present" aria-pressed="false" aria-keyshortcuts="P" title="${escapeHtml(labels.present)} (P)">${escapeHtml(labels.present)}</button>
     </div>
   </section>
-  <nav class="steps" aria-label="Story steps">${stepButtons}</nav>
-  <p class="hint" id="stage-status">${labels.hint}</p>
-  <footer class="stage-feedback" aria-label="${labels.feedbackLabel}">
-    <a class="stage-feedback-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-mark" aria-hidden="true"></span><span class="stage-feedback-words"><span class="stage-feedback-name">Archify</span><span class="stage-feedback-tagline">${labels.feedbackTagline}</span></span></a>
-    <span class="stage-star-wrap"><a class="stage-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${labels.feedbackStarLabel}" aria-describedby="stage-star-tip"><span class="stage-gh" aria-hidden="true"></span><span class="stage-star-prompt">${labels.feedbackStarPrompt}</span><span class="stage-star-pill"><span class="stage-star-icon" aria-hidden="true"></span><span>${labels.feedbackStar}</span><span class="stage-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="stage-star-tip" id="stage-star-tip" role="tooltip"><strong>${labels.feedbackStarTitle}</strong><span>${labels.feedbackStarBody}</span></span></span>
+  <nav class="steps" aria-label="${escapeHtml(labels.steps)}">${stepButtons}</nav>
+  <p class="hint" id="stage-status">${escapeHtml(labels.hint)}</p>
+  <footer class="stage-feedback" aria-label="${escapeHtml(labels.feedbackLabel)}">
+    <a class="stage-feedback-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-mark" aria-hidden="true"></span><span class="stage-feedback-words"><span class="stage-feedback-name">Archify</span><span class="stage-feedback-tagline">${escapeHtml(labels.feedbackTagline)}</span></span></a>
+    <span class="stage-star-wrap"><a class="stage-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(labels.feedbackStarLabel)}" aria-describedby="stage-star-tip"><span class="stage-gh" aria-hidden="true"></span><span class="stage-star-prompt">${escapeHtml(labels.feedbackStarPrompt)}</span><span class="stage-star-pill"><span class="stage-star-icon" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackStar)}</span><span class="stage-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="stage-star-tip" id="stage-star-tip" role="tooltip"><strong>${escapeHtml(labels.feedbackStarTitle)}</strong><span>${escapeHtml(labels.feedbackStarBody)}</span></span></span>
     <details class="stage-feedback-menu" data-feedback-menu>
-      <summary class="stage-feedback-btn"><span class="stage-feedback-icon" data-icon="chat" aria-hidden="true"></span><span>${labels.feedbackTrigger}</span></summary>
-      <div class="stage-feedback-popover" role="menu" aria-label="${labels.feedbackTrigger}">
-        <a class="stage-feedback-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-item-icon" data-icon="issue" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong>${labels.feedbackIssue}</strong><span>${labels.feedbackIssueHint}</span></span></a>
-        <a class="stage-feedback-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="stage-feedback-item-icon" data-icon="mail" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong>${labels.feedbackEmail}</strong><span>2801884530@qq.com</span></span></a>
+      <summary class="stage-feedback-btn"><span class="stage-feedback-icon" data-icon="chat" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackTrigger)}</span></summary>
+      <div class="stage-feedback-popover" role="menu" aria-label="${escapeHtml(labels.feedbackTrigger)}">
+        <a class="stage-feedback-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-item-icon" data-icon="issue" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong>${escapeHtml(labels.feedbackIssue)}</strong><span>${escapeHtml(labels.feedbackIssueHint)}</span></span></a>
+        <a class="stage-feedback-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="stage-feedback-item-icon" data-icon="mail" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong>${escapeHtml(labels.feedbackEmail)}</strong><span>2801884530@qq.com</span></span></a>
         <div class="stage-feedback-divider" role="separator"></div>
-        <button class="stage-feedback-item stage-feedback-copy" type="button" role="menuitem" data-copy-email="2801884530@qq.com" data-copied-text="${labels.feedbackCopied}"><span class="stage-feedback-item-icon" data-icon="copy" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong data-copy-label>${labels.feedbackCopyEmail}</strong></span></button>
+        <button class="stage-feedback-item stage-feedback-copy" type="button" role="menuitem" data-copy-email="2801884530@qq.com" data-copied-text="${escapeHtml(labels.feedbackCopied)}"><span class="stage-feedback-item-icon" data-icon="copy" aria-hidden="true"></span><span class="stage-feedback-item-copy"><strong data-copy-label>${escapeHtml(labels.feedbackCopyEmail)}</strong></span></button>
       </div>
     </details>
   </footer>

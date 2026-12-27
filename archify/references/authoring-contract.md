@@ -1,6 +1,11 @@
 # Authoring contract
 
-Read this reference only after Native diagram authoring calls for more detail. The schemas and examples remain authoritative.
+Use `node bin/archify.mjs guide --draft <type>` for the first draft. When you need more detail, jump to the relevant section.
+
+- **Fields and evidence** · [Schema lookup](#schema-lookup) · [Repository evidence](#repository-evidence) · [Engineering profile](#engineering-profile-default)
+- **Presentation** · [Language](#language-consistency) · [Title](#title-hierarchy) · [Legend](#legend-contract) · [Icons](#node-icons) · [Visual preset](#visual-preset-default)
+- **Layout** · [Mode placement](#mode-placement) · [Workflow layout](#workflow-layout-contracts) · [Geometry rules](#executable-geometry-rules) · [Hand-placed fallback](#hand-placed-fallback)
+- **Repair** · [Composition](#composition-repair) · [Labels](#label-repair) · [Workflow viewport](#workflow-viewport-repair) · [Repair order](#repair-order)
 
 ## Composition repair
 
@@ -14,14 +19,13 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 ## Schema lookup
 
-Read both the mode schema and `schemas/common.schema.json`. The mode schemas use `$ref`, so the common file is where shared enums live.
+Use the mode schema and referenced definitions in `guide --draft <type> --json`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
 
-- `componentType`: `frontend`, `backend`, `database`, `cloud`, `security`, `messagebus`, `external`
-- Entity-relationship documents use `entities` and `relationships`; `key` accepts `pk`, `fk`, or `uk`, and `fromCardinality`/`toCardinality` accept `one` or `many`.
-- `variant`: `default`, `emphasis`, `security`, `dashed`
-- Relationship IDs use the shared identifier pattern and must be unique in their collection.
-
-Do not invent fields. Before writing any new field, enum, or constrained text, read its schema definition, including common `$ref` targets. In particular, check boundary kinds, repository identity, and source-reference shapes. An example demonstrates structure; it does not enumerate every valid value. Author fresh IDs, wording, facts, and layout.
+For raw lookup follow the [fallback rules](../SKILL.md#native-diagram-authoring).
+Use the [schema index](../schemas/README.md#files) to locate a collection.
+Check `componentType`, `variant`, cardinalities, keys, boundary kinds and evidence
+against their definitions. Relationship IDs must be unique within their collection.
+Use examples for structure and author fresh IDs, wording, facts and layout.
 
 ## Workflow layout contracts
 
@@ -63,34 +67,21 @@ them, or widen the viewBox using the emitted diagnostic.
 
 ## Language consistency
 
-Choose one primary authored language. An explicit user choice wins; otherwise
-use the language of the request, or the conversation's dominant language when
-the request itself is language-neutral. Separately choose the Viewer locale.
-Always write the matching `meta.locale` as a well-formed language tag: `"en"`
-for English, `"zh-CN"` for Simplified Chinese, `"es"` for Spanish, or any
-other tag for another language. The renderer consumes the authored locale without inferring language
-from diagram strings. Documents that omit it remain valid and default to
-English.
+Follow [first-draft language guidance](authoring-defaults.md#presentation-and-modes)
+and the [schema rules for locale and translations](../schemas/README.md#files).
+For a bilingual diagram choose one primary Viewer language by explicit request,
+then prompt order or conversation dominance.
 
 `meta.locale` controls only renderer-owned reader surfaces: `<html lang>`, the
 document-title suffix, default SVG description and focus labels, default legend
 labels, and fixed Viewer controls, statuses, accessibility names, and errors.
 It never translates authored content. Apply the primary language separately to
 titles, subtitles, node and relationship copy, boundaries, lanes, groups,
-legend label overrides, and cards. A bilingual diagram still
-chooses one primary locale for the Viewer; follow an explicit primary-language
-request, then prompt order or conversation dominance.
+legend label overrides, and cards.
 
-Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR`. For these, `meta.locale` alone selects the full
-catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
-and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
-bundled catalog.
-
-`meta.translations` is an optional per-key override: an object mapping the
-renderer's canonical message keys (`locales/en.json`, or `catalogKeys()` in
-`renderers/shared/i18n.mjs`) to translated strings whose `{placeholder}` tokens
-match the English source exactly. Each message resolves as: valid
+Check `locales/manifest.json` for bundled tags. Region and script variants
+are distinct, so `zh-Hant`, `es-MX` and `ko-KR` need translations.
+Match keys and placeholders to `locales/en.json`. Each message resolves as: valid
 `meta.translations` value → the selected bundled catalog → English. For a
 bundled locale, supply only the keys whose wording the diagram needs to change;
 the rest of the language is kept. Omitting the field or supplying `{}` means no
@@ -299,48 +290,35 @@ If a diagnostic supplies `evidence.verifiedRepair`, read its condition before ed
 
 Choose overview or mechanism detail using [Composition and meaning](authoring-defaults.md#composition-and-meaning). Use one obvious primary reading path, which may step across meaningful rows when the requested topology needs room. Keep the overview readable at its chosen abstraction; expand implementation details when they answer the reader's question. Group only real ownership, trust, process, or deployment boundaries. Boundaries do not replace relationships.
 
-For a fresh Architecture, set `"layout": {"mode": "auto"}` at the top level. Supply the real components and directed connections. The renderer computes positions for components without a `pos` and measures cards with no `size` from their text. Let it fit the canvas by omitting `meta.viewBox`. For example, these top-level fields place the two endpoints of a relationship:
+For a fresh Architecture, set `"layout": {"mode": "grid"}` at the top level with integer 0-indexed `row` and `col` on every component. Supply the real components and directed connections. The renderer computes exact sizing, spacing, and routing automatically when pixel controls (`pos`, `size`, `origin`, `gapX`, `gapY`, `cellW`, `cellH`, `via`, `labelAt`, `meta.viewBox`) are omitted. For example:
 
 ```json
 {
-  "layout": {"mode": "auto"},
+  "layout": {"mode": "grid"},
   "components": [
-    {"id": "client", "type": "frontend", "label": "Client"},
-    {"id": "api", "type": "backend", "label": "API"}
+    {"id": "client", "type": "frontend", "label": "Client", "row": 0, "col": 0},
+    {"id": "api", "type": "backend", "label": "API", "row": 0, "col": 1}
   ],
   "connections": [{"from": "client", "to": "api", "label": "HTTP"}]
 }
 ```
 
-Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "grid"` for row/column assignments. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
+Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "auto"` (omitting `row`/`col`) only as a fallback when no grid is given or for compact graphs. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
 
 Keep external actors outside the system boundary when that is factually true. A boundary is drawn as the padded box around all of its members, so place them as one compact axis-aligned cluster (no empty bay that lets a non-member sit inside the padded frame) and keep every non-member outside that box; `layout/boundary-encloses-non-member` reports a component the box swallows in showcase quality. Standard retains its existing acceptance behavior.
 
 ### Workflow
 
-Start new workflows on `readable-v2` with `layout.mode: "auto"`. When the
-evidence supports a primary route, list its steps in order in `mainPath`.
-Connect each independent exception to the step that triggers it.
-Retain `fixed-v1` for legacy geometry.
+Follow the [Workflow defaults](authoring-defaults.md#workflow) for lanes,
+exception paths, automatic spacing and `evidence.verifiedRepair`.
+See [layout and migration](#workflow-layout-contracts) for `readable-v2`
+and legacy `fixed-v1` geometry.
 
-Group steps by responsibility or meaningful phase. Avoid one lane per step.
-Keep steps in the same phase and their local exception exits together where
-ownership allows. For column-based layouts use `0..5` for logical progression
-and keep the happy path monotonic.
-
-For a column-based [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
-connect the main steps in order in the same lane and column. Place terminal
-outcomes in other lanes, one per column in each lane. Omit all `yOffset`
-values, including those on outcomes, and leave routes automatic. A fork or
-cycle within the chain or an outcome with outgoing edges requires explicit
-placement. Preserve distinct rejection, cancellation, rollback and recovery
-paths and their semantic labels.
+Keep column progression monotonic on the happy path. A fork or cycle within
+a vertical chain or an outcome with outgoing edges requires explicit placement.
 Route retries and exception returns outside the main lane corridor.
-
-If edges conflict, check `evidence.verifiedRepair` before adding route controls.
-Apply the edits together only if the affected positions can change. For manual
-placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
-rectangles, labels and routes.
+For manual placement in a shared `(lane, col)`, use distinct `yOffset` values
+with room for rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -372,9 +350,9 @@ not settle viewport fit. These are repair directions, not guaranteed coordinates
 For longer new Sequences try 28–30 units between messages where labels fit.
 Leave extra room for notes and phase boundaries. Preserve supplied times.
 
-Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every message arrow (`message.y`): an edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior.
+Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every horizontal message arrow, including the return leg of a self-message. An edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior for phase borders.
 
-First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
+First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` may name the same participant for an internal operation. The renderer draws a loop and reserves its full height, label and note space. Leave room after the loop for the next message label and any wrapped note. See the [Sequence layout budget](../renderers/sequence/README.md#layout-budget). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
 
 ### Dataflow
 
@@ -541,7 +519,11 @@ A timeline answers "when did what happen, and how far apart?". Every event
 needs an ISO 8601 `at` with an explicit `Z` or `±HH:MM` offset; a timestamp
 without one is rejected rather than guessed. `meta.timezone` (IANA, default
 `UTC`) is the display clock for ticks and labels, and the axis caption states
-it. `meta.evidence` is required: `observed` for recorded events (logs, git
+it. For milestones without a time of day, write every `at` as a calendar date
+(`YYYY-MM-DD`): the timeline is then drawn in whole days with no clock, offset
+or zone, and `meta.timezone` is rejected (`timeline/date-only-timezone`). One
+timeline uses one form; mixing dates and timestamps fails
+`timeline/mixed-time-precision`. `meta.evidence` is required: `observed` for recorded events (logs, git
 history, pager records) and `illustrative` for explanatory input. Never mark
 invented or approximate times as observed, and never fill gaps with events the
 input does not contain.
@@ -584,9 +566,9 @@ longest internal gap between completed direct children that covers at least
 
 ### Lifecycle
 
-Choose a stateful entity with verified transition guards and meaningful
-terminal outcomes. Check whether recovery resumes the same attempt or starts
-a new one. Never invent retries.
+Follow the [Lifecycle defaults](authoring-defaults.md#lifecycle) for guards,
+attempt identity and retry handoffs. Any outgoing transition, even
+`failed` → `queued`, removes the state's final border.
 
 Schema v3 is the only lifecycle contract. `mainPath` lists the happy path from
 the initial state; every consecutive pair needs a transition. The renderer owns
@@ -605,15 +587,6 @@ width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
 and keep transition labels short.
-
-Follow one entity’s ID. If the same attempt resumes, draw a transition back
-to an active state. A “retry” card alone leaves the failure terminal.
-
-If retry creates a new attempt ID, keep the old attempt’s `failed` state
-terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
-removes its final border. Branch at the preceding decision to a separate
-terminal handoff outcome if needed. Use a Workflow with separate attempt
-lanes to show both the old attempt’s end and the new attempt’s full path.
 
 A state may name the group it belongs to with `group`, and `groups[]` declares
 each `id` and `label` at the top level. The group's label becomes that state's
@@ -647,7 +620,9 @@ or naming alone.
 
 Declare `meta.repository.url` and one full 40-character `revision`, then attach
 `sources` to the mode's node collection (Architecture `components[]`, Workflow
-and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`) with
+and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`, ERD
+`entities[]`, Class `types[]`, Tree `nodes[]`, Timeline `events[]`, and
+Waterfall `spans[]`) with
 repository-relative `path`, optional `line`, `end_line`, and `label`.
 Explicit relationships accept the same references under `citations`. See
 [Evidence by diagram type](repository-authoring.md#evidence-by-diagram-type).

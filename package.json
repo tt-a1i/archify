@@ -11,7 +11,7 @@
     "test:focus": "node scripts/run-tests.mjs --require-files",
     "test:compat": "pnpm run test:core",
     "test:browser": "node scripts/run-browser-tests.mjs",
-    "test:webm": "node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs",
+    "test:webm": "node test/webm-artifact.smoke.mjs",
     "test:core": "node scripts/run-tests.mjs test/core-smoke.test.mjs",
     "test:generated": "pnpm --dir archify run check:viewer && pnpm --dir archify run check:brand-marks && pnpm --dir archify run check:validators && pnpm --dir archify run check:release-identity && node test/golden.mjs",
     "test:fast": "node scripts/run-tests.mjs --cache",

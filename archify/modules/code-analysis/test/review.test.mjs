@@ -108,7 +108,11 @@ test('check: a failing run without a baseline prints the command that records on
     assert.ok(text.includes(adopt), 'the text output shows the same command');
 
     // Run the printed command as a shell would, then gate with the file it wrote.
-    const shell = process.platform === 'win32' ? spawnSync('cmd.exe', ['/d', '/s', '/c', adopt], { cwd: dir, encoding: 'utf8' }) : spawnSync('/bin/sh', ['-c', adopt], { cwd: dir, encoding: 'utf8' });
+    const shell = process.platform === 'win32'
+      ? spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', adopt], {
+          cwd: dir, encoding: 'utf8', windowsVerbatimArguments: true,
+        })
+      : spawnSync('/bin/sh', ['-c', adopt], { cwd: dir, encoding: 'utf8' });
     assert.equal(shell.status, 0, shell.stderr);
     assert.ok(fs.existsSync(path.join(dir, 'analysis-baseline.json')));
     const gated = check([...scoped, '--baseline', 'analysis-baseline.json', '--json'], dir);

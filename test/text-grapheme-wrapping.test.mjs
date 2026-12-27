@@ -1,4 +1,4 @@
-import { balancedLines, stationLines } from '../archify/renderers/shared/wrapped-lines.mjs';
+import { balancedLines, identifierLines, stationLines } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
 import { compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 
 const oversized = `e${'\u0301'.repeat(36)}`;
@@ -148,4 +149,101 @@ test('balanced card and edge captions keep fitting identifiers and counts intact
   assertGraphemeBoundaries(balancedLines(title, 48, 11), clusters);
   const long = 'example_identifier'.repeat(3);
   assertGraphemeBoundaries(stationLines(long), [...long]);
+});
+
+// A cut word gains a space when the trimmed lines are joined again.
+function assertWholeWords(lines, text) {
+  assert.ok(lines.length > 1, `the text must wrap: ${text}`);
+  assert.equal(lines.map(line => line.trim()).join(' '), text, lines.join(' | '));
+}
+
+test('wrapped captions keep accented, elided and non-Latin words whole', () => {
+  for (const text of [
+    'Transmet la demande de réservation validée par le gérant',
+    'Transmet la demande de réservation validée par le gérant'.normalize('NFD'),
+    "Transmet au service d'accueil de l’agence après l'échéance",
+    'Envía la petición de reserva validada después de la revisión médica',
+    'Отправляет подтверждённый запрос на бронирование после проверки',
+    'يرسل طلب الحجز المؤكد خلال ٣٠٠ ثانية بعد مراجعة المدير',
+    'ग्राहक की पुष्टि के बाद बुकिंग अनुरोध सेवा को भेजता है',
+    // Persian and Hindi join parts of a word with U+200C and U+200D.
+    'درخواست را می\u200cفرستد و نتیجه\u200cها را می\u200cخواهد تا بررسی شود',
+    'ग्राहक की पुष्टि के बाद क्\u200dषेत्र शक्\u200dति रिपोर्ट भेजता है',
+  ]) {
+    for (const lines of [stationLines(text, 20), balancedLines(text, 150, 11), identifierLines(text, 24, 4)]) {
+      assertWholeWords(lines, text);
+    }
+  }
+});
+
+test('English identifiers, keycaps and East and Southeast Asian captions keep their line breaks', () => {
+  for (const lines of [
+    ['Sends POST /', 'api/v2/bookings ', 'with --dry-run to ', 'the review service'],
+    ['Send the request 1\ufe0f\u20e3', 'review 2\ufe0f\u20e3approval now'],
+    ['将经过验证的预订请求', '发送到审核服务并等待 ', '3 个批准结果'],
+    ['API サーバーへ予約', 'リクエストを送信', 'して承認を待つ'],
+    ['API 예약요청', '을검증합니다'],
+    ['API ระบบตรวจส', 'อบการจองแล้ว'],
+    ['ສົ່ງຄໍາຮ້ອງຂໍການ', 'ຈອງທີ່ກວດສອບແລ້ວ'],
+    ['ផ្ញើសំណើកក់ដែល', 'បានផ្ទៀងផ្ទាត់'],
+    ['အတည်ပြုထားသော', 'ကြိုတင်မှာယူမှု'],
+  ]) {
+    assert.deepEqual(stationLines(lines.join(''), 22), lines);
+  }
+});
+
+test('decomposed Latin words stay whole beside marks shared with Thai and Japanese', () => {
+  // Thai or Katakana share U+0303, U+0305, U+0323 and U+0331 with Latin.
+  for (const word of ['niño'.normalize('NFD'), 'nx\u0305no', 'nạno'.normalize('NFD'), 'nḏno'.normalize('NFD')]) {
+    assert.deepEqual(stationLines(`Envía ${word} mañana`, 12), [`Envía ${word} `, 'mañana']);
+  }
+  for (const lines of [
+    ['ส่งคำขอที่', 'ยืนยันแล้', 'วไปที่นี่'],
+    ['サーバー', 'APIへ予約', 'リクエスト'],
+  ]) {
+    assert.deepEqual(stationLines(lines.join(''), 12), lines);
+  }
+});
+
+test('wrapped stations and cards break paths between fitting components', () => {
+  const text = '启用时挂载 /notifications/hub';
+  for (const lines of [stationLines(text), balancedLines(text, 90, 11)]) {
+    assert.equal(lines.join(''), text);
+    assert.ok(lines.some(line => line.includes('notifications')), lines.join(' | '));
+  }
+  assert.deepEqual(balancedLines(text, 160, 11), ['启用时挂载 ', '/notifications/hub']);
+  assert.deepEqual(identifierLines('api/école', 5), ['api/', 'école']);
+});
+
+test('mixed captions avoid stranding the last Han character before an identifier', () => {
+  for (const text of ['读取用户访问 token', '重新配置域名 token', '读取用户消息 token']) {
+    for (const lines of [identifierLines(text, 10), stationLines(text, 10), balancedLines(text, 64, 11)]) {
+      assert.equal(lines.length, 2);
+      assert.equal(lines.join(''), text);
+      assert.doesNotMatch(lines[1], /^\p{Script=Han} /u);
+    }
+  }
+  const lines = identifierLines('将启动请求交给生命周期管理器', 10);
+  assert.ok(lines.some(line => line.includes('周期')), lines.join(' | '));
+});
+
+test('identifier separators keep their combining marks', () => {
+  assert.deepEqual(identifierLines('éé_\u0301ééé', 3, 4), ['éé', '_\u0301é', 'éé']);
+});
+
+test('Workflow cards and edge labels keep accented words whole', () => {
+  const sublabel = 'Créneau souhaité et coordonnées vérifiées par téléphone';
+  const label = 'Déclenche la réévaluation des créneaux libérés à la clôture';
+  const { ok, svg, diagnostics } = compileWorkflow({ workflow: {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Réservation', output: 'reservation.html' }, layout: { mode: 'auto' },
+    lanes: [{ id: 'client', label: 'Client' }, { id: 'atelier', label: 'Atelier' }],
+    nodes: [
+      { id: 'demande', lane: 'client', col: 0, type: 'frontend', label: 'Demande', sublabel },
+      { id: 'atelier', lane: 'atelier', col: 1, type: 'backend', label: 'Vérification' },
+    ],
+    edges: [{ id: 'reevalue', from: 'demande', to: 'atelier', label }],
+  } });
+  assert.equal(ok, true, JSON.stringify(diagnostics));
+  const wrapped = svg.split('</text>').map(tspanLines);
+  for (const text of [sublabel, label]) assertWholeWords(wrapped.find(lines => lines.join('') === text) ?? [], text);
 });

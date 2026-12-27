@@ -11,8 +11,8 @@ export const sourceCases = [
       revision: 'a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1',
     },
     en: {
-      title: 'Astron Agent Runtime: Cross-service Source Map — Archify',
-      description: "Trace Astron Agent's Console, Agent, Workflow, Knowledge, plugin, Kafka, and storage boundaries against pinned source permalinks, with static-analysis limits.",
+      title: 'Astron Agent Architecture Diagram: Cross-service Map — Archify',
+      description: "Astron Agent architecture diagram: trace Console, Agent, Workflow, Knowledge, plugin, Kafka, and storage boundaries via pinned permalinks at a77c92a.",
       question: 'Which cross-service edges does Astron Agent actually wire, and which architecture assumptions mislead?',
       shortAnswer: [
         'At pinned commit a77c92a, the deployment and client code support eleven cross-service evidence edges: browser-to-console, console-to-API, API-to-Agent, Agent-to-plugins, plugins-to-external AI, API-to-tenant, API-to-workflow, Agent-to-knowledge, workflow-to-knowledge, workflow-to-event bus, and knowledge-to-state storage.',
@@ -49,8 +49,8 @@ export const sourceCases = [
       starterPrompt: 'Audit Astron Agent only at commit a77c92a9dcd15dc55f5c2b19f778e643cb2e41f1. Rebuild the cross-service evidence table from the eleven cited permalinks, distinguish direct HTTP/RPC calls from deployment wiring, preserve the public nginx workflow route, and mark Kafka optional because KAFKA_ENABLE defaults to 0. Do not infer a complete caller set or runtime trace.',
     },
     zh: {
-      title: 'Astron Agent 运行时跨服务源码证据地图 — Archify',
-      description: '对照固定提交的 GitHub 永久链接，梳理 Astron Agent 的 Console、Agent、Workflow、Knowledge、插件、Kafka 与存储边界，并明确静态分析不能证明的运行时事实。',
+      title: 'Astron Agent 架构图：跨服务源码证据与边界 — Archify',
+      description: 'Astron Agent 架构图：对照固定提交 a77c92a 永久链接，梳理 Console、Agent、Workflow、Knowledge、插件、Kafka 与存储边界，并明确静态分析不能证明的运行时事实。',
       question: 'Astron Agent 实际连接了哪些跨服务边界，哪些架构图假设最容易误读？',
       shortAnswer: [
         '在固定提交 a77c92a 中，部署配置与客户端代码支持 11 条跨服务证据边：用户到 Console、Console 到 API、API 到 Agent、Agent 到插件、插件到外部 AI、API 到租户、API 到 Workflow、Agent 到 Knowledge、Workflow 到 Knowledge、Workflow 到事件总线，以及 Knowledge 到状态存储。',
@@ -99,8 +99,8 @@ export const sourceCases = [
       revision: 'e392f3204db0445f1f4ad47448b04d8c8ad04c2a',
     },
     en: {
-      title: 'Cobra GenMan Call Graph and io.Writer Boundary — Archify',
-      description: "Follow Cobra's GenMan callers, fillHeader ownership of DisableAutoGenTag, and the exact point where static analysis stops at an unknown io.Writer.",
+      title: 'Cobra GenMan Architecture Diagram: Call Graph — Archify',
+      description: "Cobra GenMan architecture diagram: follow callers, fillHeader ownership of DisableAutoGenTag, and where static analysis stops at io.Writer (e392f32).",
       question: "How is Cobra's doc.GenMan called, who writes the man header, and where does static analysis stop?",
       shortAnswer: [
         'At pinned commit e392f32, doc_test.ExampleGenMan calls doc.GenMan at doc/man_examples_test.go:33, and doc.GenManTreeFromOpts calls GenMan directly at doc/man_docs.go:78. GenMan is defined at line 104 and calls fillHeader at line 108 with cmd.DisableAutoGenTag.',
@@ -133,8 +133,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only spf13/cobra commit e392f3204db0445f1f4ad47448b04d8c8ad04c2a. Trace ExampleGenMan:33 and GenManTreeFromOpts:78 into GenMan:104, show fillHeader:117 receiving DisableAutoGenTag from line 108, and stop at w.Write(md2man.Render(b)):113 with a dashed static-unknown io.Writer edge. Never invent a concrete writer, filesystem path, or complete caller set.',
     },
     zh: {
-      title: 'Cobra GenMan 调用图与 io.Writer 未知边界 — Archify',
-      description: '沿着固定提交的精确源码锚点，追踪 Cobra GenMan 的调用方、fillHeader 对 DisableAutoGenTag 的处理，以及静态分析在 io.Writer 接口处必须停止的原因。',
+      title: 'Cobra 架构图：GenMan 调用图与 io.Writer 边界 — Archify',
+      description: 'Cobra GenMan 架构图：沿固定提交 e392f32 源码锚点，追踪调用方、fillHeader 对 DisableAutoGenTag 的处理，以及静态分析在 io.Writer 接口处停止的原因。',
       question: 'Cobra 的 doc.GenMan 如何被调用、谁写 man 页头部，静态分析又在哪里停止？',
       shortAnswer: [
         '在固定提交 e392f32 中，doc_test.ExampleGenMan 于 doc/man_examples_test.go:33 调用 doc.GenMan，doc.GenManTreeFromOpts 于 doc/man_docs.go:78 直接调用 GenMan。GenMan 定义在第 104 行，并在第 108 行把 cmd.DisableAutoGenTag 传给 fillHeader。',
@@ -179,8 +179,8 @@ export const sourceCases = [
       revision: '8394eb190b16544e0d6c8b005fd18d7f07a00e71',
     },
     en: {
-      title: 'Dify Plugin Daemon vs Code Sandbox: SSRF Proxy Routing — Archify',
-      description: 'Debug Dify proxy differences at commit 8394eb1. Trace how Plugin Daemon and Code Sandbox handle HTTP proxy settings and which network enforces SSRF isolation.',
+      title: 'Dify Architecture Diagram: Plugin & SSRF Proxy — Archify',
+      description: 'Dify architecture diagram at 8394eb1: trace how Plugin Daemon and Code Sandbox handle HTTP proxy settings and which network enforces SSRF isolation.',
       question: 'Why do Dify Plugin Daemon and Code Sandbox use different proxy settings, and where is SSRF isolation enforced?',
       shortAnswer: [
         'At Dify commit 8394eb1, check which client sent the request. The API and workers call Plugin Daemon with trust_env=False, ignoring environment proxies. The Code Sandbox client leaves environment proxy discovery enabled.',
@@ -213,8 +213,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only langgenius/dify commit 8394eb190b16544e0d6c8b005fd18d7f07a00e71. Map the Nginx /e/ direct route to plugin_daemon:5002, contrast trust_env=False in api/core/plugin/impl/base.py against code_executor.py, separate internal-only sandbox + ssrf_proxy from dual-network plugin_daemon, and distinguish local_sandbox + agent_ssrf_proxy. Do not infer runtime firewall behavior or undocumented call sites.',
     },
     zh: {
-      title: 'Dify 插件与代码沙箱为何走不同代理？SSRF 隔离排查 — Archify',
-      description: '排查 Dify Plugin Daemon 与 Code Sandbox 代理行为差异，从固定提交 8394eb1 核对 httpx 的 trust_env 设置、容器网络与 SSRF 代理，区分客户端代理配置和沙箱出网限制。',
+      title: 'Dify 架构图：插件与代码沙箱 SSRF 代理排查 — Archify',
+      description: 'Dify 架构图：从固定提交 8394eb1 排查 Plugin Daemon 与 Code Sandbox 代理差异，核对 httpx trust_env 设置、容器网络与 SSRF 代理隔离边界。',
       question: 'Dify Plugin Daemon 和 Code Sandbox 为何走不同代理？SSRF 隔离在哪一层生效？',
       shortAnswer: [
         '先查发起请求的客户端。在 Dify 固定提交 8394eb1 中，API 和 Worker 调用 Plugin Daemon 时设置 trust_env=False，忽略环境代理。调用 Code Sandbox 的客户端则保留了环境代理继承。',
@@ -259,8 +259,8 @@ export const sourceCases = [
       revision: '30dffbb9285e7bd8d2c81698d8a4712d5953ada5',
     },
     en: {
-      title: 'Browser-Use 1.0: Python REPL & Domain Guard Map — Archify',
-      description: "Trace Browser-Use 1.0's Pydantic AI Python REPL, browser-harness daemon buffer, and CDP Fetch.enable domain guard boundaries at commit 30dffbb.",
+      title: 'Browser-Use Architecture Diagram: REPL & Guard — Archify',
+      description: "Browser-Use 1.0 architecture diagram: trace Pydantic AI Python REPL, browser-harness daemon buffer, and CDP Fetch.enable domain guard at 30dffbb.",
       question: 'How does Browser-Use 1.0 execute cells over browser-harness, and where do its domain guard and event buffer stop?',
       shortAnswer: [
         'At pinned commit 30dffbb, Browser-Use 1.0 replaces 0.x action-dict tool calling and security_watchdog.py with a Pydantic AI agent loop calling one sequential python tool. The host Repl parent runs worker.py in its own subprocess group over a local socket, and the worker drives Chrome through the browser-harness daemon while killing only the worker process tree on cell timeouts so workspace files and Chrome survive.',
@@ -292,8 +292,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only browser-use/browser-use commit 30dffbb9285e7bd8d2c81698d8a4712d5953ada5. Map the Pydantic AI sequential python() tool in loop.py, Repl process-group lifecycle in session.py, worker.py + browser-harness shared EVENT_BUFFER=500 in ax.py, and domains.py Guard (Document-only Fetch.enable, allowed_domains ignoring prohibited_domains, unfiltered subresources and REPL Python networking). Do not infer 0.x watchdog classes or external daemon internals.',
     },
     zh: {
-      title: 'Browser-Use 1.0：Python REPL、守护进程与域名守卫源码边界 — Archify',
-      description: '对照固定提交 30dffbb 源码永久链接，拆解 Browser-Use 1.0 的 Pydantic AI Python REPL、browser-harness 共享事件缓冲与 CDP 域名守卫非沙箱边界，并明确静态分析范围。',
+      title: 'Browser-Use 架构图：REPL、守护进程与域名守卫 — Archify',
+      description: 'Browser-Use 1.0 架构图：对照固定提交 30dffbb 永久链接，拆解 Python REPL、browser-harness 共享事件缓冲与 CDP 域名守卫非沙箱边界。',
       question: 'Browser-Use 1.0 如何经由 Python REPL 与 browser-harness 驱动浏览器，其域名守卫与事件缓冲又在哪里停下？',
       shortAnswer: [
         '在固定提交 30dffbb 中，Browser-Use 1.0 已用 Pydantic AI 单一串行 python 工具取代 0.x 的动作字典调用与 security_watchdog.py。宿主 Repl 通过本地 Socket 启动独立进程组内的 worker.py 子进程，由 worker 经 browser-harness 守护进程操控 Chrome；单步超时时仅用 _kill_tree 杀掉 worker 进程树，工作区文件与 Chrome 实例保持存活。',
@@ -337,8 +337,8 @@ export const sourceCases = [
       revision: 'fa6a3452b84b64cf6b04c59aebdb42f1386c540a',
     },
     en: {
-      title: 'Cline SDK & CLI: Plugin Worker Sandbox & Hook Boundaries — Archify',
-      description: "Trace Cline's PluginRegistry worker transport, WorkerSandbox non-security boundary, detached run-start hooks, and CLI tool policies at fa6a345.",
+      title: 'Cline Architecture Diagram: Plugin & Hook Sandbox — Archify',
+      description: "Cline architecture diagram: trace PluginRegistry worker transport, WorkerSandbox non-security boundary, detached hooks, and CLI tool policies (fa6a345).",
       question: 'How does Cline isolate plugins, workspace hooks, and tool approvals in its SDK and CLI runtime—and where do those boundaries stop?',
       shortAnswer: [
         'At pinned commit fa6a345, Cline’s core SDK builds each session runtime through RuntimeBuilder: merging toolPolicies["*"] with per-tool rules, injecting a Plan-mode beforeTool command guard, and separating agent-plugin MCP clients (with restrictConfiguredHeadersToOrigin: true) from user settings MCP servers. For plugins, loadSandboxedPlugins() defaults to SubprocessSandbox and refuses to fall back onto the host main thread when plugin-sandbox-bootstrap.js is missing—yet PluginRegistry.startWorkerCopy() explicitly selects transport: "worker".',
@@ -370,8 +370,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only cline/cline commit fa6a3452b84b64cf6b04c59aebdb42f1386c540a. Trace RuntimeBuilder policy merging, Plan-mode beforeTool guard, and agent-plugin MCP origin locking in runtime-builder.ts; verify why PluginRegistry.startWorkerCopy forces transport: "worker" onto WorkerSandbox (fault isolation, not a security boundary) instead of SubprocessSandbox; contrast detached agent_start hooks vs blocking tool_call hooks with process.env and EXIT_OUTPUT_GRACE_MS=1000; and map CLI SAFE_AUTO_APPROVE_TOOL_NAMES alongside desktop file-IPC approval. Do not infer apps/vscode legacy handlers or cloud services.',
     },
     zh: {
-      title: 'Cline SDK 与 CLI：插件 Worker 沙箱、Hook 与工具策略边界 — Archify',
-      description: '对照固定提交 fa6a345 源码永久链接，拆解 Cline 的 PluginRegistry worker 传输、WorkerSandbox 非安全边界、默认分离的启动 Hook 与 CLI 工具策略，并说明静态分析范围。',
+      title: 'Cline 架构图：插件 Worker 沙箱与 Hook 策略 — Archify',
+      description: 'Cline 架构图：对照固定提交 fa6a345 永久链接，拆解 PluginRegistry worker 传输、WorkerSandbox 非安全边界、默认分离的启动 Hook 与 CLI 工具策略。',
       question: 'Cline 在 SDK 与 CLI 运行时中如何隔离插件、Hook 与工具审批，这些边界又在哪里停下？',
       shortAnswer: [
         '在固定提交 fa6a345 中，Cline 核心 SDK 通过 RuntimeBuilder 组装会话运行时：合并 toolPolicies["*"] 与单工具策略，在 Plan 模式下注入 beforeTool 命令守卫，并将 agent-plugin 注册的 MCP 客户端（开启 restrictConfiguredHeadersToOrigin: true）与用户设置 MCP 隔离开。插件层面，loadSandboxedPlugins() 底层默认采用 SubprocessSandbox，且在缺少 plugin-sandbox-bootstrap.js 时拒绝回退到宿主主线程——但 PluginRegistry.startWorkerCopy() 显式传入了 transport: "worker"。',
@@ -415,8 +415,8 @@ export const sourceCases = [
       revision: '7d1900c27b1e838970d1c8360990ef7bde981236',
     },
     en: {
-      title: 'OpenCode: Server Auth, Shell Scanner & Permission Policy — Archify',
-      description: "Trace OpenCode's optional server auth, deny-gated opaque shell scanner, org ManagedPolicy, and permission lattice boundaries at commit 7d1900c.",
+      title: 'OpenCode Architecture Diagram: Auth & Permission — Archify',
+      description: "OpenCode architecture diagram: trace optional server auth, deny-gated opaque shell scanner, ManagedPolicy, and permission lattice at commit 7d1900c.",
       question: 'How does OpenCode evaluate server auth, shell commands, org policies, and saved approvals—and where do those boundaries stop?',
       shortAnswer: [
         'At pinned commit 7d1900c, OpenCode separates HTTP/WebSocket ingress authentication from a 6-stage core permission pipeline. In packages/server, authorizationLayer becomes a no-op whenever no server password is set; when a password is configured, it validates Basic auth, ?auth_token=, or a port-scoped same-origin session cookie while letting ticketed PTY, MCP, browser-tunnel, machine-link upgrades, and 1-hour path-bound file tickets pass to their own handlers.',
@@ -448,8 +448,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only anomalyco/opencode commit 7d1900c27b1e838970d1c8360990ef7bde981236. Map ServerAuth password-derived HMAC sessions/file tickets and optional authorizationLayer bypasses in packages/server; verify why ShellPermissions.requests throws UnverifiableError only when PermissionPolicy.hasDeny(policy, "shell") is true; trace the 6-stage evaluateInput pipeline in packages/core/src/permission.ts across ManagedPolicy (tool.use, experimental.tool.auto, experimental.permission.save), PermissionPolicy override vs fallback and explicitActions/ignoresCase, plugin evaluate hooks, and Unattended fail-closed settlement. Do not infer codemode REPL or UI layers.',
     },
     zh: {
-      title: 'OpenCode：服务端鉴权、Shell 扫描与权限策略源码边界 — Archify',
-      description: '对照固定提交 7d1900c 源码永久链接，拆解 OpenCode 的可选服务端鉴权、不可分析 Shell 命令的 deny 触发边界、组织 ManagedPolicy 与权限格规则，并明确静态分析范围。',
+      title: 'OpenCode 架构图：鉴权、Shell 扫描与权限策略 — Archify',
+      description: 'OpenCode 架构图：对照固定提交 7d1900c 永久链接，拆解可选服务端鉴权、不可分析 Shell 命令 deny 触发边界、组织 ManagedPolicy 与权限格规则。',
       question: 'OpenCode 如何衔接服务端鉴权、Shell 命令扫描、组织策略与持久化审批，这些边界又在哪里停下？',
       shortAnswer: [
         '在固定提交 7d1900c 中，OpenCode 将 HTTP/WebSocket 入口鉴权与 6 阶段核心权限评估清晰解耦。packages/server 下的 authorizationLayer 在未配置服务端密码时直接透传；配置密码后校验 Basic 认证、?auth_token= 或按端口隔离的同源 Session Cookie，同时允许携带签发票据的 PTY、MCP、浏览器隧道、机器链路 WebSocket 升级以及 1 小时路径绑定文件票据直达各自处理器验证。',
@@ -493,8 +493,8 @@ export const sourceCases = [
       revision: 'afbf9de8303246c7af7a60fa5baa5c85fe6e20db',
     },
     en: {
-      title: 'MCP TypeScript SDK: Streamable HTTP & OAuth Auth Map — Archify',
-      description: "Trace the MCP TypeScript SDK's Streamable HTTP transport, opt-in Host header guard, OAuth Bearer expiresAt checks, and SSE replay at afbf9de.",
+      title: 'MCP TS SDK Architecture Diagram: HTTP & OAuth — Archify',
+      description: "MCP TS SDK architecture diagram: trace Streamable HTTP transport, opt-in Host header guard, Bearer expiresAt checks, and SSE replay at afbf9de.",
       question: 'How does the MCP TypeScript SDK enforce DNS rebinding guards, OAuth Bearer tokens, and Streamable HTTP sessions—and where do defaults stop?',
       shortAnswer: [
         'At pinned commit afbf9de, the MCP TypeScript SDK centers HTTP serving on WebStandardStreamableHTTPServerTransport (with NodeStreamableHTTPServerTransport bridging Node.js via @hono/node-server). Request authentication and discovery live in composable Web Standard helpers: hostHeaderValidationResponse() checks Host headers port-agnostically, oauthMetadataResponse() serves RFC 9728 / RFC 8414 discovery JSON with permissive CORS, and requireBearerAuth() verifies access tokens before handing AuthInfo into handleRequest().',
@@ -526,8 +526,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only modelcontextprotocol/typescript-sdk commit afbf9de8303246c7af7a60fa5baa5c85fe6e20db. Map hostHeaderValidation.ts, oauthMetadata.ts (lazy route-matched HTTPS issuer check), bearerAuth.ts (mandatory expiresAt vs opt-in expectedResource audience and first-segment Authorization parsing), NodeStreamableHTTPServerTransport @hono/node-server bridging, and WebStandardStreamableHTTPServerTransport (deprecated default-off DNS rebinding protection, single-use stateless mode, parsedBody bypassing the 4 MiB body limit, pre-SSE 403 scope challenges, and >= 2025-11-25 SSE priming + EventStore replay). Do not infer client OAuth or server-legacy handlers.',
     },
     zh: {
-      title: 'MCP TypeScript SDK：Streamable HTTP、OAuth 鉴权与会话边界 — Archify',
-      description: '对照固定提交 afbf9de 源码永久链接，拆解 MCP TypeScript SDK 的 Streamable HTTP 传输、默认关闭的 DNS 重绑定保护、OAuth Bearer 过期校验与 SSE 续传边界，并说明静态分析范围。',
+      title: 'MCP TS SDK 架构图：HTTP、OAuth 与会话边界 — Archify',
+      description: 'MCP TS SDK 架构图：对照固定提交 afbf9de 永久链接，拆解 Streamable HTTP 传输、默认关闭的 DNS 重绑定保护、Bearer 过期校验与 SSE 续传边界。',
       question: 'MCP TypeScript SDK 如何衔接 Host 防护、OAuth Bearer 鉴权与 Streamable HTTP 会话，默认边界又在哪里停下？',
       shortAnswer: [
         '在固定提交 afbf9de 中，MCP TypeScript SDK 以 WebStandardStreamableHTTPServerTransport 为核心（Node.js 通过 NodeStreamableHTTPServerTransport 与 @hono/node-server 桥接），并将鉴权与发现拆为可组合的 Web Standard 中间件：hostHeaderValidationResponse() 做端口无关的 Host 白名单校验，oauthMetadataResponse() 提供 RFC 9728 / RFC 8414 发现文档与开放 CORS，requireBearerAuth() 调用自定义 OAuthTokenVerifier 校验令牌后把 AuthInfo 传入 handleRequest()。',
@@ -571,8 +571,8 @@ export const sourceCases = [
       revision: '07eb85e580a8cb5611dd9a87672a84a9bb6cb39d',
     },
     en: {
-      title: 'LangGraph Human Approval: interrupt() and Checkpoints — Archify',
-      description: 'See why LangGraph restarts a node after human approval, how interrupt() matches resume values and when Pregel writes checkpoints at commit 07eb85e.',
+      title: 'LangGraph Architecture Diagram: Interrupt & State — Archify',
+      description: 'LangGraph architecture diagram at 07eb85e: see why nodes restart after approval, how interrupt() matches resume values, and Pregel checkpoint modes.',
       question: 'How does LangGraph resume after human approval at interrupt(), and when does Pregel save a checkpoint?',
       shortAnswer: [
         'After approval, Command(resume=...) restarts the interrupted node from the beginning. LangGraph matches resume values to interrupt() calls in order. Side effects before the pause can run again.',
@@ -604,8 +604,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only langchain-ai/langgraph commit 07eb85e580a8cb5611dd9a87672a84a9bb6cb39d. Trace Pregel durability resolution ("async" default vs "sync" awaiting _put_checkpoint_fut vs "exit" deferring put_writes and checkpoints until _suppress_interrupt), verify order-indexed interrupt() replay and GraphInterrupt in types.py, inspect PregelRunner.commit() saving only INTERRUPT+RESUME writes while _should_stop_others() lets sibling tasks finish, and distinguish top-level interrupt suppression from nested subgraph bubbling. Do not infer external DB checkpointer backends or LangGraph Cloud.',
     },
     zh: {
-      title: 'LangGraph 人工审批后会重跑节点吗？interrupt() 与检查点 — Archify',
-      description: '对照固定提交 07eb85e，追踪 LangGraph 人工审批后 interrupt() 如何按顺序匹配恢复值、哪些副作用可能重复执行，以及 Pregel 的 async、sync 和 exit 持久化模式何时写入检查点。',
+      title: 'LangGraph 架构图：interrupt() 与检查点持久化 — Archify',
+      description: 'LangGraph 架构图：对照固定提交 07eb85e，追踪人工审批后 interrupt() 如何按序匹配恢复值、哪些副作用会重复执行，以及 async/sync/exit 检查点模式。',
       question: 'LangGraph 从人工审批 interrupt() 恢复后会重跑整个节点吗？Pregel 何时写入检查点？',
       shortAnswer: [
         '会。审批后传入 Command(resume=...)，中断的节点会从头执行。LangGraph 按 interrupt() 的调用顺序匹配恢复值，因此暂停前的副作用可能再次发生。',
@@ -649,8 +649,8 @@ export const sourceCases = [
       revision: 'd482f280f0745401787cd694aebd154403e5f3a2',
     },
     en: {
-      title: 'OpenAI Codex: Approval, Guardian & Sandbox Boundaries — Archify',
-      description: 'Trace OpenAI Codex CLI approval hooks, human-once locks, Guardian review scope, denied-read sandbox guards, and retry escalation at d482f28.',
+      title: 'Codex Architecture Diagram: Approval & Sandbox — Archify',
+      description: 'Codex architecture diagram at d482f28: trace CLI approval hooks, human-once locks, Guardian review scope, denied-read sandbox guards, and retries.',
       question: 'How does OpenAI Codex coordinate approval hooks, Guardian review, and OS sandboxes—and when does escalation fail closed?',
       shortAnswer: [
         'At pinned commit d482f28, ToolOrchestrator resolves exec approval before running commands under SandboxManager (Seatbelt on macOS, LinuxSeccomp on Linux, WindowsMxc or WindowsRestrictedToken on Windows). Permission-request hooks run first: a hook Deny always blocks, while a hook Allow is ignored whenever NeedsHumanApproval applies—and human-once checkpoints also bypass Guardian review and session approval caching.',
@@ -682,8 +682,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only openai/codex commit d482f280f0745401787cd694aebd154403e5f3a2. Trace ToolOrchestrator in codex-rs/core/src/tools/orchestrator.rs, approval routing in approvals.rs (hook Deny precedence, NeedsHumanApproval bypassing hooks Allow, Guardian, and session cache), denied-read guards in sandboxing.rs (blocking BypassSandboxFirstAttempt and requiring ensure_native_sandbox), Guardian read-only review session scope in guardian/review.rs, SandboxManager::transform() fail-closed backend selection in codex-rs/sandboxing/src/manager.rs, and post-denial retry gates (Guardian never pre-approves retries; OnRequest allows only managed-network retry prompts). Do not infer kernel profile syntax or remote exec-server internals.',
     },
     zh: {
-      title: 'OpenAI Codex：审批 Hook、Guardian 复核与沙箱边界 — Archify',
-      description: '对照固定提交 d482f28 源码永久链接，拆解 OpenAI Codex CLI 权限 Hook 拒绝对抗、人工单次审批锁、Guardian 只读复核作用域、denied-read 阻断无沙箱升级与重试边界。',
+      title: 'Codex 架构图：审批 Hook、Guardian 与沙箱 — Archify',
+      description: 'Codex 架构图：对照固定提交 d482f28 永久链接，拆解 CLI 权限 Hook 拒绝对抗、人工单次审批锁、Guardian 复核作用域与 denied-read 沙箱升级边界。',
       question: 'OpenAI Codex 如何协同审批 Hook、Guardian 自动复核与系统沙箱，升级执行又在什么条件下强制失败？',
       shortAnswer: [
         '在固定提交 d482f28 中，ToolOrchestrator 会先解析审批要求，再通过 SandboxManager 将命令转译到系统原生沙箱（macOS Seatbelt、LinuxSeccomp、WindowsMxc 或 WindowsRestrictedToken）。权限 Hook 最先运行：Hook 返回 Deny 时一律生效，而遇到 NeedsHumanApproval 时即使 Hook 返回 Allow 也会被忽略，且人工单次审批同时跳过 Guardian 自动复核与会话审批缓存。',
@@ -727,8 +727,8 @@ export const sourceCases = [
       revision: 'b43661df0f4748a57b8c3a41fa6b4a649dbccb4d',
     },
     en: {
-      title: 'n8n Task Runner: Broker Auth, WS & JS Sandbox — Archify',
-      description: 'Trace n8n Task Runner single-use grant tokens, duplicate ID eviction, 80% shutdown drain, VM hardening, and require() Proxy membranes at b43661d.',
+      title: 'n8n Architecture Diagram: Task Runner & Sandbox — Archify',
+      description: 'n8n Task Runner architecture diagram at b43661d: trace single-use grant tokens, ID eviction, 80% shutdown drain, VM hardening, and Proxy membranes.',
       question: 'How does n8n isolate Code node execution across Task Broker auth, WebSocket liveness, and JsTaskRunner hardening—and where do those boundaries end?',
       shortAnswer: [
         'At pinned commit b43661d, TaskBrokerServer authenticates runners before WebSocket upgrade using timingSafeEqual on the shared auth token and a single-use grant token consumed atomically via cacheService.take(key), with a 5 req/s rate limit on both /auth and /_ws and token-bound runner IDs overriding runner-reported IDs. On the WebSocket layer, duplicate runner IDs evict live connections, broken sockets force the runner process to exit(1) because grant tokens cannot be reused, and shutdown caps in-flight task timeouts to 80% of gracefulShutdownTimeout while sending broker:drain.',
@@ -760,8 +760,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only n8n-io/n8n commit b43661df0f4748a57b8c3a41fa6b4a649dbccb4d. Trace TaskBrokerServer pre-upgrade auth (5 req/s rate limit, timingSafeEqual, single-use cacheService.take grant token, boundRunnerId override), TaskBrokerWsServer (ping/pong liveness, duplicate runner ID eviction, 80% SHUTDOWN_TASK_BUDGET_RATIO timeout cap), TaskBroker (3-refresh cap, unreachable offer pruning), TaskRunner WS exit(1) on broken connection, and JsTaskRunner (Buffer.poolSize=0, freezeGlobals + 6 locked EventEmitter methods, write-blocking Proxy membrane on require(), node:vm Error.prepareStackTrace lock vs insecureMode new Function). Do not infer Python runner or container orchestration details.',
     },
     zh: {
-      title: 'n8n Task Runner：Broker 鉴权、WS 心跳与 JS 沙箱边界 — Archify',
-      description: '对照固定提交 b43661d 源码永久链接，拆解 n8n Task Runner 一次性授权令牌、重复 ID 踢线、80% 优雅停机预算、JS VM 硬化、Proxy 模块膜与 insecureMode 边界。',
+      title: 'n8n 架构图：Task Runner 鉴权与 JS 沙箱 — Archify',
+      description: 'n8n Task Runner 架构图：对照固定提交 b43661d 永久链接，拆解一次性授权令牌、重复 ID 踢线、80% 停机预算、JS VM 硬化、Proxy 膜与 insecureMode 边界。',
       question: 'n8n 如何通过 Task Broker 鉴权、WebSocket 活性检查与 JsTaskRunner 硬化隔离 Code 节点执行，这些边界又在哪里止步？',
       shortAnswer: [
         '在固定提交 b43661d 中，TaskBrokerServer 在 WebSocket 升级前完成鉴权：对共享 authToken 使用 timingSafeEqual 常量时间比对，并用 cacheService.take(key) 原子消费一次性 grant token，同时对 /auth 与 /_ws 均施加每秒 5 次限流，且令牌绑定的 boundRunnerId 会覆盖 runner 自报 ID。WebSocket 层在检测到重复 runner ID 时会直接踢掉在线旧连接；因为 grant token 只能用一次，runner 断连后直接 process.exit(1)；停机时则将任务超时压到 gracefulShutdownTimeout 的 80% 并广播 broker:drain。',
@@ -805,8 +805,8 @@ export const sourceCases = [
       revision: 'f8e9e6cef585b4bb83029d717ac4bef47ddb2a28',
     },
     en: {
-      title: 'Open WebUI: Tool Approval, Decisions & Monty Sandbox — Archify',
-      description: 'Trace Open WebUI SHA-256 tool approval hashes, 5s Decisions review, agent_session JWTs, AST Monty sandbox, and SSRF-safe HTTP at f8e9e6c.',
+      title: 'Open WebUI Architecture Diagram: Tool & Sandbox — Archify',
+      description: 'Open WebUI architecture diagram at f8e9e6c: trace SHA-256 tool approval hashes, 5s Decisions review, agent_session JWTs, and AST Monty sandbox.',
       question: 'How does Open WebUI enforce tool approvals, Decisions auto-review, and the Monty tool sandbox—and where do those boundaries stop?',
       shortAnswer: [
         'At pinned commit f8e9e6c, Open WebUI normalizes tool arguments (depth <= 32, bounded literal recovery, 2-failure loop breaker) and binds each approval to a SHA-256 fingerprint of tool identity, schema, arguments, machine_id, and server_url: if the call changes, prior approval is discarded and re-approval is required. Disabling chat.tool_permissions.auto.enable downgrades saved auto preferences to ask (never full), while the Decisions classifier inspects only recent user messages (<= 64 KiB, 5s timeout) and fails closed on any error.',
@@ -838,8 +838,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only open-webui/open-webui commit f8e9e6cef585b4bb83029d717ac4bef47ddb2a28. Trace tool_calling.py (plain-object __approval__ injection, depth <= 32, 2-fail repetition stop, fail-closed __approval__ pop), tool_permissions.py (disabled auto -> ask downgrade, SHA-256 tool_permission_fingerprint, Decisions user-only evidence <= 64 KiB & 5s timeout, fail-closed exceptions), tool_approval.py (Chats.edit_message_output lock, last-call model continuation, agent_session JWT returning resume=None), and tool_sandbox.py (AST-only zero-host-exec loader, rejecting requirements & sync methods, save-time Monty dry-run, __request__ stripping, and http_request() SSRF + identity encoding + MB cap). Do not infer host-exec plugin.py or code_interpreter.py.',
     },
     zh: {
-      title: 'Open WebUI：工具审批指纹、Decisions 复核与 Monty 沙箱 — Archify',
-      description: '对照固定提交 f8e9e6c 源码永久链接，拆解 Open WebUI 工具审批 SHA-256 指纹锁、5 秒 Decisions 复核、agent_session JWT、AST Monty 沙箱与防 SSRF 网络边界。',
+      title: 'Open WebUI 架构图：工具审批与 Monty 沙箱 — Archify',
+      description: 'Open WebUI 架构图：对照固定提交 f8e9e6c 永久链接，拆解工具审批 SHA-256 指纹锁、5 秒 Decisions 复核、agent_session JWT 与 AST Monty 沙箱。',
       question: 'Open WebUI 如何协同工具审批、Decisions 自动复核与 Monty 沙箱隔离执行，这些防线又在哪里止步？',
       shortAnswer: [
         '在固定提交 f8e9e6c 中，Open WebUI 先对工具参数做规范化（嵌套深度 <= 32、64 KiB 字面量恢复上限、连续失败 2 次熔断），再把每次审批绑定到工具名、tool_id、schema、参数、machine_id 与 server_url 的 SHA-256 指纹上：参数或目标一旦漂移，已有 approved 标记会被剥离并强制重审。关闭 chat.tool_permissions.auto.enable 时，已保存的 auto 偏好会降级为 ask（绝不会放宽为 full）；而 Decisions 分类器只看近期用户消息（<= 64 KiB、5 秒超时）且异常一律失败关闭。',
@@ -883,8 +883,8 @@ export const sourceCases = [
       revision: '35ffa2f5c33482848418bda71b8e3585b93d2d6b',
     },
     en: {
-      title: 'Gemini CLI: Trust, Policy Engine & OS Sandbox — Archify',
-      description: 'Trace Gemini CLI workspace .env isolation, RE2 TOML policy SHA-256 integrity, shell heuristics, hook trust, and bwrap/Seatbelt sandbox at 35ffa2f.',
+      title: 'Gemini CLI Architecture Diagram: Trust & Sandbox — Archify',
+      description: 'Gemini CLI architecture diagram at 35ffa2f: trace workspace .env isolation, TOML policy SHA-256 integrity, hook trust, and bwrap/Seatbelt sandboxes.',
       question: 'How does Gemini CLI enforce workspace trust, TOML policy integrity, hook gating, and OS-native sandboxing—and where do those boundaries stop?',
       shortAnswer: [
         'At pinned commit 35ffa2f, Gemini CLI treats workspace .env files as untrusted input even inside trusted repositories: settings.ts unconditionally strips proxy, TLS (NODE_EXTRA_CA_CERTS, NODE_TLS_REJECT_UNAUTHORIZED), and IDE stdio runtime variables from any non-home .env file, while untrusted folders allow only five auth keys sanitized via sanitizeEnvVar(). Workspace policy directories are bounded to priority 0..999 per tier, compiled with a linear-time RE2 regex engine against ReDoS, and hashed with SHA-256 over relativePath + file content by PolicyIntegrityManager.',
@@ -916,8 +916,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only google-gemini/gemini-cli commit 35ffa2f5c33482848418bda71b8e3585b93d2d6b. Trace trustedFolders.ts and settings.ts (5-key untrusted .env whitelist + sanitizeEnvVar, unconditional blocking of proxy/TLS/IDE vars in non-home .env), toml-loader.ts and integrity.ts (0..999 tier priority lock, RE2 linear-time regex, SHA-256 relativePath+content hash), policy-engine.ts (nonInteractive -> DENY, redirection/substitution downgrades, out-of-workspace cwd / untrusted git / unresolved shell expansion heuristics), trustedHooks.ts and hookRunner.ts (trusted_hooks.json + untrusted Project hook block), scheduler/policy.ts (client slash-cmd bypass conditioned on no additional_permissions, mode-scoped ProceedAlways*), and bwrapArgsBuilder.ts / seatbeltArgsBuilder.ts (RO .git under workspaceWrite, .env* masking, parent-first mount sorting). Do not infer WindowsSandboxManager or Docker containers.',
     },
     zh: {
-      title: 'Gemini CLI：工作区信任、策略引擎与 OS 沙箱边界 — Archify',
-      description: '对照固定提交 35ffa2f 源码永久链接，拆解 Gemini CLI 工作区 .env 代理与 TLS 变量隔离、TOML 策略 RE2 与 SHA-256 校验、Shell 启发式降级、受信任 Hook 门禁，以及 Linux bwrap 与 macOS Seatbelt 沙箱边界。',
+      title: 'Gemini CLI 架构图：工作区信任、策略与 OS 沙箱 — Archify',
+      description: 'Gemini CLI 架构图：对照固定提交 35ffa2f 永久链接，拆解工作区 .env 代理与 TLS 隔离、TOML 策略 RE2 与 SHA-256 校验、Hook 门禁及 OS 沙箱边界。',
       question: 'Gemini CLI 如何串联工作区信任、TOML 策略完整性、Hook 门禁与系统级沙箱，这些防线又在哪里止步？',
       shortAnswer: [
         '在固定提交 35ffa2f 中，Gemini CLI 即便在已信任仓库里也对工作区 .env 保持防线：settings.ts 对所有非家目录 .env 无条件屏蔽代理、TLS（NODE_EXTRA_CA_CERTS、NODE_TLS_REJECT_UNAUTHORIZED）与 IDE stdio 运行时变量，未信任目录则只放行 5 个经 sanitizeEnvVar() 清洗的鉴权键。工作区 TOML 策略把每层优先级锁在 0..999 防止跨层越权，使用线性时间 RE2 正则引擎防 ReDoS，并由 PolicyIntegrityManager 对相对路径与文件内容计算 SHA-256 完整性哈希。',
@@ -961,8 +961,8 @@ export const sourceCases = [
       revision: '41f5fe100f885aee7cf57b4b88292525d1e1739a',
     },
     en: {
-      title: 'Ollama: Host Guard, Cloud Proxy & Scheduler — Archify',
-      description: 'Trace Ollama loopback host checks, zstd-capped :cloud passthrough, Ed25519 auth, VRAM eviction scheduler, and 127.0.0.1 llama-server at 41f5fe1.',
+      title: 'Ollama Architecture Diagram: Proxy & Scheduler — Archify',
+      description: 'Ollama architecture diagram at 41f5fe1: trace loopback host checks, zstd-capped :cloud proxy, Ed25519 auth, VRAM scheduler, and llama-server.',
       question: 'How does Ollama enforce Host/CORS guards, :cloud passthrough signing, VRAM scheduling, and llama-server isolation—and where do those boundaries stop?',
       shortAnswer: [
         'At pinned commit 41f5fe1, Ollama defaults OLLAMA_HOST to 127.0.0.1:11434 and guards loopback listeners against DNS rebinding via allowedHostsMiddleware(), but skips that Host check entirely whenever the server binds a non-loopback address such as 0.0.0.0—with no built-in API authentication on local inference routes. Default CORS also permits localhost/127.0.0.1/0.0.0.0 wildcard ports, webview schemes (app://, file://, tauri://, vscode-webview://), and browser extensions.',
@@ -994,8 +994,8 @@ export const sourceCases = [
       starterPrompt: 'Audit only ollama/ollama commit 41f5fe100f885aee7cf57b4b88292525d1e1739a. Trace envconfig/config.go and server/routes.go (default 127.0.0.1:11434, AllowedOrigins webview/wildcard defaults, allowedHostsMiddleware skipping non-loopback binds), server/auth.go and auth/auth.go (ts + 16B nonce, realm host == originalHost check, ~/.ollama/id_ed25519 signing), server/cloud_proxy.go (zstd 8 MiB mem / 20 MiB body caps, hop-by-hop & Connection-token stripping, release-mode non-loopback override ban, local web_search split), server/sched.go (ErrMaxQueue, serialized processPending, maxRunners, one-shot OOM evictAllAndWait), and llm/server.go + llm/llama_server.go (127.0.0.1 child bind, trainCtx clamp, 8 MiB stream cap, LoadTimeout, filteredEnv secret redaction). Do not infer MLX runners or desktop app code.',
     },
     zh: {
-      title: 'Ollama：Host 门禁、Cloud 代理、调度器与 llama-server — Archify',
-      description: '对照固定提交 41f5fe1 源码永久链接，拆解 Ollama 监听地址与 DNS 重绑定门禁、20 MiB 防爆 Cloud 代理、Ed25519 同源签名、显存淘汰与单次 OOM 重试调度器，以及 127.0.0.1 llama-server 子进程边界。',
+      title: 'Ollama 架构图：Host 门禁、代理与显存调度 — Archify',
+      description: 'Ollama 架构图：对照固定提交 41f5fe1 永久链接，拆解 Host 与 DNS 重绑定门禁、20 MiB 防爆 Cloud 代理、Ed25519 签名、显存调度与 llama-server 边界。',
       question: 'Ollama 如何串联 Host/CORS 门禁、:cloud 代理签名、显存调度与 llama-server 隔离，这些防线又在哪里止步？',
       shortAnswer: [
         '在固定提交 41f5fe1 中，Ollama 默认将 OLLAMA_HOST 绑定到 127.0.0.1:11434，并通过 allowedHostsMiddleware() 拦截发往环回监听器的 DNS 重绑定请求；但只要服务监听在非环回地址（如 0.0.0.0），该 Host 校验会直接跳过，且本地推理与模型管理接口本身不带内置 API 鉴权。同时默认 CORS 会追加 localhost/127.0.0.1/0.0.0.0 通配端口、桌面/WebView 协议（app://、file://、tauri://、vscode-webview://）与浏览器扩展放行。',
@@ -1025,6 +1025,240 @@ export const sourceCases = [
         '实际生产安全取决于保持 OLLAMA_HOST 仅监听 127.0.0.1（或在外层部署带鉴权的 TLS 反向代理）、收紧 OLLAMA_ORIGINS 并妥善保护 ~/.ollama/id_ed25519 私钥权限。',
       ],
       starterPrompt: '只审查 ollama/ollama 固定提交 41f5fe100f885aee7cf57b4b88292525d1e1739a。梳理 envconfig/config.go 与 server/routes.go（默认 127.0.0.1:11434、AllowedOrigins 默认通配与 WebView 协议、allowedHostsMiddleware 对非环回监听器直接跳过）、server/auth.go 与 auth/auth.go（ts + 16B nonce、realm 主机同源校验、~/.ollama/id_ed25519 签名）、server/cloud_proxy.go（zstd 8 MiB 内存 / 20 MiB 正文上限、逐跳头与 Connection 指定头剥离、release 态禁止非环回覆盖、web_search 本地编排）、server/sched.go（ErrMaxQueue、串行 processPending、maxRunners、单次 OOM evictAllAndWait 重试），以及 llm/server.go 与 llm/llama_server.go（127.0.0.1 子进程绑定、trainCtx 夹紧、8 MiB 行上限、LoadTimeout 与 filteredEnv 密钥脱敏）。不要推断 MLX runner 或桌面客户端代码。',
+    },
+  },
+  {
+    slug: 'fastapi-dependency-injection',
+    page: 'cases/fastapi-dependency-injection',
+    artifact: 'cases/fastapi-dependency-injection.architecture.html',
+    input: 'cases/fastapi-dependency-injection.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'fastapi/fastapi',
+      url: 'https://github.com/fastapi/fastapi',
+      revision: '48f3584d8bf2326e26b5ccd4fc26156a49e6937b',
+    },
+    en: {
+      title: 'FastAPI Architecture Diagram: Depends & Exit Stacks — Archify',
+      description: 'FastAPI architecture diagram at 48f3584: trace Depends() resolution, three AsyncExitStacks, shielded yield teardown, scopes, and request validation.',
+      question: 'How does FastAPI resolve nested Depends() trees, schedule yield cleanup across AsyncExitStacks, and validate a single ASGI request?',
+      shortAnswer: [
+        'At pinned commit 48f3584, FastAPI separates cleanup timing across three distinct AsyncExitStacks in request.scope: fastapi_middleware_astack closes uploaded form bodies outside route dispatch, fastapi_function_astack exits right after endpoint execution before sending the response, and fastapi_inner_astack (request scope) stays open until response(scope, receive, send) finishes so streaming responses keep their dependencies alive.',
+        'At route registration, get_dependant() builds a Dependant tree and enforces scope invariants (a request-scoped generator cannot depend on a function-scoped dependency, and lifespan dependencies must be pre-initialized before startup). At request time, solve_dependencies() applies dependency_overrides, caches by (call, scopes, computed_scope), runs sync yield dependencies via contextmanager_in_threadpool(), shields async generator teardown inside a CancelScope on request_stack, and raises FastAPIError when request-stack exception suppression leaves response completion unfinished (response_awaited remains False). This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Outer middleware stack and nested route exit stacks', paragraphs: ['FastAPI.build_middleware_stack() in fastapi/applications.py mounts AsyncExitStackMiddleware inside user middlewares and ExceptionMiddleware so request.scope["fastapi_middleware_astack"] preserves contextvars and closes multipart form files via body.close. Inside fastapi/routing.py, request_response() nests two more AsyncExitStacks: request_stack (fastapi_inner_astack) encloses both endpoint execution and await response(scope, receive, send), while function_stack (fastapi_function_astack) closes immediately before the response is sent.'] },
+        { heading: '2. Strict body ingress and compiled Dependant graph', paragraphs: ['get_request_handler() reads form bodies with _resolve_form_limits() or raw JSON bytes, checking strict_content_type so only application/json or +json media types parse as JSON when strict mode is enabled. Meanwhile, get_dependant() in fastapi/dependencies/utils.py inspects typed signatures once at route setup into a Dependant dataclass (fastapi/dependencies/models.py) and computes _get_cache_key() from (dependant.call, scopes_for_cache, computed_scope).'] },
+        { heading: '3. Recursive solver, shielded yield teardown, and dump_json fast path', paragraphs: ['solve_dependencies() walks dependant.dependencies recursively, resolves lifespan cache entries (raising DependencyScopeError if uninitialized), swaps dependency_overrides, caches results per request, and validates path, query, header, cookie, and body fields. Generator dependencies enter _solve_generator(): async managers run under _asynccontextmanager_with_shielded_exit() with a CancelScope attached to request_stack, while sync generators use contextmanager_in_threadpool(). When no custom response_class is set and a response_field exists, get_request_handler() uses Pydantic dump_json directly to skip intermediate dict and json.dumps steps.'] },
+      ],
+      evidence: [
+        { from: 'middleware_stack', to: 'route_exit_stacks', kind: 'outer AsyncExitStack', summary: 'build_middleware_stack() mounts AsyncExitStackMiddleware inside user middlewares to supply fastapi_middleware_astack for form body closing.', sources: [{ path: 'fastapi/applications.py', line: 1059, endLine: 1111 }, { path: 'fastapi/middleware/asyncexitstack.py', line: 8, endLine: 18 }] },
+        { from: 'middleware_stack', to: 'route_exit_stacks', kind: 'nested exit stacks', summary: 'request_response() nests fastapi_inner_astack around response sending and fastapi_function_astack around endpoint execution, guarding response_awaited.', sources: [{ path: 'fastapi/routing.py', line: 142, endLine: 181 }] },
+        { from: 'body_ingress', to: 'dep_solver', kind: 'strict body parsing', summary: 'get_request_handler() applies form limits with file_stack.push_async_callback(body.close) and enforces application/json or +json when strict_content_type is true.', sources: [{ path: 'fastapi/routing.py', line: 413, endLine: 495 }] },
+        { from: 'route_exit_stacks', to: 'dependant_graph', kind: 'compile & scope key', summary: 'Dependant stores params and sub-dependencies; _get_cache_key() combines call, OAuth scopes, and computed scope; get_dependant() blocks request->function yields.', sources: [{ path: 'fastapi/dependencies/models.py', line: 35, endLine: 101 }, { path: 'fastapi/dependencies/utils.py', line: 389, endLine: 478 }] },
+        { from: 'dep_solver', to: 'yield_cleanup', kind: 'solve & validate', summary: 'solve_dependencies() checks lifespan cache, applies dependency_overrides, caches by key, enforces concurrency semaphores, and validates request fields.', sources: [{ path: 'fastapi/dependencies/utils.py', line: 742, endLine: 922 }] },
+        { from: 'dep_solver', to: 'yield_cleanup', kind: 'shielded yield & dump_json', summary: '_solve_generator() wraps async generators with _asynccontextmanager_with_shielded_exit() and sync generators with contextmanager_in_threadpool(); routing uses dump_json when possible.', sources: [{ path: 'fastapi/dependencies/utils.py', line: 693, endLine: 730 }, { path: 'fastapi/concurrency.py', line: 33, endLine: 68 }, { path: 'fastapi/routing.py', line: 787, endLine: 814 }] },
+      ],
+      boundaries: [
+        { heading: 'Request-stack exception suppression before response completion triggers FastAPIError', paragraphs: ['In fastapi/routing.py (L160-176), response_awaited starts False and is set True right after await response(scope, receive, send) finishes, before exiting request_stack. If a request-scoped yield dependency suppresses an exception and leaves response completion unfinished, FastAPI raises FastAPIError. By contrast, a function-scoped dependency suppressing an endpoint exception before response is assigned raises UnboundLocalError at L166, and outer request-stack suppression of an inner teardown exception occurs after response_awaited is already True.'], sources: [{ path: 'fastapi/routing.py', line: 160, endLine: 176 }] },
+        { heading: 'Request-scoped generators cannot depend on function-scoped dependencies', paragraphs: ['get_dependant() enforces lifetime ordering statically (fastapi/dependencies/utils.py L431-444) because fastapi_function_astack exits before the response finishes streaming, whereas fastapi_inner_astack outlives it. Similarly, lifespan dependencies raise DependencyScopeError at request time if the app lifespan was never started.'], sources: [{ path: 'fastapi/dependencies/utils.py', line: 421, endLine: 444 }, { path: 'fastapi/dependencies/utils.py', line: 780, endLine: 794 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the FastAPI maintainers. Conclusions are limited to fastapi/fastapi commit 48f3584d8bf2326e26b5ccd4fc26156a49e6937b.',
+        'The six evidence rows trace HTTP request_response() handling across applications.py, middleware/asyncexitstack.py, routing.py, dependencies/models.py, dependencies/utils.py, and concurrency.py; WebSocket routes, OpenAPI schema generation, and Starlette internals outside FastAPI are excluded.',
+        'Static source review does not prove threadpool contention characteristics, user dependency side-effect safety, or production ASGI server cancellation timing.',
+        'Actual latency and exception behavior depend on user-supplied middleware, dependency_overrides, Pydantic model definitions, and the ASGI server (such as Uvicorn or Hypercorn).',
+      ],
+      starterPrompt: 'Audit only fastapi/fastapi commit 48f3584d8bf2326e26b5ccd4fc26156a49e6937b. Trace fastapi/applications.py (build_middleware_stack, AsyncExitStackMiddleware), fastapi/middleware/asyncexitstack.py (fastapi_middleware_astack), fastapi/routing.py (request_response nested fastapi_inner_astack/fastapi_function_astack, response_awaited FastAPIError guard, strict_content_type JSON check, use_dump_json fast path), fastapi/dependencies/models.py (Dependant, _get_cache_key), fastapi/dependencies/utils.py (get_dependant scope rules, solve_dependencies lifespan/overrides/caching/validation, _solve_generator CancelScope), and fastapi/concurrency.py (contextmanager_in_threadpool, _asynccontextmanager_with_shielded_exit). Do not infer WebSocket or OpenAPI code.',
+    },
+    zh: {
+      title: 'FastAPI 架构图：Depends 依赖注入与请求生命周期 — Archify',
+      description: 'FastAPI 架构图：对照固定提交 48f3584 永久链接，拆解三层 AsyncExitStack、Depends 依赖树缓存、yield 屏蔽取消清理、作用域约束与请求校验链路。',
+      question: 'FastAPI 如何解析嵌套 Depends() 依赖树、通过三层 AsyncExitStack 管理 yield 清理并完成单次 ASGI 请求校验？',
+      shortAnswer: [
+        '在固定提交 48f3584 中，FastAPI 在 request.scope 里拆出三层职责不同的 AsyncExitStack：fastapi_middleware_astack 位于路由外层，负责关闭上传的表单文件；fastapi_function_astack 在端点执行完毕后、发送响应之前提前退出；而请求级的 fastapi_inner_astack 会一直存活到 response(scope, receive, send) 完成，确保流式响应期间依赖资源不会被提前释放。',
+        '在路由注册阶段，get_dependant() 构建 Dependant 树并静态校验作用域约束（request 作用域生成器不得依赖 function 作用域依赖，lifespan 依赖必须在启动期预先初始化）。在请求执行阶段，solve_dependencies() 处理 dependency_overrides 与基于 (call, scopes, computed_scope) 的请求内缓存；同步 yield 走 contextmanager_in_threadpool()，异步 yield 在 request_stack 上的 CancelScope 内屏蔽取消完成清理；若 request_stack 内的 yield 吞掉异常导致响应未完成（response_awaited 仍为 False），将触发 FastAPIError。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. 外层中间件文件栈与路由内双层退出栈', paragraphs: ['fastapi/applications.py 的 build_middleware_stack() 把 AsyncExitStackMiddleware 放在用户中间件与 ExceptionMiddleware 内层，确保 fastapi_middleware_astack 保留 contextvars 并负责关闭 multipart 表单体。随后 fastapi/routing.py 的 request_response() 嵌套 request_stack（fastapi_inner_astack）与 function_stack（fastapi_function_astack），后者在 await response(scope, receive, send) 之前即退出。'] },
+        { heading: '2. 严格请求体门禁与编译期 Dependant 依赖图', paragraphs: ['get_request_handler() 对表单应用 _resolve_form_limits() 并登记 body.close 回调；对非空请求体在 strict_content_type 默认开启时只接受 application/json 或 +json 媒体类型解析 JSON。get_dependant() 在路由构建时解析类型签名并生成 Dependant dataclass（fastapi/dependencies/models.py），_get_cache_key() 则将 (dependant.call, scopes_for_cache, computed_scope) 组合为请求内缓存键。'] },
+        { heading: '3. 递归求解、屏蔽取消清理与 Pydantic dump_json 快路径', paragraphs: ['solve_dependencies() 递归遍历 dependant.dependencies，读取 lifespan 缓存（未启动则抛出 DependencyScopeError）、应用 dependency_overrides、执行并发信号量限制并校验 path/query/header/cookie/body。生成器依赖进入 _solve_generator()：异步上下文由 _asynccontextmanager_with_shielded_exit() 在 CancelScope 中执行退出清理，同步生成器交由 contextmanager_in_threadpool() 运行。默认 response_class 且存在 response_field 时，直接调用 Pydantic dump_json 跳过中间 dict 与 json.dumps。'] },
+      ],
+      evidence: [
+        { from: 'middleware_stack', to: 'route_exit_stacks', kind: '外层 AsyncExitStack', summary: 'build_middleware_stack() 在用户中间件内层挂载 AsyncExitStackMiddleware，向 scope 注入 fastapi_middleware_astack 用于关闭表单文件。', sources: [{ path: 'fastapi/applications.py', line: 1059, endLine: 1111 }, { path: 'fastapi/middleware/asyncexitstack.py', line: 8, endLine: 18 }] },
+        { from: 'middleware_stack', to: 'route_exit_stacks', kind: '双层路由退出栈', summary: 'request_response() 在响应发送外层嵌套 fastapi_inner_astack，在端点调用外层嵌套 fastapi_function_astack，并以 response_awaited 守卫异常吞没。', sources: [{ path: 'fastapi/routing.py', line: 142, endLine: 181 }] },
+        { from: 'body_ingress', to: 'dep_solver', kind: '严格请求体解析', summary: 'get_request_handler() 限制表单体积并注册 body.close，在 strict_content_type 开启时仅对 application/json 或 +json 解码 JSON。', sources: [{ path: 'fastapi/routing.py', line: 413, endLine: 495 }] },
+        { from: 'route_exit_stacks', to: 'dependant_graph', kind: '编译树与作用域规则', summary: 'Dependant 保存参数与子依赖；_get_cache_key() 结合函数、OAuth scopes 与作用域；get_dependant() 静态禁止 request->function 依赖。', sources: [{ path: 'fastapi/dependencies/models.py', line: 35, endLine: 101 }, { path: 'fastapi/dependencies/utils.py', line: 389, endLine: 478 }] },
+        { from: 'dep_solver', to: 'yield_cleanup', kind: '递归求解与校验', summary: 'solve_dependencies() 校验 lifespan 缓存、应用 dependency_overrides、执行缓存与信号量控制，并完成全部请求参数校验。', sources: [{ path: 'fastapi/dependencies/utils.py', line: 742, endLine: 922 }] },
+        { from: 'dep_solver', to: 'yield_cleanup', kind: '屏蔽清理与 dump_json', summary: '_solve_generator() 区分异步屏蔽退出 CancelScope 与同步线程池上下文；默认响应模型走 Pydantic dump_json 快路径。', sources: [{ path: 'fastapi/dependencies/utils.py', line: 693, endLine: 730 }, { path: 'fastapi/concurrency.py', line: 33, endLine: 68 }, { path: 'fastapi/routing.py', line: 787, endLine: 814 }] },
+      ],
+      boundaries: [
+        { heading: 'request_stack 在响应完成前吞掉异常会触发 FastAPIError', paragraphs: ['在 fastapi/routing.py（L160-176）中，response_awaited 初始为 False，在 await response(scope, receive, send) 结束、退出 request_stack 之前置为 True。仅当 request_stack 内的 yield 依赖吞掉异常并导致响应未完成时，FastAPI 才抛出 FastAPIError。相比之下，function_stack 依赖在 response 赋值前吞掉端点异常会在 L166 触发 UnboundLocalError；而外层请求依赖在响应完成后吞掉内层清理异常时，response_awaited 已为 True。'], sources: [{ path: 'fastapi/routing.py', line: 160, endLine: 176 }] },
+        { heading: 'request 作用域生成器禁止依赖 function 作用域依赖', paragraphs: ['get_dependant() 在注册期即拒绝此类组合（fastapi/dependencies/utils.py L431-444），因为 fastapi_function_astack 在响应流发送前就已退出，而 fastapi_inner_astack 会维持到流结束；同样，若应用未运行 lifespan，请求期读取 lifespan 依赖会抛出 DependencyScopeError。'], sources: [{ path: 'fastapi/dependencies/utils.py', line: 421, endLine: 444 }, { path: 'fastapi/dependencies/utils.py', line: 780, endLine: 794 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 FastAPI 维护者背书；结论仅限 fastapi/fastapi 固定提交 48f3584d8bf2326e26b5ccd4fc26156a49e6937b。',
+        '6 条证据覆盖 applications.py、middleware/asyncexitstack.py、routing.py、dependencies/models.py、dependencies/utils.py 与 concurrency.py 中的 HTTP 请求链路；WebSocket 路由、OpenAPI 生成及 Starlette 内部实现不在本轮范围内。',
+        '静态源码核对不能证明生产线程池争用、用户依赖副作用安全性或具体 ASGI 服务器的取消时机。',
+        '实际行为还受用户中间件、dependency_overrides、Pydantic 模型定义及 Uvicorn/Hypercorn 等运行环境影响。',
+      ],
+      starterPrompt: '只审查 fastapi/fastapi 固定提交 48f3584d8bf2326e26b5ccd4fc26156a49e6937b。追踪 fastapi/applications.py（build_middleware_stack、AsyncExitStackMiddleware）、fastapi/middleware/asyncexitstack.py（fastapi_middleware_astack）、fastapi/routing.py（request_response 双层 fastapi_inner_astack/fastapi_function_astack、response_awaited FastAPIError 守卫、strict_content_type JSON 门禁与 use_dump_json 快路径）、fastapi/dependencies/models.py（Dependant、_get_cache_key）、fastapi/dependencies/utils.py（get_dependant 作用域规则、solve_dependencies 缓存与校验、_solve_generator CancelScope）以及 fastapi/concurrency.py（contextmanager_in_threadpool、_asynccontextmanager_with_shielded_exit）。不要推断 WebSocket 或 OpenAPI 逻辑。',
+    },
+  },
+  {
+    slug: 'vllm-paged-attention-scheduler',
+    page: 'cases/vllm-paged-attention-scheduler',
+    artifact: 'cases/vllm-paged-attention-scheduler.architecture.html',
+    input: 'cases/vllm-paged-attention-scheduler.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'vllm-project/vllm',
+      url: 'https://github.com/vllm-project/vllm',
+      revision: 'cde8b75cbcdb2f8b434468b9b739845c24c6863a',
+    },
+    en: {
+      title: 'vLLM Architecture Diagram: PagedAttention & Scheduler — Archify',
+      description: 'vLLM architecture diagram at cde8b75: trace EngineCore step(), continuous batching, KVCacheManager slot allocation, BlockPool LRU, and preemption.',
+      question: 'How does vLLM v1 schedule continuous batches, allocate PagedAttention KV-cache blocks, and handle preemption under memory pressure?',
+      shortAnswer: [
+        'At pinned commit cde8b75, vLLM v1 drives every decoding step from EngineCore.step(): it calls Scheduler.schedule(throttle_prefills), executes the model asynchronously while preparing grammar bitmasks, drains in-flight aborts, and reconciles sampled tokens in update_from_output(). Running requests are scheduled ahead of waiting requests, and async KV-connector loads must pass a reserved_blocks headroom check so they cannot starve already in-flight prefills.',
+        'When KVCacheManager.allocate_slots() returns None under memory pressure, vLLM v1 performs recomputation preemption rather than swapping KV blocks to CPU: _preempt_request() frees GPU blocks, resets num_computed_tokens to 0, marks RequestStatus.PREEMPTED, and prepends the request back to waiting (picking the lowest-priority victim under PRIORITY or running[-1] under FCFS). Inside BlockPool, one unified free_block_queue combines LIFO reuse for uncached blocks with FIFO LRU eviction for prefix-cached blocks. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. EngineCore step loop and prefill throttling', paragraphs: ['EngineCore.step() in vllm/v1/engine/core.py skips empty schedulers, checks _should_throttle_prefills() to pace prefills every Nth step, invokes model_executor.execute_model(..., non_block=True) overlapped with scheduler.get_grammar_bitmask(), drains _process_aborts_queue(), and calls scheduler.update_from_output().'] },
+        { heading: '2. Continuous batching and recomputation preemption', paragraphs: ['Scheduler.schedule() in vllm/v1/core/sched/scheduler.py loops allocate_slots() for running requests first. On None (and absent pending connector frees), it preempts either max(running, key=(priority, arrival_time)) under SchedulingPolicy.PRIORITY (even restoring token and encoder budgets if the victim was already scheduled this step) or running[-1] under FCFS. _preempt_request() frees blocks, sets num_computed_tokens = 0, tracks stale in-flight output tokens for async scheduling, and prepends back to waiting.'] },
+        { heading: '3. Prefix-cache hit cap and asymmetric BlockPool reuse', paragraphs: ['KVCacheManager.get_computed_blocks() caps prefix hits at request.get_max_cache_hit_length() (prompt_length - 1 so logits are always recomputed for the final token). BlockPool.free_blocks() splits freed zero-ref blocks in one free_block_queue: uncached blocks are prepended (LIFO for GPU locality, evicted first), while prefix-cached blocks are appended (FIFO LRU, evicted last). get_new_blocks() sorts allocated IDs ascending so P/D KV connectors can coalesce contiguous transfers.'] },
+      ],
+      evidence: [
+        { from: 'engine_core', to: 'batch_scheduler', kind: 'step orchestration', summary: 'EngineCore.step() calls schedule(_should_throttle_prefills()), runs execute_model(non_block=True), drains aborts, and calls update_from_output().', sources: [{ path: 'vllm/v1/engine/core.py', line: 689, endLine: 725 }] },
+        { from: 'batch_scheduler', to: 'kv_manager', kind: 'slot allocation loop', summary: 'Scheduler.schedule() allocates KV blocks for running requests first and gates async KV loads with reserved_blocks headroom.', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 809, endLine: 820 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 999, endLine: 1016 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 1649, endLine: 1684 }] },
+        { from: 'batch_scheduler', to: 'preemption_gate', kind: 'recomputation preemption', summary: 'Under KV pressure, PRIORITY picks max(priority, arrival_time) and rolls back budgets; FCFS pops running[-1]. _preempt_request() frees blocks and resets num_computed_tokens = 0.', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 1019, endLine: 1093 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 2074, endLine: 2120 }] },
+        { from: 'preemption_gate', to: 'output_updater', kind: 'stale token tracking', summary: '_update_after_schedule() advances num_computed_tokens immediately, while _preempt_request() marks stale in-flight tokens for update_from_output() to drain.', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 2107, endLine: 2135 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 2662, endLine: 2675 }] },
+        { from: 'kv_manager', to: 'block_pool', kind: 'prefix hit & slots', summary: 'get_computed_blocks() caps full hits via get_max_cache_hit_length() (prompt_length - 1); allocate_slots() manages new, external, and lookahead blocks.', sources: [{ path: 'vllm/v1/core/kv_cache_manager.py', line: 406, endLine: 447 }, { path: 'vllm/v1/core/kv_cache_manager.py', line: 519, endLine: 567 }] },
+        { from: 'kv_manager', to: 'block_pool', kind: 'LIFO/FIFO block pool', summary: 'get_new_blocks() evicts stale hashes and sorts IDs ascending; free_blocks() prepends uncached blocks (LIFO) and appends cached blocks (FIFO LRU).', sources: [{ path: 'vllm/v1/core/block_pool.py', line: 704, endLine: 749 }, { path: 'vllm/v1/core/block_pool.py', line: 793, endLine: 875 }] },
+      ],
+      boundaries: [
+        { heading: 'vLLM v1 preemption frees blocks to recompute instead of swapping to CPU', paragraphs: ['Many older vLLM diagrams show CPU swap-space offload on preemption. In v1 scheduler.py (L2074-2120), _preempt_request() directly frees GPU blocks, resets num_computed_tokens = 0, sets RequestStatus.PREEMPTED, and prepends the request to self.waiting for recomputation (unless external KV connectors supply separate caching).'], sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 2074, endLine: 2120 }] },
+        { heading: 'Full-prompt prefix cache hits still recompute at least one boundary token', paragraphs: ['In kv_cache_manager.py (L436-447), when every prompt token hits prefix cache, max_cache_hit_length is capped to prompt_length - 1 so vLLM can recompute logits for the final token; because allocate_slots() requires block-size alignment, that can trigger recomputing an entire trailing block.'], sources: [{ path: 'vllm/v1/core/kv_cache_manager.py', line: 436, endLine: 447 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the vLLM maintainers. Conclusions are limited to vllm-project/vllm commit cde8b75cbcdb2f8b434468b9b739845c24c6863a.',
+        'The six evidence rows cover EngineCore.step(), Scheduler, KVCacheManager, and BlockPool; CUDA attention kernels, Ray/multi-node DP coordination, speculative-decoding proposers, and external KV-connector transport implementations are outside this scope.',
+        'Static source review does not prove throughput, TTFT/TPOT latency, or fragmentation ratios on specific GPU models and workloads.',
+        'Runtime scheduling behavior depends on SchedulingPolicy, chunked prefill limits, prefix caching flags, block_size, and KV-connector configuration.',
+      ],
+      starterPrompt: 'Audit only vllm-project/vllm commit cde8b75cbcdb2f8b434468b9b739845c24c6863a. Trace vllm/v1/engine/core.py (step, _should_throttle_prefills, abort drain), vllm/v1/core/sched/scheduler.py (schedule, allocate_slots preemption loop, PRIORITY vs FCFS victim selection, _preempt_request recomputation reset, reserved_blocks for async KV loads, stale in-flight token tracking), vllm/v1/core/kv_cache_manager.py (get_computed_blocks prompt_length - 1 hit cap, allocate_slots), and vllm/v1/core/block_pool.py (get_new_blocks ID sorting, _maybe_evict_cached_block, asymmetric LIFO uncached vs FIFO cached free_blocks). Do not infer CUDA kernels or legacy v0 CPU swapping.',
+    },
+    zh: {
+      title: 'vLLM 架构图：PagedAttention 与连续批处理调度链路 — Archify',
+      description: 'vLLM 架构图：对照固定提交 cde8b75 永久链接，拆解 EngineCore 步进循环、连续批处理调度、KV-Cache 分块分配、LIFO/FIFO 复用与重计算抢占机制。',
+      question: 'vLLM v1 如何调度连续批处理请求、分配 PagedAttention KV-Cache 块，并在显存压力下执行抢占？',
+      shortAnswer: [
+        '在固定提交 cde8b75 中，vLLM v1 由 EngineCore.step() 驱动单步推理：调用 Scheduler.schedule(throttle_prefills) 生成调度计划，异步拉起 execute_model() 的同时计算 grammar bitmask，排空 abort 队列，最后由 update_from_output() 对账采样结果。调度器优先保证 running 请求分配块，并对不可抢占的异步 KV-connector 加载施加 reserved_blocks 余量门禁，避免挤占在途 prefill。',
+        '当 KVCacheManager.allocate_slots() 返回 None 时，vLLM v1 执行重计算抢占而非旧版的 CPU Swap：_preempt_request() 直接释放 GPU 块、将 num_computed_tokens 归零、标记 RequestStatus.PREEMPTED 并插回 waiting 队首（PRIORITY 策略选择优先级最低者，FCFS 弹出 running[-1]）。BlockPool 在同一条 free_block_queue 中混用两种策略：无哈希块 LIFO 头插优先复用（GPU 局部性），前缀缓存块 FIFO 尾插实现 LRU 淘汰。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. EngineCore 步进循环与 prefill 节流', paragraphs: ['vllm/v1/engine/core.py 的 EngineCore.step() 在调度器无请求时直接返回，通过 _should_throttle_prefills() 按步频推迟 prefill，调用 execute_model(non_block=True) 与 get_grammar_bitmask() 重叠执行，并在 update_from_output() 前先排空 _process_aborts_queue()。'] },
+        { heading: '2. 连续批处理与重计算抢占回路', paragraphs: ['vllm/v1/core/sched/scheduler.py 的 schedule() 优先为 running 请求循环调用 allocate_slots()。若显存不足且无待释放连接器块，PRIORITY 策略按 (priority, arrival_time) 挑选牺牲者（若牺牲者已在本步调度，会回滚 token 与 encoder 预算），FCFS 则弹出 running[-1]。_preempt_request() 释放块、重置 num_computed_tokens = 0、记录在途过期 token 数量并把请求插回 waiting 队首。'] },
+        { heading: '3. 前缀缓存命中封顶与非对称 BlockPool 队列', paragraphs: ['KVCacheManager.get_computed_blocks() 将全命中场景的缓存长度封顶为 prompt_length - 1 以重算末尾 token 的 logits。BlockPool.free_blocks() 把归零引用计数的块分为两路：无哈希块头插（LIFO，先复用先淘汰），有哈希前缀缓存块尾插（FIFO，LRU 后淘汰）。get_new_blocks() 还会按 block_id 升序排序，便于 P/D KV 传输合并连续区间。'] },
+      ],
+      evidence: [
+        { from: 'engine_core', to: 'batch_scheduler', kind: '步进循环编排', summary: 'EngineCore.step() 传入 _should_throttle_prefills() 调 schedule()，异步执行 execute_model()、排空 abort 并调 update_from_output()。', sources: [{ path: 'vllm/v1/engine/core.py', line: 689, endLine: 725 }] },
+        { from: 'batch_scheduler', to: 'kv_manager', kind: '槽位分配与余量门禁', summary: 'Scheduler.schedule() 优先为 running 请求分配 KV 块，异步 KV 加载受 reserved_blocks 余量约束。', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 809, endLine: 820 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 999, endLine: 1016 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 1649, endLine: 1684 }] },
+        { from: 'batch_scheduler', to: 'preemption_gate', kind: '重计算抢占决策', summary: '显存不足时 PRIORITY 选最低优先级并回滚预算，FCFS 弹 running[-1]；_preempt_request() 释放块并清零 num_computed_tokens。', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 1019, endLine: 1093 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 2074, endLine: 2120 }] },
+        { from: 'preemption_gate', to: 'output_updater', kind: '在途过期 token 对账', summary: '_update_after_schedule() 提前推进 num_computed_tokens；抢占时记录 num_stale_output_tokens 由 update_from_output() 排空。', sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 2107, endLine: 2135 }, { path: 'vllm/v1/core/sched/scheduler.py', line: 2662, endLine: 2675 }] },
+        { from: 'kv_manager', to: 'block_pool', kind: '前缀命中与槽位布局', summary: 'get_computed_blocks() 将全命中封顶在 prompt_length - 1；allocate_slots() 统一规划新块、外部块与 speculative lookahead 块。', sources: [{ path: 'vllm/v1/core/kv_cache_manager.py', line: 406, endLine: 447 }, { path: 'vllm/v1/core/kv_cache_manager.py', line: 519, endLine: 567 }] },
+        { from: 'kv_manager', to: 'block_pool', kind: 'LIFO/FIFO 物理块池', summary: 'get_new_blocks() 驱逐旧哈希并升序排序 ID；free_blocks() 对未缓存块头插（LIFO），对缓存块尾插（FIFO LRU）。', sources: [{ path: 'vllm/v1/core/block_pool.py', line: 704, endLine: 749 }, { path: 'vllm/v1/core/block_pool.py', line: 793, endLine: 875 }] },
+      ],
+      boundaries: [
+        { heading: 'vLLM v1 抢占采用释放重计算，而非旧版 CPU Swap', paragraphs: ['不少过时架构图仍将抢占画成 KV 块换出到 CPU 内存。但在 v1 的 scheduler.py（L2074-2120）中，_preempt_request() 直接释放 GPU 块、重置 num_computed_tokens = 0、置为 RequestStatus.PREEMPTED 并插回 self.waiting 等待重算（外部 KV 连接器另论）。'], sources: [{ path: 'vllm/v1/core/sched/scheduler.py', line: 2074, endLine: 2120 }] },
+        { heading: '即使提示词全部命中前缀缓存，仍会至少重算末尾边界', paragraphs: ['在 kv_cache_manager.py（L436-447）中，全命中场景会把 max_cache_hit_length 封顶为 prompt_length - 1 以重新计算最后一个 token 的 logits；由于 allocate_slots() 要求块大小对齐，这可能触发整块尾部重算。'], sources: [{ path: 'vllm/v1/core/kv_cache_manager.py', line: 436, endLine: 447 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 vLLM 维护者背书；结论仅限 vllm-project/vllm 固定提交 cde8b75cbcdb2f8b434468b9b739845c24c6863a。',
+        '6 条证据聚焦 EngineCore.step()、Scheduler、KVCacheManager 与 BlockPool；CUDA Attention 算子、Ray/多机 DP 协调、投机采样提议器与外部 KV 连接器传输实现不在本轮范围内。',
+        '静态源码核对不能证明特定 GPU 型号与负载下的吞吐量、TTFT/TPOT 延迟或碎片率。',
+        '实际调度行为取决于 SchedulingPolicy、分块 prefill 上限、前缀缓存开关、block_size 与 KV 连接器配置。',
+      ],
+      starterPrompt: '只审查 vllm-project/vllm 固定提交 cde8b75cbcdb2f8b434468b9b739845c24c6863a。追踪 vllm/v1/engine/core.py（step、_should_throttle_prefills、abort 排空）、vllm/v1/core/sched/scheduler.py（schedule、allocate_slots 抢占循环、PRIORITY 与 FCFS 选 victim、_preempt_request 重计算归零、异步 KV 加载 reserved_blocks、在途过期 token 跟踪）、vllm/v1/core/kv_cache_manager.py（get_computed_blocks 的 prompt_length - 1 封顶、allocate_slots）以及 vllm/v1/core/block_pool.py（get_new_blocks ID 升序、_maybe_evict_cached_block 与非对称 LIFO/FIFO free_blocks）。不要推断 CUDA 算子或旧版 v0 CPU Swap。',
+    },
+  },
+  {
+    slug: 'ragflow-document-chunking-pipeline',
+    page: 'cases/ragflow-document-chunking-pipeline',
+    artifact: 'cases/ragflow-document-chunking-pipeline.architecture.html',
+    input: 'cases/ragflow-document-chunking-pipeline.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'infiniflow/ragflow',
+      url: 'https://github.com/infiniflow/ragflow',
+      revision: '99b71423cfb31fbd251592837c3c4bc8c7ff2cbb',
+    },
+    en: {
+      title: 'RAGFlow Architecture Diagram: Chunking & Hybrid RAG — Archify',
+      description: 'RAGFlow architecture diagram at 99b7142: trace Go canvas DSL templates, parser dispatch, chunking, conditional embedding, and ES/Infinity fusion.',
+      question: 'How does RAGFlow route uploaded documents through Go pipeline templates, chunking, embedding, and hybrid vector+full-text retrieval?',
+      shortAnswer: [
+        'At pinned commit 99b7142, RAGFlow’s ingestion and retrieval core is a Go canvas-DSL pipeline under internal/ingestion/ and internal/service/nlp/ — not the legacy Python rag/svr/task_executor.py layout. Fifteen built-in parsing templates (general, qa, manual, table, paper, book, laws, etc.) embed as JSON DSLs via builtinTemplateFS, alias legacy naive to general, and compile through NewPipelineFromDSL().',
+        'Documents resolve through DocumentStorageRef (KindObject bucket/path or zero-copy KindLocator FetchLimited), pass through selectParserForRequest() and GeneralChunkerComponent, and enter TokenizerComponent.Invoke(), which skips embedding when both kb_id and memory_id are absent (keeping canvas debug dry-runs side-effect free). On retrieval, buildRetrievalFusionExpr() forwards caller vector_similarity_weight only to EngineInfinity; every other backend uses fixed esFusionWeights = "0.001,1" for initial recall before RerankStandard() applies tkWeight = 1-vw and vtWeight = vw. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Embedded Go canvas DSL templates and storage references', paragraphs: ['internal/ingestion/pipeline/builtin_registry.go embeds template/*.json into builtinTemplateFS and separates parsing pipelines (dataset documents) from memory pipelines. pipeline.NewPipelineFromDSL() strips optional {"dsl": ...} envelopes and validates the canvas graph. Document bytes resolve through DocumentStorageRef in document_storage.go, supporting both object storage (KindObject) and zero-copy remote reads (KindLocator via blobs.FetchLimited).'] },
+        { heading: '2. Parser method override, strategy chunking, and conditional embedding', paragraphs: ['selectParserForRequest() and dispatchParse() in parser_dispatch.go honor per-family parse_method overrides (such as explicit OCR vs default DeepDOC) and never return partial results on error. GeneralChunkerComponent.Invoke() dispatches PDF, DOCX, Markdown, spreadsheet, and text strategies. TokenizerComponent.Invoke() assigns contiguous chunk_order_int indices, runs full_text tokenization, and invokes embedChunks() only when kb_id or memory_id is set.'] },
+        { heading: '3. Eight DocEngine backends and two-stage hybrid fusion', paragraphs: ['internal/engine/engine.go defines one DocEngine SPI across Elasticsearch, OpenSearch, Infinity, OceanBase, SeekDB, SereneDB, OpenGauss, and Vastbase. During RetrievalService.Search(), buildRetrievalFusionExpr() sends real caller weights only to EngineInfinity; all other backends receive fixed esFusionWeights = "0.001,1" so candidate recall behaves as a vector pass (0.001 prevents zero-weight rejection). RerankStandard() and HybridSimilarity() then recompute final hybrid scores with caller tkWeight/vtWeight plus pagerank and tag rank features.'] },
+      ],
+      evidence: [
+        { from: 'template_registry', to: 'parser_chunker', kind: 'DSL template compilation', summary: 'builtin_registry.go embeds 15 parsing templates (separating memory pipelines and aliasing naive->general); NewPipelineFromDSL() validates the canvas.', sources: [{ path: 'internal/ingestion/pipeline/builtin_registry.go', line: 46, endLine: 120 }, { path: 'internal/ingestion/pipeline/pipeline.go', line: 117, endLine: 140 }] },
+        { from: 'template_registry', to: 'storage_ref', kind: 'blob & locator access', summary: 'DocumentStorageRef separates KindObject (bucket/path FetchBinary) from zero-copy KindLocator reads via blobs.FetchLimited.', sources: [{ path: 'internal/ingestion/component/document_storage.go', line: 38, endLine: 92 }] },
+        { from: 'parser_chunker', to: 'tokenizer_embed', kind: 'parse & strategy chunking', summary: 'dispatchParse() applies parse_method overrides without partial results; GeneralChunkerComponent dispatches PDF, DOCX, Markdown, spreadsheet, and text strategies.', sources: [{ path: 'internal/ingestion/component/parser_dispatch.go', line: 80, endLine: 160 }, { path: 'internal/ingestion/component/chunker/general.go', line: 150, endLine: 212 }] },
+        { from: 'storage_ref', to: 'tokenizer_embed', kind: 'conditional tokenization', summary: 'TokenizerComponent.Invoke() sets chunk_order_int, populates *_tks for full_text, and skips embedding when kb_id and memory_id are empty.', sources: [{ path: 'internal/ingestion/component/tokenizer.go', line: 378, endLine: 452 }] },
+        { from: 'parser_chunker', to: 'doc_engine', kind: 'DocEngine SPI contract', summary: 'DocEngine abstracts eight backends (Elasticsearch, OpenSearch, Infinity, OceanBase, SeekDB, SereneDB, OpenGauss, Vastbase) with optional metadata pushdown.', sources: [{ path: 'internal/engine/engine.go', line: 32, endLine: 103 }] },
+        { from: 'doc_engine', to: 'hybrid_retrieval', kind: 'two-stage hybrid fusion', summary: 'buildRetrievalFusionExpr() forwards caller weights only to EngineInfinity; others use fixed "0.001,1" recall before RerankStandard() applies tkWeight/vtWeight.', sources: [{ path: 'internal/service/nlp/retrieval.go', line: 948, endLine: 986 }, { path: 'internal/service/nlp/reranker.go', line: 215, endLine: 285 }] },
+      ],
+      boundaries: [
+        { heading: 'Non-Infinity backends use fixed fusion weights for first recall', paragraphs: ['In internal/service/nlp/retrieval.go (L964-997, L1125), only EngineInfinity receives the caller’s real term/vector weights in buildInfinityFusionExpr(). Every other backend uses fixed esFusionWeights = "0.001,1" for the fusion pair (0.001 keeps a lexical leg for engines rejecting zero weight), leaving RerankStandard() to apply tkWeight = 1-vw and vtWeight = vw afterward; however, minMatch() still inspects vector_similarity_weight during first recall (switching the text query threshold from 0.3 to 0 at >= 0.8).'], sources: [{ path: 'internal/service/nlp/retrieval.go', line: 948, endLine: 997 }, { path: 'internal/service/nlp/retrieval.go', line: 1125 }] },
+        { heading: 'Current RAGFlow ingestion is Go canvas DSL, not legacy Python task_executor.py', paragraphs: ['At commit 99b7142, there is no top-level rag/ directory; parsing templates, chunkers, tokenizers, and retrieval live under internal/ingestion/, internal/engine/, and internal/service/nlp/. Guides referencing rag/svr/task_executor.py describe older releases rather than this pinned snapshot.'], sources: [{ path: 'internal/ingestion/pipeline/builtin_registry.go', line: 64, endLine: 120 }, { path: 'internal/ingestion/pipeline/pipeline.go', line: 117, endLine: 140 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by the InfiniFlow or RAGFlow maintainers. Conclusions are limited to infiniflow/ragflow commit 99b71423cfb31fbd251592837c3c4bc8c7ff2cbb.',
+        'The six evidence rows cover pipeline DSL loading, DocumentStorageRef, parser dispatch, GeneralChunkerComponent, TokenizerComponent, DocEngine SPI, and hybrid fusion/reranking; OCR/DeepDOC CGo models, external embedding provider APIs, web UI components, and knowledge-compile wiki writers are outside this scope.',
+        'Static source review does not prove recall@k accuracy, OCR quality across scanned layouts, or indexing throughput on specific storage backends.',
+        'Actual retrieval scoring depends on the chosen DocEngine backend, embedding model dimensions, configured similarity weights, and optional reranker model settings.',
+      ],
+      starterPrompt: 'Audit only infiniflow/ragflow commit 99b71423cfb31fbd251592837c3c4bc8c7ff2cbb. Trace internal/ingestion/pipeline/builtin_registry.go (15 embedded templates, parsing vs memory, naive->general alias), pipeline.go (NewPipelineFromDSL), internal/ingestion/component/document_storage.go (KindObject vs zero-copy KindLocator), parser_dispatch.go (selectParserForRequest, dispatchParse), chunker/general.go (PDF/DOCX/MD/spreadsheet dispatch), tokenizer.go (conditional embedding skipping debug runs without kb_id/memory_id), internal/engine/engine.go (8 DocEngine backends), internal/service/nlp/retrieval.go (EngineInfinity weights vs fixed esFusionWeights="0.001,1"), and reranker.go (RerankStandard, HybridSimilarity). Do not cite legacy Python rag/svr/task_executor.py paths.',
+    },
+    zh: {
+      title: 'RAGFlow 架构图：文档解析切分与混合检索链路 — Archify',
+      description: 'RAGFlow 架构图：对照固定提交 99b7142 永久链接，拆解新版 Go Canvas DSL 模板、解析分派、策略切分、条件向量化与 ES/Infinity 混合检索链路。',
+      question: 'RAGFlow 如何把上传文档路由到 Go 流水线模板、分策略切分与向量化，并完成向量+全文混合检索？',
+      shortAnswer: [
+        '在固定提交 99b7142 中，RAGFlow 的文档摄取与检索核心已迁移为 internal/ingestion/ 与 internal/service/nlp/ 下的 Go Canvas DSL 流水线，而非早期 Python 版的 rag/svr/task_executor.py。内置 15 套解析模板（general、qa、manual、table、paper 等）经 builtinTemplateFS 内嵌为 JSON DSL，保留 naive->general 别名并通过 NewPipelineFromDSL() 编译校验。',
+        '文档字节通过 DocumentStorageRef（对象存储 KindObject 或零拷贝 KindLocator FetchLimited）读取，经 selectParserForRequest() 与 GeneralChunkerComponent 切分后进入 TokenizerComponent.Invoke()：当 kb_id 与 memory_id 均为空时自动跳过向量化（让画布调试保持零副作用）。检索阶段，buildRetrievalFusionExpr() 仅向 EngineInfinity 传入调用方真实权重；其他后端统一使用固定 esFusionWeights = "0.001,1" 做首轮召回，再由 RerankStandard() 按 tkWeight = 1-vw 与 vtWeight = vw 重排。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. 内嵌 Go Canvas DSL 模板与双模式存储引用', paragraphs: ['internal/ingestion/pipeline/builtin_registry.go 通过 builtinTemplateFS 内嵌 template/*.json，明确区分数据集解析流水线与记忆流水线；pipeline.NewPipelineFromDSL() 剥离外层 {"dsl": ...} 信封并校验画布结构。document_storage.go 中的 DocumentStorageRef 同时支持 KindObject（bucket/path 拉取）与 KindLocator（blobs.FetchLimited 零拷贝直读）。'] },
+        { heading: '2. 解析方法覆盖、分格式切分与条件向量化', paragraphs: ['parser_dispatch.go 的 selectParserForRequest() 与 dispatchParse() 优先尊重模板中的 parse_method 覆盖（如显式 OCR 与默认 DeepDOC），且错误路径绝不返回部分结果。GeneralChunkerComponent.Invoke() 按 PDF、DOCX、Markdown、表格与纯文本分派切分策略。TokenizerComponent.Invoke() 写入连续 chunk_order_int、按语言分词 full_text 字段，仅在拥有 kb_id 或 memory_id 时才调用 embedChunks()。'] },
+        { heading: '3. 八大 DocEngine 后端与两阶段混合融合', paragraphs: ['internal/engine/engine.go 将 Elasticsearch、OpenSearch、Infinity、OceanBase、SeekDB、SereneDB、OpenGauss 与 Vastbase 抽象在同一 DocEngine SPI 之下。RetrievalService.Search() 中，buildRetrievalFusionExpr() 仅对 EngineInfinity 传递调用方权重；其余后端固定使用 "0.001,1"（保留 0.001 兼容拒绝零权重的引擎）作为向量候选召回窗口，随后在 RerankStandard() 与 HybridSimilarity() 中按 tkWeight/vtWeight 并叠加 pagerank 与标签权重计算最终分数。'] },
+      ],
+      evidence: [
+        { from: 'template_registry', to: 'parser_chunker', kind: 'DSL 模板编译', summary: 'builtin_registry.go 内嵌 15 套解析模板（区分 memory 流水线并映射 naive->general）；NewPipelineFromDSL() 校验画布。', sources: [{ path: 'internal/ingestion/pipeline/builtin_registry.go', line: 46, endLine: 120 }, { path: 'internal/ingestion/pipeline/pipeline.go', line: 117, endLine: 140 }] },
+        { from: 'template_registry', to: 'storage_ref', kind: '对象与零拷贝读取', summary: 'DocumentStorageRef 区分对象存储 KindObject（FetchBinary）与零拷贝 KindLocator（blobs.FetchLimited）。', sources: [{ path: 'internal/ingestion/component/document_storage.go', line: 38, endLine: 92 }] },
+        { from: 'parser_chunker', to: 'tokenizer_embed', kind: '解析覆盖与策略切分', summary: 'dispatchParse() 支持 parse_method 覆盖且不返回残缺结果；GeneralChunkerComponent 按 PDF/DOCX/MD/表格/文本分派切分。', sources: [{ path: 'internal/ingestion/component/parser_dispatch.go', line: 80, endLine: 160 }, { path: 'internal/ingestion/component/chunker/general.go', line: 150, endLine: 212 }] },
+        { from: 'storage_ref', to: 'tokenizer_embed', kind: '分词与条件向量化', summary: 'TokenizerComponent.Invoke() 写入 chunk_order_int、生成 full_text *_tks，且在 kb_id 与 memory_id 均为空时跳过向量化。', sources: [{ path: 'internal/ingestion/component/tokenizer.go', line: 378, endLine: 452 }] },
+        { from: 'parser_chunker', to: 'doc_engine', kind: 'DocEngine SPI 契约', summary: 'DocEngine 统一封装 ES、OpenSearch、Infinity、OceanBase、SeekDB、SereneDB、OpenGauss 与 Vastbase 八种存储引擎。', sources: [{ path: 'internal/engine/engine.go', line: 32, endLine: 103 }] },
+        { from: 'doc_engine', to: 'hybrid_retrieval', kind: '两阶段混合融合', summary: 'buildRetrievalFusionExpr() 仅对 Infinity 传入真实权重，其余后端固定用 "0.001,1" 首轮召回，再经 RerankStandard() 应用 tkWeight/vtWeight。', sources: [{ path: 'internal/service/nlp/retrieval.go', line: 948, endLine: 986 }, { path: 'internal/service/nlp/reranker.go', line: 215, endLine: 285 }] },
+      ],
+      boundaries: [
+        { heading: '非 Infinity 后端在首轮召回时使用固定融合权重', paragraphs: ['在 internal/service/nlp/retrieval.go（L964-997、L1125）中，只有 EngineInfinity 会把调用方真实权重传入 buildInfinityFusionExpr()。其余后端固定使用 esFusionWeights = "0.001,1" 作为融合权重（保留 0.001 避免部分引擎拒绝零权重），再交由 RerankStandard() 应用 tkWeight = 1-vw 与 vtWeight = vw；但 minMatch() 在首轮召回仍会检查 vector_similarity_weight（>= 0.8 时将文本查询阈值从 0.3 降为 0）。'], sources: [{ path: 'internal/service/nlp/retrieval.go', line: 948, endLine: 997 }, { path: 'internal/service/nlp/retrieval.go', line: 1125 }] },
+        { heading: '当前 RAGFlow 核心为 Go Canvas DSL，已不存在顶层 rag/ Python 目录', paragraphs: ['在固定提交 99b7142 中，顶层已无 rag/ 目录；模板、切分器、分词器与混合检索均位于 internal/ingestion/、internal/engine/ 与 internal/service/nlp/。若文档仍引用 rag/svr/task_executor.py，描述的是更早期的版本而非本快照。'], sources: [{ path: 'internal/ingestion/pipeline/builtin_registry.go', line: 64, endLine: 120 }, { path: 'internal/ingestion/pipeline/pipeline.go', line: 117, endLine: 140 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 InfiniFlow 或 RAGFlow 维护者背书；结论仅限 infiniflow/ragflow 固定提交 99b71423cfb31fbd251592837c3c4bc8c7ff2cbb。',
+        '6 条证据聚焦流水线 DSL 加载、DocumentStorageRef、解析分派、GeneralChunkerComponent、TokenizerComponent、DocEngine SPI 与混合融合/重排；OCR/DeepDOC CGo 模型、外部向量 API、前端 UI 与知识编译 Wiki 写入器不在本轮范围内。',
+        '静态源码核对不能证明 recall@k 召回质量、扫描版面 OCR 准确率或具体引擎写入吞吐。',
+        '实际检索打分取决于所选 DocEngine 后端、向量维度、相似度权重配置与可选重排模型参数。',
+      ],
+      starterPrompt: '只审查 infiniflow/ragflow 固定提交 99b71423cfb31fbd251592837c3c4bc8c7ff2cbb。追踪 internal/ingestion/pipeline/builtin_registry.go（15 套内嵌模板、parsing 与 memory 区分、naive->general 别名）、pipeline.go（NewPipelineFromDSL）、internal/ingestion/component/document_storage.go（KindObject 与零拷贝 KindLocator）、parser_dispatch.go（selectParserForRequest、dispatchParse）、chunker/general.go（PDF/DOCX/MD/表格策略分派）、tokenizer.go（调试态无 kb_id/memory_id 跳过向量化）、internal/engine/engine.go（8 种 DocEngine 后端）、internal/service/nlp/retrieval.go（Infinity 权重与非 Infinity 固定 "0.001,1"）及 reranker.go（RerankStandard、HybridSimilarity）。不要引用旧版 Python rag/svr/task_executor.py 路径。',
     },
   },
 ];

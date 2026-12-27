@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "k8s-ingress-path",
+  "title": "Kubernetes Ingress Request Path",
+  "description": "External HTTPS traffic routed through Cloud DNS, Load Balancer, NGINX Ingress, ClusterIP Service, App Pod, and PostgreSQL.",
+  "diagramFamily": "architecture",
+  "difficulty": "easy",
+  "nodes": [
+    {
+      "id": "browser",
+      "label": "Browser Client"
+    },
+    {
+      "id": "dns",
+      "label": "Cloud DNS"
+    },
+    {
+      "id": "lb",
+      "label": "Load Balancer"
+    },
+    {
+      "id": "ingress",
+      "label": "NGINX Ingress"
+    },
+    {
+      "id": "svc",
+      "label": "ClusterIP Service"
+    },
+    {
+      "id": "pod",
+      "label": "App Pod"
+    },
+    {
+      "id": "pg",
+      "label": "PostgreSQL"
+    }
+  ],
+  "edges": [
+    {
+      "from": "browser",
+      "to": "dns",
+      "label": "resolve host"
+    },
+    {
+      "from": "browser",
+      "to": "lb",
+      "label": "HTTPS 443"
+    },
+    {
+      "from": "lb",
+      "to": "ingress",
+      "label": "forward TLS"
+    },
+    {
+      "from": "ingress",
+      "to": "svc",
+      "label": "route /api"
+    },
+    {
+      "from": "svc",
+      "to": "pod",
+      "label": "kube-proxy"
+    },
+    {
+      "from": "pod",
+      "to": "pg",
+      "label": "SQL query"
+    },
+    {
+      "from": "pg",
+      "to": "pod",
+      "label": "result rows"
+    }
+  ]
+}

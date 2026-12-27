@@ -15,7 +15,9 @@ from the JSON file.
 
 ## Input
 
-Data-flow JSON files must set:
+Start with [product-analytics.dataflow.json](../../examples/product-analytics.dataflow.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least two stages and two nodes. Give each flow carrying a `payload` a unique `id`.
 
 ```json
 {
@@ -32,9 +34,6 @@ Data-flow JSON files must set:
   "cards": []
 }
 ```
-
-A complete worked example lives at
-`archify/examples/product-analytics.dataflow.json`.
 
 The schema lives at:
 
@@ -99,6 +98,10 @@ disables this pass.
 With all rows and ports free, a pipeline with three or more branches
 at one end can center the smaller stacks on the tallest stack. The outer
 branches can turn directly onto the top and bottom of a single card.
+If a stage-skipping flow leaves an empty first row in the tallest stack,
+the renderer tries centering the shorter stacks on consecutive rows.
+It keeps the shorter canvas only when the paths stay clear and the
+number of turns does not increase.
 
 For omitted rows, the renderer keeps up to 120 legal assignments per stage.
 The comparison includes same-stage branches and the space needed by flows
@@ -114,6 +117,12 @@ can remove multiple crossings when the result also has fewer bends and
 shorter total paths. On a fixed grid, a long connection can run below
 the occupied rows when both endpoint sides are free.
 These retries never change the input order, node IDs or flow endpoints.
+
+When two cards each feed both cards in the next stage, the renderer
+first tries a free side of either stack. If traffic occupies both sides,
+the two diagonals can cross in the gap with a halo separating the shafts.
+An automatic forward path cannot loop around a later stage to get back
+to its destination.
 
 Crowded incoming arrows can expand a default node vertically within its row's
 spare space, up to 104px high. Its row centre and text group stay in place, so

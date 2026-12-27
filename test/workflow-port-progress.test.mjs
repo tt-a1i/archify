@@ -25,18 +25,18 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
   const strokeWidthEnd = layoutSource.indexOf('\n}', strokeWidthStart) + 2;
   assert.ok(strokeWidthStart >= 0 && strokeWidthEnd > strokeWidthStart);
   const strokeWidth = layoutSource.slice(strokeWidthStart, strokeWidthEnd);
-  for (const [coordinate, width, neighbours = [], edgeWidth = 1.4, side = 'bottom', portProbe = false] of [[0, 128], [1.5e17, 128], [-1.5e17, 128],
+  for (const [coordinate, width, neighbours = [], edgeWidth = 1.4, side = 'bottom', portProbe = false, parallelTracks = false] of [[0, 128], [1.5e17, 128], [-1.5e17, 128],
     [5e17, 104], [-5e17, 104], [2 ** 1000, 2 ** 951],
     [1e30, 1e16, [1e30 - 2 ** 47, 1e30 + 2 ** 47]],
     [5e29, 1e30, [], 1e25], [-5e29, 1e30, [], 1e25],
     [5e29, 1e30, [], 1e25, 'right'],
-    [-72057594037927940, 80, [-72057594037927920]], [0, 68, [], 1.4, 'bottom', true]]) {
+    [-72057594037927940, 80, [-72057594037927920]], [0, 68, [], 1.4, 'bottom', true], [0, 68, [], 1.4, 'bottom', false, true]]) {
     const axis = side === 'right' ? 1 : 0;
     const center = axis ? [0, coordinate] : [coordinate, 0];
     const node = { id: 'wide', width: axis ? 80 : width, height: axis ? width : 80 };
     const edge = { from: 'wide', to: 'target', ...(edgeWidth === 1.4 ? {} : { width: edgeWidth }) };
     const occupied = [coordinate, ...neighbours];
-    const layoutFeedback = portProbe ? { portProbe: {} } : {};
+    const layoutFeedback = portProbe ? { portProbe: {} } : { parallelTracks };
     const context = {
       TRACK_PITCH_PX, hasAuthoredLabelPlacement, HARD_ROUTE_RHYTHM, layout: {},
       independentAutomaticRoute: () => true, isReadableAutomaticRoute: () => true,
@@ -47,6 +47,11 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
       edge, node, center, side, counterpart: axis ? { cx: 100, cy: coordinate } : { cx: coordinate, cy: 100 },
     };
     const ports = vm.runInNewContext(`${strokeWidth}\n${selector}\nautomaticPortCandidates(edge, node, side, center, counterpart)`, context, { timeout: 1000 });
+    if (parallelTracks) {
+      // The 12px grid cannot reach a clear slot before the corner gutter.
+      const pitch = HARD_ROUTE_RHYTHM.interior;
+      assert.deepEqual(Array.from(ports, point => point[axis]), [pitch, -pitch], 'parallel tracks keep the wider horizontal pitch');
+    }
     assert.equal(ports.length, 2, `center ${coordinate} lost available ports`);
     assert.ok(ports.every(point => occupied.every(position => Math.abs(point[axis] - position) >= Math.max(16, 3.5 * (edgeWidth + 1.4)) - 0.0001)),
       `center ${coordinate} reused the occupied center: ${JSON.stringify(ports)}`);

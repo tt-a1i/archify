@@ -1,5 +1,6 @@
 import { architectureDeltaChangeRows } from '../../../archify/delta/architecture-delta.mjs';
-import { escapeHtml, renderImage } from '../../../archify/pr/markdown.mjs';
+import { validateArtifactHtmlUrl, validateArtifactName } from '../../../archify/shared/github-artifacts.mjs';
+import { escapeHtml, renderImage } from '../../../archify/shared/markdown.mjs';
 
 // Even inside a Markdown table or an HTML details block, authored strings
 // must not produce links, mentions, raw HTML, or additional table rows.
@@ -101,17 +102,60 @@ function analysisSection(analysis) {
   return lines.join('\n');
 }
 
-export function renderReport(report, config, runUrl) {
+function prArtifactsSection(prArtifacts, target) {
+  if (!Array.isArray(prArtifacts) || !prArtifacts.length || !target) return '';
+  const items = [];
+  for (const item of prArtifacts) {
+    const nameCheck = validateArtifactName(item?.name);
+    const safeUrl = validateArtifactHtmlUrl(item?.htmlUrl, target);
+    if (!nameCheck.ok || !safeUrl) continue;
+    const fileNote = typeof item.path === 'string' && /^delta(?:-\d+)?\.html$/.test(item.path)
+      ? ` · ${code(item.path)}`
+      : '';
+    items.push(`- [\`${nameCheck.name}\`](${safeUrl})${fileNote}`);
+  }
+  if (!items.length) return '';
+  return [
+    '### Interactive Delta Review',
+    '',
+    'Inspect Before / Delta / After views directly in GitHub to verify structural changes (components, connections, and boundaries):',
+    '',
+    ...items,
+    '',
+    '<sub>Requires the GitHub Pull Request Artifacts preview.</sub>',
+    '',
+  ].join('\n');
+}
+
+export function renderReport(report, config, runUrl, options = {}) {
   const { diagrams, analysis, pins, hasChanges, driftStatus, archifyVersion } = report;
-  const badge = { clean: '✅ Clean', drift: '⚠️ Drift', skipped: '➖ Skipped', error: '❌ Error' }[driftStatus];
+  const badge = {
+    'clean-with-blind-spots': '⚠️ Unverified gaps', 'needs-check-review': '⚠️ Checks need review',
+    clean: '✅ Clean', drift: '⚠️ Drift', skipped: '➖ Skipped', error: '❌ Error' }[driftStatus];
   const lines = [config.marker, '## Archify · Architecture diff & drift guard', '',
     '| Changes | Drift guard | Diagrams | Changed sources |', '| :-- | :-- | --: | --: |',
     `| ${hasChanges ? 'Changed' : 'No changes'} | **${badge}** · ${config.strict ? 'strict' : 'advisory'} | ${diagrams.length} | ${analysis?.changedSources ?? '—'} |`, ''];
   if (pins) lines.push(`Git ${code(pins.base.slice(0, 12))} → ${code(pins.head.slice(0, 12))}`, '');
+  const { claims, checksTouched, blindSpots, humanDisposition } = report;
+  lines.push('| Diagrams | Code Analysis | Checks Touched | Runtime |', '| :-- | :-- | :-- | :-- |',
+    `| ${claims.diagram} | ${claims.analysis} | ${claims.checksTouched} | ${claims.runtime} |`, '');
+  if (checksTouched?.items.length) {
+    lines.push(`<details><summary>Checks Touched · ${checksTouched.gate}</summary>`, '');
+    for (const { location, level, summary, witness } of checksTouched.items.slice(0, 12)) {
+      lines.push(`- **${level}** · ${summary} · ${code(location.path + ':' + location.line)}` +
+        (witness === undefined ? '' : ` · witness ${code(witness)}`));
+    }
+    lines.push('', '</details>', '');
+  }
+  if (blindSpots.length) lines.push('**Blind Spots**', '',
+    ...blindSpots.slice(0, 8).map(gap => `- ${code(gap.code)} · ${code(gap.scope)}`), '');
+  if (humanDisposition?.status === 'human_skipped') lines.push('Diagram skipped by request (diagram-only).', '');
   if (config.scope && !analysis) lines.push(`No changed ${config.language} sources under ${code(config.scope)}.`, '');
-  if (!diagrams.length && !config.scope) lines.push('No changed Architecture JSON files detected.', '');
+  if (!diagrams.length && !config.scope && humanDisposition?.status !== 'human_skipped') lines.push('No changed Architecture JSON files detected.', '');
   const sections = diagrams.map(diagram => diagramSection(diagram, config));
   if (analysis) sections.unshift(analysisSection(analysis));
+  const artifactsBlock = prArtifactsSection(report.prArtifacts, options.prArtifactTarget);
+  if (artifactsBlock) sections.unshift(artifactsBlock);
   for (const section of sections) {
     if (lines.join('\n').length + section.length > 58_000) {
       lines.push('Additional details omitted to fit GitHub. See the complete JSON receipt.', '');
@@ -119,6 +163,8 @@ export function renderReport(report, config, runUrl) {
     }
     lines.push(section);
   }
-  lines.push(`Archify ${archifyVersion} · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
+  lines.push('Static comparison only. Runtime behavior has not been verified.', '');
+  const credit = report.feedbackLinks ? `[Archify](https://archify.si) ${archifyVersion} · [GitHub](https://github.com/tt-a1i/archify)` : `Archify ${archifyVersion}`;
+  lines.push(`${credit} · ${code(config.artifactDir + '/receipt.json')}${runUrl ? ` · [Workflow run](${runUrl})` : ''}`);
   return lines.join('\n');
 }

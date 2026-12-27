@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInside } from './evidence.mjs';
-import { questionCalls } from './question-calls.mjs';
+import { matchesQuestionProducer, questionCalls } from './question-calls.mjs';
 import { questionIncoming } from './question-incoming.mjs';
 import { fail } from '../core/index.mjs';
 
@@ -73,18 +73,16 @@ export function buildQuestion({ question, entry, symbol, context = null, root, f
   if (!question?.trim()) fail('task/question-empty', 'Provide the question to investigate.');
   const jsEntry = /\.(?:[mc]?[jt]s|[jt]sx)$/.test(entry || '') && !/\.d\.(?:ts|mts|cts)$/.test(entry);
   // Other languages reuse saved source/function/import facts, not the TS parser.
-  // C/C++ already filtered its source/header suffixes when capturing the inventory.
+  // libclang records the full version banner and already filtered source/header suffixes.
   const language = facts?.repository?.language;
-  const adapter = facts?.repository?.adapter || '';
+  const cpp = ['c', 'cpp'].includes(language);
+  const suffix = { py: '.py', java: '.java', kotlin: '.kt', go: '.go', rust: '.rs' }[language];
   const savedEntry = !jsEntry && Array.isArray(facts?.files) && facts.files.some(f => f.path === entry)
-    && ((language === 'py' && /^(?:python|pyright-parser)@\d/.test(adapter) && /\.py$/.test(entry || ''))
-      || (language === 'java' && /^java-parser@\d/.test(adapter) && /\.java$/.test(entry || ''))
-      || (language === 'go' && /^go-parser@\d/.test(adapter) && /\.go$/.test(entry || ''))
-      || (language === 'rust' && /^rust-syn@\d/.test(adapter) && /\.rs$/.test(entry || ''))
-      || (['c', 'cpp'].includes(language) && /^libclang@/.test(adapter)));
-  if (!jsEntry && !savedEntry) fail('task/entry-invalid', 'Question mode needs a supported implementation file captured by matching raw facts.', { subject: { entry }, supportedFixes: ['pass a captured JS/TS, Python, Java, Go, Rust, C or C++ source file and its matching analysis directory'] });
-  const cppContext = ['c', 'cpp'].includes(language) ? (context || (/\.(?:c|cc|cpp|cxx|C)$/.test(entry) ? entry : null)) : null;
-  if (['c', 'cpp'].includes(language) && !cppContext) fail('task/context-required', 'A C/C++ header entry needs --context <translation-unit> from the saved analysis.', {
+    && matchesQuestionProducer(facts.repository)
+    && (cpp || (suffix && entry.endsWith(suffix) && /^[^@]+@\d/.test(facts.repository.adapter)));
+  if (!jsEntry && !savedEntry) fail('task/entry-invalid', 'Question mode needs a supported implementation file captured by matching raw facts.', { subject: { entry }, supportedFixes: ['pass a captured JS/TS, Python, Java, Kotlin, Go, Rust, C or C++ source file and its matching analysis directory'] });
+  const cppContext = cpp ? (context || (/\.(?:c|cc|cpp|cxx|C)$/.test(entry) ? entry : null)) : null;
+  if (cpp && !cppContext) fail('task/context-required', 'A C/C++ header entry needs --context <translation-unit> from the saved analysis.', {
     subject: { entry }, evidence: { available: facts.languageScope?.fileContexts?.[entry] || [] }, supportedFixes: ['pass a translation unit listed in languageScope.fileContexts for this header'],
   });
   if (cppContext && !facts.languageScope?.fileContexts?.[entry]?.includes(cppContext)) fail('task/context-invalid', 'The selected translation unit did not capture this C/C++ entry.', {

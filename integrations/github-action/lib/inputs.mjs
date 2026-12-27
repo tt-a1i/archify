@@ -54,7 +54,7 @@ function previewUrl(value) {
 export function inputs(argv, env) {
   const names = ['mode', 'base-diagram', 'head-diagram', 'diagram-path', 'base-ref', 'head-ref',
     'analysis-path', 'language', 'theme', 'preset', 'artifact-dir', 'preview-base-url', 'comment-id',
-    'comment-pr', 'fail-on-drift'];
+    'comment-pr', 'publish-pr-artifacts', 'fail-on-drift'];
   let args;
   try {
     const options = Object.fromEntries(names.map(name => [name, { type: 'string' }]));
@@ -95,8 +95,10 @@ export function inputs(argv, env) {
     language,
     preset: choice('preset', BAKE_PRESETS, 'classic'), theme: choice('theme', ['both', ...BAKE_THEMES]),
     artifactDir: relativePath('artifact-dir', get('artifact-dir', '.archify-action').replace(/\/$/, '')),
-    preview: previewUrl(get('preview-base-url')), marker: `<!-- archify-action-report:${commentId} -->`,
+    preview: previewUrl(get('preview-base-url')), commentId, marker: `<!-- archify-action-report:${commentId} -->`,
     comment: choice('comment-pr', ['true', 'false']) === 'true' && !args['dry-run'],
+    publishPrArtifacts: choice('publish-pr-artifacts', ['auto', 'true', 'false']),
+    dryRun: Boolean(args['dry-run']),
     strict: choice('fail-on-drift', ['false', 'true']) === 'true',
   };
 }

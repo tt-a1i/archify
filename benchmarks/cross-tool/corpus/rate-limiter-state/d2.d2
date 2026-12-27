@@ -1,0 +1,16 @@
+direction: right
+idle: "Idle"
+allowing: "Allowing"
+throttled: "Throttled"
+limited: "Rate Limited"
+cooldown: "Cooldown"
+blocked: "Hard Blocked"
+
+idle -> allowing: "first request"
+allowing -> idle: "quiet window"
+allowing -> throttled: "low tokens"
+throttled -> limited: "bucket empty"
+limited -> cooldown: "backoff timer"
+cooldown -> allowing: "refilled"
+limited -> blocked: "repeat abuse"
+blocked -> cooldown: "manual unban"

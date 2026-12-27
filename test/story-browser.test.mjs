@@ -309,6 +309,57 @@ test('flowless guides stay out of the story opening clock',{
 });
 
 
+test('a zoomed sequence shot clips messages under an opaque pinned participant row',{
+  skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-cast-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const cli=path.join(skill,'bin/archify.mjs'),source=path.join(dir,'async.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html');
+  execFileSync(process.execPath,[cli,'render','sequence',path.join(skill,'examples/async-job-roundtrip.sequence.json'),source]);
+  const edges=scanStory(source).edges.map(edge=>edge.id),text='Explain this step.';
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Async job roundtrip',intro:'Overview.',outro:'Recap.',opening:'fit',scenes:[
+    {title:'Work',points:[{anchor:'worker',title:'Work',text,via:edges.slice(3,6)}]},
+    {title:'Poll',points:[{anchor:'api',title:'Poll',text,via:edges.slice(10,14)}]},
+  ]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const frames=await evaluate(`(async()=>{
+    await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document;await doc.fonts.ready;
+    const content=doc.querySelector('.story-sequence-content'),cast=doc.querySelector('.story-sequence-cast'),backdrop=cast.querySelector('.story-sequence-backdrop');
+    const viewport=doc.querySelector('.viewport').getBoundingClientRect(),clipRect=doc.querySelector('#story-sequence-window rect');
+    return win.Story.shots.map(shot=>{
+      win.Story.seek(shot.start+(shot.end-shot.start)*.8);
+      const copies=[...cast.children].filter(node=>node!==backdrop),rows=copies.map(node=>node.getBoundingClientRect()),band=backdrop?.getBoundingClientRect();
+      const originals=[...content.querySelectorAll('[data-node-id]')].map(node=>node.getBoundingClientRect());
+      return {preset:shot.preset,clip:content.getAttribute('clip-path'),inline:content.style.clipPath,pinned:getComputedStyle(cast).display!=='none',
+        backdropFirst:!!backdrop&&cast.firstElementChild===backdrop,fill:backdrop&&getComputedStyle(backdrop).fill,
+        covers:!!band&&rows.every(row=>row.top>=band.top-.5&&row.bottom<=band.bottom+.5),
+        windowStartsBelow:!!backdrop&&Number(clipRect.getAttribute('y'))>=Number(backdrop.getAttribute('y'))+Number(backdrop.getAttribute('height'))-.01,
+        aligned:rows.every((row,index)=>Math.abs(row.left-originals[index].left)<.5&&Math.abs(row.width-originals[index].width)<.5),
+        share:band?band.height/viewport.height:0};
+    });
+  })()`);
+  const zoomed=frames.filter(frame=>frame.preset==='follow');
+  assert.equal(zoomed.length,2);
+  for(const frame of zoomed){
+    assert.equal(frame.pinned,true);
+    assert.equal(frame.clip,'url(#story-sequence-window)','zoomed shots clip messages to the window below the pinned row');
+    assert.equal(frame.inline,'','the clip uses the SVG attribute so frame export rasterizes it');
+    assert.equal(frame.backdropFirst,true,'the backdrop paints behind the pinned cards');
+    assert.notEqual(frame.fill,'none');
+    assert.equal(frame.covers,true,'the backdrop spans every pinned card');
+    assert.equal(frame.windowStartsBelow,true,'the message window starts where the backdrop ends');
+    assert.equal(frame.aligned,true,'pinned cards keep the x position and width of their lifelines');
+    assert.ok(frame.share<.3,`the pinned row covers ${Math.round(frame.share*100)}% of the viewport`);
+  }
+  const overview=frames.find(frame=>frame.preset==='resolve');
+  assert.equal(overview.pinned,false);assert.equal(overview.clip,null);
+});
+
 test('standalone Story renders source text as text and exports the highlighted card',{
   skip:chrome?false:'Set ARCHIFY_CHROME for the standalone Story player.',
 },async t=>{

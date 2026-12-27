@@ -1,0 +1,18 @@
+@startuml
+title OAuth 2.0 PKCE Flow
+participant "User Browser" as user
+participant "Web SPA" as spa
+participant "Auth Server" as auth
+participant "Token Endpoint" as token
+participant "Resource API" as api
+user -> spa : click sign in
+spa -> auth : authorize + challenge
+auth -> user : login consent
+user -> auth : approve scopes
+auth --> spa : auth code
+spa -> token : code + verifier
+token --> spa : access + id JWT
+spa -> api : Bearer JWT
+api --> spa : 200 profile JSON
+spa --> user : render session
+@enduml
