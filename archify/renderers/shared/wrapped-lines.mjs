@@ -129,11 +129,14 @@ export function stationLines(text, preferredUnits = 16) {
 
 // Architecture and workflow share the same single-line station. Keep its
 // baseline as the edit anchor and grow long captions equally above and below.
-export function edgeCaptionBox(edge, [lx, ly], { wrap = true, spacious = false } = {}) {
+export function edgeCaptionBox(edge, [lx, ly], {
+  wrap = true, spacious = false, wrapUnits = 48, preferredUnits = 20,
+} = {}) {
   const units = textUnits(edge.label);
   // Preserve the routing width of a single unbroken identifier.
-  const parts = wrap && units > 48 && /[\s\p{Script=Han}]/u.test(edge.label) ? stationLines(edge.label, 20) : null;
-  const longest = parts ? Math.max(...parts.map(textUnits)) : units;
+  const parts = wrap && units > wrapUnits && /[\s\p{Script=Han}]/u.test(edge.label)
+    ? stationLines(edge.label, preferredUnits) : null;
+  const longest = parts ? Math.max(...parts.map(part => textUnits(spacious ? part.trim() : part))) : units;
   if (spacious) {
     const leading = 15;
     const width = Math.max(44, Math.ceil(longest * 5.6 + 18)) + changeEdgeLabelExtraWidth(edge);

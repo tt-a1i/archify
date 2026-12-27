@@ -410,6 +410,21 @@ function compileWorkflowInternal({
   } = laneGeometry;
 
   function workflowLegendLayout(obstacles = []) {
+    if (layout.craft) {
+      return {
+        x: layout.laneX,
+        baselineY: legendY(),
+        width: layout.laneW,
+        fontSize: 9.5,
+        itemGap: 14,
+        minTitleY: lastLaneBottom() + 8,
+        obstacles,
+        unfit: workflow.meta?.legend === undefined ? 'hide' : 'error',
+        diagramType: 'workflow',
+        inlineTitle: true,
+        locale: workflow.meta.locale,
+      };
+    }
     return {
       x: layout.compactFirstColumn ? layout.laneX : 20,
       baselineY: legendY(),
@@ -457,7 +472,7 @@ function compileWorkflowInternal({
       const height = laneHeight(index);
       const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
       frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
-      if (lane.variant === 'exception') {
+      if (lane.variant === 'exception' && !layout.craft) {
         frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane',
           ...exceptionLaneBounds(x, y, width, height), radius: 8 });
       }
@@ -487,10 +502,10 @@ function compileWorkflowInternal({
       obstacles.push({
         kind: 'lane-header',
         id: lane.id,
-        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + 14,
-        y: laneTop(lane.id) + 12,
-        width: laneHeaderWidth(lane, index),
-        height: 14,
+        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + (layout.craft ? 10 : 14),
+        y: laneTop(lane.id) + (layout.craft ? 6 : 12),
+        width: laneHeaderWidth(lane, index, Boolean(layout.craft)),
+        height: layout.craft ? 20 : 14,
       });
     }
     for (const phase of asArray(workflow.phases)) {
@@ -869,7 +884,7 @@ function compileWorkflowInternal({
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
     if (layoutFeedback.parallelTracks) layout.returnGap = 0;
-    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks)
+    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks || layout.craft)
         && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       const bottom = lastLaneBottom();
       let lowest = bottom;
@@ -892,7 +907,9 @@ function compileWorkflowInternal({
         layout.laneHeights[last] += extra;
         layout.groupFooterHeights[last] += extra;
       } else if (title && lowest > bottom) {
-        const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
+        const ruleTop = layout.craft ? legendY() - 28 : title.y;
+        const gap = layout.craft ? 12 : HARD_ROUTE_RHYTHM.interior;
+        const extra = Math.max(0, Math.ceil(lowest + gap - ruleTop));
         layout.returnGap = (layout.returnGap ?? 0) + extra;
       }
     }

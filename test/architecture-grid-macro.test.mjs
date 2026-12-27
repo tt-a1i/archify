@@ -529,3 +529,74 @@ test('compact four-row macro-grids stay within canvas bounds so grid routing kee
   }
   assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
 });
+
+test('component tone decouples visual color from semantic type while keeping legend swatches and counts visually honest', () => {
+  const spec = diagram([
+    { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
+    { id: 'worker', type: 'backend', tone: 'amber', icon: 'terminal', label: 'Local CLI Worker', sublabel: 'Subprocess runner', row: 0, col: 1 },
+    { id: 'helper', type: 'backend', tone: 'amber', icon: 'tool', label: 'Task Shim', sublabel: 'Child process', row: 1, col: 1 },
+  ], [
+    { from: 'api', to: 'worker', label: 'Spawn', variant: 'emphasis' },
+    { from: 'worker', to: 'helper', label: 'Exec' },
+  ], [
+    region('Local workers', 'worker', 'helper'),
+  ]);
+  spec.meta.legend = { entries: { cloud: { label: 'CLI workers' } } };
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const svg = plan.renderSvg();
+  const workerBlock = svg.match(/<g[^>]*data-node-id="worker"[\s\S]*?<\/g>\s*<\/g>|<g[^>]*data-node-id="worker"[\s\S]*?<\/g>/)?.[0] ?? '';
+  assert.match(workerBlock, /data-node-kind="backend"/, 'semantic kind stays honest backend');
+  assert.match(workerBlock, /class="c-cloud"/, 'amber tone paints cloud palette');
+  assert.match(workerBlock, /class="semantic-sigil s-cloud"/, 'sigil badge matches amber tone');
+  const backendLegend = svg.match(/<g data-legend-semantic-kind="backend"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  const cloudLegend = svg.match(/<g data-legend-semantic-kind="cloud"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  assert.match(backendLegend, /data-legend-static-count="1"/, 'backend legend reflects 1 rendered cyan card');
+  assert.match(cloudLegend, /CLI workers/, 'amber legend swatch uses custom label');
+  assert.match(cloudLegend, /data-legend-static-count="2"/, 'amber legend swatch reflects 2 rendered amber cards');
+  assert.match(svg, /data-composition-frame-kind="region"[^>]*data-frame-tone="cloud"/, 'region frame respects majority amber tone');
+
+  // Equal-count tone swaps still disable interactive data-node-kind hover so
+  // legend swatches never highlight the wrong colored cards.
+  const swapped = diagram([
+    { id: 'svc', type: 'backend', tone: 'amber', icon: 'server', label: 'Local CLI', sublabel: 'Subprocess', row: 0, col: 0 },
+    { id: 'fn', type: 'cloud', tone: 'emerald', icon: 'cloud', label: 'Edge Fn', sublabel: 'Serverless', row: 0, col: 1 },
+  ], [{ from: 'svc', to: 'fn', label: 'Invoke' }]);
+  const swappedPlan = compileArchitecture(swapped);
+  swappedPlan.validateArchitecture();
+  const swappedSvg = swappedPlan.renderSvg();
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="backend" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="cloud" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="backend"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="cloud"/);
+});
+
+test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {
+  const pair = (colA, colB) => [
+    { id: 'a', type: 'backend', icon: 'server', label: 'A', sublabel: 'Service A', row: 0, col: colA },
+    { id: 'b', type: 'database', icon: 'database', label: 'B', sublabel: 'Store B', row: 0, col: colB },
+  ];
+  const withVia = {
+    meta: { title: 'Partial via tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [{ from: 'a', to: 'b', fromSide: 'right', toSide: 'left', via: [[180, 110]] }],
+  };
+  const withLabelAt = {
+    meta: { title: 'Partial labelAt tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(1, 2),
+    connections: [{ from: 'a', to: 'b', label: 'Call', labelAt: [340, 104] }],
+  };
+  for (const [spec, expected] of [
+    [withVia, [[40, 80], [200, 80]]],
+    [withLabelAt, [[200, 80], [360, 80]]],
+  ]) {
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    assert.deepEqual(plan.buildLayoutReport().components.map(c => [c.x, c.y]), expected);
+    const svg = plan.renderSvg();
+    assert.match(svg, /data-grid-craft=""/, 'studio craft CSS remains active on partial grid edge tweaks');
+    assert.match(svg, /\.sigil-badge/);
+  }
+});

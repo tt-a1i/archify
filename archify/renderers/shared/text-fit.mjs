@@ -93,17 +93,22 @@ export function nodeLabelLayout(node, fonts, {
   const center = height / 2;
   const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const useSpaciousTile = spaciousTile && icon !== 'none' && !step && height >= 68 && width >= 176;
+  const spaciousSize = typeof spaciousTile === 'number' ? spaciousTile : 36;
+  const minSpaciousHeight = typeof spaciousTile === 'number' ? 60 : 68;
+  const minSpaciousWidth = typeof spaciousTile === 'number' ? 144 : 176;
+  const useSpaciousTile = Boolean(spaciousTile) && icon !== 'none' && !step
+    && height >= minSpaciousHeight && width >= minSpaciousWidth;
   const canStack = !useSpaciousTile && !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
-  const spaciousScale = 36 / SIGIL_BADGE_SIZE;
+  const spaciousScale = spaciousSize / SIGIL_BADGE_SIZE;
   const tileScale = useSpaciousTile
     ? Math.min(maxTileScale ?? spaciousScale, spaciousScale)
     : Math.min(maxTileScale ?? 1, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
-  const padding = useSpaciousTile ? 12 : Math.max(3, Math.round(8 * tileScale));
+  const padding = useSpaciousTile ? (typeof spaciousTile === 'number' ? 10 : 12) : Math.max(3, Math.round(8 * tileScale));
+  const tileGap = typeof spaciousTile === 'number' ? 8 : 12;
   const x = icon === 'none' && !step ? Math.min(12, width / 6)
-    : useSpaciousTile ? padding + badgeSize + 12
+    : useSpaciousTile ? padding + badgeSize + tileGap
       : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
