@@ -171,7 +171,8 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     let px = localPoint.x;
     let py = localPoint.y;
     if (units === 'objectBoundingBox') {
-      const bb = shape.getBBox();
+      const host = typeof shape.getBBox === 'function' ? shape : shape.closest('text');
+      const bb = host ? host.getBBox() : { x: 0, y: 0, width: 0, height: 0 };
       if (!(bb.width > 0 && bb.height > 0)) return interpolateStops(grad, 0.5);
       px = (localPoint.x - bb.x) / bb.width;
       py = (localPoint.y - bb.y) / bb.height;
@@ -370,6 +371,19 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     return { type: tag };
   }
 
+  function sampleShapePaintAtLocalPoint(rec, localPt) {
+    if (rec.effectiveFillAlpha <= 0.005) return null;
+    if (rec.gradEl) {
+      const paint = sampleGradientPaint(rec.gradEl, rec.el, localPt);
+      if (!paint) return null;
+      return [paint[0], paint[1], paint[2], paint[3] * rec.effectiveFillAlpha];
+    }
+    if (rec.solidFill) {
+      return [rec.solidFill[0], rec.solidFill[1], rec.solidFill[2], rec.solidFill[3] * rec.effectiveFillAlpha];
+    }
+    return null;
+  }
+
   function sampleBackgroundAtRootPoint(rootPt, beforeElement) {
     let color = baseBackground.slice();
     const screenPt = rootPt.matrixTransform(rootScreenCtm);
@@ -381,13 +395,7 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
         || rootPt.y < rec.rootBox.top - 1 || rootPt.y > rec.rootBox.bottom + 1) continue;
       const localPt = screenPt.matrixTransform(rec.invCtm);
       if (!pointInShapeLocal(rec.el, localPt)) continue;
-      let paint = null;
-      if (rec.gradEl) {
-        paint = sampleGradientPaint(rec.gradEl, rec.el, localPt);
-        if (paint) paint[3] *= rec.effectiveFillAlpha;
-      } else if (rec.solidFill) {
-        paint = [rec.solidFill[0], rec.solidFill[1], rec.solidFill[2], rec.solidFill[3] * rec.effectiveFillAlpha];
-      }
+      const paint = sampleShapePaintAtLocalPoint(rec, localPt);
       if (paint && paint[3] > 0.005) {
         color = compositeOver(paint, color);
       }
@@ -406,7 +414,9 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
       if (rootPt.x < rec.rootBox.left - 1 || rootPt.x > rec.rootBox.right + 1
         || rootPt.y < rec.rootBox.top - 1 || rootPt.y > rec.rootBox.bottom + 1) continue;
       const localPt = screenPt.matrixTransform(rec.invCtm);
-      if (pointInShapeLocal(rec.el, localPt)) return true;
+      if (!pointInShapeLocal(rec.el, localPt)) continue;
+      const paint = sampleShapePaintAtLocalPoint(rec, localPt);
+      if (paint && paint[3] >= 0.75) return true;
     }
     return false;
   }
@@ -444,15 +454,16 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     return [...baselines.values()];
   }
 
-  function collectProjectedFontPx(textEl) {
+  function collectTextRuns(textEl) {
     const runs = [];
     (function walkRuns(el) {
-      let hasDirectChars = false;
+      if (!visible(el, container)) return;
+      let directText = '';
       for (let child = el.firstChild; child; child = child.nextSibling) {
-        if (child.nodeType === 3 && (child.nodeValue || '').trim().length > 0) hasDirectChars = true;
+        if (child.nodeType === 3) directText += child.nodeValue || '';
         else if (child.nodeType === 1 && child.tagName && child.tagName.toLowerCase() === 'tspan') walkRuns(child);
       }
-      if (hasDirectChars) {
+      if (directText.trim().length > 0) {
         const css = getComputedStyle(el);
         const fontSize = parseFloat(css.fontSize);
         const ctm = el.getScreenCTM();
@@ -461,7 +472,13 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
           const scaleY = Math.hypot(ctm.c, ctm.d);
           const scale = Math.min(scaleX, scaleY);
           if (Number.isFinite(scale) && scale > 0) {
+            let invCtm = null;
+            try { invCtm = ctm.inverse(); } catch (_) { invCtm = null; }
             runs.push({
+              el,
+              ctm,
+              invCtm,
+              text: directText.trim().replace(/\s+/g, ' '),
               projectedFontPx: fontSize * scale,
               fontWeight: css.fontWeight,
               fill: css.fill,
@@ -472,9 +489,23 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
         }
       }
     })(textEl);
-    if (!runs.length) return null;
-    runs.sort((a, b) => a.projectedFontPx - b.projectedFontPx);
-    return runs[0];
+    return runs;
+  }
+
+  function sampleTextFillAtRootPoint(run, rootPt) {
+    const gradId = parseUrlId(run.fill);
+    const alphaScale = (Number.isFinite(run.fillOpacity) ? run.fillOpacity : 1) * run.groupOpacity;
+    if (gradId) {
+      const gradEl = svg.getElementById(gradId);
+      if (!gradEl) return null;
+      const localPt = run.invCtm ? rootPt.matrixTransform(rootScreenCtm).matrixTransform(run.invCtm) : rootPt;
+      const paint = sampleGradientPaint(gradEl, run.el, localPt);
+      if (!paint) return null;
+      return [paint[0], paint[1], paint[2], paint[3] * alphaScale];
+    }
+    const solid = parseRgba(run.fill);
+    if (!solid) return null;
+    return [solid[0], solid[1], solid[2], solid[3] * alphaScale];
   }
 
   const allTextElements = Array.from(svg.querySelectorAll('text'));
@@ -538,7 +569,8 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
       && children.every((c) => c.tagName && c.tagName.toLowerCase() === 'tspan')
       && Array.from(item.el.childNodes).every((c) => c.nodeType !== 3 || !c.textContent.trim());
     const lines = (wrapped ? children : [item.el]).flatMap(measureRunLines);
-    const fontInfo = collectProjectedFontPx(item.el);
+    const runs = collectTextRuns(item.el);
+    const fontInfo = runs.length ? runs.reduce((min, cur) => (cur.projectedFontPx < min.projectedFontPx ? cur : min), runs[0]) : null;
 
     if (!lines.length || !fontInfo) {
       unverifiedRequiredTextCount += 1;
@@ -719,59 +751,6 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
         }
       }
 
-      // 3. Contrast check (sample left-quarter, center, right-quarter)
-      const fgParsed = parseRgba(fontInfo.fill);
-      if (fgParsed) {
-        const fgAlpha = fgParsed[3] * (Number.isFinite(fontInfo.fillOpacity) ? fontInfo.fillOpacity : 1) * fontInfo.groupOpacity;
-        const sampleYs = (box.top + box.bottom) / 2;
-        const sampleXs = [
-          box.left + (box.right - box.left) * 0.25,
-          (box.left + box.right) / 2,
-          box.left + (box.right - box.left) * 0.75,
-        ];
-        let worstContrast = Infinity;
-        let worstBg = baseBackground;
-        let worstFg = fgParsed;
-        for (let sx = 0; sx < sampleXs.length; sx += 1) {
-          const bg = sampleBackgroundAtRootPoint(new DOMPoint(sampleXs[sx], sampleYs), item.el);
-          const fgComposite = compositeOver([fgParsed[0], fgParsed[1], fgParsed[2], fgAlpha], bg);
-          const ratio = contrastRatio(fgComposite, bg);
-          if (ratio < worstContrast) {
-            worstContrast = ratio;
-            worstBg = bg;
-            worstFg = fgComposite;
-          }
-        }
-        const weightNum = fontInfo.fontWeight === 'bold' ? 700 : parseInt(fontInfo.fontWeight, 10) || 400;
-        const isLargeText = fontInfo.projectedFontPx >= 24 || (fontInfo.projectedFontPx >= 18.66 && weightNum >= 700);
-        const requiredRatio = isLargeText ? 3.0 : 4.5;
-        if (worstContrast < requiredRatio) {
-          contrastFailed = true;
-          issues.push({
-            code: 'canvas/low-contrast',
-            severity: 'error',
-            message: `Text ${JSON.stringify(item.label)} has contrast ${round(worstContrast)}:1 (requires at least ${requiredRatio}:1).`,
-            subject: { diagramType: 'canvas', ...(item.ownerId ? { id: item.ownerId } : {}), element: 'text', role: item.role },
-            evidence: {
-              label: item.label,
-              ...item.loc,
-              coordinateUnit: 'svg',
-              textBox,
-              contrastRatio: round(worstContrast),
-              requiredRatio,
-              foreground: formatRgb(worstFg),
-              background: formatRgb(worstBg),
-              projectedFontPx: round(fontInfo.projectedFontPx),
-              confidence: 'high',
-              method: 'composited-wcag-contrast',
-            },
-            supportedFixes: [
-              'use theme-aware text tokens (var(--text) or class="t-primary") or add an opaque var(--mask) / var(--panel) backdrop behind the label',
-            ],
-          });
-        }
-      }
-
       allMeasuredLines.push({
         textIndex: t,
         lineIndex: li,
@@ -780,6 +759,69 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
         textBox,
         projectedFontPx: fontInfo.projectedFontPx,
       });
+    }
+
+    // 3. Per-run WCAG contrast check (covers every <tspan> and gradient-filled text)
+    for (let ri = 0; ri < runs.length; ri += 1) {
+      const run = runs[ri];
+      const runLines = measureRunLines(run.el);
+      const boxesToCheck = runLines.length ? runLines : lines;
+      const weightNum = run.fontWeight === 'bold' ? 700 : parseInt(run.fontWeight, 10) || 400;
+      const isLargeText = run.projectedFontPx >= 24 || (run.projectedFontPx >= 18.66 && weightNum >= 700);
+      const requiredRatio = isLargeText ? 3.0 : 4.5;
+      let runFailed = false;
+      for (let bi = 0; bi < boxesToCheck.length && !runFailed; bi += 1) {
+        const box = boxesToCheck[bi];
+        const textBox = [round(box.left), round(box.top), round(box.right - box.left), round(box.bottom - box.top)];
+        const sampleY = (box.top + box.bottom) / 2;
+        const sampleXs = [
+          box.left + (box.right - box.left) * 0.25,
+          (box.left + box.right) / 2,
+          box.left + (box.right - box.left) * 0.75,
+        ];
+        let worstContrast = Infinity;
+        let worstBg = baseBackground;
+        let worstFg = null;
+        for (let sx = 0; sx < sampleXs.length; sx += 1) {
+          const pt = new DOMPoint(sampleXs[sx], sampleY);
+          const bg = sampleBackgroundAtRootPoint(pt, item.el);
+          const fgSample = sampleTextFillAtRootPoint(run, pt);
+          if (!fgSample) continue;
+          const fgComposite = compositeOver(fgSample, bg);
+          const ratio = contrastRatio(fgComposite, bg);
+          if (ratio < worstContrast) {
+            worstContrast = ratio;
+            worstBg = bg;
+            worstFg = fgComposite;
+          }
+        }
+        if (worstFg && worstContrast < requiredRatio) {
+          contrastFailed = true;
+          runFailed = true;
+          issues.push({
+            code: 'canvas/low-contrast',
+            severity: 'error',
+            message: `Text ${JSON.stringify(run.text || item.label)} has contrast ${round(worstContrast)}:1 (requires at least ${requiredRatio}:1).`,
+            subject: { diagramType: 'canvas', ...(item.ownerId ? { id: item.ownerId } : {}), element: 'text', role: item.role },
+            evidence: {
+              label: run.text || item.label,
+              ...item.loc,
+              coordinateUnit: 'svg',
+              textBox,
+              contrastRatio: round(worstContrast),
+              requiredRatio,
+              foreground: formatRgb(worstFg),
+              background: formatRgb(worstBg),
+              projectedFontPx: round(run.projectedFontPx),
+              confidence: 'high',
+              method: parseUrlId(run.fill) ? 'gradient-wcag-contrast' : 'composited-wcag-contrast',
+            },
+            supportedFixes: [
+              'use theme-aware text tokens (var(--text) or class="t-primary") or add an opaque var(--mask) / var(--panel) backdrop behind the label',
+            ],
+          });
+        }
+      }
     }
   }
 
@@ -906,10 +948,10 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     }
   }
 
-  // 5b. Later non-decorative opaque shapes painting over text
+  // 5b. Later opaque shapes painting over text (including opaque decorative shapes!)
   for (let si = 0; si < shapeRecords.length; si += 1) {
     const rec = shapeRecords[si];
-    if (rec.isDecorative || rec.effectiveFillAlpha < 0.25) continue;
+    if (rec.effectiveFillAlpha < 0.25) continue;
     for (let li = 0; li < allMeasuredLines.length; li += 1) {
       const line = allMeasuredLines[li];
       if (!(line.item.el.compareDocumentPosition(rec.el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
@@ -922,6 +964,8 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
       const cy = (Math.max(line.box.top, rec.rootBox.top) + Math.min(line.box.bottom, rec.rootBox.bottom)) / 2;
       const localPt = new DOMPoint(cx, cy).matrixTransform(rootScreenCtm).matrixTransform(rec.invCtm);
       if (!pointInShapeLocal(rec.el, localPt)) continue;
+      const sampled = sampleShapePaintAtLocalPoint(rec, localPt);
+      if (!sampled || sampled[3] < 0.25) continue;
       overlapFailed = true;
       issues.push({
         code: 'canvas/text-obscured',

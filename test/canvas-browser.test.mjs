@@ -100,6 +100,12 @@ test('Open Canvas browser-check passes clean radial.canvas.json and exercises Vi
         const lockedVisible = !document.getElementById('edit-locked').hidden;
         if (editBtn) editBtn.click();
 
+        // 6. Navigation dock sits clear below the SVG stage (zero overlap)
+        const nav = document.querySelector('.diagram-container .diagram-nav');
+        const svgRect = svg.getBoundingClientRect();
+        const navRect = nav.getBoundingClientRect();
+        const dockClearBelowSvg = navRect.top >= svgRect.bottom + 8;
+
         return {
           diagramType: svg.getAttribute('data-diagram-type'),
           focused,
@@ -109,6 +115,7 @@ test('Open Canvas browser-check passes clean radial.canvas.json and exercises Vi
           excalidrawDisabled,
           directEditMode,
           lockedVisible,
+          dockClearBelowSvg,
         };
       })()`,
       awaitPromise: true,
@@ -124,6 +131,7 @@ test('Open Canvas browser-check passes clean radial.canvas.json and exercises Vi
     assert.equal(val.excalidrawDisabled, true);
     assert.equal(val.directEditMode, 'labels');
     assert.equal(val.lockedVisible, true);
+    assert.equal(val.dockClearBelowSvg, true);
   } finally {
     if (browser) await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -215,6 +223,79 @@ test('Open Canvas browser-check blocks finalize on shape overflow, text overlap,
     const darkDiag = darkReceipt.diagnostics.find((d) => d.code === 'canvas/low-contrast');
     assert.ok(darkDiag, JSON.stringify(darkReceipt.diagnostics));
     assert.ok(darkDiag.subject.viewports.some((v) => v.theme === 'dark'), JSON.stringify(darkDiag));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('audit browser regressions: transparent backdrop cannot mask edge crossing, soft halo/transparent ring do not false-positive, multi-tspan & gradient text contrast and opaque decorative cover are enforced', { skip: !chromePath && 'Chrome not installed' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-canvas-audit-p1-'));
+  try {
+    // P1 #4a: transparent rect between edge and text must NOT hide edge-through-text
+    const transpBackdropSpec = writeSpec(dir, 'transp-backdrop.json', `<svg viewBox='0 0 800 500'>
+  <g data-node-id='a'><rect x='80' y='200' width='120' height='60' rx='10' fill='var(--mask)' stroke='var(--frontend-stroke)'/><text x='140' y='235' text-anchor='middle' font-size='14' class='t-primary'>Client</text></g>
+  <g data-node-id='b'><rect x='600' y='200' width='120' height='60' rx='10' fill='var(--mask)' stroke='var(--backend-stroke)'/><text x='660' y='235' text-anchor='middle' font-size='14' class='t-primary'>Server</text></g>
+  <path data-edge-from='a' data-edge-to='b' d='M 200 230 L 600 230' fill='none' stroke='var(--arrow)' stroke-width='2'/>
+  <rect x='320' y='215' width='160' height='30' fill='transparent'/>
+  <text x='400' y='234' text-anchor='middle' font-size='14' class='t-primary'>Fake Masked</text>
+</svg>`);
+    const transpBackdropRes = runFinalize(transpBackdropSpec, path.join(dir, 'transp-backdrop.html'), 'showcase');
+    assert.notEqual(transpBackdropRes.status, 0);
+    assert.ok(JSON.parse(transpBackdropRes.stdout).diagnostics.some((d) => d.code === 'canvas/text-obscured'));
+
+    // P1 #4b: transparent stroke ring and soft translucent glow after text must PASS (no false positive)
+    const softHaloSpec = writeSpec(dir, 'soft-halo.json', `<svg viewBox='0 0 800 500'>
+  <g data-node-id='a'>
+    <circle cx='400' cy='250' r='70' fill='var(--mask)' stroke='var(--backend-stroke)' stroke-width='2'/>
+    <text x='400' y='255' text-anchor='middle' font-size='15' class='t-primary'>Soft Glow OK</text>
+    <circle cx='400' cy='250' r='76' fill='transparent' stroke='var(--frontend-stroke)' stroke-width='1.5'/>
+    <circle cx='400' cy='250' r='82' fill='rgba(56,189,248,0.08)'/>
+  </g>
+</svg>`);
+    const softHaloRes = runFinalize(softHaloSpec, path.join(dir, 'soft-halo.html'), 'showcase');
+    assert.equal(softHaloRes.status, 0, softHaloRes.stderr || softHaloRes.stdout);
+
+    // P1 #5a: multi-tspan low-contrast second tspan must be caught
+    const tspanSpec = writeSpec(dir, 'tspan-contrast.json', `<svg viewBox='0 0 800 500'>
+  <g data-node-id='a' data-node-label='Mixed Contrast'>
+    <rect x='220' y='200' width='360' height='80' rx='12' fill='#ffffff' stroke='#334155'/>
+    <text x='400' y='246' text-anchor='middle'><tspan font-size='12' fill='#000000'>OK </tspan><tspan font-size='18' fill='#fefefe'>INVISIBLE</tspan></text>
+  </g>
+</svg>`);
+    const tspanRes = runFinalize(tspanSpec, path.join(dir, 'tspan-contrast.html'), 'showcase');
+    assert.notEqual(tspanRes.status, 0);
+    assert.ok(JSON.parse(tspanRes.stdout).diagnostics.some((d) => d.code === 'canvas/low-contrast'));
+
+    // P1 #5b: gradient-filled invisible text must be caught
+    const gradTextSpec = writeSpec(dir, 'grad-text.json', `<svg viewBox='0 0 800 500'>
+  <defs>
+    <linearGradient id='ghost' x1='0%' y1='0%' x2='100%' y2='0%'>
+      <stop offset='0%' stop-color='#ffffff'/>
+      <stop offset='100%' stop-color='#f8fafc'/>
+    </linearGradient>
+  </defs>
+  <g data-node-id='a'>
+    <rect x='240' y='200' width='320' height='80' rx='12' fill='#ffffff' stroke='#334155'/>
+    <text x='400' y='246' text-anchor='middle' font-size='16' fill='url(#ghost)'>Ghost Text</text>
+  </g>
+</svg>`);
+    const gradTextRes = runFinalize(gradTextSpec, path.join(dir, 'grad-text.html'), 'showcase');
+    assert.notEqual(gradTextRes.status, 0);
+    assert.ok(JSON.parse(gradTextRes.stdout).diagnostics.some((d) => d.code === 'canvas/low-contrast'));
+
+    // P1 #6: opaque <g data-decoration="true"><rect/></g> painted AFTER text must be caught
+    const decCoverSpec = writeSpec(dir, 'dec-cover.json', `<svg viewBox='0 0 800 500'>
+  <g data-node-id='a'>
+    <rect x='250' y='200' width='300' height='80' rx='12' fill='var(--mask)' stroke='var(--panel-border)'/>
+    <text x='400' y='246' text-anchor='middle' font-size='16' class='t-primary'>Hidden Text</text>
+  </g>
+  <g data-decoration='true'>
+    <rect x='260' y='210' width='280' height='60' fill='#ffffff'/>
+  </g>
+</svg>`);
+    const decCoverRes = runFinalize(decCoverSpec, path.join(dir, 'dec-cover.html'), 'showcase');
+    assert.notEqual(decCoverRes.status, 0);
+    assert.ok(JSON.parse(decCoverRes.stdout).diagnostics.some((d) => d.code === 'canvas/text-obscured'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

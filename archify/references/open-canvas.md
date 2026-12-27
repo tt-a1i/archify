@@ -68,6 +68,7 @@ Author at least these 3 attributes so Focus, Reach, Route Probe, Node Finder, an
 - **Forbidden**: `<script>`, `<style>`, inline `style="..."`, `<foreignObject>`, `<a>`, `<image>`, `<use>`, `<symbol>`, `<animate*>`, `<set>`, `<filter>`, `<mask>`, nested `<svg>`, `on*`, `href`/`xlink:href`, `xml:base`, `javascript:`/`vbscript:`/`data:` URIs, DTD/entities, CDATA, processing instructions, XML/HTML comments, and unclosed/mismatched tags.
 - **Theme-safe styling**: use built-in Archify classes (`.c-frontend`, `.c-backend`, `.c-database`, `.c-cloud`, `.c-security`, `.c-messagebus`, `.c-external`, `.c-mask`, `.t-primary`, `.t-muted`, `.a-default`, `.a-emphasis`, `.a-security`, `.a-dashed`) or whitelisted `var(--token)` paints (e.g., `var(--text)`, `var(--mask)`, `var(--panel)`, `var(--arrow)`, `var(--backend-stroke)`). Always place an opaque `var(--mask)` fill layer behind translucent `.c-*` fills so both Light and Dark themes meet WCAG contrast!
 - **Budgets**: SVG <= 1 MiB, elements <= 10,000, nesting depth <= 32, path commands <= 10,000 per path / 100,000 total, text <= 50,000 chars, semantic nodes <= 500, logical edges <= 2,000, viewBox extent `16..16000` with aspect ratio <= 20:1.
+- **Canvas safe margins**: keep at least `12–16` SVG units of inner padding around all four `viewBox` edges (the Host reserves a dedicated bottom rail below the `<svg>` stage for the floating navigation dock so controls never overlap canvas artwork).
 
 ## Real-Browser Geometry Gate & Repair Guide
 

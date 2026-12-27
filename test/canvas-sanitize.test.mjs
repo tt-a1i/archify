@@ -5,7 +5,8 @@ import {
   sanitizeCanvasSvg,
   validateCanvasPathData,
 } from '../archify/renderers/canvas/sanitize.mjs';
-import { CANVAS_BUDGETS } from '../archify/renderers/shared/svg-policy.mjs';
+import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
+import { CANVAS_BUDGETS, extractCssUrls } from '../archify/renderers/shared/svg-policy.mjs';
 
 const BASE_META = {
   title: 'Canvas Test',
@@ -193,4 +194,50 @@ test('sanitizer enforces resource budgets and validates cubic/arc SVG paths', ()
     ),
     (error) => error.archifyDiagnostics?.some((d) => d.code === 'canvas/budget-elements'),
   );
+});
+
+test('audit regressions: quoted url() with paren, decoded XML 1.0 control chars, parentHref escaping, decoration wrapping text, and trimmed edge endpoints', () => {
+  // P1 #1: extractCssUrls & assertCamoSafeSvg must not be bypassed by ) inside quotes
+  assert.deepEqual(extractCssUrls('fill: url("https://evil.com/a)b")'), ['https://evil.com/a)b']);
+  assert.deepEqual(extractCssUrls("background: url('https://evil.com/x)y')"), ['https://evil.com/x)y']);
+  const camo = assertCamoSafeSvg(
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:url("https://evil.com/a)b")}</style></svg>',
+    { assert: false },
+  );
+  assert.equal(camo.ok, false);
+  assert.ok(camo.problems.some((p) => p.code === 'svg/external-css-url'));
+
+  // P1 #2: Decoded XML 1.0 illegal control chars rejected in text and attributes
+  expectReject(
+    '<svg viewBox="0 0 400 300"><text x="10" y="20">a&#x1;b</text></svg>',
+    'canvas/malformed-text',
+    'decoded XML 1.0 control char in text',
+  );
+  expectReject(
+    '<svg viewBox="0 0 400 300"><g data-node-id="n1" data-node-label="x&#x08;y"><text x="10" y="20">OK</text></g></svg>',
+    'canvas/malformed-text',
+    'decoded XML 1.0 control char in attribute',
+  );
+
+  // P1 #3: meta.parentHref query string must not be double-escaped
+  const withParent = sanitizeCanvasSvg(
+    '<svg viewBox="0 0 400 300"><g data-node-id="a"><text x="10" y="20">A</text></g></svg>',
+    { meta: { ...BASE_META, parentHref: 'parent.html?a=1&b=2' } },
+  );
+  assert.match(withParent.svg, /data-parent-href="parent\.html\?a=1&amp;b=2"/);
+  assert.doesNotMatch(withParent.svg, /&amp;amp;/);
+
+  // P1 #6: <g data-decoration="true"> wrapping <text> or semantic nodes is rejected
+  expectReject(
+    '<svg viewBox="0 0 400 300"><g data-decoration="true"><text x="10" y="20">Sneaky</text></g></svg>',
+    'canvas/invalid-decoration',
+    'data-decoration wrapping text',
+  );
+
+  // Edge endpoint whitespace normalized cleanly
+  const trimmed = sanitizeCanvasSvg(
+    '<svg viewBox="0 0 400 300"><g data-node-id="a"><text x="10" y="20">A</text></g><g data-node-id="b"><text x="90" y="20">B</text></g><path data-edge-from=" a " data-edge-to=" b " d="M 10 20 L 90 20"/></svg>',
+    { meta: BASE_META },
+  );
+  assert.match(trimmed.svg, /data-edge-from="a" data-edge-to="b"/);
 });

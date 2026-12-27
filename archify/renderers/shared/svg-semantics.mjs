@@ -2,23 +2,37 @@ import { rendererEnv } from './renderer-context.mjs';
 import { escapeHtml as esc, resolveLocale, translateMessage } from './i18n.mjs';
 
 // Accessible name for the generated diagram SVG.
-export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
-  // Motion is a Viewer capability for every diagram; Live/Still controls playback.
-  const animation = ' data-animation="trace"';
-  const preset = ` data-preset="${esc(meta.visual_preset || 'classic')}"`;
-  const engineeringProfile = meta.engineering_profile
-    ? ` data-engineering-profile="${esc(meta.engineering_profile)}"`
-    : '';
+export function svgRootAttrEntries(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
+  const entries = [
+    ['role', 'img'],
+    ['lang', resolveLocale(meta.locale)],
+    ['aria-labelledby', 'archify-diagram-title archify-diagram-description'],
+    // Motion is a Viewer capability for every diagram; Live/Still controls playback.
+    ['data-animation', 'trace'],
+    ['data-preset', meta.visual_preset || 'classic'],
+  ];
+  if (meta.engineering_profile) {
+    entries.push(['data-engineering-profile', String(meta.engineering_profile)]);
+  }
   // 子图返回上一级：作者写在 meta.parentHref；Viewer 也会读 URL ?from= 作兜底
   // 再过一遍同目录规则，避免未走 schema 的调用把 ../ 或协议写进 SVG。
   const parentHrefRaw = meta.parentHref != null ? String(meta.parentHref).trim() : '';
-  const parentHref = parentHrefRaw && isSiblingHtmlHref(parentHrefRaw)
-    ? ` data-parent-href="${esc(parentHrefRaw)}"`
-    : '';
+  if (parentHrefRaw && isSiblingHtmlHref(parentHrefRaw)) {
+    entries.push(['data-parent-href', parentHrefRaw]);
+  }
   const requestedProfile = explicitQualityProfile || envQualityProfile || meta.quality_profile;
   const qualityProfile = requestedProfile === 'showcase' ? 'showcase' : 'standard';
-  const advisory = requestedProfile ? '' : ' data-quality-gates="advisory"';
-  return `role="img" lang="${esc(resolveLocale(meta.locale))}" aria-labelledby="archify-diagram-title archify-diagram-description"${animation}${preset}${engineeringProfile}${parentHref} data-quality-profile="${esc(qualityProfile)}"${advisory}`;
+  entries.push(['data-quality-profile', qualityProfile]);
+  if (!requestedProfile) {
+    entries.push(['data-quality-gates', 'advisory']);
+  }
+  return entries;
+}
+
+export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
+  return svgRootAttrEntries(meta, explicitQualityProfile, envQualityProfile)
+    .map(([name, value]) => `${name}="${esc(value)}"`)
+    .join(' ');
 }
 
 // Keep the accessible name inside the SVG so it survives standalone SVG

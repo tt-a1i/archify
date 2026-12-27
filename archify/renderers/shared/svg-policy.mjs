@@ -53,8 +53,55 @@ export function stripCssComments(css) {
 export function extractCssUrls(text) {
   const urls = [];
   const source = stripCssComments(text);
-  for (const match of source.matchAll(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi)) {
-    urls.push(match[2].trim());
+  const lower = source.toLowerCase();
+  let i = 0;
+  while (i < source.length) {
+    const hit = lower.indexOf('url(', i);
+    if (hit === -1) break;
+    let pos = hit + 4;
+    while (pos < source.length && /\s/.test(source[pos])) pos += 1;
+    if (pos >= source.length) break;
+    const ch = source[pos];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      pos += 1;
+      let value = '';
+      while (pos < source.length) {
+        const cur = source[pos];
+        if (cur === '\\' && pos + 1 < source.length) {
+          value += source[pos + 1];
+          pos += 2;
+          continue;
+        }
+        if (cur === quote) {
+          pos += 1;
+          break;
+        }
+        value += cur;
+        pos += 1;
+      }
+      while (pos < source.length && /\s/.test(source[pos])) pos += 1;
+      if (source[pos] === ')') pos += 1;
+      urls.push(value.trim());
+    } else {
+      let value = '';
+      while (pos < source.length) {
+        const cur = source[pos];
+        if (cur === '\\' && pos + 1 < source.length) {
+          value += source[pos + 1];
+          pos += 2;
+          continue;
+        }
+        if (cur === ')') {
+          pos += 1;
+          break;
+        }
+        value += cur;
+        pos += 1;
+      }
+      urls.push(value.trim());
+    }
+    i = pos;
   }
   return urls;
 }

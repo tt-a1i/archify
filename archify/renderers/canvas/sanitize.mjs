@@ -12,7 +12,7 @@ import {
   isHrefAttr,
   parseFiniteViewBox,
 } from '../shared/svg-policy.mjs';
-import { focusNodeTitle, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { focusNodeTitle, svgAccessibleText, svgRootAttrEntries } from '../shared/svg-semantics.mjs';
 
 const WRAPPER_PREFIX = '<!doctype html><html><body>';
 const WRAPPER_SUFFIX = '</body></html>';
@@ -467,13 +467,38 @@ export function validateCanvasPathData(d, maxCommands = CANVAS_BUDGETS.maxSingle
       }
       const value = Number(match[0]);
       if (!Number.isFinite(value)) {
-        return { ok: false, reason: `Non-finite coordinate ${JSON.stringify(match[0])} in ${currentCmd} command.`, offset: i };
+        return { ok: false, reason: `Non-finite coordinate ${JSON.stringify(match[0].slice(0, 32))} in ${currentCmd} command.`, offset: i };
       }
       i += match[0].length;
     }
   }
 
   return { ok: true, commandCount };
+}
+
+function findIllegalXml10Char(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (
+      code <= 0x08
+      || code === 0x0B
+      || code === 0x0C
+      || (code >= 0x0E && code <= 0x1F)
+      || code === 0xFFFE
+      || code === 0xFFFF
+    ) {
+      return { offset: i, codeUnit: `U+${code.toString(16).toUpperCase().padStart(4, '0')}` };
+    }
+    if (code >= 0xD800 && code <= 0xDFFF) {
+      const next = text.charCodeAt(i + 1);
+      if (code <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+        i += 1;
+        continue;
+      }
+      return { offset: i, codeUnit: `U+${code.toString(16).toUpperCase().padStart(4, '0')}` };
+    }
+  }
+  return null;
 }
 
 function checkPreParseSafety(svgSource, budgets, locate) {
@@ -489,25 +514,13 @@ function checkPreParseSafety(svgSource, budgets, locate) {
       supportedFixes: ['simplify paths or reduce SVG markup size below 1 MiB'],
     }));
   }
-  for (let i = 0; i < svgSource.length; i += 1) {
-    const code = svgSource.charCodeAt(i);
-    if (code === 0) {
-      fail(makeDiagnostic('canvas/malformed-text', 'Canvas SVG contains a NUL byte (U+0000).', {
-        location: locate(i),
-        supportedFixes: ['remove NUL characters from the SVG string'],
-      }));
-    }
-    if (code >= 0xD800 && code <= 0xDFFF) {
-      const next = svgSource.charCodeAt(i + 1);
-      if (code <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
-        i += 1;
-        continue;
-      }
-      fail(makeDiagnostic('canvas/malformed-text', 'Canvas SVG contains an unpaired UTF-16 surrogate.', {
-        location: locate(i),
-        supportedFixes: ['replace or remove the unpaired surrogate character'],
-      }));
-    }
+  const illegalRaw = findIllegalXml10Char(svgSource);
+  if (illegalRaw) {
+    fail(makeDiagnostic('canvas/malformed-text', `Canvas SVG contains an illegal XML 1.0 character (${illegalRaw.codeUnit}).`, {
+      location: locate(illegalRaw.offset),
+      evidence: illegalRaw,
+      supportedFixes: ['remove control characters, NUL bytes, and unpaired surrogates from the SVG string'],
+    }));
   }
   for (const [pattern, code, label, fix] of [
     [/<!(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i, 'canvas/disallowed-dtd', 'XML DTD or entity declaration', 'remove DOCTYPE and ENTITY declarations from the SVG'],
@@ -778,6 +791,14 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
           supportedFixes: ['remove javascript:, vbscript:, and data: URIs'],
         }));
       }
+      const illegalAttrChar = findIllegalXml10Char(value);
+      if (illegalAttrChar) {
+        fail(makeDiagnostic('canvas/malformed-text', `Decoded attribute "${name}" on <${canonicalTag}> contains an illegal XML 1.0 character (${illegalAttrChar.codeUnit}).`, {
+          location,
+          evidence: { element: canonicalTag, attribute: name, ...illegalAttrChar },
+          supportedFixes: ['remove control character entities (e.g. &#x1;..&#x1F;) from SVG attributes'],
+        }));
+      }
       if (name !== 'data-node-label' && name !== 'data-node-sublabel' && name !== 'data-node-context'
         && name !== 'data-node-detail' && name !== 'data-edge-label' && name !== 'data-edge-detail'
         && name !== 'aria-label' && NON_FINITE_RE.test(value)) {
@@ -1021,14 +1042,15 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
       attrs.set(name, value);
     }
 
-    // Forbid data-decoration on semantic nodes, semantic edges, or primary text labels
-    if (attrs.has('data-decoration') && (
+    // Forbid data-decoration on or around semantic nodes, semantic edges, or text elements
+    const inDecoration = context.inDecoration || attrs.has('data-decoration');
+    if (inDecoration && (
       attrs.has('data-node-id') || attrs.has('data-edge-from') || attrs.has('data-edge-to')
       || attrs.has('data-node-label') || canonicalTag === 'text' || canonicalTag === 'tspan'
     )) {
-      fail(makeDiagnostic('canvas/invalid-decoration', 'data-decoration="true" cannot be placed on a semantic node, semantic edge, or text element.', {
+      fail(makeDiagnostic('canvas/invalid-decoration', 'data-decoration="true" cannot be placed on or wrap a semantic node, semantic edge, or text element.', {
         location,
-        supportedFixes: ['apply data-decoration="true" only to non-semantic background grid, halo, or ornamental geometry'],
+        supportedFixes: ['apply data-decoration="true" only to non-semantic background grid, halo, or ornamental geometry without text descendants'],
       }));
     }
 
@@ -1036,6 +1058,14 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
     for (const child of node.childNodes || []) {
       if (child.nodeName === '#text') {
         const text = child.value;
+        const illegalTextChar = findIllegalXml10Char(text);
+        if (illegalTextChar) {
+          fail(makeDiagnostic('canvas/malformed-text', `Decoded text inside <${canonicalTag}> contains an illegal XML 1.0 character (${illegalTextChar.codeUnit}).`, {
+            location: locate(child.sourceCodeLocation.startOffset - WRAPPER_PREFIX.length),
+            evidence: { element: canonicalTag, ...illegalTextChar },
+            supportedFixes: ['remove control character entities (e.g. &#x1;..&#x1F;) from SVG text content'],
+          }));
+        }
         if (text.trim().length > 0 && !TEXT_CONTAINER_TAGS.has(canonicalTag)) {
           fail(makeDiagnostic('canvas/disallowed-text', `Unexpected text content inside <${canonicalTag}>.`, {
             location: locate(child.sourceCodeLocation.startOffset - WRAPPER_PREFIX.length),
@@ -1058,6 +1088,7 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
           parentTag: canonicalTag,
           inMarker: context.inMarker || canonicalTag === 'marker',
           inClipPath: context.inClipPath || canonicalTag === 'clipPath',
+          inDecoration,
           plainTextOnly: PLAIN_TEXT_ONLY_TAGS.has(canonicalTag),
         }));
       }
@@ -1073,7 +1104,7 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
     };
   };
 
-  const root = visit(svgNode, 0, { parentTag: null, inMarker: false, inClipPath: false, plainTextOnly: false });
+  const root = visit(svgNode, 0, { parentTag: null, inMarker: false, inClipPath: false, inDecoration: false, plainTextOnly: false });
 
   // Validate root viewBox & aspect ratio budget
   const viewBoxRaw = root.attrs.get('viewBox');
@@ -1380,6 +1411,9 @@ function validateAndCompileSemantics(root, { mode, meta, qualityProfile, budgets
     }
 
     if (!compiled) {
+      child.attrs.set('data-edge-from', from);
+      child.attrs.set('data-edge-to', to);
+      if (edgeId !== null) child.attrs.set('data-edge-id', edgeId);
       child.attrs.set('data-edge-key', logical.key);
     }
     logical.parts.push(child);
@@ -1586,10 +1620,9 @@ function buildRootCompiledAttrs(root, viewBox, meta, qualityProfile) {
   }
   attrs.set('data-diagram-type', 'canvas');
 
-  // Parse Host root attributes from shared svgRootAttrs() so presets/profiles/locale stay in sync.
-  const hostFragment = svgRootAttrs(meta || {}, qualityProfile);
-  for (const match of hostFragment.matchAll(/([a-zA-Z0-9:_-]+)="([^"]*)"/g)) {
-    attrs.set(match[1], match[2]);
+  // Consume unescaped Host root entries from svgRootAttrEntries() to prevent double-escaping.
+  for (const [name, value] of svgRootAttrEntries(meta || {}, qualityProfile)) {
+    attrs.set(name, value);
   }
   return attrs;
 }

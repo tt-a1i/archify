@@ -1006,3 +1006,18 @@ svg[data-preset="editorial"] [data-route-step],
 svg[data-preset="editorial"] .route-probe-flow,
 svg[data-preset="editorial"] .route-journey-flow { filter: none; }
 
+
+/* Open Canvas draws free geometry right to the bottom edge of its viewBox.
+   Reserve the navigation dock rail in CSS from first paint so headless
+   screenshots, slow frames, and no-JS views never paint the dock over SVG text. */
+.diagram-container:has(> svg[data-diagram-type="canvas"]) {
+  --archify-nav-reserve: 56px;
+}
+html[data-embed="true"] .diagram-container:has(> svg[data-diagram-type="canvas"]) {
+  --archify-nav-reserve: 0px;
+}
+@media print {
+  .diagram-container:has(> svg[data-diagram-type="canvas"]) {
+    --archify-nav-reserve: 0px;
+  }
+}
