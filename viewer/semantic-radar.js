@@ -395,10 +395,7 @@
       function setOpen(next, options) {
         options = options || {};
         next = Boolean(next);
-        if (next && Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
-        if (next && Archify.semanticLens && Archify.semanticLens.isOpen()) {
-          Archify.semanticLens.close({ restoreFocus: false });
-        }
+        if (next && Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         requestedOpen = next;
         if (next) {
           clearSpaceRetry();

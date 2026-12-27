@@ -103,7 +103,6 @@ html[data-preset="blueprint"] .diagram-guide { border-radius: 0.28rem; }
 }
 .diagram-guide-action[data-guide-action="route"] { --guide-accent: var(--backend-stroke); }
 .diagram-guide-action[data-guide-action="map"] { --guide-accent: var(--database-stroke); }
-.diagram-guide-action[data-guide-action="lens"] { --guide-accent: var(--messagebus-stroke); }
 
 .diagram-guide-action[data-guide-action="present"] {
   --guide-accent: var(--cloud-stroke);

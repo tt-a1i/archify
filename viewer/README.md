@@ -2,7 +2,7 @@
 
 [Assembly](#assembly) · [Direct Edit](#direct-edit) · [Export](#export-contract) · [Cleanup](#export-cleanup-contract) · [WebM](#webm-录制失败与资源生命周期)
 
-[Focus](#focus--semantic-explorer-contract) · [Route](#route-probe-contract) · [Lens](#semantic-lens-contract) · [Intent Trace](#intent-trace-contract) · [Finder](#node-finder-contract)
+[Focus](#focus--semantic-explorer-contract) · [Route](#route-probe-contract) · [Legend Preview](#legend-preview-contract) · [Intent Trace](#intent-trace-contract) · [Finder](#node-finder-contract)
 
 [Reader](#reader-contract) · [Chrome](#viewer-chrome-layout-contract) · [Camera](#camera-contract) · [Radar](#semantic-radar-contract) · [Motion](#motion-governor-contract)
 
@@ -24,8 +24,8 @@ The generator reads these sources in the order shown.
 | `node-finder.js`, `node-outline.js` | Node search, endpoint selection and the grouped node index |
 | `tree-branches.js` | Tree expansion and collapse |
 | `focus.js`, `intent-trace.js` | Selection, reachability, shared flow tokens and hover/focus previews |
-| `semantic-lens.js`, `route-probe.js` | Type selection, legend previews, directed paths and Route Journey |
-| `direct-edit.js` | Opt-in movement, text, styling, history and local drafts |
+| `legend-preview.js`, `route-probe.js` | Legend count badges, hover previews, directed paths and Route Journey |
+| `direct-edit.js` | Opt-in movement, text, styling, history, local drafts and direct HTML saving |
 | `export-cleanup.js` | Private SVG clone cleanup inside `export.js` |
 
 Headless `svg-bake` and Story Stage use the matching palettes and Excalifont
@@ -84,25 +84,28 @@ frames and print. Sequence, timeline and waterfall keep their layout locked.
 - Select a node to change its color within the current preset. Its semantic
   type stays intact. Select an edge to edit, hide or show its label and toggle
   solid or dashed paint. Each selection has its own undoable reset.
-- **Ctrl/⌘+Z** undoes and **Ctrl/⌘+Shift+Z** redoes. A group move, alignment
-  or patch import takes one step. **Escape** cancels an active gesture or field,
-  closes an open menu, or returns to reading. **Done** keeps edits on the page.
-  The dock's **Reset** restores the authored diagram and clears history and draft.
+- **Ctrl/⌘+Z** undoes and **Ctrl/⌘+Shift+Z** redoes. **Ctrl/⌘+S** (or **Save**)
+  bakes edits into a clean standalone HTML file: overwriting directly via the
+  `archify preview` loopback server (`POST /__archify/save`), via File System
+  Access (`showSaveFilePicker` with session handle reuse), or via HTML download
+  fallback. Saving clears the page draft and dirty state.
+- **Escape** cancels an active gesture or field, closes an open menu, or returns
+  to reading. **Done** keeps unsaved edits on the current page without a modal
+  confirmation prompt. The dock's **Reset** restores the authored diagram and
+  clears history, dirty state and draft.
 
-When browser storage is available, committed changes are saved locally for the
+When browser storage is available, uncommitted changes are saved locally for the
 file path and authored diagram. Reading always opens on the original. Enter
 Edit to restore or discard a saved draft. Each tab saves separately. If several
-drafts exist, resolve them one at a time. Restoring applies the patch to your
+drafts exist, resolve them one at a time. Restoring applies the draft to your
 current edits, and Undo reverses that restore. Starting new work leaves the offer
-available. **Copy patch** and **Download Patch** work independently of storage.
-On smaller screens the patch actions share a file menu.
+available.
 
-**Apply patch** reads a local JSON file of up to 1 MiB. For scripting, call
-`Archify.directEdit.enter()`, then `applyPatch(objectOrJSONString)` on that
-same API. It returns a boolean and validates the version, diagram title, IDs,
+For scripting, `Archify.directEdit` exposes `enter()`, `exit()`, `save()`,
+`buildSavedHtml()`, `isDirty()`, `patch()` and `applyPatch(objectOrJSONString)`.
+`applyPatch` returns a boolean and validates the version, diagram title, IDs,
 fields, text, tones, offsets and layout restrictions before applying any field.
-It merges the supplied fields into the current view. `patch()` returns the
-differences from the original. A patch for the web app might look like this.
+`patch()` returns the differences from the original. A patch for the web app might look like this.
 
 ```json
 {
@@ -465,90 +468,16 @@ clock, hidden-page, geometry and clipboard fixtures isolate specific boundaries;
 they do not certify hardware input, OS clipboard permission or all-screen collision
 freedom. Serialization is distinguished from later download/global-click effects.
 
-## Semantic Lens contract
+## Legend Preview contract
 
-The complete IIFE initializes once after Route Probe and before Guide, in the
-existing classic-script scope. Legend decoration, listeners, `renderKinds()` and
-`syncFromHash()` retain their order. The ten methods remain `open`, `close`,
-`toggle`, `clear`, `clearPreview`, `select`, `copyLink`, `isOpen`, `active`, and
-`kinds`. Required inputs are the document root, diagram container/direct SVG,
-Lens controls and shared translation helpers; Legend Bridge is optional.
-
-- Selection, legend preview and panel visibility are separate states. Lens owns
-  selected kinds, legend entry/input references, active preview, opener, runtime
-  decoration, flow overlay and page-lifetime listeners/callbacks. `active()`
-  returns a copied array or null; `isOpen()` reads panel visibility; `kinds()`
-  dynamically collects counts. There is no mount/unmount API or persistent index.
-- Collection requires node ID and kind, keeps the first element per nonempty ID,
-  and treats empty kind as neutral. Sort is count descending then translated
-  label. Relationships group by edge key, otherwise from/to/label. Single-kind
-  selection marks touching relationships and peers; two kinds include only
-  direct cross-kind relationships, with direction relative to selection order.
-- `select` clears legend preview before validation. Unknown or third kinds return
-  false; existing kinds toggle off. Removing the last kind returns false without
-  the Camera reset performed by explicit `clear`. Adding the first kind clears
-  Focus, Route and Intent in that order, with existing options.
-  These real callers can affect Camera; the second kind does not repeat prepare.
-- `close` returns false and hides only the panel, retaining selection, hash and
-  flow. It normally restores the current opener's focus. `clear` returns false,
-  clears selection/Lens SVG state and docking, updates URL unless disabled,
-  resets Camera unless `preserveView:true`, and closes only for `closePanel:true`.
-  It does not itself clear legend preview. `clearPreview` returns undefined,
-  clears preview attributes but retains hovered/focused references, selection,
-  URL and panel state. A false return is not a guarantee of no side effects.
-- `open` rejects embed early, records the opener, closes Export/Finder/Radar/Guide
-  as currently implemented, renders and opens the panel, then docks/focuses in
-  rAF. It does not introduce a universal preview cleanup. Repeated/rapid calls
-  retain pending-frame ordering. Guide is initialized later and stays a runtime
-  lookup. Other module callers and the global L/Escape shortcuts stay in the shell.
-- Legend decoration is initialization-only. Zero-count entries get hit/badge
-  decoration but no button role; positive entries use roving tabindex and count
-  ARIA. One or two available entries use group, three or more use toolbar.
-  No bridge or embed skips decoration. Fonts-ready and resize remeasure authored
-  children, excluding runtime decoration, with the existing getBBox fallback.
-- Fine-pointer non-touch hover and native focus drive preview; focused entries
-  win during sync and relatedTarget guards internal transitions. Media query is
-  captured at initialization. Selection, open panel, Presentation, Focus, Intent,
-  Route and relationship preview gate new previews. The same active entry
-  can return early before checking blockers; no new observer guarantees instant
-  cleanup when another attribute changes. Preview writes node/edge match, selected
-  and peer attributes without committing selection, URL or flow overlay.
-- Legend arrows wrap; Home/End and Enter/Space preserve keyboard behavior and
-  opener restoration. Activation still opens after a rejected third selection.
-  Panel buttons rerender during click, so outside-click detection must retain
-  composedPath as well as contains and launcher exemptions. The dialog remains
-  non-modal; no focus trap or panel coordinator is introduced.
-- Flow count measures relationship groups. Zero/embed produces no overlay;
-  more than 24 sets quiet density without dropping matches/counts. Returning to
-  24 restores flow. Only each group's first member supplies transform/shapes;
-  unlike Intent, later members are not cloned. Shallow path/line/polyline clones
-  preserve authored geometry, the removal list, pathLength=1, direction and
-  step-times-0.08s delay. No shapes can mean an active selection without overlay.
-- URL updates replace the hash, preserving pathname/query. Hash restoration
-  filters unknown/duplicate kinds and keeps the first two, without opening or
-  normalizing the URL. Missing/empty lens clears an existing selection while
-  preserving view and URL; a nonempty all-invalid value retains selection.
-  Copy prefers clipboard then textarea/execCommand fallback, cleans the field
-  and restores feedback after 1600ms. It has no cancellation/debounce contract.
-- Docking removes the side attribute first. Hidden, width <=720 and zero-size
-  panels return right without writing it. Desktop compares selected-node overlap
-  plus legend/nav overlap weighted 1000, with 16px margins and ties going right.
-  Open/select and selected-open resize retain their triggers; no Camera observer
-  or guarantee of collision-free layout at every size is added.
-- Lens writes `data-lens-*`, `data-legend-preview-*`, legend decoration and panel
-  DOM/ARIA. Existing CSS owns themes, opacity, flow directions, reduced/Still,
-  print/embed and responsive rendering. Motion Governor observes semantic state
-  to derive owner; Lens does not claim/release it. Export Cleanup strips clone
-  state and decoration; it remains in its own module. Export serialization and
-  subsequent download/global-click effects are distinct observations.
-
-`semantic-lens-browser.test.mjs` covers five-mode initialization, trusted input,
-real capability handoffs, cleanup, URL/copy, themes, motion and SVG export.
-Explicit DOM/media/geometry/clipboard fixtures isolate boundary inputs; they do
-not certify touch hardware, OS clipboard permission, screen readers or arbitrary
-layout collision freedom. Static Lens/legend/flow checks remain useful alongside
-browser checks. This split narrows maintenance scope while preserving runtime
-collaboration and single-file delivery.
+`legend-preview.js` initializes `Archify.legendPreview` once after Route Probe
+and before Guide. When the SVG carries `[data-legend-bridge]` outside embed
+mode, it attaches viewer-only count badges (`[data-legend-count-badge]`) and
+hit rectangles (`[data-legend-hit]`) derived from compiled `[data-node-kind]`
+facts, and provides soft fine-pointer hover highlighting (`data-legend-preview-*`)
+that yields to Focus, Intent Trace, Route Probe, Relationship Preview,
+Presentation, and Direct Edit. Export cleanup strips all runtime decoration and
+preview attributes so canonical SVG exports remain clean.
 
 ## Intent Trace contract
 
@@ -977,7 +906,7 @@ document, including styles inherited from earlier HTML. Interactive documents
 retain the system preference; render mode does not persist a reader choice.
 
 Explicit claims override derived owners. Without a claim, SVG attributes select
-route, lens, relationship, intent, focus, legend,
+route, relationship, intent, focus, legend,
 then empty, in that order. A semantic owner can coexist with live mode. Claiming
 even the same name clears the previous claim and invokes its cleanup before
 publishing a new token/owner. Cleanup errors are caught; synchronous reentry keeps

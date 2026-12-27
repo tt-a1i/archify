@@ -254,11 +254,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   14%, 76% { opacity: 1; }
   100% { opacity: 0; stroke-dashoffset: -1; }
 }
-@keyframes archify-semantic-lens-flow {
-  0% { opacity: 0.2; stroke-dashoffset: 0; }
-  12%, 78% { opacity: 0.9; }
-  100% { opacity: 0; stroke-dashoffset: -1; }
-}
 @keyframes archify-relationship-pulse {
   0% { opacity: 0.18; stroke-dashoffset: 0; }
   10%, 76% { opacity: 0.98; }
@@ -295,7 +290,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   .intent-trace-flow,
   .route-probe-flow,
-  .semantic-lens,
   .diagram-guide,
   .overview-map-live { animation: none !important; }
   
@@ -312,13 +306,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     opacity: 0.78;
   }
   .route-journey-overlay { display: none !important; }
-  .semantic-lens-flow {
-    animation: none !important;
-    stroke-dasharray: none;
-    stroke-width: 2.2;
-    opacity: 0.34;
-    filter: none;
-  }
   .relationship-pulse-overlay { display: none !important; }
   svg [data-node-id], svg [data-edge-from], svg [data-detail], svg [data-detail-anchor], svg [data-legend-hit], svg { transition: none !important; }
 }

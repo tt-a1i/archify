@@ -31,16 +31,8 @@
   #edit-reset, #edit-reset-node, #edit-reset-edge {
     --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 3v5h5M3 8a7 7 0 1 1 0 4' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
-  #edit-patch, #edit-import {
-    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  }
-
-  #edit-import .diagram-nav-icon { transform: scaleY(-1); }
-  #edit-copy {
-    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='7' y='7' width='10' height='11' rx='2'/%3E%3Cpath d='M4 14H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E");
-  }
-  #edit-files {
-    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 17V3h6l2 3h6v11zm4-7h6m-6 3h4' stroke='black' fill='none' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  #edit-save {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 3h9l4 4v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 0v5h7V3m-6 14v-5h6v5' fill='none' stroke='black' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
   [data-align="left"] {
     --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 2h1.6v16H2zM6 4h12v4H6zm0 8h8v4H6z'/%3E%3C/svg%3E");
@@ -59,16 +51,42 @@
     background: var(--toolbar-menu-bg);
   }
   #direct-edit-bar:not([hidden]) { gap: 0.0625rem; }
+  #direct-edit-bar button:not(#edit-save):not(#edit-done) { min-width: 2rem; }
+  #direct-edit-bar #edit-save {
+    padding-inline: 0.52rem;
+    gap: 0.25rem;
+    font-weight: 600;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  }
+  #direct-edit-bar #edit-save .diagram-nav-icon + span { display: inline; }
+  #direct-edit-bar #edit-save[data-dirty="true"]:enabled {
+    color: #ffffff;
+    background: var(--frontend-stroke);
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--frontend-stroke) 38%, transparent);
+  }
+  #direct-edit-bar #edit-save[data-dirty="true"]:enabled:hover {
+    opacity: 0.9;
+  }
   #direct-edit-bar #edit-done, #direct-edit-draft #edit-restore {
-    padding-inline: 0.85rem;
+    padding-inline: 0.68rem;
     color: var(--bg);
     background: var(--text);
     font-weight: 600;
   }
+  #direct-edit-bar #edit-done[data-secondary="true"] {
+    color: var(--toolbar-text);
+    background: transparent;
+    border: 1px solid var(--toolbar-border);
+    font-weight: 500;
+  }
+  #direct-edit-bar #edit-done[data-secondary="true"]:hover {
+    background: var(--toolbar-hover);
+    opacity: 1;
+  }
   #edit-done:hover, #edit-restore:hover { opacity: 0.86; }
   #direct-edit-bar #edit-reset:enabled:hover, .edit-panel [id^="edit-reset-"]:enabled:hover { color: var(--security-stroke); }
   #edit-help { font-size: 0.9rem; font-weight: 650; }
-  #edit-help[aria-expanded="true"], #edit-files[aria-expanded="true"], #edit-tone[aria-expanded="true"] {
+  #edit-help[aria-expanded="true"], #edit-tone[aria-expanded="true"] {
     color: var(--frontend-stroke);
     background: var(--toolbar-hover);
   }
@@ -239,8 +257,6 @@
   #edit-swatches:not([hidden]) { display: flex; }
   #edit-swatches button { padding-inline: 0; min-width: 0; width: 2rem; }
   #edit-swatches [aria-pressed="true"] .edit-dot { outline: 2px solid var(--tone); outline-offset: 2px; }
-  #direct-edit-files:not([hidden]) { flex-direction: column; align-items: stretch; }
-  #direct-edit-files button { justify-content: start; gap: 0.65rem; }
   #direct-edit-help:not([hidden]) {
     display: block;
     max-height: calc(100dvh - 5rem);
@@ -271,13 +287,23 @@
     line-height: 1.5;
     white-space: nowrap;
   }
-  #direct-edit-status:not([hidden]) { pointer-events: none; white-space: normal; padding: 0.65rem 0.9rem; }
+  #direct-edit-hint:not([hidden]) {
+    pointer-events: none;
+    padding: 0.42rem 0.85rem;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: opacity 220ms ease;
+  }
+  #direct-edit-hint[data-fading="true"] { opacity: 0; }
+  #direct-edit-status:not([hidden]) { pointer-events: none; white-space: normal; padding: 0.6rem 0.9rem; color: var(--text); font-weight: 500; }
 }
 @media screen and (min-width: 1201px) and (min-height: 641px) {
-  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) :is(#btn-direct-edit, #direct-edit-bar button:not(#edit-help)) {
+  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) #btn-direct-edit {
     padding-inline: 0.6rem;
   }
-  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) :is(#btn-direct-edit, #edit-copy, #edit-patch, #edit-import) .diagram-nav-icon + span {
+  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) #btn-direct-edit .diagram-nav-icon + span {
     display: inline;
   }
 }
@@ -287,7 +313,9 @@
   #direct-edit-bar { flex-wrap: wrap; justify-content: center; }
   #edit-locked { flex: 1 0 100%; padding: 0.25rem; }
   #direct-edit-bar > button { min-width: min(2.75rem, 11vw); }
+  #direct-edit-bar #edit-save { padding-inline: 0.55rem; }
   #direct-edit-bar #edit-done { padding-inline: 0.6rem; }
+  #direct-edit-hint:not([hidden]) { white-space: normal; text-align: center; }
   #direct-edit-input { padding-block: 0.35rem; }
   .edit-panel button { min-height: 2.75rem; min-width: 2.6rem; white-space: normal; }
   #edit-swatches button { width: min(2.75rem, 12vw); }

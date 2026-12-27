@@ -440,7 +440,7 @@ try {
     async function inspectKinds(file, expectedKinds, theme) {
       const url = new URL(pathToFileURL(file).href);
       url.searchParams.set('theme', theme);
-      await navigateReady(url, '!!(window.Archify && Archify.semanticLens)', `legend ${theme}`);
+      await navigateReady(url, '!!(window.Archify && Archify.legendPreview)', `legend ${theme}`);
       const result = await evaluate(cdp, sessionId, `(() => {
         var svg = document.querySelector('.diagram-container > svg');
         var entries = Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'));
@@ -449,10 +449,7 @@ try {
           theme: document.documentElement.getAttribute('data-theme'),
           kinds: entries.map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); }),
           bridge: !!svg.querySelector('[data-legend-bridge]'),
-          roles: entries.map(function (entry) { return entry.getAttribute('role'); }),
-          aria: entries.map(function (entry) { return entry.getAttribute('aria-label'); }),
           counts: entries.map(function (entry) { return entry.getAttribute('data-legend-count'); }),
-          tabStops: entries.filter(function (entry) { return entry.getAttribute('tabindex') === '0'; }).length,
           inside: entries.every(function (entry) {
             var box = entry.getBBox();
             return box.x >= vb.x && box.y >= vb.y && box.x + box.width <= vb.x + vb.width && box.y + box.height <= vb.y + vb.height;
@@ -468,19 +465,16 @@ try {
     for (const theme of ['dark', 'light']) {
       const dataflow = await inspectKinds(outputs.dataflow, ['database', 'default'], theme);
       assert.equal(dataflow.bridge, true);
-      assert.deepEqual(dataflow.roles, ['button', null]);
-      assert.deepEqual(dataflow.aria, ['Inspect data store, 1 node', null]);
       assert.deepEqual(dataflow.counts, ['1', null]);
-      assert.equal(dataflow.tabStops, 1);
       const lifecycle = await inspectKinds(outputs.lifecycle, ['start', 'active', 'success', 'final'], theme);
       assert.equal(lifecycle.bridge, true);
     }
 
-    await navigateReady(outputs.dataflow, '!!(window.Archify && Archify.semanticLens && Archify.exportMenu)', 'Dataflow database legend runtime');
+    await navigateReady(outputs.dataflow, '!!(window.Archify && Archify.legendPreview && Archify.exportMenu)', 'Dataflow database legend runtime');
     const databaseRuntime = await evaluate(cdp, sessionId, String.raw`(async function () {
       var entry = document.querySelector('[data-legend-kind="database"]');
-      entry.focus();
-      entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      entry.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      var previewActive = document.querySelector('.diagram-container > svg').getAttribute('data-legend-preview-active');
       var originalCreateObjectURL = URL.createObjectURL;
       var originalAnchorClick = HTMLAnchorElement.prototype.click;
       var captured;
@@ -494,8 +488,7 @@ try {
         var exportedText = await captured;
         var exported = new DOMParser().parseFromString(exportedText, 'image/svg+xml').documentElement;
         return {
-          selected: Archify.semanticLens.active(),
-          lensOpen: Archify.semanticLens.isOpen(),
+          previewActive: previewActive,
           exportedKinds: Array.from(exported.querySelectorAll('[data-legend-semantic-kind]')).map(function (item) { return item.getAttribute('data-legend-semantic-kind'); }),
           exportedBridgeResidue: exported.querySelectorAll('[data-legend-bridge], [data-legend-kind], [data-legend-label], [data-legend-count], [data-legend-bridge-runtime]').length
         };
@@ -504,23 +497,15 @@ try {
         HTMLAnchorElement.prototype.click = originalAnchorClick;
       }
     })()`, true);
-    assert.deepEqual(databaseRuntime.selected, ['database']);
-    assert.equal(databaseRuntime.lensOpen, true);
+    assert.equal(databaseRuntime.previewActive, 'database');
     assert.deepEqual(databaseRuntime.exportedKinds, ['database', 'default']);
     assert.equal(databaseRuntime.exportedBridgeResidue, 0);
 
-    await navigateReady(outputs.custom, '!!(window.Archify && Archify.semanticLens && Archify.exportMenu)', 'custom legend runtime');
+    await navigateReady(outputs.custom, '!!(window.Archify && Archify.legendPreview && Archify.exportMenu)', 'custom legend runtime');
     const runtime = await evaluate(cdp, sessionId, String.raw`(async function () {
       var svg = document.querySelector('.diagram-container > svg');
       var entries = Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'));
       var interactive = entries.filter(function (entry) { return entry.hasAttribute('data-legend-kind'); });
-      var first = interactive[0];
-      var second = interactive[1];
-      first.focus();
-      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      var arrowMoved = document.activeElement === second;
-      second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      var selected = Archify.semanticLens.active();
       var visualMatrix = [];
       for (var preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
         if (!Archify.preset.apply(preset)) throw new Error('could not apply preset ' + preset);
@@ -548,13 +533,7 @@ try {
         var exportedText = await captured;
         var exported = new DOMParser().parseFromString(exportedText, 'image/svg+xml').documentElement;
         return {
-          labels: interactive.map(function (entry) { return entry.getAttribute('aria-label'); }),
-          roles: entries.map(function (entry) { return entry.getAttribute('role'); }),
           counts: interactive.map(function (entry) { return entry.getAttribute('data-legend-count'); }),
-          tabStops: interactive.filter(function (entry) { return entry.getAttribute('tabindex') === '0'; }).length,
-          arrowMoved: arrowMoved,
-          selected: selected,
-          lensOpen: Archify.semanticLens.isOpen(),
           visualMatrix: visualMatrix,
           forcedUnusedInteractive: entries.at(-1).hasAttribute('data-legend-kind'),
           exportedKinds: Array.from(exported.querySelectorAll('[data-legend-semantic-kind]')).map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); }),
@@ -566,13 +545,7 @@ try {
         HTMLAnchorElement.prototype.click = originalAnchorClick;
       }
     })()`, true);
-    assert.deepEqual(runtime.labels, ['Inspect Reader <UI> & ops, 1 node', 'Inspect Database, 1 node']);
-    assert.deepEqual(runtime.roles, ['button', 'button', null]);
     assert.deepEqual(runtime.counts, ['1', '1']);
-    assert.equal(runtime.tabStops, 1);
-    assert.equal(runtime.arrowMoved, true);
-    assert.deepEqual(runtime.selected, ['database']);
-    assert.equal(runtime.lensOpen, true);
     assert.equal(runtime.visualMatrix.length, 8);
     for (const entry of runtime.visualMatrix) {
       assert.deepEqual(entry.kinds, ['frontend', 'database', 'external']);
@@ -594,15 +567,14 @@ try {
 
     const embedUrl = new URL(pathToFileURL(outputs.custom).href);
     embedUrl.searchParams.set('embed', '1');
-    await navigateReady(embedUrl, '!!(window.Archify && Archify.semanticLens)', 'embedded legend');
+    await navigateReady(embedUrl, '!!(window.Archify && Archify.legendPreview)', 'embedded legend');
     const embed = await evaluate(cdp, sessionId, `(() => ({
-      roles: document.querySelectorAll('[data-legend-kind][role]').length,
       runtime: document.querySelectorAll('[data-legend-bridge-runtime]').length,
       kinds: Array.from(document.querySelectorAll('[data-legend-semantic-kind]')).map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); })
     }))()`);
-    assert.deepEqual(embed, { roles: 0, runtime: 0, kinds: ['frontend', 'database', 'external'] });
+    assert.deepEqual(embed, { runtime: 0, kinds: ['frontend', 'database', 'external'] });
 
-    await navigateReady(outputs.hidden, '!!(window.Archify && Archify.semanticLens)', 'hidden legend');
+    await navigateReady(outputs.hidden, '!!(window.Archify && Archify.legendPreview)', 'hidden legend');
     const hidden = await evaluate(cdp, sessionId, `(() => ({
       root: !!document.querySelector('[data-legend]'),
       bridge: !!document.querySelector('[data-legend-bridge]'),

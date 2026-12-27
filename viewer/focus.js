@@ -1186,8 +1186,7 @@
           container.classList.contains('is-panning') ||
           (activeIds.length > 0 && !pinnedRelationshipKey) ||
           svg.hasAttribute('data-route-picking') ||
-          svg.hasAttribute('data-route-active') ||
-          svg.hasAttribute('data-lens-active');
+          svg.hasAttribute('data-route-active');
       }
       function scheduleDirectRelationshipPreview(target) {
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
@@ -1769,10 +1768,7 @@
 
       function setMany(ids, options) {
         options = options || {};
-        if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
-        if (Archify.semanticLens && Archify.semanticLens.active()) {
-          Archify.semanticLens.clear({ updateUrl: false, preserveView: true, closePanel: true });
-        }
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         if (options.preserveRoute !== true && Archify.routeProbe && typeof Archify.routeProbe.clear === 'function') {
           Archify.routeProbe.clear({ updateUrl: false, restoreFocus: false });
         }

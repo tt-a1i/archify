@@ -1347,8 +1347,7 @@
       function open(focusLast, origin) {
         shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
-        if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
-        if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         syncRouteShareItem();
         syncReachShareItem();
         syncToolbarBottom();
@@ -1380,11 +1379,6 @@
         btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
-
-      document.getElementById('edit-patch').addEventListener('click', function () {
-        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
-        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
-      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();

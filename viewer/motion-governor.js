@@ -617,7 +617,6 @@
       function deriveOwner() {
         if (!svg) return '';
         if (svg.hasAttribute('data-route-picking') || svg.hasAttribute('data-route-active')) return 'route';
-        if (svg.hasAttribute('data-lens-active')) return 'lens';
         if (svg.hasAttribute('data-relationship-preview-active')) return 'relationship';
         if (svg.hasAttribute('data-intent-trace-active')) return 'intent';
         if (svg.hasAttribute('data-focus-active')) return 'focus';
@@ -718,7 +717,7 @@
           attributes: true,
           attributeFilter: [
             'data-route-picking', 'data-route-active',
-            'data-lens-active', 'data-relationship-preview-active', 'data-intent-trace-active',
+            'data-relationship-preview-active', 'data-intent-trace-active',
             'data-focus-active', 'data-legend-preview-active'
           ]
         });

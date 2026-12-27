@@ -468,8 +468,6 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       function record(name,selector) { rows.push({name,geometry:svg.querySelectorAll(selector).length,flows:svg.querySelectorAll('[data-ambient-flow-overlay]').length}); }
       Archify.intentTrace.show(from); record('intent','.intent-trace-flow'); Archify.intentTrace.clear();
       Archify.routeProbe.begin({source:from}); Archify.routeProbe.choose(to); record('route','.route-probe-flow'); Archify.routeProbe.clear({updateUrl:false});
-      const kind=svg.querySelector('[data-node-kind]').getAttribute('data-node-kind');
-      Archify.semanticLens.select(kind); record('lens','.semantic-lens-flow'); Archify.semanticLens.clear({updateUrl:false});
       Archify.focus.inspectRelationship(edge.getAttribute('data-edge-key'),{updateUrl:false}); record('relationship','.relationship-flow-pulse'); Archify.focus.clear({updateUrl:false});
       Archify.routeProbe.begin({source:from}); Archify.routeProbe.choose(to);
       const originalSnapshot=Archify.routeProbe.exportSnapshot(), authored=edge.querySelector('path[data-animate="edge"]'), flow=edge.querySelector('[data-ambient-flow-overlay]'), originalPath=authored.getAttribute('d');

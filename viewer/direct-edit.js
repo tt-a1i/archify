@@ -12,10 +12,7 @@
       const undoButton = byId('edit-undo');
       const redoButton = byId('edit-redo');
       const resetButton = byId('edit-reset');
-      const patchButton = byId('edit-patch');
-      const copyButton = byId('edit-copy');
-      const importButton = byId('edit-import');
-      const file = byId('edit-file');
+      const saveButton = byId('edit-save');
       const doneButton = byId('edit-done');
       const nodePanel = byId('direct-edit-node');
       const edgePanel = byId('direct-edit-edge');
@@ -25,8 +22,8 @@
       const visibility = byId('edit-visibility');
       const styleButton = byId('edit-style');
       const help = byId('direct-edit-help');
-      const files = byId('direct-edit-files');
       const draft = byId('direct-edit-draft');
+      const hint = byId('direct-edit-hint');
       const status = byId('direct-edit-status');
       const compact = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 720px)') : null;
       const tones = Archify.sketchSurface.tones;
@@ -47,10 +44,16 @@
       let editing = null;
       let selectedEdge = null;
       let overlay, rings, guides, marquee;
-      let popup, popover, statusTimer, draftKey, ownKey, pendingDraft;
+      let popup, popover, statusTimer, hintFadeTimer, draftKey, ownKey, pendingDraft;
       const otherDrafts = [];
       let space = false;
       let positionFrame = 0;
+      let savedSignature = null;
+      let fileHandle = null;
+      let previewToken = null;
+      let saving = false;
+      let hintDismissed = false;
+      let unloadBound = false;
 
       function active() { return session !== null; }
       function restore(el, name, value) {
@@ -135,6 +138,7 @@
         indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
+        savedSignature = JSON.stringify(patch());
       }
 
       // A lifecycle composite paints several semantic transitions on top of
@@ -851,16 +855,60 @@
       function hasEdits(edits) {
         return !!(edits.groups || Object.keys(edits.nodes).length || Object.keys(edits.edges).length);
       }
+      function isDirty() {
+        if (!nodes.size || savedSignature === null) return false;
+        return JSON.stringify(patch()) !== savedSignature;
+      }
+      function onBeforeUnload(event) {
+        if (!isDirty()) return;
+        event.preventDefault();
+        event.returnValue = '';
+      }
+      function syncBeforeUnload() {
+        const dirty = isDirty();
+        if (dirty && !unloadBound) {
+          window.addEventListener('beforeunload', onBeforeUnload);
+          unloadBound = true;
+        } else if (!dirty && unloadBound) {
+          window.removeEventListener('beforeunload', onBeforeUnload);
+          unloadBound = false;
+        }
+      }
+      function dismissHint(immediate) {
+        if (hintDismissed && hint.hidden) return;
+        hintDismissed = true;
+        clearTimeout(hintFadeTimer);
+        if (immediate) {
+          hint.hidden = true;
+          delete hint.dataset.fading;
+        } else if (!hint.hidden) {
+          hint.dataset.fading = 'true';
+          hintFadeTimer = setTimeout(() => {
+            hint.hidden = true;
+            delete hint.dataset.fading;
+          }, 220);
+        }
+      }
       function updateBar(save) {
         const focused = document.activeElement;
         undoButton.disabled = !undoStack.length;
         redoButton.disabled = !redoStack.length;
         const edits = patch();
-        resetButton.disabled = patchButton.disabled = copyButton.disabled = !hasEdits(edits);
+        const dirty = isDirty();
+        resetButton.disabled = !hasEdits(edits);
+        saveButton.disabled = !dirty || saving;
+        if (dirty) {
+          saveButton.dataset.dirty = 'true';
+          doneButton.dataset.secondary = 'true';
+        } else {
+          delete saveButton.dataset.dirty;
+          delete doneButton.dataset.secondary;
+        }
+        syncBeforeUnload();
         if (save) saveDraft(edits);
         // Disabling the focused control otherwise drops keyboard navigation
         // out of the dock after the last undo, redo or reset.
-        if ((bar.contains(focused) || files.contains(focused)) && focused.disabled) {
+        if (bar.contains(focused) && focused.disabled) {
           const next = focused === undoButton ? redoButton : focused === redoButton ? undoButton : doneButton;
           (next.disabled ? doneButton : next).focus({ preventScroll: true });
         }
@@ -869,6 +917,7 @@
       function commit(changes) {
         const batch = changes.filter(item => differs(item.before, item.after));
         if (!batch.length) return false;
+        dismissHint();
         write(batch, 'after');
         undoStack.push(batch);
         redoStack.length = 0;
@@ -877,6 +926,7 @@
       }
       function step(source, destination, side) {
         if (!active() || drag || editing || !source.length) return;
+        dismissHint();
         const batch = source.pop();
         write(batch, side);
         destination.push(batch);
@@ -886,6 +936,7 @@
       function redo() { step(redoStack, undoStack, 'after'); }
       function reset() {
         if (!active()) return;
+        dismissHint();
         finishText(false);
         cancelDrag();
         clearSelection();
@@ -893,6 +944,7 @@
         const all = [...nodes.values(), ...edges.values(), ...groups.values()];
         write(all.filter(edited).map(owner => change(owner, owner.base)), 'after');
         undoStack.length = redoStack.length = 0;
+        savedSignature = JSON.stringify(patch());
         updateBar(true);
       }
 
@@ -1022,12 +1074,300 @@
         if (restore && !applyPatch(previous.saved)) {
           pendingDraft = previous;
           draft.hidden = false;
-          notify(message('invalid'));
           return;
         }
         showNextDraft();
         if (saveDraft(patch()) || !restore) forgetDraft(previous);
         doneButton.focus({ preventScroll: true });
+      }
+      function readPreviewMeta(doc) {
+        try {
+          const meta = doc && doc.querySelector('meta[name="archify-preview-save"]');
+          const value = meta && meta.getAttribute('content');
+          return value || null;
+        } catch (_) {
+          return null;
+        }
+      }
+      function isPreviewFrame() {
+        if (window.self === window.top) return false;
+        try {
+          return window.top.location.origin === window.location.origin && Boolean(readPreviewMeta(window.top.document));
+        } catch (_) {
+          return false;
+        }
+      }
+      async function resolvePreviewToken() {
+        if (previewToken) return previewToken;
+        if (isPreviewFrame()) {
+          previewToken = readPreviewMeta(window.top.document);
+          if (previewToken) return previewToken;
+        }
+        if (location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost') &&
+          location.pathname === '/artifact.html') {
+          try {
+            const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
+            if (response.ok) {
+              const text = await response.text();
+              const match = text.match(/<meta\s+name="archify-preview-save"\s+content="([^"]+)"/i);
+              if (match) {
+                previewToken = match[1];
+                return previewToken;
+              }
+            }
+          } catch (_) {}
+        }
+        return null;
+      }
+      function updatePreviewToken(next) {
+        previewToken = next || null;
+        if (isPreviewFrame() && next) {
+          try {
+            const meta = window.top.document.querySelector('meta[name="archify-preview-save"]');
+            if (meta) meta.setAttribute('content', next);
+          } catch (_) {}
+        }
+      }
+      function suggestedFilename() {
+        try {
+          const segment = location.pathname.split('/').pop() || '';
+          const decoded = decodeURIComponent(segment);
+          if (/\.html?$/i.test(decoded) && decoded !== 'artifact.html') return decoded;
+        } catch (_) {}
+        const slug = String(diagramTitle() || 'diagram').trim().toLowerCase()
+          .replace(/[^a-z0-9\u4e00-\u9fff]+/gi, '-').replace(/^-+|-+$/g, '');
+        return (slug || 'diagram') + '.html';
+      }
+      function buildSavedHtml() {
+        finishText(true);
+        const clone = document.documentElement.cloneNode(true);
+        [
+          'data-direct-edit', 'data-edit-pan', 'data-theme-resolved', 'data-present',
+          'data-guide-open', 'data-reader-layout', 'data-reader-overflow',
+          'data-reader-rail', 'data-reader-rail-collapsed', 'data-reader-rail-placement',
+          'data-nav-stage-rail', 'data-motion', 'data-motion-owner', 'data-motion-capable',
+          'data-ambient-motion', 'data-ambient-entry', 'data-diagram-shape', 'data-document-hidden',
+          'data-last-export-format', 'data-last-export-canonical', 'data-last-export-bytes'
+        ].forEach(attr => clone.removeAttribute(attr));
+        clone.removeAttribute('style');
+
+        const header = clone.querySelector('.container > .header');
+        if (header) {
+          header.removeAttribute('style');
+          header.removeAttribute('data-toolbar-above');
+        }
+        const container = clone.querySelector('.diagram-container');
+        if (container) {
+          container.removeAttribute('style');
+          container.removeAttribute('data-nav-stage-rail');
+          container.removeAttribute('data-camera-transaction');
+          container.removeAttribute('data-wide-diagram');
+          container.classList.remove('is-panning', 'is-zoomed');
+          container.setAttribute('data-detail-level', 'read');
+        }
+
+        const svgClone = clone.querySelector('.diagram-container > svg');
+        if (svgClone) {
+          if (Archify.sketchSurface && typeof Archify.sketchSurface.teardown === 'function') {
+            Archify.sketchSurface.teardown(svgClone, svg);
+          }
+          svgClone.querySelectorAll('a[data-archify-authored-href]').forEach(anchor => {
+            anchor.setAttribute('href', anchor.getAttribute('data-archify-authored-href'));
+            anchor.removeAttribute('data-archify-authored-href');
+          });
+          svgClone.querySelectorAll(
+            '[data-edit-overlay], [data-ambient-flow-overlay], [data-intent-trace-overlay], ' +
+            '[data-route-probe-overlay], [data-route-journey-overlay], [data-legend-bridge-runtime], ' +
+            '[data-relationship-pulse-overlay], [data-relationship-hit-overlay], [data-source-evidence-beacon]'
+          ).forEach(el => el.remove());
+          svgClone.style.removeProperty('transform');
+          svgClone.style.removeProperty('clip-path');
+          if (!svgClone.style.length) svgClone.removeAttribute('style');
+          [
+            'data-view-scale', 'data-focus-active', 'data-reach-active', 'data-legend-preview-active',
+            'data-relationship-preview-active', 'data-relationship-direct-active', 'data-relationship-pin-active',
+            'data-intent-trace-active', 'data-route-picking', 'data-route-active', 'data-route-journey',
+            'data-share-route', 'data-share-reach', 'data-tree-any-collapsed'
+          ].forEach(attr => svgClone.removeAttribute(attr));
+          svgClone.querySelectorAll('[data-reader-legend-corner]').forEach(el => {
+            el.removeAttribute('data-reader-legend-corner');
+            el.style.removeProperty('--archify-reader-legend-transform');
+            if (!el.style.length) el.removeAttribute('style');
+          });
+          svgClone.querySelectorAll('[data-legend-kind]').forEach(el => {
+            el.removeAttribute('data-legend-count');
+            el.removeAttribute('data-legend-zero');
+          });
+          svgClone.querySelectorAll('[data-source-evidence-count]').forEach(el => {
+            const originalLabel = el.getAttribute('data-source-evidence-original-label');
+            if (originalLabel == null) el.removeAttribute('aria-label');
+            else el.setAttribute('aria-label', originalLabel);
+            el.removeAttribute('data-source-evidence-count');
+            el.removeAttribute('data-source-evidence-original-label');
+          });
+          svgClone.querySelectorAll(
+            '[data-focus-match], [data-focus-selected], [data-reach-match], [data-reach-origin], [data-reach-depth], ' +
+            '[data-legend-preview-match], [data-legend-preview-selected], [data-legend-preview-peer], ' +
+            '[data-relationship-preview], [data-relationship-preview-node], [data-relationship-preview-source], [data-relationship-preview-target], ' +
+            '[data-intent-trace-match], [data-intent-trace-selected], ' +
+            '[data-route-match], [data-route-start], [data-route-end], [data-route-step], [data-route-candidate], [data-route-journey-state], [data-route-journey-current], ' +
+            '[data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle], ' +
+            '[data-share-reach-match], [data-share-reach-origin], [data-share-reach-depth], ' +
+            '[data-tree-hidden], [data-tree-collapsed]'
+          ).forEach(el => {
+            [
+              'data-focus-match', 'data-focus-selected', 'data-reach-match', 'data-reach-origin', 'data-reach-depth',
+              'data-legend-preview-match', 'data-legend-preview-selected', 'data-legend-preview-peer',
+              'data-relationship-preview', 'data-relationship-preview-node', 'data-relationship-preview-source', 'data-relationship-preview-target',
+              'data-intent-trace-match', 'data-intent-trace-selected',
+              'data-route-match', 'data-route-start', 'data-route-end', 'data-route-step', 'data-route-candidate', 'data-route-journey-state', 'data-route-journey-current',
+              'data-share-route-match', 'data-share-route-step', 'data-share-route-start', 'data-share-route-end', 'data-share-route-middle',
+              'data-share-reach-match', 'data-share-reach-origin', 'data-share-reach-depth',
+              'data-tree-hidden', 'data-tree-collapsed'
+            ].forEach(attr => el.removeAttribute(attr));
+            el.style.removeProperty('--route-step');
+            if (!el.style.length) el.removeAttribute('style');
+          });
+          svgClone.querySelectorAll('[data-node-id][aria-pressed]').forEach(el => el.setAttribute('aria-pressed', 'false'));
+          svgClone.querySelectorAll('[data-tree-toggle]').forEach(el => {
+            el.setAttribute('aria-expanded', 'true');
+            const collapseLabel = el.getAttribute('data-tree-label-collapse');
+            if (collapseLabel != null) el.setAttribute('aria-label', collapseLabel);
+          });
+          if (Archify.hoverTooltips && typeof Archify.hoverTooltips.restoreToClone === 'function') {
+            Archify.hoverTooltips.restoreToClone(svgClone);
+          }
+        }
+
+        const q = selector => clone.querySelector(selector);
+        ['#preset-menu', '#export-menu'].forEach(sel => {
+          const el = q(sel);
+          if (el) { el.classList.remove('open'); el.removeAttribute('style'); }
+        });
+        ['#btn-preset', '#btn-export', '#btn-overview-map', '#btn-node-finder', '#btn-diagram-guide', '#edit-help', '#edit-tone'].forEach(sel => {
+          const el = q(sel);
+          if (el) el.setAttribute('aria-expanded', 'false');
+        });
+        ['#btn-route-probe', '#btn-direct-edit', '#btn-present'].forEach(sel => {
+          const el = q(sel);
+          if (el) el.setAttribute('aria-pressed', 'false');
+        });
+        [
+          '#direct-edit-bar', '#edit-locked', '#direct-edit-input', '#direct-edit-node', '#direct-edit-edge',
+          '#direct-edit-align', '#direct-edit-draft', '#direct-edit-help', '#direct-edit-hint', '#direct-edit-status',
+          '#edit-swatches', '#diagram-guide', '#node-finder', '#focus-chip', '#route-probe',
+          '#overview-map', '#overview-map-feedback', '#node-outline', '#btn-direct-edit'
+        ].forEach(sel => {
+          const el = q(sel);
+          if (!el) return;
+          el.hidden = true;
+          el.removeAttribute('style');
+          el.removeAttribute('data-fading');
+        });
+        ['#edit-undo', '#edit-redo', '#edit-reset', '#edit-save'].forEach(sel => {
+          const el = q(sel);
+          if (!el) return;
+          el.disabled = true;
+          el.removeAttribute('data-dirty');
+        });
+        const doneEl = q('#edit-done');
+        if (doneEl) doneEl.removeAttribute('data-secondary');
+        const inputEl = q('#direct-edit-input');
+        if (inputEl) inputEl.removeAttribute('value');
+        ['#edit-swatches', '#overview-map-surface', '#node-finder-results', '#node-outline-list', '#relationship-lens-list', '#direct-edit-status', '#direct-edit-hint'].forEach(sel => {
+          const el = q(sel);
+          if (el) el.textContent = '';
+        });
+        const pct = q('[data-view-percent]');
+        if (pct) pct.textContent = '100%';
+        const det = q('[data-view-detail]');
+        if (det) det.hidden = true;
+        const feedbackMenu = q('#page-feedback-menu');
+        if (feedbackMenu) feedbackMenu.open = false;
+        clone.querySelectorAll('a[download], textarea[readonly]').forEach(el => el.remove());
+
+        return '<!DOCTYPE html>\n' + clone.outerHTML;
+      }
+      function markSaved() {
+        try {
+          if (ownKey) localStorage.removeItem(ownKey);
+        } catch (_) {}
+        savedSignature = JSON.stringify(patch());
+        updateBar(false);
+      }
+      async function saveHtml() {
+        if (!active() || saving || !isDirty()) return false;
+        dismissHint();
+        closePopover();
+        saving = true;
+        updateBar(false);
+        try {
+          const htmlText = buildSavedHtml();
+          const token = await resolvePreviewToken();
+          if (token) {
+            const response = await fetch('/__archify/save', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'text/html; charset=utf-8',
+                'X-Archify-Save-Token': token,
+              },
+              body: htmlText,
+            });
+            if (!response.ok) throw new Error('Preview save failed (' + response.status + ')');
+            let data = null;
+            try { data = await response.json(); } catch (_) {}
+            if (data && data.nextToken) updatePreviewToken(data.nextToken);
+            markSaved();
+            notify(message('savedPreview'));
+            return true;
+          }
+          if (typeof window.showSaveFilePicker === 'function') {
+            if (fileHandle) {
+              try {
+                const writable = await fileHandle.createWritable();
+                await writable.write(htmlText);
+                await writable.close();
+                markSaved();
+                notify(viewerText('viewer.edit.savedUpdate', { name: fileHandle.name || suggestedFilename() }));
+                return true;
+              } catch (err) {
+                if (err && err.name === 'AbortError') return false;
+                fileHandle = null;
+              }
+            }
+            try {
+              const picked = await window.showSaveFilePicker({
+                suggestedName: suggestedFilename(),
+                types: [{ description: 'HTML', accept: { 'text/html': ['.html'] } }],
+              });
+              const writable = await picked.createWritable();
+              await writable.write(htmlText);
+              await writable.close();
+              fileHandle = picked;
+              markSaved();
+              notify(viewerText('viewer.edit.savedFirst', { name: picked.name || suggestedFilename() }), 3600);
+              return true;
+            } catch (err) {
+              if (err && err.name === 'AbortError') return false;
+            }
+          }
+          const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = suggestedFilename();
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          markSaved();
+          notify(message('savedDownload'), 3600);
+          return true;
+        } finally {
+          saving = false;
+          if (active()) updateBar(false);
+        }
       }
 
       // Read layout once when a click becomes a drag, then preview from
@@ -1132,6 +1472,7 @@
         guides.append(line);
       }
       function selectNodes(list, focus) {
+        if (list.length) dismissHint();
         selectedEdge = null;
         selection.clear();
         list.forEach(node => selection.add(node));
@@ -1140,6 +1481,7 @@
       }
       function selectEdge(edge) {
         if (!hasRoute(edge)) return clearSelection();
+        dismissHint();
         selection.clear();
         selectedEdge = edge;
         refreshSelection();
@@ -1387,7 +1729,11 @@
           place(popover, dock, [dock]);
         }
         if (!draft.hidden) place(draft, dock, [dock]);
-        if (!status.hidden) place(status, draft.hidden ? dock : draft.getBoundingClientRect(), [dock]);
+        if (!hint.hidden) place(hint, draft.hidden ? dock : draft.getBoundingClientRect(), [dock]);
+        if (!status.hidden) {
+          const anchor = !draft.hidden ? draft.getBoundingClientRect() : !hint.hidden ? hint.getBoundingClientRect() : dock;
+          place(status, anchor, [dock]);
+        }
         if (editing) {
           const { owner, key, text } = editing;
           const rect = owner.state[key] ? text.getBoundingClientRect() :
@@ -1422,8 +1768,23 @@
           place(popup, rect, avoid);
         }
       }
+      function positionDockToast() {
+        if (status.hidden) return;
+        const viewport = window.visualViewport;
+        const left = (viewport?.offsetLeft || 0) + 8;
+        const top = (viewport?.offsetTop || 0) + 8;
+        const right = left + (viewport?.width || innerWidth) - 16;
+        const bottom = top + (viewport?.height || innerHeight) - 16;
+        const dock = bar.parentElement.getBoundingClientRect();
+        const w = status.offsetWidth;
+        const h = status.offsetHeight;
+        const cx = clamp((dock.left + dock.right - w) / 2, left, right - w);
+        const cy = clamp(dock.top - h - 12, top, bottom - h);
+        status.style.left = Math.round(cx) + 'px';
+        status.style.top = Math.round(cy) + 'px';
+      }
       function schedulePosition() {
-        if (!positionFrame && active() && (editing || popup || popover || !draft.hidden || !status.hidden)) {
+        if (!positionFrame && active() && (editing || popup || popover || !draft.hidden || !hint.hidden || !status.hidden)) {
           positionFrame = requestAnimationFrame(() => {
             positionFrame = 0;
             positionEditor();
@@ -1437,7 +1798,7 @@
       function closePopover() {
         if (popover) {
           popover.hidden = true;
-          const trigger = byId(popover === help ? 'edit-help' : 'edit-files');
+          const trigger = byId('edit-help');
           trigger.setAttribute('aria-expanded', 'false');
           if (popover.contains(document.activeElement)) trigger.focus({ preventScroll: true });
           popover = null;
@@ -1449,37 +1810,31 @@
         const open = popover !== panel;
         closePopover();
         if (open) {
+          dismissHint(true);
           showSwatches(false);
           if (popup) popup.hidden = true;
           draft.hidden = true;
           status.hidden = true;
           popover = panel;
           panel.hidden = false;
-          byId(panel === help ? 'edit-help' : 'edit-files').setAttribute('aria-expanded', 'true');
-          (panel === files ? panel.querySelector('button:enabled') : panel).focus({ preventScroll: true });
+          byId('edit-help').setAttribute('aria-expanded', 'true');
+          panel.focus({ preventScroll: true });
         }
         positionEditor();
       }
-      function layoutBar() {
-        closePopover();
-        const trigger = byId('edit-files');
-        const collapse = compact?.matches || svg.clientHeight > innerHeight;
-        trigger.hidden = !collapse;
-        // Use the very same controls and listeners in the mobile file menu.
-        if (collapse) files.append(copyButton, patchButton, importButton);
-        else trigger.before(copyButton, patchButton, importButton);
-        schedulePosition();
-      }
-      function notify(text) {
+      function notify(text, duration = 2600) {
+        dismissHint(true);
         status.textContent = text;
         status.hidden = false;
-        positionEditor();
+        if (active()) positionEditor();
+        else positionDockToast();
         clearTimeout(statusTimer);
-        statusTimer = setTimeout(() => { status.hidden = true; }, 2400);
+        statusTimer = setTimeout(() => { status.hidden = true; }, duration);
       }
 
       function startText(field) {
         if (!field || !active() || drag) return;
+        dismissHint();
         closePopover();
         showSwatches(false);
         if (popup) popup.hidden = true;
@@ -1524,6 +1879,12 @@
         const key = event.key.toLowerCase();
         if (target === input && editing) {
           const { owner } = editing;
+          if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 's') {
+            event.preventDefault();
+            finishText(true);
+            saveHtml();
+            return;
+          }
           if (key === 'tab' && owner.el && owner.sublabel &&
             (event.shiftKey ? editing === owner.sublabel : editing === owner.label)) {
             event.preventDefault();
@@ -1549,6 +1910,9 @@
             event.preventDefault();
             if (event.shiftKey) redo();
             else undo();
+          } else if (key === 's' && !event.shiftKey) {
+            event.preventDefault();
+            saveHtml();
           }
           return;
         }
@@ -1564,7 +1928,7 @@
         } else if (key === '?') {
           event.preventDefault();
           togglePopover(help);
-        } else if (['r', 'm', 'l', 'f', '/'].includes(key)) {
+        } else if (['r', 'm', 'f', '/'].includes(key)) {
           exit();
         } else if (key === ' ') {
           if (!event.repeat) space = target;
@@ -1625,7 +1989,7 @@
           showSwatches(false);
           schedulePosition();
         }
-        if (!target.closest('#edit-help, #edit-files') && !popover?.contains(target)) closePopover();
+        if (!target.closest('#edit-help') && !popover?.contains(target)) closePopover();
         if (!target.closest('.edit-panel, .diagram-nav, #direct-edit-input, .diagram-container > svg') && !space) clearSelection();
       }
       function enter() {
@@ -1637,9 +2001,7 @@
         if (Archify.finder.isOpen()) Archify.finder.close(close);
         if (Archify.radar.isOpen()) Archify.radar.close(close);
         if (Archify.routeProbe.active()) Archify.routeProbe.clear(close);
-        if (Archify.semanticLens.isOpen()) Archify.semanticLens.close(close);
-        if (Archify.semanticLens.active()) Archify.semanticLens.clear(close);
-        Archify.semanticLens.clearPreview();
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         Archify.focus.clear({ preserveView: true, updateUrl: !!Archify.focus.active() });
         if (!nodes.size) indexDiagram();
         session = new AbortController();
@@ -1664,7 +2026,6 @@
         window.addEventListener('scroll', schedulePosition, capture);
         window.visualViewport?.addEventListener('resize', schedulePosition, capture);
         window.visualViewport?.addEventListener('scroll', schedulePosition, capture);
-        compact?.addEventListener?.('change', layoutBar, capture);
         window.addEventListener('blur', () => { releaseSpace(); cancelDrag(); }, { signal: session.signal });
         window.addEventListener('pagehide', () => finishText(true), { signal: session.signal });
         html.dataset.directEdit = fixedLayout ? 'labels' : 'movable';
@@ -1677,9 +2038,15 @@
         button.setAttribute('aria-pressed', 'true');
         byId('edit-locked').hidden = !fixedLayout;
         bar.hidden = false;
-        layoutBar();
+        clearTimeout(statusTimer);
+        status.hidden = true;
         offerDraft();
+        hintDismissed = false;
+        delete hint.dataset.fading;
+        hint.textContent = message(fixedLayout ? 'guide.locked' : 'guide.movable');
+        hint.hidden = Boolean(pendingDraft);
         updateBar();
+        positionEditor();
         doneButton.focus({ preventScroll: true });
         return true;
       }
@@ -1691,6 +2058,7 @@
         showSwatches(false);
         closePopover();
         clearSelection();
+        dismissHint(true);
         clearTimeout(statusTimer);
         status.hidden = draft.hidden = true;
         if (positionFrame) cancelAnimationFrame(positionFrame);
@@ -1702,42 +2070,21 @@
         button.setAttribute('aria-pressed', 'false');
         bar.hidden = true;
         button.focus({ preventScroll: true });
+        if (isDirty()) notify(message('keptInPage'), 4200);
         return false;
       }
       function toggle() { return active() ? exit() : enter(); }
 
-      button.hidden = window.self !== window.top || html.dataset.embed === 'true' || !svg.querySelector('g[data-node-id]');
+      button.hidden = (window.self !== window.top && !isPreviewFrame()) || html.dataset.embed === 'true' || !svg.querySelector('g[data-node-id]');
       button.addEventListener('click', toggle);
       undoButton.addEventListener('click', undo);
       redoButton.addEventListener('click', redo);
       resetButton.addEventListener('click', reset);
+      saveButton.addEventListener('click', saveHtml);
       doneButton.addEventListener('click', exit);
       input.addEventListener('blur', () => finishText(true));
       input.addEventListener('input', schedulePosition);
       byId('edit-help').addEventListener('click', () => togglePopover(help));
-      byId('edit-files').addEventListener('click', () => togglePopover(files));
-      patchButton.addEventListener('click', closePopover);
-      copyButton.addEventListener('click', async () => {
-        const current = session;
-        const copied = await copyReaderText(JSON.stringify(patch(), null, 2) + '\n');
-        if (current && session === current) {
-          closePopover();
-          notify(viewerText(copied ? 'viewer.common.copied' : 'viewer.common.copyFailed'));
-        }
-      });
-      importButton.addEventListener('click', () => {
-        closePopover();
-        file.click();
-      });
-      file.addEventListener('change', async () => {
-        const current = session;
-        const selected = file.files[0];
-        file.value = '';
-        if (!selected || !current) return;
-        let json;
-        try { if (selected.size <= 1024 * 1024) json = await selected.text(); } catch (_) {}
-        if (session === current) notify(message(applyPatch(json) ? 'applied' : 'invalid'));
-      });
       byId('edit-restore').addEventListener('click', () => resolveDraft(true));
       byId('edit-discard').addEventListener('click', () => resolveDraft(false));
       byId('edit-text').addEventListener('click', () => startText(selection.values().next().value.label));
@@ -1785,5 +2132,5 @@
         if (!swatches.hidden) swatches.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       });
 
-      return { active, enter, exit, toggle, undo, redo, reset, patch, applyPatch, syncSurface, schedulePosition };
+      return { active, enter, exit, toggle, undo, redo, reset, save: saveHtml, buildSavedHtml, isDirty, patch, applyPatch, syncSurface, schedulePosition };
     })();

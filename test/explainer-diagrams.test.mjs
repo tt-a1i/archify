@@ -763,7 +763,7 @@ test('inline edit operands preserve escaped keys, quoted text, and URLs and excl
   const prefix = '/panels/1/blocks/2/spec';
   const original = { meta: { translations: { 'a~/b': 'Old' } } };
   const rendered = { meta: { output: 'diagram.html', quality_profile: 'showcase', locale: 'en',
-    translations: { ...original.meta.translations, 'viewer.lens.title': 'Compare groups' } } };
+    translations: { ...original.meta.translations, 'viewer.common.close': 'Dismiss' } } };
   const entry = { supportedFixes: [
     'set /nodes/0/label to "https://example.com/nodes/0 and set /nodes/1/label to a/b"',
     'if "api/v1, set /nodes/1/label" is recorded, set /nodes/0/label to "a/b" and remove /nodes/1/sublabel',
@@ -785,7 +785,7 @@ test('inline edit operands preserve escaped keys, quoted text, and URLs and excl
     entry.supportedFixes[2],
   ]);
   assert.equal(JSON.stringify(entry), before);
-  for (const path of ['/meta/output', '/meta/quality_profile', '/meta/locale', '/meta/translations/viewer.lens.title']) {
+  for (const path of ['/meta/output', '/meta/quality_profile', '/meta/locale', '/meta/translations/viewer.common.close']) {
     const synthetic = structuredClone(entry);
     synthetic.evidence.verifiedRepair.changes.push({ op: 'remove', path });
     synthetic.supportedFixes = [`remove ${path}`, `set /nodes/0/label to "a/b" and remove ${path}`];
@@ -1341,49 +1341,7 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.equal(prepared.diagrams.architecture.checks.check.ok, true);
   assert.equal(prepared.diagrams.workflow.checks.check.ok, true);
   assert.equal(prepared.diagrams.sequence.checks.check.ok, true);
-  assert.equal(prepared.diagrams.architecture.spec.meta.translations['viewer.lens.title'], undefined, 'frozen spec retains authored translations');
-  assert.match(prepared.diagrams.architecture.html, /Compare groups/);
-  assert.match(prepared.diagrams.workflow.html, /Compare groups/);
-  assert.match(prepared.diagrams.sequence.html, /Compare groups/);
-
-  const customLens = structuredClone(arch);
-  customLens.meta.translations['viewer.lens.title'] = 'Custom title';
-  const preparedCustom = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale: 'zh-CN' }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', customLens)] }] });
-  assert.match(preparedCustom.diagrams.architecture.html, /Custom title/);
-  assert.match(preparedCustom.diagrams.architecture.html, /选择一个分组以高亮对应元素。/);
-
-  const preparedZhTw = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale: 'zh-tw' }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', arch)] }] });
-  assert.match(preparedZhTw.diagrams.architecture.html, /比較分組/);
-  assert.match(preparedZhTw.diagrams.architecture.html, /選擇一個分組以反白對應元素。/);
-
-  const findNode = (node, match) => {
-    if (match(node)) return node;
-    for (const child of node.childNodes || []) {
-      const found = findNode(child, match);
-      if (found) return found;
-    }
-    return null;
-  };
-  const nodeAttr = (node, name) => node?.attrs?.find(entry => entry.name === name)?.value;
-  const nodeText = node => (node?.childNodes || []).map(child => child.nodeName === '#text' ? child.value : nodeText(child)).join('');
-
-  for (const [locale, expectedTitle, expectedInstruction] of [
-    ['ru', 'Сравнить группы', 'Выберите группу для подсветки.'],
-    ['th', 'เปรียบเทียบกลุ่ม', 'เลือกกลุ่มเพื่อเน้นองค์ประกอบ'],
-    ['ja', 'グループを比較', 'ハイライトするグループを選択してください。'],
-    ['pt-BR', 'Comparar grupos', 'Escolha um grupo para destacar.'],
-  ]) {
-    const preparedLocale = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', arch)] }] });
-    const parsedDom = parse(preparedLocale.diagrams.architecture.html);
-    const titleEl = findNode(parsedDom, node => nodeAttr(node, 'id') === 'semantic-lens-title');
-    const instructionEl = findNode(parsedDom, node => nodeAttr(node, 'class') === 'semantic-lens-instruction');
-    const i18nEl = findNode(parsedDom, node => nodeAttr(node, 'id') === 'archify-i18n-data');
-    assert.equal(nodeText(titleEl), expectedTitle, `${locale}: #semantic-lens-title`);
-    assert.equal(nodeText(instructionEl), expectedInstruction, `${locale}: .semantic-lens-instruction`);
-    const embedded = JSON.parse(nodeText(i18nEl));
-    assert.equal(embedded.messages['viewer.lens.title'], expectedTitle, `${locale}: catalog title`);
-    assert.equal(embedded.messages['viewer.lens.instruction'], expectedInstruction, `${locale}: catalog instruction`);
-  }
+  assert.doesNotMatch(prepared.diagrams.architecture.html, /btn-semantic-lens|id="semantic-lens"/);
 
   const omittedLocaleMd = [
     '# State model {#state-model}',
@@ -1406,8 +1364,7 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.match(omittedEntry.svg, />Draft state<\/text>/, 'diagram legend displays custom role');
   const omittedI18n = JSON.parse(omittedEntry.html.match(/<script id="archify-i18n-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(omittedI18n.messages['viewer.kind.frontend'], 'Draft state', 'omitted-locale Viewer registers custom role label');
-  assert.equal(omittedI18n.messages['viewer.lens.title'], '比较分组', 'omitted-locale explainer defaults Viewer lens to zh-CN');
-  assert.equal(omittedI18n.messages['viewer.lens.instruction'], '选择一个分组以高亮对应元素。');
+  assert.equal(omittedI18n.locale, 'zh-CN', 'omitted-locale explainer defaults Viewer chrome to zh-CN');
 
   const bracedMd = [
     '# Braced role {#braced}',

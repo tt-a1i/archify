@@ -214,11 +214,8 @@ async function hostedPreset(artifact,dir){
     `(()=>{const d=document.querySelector('#diagram-dialog'),f=d?.querySelector('iframe'),a=document.activeElement,r=f?.getBoundingClientRect();return {activeTag:a?.tagName||null,activeId:a?.id||null,activeClass:a?.className||null,activeHtml:a?.outerHTML?.slice(0,240)||null,hasFocus:document.hasFocus(),dialogOpen:Boolean(d?.open),nativeReady:d?.dataset.nativeReady||null,loadingHidden:Boolean(d?.querySelector('.dialog-loading')?.hidden),iframeRect:r?{width:r.width,height:r.height}:null};})()`);
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:viewer.targetId,flatten:true});
   try {
-   const lens=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{document.querySelector('#btn-semantic-lens').click();return {title:document.querySelector('#semantic-lens-title').textContent,instruction:document.querySelector('.semantic-lens-instruction').textContent,backendKind:document.querySelector('.semantic-lens-kind[data-kind="backend"]')?.textContent||''};})()`,returnByValue:true},attached.sessionId);
-   assert.equal(lens.result.value.title,'比较分组');
-   assert.equal(lens.result.value.instruction,'选择一个分组以高亮对应元素。');
-   assert.match(lens.result.value.backendKind,/Cache engine/);
-   await browser.cdp.send('Runtime.evaluate',{expression:`document.querySelector('#semantic-lens-close').click()`,returnByValue:true},attached.sessionId);
+   const slimCheck=await browser.cdp.send('Runtime.evaluate',{expression:`({noLensButton:!document.querySelector('#btn-semantic-lens'),noLensPanel:!document.querySelector('#semantic-lens')})`,returnByValue:true},attached.sessionId);
+   assert.deepEqual(slimCheck.result.value,{noLensButton:true,noLensPanel:true});
    for(const preset of ['signal-flow','blueprint','editorial','classic']) {
     for(const selector of ['#btn-preset',`[data-preset-value="${preset}"]`]) {
      const focused=await browser.cdp.send('Runtime.evaluate',{expression:`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.focus();return {focused:document.activeElement===e,selector:${JSON.stringify(selector)},active:document.activeElement?.outerHTML?.slice(0,400),documentFocused:document.hasFocus(),menuOpen:document.querySelector('#preset-menu').classList.contains('open'),visible:Boolean(e.getClientRects().length),preset:document.documentElement.dataset.preset};})()`,returnByValue:true},attached.sessionId);

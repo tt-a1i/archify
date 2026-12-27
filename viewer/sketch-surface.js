@@ -219,7 +219,7 @@
         });
       }
 
-      function teardown(svg) {
+      function teardown(svg, sourceSvg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
           node.remove();
@@ -257,7 +257,7 @@
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
           node.removeAttribute('data-sk-orig-sw');
         });
-        var backup = markerBackups && markerBackups.get(svg);
+        var backup = markerBackups && (markerBackups.get(svg) || (sourceSvg && markerBackups.get(sourceSvg)));
         if (backup) {
           Array.prototype.forEach.call(svg.querySelectorAll('defs marker'), function (m) {
             var saved = backup[m.id];

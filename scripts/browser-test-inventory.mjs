@@ -18,7 +18,6 @@ export const browserTestFiles = [
   'joint-layout-browser.test.mjs',
   'route-probe-browser.test.mjs',
   'compact-header-clearance.test.mjs',
-  'semantic-lens-browser.test.mjs',
   'visual-check.test.mjs',
   'finalize-browser.test.mjs',
   'semantic-radar.test.mjs',
