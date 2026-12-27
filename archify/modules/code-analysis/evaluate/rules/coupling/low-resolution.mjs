@@ -39,17 +39,22 @@ export function run({ graph, config, facts }) {
     if (imp.implicit || !analyzed.has(imp.from)) continue;
     if (imp.resolved) { if (analyzed.has(imp.to)) resolved += 1; continue; }
     if (STDLIB.has(imp.specifier.split('.')[0])) continue;
-    // `from pkg import sub` records `pkg`; the file may be named by the member.
-    const candidates = [imp.specifier, ...(imp.names || []).map((name) => `${imp.specifier}.${name}`)];
+    // `from pkg import sub` records `pkg` and asks for the file pkg.sub; the
+    // package only carries it, so it is asked for when some name is not a file.
+    // Which names are files is settled before the graph filter, or a test
+    // member would be taken for an attribute of its package.
     // A file does not provide its own import: `redis.py` importing redis means the library.
-    const filesFor = (name) => (providers.get(name) || []).filter((file) => file !== imp.from && analyzed.has(file));
-    const matched = candidates.filter((name) => filesFor(name).length);
+    const filesFor = (name) => (providers.get(name) || []).filter((file) => file !== imp.from);
+    const names = (imp.names || []).map((name) => `${imp.specifier}.${name}`);
+    const members = names.filter((name) => filesFor(name).length);
+    const wanted = members.length && members.length === names.length ? members : [...members, imp.specifier];
+    const inGraph = (name) => filesFor(name).filter((file) => analyzed.has(file));
+    const matched = wanted.filter((name) => inGraph(name).length);
     if (matched.length) {
       suspects.push({ file: imp.from, line: imp.line, specifier: imp.specifier });
-      for (const name of matched) provided.set(name, new Set([...(provided.get(name) || []), ...filesFor(name)]));
-      // `from pkg import sub` asks for pkg.sub; the package only carries it.
-      const members = matched.filter((name) => name !== imp.specifier);
-      for (const name of members.length ? members : matched) asked.add(name);
+      for (const name of matched) provided.set(name, new Set([...(provided.get(name) || []), ...inGraph(name)]));
+      const found = matched.filter((name) => name !== imp.specifier);
+      for (const name of found.length ? found : matched) asked.add(name);
     }
   }
   const total = resolved + suspects.length;

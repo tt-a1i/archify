@@ -403,6 +403,17 @@ test('Python low-resolution share leaves out resolved imports of files outside t
   assert.deepEqual([finding?.evidence.resolved, finding?.evidence.unresolved], [0, 2]);
 });
 
+test('Python low-resolution warning leaves out a test member however it is imported', (t) => {
+  const files = { 'libs/shared/__init__.py': '', 'libs/shared/left.py': '', 'libs/shared/test_left.py': '' };
+  for (const second of ['from shared import test_left', 'import shared.test_left']) {
+    const { findings } = analyze(t, { ...files, 'main.py': `from shared import left\n${second}\n` });
+    assert.deepEqual(lowResolution(findings), [], second);
+  }
+  // A name that is not a file still asks for the package.
+  const { findings } = analyze(t, { ...files, 'libs/other.py': '', 'main.py': 'from shared import test_left, VERSION\nimport other\n' });
+  assert.deepEqual(lowResolution(findings)[0]?.evidence.providers, ['libs/other.py', 'libs/shared/__init__.py']);
+});
+
 test('Python low-resolution evidence changes when a new file makes another import suspect', (t) => {
   const files = { 'libs/helpers.py': '', 'libs/extra.py': '', 'jobs/run.py': 'import helpers\nimport extra\nimport util\n' };
   const [before] = lowResolution(analyze(t, files).findings);
