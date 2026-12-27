@@ -418,43 +418,36 @@
         <p class="node-finder-status" id="node-finder-status" aria-live="polite"></p>
       </div>
       <div class="focus-chip relationship-lens no-print" id="focus-chip" hidden role="region" aria-labelledby="relationship-lens-title">
+        <button class="relationship-lens-drag-handle" id="btn-focus-move" type="button" data-focus-drag-handle aria-label="{{i18n:viewer.passport.move}}" title="{{i18n:viewer.passport.move}}"></button>
         <div class="relationship-lens-head">
-          <button class="relationship-lens-drag-handle" id="btn-focus-move" type="button" data-focus-drag-handle aria-label="{{i18n:viewer.passport.move}}" title="{{i18n:viewer.passport.move}}"></button>
+          <div class="inspector-topbar">
+            <div class="semantic-passport-meta" id="focus-passport-meta" aria-label="{{i18n:viewer.passport.metadata}}">
+              <span class="inspector-tone-dot" aria-hidden="true"></span>
+              <span id="focus-kind" data-passport="kind"></span>
+              <span class="inspector-meta-sep" id="focus-context-sep" aria-hidden="true" hidden>&middot;</span>
+              <span id="focus-context" data-passport="context" hidden></span>
+              <code id="focus-id" data-passport="id" hidden></code>
+            </div>
+            <div class="relationship-lens-actions">
+              <button id="btn-focus-route" type="button" hidden aria-label="{{i18n:viewer.passport.routeFrom}}" title="{{i18n:viewer.passport.routeFrom}}"></button>
+              <button id="btn-focus-explain" type="button" hidden aria-label="{{i18n:viewer.passport.explain.show}}">{{i18n:viewer.passport.explain}}</button>
+              <button id="btn-focus-copy" type="button" aria-label="{{i18n:viewer.passport.copy.focus}}" title="{{i18n:viewer.passport.copy}}">{{i18n:viewer.passport.copy}}</button>
+              <button id="btn-focus-relations" type="button" aria-label="{{i18n:viewer.passport.relations.show}}" aria-expanded="false" aria-controls="relationship-lens-list">{{i18n:viewer.passport.relations}}</button>
+              <button id="btn-focus-clear" type="button" aria-label="{{i18n:viewer.passport.close}}" title="{{i18n:viewer.common.close}}">&#215;</button>
+            </div>
+          </div>
           <div class="relationship-lens-copy">
-            <span class="relationship-lens-eyebrow">{{i18n:viewer.passport.eyebrow}}</span>
             <strong class="relationship-lens-title" id="relationship-lens-title"><span id="focus-label"></span></strong>
             <span class="semantic-passport-detail" id="focus-detail" hidden></span>
-            <div class="semantic-passport-meta" id="focus-passport-meta" aria-label="{{i18n:viewer.passport.metadata}}">
-              <span id="focus-kind" data-passport="kind"></span>
-              <span id="focus-context" data-passport="context" hidden></span>
+            <div class="inspector-badges" id="focus-badges" hidden>
               <span id="focus-tag" data-passport="tag" hidden></span>
               <span id="focus-brand" data-passport="brand" hidden></span>
-              <code id="focus-id" data-passport="id"></code>
             </div>
-            <div class="semantic-passport-evidence" id="focus-evidence" hidden aria-label="{{i18n:viewer.passport.evidence}}">
-              <div class="semantic-passport-evidence-head">
-                <span class="semantic-passport-evidence-status">{{i18n:viewer.passport.verified}}</span>
-                <a class="semantic-passport-repository" id="focus-repository" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>
-              </div>
-              <div class="semantic-passport-evidence-links" id="focus-evidence-links"></div>
-            </div>
+            <span class="relationship-lens-summary sr-only" id="focus-summary" aria-live="polite"></span>
             <div class="semantic-passport-drilldowns" id="focus-drilldowns" hidden>
               <span class="semantic-passport-drilldowns-label">{{i18n:viewer.passport.drilldowns}}</span>
               <div class="semantic-passport-drilldowns-list" id="focus-drilldowns-list" role="group" aria-label="{{i18n:viewer.passport.drilldowns.list}}"></div>
               <small class="semantic-passport-drilldowns-hint">{{i18n:viewer.passport.drilldowns.hint}}</small>
-            </div>
-            <span class="relationship-lens-summary" id="focus-summary" aria-live="polite"></span>
-            <div class="semantic-passport-reach" id="focus-reach" hidden>
-              <span class="semantic-passport-reach-label">{{i18n:viewer.passport.reach}}</span>
-              <div class="semantic-passport-reach-actions" role="group" aria-label="{{i18n:viewer.passport.reach.trace}}">
-                <button id="btn-reach-upstream" type="button" aria-label="{{i18n:viewer.passport.upstream.trace}}" aria-pressed="false">
-                  <span>{{i18n:viewer.passport.upstream}}</span><strong id="focus-reach-upstream-count">0</strong>
-                </button>
-                <button id="btn-reach-downstream" type="button" aria-label="{{i18n:viewer.passport.downstream.trace}}" aria-pressed="false">
-                  <span>{{i18n:viewer.passport.downstream}}</span><strong id="focus-reach-downstream-count">0</strong>
-                </button>
-              </div>
-              <small class="semantic-passport-reach-status" id="focus-reach-status" hidden aria-live="polite"></small>
             </div>
             <div class="semantic-passport-payload" id="focus-payload" hidden role="group" aria-labelledby="focus-payload-title">
               <div class="semantic-passport-payload-head">
@@ -466,15 +459,25 @@
               <small class="semantic-passport-payload-status" id="focus-payload-status" hidden></small>
               <div class="semantic-passport-payload-body" id="focus-payload-body" tabindex="0" aria-labelledby="focus-payload-title"></div>
             </div>
-          </div>
-          <div class="relationship-lens-actions">
-            <button id="btn-focus-clear" type="button" aria-label="{{i18n:viewer.passport.close}}" title="{{i18n:viewer.common.close}}">&#215;</button>
-            <button id="btn-focus-copy" type="button" aria-label="{{i18n:viewer.passport.copy.focus}}">{{i18n:viewer.passport.copy}}</button>
-            <button id="btn-focus-explain" type="button" hidden aria-label="{{i18n:viewer.passport.explain.show}}">{{i18n:viewer.passport.explain}}</button>
-            <button id="btn-focus-relations" type="button" aria-label="{{i18n:viewer.passport.relations.show}}" aria-expanded="false" aria-controls="relationship-lens-list">{{i18n:viewer.passport.relations}}</button>
+            <div class="semantic-passport-reach" id="focus-reach" hidden>
+              <span class="semantic-passport-reach-label">{{i18n:viewer.passport.reach}}</span>
+              <div class="semantic-passport-reach-actions" role="group" aria-label="{{i18n:viewer.passport.reach.trace}}">
+                <button id="btn-reach-upstream" type="button" aria-label="{{i18n:viewer.passport.upstream.trace}}" aria-pressed="false">
+                  <span class="reach-btn-label"><span class="reach-arrow" aria-hidden="true">&#8593;</span><span>{{i18n:viewer.passport.upstream}}</span></span><strong id="focus-reach-upstream-count">0</strong>
+                </button>
+                <button id="btn-reach-downstream" type="button" aria-label="{{i18n:viewer.passport.downstream.trace}}" aria-pressed="false">
+                  <span class="reach-btn-label"><span class="reach-arrow" aria-hidden="true">&#8595;</span><span>{{i18n:viewer.passport.downstream}}</span></span><strong id="focus-reach-downstream-count">0</strong>
+                </button>
+              </div>
+              <small class="semantic-passport-reach-status" id="focus-reach-status" hidden aria-live="polite"></small>
+            </div>
           </div>
         </div>
         <div class="relationship-lens-list" id="relationship-lens-list" aria-label="{{i18n:viewer.passport.relations.list}}"></div>
+        <div class="semantic-passport-evidence" id="focus-evidence" hidden aria-label="{{i18n:viewer.passport.evidence}}">
+          <a class="semantic-passport-repository sr-only" id="focus-repository" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>
+          <div class="semantic-passport-evidence-links" id="focus-evidence-links"></div>
+        </div>
         <div class="semantic-passport-explanation" id="focus-explanation" hidden>
           <span class="semantic-passport-explanation-eyebrow">{{i18n:viewer.passport.explanation}}</span>
           <strong class="semantic-passport-explanation-title" id="focus-explanation-title"></strong>

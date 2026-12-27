@@ -111,7 +111,7 @@ test('Route Probe preserves directed paths, Journey and export contracts', {
   await t.test('five modes initialize and trusted endpoint input preserves capture and error recovery', async () => {
     for (const mode of Object.keys(cases)) {
       await load(mode); const s = await snapshot(mode + '-initial'); assert.equal(s.active, null); assert.equal(s.hidden, true); assert.equal(s.result, null);
-      assert.deepEqual(await run('Object.keys(Archify.routeProbe).sort()'), ['active', 'begin', 'choose', 'clear', 'copyLink', 'escape', 'exportSnapshot', 'finderClosed', 'finderContext', 'finderOpening', 'isJourneyPlaying', 'openFinder', 'pauseJourney', 'playJourney', 'result', 'selectJourneyIndex', 'showOverview', 'syncMotion', 'toggle']);
+      assert.deepEqual(await run('Object.keys(Archify.routeProbe).sort()'), ['active', 'begin', 'choose', 'clear', 'copyLink', 'escape', 'exportSnapshot', 'finderClosed', 'finderContext', 'finderOpening', 'isJourneyPlaying', 'openFinder', 'pauseJourney', 'playJourney', 'result', 'selectJourneyIndex', 'showOverview', 'startFrom', 'syncMotion', 'toggle']);
     }
     await load(); await click('#btn-route-probe'); assert.equal((await snapshot('source')).active, 'source');
     await click(node('users')); let s = await snapshot('target'); assert.equal(s.active, 'target'); assert.equal(s.focus, null);
@@ -128,6 +128,12 @@ test('Route Probe preserves directed paths, Journey and export contracts', {
     assert.equal(await run(`(()=>{const r=Archify.routeProbe.result();r.nodes.length=0;return Archify.routeProbe.result().nodes.length;})()`), 5);
     await load(); await run(`Archify.focus.set('api',{toggle:false});Archify.routeProbe.begin()`);
     assert.equal((await snapshot('focus-seeded')).active, 'target');
+    await load(); await run(`Archify.focus.set('api',{toggle:false})`);
+    await click('#btn-focus-route');
+    const startedFromInspector = await snapshot('inspector-route-start');
+    assert.equal(startedFromInspector.active, 'target');
+    assert.equal(startedFromInspector.focus, null);
+    assert.equal(await run(`Archify.routeProbe.startFrom('unknown')`), false);
     await load(); await run(`Archify.focus.setMany(['api','db']);Archify.routeProbe.begin({focusNode:true})`);
     assert.equal((await snapshot('multi-focus-source')).active, 'source');
     assert.equal(await run('document.activeElement.dataset.nodeId'), 'users');

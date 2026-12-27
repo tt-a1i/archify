@@ -879,10 +879,18 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     width: calc(100% - 1rem);
     max-width: none;
   }
-  .relationship-lens-head { padding-top: 0.7rem; }
+  .relationship-lens-head { padding: 0.7rem 0.75rem 0.65rem; }
   .relationship-lens-drag-handle { display: none; }
   .relationship-lens-list { max-height: min(12rem, 38vh); }
-  .relationship-lens-actions #btn-focus-relations { display: block; color: var(--database-stroke); }
+  .relationship-lens-actions #btn-focus-relations {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 0.45rem;
+    color: var(--database-stroke);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
   .focus-chip:not([data-relations-expanded="true"]) .relationship-lens-head { border-bottom-color: transparent; }
   .focus-chip:not([data-relations-expanded="true"]) .relationship-lens-list { display: none; }
   /* While a mobile reader previews one relationship, turn the full Lens

@@ -1,45 +1,125 @@
 .focus-chip {
+  --focus-accent: var(--reader-accent, var(--frontend-stroke));
+  --focus-accent-fill: var(--frontend-fill);
+  --focus-kind-color: var(--focus-accent);
   position: absolute;
   left: 1rem;
   top: 1rem;
   z-index: 12;
   display: block;
-  width: min(22rem, calc(100% - 13rem));
-  max-width: calc(100% - 13rem);
+  width: min(21.5rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
   overflow: hidden;
-  border: 1px solid var(--frontend-stroke);
-  border-radius: 0.85rem;
-  background: var(--toolbar-menu-bg);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 0.9rem;
+  background: color-mix(in srgb, var(--toolbar-menu-bg) 88%, transparent);
   color: var(--toolbar-text);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(16px);
-  font-size: 0.6875rem;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 12px 32px -6px rgba(0, 0, 0, 0.45),
+    0 24px 56px -12px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(20px) saturate(1.35);
+  font-size: 0.75rem;
+}
+html[data-theme="light"] .focus-chip {
+  border-color: color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--toolbar-menu-bg) 94%, transparent);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 8px 24px -6px rgba(15, 23, 42, 0.12),
+    0 20px 44px -12px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.focus-chip::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 2;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--focus-accent) 82%, transparent) 0%,
+    color-mix(in srgb, var(--focus-accent) 26%, transparent) 55%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+.focus-chip[data-focus-tone="frontend"] {
+  --focus-accent: var(--frontend-stroke);
+  --focus-accent-fill: var(--frontend-fill);
+  --focus-kind-color: var(--reader-accent, var(--frontend-stroke));
+}
+.focus-chip[data-focus-tone="backend"] {
+  --focus-accent: var(--backend-stroke);
+  --focus-accent-fill: var(--backend-fill);
+  --focus-kind-color: var(--backend-stroke);
+}
+.focus-chip[data-focus-tone="database"] {
+  --focus-accent: var(--database-stroke);
+  --focus-accent-fill: var(--database-fill);
+  --focus-kind-color: var(--database-stroke);
+}
+.focus-chip[data-focus-tone="cloud"] {
+  --focus-accent: var(--cloud-stroke);
+  --focus-accent-fill: var(--cloud-fill);
+  --focus-kind-color: var(--cloud-stroke);
+}
+.focus-chip[data-focus-tone="security"] {
+  --focus-accent: var(--security-stroke);
+  --focus-accent-fill: var(--security-fill);
+  --focus-kind-color: var(--security-stroke);
+}
+.focus-chip[data-focus-tone="messagebus"] {
+  --focus-accent: var(--messagebus-stroke);
+  --focus-accent-fill: var(--messagebus-fill);
+  --focus-kind-color: var(--messagebus-stroke);
+}
+.focus-chip[data-focus-tone="external"] {
+  --focus-accent: var(--external-stroke);
+  --focus-accent-fill: var(--external-fill);
+  --focus-kind-color: var(--text-muted);
+}
+html[data-theme="light"] .focus-chip[data-focus-tone="backend"] {
+  --focus-kind-color: color-mix(in srgb, var(--backend-stroke) 82%, var(--text));
+}
+html[data-theme="light"] .focus-chip[data-focus-tone="cloud"] {
+  --focus-kind-color: color-mix(in srgb, var(--cloud-stroke) 78%, var(--text));
+}
+html[data-theme="light"] .focus-chip[data-focus-tone="messagebus"] {
+  --focus-kind-color: color-mix(in srgb, var(--messagebus-stroke) 82%, var(--text));
 }
 .focus-chip[hidden] { display: none; }
-html[data-preset="blueprint"] .focus-chip { border-radius: 0.3rem; }
+html[data-preset="blueprint"] .focus-chip { border-radius: 0.35rem; }
+html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
+.focus-chip .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .focus-chip button {
   flex: none;
   padding: 0.3rem 0.45rem;
-  border-radius: 0.35rem;
-  font-size: 0.625rem;
-}
-.relationship-lens-head {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.75rem;
-  padding: 0.9rem 0.75rem 0.65rem;
-  border-bottom: 1px solid var(--toolbar-border);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--frontend-fill) 34%, transparent), transparent 72%);
+  border-radius: 0.42rem;
+  font-size: 0.72rem;
 }
 .relationship-lens-drag-handle {
   position: absolute;
-  top: 0.12rem;
+  top: 0.14rem;
   left: 50%;
-  width: 2.5rem;
-  height: 0.78rem;
+  z-index: 3;
+  display: block;
+  width: 3rem;
+  height: 0.85rem;
   padding: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
   transform: translateX(-50%);
   color: var(--text-faint) !important;
   cursor: grab;
@@ -49,124 +129,244 @@ html[data-preset="blueprint"] .focus-chip { border-radius: 0.3rem; }
 .relationship-lens-drag-handle::before {
   content: "";
   display: block;
-  width: 1.25rem;
-  margin: auto;
-  border-top: 2px dotted currentColor;
-  opacity: 0.72;
+  width: 28px;
+  height: 3px;
+  margin: 0.25rem auto 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+.relationship-lens-drag-handle:hover::before,
+.relationship-lens-drag-handle:focus-visible::before {
+  width: 32px;
+  background: color-mix(in srgb, var(--text) 38%, transparent);
 }
 .focus-chip[data-panel-dragging="true"] .relationship-lens-drag-handle { cursor: grabbing; }
+.focus-chip[data-panel-dragging="true"] .relationship-lens-drag-handle::before {
+  width: 32px;
+  background: color-mix(in srgb, var(--focus-accent) 72%, transparent);
+}
 @media (hover: none), (pointer: coarse) {
   .relationship-lens-drag-handle { display: none; }
 }
-.relationship-lens-copy { min-width: 0; }
-.relationship-lens-actions {
+.relationship-lens-head {
+  position: relative;
+  display: block;
+  padding: 0.95rem 0.875rem 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--focus-accent-fill) 11%, transparent) 0%,
+    transparent 48%
+  );
+}
+.inspector-topbar {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.18rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.625rem;
 }
-.relationship-lens-actions button { white-space: nowrap; }
-.relationship-lens-actions #btn-focus-clear {
-  display: grid;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  place-items: center;
-  color: var(--text-muted);
-  font-size: 1rem;
-  line-height: 1;
-}
-.relationship-lens-actions #btn-focus-clear:hover,
-.relationship-lens-actions #btn-focus-clear:focus-visible {
-  background: var(--toolbar-hover);
-  color: var(--text);
-}
-.relationship-lens-actions #btn-focus-copy { color: var(--frontend-stroke); }
-.relationship-lens-actions #btn-focus-relations { display: none; }
-.relationship-lens-eyebrow {
-  display: block;
-  margin-bottom: 0.18rem;
-  color: var(--frontend-stroke);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.relationship-lens-title {
-  display: block;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 0.8rem;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.semantic-passport-detail {
-  display: block;
-  margin-top: 0.12rem;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 0.625rem;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.semantic-passport-detail[hidden] { display: none; }
 .semantic-passport-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.24rem;
-  margin-top: 0.42rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  margin: 0;
 }
-.semantic-passport-meta span,
+.inspector-tone-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--focus-accent);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--focus-accent) 18%, transparent);
+}
+.semantic-passport-meta span:not(.inspector-tone-dot),
 .semantic-passport-meta code {
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
-  padding: 0.14rem 0.34rem;
-  border: 1px solid color-mix(in srgb, var(--toolbar-border) 82%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 68%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-faint);
   font: inherit;
-  font-size: 0.5rem;
-  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .semantic-passport-meta [data-passport="kind"] {
-  border-color: color-mix(in srgb, var(--frontend-stroke) 50%, var(--toolbar-border));
-  color: var(--frontend-stroke);
-  font-weight: 800;
-  text-transform: uppercase;
+  flex: none;
+  color: var(--focus-kind-color, var(--reader-accent, var(--frontend-stroke)));
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
-.semantic-passport-meta [data-passport="tag"] { color: var(--cloud-stroke); }
-.semantic-passport-meta [data-passport="brand"] {
-  border-color: color-mix(in srgb, var(--messagebus-stroke) 52%, var(--toolbar-border));
-  color: var(--messagebus-stroke);
-  font-weight: 700;
+.inspector-meta-sep {
+  flex: none;
+  color: var(--text-dim) !important;
+  font-weight: 600;
+}
+.semantic-passport-meta [data-passport="context"] {
+  color: var(--text-faint);
+  font-weight: 500;
 }
 .semantic-passport-meta [hidden] { display: none; }
-html[data-preset="blueprint"] .semantic-passport-meta span,
-html[data-preset="blueprint"] .semantic-passport-meta code { border-radius: 0.1rem; }
-/* 跨图下钻：Passport 列出全部子图；首项即 Ctrl/双击默认目标 */
+.relationship-lens-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex: none;
+}
+.relationship-lens-actions button { white-space: nowrap; }
+.relationship-lens-actions #btn-focus-route,
+.relationship-lens-actions #btn-focus-copy,
+.relationship-lens-actions #btn-focus-clear {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  border-radius: 0.42rem;
+  color: var(--text-muted);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.relationship-lens-actions #btn-focus-route:hover,
+.relationship-lens-actions #btn-focus-route:focus-visible,
+.relationship-lens-actions #btn-focus-copy:hover,
+.relationship-lens-actions #btn-focus-copy:focus-visible,
+.relationship-lens-actions #btn-focus-clear:hover,
+.relationship-lens-actions #btn-focus-clear:focus-visible,
+.relationship-lens-actions #btn-focus-explain:hover,
+.relationship-lens-actions #btn-focus-explain:focus-visible {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.relationship-lens-actions #btn-focus-route[hidden],
+.relationship-lens-actions #btn-focus-explain[hidden] { display: none; }
+.relationship-lens-actions #btn-focus-route::before,
+.relationship-lens-actions #btn-focus-copy::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+.relationship-lens-actions #btn-focus-route::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='3.5' cy='12.5' r='2'/%3E%3Ccircle cx='12.5' cy='3.5' r='2'/%3E%3Cpath d='M5.5 12.5h3a2.5 2.5 0 0 0 0-5h-1a2.5 2.5 0 0 1 0-5h3'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='3.5' cy='12.5' r='2'/%3E%3Ccircle cx='12.5' cy='3.5' r='2'/%3E%3Cpath d='M5.5 12.5h3a2.5 2.5 0 0 0 0-5h-1a2.5 2.5 0 0 1 0-5h3'/%3E%3C/svg%3E");
+}
+.relationship-lens-actions #btn-focus-copy {
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+.relationship-lens-actions #btn-focus-copy::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 9.5a3 3 0 0 0 4.24 0l2.12-2.12a3 3 0 0 0-4.24-4.24L7.4 4.36'/%3E%3Cpath d='M9.5 6.5a3 3 0 0 0-4.24 0L3.14 8.62a3 3 0 1 0 4.24 4.24l1.2-1.2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 9.5a3 3 0 0 0 4.24 0l2.12-2.12a3 3 0 0 0-4.24-4.24L7.4 4.36'/%3E%3Cpath d='M9.5 6.5a3 3 0 0 0-4.24 0L3.14 8.62a3 3 0 1 0 4.24 4.24l1.2-1.2'/%3E%3C/svg%3E");
+}
+.relationship-lens-actions #btn-focus-copy[data-copy-state="copied"] {
+  color: var(--backend-stroke);
+}
+.relationship-lens-actions #btn-focus-copy[data-copy-state="copied"]::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.8'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.8'/%3E%3C/svg%3E");
+}
+.relationship-lens-actions #btn-focus-copy[data-copy-state="failed"] {
+  color: var(--security-stroke);
+}
+.relationship-lens-actions #btn-focus-copy[data-copy-state="failed"]::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E");
+}
+.relationship-lens-actions #btn-focus-explain {
+  height: 26px;
+  padding: 0 0.45rem;
+  border-radius: 0.42rem;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.relationship-lens-actions #btn-focus-clear {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.relationship-lens-actions #btn-focus-relations { display: none; }
+.relationship-lens-copy { min-width: 0; }
+.relationship-lens-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 0.42rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.semantic-passport-detail {
+  display: block;
+  margin-top: 0.22rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.semantic-passport-detail[hidden] { display: none; }
+.inspector-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.45rem;
+}
+.inspector-badges[hidden] { display: none; }
+.inspector-badges span {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.12rem 0.48rem;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inspector-badges [hidden] { display: none; }
+html[data-preset="blueprint"] .inspector-badges span { border-radius: 0.2rem; }
+/* 跨图下钻：Inspector 列出全部子图；首项即 Ctrl/双击默认目标 */
 .semantic-passport-drilldowns {
   display: grid;
-  gap: 0.28rem;
-  margin-top: 0.52rem;
-  padding-top: 0.48rem;
-  border-top: 1px solid color-mix(in srgb, var(--toolbar-border) 76%, transparent);
+  gap: 0.32rem;
+  margin-top: 0.7rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
 }
 .semantic-passport-drilldowns[hidden] { display: none; }
 .semantic-passport-drilldowns-label {
   color: var(--text-faint);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .semantic-passport-drilldowns-list {
   display: grid;
-  gap: 0.22rem;
+  gap: 0.25rem;
 }
 .semantic-passport-drilldown {
   display: flex;
@@ -174,19 +374,21 @@ html[data-preset="blueprint"] .semantic-passport-meta code { border-radius: 0.1r
   justify-content: space-between;
   gap: 0.5rem;
   min-height: 2rem;
-  padding: 0.32rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--toolbar-border) 86%, transparent);
-  border-radius: 0.35rem;
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
-  color: var(--text-muted);
+  padding: 0.35rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
+  color: var(--text);
   text-decoration: none;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 550;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .semantic-passport-drilldown:hover,
 .semantic-passport-drilldown:focus-visible {
   color: var(--backend-stroke);
-  border-color: color-mix(in srgb, var(--backend-stroke) 42%, var(--toolbar-border));
+  border-color: color-mix(in srgb, var(--backend-stroke) 45%, transparent);
+  background: color-mix(in srgb, var(--backend-fill) 24%, transparent);
 }
 .semantic-passport-drilldown:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--backend-stroke) 55%, transparent);
@@ -194,17 +396,17 @@ html[data-preset="blueprint"] .semantic-passport-meta code { border-radius: 0.1r
 }
 .semantic-passport-drilldown small {
   color: var(--text-faint);
-  font-size: 0.5625rem;
-  font-weight: 700;
+  font-size: 0.625rem;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 .semantic-passport-drilldowns-hint {
   color: var(--text-faint);
-  font-size: 0.5625rem;
+  font-size: 0.65rem;
   line-height: 1.35;
 }
-/* 返回上一级：放在页眉显眼位置，不进 Passport */
+/* 返回上一级：放在页眉显眼位置，不进 Inspector */
 .parent-back-bar {
   display: flex;
   align-items: center;
@@ -263,130 +465,136 @@ svg .archify-drilldown-mark-arrow {
   stroke-linejoin: round;
 }
 
+/* 底部单行极简脚标：已验证来源 */
 .semantic-passport-evidence {
-  margin-top: 0.52rem;
-  padding: 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--backend-stroke) 32%, var(--toolbar-border));
-  border-radius: 0.55rem;
-  background: color-mix(in srgb, var(--backend-fill) 18%, var(--panel));
+  margin: 0;
+  padding: 0.28rem 0.75rem;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 .semantic-passport-evidence[hidden] { display: none; }
-html[data-preset="blueprint"] .semantic-passport-evidence { border-radius: 0.18rem; }
-.semantic-passport-evidence-head {
+.semantic-passport-evidence-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+}
+.semantic-passport-source {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem;
-  margin-bottom: 0.35rem;
-}
-.semantic-passport-evidence-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  color: var(--backend-stroke);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.semantic-passport-evidence-status::before {
-  content: '';
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 50%;
-  background: var(--backend-stroke);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--backend-stroke) 14%, transparent);
-}
-.semantic-passport-repository {
+  gap: 0.42rem;
   min-width: 0;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: 0.5rem;
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.semantic-passport-repository:hover,
-.semantic-passport-repository:focus-visible { color: var(--backend-stroke); }
-.semantic-passport-evidence-links { display: grid; gap: 0.22rem; }
-.semantic-passport-source {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.15rem 0.45rem;
-  align-items: center;
-  padding: 0.34rem 0.4rem;
-  border: 1px solid transparent;
-  border-radius: 0.38rem;
+  min-height: 1.5rem;
+  padding: 0.14rem 0.3rem;
+  margin: 0 -0.3rem;
+  border-radius: 0.4rem;
   color: var(--text-muted);
   text-decoration: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.semantic-passport-source::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--backend-stroke);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--backend-stroke) 16%, transparent);
 }
 a.semantic-passport-source:hover,
 a.semantic-passport-source:focus-visible {
-  border-color: color-mix(in srgb, var(--backend-stroke) 42%, transparent);
-  background: color-mix(in srgb, var(--backend-fill) 32%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
 }
-.semantic-passport-source strong {
+.semantic-passport-source small {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
-  font-size: 0.5625rem;
+  direction: rtl;
+  text-align: left;
+  color: var(--text-faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6875rem;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+a.semantic-passport-source:hover small,
+a.semantic-passport-source:focus-visible small {
+  color: var(--text);
+}
 .semantic-passport-source code {
+  flex: none;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+a.semantic-passport-source:hover code,
+a.semantic-passport-source:focus-visible code {
   color: var(--backend-stroke);
-  font: inherit;
-  font-size: 0.75rem;
 }
-.semantic-passport-source small {
-  grid-column: 1 / -1;
-  color: var(--text-faint);
-  font-size: 0.75rem;
-  line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.relationship-lens-summary {
-  display: block;
-  margin-top: 0.12rem;
-  color: var(--text-faint);
-  font-size: 0.5625rem;
-}
+
+/* 影响范围区 */
 .semantic-passport-reach {
   display: grid;
-  gap: 0.28rem;
-  margin-top: 0.52rem;
-  padding-top: 0.48rem;
-  border-top: 1px solid color-mix(in srgb, var(--toolbar-border) 76%, transparent);
+  gap: 0.4rem;
+  margin-top: 0.72rem;
+  padding-top: 0.68rem;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
 }
 .semantic-passport-reach[hidden] { display: none; }
 .semantic-passport-reach-label {
   color: var(--text-faint);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .semantic-passport-reach-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.25rem;
+  gap: 0.42rem;
 }
 .semantic-passport-reach-actions button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.4rem;
   min-width: 0;
-  min-height: 2rem;
-  padding: 0.32rem 0.42rem;
-  border: 1px solid color-mix(in srgb, var(--toolbar-border) 86%, transparent);
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  min-height: 2.125rem;
+  padding: 0.34rem 0.55rem 0.34rem 0.62rem;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
   color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
   text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+html[data-preset="blueprint"] .semantic-passport-reach-actions button { border-radius: 0.25rem; }
+.reach-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reach-arrow {
+  flex: none;
+  font-size: 0.72rem;
+  line-height: 1;
+  opacity: 0.78;
 }
 .semantic-passport-reach-actions button:hover:not(:disabled),
 .semantic-passport-reach-actions button:focus-visible {
-  border-color: color-mix(in srgb, var(--frontend-stroke) 62%, var(--toolbar-border));
+  border-color: color-mix(in srgb, var(--reach-color, var(--focus-accent)) 48%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
 }
 .semantic-passport-reach-actions button:focus-visible {
@@ -395,11 +603,16 @@ a.semantic-passport-source:focus-visible {
 }
 .semantic-passport-reach-actions button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.42;
+}
+.semantic-passport-reach-actions button:disabled:hover {
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
+  border-color: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-muted);
 }
 .semantic-passport-reach-actions button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--reach-color, var(--frontend-stroke)) 72%, var(--toolbar-border));
-  background: color-mix(in srgb, var(--reach-fill, var(--frontend-fill)) 48%, transparent);
+  border-color: color-mix(in srgb, var(--reach-color, var(--focus-accent)) 68%, transparent);
+  background: color-mix(in srgb, var(--reach-fill, var(--focus-accent-fill)) 55%, transparent);
   color: var(--text);
 }
 #btn-reach-upstream {
@@ -411,52 +624,71 @@ a.semantic-passport-source:focus-visible {
   --reach-fill: var(--backend-fill);
 }
 .semantic-passport-reach-actions strong {
-  color: var(--reach-color, var(--frontend-stroke));
-  font-size: 0.625rem;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.semantic-passport-reach-actions button:disabled strong {
+  color: var(--text-faint);
+}
+.semantic-passport-reach-actions button[aria-pressed="true"] strong {
+  background: var(--reach-color, var(--focus-accent));
+  color: var(--mask);
 }
 .semantic-passport-reach-status {
   color: var(--text-faint);
-  font-size: 0.525rem;
+  font-size: 0.6875rem;
   line-height: 1.4;
 }
 .semantic-passport-reach-status[hidden] { display: none; }
+
 /* Payload review: reader-only before/after field diff for a pinned message or
    flow. Field states reuse the change palette (backend = added, security =
-   removed, cloud = modified) so Passport and canvas agree. */
+   removed, cloud = modified) so Inspector and canvas agree. */
 .semantic-passport-payload {
   display: grid;
-  gap: 0.3rem;
-  margin-top: 0.52rem;
-  padding-top: 0.48rem;
-  border-top: 1px solid color-mix(in srgb, var(--toolbar-border) 76%, transparent);
+  gap: 0.35rem;
+  margin-top: 0.72rem;
+  padding-top: 0.68rem;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
 }
 .semantic-passport-payload[hidden] { display: none; }
 .semantic-passport-payload-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.3rem 0.45rem;
+  gap: 0.35rem 0.45rem;
 }
 .semantic-passport-payload-label {
   color: var(--text-faint);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .semantic-passport-payload-role {
-  padding: 0.05rem 0.34rem;
-  border: 1px solid color-mix(in srgb, var(--frontend-stroke) 56%, var(--toolbar-border));
+  padding: 0.08rem 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
   border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
   color: var(--text-muted);
-  font-size: 0.5rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 .semantic-passport-payload-type {
   color: var(--text-faint);
-  font-size: 0.5rem;
+  font-size: 0.65rem;
 }
 .semantic-passport-payload-role[hidden],
 .semantic-passport-payload-type[hidden],
@@ -465,17 +697,17 @@ a.semantic-passport-source:focus-visible {
 .semantic-passport-payload-summary {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.6rem;
+  font-size: 0.72rem;
   line-height: 1.45;
 }
 .semantic-passport-payload-status {
   color: var(--text-faint);
-  font-size: 0.525rem;
+  font-size: 0.65rem;
   line-height: 1.4;
 }
 .semantic-passport-payload-body {
   display: grid;
-  gap: 0.14rem;
+  gap: 0.16rem;
   max-height: min(14rem, 36vh);
   overflow: auto;
   overscroll-behavior: contain;
@@ -489,14 +721,15 @@ a.semantic-passport-source:focus-visible {
 .semantic-passport-payload-field {
   --payload-color: var(--text-muted);
   display: grid;
-  grid-template-columns: 0.75rem minmax(0, auto) minmax(0, 1fr);
+  grid-template-columns: 0.85rem minmax(0, auto) minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.3rem;
-  padding: 0.14rem 0.3rem 0.14rem 0.2rem;
+  gap: 0.32rem;
+  padding: 0.2rem 0.4rem 0.2rem 0.28rem;
   border-left: 2px solid color-mix(in srgb, var(--payload-color) 70%, transparent);
+  border-radius: 0 0.3rem 0.3rem 0;
   background: color-mix(in srgb, var(--payload-color) 9%, transparent);
   color: var(--text);
-  font-size: 0.575rem;
+  font-size: 0.6875rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -504,7 +737,7 @@ a.semantic-passport-source:focus-visible {
 .semantic-passport-payload-field[data-diff="removed"] { --payload-color: var(--security-stroke); }
 .semantic-passport-payload-field[data-diff="modified"] { --payload-color: var(--cloud-stroke); }
 .semantic-passport-payload-field[data-diff="unchanged"] {
-  border-left-color: color-mix(in srgb, var(--toolbar-border) 80%, transparent);
+  border-left-color: color-mix(in srgb, var(--text) 14%, transparent);
   background: transparent;
   color: var(--text-muted);
 }
@@ -515,7 +748,7 @@ a.semantic-passport-source:focus-visible {
 }
 .semantic-passport-payload-path {
   color: var(--text-muted);
-  font-size: 0.55rem;
+  font-size: 0.65rem;
 }
 .semantic-passport-payload-value {
   color: var(--text);
@@ -533,12 +766,12 @@ a.semantic-passport-source:focus-visible {
   text-decoration: none;
 }
 .semantic-passport-payload-unchanged {
-  margin-top: 0.1rem;
+  margin-top: 0.14rem;
 }
 .semantic-passport-payload-unchanged > summary {
   cursor: pointer;
   color: var(--text-faint);
-  font-size: 0.525rem;
+  font-size: 0.65rem;
   list-style: none;
 }
 .semantic-passport-payload-unchanged > summary::before {
@@ -553,41 +786,44 @@ a.semantic-passport-source:focus-visible {
   outline-offset: 1px;
 }
 .semantic-passport-payload-unchanged > .semantic-passport-payload-field { margin-top: 0.14rem; }
+
+/* 直接关系列表 */
 .relationship-lens-list {
-  max-height: min(18rem, 46vh);
+  max-height: min(17rem, 42vh);
   overflow: auto;
-  padding: 0.4rem;
+  padding: 0.5rem 0.625rem 0.625rem;
   scrollbar-width: thin;
-  scrollbar-color: var(--frontend-stroke) transparent;
+  scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent;
 }
 .relationship-lens-list::-webkit-scrollbar { width: 4px; }
 .relationship-lens-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--frontend-stroke) 68%, transparent);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
 }
-.relationship-lens-group + .relationship-lens-group { margin-top: 0.35rem; }
+.relationship-lens-group + .relationship-lens-group { margin-top: 0.55rem; }
 .relationship-lens-group-title {
   display: block;
-  padding: 0.24rem 0.38rem 0.16rem;
+  padding: 0.12rem 0.5rem 0.28rem;
   color: var(--text-faint);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .relationship-lens-row {
   display: grid;
-  grid-template-columns: 2.1rem minmax(0, 1fr);
-  gap: 0.06rem 0.45rem;
+  grid-template-columns: 1.15rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.08rem 0.45rem;
   width: 100%;
-  padding: 0.45rem 0.5rem !important;
+  padding: 0.375rem 0.5rem !important;
+  border-radius: 0.5rem !important;
   text-align: left;
+  transition: background 0.12s ease;
 }
 .relationship-lens-row:hover,
 .relationship-lens-row:focus-visible,
 .relationship-lens-row[data-preview-active="true"] {
-  background: var(--toolbar-hover);
-  box-shadow: inset 2px 0 0 var(--frontend-stroke);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 .relationship-lens-row:focus-visible {
   outline: 2px solid var(--frontend-stroke);
@@ -596,32 +832,37 @@ a.semantic-passport-source:focus-visible {
 .relationship-lens-direction {
   grid-row: 1 / 3;
   align-self: center;
-  color: var(--frontend-stroke);
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  justify-self: center;
+  color: var(--backend-stroke);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
 }
 .relationship-lens-row[data-direction="in"] .relationship-lens-direction { color: var(--database-stroke); }
+.relationship-lens-row[data-direction="out"] .relationship-lens-direction { color: var(--backend-stroke); }
 .relationship-lens-row[data-direction="loop"] .relationship-lens-direction { color: var(--security-stroke); }
 .relationship-lens-row strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 0.6875rem;
+  font-size: 0.78125rem;
+  font-weight: 560;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .relationship-lens-row small {
   overflow: hidden;
   color: var(--text-faint);
-  font-size: 0.5625rem;
+  font-size: 0.6875rem;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .relationship-lens-empty {
   margin: 0;
-  padding: 0.75rem;
+  padding: 0.75rem 0.5rem;
   color: var(--text-faint);
-  font-size: 0.625rem;
+  font-size: 0.72rem;
   text-align: center;
 }
 
