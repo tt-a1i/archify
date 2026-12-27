@@ -26,7 +26,7 @@ import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
-  exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame, laneHeaderWidth,
+  WORKFLOW_CRAFT_LANE_TITLE, exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame, laneHeaderText, laneHeaderWidth,
   phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
@@ -158,32 +158,32 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const exception = inner
       ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
-    const prefix = isException ? 'EX' : String(index + 1).padStart(2, '0');
+    const headerText = laneHeaderText(lane, index);
     const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
     const laneRect = { x: laneX, y, width: renderedLaneWidth, height };
     if (craft) {
       const laneCls = isException ? 'c-lane c-lane-exception' : 'c-lane';
       const pillCls = isException ? 'wf-lane-pill wf-lane-pill-exception' : 'wf-lane-pill';
       const titleCls = isException ? 't-security wf-lane-title-exception' : 't-heading wf-lane-title';
-      const headerText = `${prefix} / ${lane.label}`;
+      const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
       const pillW = laneHeaderWidth(lane, index, true);
       const pillX = laneX + 10;
       const pillY = y + 6;
       const badge = renderChangeBadge(lane, frameChangeBadgePos(
-        frameTitleBox(pillX + 10, pillY + 14, 11.5, headerText),
+        frameTitleBox(pillX + inset, pillY + 14, fontSize, headerText),
         { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
       ));
       return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${isException ? ' data-lane-variant="exception"' : ''}${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="${laneCls}" stroke-width="1"/>
         <rect x="${pillX}" y="${pillY}" width="${pillW}" height="20" rx="6" class="${pillCls}"/>
-        <text${changeAttrs} x="${pillX + 10}" y="${pillY + 14}" class="${titleCls}" font-size="11.5" font-weight="650">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs} x="${pillX + inset}" y="${pillY + 14}" class="${titleCls}" font-size="${fontSize}" font-weight="650">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
     }
     const labelClass = isException ? 't-security' : 't-heading';
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
-      frameTitleBox(laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
+      frameTitleBox(laneX + 14, y + 22, 10, headerText),
       { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
     ));
     return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
-        <text${changeAttrs} x="${laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs} x="${laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
   }
 
   function renderPhase(phase) {
