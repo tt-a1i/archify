@@ -383,9 +383,7 @@
           edgeShapes(edge).forEach(function (shape) { wrapper.appendChild(traceGeometry(shape, step)); });
           if (wrapper.childNodes.length) overlay.appendChild(wrapper);
         });
-        var firstNode = svg.querySelector('[data-node-id]');
-        if (firstNode) svg.insertBefore(overlay, firstNode);
-        else svg.appendChild(overlay);
+        insertBeforeNodeLayer(svg, overlay);
       }
       function journeyButtons() {
         return Array.prototype.slice.call(path.querySelectorAll('[data-route-journey-index]'));
@@ -485,9 +483,7 @@
         edgeShapes(edge).forEach(function (shape) { wrapper.appendChild(journeyGeometry(shape)); });
         if (!wrapper.childNodes.length) return false;
         overlay.appendChild(wrapper);
-        var firstNode = svg.querySelector('[data-node-id]');
-        if (firstNode) svg.insertBefore(overlay, firstNode);
-        else svg.appendChild(overlay);
+        insertBeforeNodeLayer(svg, overlay);
         if (Archify.motionGovernor && Archify.motionGovernor.capable) {
           var token = 0;
           token = Archify.motionGovernor.claim('route', function () {

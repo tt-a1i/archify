@@ -281,9 +281,7 @@
           if (wrapper.childNodes.length) overlay.appendChild(wrapper);
         });
         if (!overlay.childNodes.length) return false;
-        var firstNode = svg.querySelector('[data-node-id]');
-        if (firstNode) svg.insertBefore(overlay, firstNode);
-        else svg.appendChild(overlay);
+        insertBeforeNodeLayer(svg, overlay);
         return true;
       }
       function cleanSvgState() {

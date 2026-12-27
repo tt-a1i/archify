@@ -1114,9 +1114,7 @@
         };
         overlay.addEventListener('animationend', finishPulse, { once: true });
         overlay.addEventListener('animationcancel', finishPulse, { once: true });
-        var firstNode = svg.querySelector('[data-node-id]');
-        if (firstNode) svg.insertBefore(overlay, firstNode);
-        else svg.appendChild(overlay);
+        insertBeforeNodeLayer(svg, overlay);
         return true;
       }
       function clearRelationshipPreview(options) {
@@ -1312,11 +1310,7 @@
           }
         });
         if (!relationshipHitTargets.length) return 0;
-        var firstNode = svg.querySelector('[data-node-id]');
-        var nodeLayer = firstNode;
-        while (nodeLayer && nodeLayer.parentNode && nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
-        if (nodeLayer && nodeLayer.parentNode === svg) svg.insertBefore(relationshipHitOverlay, nodeLayer);
-        else svg.appendChild(relationshipHitOverlay);
+        insertBeforeNodeLayer(svg, relationshipHitOverlay);
         if (Archify.hoverTooltips && typeof Archify.hoverTooltips.sync === 'function') {
           Archify.hoverTooltips.sync();
         }
