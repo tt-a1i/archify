@@ -296,6 +296,22 @@ test('audit browser regressions: transparent backdrop cannot mask edge crossing,
     const decCoverRes = runFinalize(decCoverSpec, path.join(dir, 'dec-cover.html'), 'showcase');
     assert.notEqual(decCoverRes.status, 0);
     assert.ok(JSON.parse(decCoverRes.stdout).diagnostics.some((d) => d.code === 'canvas/text-obscured'));
+
+    // Bounded spatial grid: extreme scale(100000) finishes quickly without OOM/hang and still catches overlap + clipping
+    const hugeScaleSpec = writeSpec(dir, 'huge-scale.json', `<svg viewBox='0 0 800 500'>
+  <g data-node-id='a' data-node-label='Giant'>
+    <g transform='scale(100000)'><text x='0' y='0.005' font-size='14' class='t-primary'>Giant</text></g>
+  </g>
+  <g data-node-id='b' data-node-label='Normal'>
+    <text x='400' y='240' text-anchor='middle' font-size='16' class='t-primary'>Normal</text>
+  </g>
+</svg>`);
+    const hugeScaleRes = runFinalize(hugeScaleSpec, path.join(dir, 'huge-scale.html'), 'showcase');
+    assert.notEqual(hugeScaleRes.status, 0);
+    const hugeScaleOut = JSON.parse(hugeScaleRes.stdout);
+    assert.equal(hugeScaleOut.gates['browser-check'], 'fail');
+    assert.ok(hugeScaleOut.diagnostics.some((d) => d.code === 'canvas/text-clipped'));
+    assert.ok(hugeScaleOut.diagnostics.some((d) => d.code === 'canvas/text-overlap'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

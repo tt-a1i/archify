@@ -124,6 +124,10 @@ const CONSERVATIVE_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const GRAPHIC_ID_RE = /^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/;
 const NON_FINITE_RE = /\b(?:NaN|Infinity|undefined)\b/i;
 const DANGEROUS_SCHEME_RE = /(?:javascript|vbscript|data)\s*:/i;
+const SEMANTIC_TEXT_ATTRS = new Set([
+  'data-node-label', 'data-node-sublabel', 'data-node-context', 'data-node-tag',
+  'data-node-detail', 'data-edge-label', 'data-edge-detail', 'aria-label',
+]);
 
 const AUTHOR_ALLOWED_ATTRS = new Set([
   // Root & structural
@@ -784,7 +788,7 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
           supportedFixes: [`keep only one "${name}" attribute on <${canonicalTag}>`],
         }));
       }
-      if (DANGEROUS_SCHEME_RE.test(value)) {
+      if (!SEMANTIC_TEXT_ATTRS.has(name) && DANGEROUS_SCHEME_RE.test(value)) {
         fail(makeDiagnostic('canvas/disallowed-url', `Disallowed URI scheme in "${name}" on <${canonicalTag}>.`, {
           location,
           evidence: { element: canonicalTag, attribute: name },
@@ -799,9 +803,7 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
           supportedFixes: ['remove control character entities (e.g. &#x1;..&#x1F;) from SVG attributes'],
         }));
       }
-      if (name !== 'data-node-label' && name !== 'data-node-sublabel' && name !== 'data-node-context'
-        && name !== 'data-node-detail' && name !== 'data-edge-label' && name !== 'data-edge-detail'
-        && name !== 'aria-label' && NON_FINITE_RE.test(value)) {
+      if (!SEMANTIC_TEXT_ATTRS.has(name) && NON_FINITE_RE.test(value)) {
         fail(makeDiagnostic('canvas/non-finite-value', `Attribute "${name}" on <${canonicalTag}> contains a non-finite token.`, {
           location,
           evidence: { element: canonicalTag, attribute: name, value },
@@ -854,6 +856,8 @@ function validateAndCollectTree(svgNode, { mode, budgets, locate }) {
           }));
         }
         authorIds.set(trimmed, { tag: canonicalTag, node, location });
+        attrs.set(name, trimmed);
+        continue;
       } else if (name === 'class') {
         const tokens = value.trim().split(/\s+/).filter(Boolean);
         const bad = tokens.find((token) => !ALLOWED_SEMANTIC_CLASSES.has(token));
@@ -1615,13 +1619,16 @@ function buildRootCompiledAttrs(root, viewBox, meta, qualityProfile) {
   const attrs = new Map();
   attrs.set('xmlns', SVG_NS);
   attrs.set('viewBox', `${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`);
-  if (root.attrs.has('preserveAspectRatio')) {
-    attrs.set('preserveAspectRatio', root.attrs.get('preserveAspectRatio'));
+  const hostEntries = svgRootAttrEntries(meta || {}, qualityProfile);
+  const hostReserved = new Set(['xmlns', 'viewBox', 'id', 'data-diagram-type', ...hostEntries.map(([name]) => name)]);
+  // Preserve validated author root presentation/transform attributes (fill, stroke, font-family, etc.).
+  for (const [name, value] of root.attrs.entries()) {
+    if (!hostReserved.has(name)) attrs.set(name, value);
   }
   attrs.set('data-diagram-type', 'canvas');
 
   // Consume unescaped Host root entries from svgRootAttrEntries() to prevent double-escaping.
-  for (const [name, value] of svgRootAttrEntries(meta || {}, qualityProfile)) {
+  for (const [name, value] of hostEntries) {
     attrs.set(name, value);
   }
   return attrs;
@@ -1671,7 +1678,12 @@ export function sanitizeCanvasSvg(svgSource, { meta, qualityProfile, budgets = C
 export function inspectCompiledCanvasSvg(svgSource, { budgets = CANVAS_BUDGETS } = {}) {
   const locate = buildLineIndex(typeof svgSource === 'string' ? svgSource : '');
   const svgNode = parseSingleSvgDocument(svgSource, budgets, locate);
-  const { root, viewBox, stats } = validateAndCollectTree(svgNode, { mode: 'compiled', budgets, locate });
+  // Host injects root <title>/<desc> plus up to one <title> per semantic node.
+  const compiledBudgets = {
+    ...budgets,
+    maxElements: budgets.maxElements + budgets.maxSemanticNodes + 2,
+  };
+  const { root, viewBox, stats } = validateAndCollectTree(svgNode, { mode: 'compiled', budgets: compiledBudgets, locate });
   if (root.attrs.get('data-diagram-type') !== 'canvas') {
     fail(makeDiagnostic('canvas/missing-root-marker', 'Compiled canvas <svg> must declare data-diagram-type="canvas".', {
       location: root.location,

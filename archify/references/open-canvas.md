@@ -72,7 +72,7 @@ Author at least these 3 attributes so Focus, Reach, Route Probe, Node Finder, an
 
 ## Real-Browser Geometry Gate & Repair Guide
 
-`finalize canvas` runs Chromium across 4 Light + 2 Dark viewports (`1024x768`, `1280x720`, `1440x900`, `1920x1080`) and blocks on:
+`finalize canvas` runs Chromium across 4 Light + 2 Dark viewports (`1440x900`, `1600x1000`, `1920x1080`, `2048x1320`; Dark checked at `1440x900` and `2048x1320`) and blocks on:
 
 | Diagnostic Code | Meaning | How to Fix |
 |---|---|---|

@@ -5,6 +5,7 @@ import {
   sanitizeCanvasSvg,
   validateCanvasPathData,
 } from '../archify/renderers/canvas/sanitize.mjs';
+import { checkCanvasOutputHtml } from '../archify/renderers/canvas/check-canvas.mjs';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { CANVAS_BUDGETS, extractCssUrls } from '../archify/renderers/shared/svg-policy.mjs';
 
@@ -240,4 +241,43 @@ test('audit regressions: quoted url() with paren, decoded XML 1.0 control chars,
     { meta: BASE_META },
   );
   assert.match(trimmed.svg, /data-edge-from="a" data-edge-to="b"/);
+});
+
+test('CodeRabbit regressions: root presentation attrs preserved, semantic Data: label allowed, padded id rewritten, compiled budget headroom, and duplicate <svg> rejected', () => {
+  // Root presentation attrs + semantic "Data: Redis" label + padded id=" grad "
+  const src = `<svg viewBox="0 0 500 300" fill="var(--text)" font-family="Inter, sans-serif">
+    <defs>
+      <linearGradient id=" grad " x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="var(--frontend-stroke)"/>
+        <stop offset="100%" stop-color="var(--backend-stroke)"/>
+      </linearGradient>
+    </defs>
+    <g data-node-id="redis">
+      <rect x="40" y="40" width="160" height="60" rx="8" fill="url(#grad)"/>
+      <text x="120" y="75" text-anchor="middle" font-size="14">Data: Redis</text>
+    </g>
+  </svg>`;
+  const res = sanitizeCanvasSvg(src, { meta: BASE_META });
+  assert.match(res.svg, /fill="var\(--text\)"/);
+  assert.match(res.svg, /font-family="Inter, sans-serif"/);
+  assert.match(res.svg, /id="cv-0"/);
+  assert.match(res.svg, /fill="url\(#cv-0\)"/);
+  assert.match(res.svg, /data-node-label="Data: Redis"/);
+  // Compiled inspection must also pass with "Data: Redis" in data-node-label & aria-label
+  const inspected = inspectCompiledCanvasSvg(res.svg);
+  assert.equal(inspected.stats.semanticNodes, 1);
+
+  // Compiled inspection allows Host-injected <title>/<desc> headroom at exact maxElements budget
+  const tightBudgets = { ...CANVAS_BUDGETS, maxElements: 4 };
+  const exact = sanitizeCanvasSvg(
+    '<svg viewBox="0 0 400 300"><g data-node-id="a"><rect x="10" y="10" width="80" height="40"/><text x="50" y="34">Hi</text></g></svg>',
+    { meta: BASE_META, budgets: tightBudgets },
+  );
+  assert.equal(inspectCompiledCanvasSvg(exact.svg, { budgets: tightBudgets }).stats.semanticNodes, 1);
+
+  // checkCanvasOutputHtml rejects duplicate top-level <svg> blocks
+  const dupHtml = `<!doctype html><html><body><div class="diagram-container">${exact.svg}</div><svg viewBox="0 0 10 10"></svg></body></html>`;
+  const checkRes = checkCanvasOutputHtml(dupHtml);
+  assert.equal(checkRes.ok, false);
+  assert.ok(checkRes.diagnostics.some((d) => d.code === 'canvas/single-svg'));
 });

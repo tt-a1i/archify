@@ -170,20 +170,23 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     const units = grad.getAttribute('gradientUnits') || 'objectBoundingBox';
     let px = localPoint.x;
     let py = localPoint.y;
-    if (units === 'objectBoundingBox') {
+    const isBbox = units === 'objectBoundingBox';
+    if (isBbox) {
       const host = typeof shape.getBBox === 'function' ? shape : shape.closest('text');
       const bb = host ? host.getBBox() : { x: 0, y: 0, width: 0, height: 0 };
       if (!(bb.width > 0 && bb.height > 0)) return interpolateStops(grad, 0.5);
       px = (localPoint.x - bb.x) / bb.width;
       py = (localPoint.y - bb.y) / bb.height;
     }
-    const span = units === 'objectBoundingBox' ? 1 : 100;
+    const spanX = isBbox ? 1 : view.width;
+    const spanY = isBbox ? 1 : view.height;
+    const spanR = isBbox ? 1 : Math.hypot(view.width, view.height) / Math.SQRT2;
     const tag = grad.tagName.toLowerCase();
     if (tag === 'lineargradient') {
-      const x1 = parseCoord(grad.getAttribute('x1'), 0, span);
-      const y1 = parseCoord(grad.getAttribute('y1'), 0, span);
-      const x2 = parseCoord(grad.getAttribute('x2'), units === 'objectBoundingBox' ? 1 : span, span);
-      const y2 = parseCoord(grad.getAttribute('y2'), 0, span);
+      const x1 = parseCoord(grad.getAttribute('x1'), isBbox ? 0 : view.x, spanX);
+      const y1 = parseCoord(grad.getAttribute('y1'), isBbox ? 0 : view.y, spanY);
+      const x2 = parseCoord(grad.getAttribute('x2'), isBbox ? 1 : view.x + view.width, spanX);
+      const y2 = parseCoord(grad.getAttribute('y2'), isBbox ? 0 : view.y, spanY);
       const dx = x2 - x1;
       const dy = y2 - y1;
       const lenSq = dx * dx + dy * dy;
@@ -191,9 +194,9 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
       return interpolateStops(grad, t);
     }
     if (tag === 'radialgradient') {
-      const cx = parseCoord(grad.getAttribute('cx'), units === 'objectBoundingBox' ? 0.5 : 50, span);
-      const cy = parseCoord(grad.getAttribute('cy'), units === 'objectBoundingBox' ? 0.5 : 50, span);
-      const r = parseCoord(grad.getAttribute('r'), units === 'objectBoundingBox' ? 0.5 : 50, span);
+      const cx = parseCoord(grad.getAttribute('cx'), isBbox ? 0.5 : view.x + view.width * 0.5, spanX);
+      const cy = parseCoord(grad.getAttribute('cy'), isBbox ? 0.5 : view.y + view.height * 0.5, spanY);
+      const r = parseCoord(grad.getAttribute('r'), isBbox ? 0.5 : spanR * 0.5, spanR);
       const dist = Math.hypot(px - cx, py - cy);
       const t = r > 1e-9 ? dist / r : 1;
       return interpolateStops(grad, t);
@@ -825,52 +828,64 @@ export function inspectCanvasGeometry(svg, container, showcase, visible) {
     }
   }
 
-  // 4. Line-level Text Overlap via spatial grid
+  // 4. Line-level Text Overlap via bounded spatial grid (prevents OOM on extreme scales)
   const cellSize = 64;
+  const maxCellsPerLine = 4096;
   const grid = new Map();
+  const oversizedIndices = [];
   const seenPairs = new Set();
+
+  function checkLinePair(i, otherIndex) {
+    const pairKey = otherIndex < i ? `${otherIndex}:${i}` : `${i}:${otherIndex}`;
+    if (seenPairs.has(pairKey)) return;
+    seenPairs.add(pairKey);
+    const entry = allMeasuredLines[i];
+    const other = allMeasuredLines[otherIndex];
+    const ow = Math.min(entry.box.right, other.box.right) - Math.max(entry.box.left, other.box.left);
+    const oh = Math.min(entry.box.bottom, other.box.bottom) - Math.max(entry.box.top, other.box.top);
+    if (ow > tolerance && oh > tolerance) {
+      overlapFailed = true;
+      issues.push({
+        code: 'canvas/text-overlap',
+        severity: 'error',
+        message: `Text ${JSON.stringify(entry.item.label)} overlaps ${JSON.stringify(other.item.label)} (${round(ow)}x${round(oh)} SVG units).`,
+        subject: { diagramType: 'canvas', ...(entry.item.ownerId ? { id: entry.item.ownerId } : {}), element: 'text', role: entry.item.role },
+        evidence: {
+          label: entry.item.label,
+          otherLabel: other.item.label,
+          ...entry.item.loc,
+          coordinateUnit: 'svg',
+          textBox: entry.textBox,
+          otherTextBox: other.textBox,
+          overlapWidth: round(ow),
+          overlapHeight: round(oh),
+          confidence: 'high',
+          method: 'glyph-line-grid',
+        },
+        supportedFixes: ['increase line spacing or separate the overlapping labels so text boxes do not intersect'],
+      });
+    }
+  }
+
   for (let i = 0; i < allMeasuredLines.length; i += 1) {
     const entry = allMeasuredLines[i];
     const x0 = Math.floor(entry.box.left / cellSize);
     const x1 = Math.floor(entry.box.right / cellSize);
     const y0 = Math.floor(entry.box.top / cellSize);
     const y1 = Math.floor(entry.box.bottom / cellSize);
+    const cellSpan = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (!Number.isFinite(cellSpan) || cellSpan > maxCellsPerLine) {
+      for (let prev = 0; prev < i; prev += 1) checkLinePair(i, prev);
+      oversizedIndices.push(i);
+      continue;
+    }
+    for (let oi = 0; oi < oversizedIndices.length; oi += 1) checkLinePair(i, oversizedIndices[oi]);
     for (let gx = x0; gx <= x1; gx += 1) {
       for (let gy = y0; gy <= y1; gy += 1) {
         const key = `${gx},${gy}`;
         const bucket = grid.get(key);
         if (bucket) {
-          for (let bi = 0; bi < bucket.length; bi += 1) {
-            const otherIndex = bucket[bi];
-            const pairKey = otherIndex < i ? `${otherIndex}:${i}` : `${i}:${otherIndex}`;
-            if (seenPairs.has(pairKey)) continue;
-            seenPairs.add(pairKey);
-            const other = allMeasuredLines[otherIndex];
-            const ow = Math.min(entry.box.right, other.box.right) - Math.max(entry.box.left, other.box.left);
-            const oh = Math.min(entry.box.bottom, other.box.bottom) - Math.max(entry.box.top, other.box.top);
-            if (ow > tolerance && oh > tolerance) {
-              overlapFailed = true;
-              issues.push({
-                code: 'canvas/text-overlap',
-                severity: 'error',
-                message: `Text ${JSON.stringify(entry.item.label)} overlaps ${JSON.stringify(other.item.label)} (${round(ow)}x${round(oh)} SVG units).`,
-                subject: { diagramType: 'canvas', ...(entry.item.ownerId ? { id: entry.item.ownerId } : {}), element: 'text', role: entry.item.role },
-                evidence: {
-                  label: entry.item.label,
-                  otherLabel: other.item.label,
-                  ...entry.item.loc,
-                  coordinateUnit: 'svg',
-                  textBox: entry.textBox,
-                  otherTextBox: other.textBox,
-                  overlapWidth: round(ow),
-                  overlapHeight: round(oh),
-                  confidence: 'high',
-                  method: 'glyph-line-grid',
-                },
-                supportedFixes: ['increase line spacing or separate the overlapping labels so text boxes do not intersect'],
-              });
-            }
-          }
+          for (let bi = 0; bi < bucket.length; bi += 1) checkLinePair(i, bucket[bi]);
           bucket.push(i);
         } else {
           grid.set(key, [i]);

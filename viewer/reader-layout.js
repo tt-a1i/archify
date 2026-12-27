@@ -91,11 +91,17 @@
         var nodeMinimum = null;
         var edgeMinimum = null;
         var selectors = canvasMode
-          ? 'text'
+          ? 'text, tspan'
           : 'text[data-node-label], text[data-boundary-label], text[data-detail="context"], g[data-detail="context"] text';
         Array.from(svg.querySelectorAll(selectors)).forEach(function (text) {
           if (text.getAttribute('data-detail') === 'fine' || text.closest('[data-detail="fine"]')) return;
-          if (canvasMode && (text.getAttribute('data-decoration') === 'true' || text.closest('[data-decoration="true"]'))) return;
+          if (canvasMode) {
+            if (text.getAttribute('data-decoration') === 'true' || text.closest('[data-decoration="true"]')) return;
+            var hasDirectText = Array.prototype.some.call(text.childNodes, function (c) {
+              return c.nodeType === 3 && (c.nodeValue || '').trim().length > 0;
+            });
+            if (!hasDirectText) return;
+          }
           var sourceFontPx = parseFloat(text.getAttribute('font-size') || window.getComputedStyle(text).fontSize || '');
           if (!Number.isFinite(sourceFontPx)) return;
           if (canvasMode) {

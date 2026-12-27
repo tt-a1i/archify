@@ -1,6 +1,26 @@
 import { createHash } from 'node:crypto';
+import { parse } from '../../shared/vendor/html-parser.mjs';
 import { extractCanonicalSvg } from '../shared/svg-bake.mjs';
 import { inspectCompiledCanvasSvg } from './sanitize.mjs';
+
+function countTopLevelSvgs(html) {
+  const doc = parse(html, { sourceCodeLocationInfo: true });
+  let count = 0;
+  let allClosed = true;
+  const stack = [doc];
+  while (stack.length) {
+    const node = stack.pop();
+    if (node.tagName === 'svg') {
+      count += 1;
+      if (!node.sourceCodeLocation?.endTag) allClosed = false;
+      continue;
+    }
+    if (node.childNodes) {
+      for (let i = node.childNodes.length - 1; i >= 0; i -= 1) stack.push(node.childNodes[i]);
+    }
+  }
+  return { count, allClosed };
+}
 
 export function checkCanvasOutputHtml(html, { file = '<memory>', artifact } = {}) {
   const checks = [];
@@ -11,20 +31,37 @@ export function checkCanvasOutputHtml(html, { file = '<memory>', artifact } = {}
 
   let svgBlock = null;
   let singleSvgOk = false;
-  try {
-    // Count top-level SVGs inside .diagram-container (and overall body).
-    svgBlock = extractCanonicalSvg(html);
-    singleSvgOk = Boolean(svgBlock);
-  } catch (error) {
+  const { count: svgCount, allClosed } = countTopLevelSvgs(html);
+  if (svgCount !== 1 || !allClosed) {
     diagnostics.push({
-      code: 'canvas/missing-svg',
+      code: 'canvas/single-svg',
       severity: 'error',
-      message: error.message,
+      message: svgCount === 1 && !allClosed
+        ? 'Found 1 <svg> block(s); root <svg> is not closed.'
+        : `Expected exactly 1 top-level <svg> block in canvas HTML, found ${svgCount}.`,
       subject: { diagramType: 'canvas', file },
-      supportedFixes: ['render the canvas artifact through archify render/deliver/finalize'],
+      evidence: { svgCount, allClosed },
+      supportedFixes: ['render the canvas artifact through archify render/deliver/finalize with a single <svg> root'],
     });
+  } else {
+    try {
+      svgBlock = extractCanonicalSvg(html);
+      singleSvgOk = Boolean(svgBlock);
+    } catch (error) {
+      diagnostics.push({
+        code: 'canvas/missing-svg',
+        severity: 'error',
+        message: error.message,
+        subject: { diagramType: 'canvas', file },
+        supportedFixes: ['render the canvas artifact through archify render/deliver/finalize'],
+      });
+    }
   }
-  addCheck('single_svg', singleSvgOk, [singleSvgOk ? 'found 1 canonical <svg> block' : 'canonical <svg> block missing or unclosed']);
+  addCheck('single_svg', singleSvgOk, [
+    singleSvgOk
+      ? 'found 1 canonical <svg> block'
+      : (svgCount === 1 && !allClosed ? 'found 1 <svg> block(s); root <svg> is not closed' : `found ${svgCount} <svg> block(s)`),
+  ]);
 
   let profile = 'standard';
   let metrics = {

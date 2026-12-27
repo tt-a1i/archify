@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import { throwDiagnosticError } from '../shared/diagnostics.mjs';
+import { sameEntry } from '../shared/path-semantics.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import { sanitizeCanvasSvg } from './sanitize.mjs';
 
@@ -57,6 +58,6 @@ export function renderFile() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
   renderFile();
 }
