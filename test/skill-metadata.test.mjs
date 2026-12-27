@@ -174,7 +174,8 @@ test('Architecture drafts default to semantic macro-grid, clean domain boundarie
   assert.match(arch, /"layout":\s*\{"mode":\s*"grid"\}/);
   assert.match(arch, /2–3 clean, non-overlapping rectangular `boundaries`/i);
   assert.match(arch, /leave external actors outside/i);
-  assert.match(arch, /`layout:\s*\{"mode":\s*"auto"\}` only as a fallback/i);
+  assert.match(arch, /do not choose `mode: "auto"` for fresh drafts/i);
+  assert.doesNotMatch(arch, /in compact `build` patches that omit `layout`, omit `row`\/`col`/i);
   assert.match(arch, /long route paths or extra qualifiers into `detail`/i);
   const composition = section(defaults, '## Composition and meaning');
   assert.doesNotMatch(composition, /runtime, or persistence facts/i);
@@ -208,9 +209,10 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /Semantic Honesty Rule.*NEVER move a normal step \(such as progress reporting or normal completion\) into the `EX` exception lane or rename a lane to evade a geometry crossing\./);
 });
 
-test('repository layout defaults distinguish compact build patches from native finalize inputs', () => {
+test('repository layout defaults unify Architecture macro-grid across compact and native authoring', () => {
   const compact = section(repositoryAuthoring, '## Compact graphs');
-  assert.match(compact, /compact Architecture patch.*"mode": "auto".*omit `row` and `col`/i);
+  assert.match(compact, /compact Architecture patch without `layout`.*integer `row` and `col`.*"mode": "grid"/i);
+  assert.doesNotMatch(compact, /compact Architecture patch.*omit `row` and `col`/i);
   assert.match(compact, /compact Workflow v2 patch without `layout`.*integer `col`.*preserves explicit `lane` \+ `col`.*omitting `col`.*"mode": "auto"/i);
   const native = section(repositoryAuthoring, '## Author from evidence');
   assert.match(native, /full native JSON.*`finalize`.*Architecture.*`layout.mode: "grid"`.*`row`.*`col`/i);
