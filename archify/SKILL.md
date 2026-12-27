@@ -10,7 +10,7 @@ description: >-
   [archify explainer: proactive].
 license: Apache-2.0
 metadata:
-  version: "3.4"
+  version: "3.5"
   author: tt-a1i
 ---
 
