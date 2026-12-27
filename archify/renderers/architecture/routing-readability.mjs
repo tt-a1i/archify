@@ -18,6 +18,7 @@ export function improveReadability(resolvedRoutes, {
   options: {
     interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
     readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+    spaciousLabels = false, alignFacingCorridors = false,
   },
   operations: {
     routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
@@ -81,12 +82,40 @@ export function improveReadability(resolvedRoutes, {
       const others = resolvedRoutes.filter((entry) => entry !== first && entry !== second);
       const firstGeometry = connectionGeometry(conn, firstSides);
       const secondGeometry = connectionGeometry(second.conn, secondSides);
-      if (firstGeometry.crowded || secondGeometry.crowded) continue;
+      if (!alignFacingCorridors && (firstGeometry.crowded || secondGeometry.crowded)) continue;
+      const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
+      const low = Math.max(firstGeometry.from[origin], firstGeometry.to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
+      const high = Math.min(firstGeometry.from[origin] + firstGeometry.from[size],
+        firstGeometry.to[origin] + firstGeometry.to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
+      if (alignFacingCorridors && high < low) continue;
+      const minPairGap = portSpacing(conn, second.conn) - 0.0001;
+      if (alignFacingCorridors && high - low < minPairGap) continue;
       const previousLabels = state.reservedLabels;
       let improved = false;
       state.reservedLabels = state.reservedLabels.filter((entry) => entry.conn !== conn && entry.conn !== second.conn);
       try {
-        const lanes = (geometry) => [...new Set([geometry.start[axis], geometry.end[axis]])];
+        const clamp = (value) => Math.min(high, Math.max(low, value));
+        const mid = (low + high) / 2;
+        const occupiedCuts = (relation, sides) => {
+          if (!alignFacingCorridors) return [];
+          const cuts = [];
+          for (const other of others) {
+            const otherSides = selectedSides.get(other.conn);
+            const spacing = portSpacing(relation, other.conn);
+            for (const [id, side, point] of [
+              [other.conn.from, otherSides.fromSide, other.points[0]],
+              [other.conn.to, otherSides.toSide, other.points.at(-1)],
+            ]) {
+              if ((id === relation.from && side === sides.fromSide) || (id === relation.to && side === sides.toSide)) {
+                cuts.push(point[axis] - spacing, point[axis] + spacing);
+              }
+            }
+          }
+          return cuts.filter((lane) => lane >= low && lane <= high);
+        };
+        const lanes = (relation, geometry, sides) => alignFacingCorridors
+          ? [...new Set([geometry.start[axis], geometry.end[axis], low, high, mid, ...occupiedCuts(relation, sides)].map(clamp))]
+          : [...new Set([geometry.start[axis], geometry.end[axis]])];
         const direct = (geometry, lane) => {
           const start = [...geometry.start];
           const end = [...geometry.end];
@@ -99,8 +128,9 @@ export function improveReadability(resolvedRoutes, {
         let best = null;
         let bestCost = readabilityCost(conn, first, [...others, second])
           + readabilityCost(second.conn, second, [...others, first]);
-        for (const firstLane of lanes(firstGeometry)) {
-          for (const secondLane of lanes(secondGeometry)) {
+        for (const firstLane of lanes(conn, firstGeometry, firstSides)) {
+          for (const secondLane of lanes(second.conn, secondGeometry, secondSides)) {
+            if (alignFacingCorridors && Math.abs(firstLane - secondLane) < minPairGap) continue;
             planningMetrics.reciprocalCandidateCount += 1;
             const firstRoute = { conn, ...direct(firstGeometry, firstLane) };
             const secondRoute = { conn: second.conn, ...direct(secondGeometry, secondLane) };
@@ -111,7 +141,8 @@ export function improveReadability(resolvedRoutes, {
               const geometry = entry.conn === conn ? firstGeometry : secondGeometry;
               if (!portHasCornerClearance(geometry.from, geometry.fromSide, entry.points[0])
                   || !portHasCornerClearance(geometry.to, geometry.toSide, entry.points.at(-1))) return false;
-              return routeIsClear(entry.conn, entry, geometry, [...others, candidates[1 - index]]);
+              const checkGeometry = alignFacingCorridors ? { ...geometry, crowded: false } : geometry;
+              return routeIsClear(entry.conn, entry, checkGeometry, [...others, candidates[1 - index]]);
             })) continue;
             const firstRect = labelRectFor?.(conn, firstRoute.points, {
               routes: [...others.map((entry) => entry.points), ...candidates.map((entry) => entry.points)],
@@ -227,7 +258,7 @@ export function improveReadability(resolvedRoutes, {
         const rect = {
           relation: conn,
           label: conn.label,
-          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline]),
+          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline], { spacious: spaciousLabels }),
         };
         if ([...components.values()].some((component) => rectsOverlap(rect, component, 2))
             || !labelClears(rect, conn, routes, labels, labelInBounds)) return false;
@@ -373,14 +404,44 @@ export function improveReadability(resolvedRoutes, {
         const otherLabels = state.reservedLabels.filter((label) => label.conn !== conn);
         const crossingsBefore = crossingCount(conn, entry.points, others);
         const sidesOf = (relation) => (relation === conn ? sides : selectedSides.get(relation));
-        for (const lane of new Set([start[axis], end[axis], (start[axis] + end[axis]) / 2, (low + high) / 2].map(clamp))) {
+        const mid = (low + high) / 2;
+        const currentSides = selectedSides.get(conn);
+        const facingZ = alignFacingCorridors && entry.points.length === 4
+          && currentSides?.fromSide === facing.fromSide && currentSides?.toSide === facing.toSide;
+        const occupiedCuts = [];
+        if (facingZ) {
+          for (const other of others) {
+            const otherSides = selectedSides.get(other.conn);
+            const spacing = portSpacing(conn, other.conn);
+            for (const [id, side, point] of [
+              [other.conn.from, otherSides.fromSide, other.points[0]],
+              [other.conn.to, otherSides.toSide, other.points.at(-1)],
+            ]) {
+              if ((id === conn.from && side === sides.fromSide) || (id === conn.to && side === sides.toSide)) {
+                occupiedCuts.push(point[axis] - spacing, point[axis] + spacing);
+              }
+            }
+          }
+        }
+        const candidateLanes = facingZ
+          ? [
+            start[axis], end[axis], (start[axis] + end[axis]) / 2, mid,
+            entry.points[0][axis], entry.points.at(-1)[axis], low, high,
+            ...occupiedCuts.filter((lane) => lane > low && lane < high)
+              .sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b),
+          ]
+          : [start[axis], end[axis], (start[axis] + end[axis]) / 2, mid];
+        const checkGeometry = facingZ ? { ...geometry, crowded: false } : geometry;
+        for (const lane of new Set(candidateLanes.map(clamp))) {
           const points = [[...start], [...end]];
           points[0][axis] = lane;
           points[1][axis] = lane;
           const routed = { conn, points, d: roundedRoute(points) };
           if (!points.every(withinScene)
+              || !portHasCornerClearance(from, sides.fromSide, points[0])
+              || !portHasCornerClearance(to, sides.toSide, points[1])
               || !endpointSlotsClear([routed], others, sidesOf)
-              || !routeIsClear(conn, routed, geometry, others)
+              || !routeIsClear(conn, routed, checkGeometry, others)
               || !routeClearsReservedLabels(conn, points)
               || crossingCount(conn, points, others) > crossingsBefore) continue;
           const rect = labelRectFor?.(conn, points, {
