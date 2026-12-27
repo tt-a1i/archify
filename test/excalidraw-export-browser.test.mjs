@@ -68,6 +68,7 @@ test('offline Excalidraw downloads match the CLI under live theme, preset and fo
   const selector = '#export-menu [data-format="excalidraw"]';
   async function download(html, theme, preset, filename) {
     assert.equal(await run(`Archify.preset.apply('${preset}')`), true);
+    await run('Archify.layoutStability.whenStable()');
     await click('#btn-export');
     assert.equal(await run(`document.querySelector('${selector} strong').textContent`), 'Excalidraw (.excalidraw)');
     await click(selector);

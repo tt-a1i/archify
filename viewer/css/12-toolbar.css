@@ -383,16 +383,10 @@ html[data-theme="light"] .page-feedback-star-pill {
 html[data-theme="light"] .page-feedback-star-tip {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
 }
-.page-feedback-star-tip strong {
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text);
-}
 .page-feedback-star-tip span {
-  font-size: 0.71875rem;
+  font-size: 0.75rem;
   line-height: 1.45;
-  color: var(--text-muted);
+  color: var(--text);
 }
 .page-feedback-star-wrap:is(:hover, :focus-within) .page-feedback-star-tip {
   opacity: 1;

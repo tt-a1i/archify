@@ -109,7 +109,6 @@ const stageLabelsFor = (locale) => ({
   feedbackStarPrompt: translateMessage(locale, 'viewer.feedback.starPrompt'),
   feedbackStar: translateMessage(locale, 'viewer.feedback.star'),
   feedbackStarLabel: translateMessage(locale, 'viewer.feedback.starLabel'),
-  feedbackStarTitle: translateMessage(locale, 'viewer.feedback.starTitle'),
   feedbackStarBody: translateMessage(locale, 'viewer.feedback.starBody'),
   themeDark: translateMessage(locale, 'viewer.theme.dark'),
   themeLight: translateMessage(locale, 'viewer.theme.light'),
@@ -370,7 +369,7 @@ body.is-presenting{padding:0;overflow:hidden}
   <footer class="stage-feedback" aria-label="${escapeHtml(labels.feedbackLabel)}">
     <a class="stage-feedback-brand" href="https://archify.si" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-mark" aria-hidden="true"></span><span class="stage-feedback-words"><span class="stage-feedback-name">Archify <span class="stage-feedback-domain">· archify.si</span></span><span class="stage-feedback-tagline">${escapeHtml(labels.feedbackTagline)}</span></span></a>
     <div class="stage-feedback-actions">
-    <span class="stage-star-wrap"><a class="stage-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(labels.feedbackStarLabel)}" aria-describedby="stage-star-tip"><span class="stage-gh" aria-hidden="true"></span><span class="stage-star-prompt">${escapeHtml(labels.feedbackStarPrompt)}</span><span class="stage-star-pill"><span class="stage-star-icon" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackStar)}</span><span class="stage-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="stage-star-tip" id="stage-star-tip" role="tooltip"><strong>${escapeHtml(labels.feedbackStarTitle)}</strong><span>${escapeHtml(labels.feedbackStarBody)}</span></span></span>
+    <span class="stage-star-wrap"><a class="stage-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(labels.feedbackStarLabel)}" aria-describedby="stage-star-tip"><span class="stage-gh" aria-hidden="true"></span><span class="stage-star-prompt">${escapeHtml(labels.feedbackStarPrompt)}</span><span class="stage-star-pill"><span class="stage-star-icon" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackStar)}</span><span class="stage-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="stage-star-tip" id="stage-star-tip" role="tooltip"><span>${escapeHtml(labels.feedbackStarBody)}</span></span></span>
     <details class="stage-feedback-menu" data-feedback-menu>
       <summary class="stage-feedback-btn"><span class="stage-feedback-icon" data-icon="chat" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackTrigger)}</span></summary>
       <div class="stage-feedback-popover" role="menu" aria-label="${escapeHtml(labels.feedbackTrigger)}">

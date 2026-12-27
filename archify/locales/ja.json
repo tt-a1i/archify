@@ -226,7 +226,6 @@
   "viewer.feedback.starPrompt": "無料・オープンソース",
   "viewer.feedback.star": "Star で応援",
   "viewer.feedback.starLabel": "GitHub で Archify にスターを付ける",
-  "viewer.feedback.starTitle": "100% ローカル・オープンソース",
   "viewer.feedback.starBody": "この図が役立ったら、GitHub の Star が開発の励みになります",
   "viewer.guide.facts": "{nodes} · {relationships}",
   "viewer.guide.fact.node.one": "{count} 個のセマンティックノード",

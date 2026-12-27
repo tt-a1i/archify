@@ -226,7 +226,6 @@
   "viewer.feedback.starPrompt": "开源免费",
   "viewer.feedback.star": "点亮 Star",
   "viewer.feedback.starLabel": "在 GitHub 给 Archify 点 Star",
-  "viewer.feedback.starTitle": "100% 本地离线 · 免费开源",
   "viewer.feedback.starBody": "如果这张图帮到了你，一颗 Star 是对作者最好的鼓励",
   "viewer.guide.facts": "{nodes} · {relationships}",
   "viewer.guide.fact.node.one": "{count} 个语义节点",
