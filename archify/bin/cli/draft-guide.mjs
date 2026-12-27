@@ -95,7 +95,7 @@ function bounds(min, max) {
   return min == null && max == null ? '' : `[${min ?? ''}..${max ?? ''}]`;
 }
 
-function schemaSummary({ schema, definitions }) {
+function schemaSummary({ type, schema, definitions }) {
   // Queue each referenced shape once, including references inside other definitions.
   const used = new Map();
   function shape(node, defs) {
@@ -111,7 +111,7 @@ function schemaSummary({ schema, definitions }) {
       const fields = [];
       for (const [key, child] of Object.entries(node.properties)) {
         const required = node.required?.includes(key);
-        if (!required && advancedFields.has(key)) continue;
+        if (!required && advancedFields.has(key) && !(type === 'architecture' && key === 'icon')) continue;
         const value = shape(child, defs);
         if (value || required) fields.push(`${key}${required ? '' : '?'}: ${value || 'object'}`);
       }

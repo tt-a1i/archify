@@ -85,30 +85,38 @@ export function cardLineLayout(height, sublabel, tag) {
 // A title-anchored tile leaves the full next line available on tall cards.
 // Choose one column for all secondary rows, including the fine-detail tag.
 export function nodeLabelLayout(node, fonts, {
-  alignRows = false, wrapTitle = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node),
+  alignRows = false, wrapTitle = false, icon = node.icon, maxTileScale = null, drilldowns = resolveNodeDrilldowns(node),
+  spaciousTile = false,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
   const center = height / 2;
   const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const canStack = !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
+  const useSpaciousTile = spaciousTile && icon !== 'none' && !step && height >= 68 && width >= 176;
+  const canStack = !useSpaciousTile && !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
-  const tileScale = Math.min(maxTileScale, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
+  const spaciousScale = 36 / SIGIL_BADGE_SIZE;
+  const tileScale = useSpaciousTile
+    ? Math.min(maxTileScale ?? spaciousScale, spaciousScale)
+    : Math.min(maxTileScale ?? 1, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
-  const padding = Math.max(3, Math.round(8 * tileScale));
+  const padding = useSpaciousTile ? 12 : Math.max(3, Math.round(8 * tileScale));
   const x = icon === 'none' && !step ? Math.min(12, width / 6)
-    : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
+    : useSpaciousTile ? padding + badgeSize + 12
+      : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
   function row(text, preferred, minimum, index, isTag = false, origin = x) {
-    const y = baselines[index];
+    const y = useSpaciousTile && lines === 2
+      ? center + (index === 0 ? -4.5 : 12.5)
+      : baselines[index];
     const cap = Math.max(minimum, preferred * scale);
     const top = y - cap * 1.1;
     // A detail-level change can re-centre the title or the title + context.
     const bottom = Math.max(y, index === 0 ? center + 4 : center + 12) + cap * 0.35;
     const right = Math.max(
-      Math.min(padding, 6),
+      useSpaciousTile ? padding : Math.min(padding, 6),
       index === 0 || top < 24 ? topInset : 0,
       drilldowns.length && bottom > height - 19 ? 20 + drilldownOffset : 0,
     );

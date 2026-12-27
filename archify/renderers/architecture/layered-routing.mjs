@@ -5,7 +5,7 @@ import { frameBounds, layout, measureBoundaryTitle } from './architecture-bounda
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs';
 import { BYPASS_CLEARANCE, OUTLINE_RUN_GAP, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
-import { stationGaps } from './grid-metrics.mjs';
+import { gridStationGaps, stationGaps } from './grid-metrics.mjs';
 
 export { stationGaps };
 const outerGap = 24;
@@ -48,11 +48,12 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   const { width, height } = label;
   const straight = segments.length === 1;
   const results = [];
+  const gaps = obstacles.grid ? gridStationGaps : stationGaps;
   function tryAt(x, y, cost) {
     const box = rect(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
     if (box.left < 12 || box.right > obstacles.right || box.top < 12
         || obstacles.cards.some(c => near(c, box, 10))
-        || obstacles.borders.some(b => near(b, box, stationGaps.border))) return;
+        || obstacles.borders.some(b => near(b, box, gaps.border))) return;
     // A third track beside a request/reply pair can make either caption
     // look attached to the wrong shaft. Reserve the same gap on both sides.
     box.verticalTrackGap = paired && straight ? 10 : 8;
@@ -69,12 +70,12 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   }
   // Matching end insets put both captions on the same baseline and leave
   // the departure dot as much space as the opposing arrowhead.
-  const verticalStart = paired ? stationGaps.verticalTip : stationGaps.verticalStart;
+  const verticalStart = paired ? gaps.verticalTip : gaps.verticalStart;
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
     const horizontal = s.top === s.bottom;
-    const start = i === 0 ? (horizontal ? stationGaps.start : verticalStart) : 9;
-    const end = i + 1 === segments.length ? (horizontal ? stationGaps.tip : stationGaps.verticalTip) : 9;
+    const start = i === 0 ? (horizontal ? gaps.start : verticalStart) : 9;
+    const end = i + 1 === segments.length ? (horizontal ? gaps.tip : gaps.verticalTip) : 9;
     const half = (horizontal ? width : height) / 2;
     const min = horizontal ? s.left : s.top, max = horizontal ? s.right : s.bottom;
     const low = min + half + (s.forward ? start : end);
@@ -134,12 +135,13 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
   return results.filter(clearOfCorners).sort((a, b) => a.cost - b.cost);
 }
 
-function axisTracks(cards, horizontal) {
+function axisTracks(cards, horizontal, grid) {
   const tracks = new Set();
+  const offsets = horizontal ? (grid ? [26, 40, 54, 68] : [20, 35, 50, 65]) : (grid ? [26, 40, 54] : [20, 40, 54]);
   for (const c of cards) {
     const start = horizontal ? c.y : c.x;
     const end = horizontal ? c.bottom : c.x + c.width;
-    for (const d of (horizontal ? [20, 35, 50, 65] : [20, 40, 54])) {
+    for (const d of offsets) {
       tracks.add(start - d);
       tracks.add(end + d);
     }
@@ -195,7 +197,7 @@ function routes(a, b, label, scene, edge, paired) {
   // A grid pair has space reserved across its column. Keep wide
   // captions inside that column even when it sits against a frame.
   const pairOffset = paired && scene.grid
-    ? Math.max(a.width / 4, (label.width + stationGaps.border) / 2)
+    ? Math.max(a.width / 4, (label.width + gridStationGaps.border) / 2)
     : Math.round(a.width / 3);
   const preferred = paired ? -dy * pairOffset : 0;
   const sideOffset = paired && !dy ? dx * Math.min(faces[1], label.height / 2 + 4) : 0;
@@ -227,7 +229,7 @@ function routes(a, b, label, scene, edge, paired) {
         const source = c.left === a.x && c.top === a.y;
         const target = c.left === b.x && c.top === b.y;
         if ((i === 1 && source) || (i === points.length - 1 && target)) continue;
-        if (near(c, s, source || target ? 10 : scene.bypassClearance)) return;
+        if (near(c, s, !scene.grid && (source || target) ? 10 : scene.bypassClearance)) return;
       }
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
@@ -477,8 +479,8 @@ export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, f
     grid,
     bypassClearance: grid ? OUTLINE_RUN_GAP + 1 : BYPASS_CLEARANCE,
     peers,
-    xTracks: axisTracks(boxes.values(), false),
-    yTracks: axisTracks(rows, true),
+    xTracks: axisTracks(boxes.values(), false, grid),
+    yTracks: axisTracks(rows, true, grid),
   };
   if (outerLane) {
     scene.outerLane = {
