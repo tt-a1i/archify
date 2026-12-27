@@ -128,7 +128,8 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
     if (type === 'architecture') {
       assert.match(index, /\btone\?: nodeTone\b/);
       const openingParagraphs = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
-      assert.match(openingParagraphs, /compact `build` patches that omit `layout`, omit `row`\/`col`/);
+      assert.match(openingParagraphs, /compact `build` selects `"grid"` when every component has integer `row`\/`col`/);
+      assert.doesNotMatch(openingParagraphs, /compact `build` patches that omit `layout`, omit `row`\/`col`/);
     }
     if (type === 'workflow') {
       assert.doesNotMatch(text, /Only auto v2 accepts edge condition/i);
