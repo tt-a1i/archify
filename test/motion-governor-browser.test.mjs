@@ -467,29 +467,14 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       const rows=[];
       function record(name,selector) { rows.push({name,geometry:svg.querySelectorAll(selector).length,flows:svg.querySelectorAll('[data-ambient-flow-overlay]').length}); }
       Archify.intentTrace.show(from); record('intent','.intent-trace-flow'); Archify.intentTrace.clear();
-      Archify.routeProbe.begin({source:from}); Archify.routeProbe.choose(to); record('route','.route-probe-flow'); Archify.routeProbe.clear({updateUrl:false});
       Archify.focus.inspectRelationship(edge.getAttribute('data-edge-key'),{updateUrl:false}); record('relationship','.relationship-flow-pulse'); Archify.focus.clear({updateUrl:false});
-      Archify.routeProbe.begin({source:from}); Archify.routeProbe.choose(to);
-      const originalSnapshot=Archify.routeProbe.exportSnapshot(), authored=edge.querySelector('path[data-animate="edge"]'), flow=edge.querySelector('[data-ambient-flow-overlay]'), originalPath=authored.getAttribute('d');
-      let emptyRejected,exportError;
-      try {
-        authored.setAttribute('d','');
-        emptyRejected=Archify.routeProbe.exportSnapshot()===null;
-        try { await Archify.exportMenu.shareCard({variant:'route'}); }
-        catch(error) { exportError=String(error.message||error); }
-      } finally { authored.setAttribute('d',originalPath); }
-      const restoredSnapshot=Archify.routeProbe.exportSnapshot();
-      Archify.routeProbe.clear({updateUrl:false});
+      const flow=edge.querySelector('[data-ambient-flow-overlay]');
       return {initial,rows,grouped:edge.localName==='g'&&flow!==null,
-        originalValid:originalSnapshot!==null,emptyRejected,exportError,
-        decorationStillDrawable:flow.getTotalLength()>0,directDecorationRejected:!hasDrawableGeometry(flow),
-        restored:restoredSnapshot!==null&&JSON.stringify(restoredSnapshot)===JSON.stringify(originalSnapshot)};
+        decorationStillDrawable:flow.getTotalLength()>0,directDecorationRejected:!hasDrawableGeometry(flow)};
     })()`);
     assert.equal(copies.grouped,true); assert.ok(copies.initial>0);
-    assert.equal(copies.originalValid,true); assert.equal(copies.decorationStillDrawable,true);
-    assert.equal(copies.directDecorationRejected,true); assert.equal(copies.emptyRejected,true);
-    assert.match(copies.exportError,/Trace a route before exporting a Route Share Card/);
-    assert.equal(copies.restored,true);
+    assert.equal(copies.decorationStillDrawable,true);
+    assert.equal(copies.directDecorationRejected,true);
     for(const row of copies.rows) { assert.ok(row.geometry>0,JSON.stringify(row)); assert.equal(row.flows,copies.initial,row.name); }
   });
 
@@ -542,9 +527,9 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     await st.test('claims preempt cleanup, normal release does not, and SVG owners fall back automatically', async () => {
     await load();
     await run(`Archify.motionGovernor.resume()`);
-    await run(`window.main = document.querySelector('.diagram-container > svg'); main.setAttribute('data-focus-active','true'); main.setAttribute('data-route-active','true');`);
-    await run(`motionWait(() => Archify.motionGovernor.owner() === 'route')`);
-    assert.equal((await snapshot('derived-route')).rootOwner, 'route');
+    await run(`window.main = document.querySelector('.diagram-container > svg'); main.setAttribute('data-focus-active','true'); main.setAttribute('data-intent-trace-active','true');`);
+    await run(`motionWait(() => Archify.motionGovernor.owner() === 'intent')`);
+    assert.equal((await snapshot('derived-intent')).rootOwner, 'intent');
     const claims = await run(`(() => {
       const m=Archify.motionGovernor, events=[];
       const a=m.claim('story',()=>events.push('A'));
@@ -554,8 +539,8 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       const released=m.release(c), repeated=m.release(c);
       return {events,stale,ownerAfterStale,released,repeated,increasing:a<b&&b<c,owner:m.owner(),empty:m.claim('')};
     })()`);
-    assert.deepEqual(claims, { events:['A','B'], stale:false, ownerAfterStale:'story', released:true, repeated:false, increasing:true, owner:'route', empty:0 });
-    await run(`main.removeAttribute('data-route-active')`);
+    assert.deepEqual(claims, { events:['A','B'], stale:false, ownerAfterStale:'story', released:true, repeated:false, increasing:true, owner:'intent', empty:0 });
+    await run(`main.removeAttribute('data-intent-trace-active')`);
     await run(`motionWait(() => Archify.motionGovernor.owner() === 'focus')`);
     const focus = await snapshot('derived-focus'); assert.equal(focus.rootOwner, 'focus'); assert.match(focus.aria, /focus/i);
     await run(`main.removeAttribute('data-focus-active')`);
@@ -643,38 +628,6 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.equal(await run(`document.querySelectorAll('.ambient-edge-flow').length`), guards.initial);
   });
 
-    await st.test('printing keeps Governor Live and preserves the existing Route print policy', async () => {
-    await load();
-    await run(`Archify.motionGovernor.resume()`);
-    assert.equal(await run(`(() => {
-      Archify.routeProbe.begin({source:'users'}); Archify.routeProbe.choose('db');
-      window.printPauses=[]; window.printPauseOriginal=Archify.routeProbe.pauseJourney;
-      Archify.routeProbe.pauseJourney=function(options){printPauses.push(options);return printPauseOriginal(options);};
-      return Archify.routeProbe.playJourney();
-    })()`), true);
-    await send('Emulation.setEmulatedMedia', {media:'print'});
-    const printing=await run(`({playing:Archify.routeProbe.isJourneyPlaying(),mode:Archify.motionGovernor.mode(),owner:Archify.motionGovernor.owner(),
-      pausedCalls:printPauses,flowHidden:Array.from(document.querySelectorAll('.ambient-edge-flow')).every(e=>getComputedStyle(e).display==='none'&&e.getAnimations().length===0)})`);
-    assert.deepEqual(printing,{playing:true,mode:'live',owner:'route',pausedCalls:[],flowHidden:true});
-    // Route already pauses itself for print through its private handler. The
-    // Governor must neither add a hidden-page pause nor change reader intent.
-    const beforePrint=await run(`(() => {
-      window.dispatchEvent(new Event('beforeprint'));
-      return {playing:Archify.routeProbe.isJourneyPlaying(),mode:Archify.motionGovernor.mode(),pausedCalls:printPauses};
-    })()`);
-    assert.deepEqual(beforePrint,{playing:false,mode:'live',pausedCalls:[]});
-    await media(false);
-    const returned=await run(`(() => {
-      window.dispatchEvent(new Event('afterprint'));
-      const state={playing:Archify.routeProbe.isJourneyPlaying(),mode:Archify.motionGovernor.mode(),owner:Archify.motionGovernor.owner(),pausedCalls:printPauses,
-        yielding:Array.from(document.querySelectorAll('.ambient-edge-flow')).every(e=>e.getAnimations().length===0)};
-      Archify.routeProbe.pauseJourney=printPauseOriginal; Archify.routeProbe.clear({updateUrl:false});
-      return state;
-    })()`);
-    assert.deepEqual(returned,{playing:false,mode:'live',owner:'route',pausedCalls:[],yielding:true});
-    await run(`motionWait(()=>document.querySelector('.ambient-flow-wake').getAnimations().some(a=>a.playState==='running'))`);
-  });
-
     await st.test('canonical SVG and PNG bytes are identical in Live, Still and resumed Live', async () => {
     await load();
     const exports = await run(`(async () => {
@@ -700,33 +653,6 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
       return values;
     })()`);
     assert.deepEqual(exports[1], exports[0]); assert.deepEqual(exports[2], exports[0]);
-  });
-
-    await st.test('Motion pauses actual Route without discarding elapsed dwell', async () => {
-    await load();
-    await run(`Archify.motionGovernor.resume()`);
-    const route = await run(`(async () => {
-      Archify.routeProbe.begin({source:'users'}); Archify.routeProbe.choose('db');
-      const schedule=window.setTimeout, delays=[];
-      window.setTimeout=function(callback,delay,...args){ delays.push(delay); return schedule(callback,delay,...args); };
-      const started=Archify.routeProbe.playJourney();
-      await new Promise(resolve=>schedule(resolve,180));
-      const before=Archify.routeProbe.result(), pauses=[], pause=Archify.routeProbe.pauseJourney;
-      Archify.routeProbe.pauseJourney=function(options){pauses.push(options); return pause(options);};
-      Object.defineProperty(document,'hidden',{configurable:true,value:true}); document.dispatchEvent(new Event('visibilitychange'));
-      const paused=Archify.routeProbe.result();
-      Object.defineProperty(document,'hidden',{configurable:true,value:false}); document.dispatchEvent(new Event('visibilitychange'));
-      const autoResumed=Archify.routeProbe.isJourneyPlaying();
-      delays.length=0; const resumed=Archify.routeProbe.playJourney();
-      const remaining=delays.at(-1); window.setTimeout=schedule; delete document.hidden;
-      Archify.routeProbe.pauseJourney=pause; pause();
-      return {started,before,paused,autoResumed,resumed,remaining,pauses};
-    })()`);
-    assert.equal(route.started, true); assert.equal(route.before.playing, true); assert.equal(route.paused.playing, false);
-    assert.equal(route.paused.journey, route.before.journey); assert.equal(route.autoResumed, false); assert.equal(route.resumed, true);
-    assert.ok(route.pauses.some(options => options.preserveElapsed === true && options.reason === 'hidden'));
-    assert.ok(route.remaining > 0 && route.remaining < 1000, JSON.stringify(route));
-    await snapshot('route-hidden-pause');
   });
 
     await st.test('dark and light modes expose the same controls and computed Still state', async () => {

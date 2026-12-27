@@ -291,9 +291,6 @@
         state.mode = 'manual';
         apply();
         renderControls();
-        if (Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
-          Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: reason || 'manual' });
-        }
       }
       function zoom(next, options) {
         options = options || {};
@@ -444,13 +441,6 @@
           var lensEnd = chip.offsetLeft + chip.offsetWidth + 24 - (svg.offsetLeft || 0);
           left = Math.max(left, Math.min(svgWidth * 0.42, lensEnd));
         }
-        var routeReceipt = document.getElementById('route-probe');
-        if (routeReceipt && !routeReceipt.hidden && routeReceipt.hasAttribute('data-route-journey')) {
-          var receiptTop = routeReceipt.offsetTop;
-          var receiptBottom = receiptTop + routeReceipt.offsetHeight;
-          if (receiptTop < svgHeight / 2) top = Math.max(top, receiptBottom + 24);
-          else bottom = Math.min(bottom, receiptTop - 24);
-        }
         if (right <= left || bottom <= top) return false;
         var maxScale = options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
         var targetScale = Math.min((right - left) / bounds.width, (bottom - top) / bounds.height) * 0.9;
@@ -576,7 +566,7 @@
       outBtn.addEventListener('click', function () { zoom(state.scale - 0.25); });
       resetBtn.addEventListener('click', reset);
       container.addEventListener('pointerdown', function (event) {
-        if (state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map, .route-probe')) return;
+        if (state.scale <= 1 || event.button !== 0 || event.target.closest('.diagram-nav, .focus-chip, .node-finder, .diagram-guide, .overview-map')) return;
         if (event.target.closest('[data-node-id], [data-relationship-hit-key]') && !document.documentElement.hasAttribute('data-edit-pan')) return;
         interruptCamera();
         drag = { startX: event.clientX, startY: event.clientY, x: state.x, y: state.y, moved: false };

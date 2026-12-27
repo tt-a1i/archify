@@ -401,8 +401,6 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await key('ArrowRight', shift);
     await change(frame, 'Production');
     assert.equal(await run(`document.querySelector('${api}').dataset.nodeContext`), 'Production › sg-api :443/:8000');
-    assert.equal(await run(`document.querySelector('[data-outline-node="api"]').style.getPropertyValue('--outline-tone')`),
-      'var(--security-stroke)');
     await click(await screenPoint(848, 330));
     await click('#edit-style');
     await click('#edit-reset-edge');

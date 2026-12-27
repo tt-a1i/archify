@@ -88,8 +88,8 @@ const STAGE_LABELS = {
 
 const stageLabelsFor = (locale) => ({
   ...(STAGE_LABELS[locale] || STAGE_LABELS.en),
-  pause: translateMessage(locale, 'viewer.route.pause.label'),
-  replay: translateMessage(locale, 'viewer.route.replay.label'),
+  pause: translateMessage(locale, 'viewer.common.pause'),
+  replay: translateMessage(locale, 'viewer.common.replay'),
   present: translateMessage(locale, 'viewer.present.present'),
   exit: translateMessage(locale, 'viewer.present.exit.label'),
   feedbackLabel: translateMessage(locale, 'viewer.feedback.label'),

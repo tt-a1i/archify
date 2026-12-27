@@ -163,7 +163,6 @@
         </div>
         <div class="export-menu-section" role="group" aria-label="{{i18n:viewer.export.share}}">
           <span class="export-menu-heading" aria-hidden="true">{{i18n:viewer.export.share}}</span>
-          <button data-action="route-share-card" type="button" role="menuitem" tabindex="-1" hidden disabled><span class="export-item-copy"><strong>{{i18n:viewer.export.routeShareCard}}</strong><small class="hint">1200&times;630 PNG</small></span></button>
           <button data-action="reach-share-card" type="button" role="menuitem" tabindex="-1" hidden disabled><span class="export-item-copy"><strong>{{i18n:viewer.export.reachShareCard}}</strong><small class="hint">1200&times;630 PNG</small></span></button>
           <button data-action="copy" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>{{i18n:viewer.export.copyDiagram}}</strong><small class="hint">{{i18n:viewer.export.clipboardPng}}</small></span></button>
         </div>
@@ -381,18 +380,13 @@
             <span class="diagram-guide-action-copy"><strong>{{i18n:viewer.guide.find}}</strong><small>{{i18n:viewer.guide.find.hint}}</small></span>
             <kbd aria-hidden="true">/</kbd>
           </button>
-          <button class="diagram-guide-action" type="button" data-guide-action="route" aria-label="{{i18n:viewer.guide.route.aria}}">
-            <span class="diagram-guide-index" aria-hidden="true">02</span>
-            <span class="diagram-guide-action-copy"><strong>{{i18n:viewer.guide.route}}</strong><small>{{i18n:viewer.guide.route.hint}}</small></span>
-            <kbd aria-hidden="true">R</kbd>
-          </button>
           <button class="diagram-guide-action" type="button" data-guide-action="map" aria-label="{{i18n:viewer.guide.map}}">
-            <span class="diagram-guide-index" aria-hidden="true">03</span>
+            <span class="diagram-guide-index" aria-hidden="true">02</span>
             <span class="diagram-guide-action-copy"><strong>{{i18n:viewer.guide.map}}</strong><small>{{i18n:viewer.guide.map.hint}}</small></span>
             <kbd aria-hidden="true">M</kbd>
           </button>
           <button class="diagram-guide-action" type="button" data-guide-action="present" aria-label="{{i18n:viewer.present.enter}}">
-            <span class="diagram-guide-index" aria-hidden="true">04</span>
+            <span class="diagram-guide-index" aria-hidden="true">03</span>
             <span class="diagram-guide-action-copy"><strong>{{i18n:viewer.guide.present}}</strong><small>{{i18n:viewer.guide.present.hint}}</small></span>
             <kbd aria-hidden="true">F</kbd>
           </button>
@@ -429,7 +423,6 @@
               <code id="focus-id" data-passport="id" hidden></code>
             </div>
             <div class="relationship-lens-actions">
-              <button id="btn-focus-route" type="button" hidden aria-label="{{i18n:viewer.passport.routeFrom}}" title="{{i18n:viewer.passport.routeFrom}}"></button>
               <button id="btn-focus-explain" type="button" hidden aria-label="{{i18n:viewer.passport.explain.show}}">{{i18n:viewer.passport.explain}}</button>
               <button id="btn-focus-copy" type="button" aria-label="{{i18n:viewer.passport.copy.focus}}" title="{{i18n:viewer.passport.copy}}">{{i18n:viewer.passport.copy}}</button>
               <button id="btn-focus-relations" type="button" aria-label="{{i18n:viewer.passport.relations.show}}" aria-expanded="false" aria-controls="relationship-lens-list">{{i18n:viewer.passport.relations}}</button>
@@ -475,7 +468,7 @@
         </div>
         <div class="relationship-lens-list" id="relationship-lens-list" aria-label="{{i18n:viewer.passport.relations.list}}"></div>
         <div class="semantic-passport-evidence" id="focus-evidence" hidden aria-label="{{i18n:viewer.passport.evidence}}">
-          <a class="semantic-passport-repository sr-only" id="focus-repository" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>
+          <a class="semantic-passport-repository sr-only" id="focus-repository" tabindex="-1" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>
           <div class="semantic-passport-evidence-links" id="focus-evidence-links"></div>
         </div>
         <div class="semantic-passport-explanation" id="focus-explanation" hidden>
@@ -484,32 +477,6 @@
           <div class="semantic-passport-explanation-body" id="focus-explanation-body" tabindex="0" aria-labelledby="focus-explanation-title"></div>
           <button class="semantic-passport-explanation-back" id="focus-explanation-back" type="button">{{i18n:viewer.passport.explanation.backLink}}</button>
         </div>
-      </div>
-      <div class="route-probe no-print" id="route-probe" hidden role="region" aria-labelledby="route-probe-title" data-state="idle">
-        <div class="route-probe-head">
-          <span class="route-probe-copy">
-            <span class="route-probe-eyebrow">{{i18n:viewer.route.eyebrow}}</span>
-            <strong class="route-probe-title" id="route-probe-title">{{i18n:viewer.route.start}}</strong>
-          </span>
-          <span class="route-probe-actions">
-            <button class="route-probe-find" id="route-probe-find" type="button" aria-label="{{i18n:viewer.route.start.find.aria}}" data-node-finder-trigger>{{i18n:viewer.route.start.find}}</button>
-            <button class="route-probe-copy-link" id="route-probe-copy" type="button" aria-label="{{i18n:viewer.route.copy.aria}}" hidden>{{i18n:viewer.route.copy}}</button>
-            <button id="route-probe-clear" type="button" aria-label="{{i18n:viewer.route.clear.aria}}">{{i18n:viewer.route.clear}}</button>
-          </span>
-        </div>
-        <div class="route-probe-path" id="route-probe-path" aria-label="{{i18n:viewer.route.traced}}">
-          <span class="route-probe-placeholder">{{i18n:viewer.route.pickTwo}}</span>
-        </div>
-        <div class="route-journey-controls" id="route-journey-controls" hidden role="group" aria-label="{{i18n:viewer.route.controls}}" data-playing="false">
-          <button id="route-journey-prev" type="button" aria-label="{{i18n:viewer.route.previous}}" title="{{i18n:viewer.route.previous}}">&#8592;</button>
-          <button class="route-journey-play" id="route-journey-play" type="button" aria-label="{{i18n:viewer.route.play}}" aria-pressed="false" title="{{i18n:viewer.route.play}}">
-            <span id="route-journey-play-icon" aria-hidden="true">&#9654;</span>
-            <span id="route-journey-play-label">{{i18n:viewer.route.journey}}</span>
-          </button>
-          <button id="route-journey-next" type="button" aria-label="{{i18n:viewer.route.next}}" title="{{i18n:viewer.route.next}}">&#8594;</button>
-          <button class="route-journey-overview" id="route-journey-overview" type="button" aria-label="{{i18n:viewer.route.overview.aria}}" title="{{i18n:viewer.route.overview.aria}}">{{i18n:viewer.route.overview}}</button>
-        </div>
-        <small class="route-probe-status" id="route-probe-status" aria-live="polite">{{i18n:viewer.route.instructions}}</small>
       </div>
       <div class="overview-map no-print" id="overview-map" hidden role="region" aria-labelledby="overview-map-title">
         <div class="overview-map-head">
@@ -525,9 +492,7 @@
         <div class="overview-map-hint" aria-hidden="true"><span>{{i18n:viewer.radar.click}}</span><span>{{i18n:viewer.radar.drag}}</span></div>
       </div>
       <p class="overview-map-feedback no-print" id="overview-map-feedback" role="status" aria-live="polite" hidden>{{i18n:viewer.radar.space}}</p>
-      <button class="rail-reveal no-print" id="rail-reveal" type="button" hidden aria-controls="reader-rail" aria-expanded="false"><span class="rail-reveal-icon" aria-hidden="true"></span><span>{{i18n:viewer.rail.show}}</span></button>
       <div class="diagram-nav no-print" role="toolbar" aria-label="{{i18n:viewer.nav.controls}}">
-        <button id="btn-route-probe" type="button" aria-label="{{i18n:viewer.nav.route}}" aria-pressed="false" aria-controls="route-probe" title="{{i18n:viewer.nav.route.title}}">{{i18n:viewer.nav.route.short}}</button>
         <button id="btn-overview-map" type="button" aria-label="{{i18n:viewer.nav.radar}}" aria-expanded="false" aria-controls="overview-map" title="{{i18n:viewer.nav.radar.title}}">{{i18n:viewer.nav.radar.short}}</button>
         <button id="btn-direct-edit" type="button" hidden aria-label="{{i18n:viewer.edit.button}}" aria-pressed="false" aria-controls="direct-edit-bar" aria-keyshortcuts="Shift+E" title="{{i18n:viewer.edit.button}} (Shift+E) · {{i18n:viewer.edit.hint}}">
           <span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.button}}</span>
@@ -549,11 +514,6 @@
       </div>
     </div>
 
-    <aside class="reader-rail" id="reader-rail">
-    <div class="rail-controls no-print" role="toolbar" aria-label="{{i18n:viewer.rail.controls}}">
-      <button class="rail-control" id="rail-placement" type="button" hidden aria-label="{{i18n:viewer.rail.bottom}}" title="{{i18n:viewer.rail.bottom}}" data-placement="right"><span class="rail-control-icon placement" aria-hidden="true"></span></button>
-      <button class="rail-control" id="rail-collapse" type="button" hidden aria-controls="reader-rail" aria-expanded="true" aria-label="{{i18n:viewer.rail.collapse}}" title="{{i18n:viewer.rail.collapse}}"><span class="rail-control-icon collapse" aria-hidden="true"></span></button>
-    </div>
     <!-- ARCHIFY:CARDS_SLOT_START -->
     <div class="cards">
       <div class="card">
@@ -596,14 +556,6 @@
       </div>
     </div>
     <!-- ARCHIFY:CARDS_SLOT_END -->
-    <nav class="node-outline no-print" id="node-outline" hidden aria-labelledby="node-outline-title">
-      <div class="node-outline-head">
-        <strong id="node-outline-title">{{i18n:viewer.outline.title}}</strong>
-        <span class="node-outline-count" id="node-outline-count"></span>
-      </div>
-      <ol class="node-outline-list" id="node-outline-list"></ol>
-    </nav>
-    </aside>
 
   </div>
 
@@ -949,7 +901,6 @@
         ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
       attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button, #direct-edit-bar > button');
-      attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');
     })();
 
 /* ARCHIFY:SKETCH_SURFACE */
@@ -1537,17 +1488,12 @@
 
 /* ARCHIFY:NODE_FINDER */
 
-/* ARCHIFY:NODE_OUTLINE */
-
-
-/* ARCHIFY:ROUTE_PROBE */
-
 /* ARCHIFY:LEGEND_PREVIEW */
 
     /* ============================================================
        Diagram Guide — a factual command deck over existing interactions.
-       Counts come from compiled semantics; actions delegate to Finder, Route
-       Probe, Semantic Radar, Presentation, theme, export, and camera without
+       Counts come from compiled semantics; actions delegate to Finder,
+       Semantic Radar, Presentation, theme, export, and camera without
        adding a second command implementation or SVG state.
        ============================================================ */
     Archify.guide = (function () {
@@ -1560,7 +1506,6 @@
       var stats = document.getElementById('diagram-guide-stats');
       var actions = document.getElementById('diagram-guide-actions');
       var feedback = document.getElementById('diagram-guide-feedback');
-      var routePanel = document.getElementById('route-probe');
       var returnFocus = null;
 
       function relationshipCount() {
@@ -1590,7 +1535,6 @@
         options = options || {};
         panel.hidden = true;
         html.removeAttribute('data-guide-open');
-        routePanel.removeAttribute('data-guide-open');
         trigger.setAttribute('aria-expanded', 'false');
         trigger.setAttribute('aria-label', viewerText('viewer.guide.open'));
         feedback.textContent = '';
@@ -1608,14 +1552,10 @@
         if (Archify.exportMenu && Archify.exportMenu.isOpen()) Archify.exportMenu.close(false);
         if (Archify.finder && Archify.finder.isOpen()) Archify.finder.close({ restoreFocus: false });
         if (Archify.radar && Archify.radar.isOpen()) Archify.radar.close({ restoreFocus: false });
-        if (Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
-          Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: 'guide' });
-        }
         returnFocus = document.activeElement;
         renderFacts();
         panel.hidden = false;
         html.setAttribute('data-guide-open', 'true');
-        routePanel.setAttribute('data-guide-open', 'true');
         trigger.setAttribute('aria-expanded', 'true');
         trigger.setAttribute('aria-label', viewerText('viewer.guide.close'));
         feedback.textContent = '';
@@ -1630,7 +1570,6 @@
         feedback.textContent = '';
         close({ restoreFocus: false });
         if (action === 'find') return Archify.finder.open();
-        if (action === 'route') return Archify.routeProbe.begin({ focusNode: true });
         if (action === 'map') return Archify.radar.open();
         if (action === 'present') return Archify.presentation.enter();
         if (action === 'export') return Archify.exportMenu.open();
@@ -1644,7 +1583,6 @@
       function actionForKey(key) {
         return {
           '/': 'find',
-          r: 'route',
           m: 'map',
           f: 'present',
           e: 'export',
@@ -1727,8 +1665,7 @@
        Shift+E -> toggle direct editing
          F -> toggle presentation stage
          M -> toggle Semantic Radar
-         R -> start/clear Route Probe
-         / -> open node finder or the active route endpoint picker
+         / -> open node finder
          + / - -> zoom, 0 -> reset view
          Escape -> clear temporary trace/focus/view first, then exit presentation
        Ignored when focus is inside an input/textarea/contenteditable.
@@ -1765,9 +1702,6 @@
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         Archify.radar.toggle();
-      } else if (e.key === 'r' || e.key === 'R') {
-        e.preventDefault();
-        Archify.routeProbe.toggle({ focusNode: true });
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         Archify.view.zoomIn();
@@ -1785,9 +1719,6 @@
       } else if (e.key === 'Escape' && Archify.radar.isOpen()) {
         e.preventDefault();
         Archify.radar.close({ restoreFocus: true });
-      } else if (e.key === 'Escape' && Archify.routeProbe.active()) {
-        e.preventDefault();
-        Archify.routeProbe.escape({ restoreFocus: true });
       } else if (e.key === 'Escape' && Archify.intentTrace.active()) {
         e.preventDefault();
         Archify.intentTrace.clear();

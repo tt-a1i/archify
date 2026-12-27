@@ -244,16 +244,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   0% { opacity: 0.94; stroke-dashoffset: 0; }
   100% { opacity: 0.94; stroke-dashoffset: -1; }
 }
-@keyframes archify-route-probe-flow {
-  0% { stroke-dashoffset: 0; opacity: 0.96; }
-  78% { stroke-dashoffset: -1; opacity: 0.96; }
-  100% { stroke-dasharray: none; stroke-dashoffset: 0; opacity: 0.58; }
-}
-@keyframes archify-route-journey-flow {
-  0% { opacity: 0.16; stroke-dashoffset: 0; }
-  14%, 76% { opacity: 1; }
-  100% { opacity: 0; stroke-dashoffset: -1; }
-}
 @keyframes archify-relationship-pulse {
   0% { opacity: 0.18; stroke-dashoffset: 0; }
   10%, 76% { opacity: 0.98; }
@@ -289,7 +279,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     stroke-dashoffset: 0;
   }
   .intent-trace-flow,
-  .route-probe-flow,
   .diagram-guide,
   .overview-map-live { animation: none !important; }
   
@@ -299,13 +288,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     stroke-dashoffset: 0;
     opacity: 0.72;
   }
-  .route-probe-flow {
-    animation: none !important;
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-    opacity: 0.78;
-  }
-  .route-journey-overlay { display: none !important; }
   .relationship-pulse-overlay { display: none !important; }
   svg [data-node-id], svg [data-edge-from], svg [data-detail], svg [data-detail-anchor], svg [data-legend-hit], svg { transition: none !important; }
 }
