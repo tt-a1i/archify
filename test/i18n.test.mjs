@@ -152,12 +152,11 @@ test('checked-in Japanese fixture validates and delivers a fully-authored ja arc
   assert.match(html, /<svg\b[^>]*\blang="ja"/);
   assert.ok(html.includes('<title>日本語ウェブアプリ ダイアグラム</title>'));
   assert.ok(html.includes('<h1>日本語ウェブアプリ</h1>'));
-  // Authored content (node labels, cards) — never translated, only ever
+  // Authored content (node labels) — never translated, only ever
   // whatever language the fixture itself was written in.
   assert.ok(html.includes('ユーザー'));
   assert.ok(html.includes('APIサーバー'));
-  assert.ok(html.includes('エッジ'));
-  assert.ok(html.includes('CloudFront CDNがトラフィックを受信'));
+  assert.equal(html.includes('class="cards"'), false);
   // Renderer-owned chrome — localized via meta.translations.
   assert.match(html, />ダイアグラムをエクスポート</);
   assert.match(html, /<text\b[^>]*>凡例<\/text>/);

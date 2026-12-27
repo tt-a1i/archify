@@ -11,7 +11,7 @@ const desktopBrowser = ['desktop-reader-browser', 'export-browser', 'viewer-came
 const rendererBrowser = {
   architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
     'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
-    'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
+    'reader-layout-settle-browser', 'semantic-passport-move-browser',
     'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-embeds-browser'],
   workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser',
     'explainer-embeds-browser', 'story-browser'],

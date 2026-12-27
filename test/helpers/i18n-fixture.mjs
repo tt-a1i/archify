@@ -67,10 +67,9 @@ export function authoredExample(type, locale) {
     }
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value)) {
+      if (key === 'cards') continue;
       if (typeof child === 'string' && AUTHORED_TEXT_KEYS.has(key)) {
         value[key] = nextAuthoredText();
-      } else if (key === 'items' && path.includes('cards') && Array.isArray(child)) {
-        value[key] = child.map((item) => (typeof item === 'string' ? nextAuthoredText() : item));
       } else {
         rewrite(child, [...path, key]);
       }

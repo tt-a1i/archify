@@ -157,27 +157,20 @@ async function lifecycleCard(t) {
   const browser = new ChromeVisualBrowser(chromePath);
   try {
     const session = await browser.sessionPromise;
-    for (const [artifactPath, width, height, cardCount] of [
-      [compact, 2048, 1320, 1],
-      [compact, 1440, 900, 1],
-      [deployment, 1440, 900, 3],
+    for (const [artifactPath, width, height] of [
+      [compact, 2048, 1320],
+      [compact, 1440, 900],
+      [deployment, 1440, 900],
     ]) {
       const metrics = await browser.inspect({ artifactPath, width, height, theme: 'light' });
       const bounds = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
         const stage = document.querySelector('.diagram-container').getBoundingClientRect();
-        const cards = [...document.querySelectorAll('.cards .card')].map(card => {
-          const { top, bottom } = card.getBoundingClientRect();
-          return { top, bottom, title: card.querySelector('h3').textContent };
-        });
-        return { stageBottom: stage.bottom, cards };
+        return { stageBottom: stage.bottom, cards: document.querySelectorAll('.cards .card').length, scrollHeight: document.documentElement.scrollHeight };
       })()` }, session);
       assert.equal(bounds.exceptionDetails, undefined, bounds.exceptionDetails?.exception?.description);
-      const { stageBottom, cards } = bounds.result.value;
-      assert.equal(cards.length, cardCount);
-      for (const card of cards) {
-        assert.ok(stageBottom <= card.top && card.bottom <= height,
-          `${width}x${height}: ${JSON.stringify(card)}`);
-      }
+      const { stageBottom, cards, scrollHeight } = bounds.result.value;
+      assert.equal(cards, 0);
+      assert.ok(stageBottom <= height && scrollHeight <= height, `${width}x${height}: stage=${stageBottom}, scroll=${scrollHeight}`);
       assert.ok(metrics.minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX, JSON.stringify(metrics));
     }
   } finally {
@@ -317,7 +310,8 @@ async function productionShowcase() {
         // projected text still meets the 7.5px reading target below.
         assert.ok(observation.readerWidth <= 1376, JSON.stringify(observation));
         assert.ok(observation.readerWidth >= 1200, JSON.stringify(observation));
-        assert.equal(observation.diagramWidth, observation.readerWidth - 30, JSON.stringify(observation));
+        // One-screen mode uses a 12px frame padding + 1px border on each side (26px).
+        assert.equal(observation.diagramWidth, observation.readerWidth - 26, JSON.stringify(observation));
         assert.equal(observation.viewBoxWidth, 1376);
         assert.ok(Number.isFinite(observation.minimumProjectedNodeTextPx));
         assert.ok(observation.minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX);

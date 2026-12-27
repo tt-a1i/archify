@@ -56,7 +56,6 @@ html[data-embed="true"] body {
 }
 html[data-embed="true"] .toolbar,
 html[data-embed="true"] .header,
-html[data-embed="true"] .cards,
 html[data-embed="true"] .diagram-nav,
 html[data-embed="true"] .overview-map,
 html[data-embed="true"] .focus-chip,
@@ -118,7 +117,6 @@ html[data-present="true"]:not([data-embed="true"]) .diagram-container > svg {
   width: 100%;
   min-width: 0;
 }
-html[data-present="true"]:not([data-embed="true"]) .cards { display: none; }
 html[data-present="true"]:not([data-embed="true"]) #btn-present {
   border-color: var(--frontend-stroke);
   color: var(--frontend-stroke);
@@ -156,8 +154,6 @@ html[data-reader-narrow="true"]:not([data-present="true"]) .diagram-container > 
 @media (min-width: 768px) and (max-height: 920px) {
   .header { margin-bottom: 1rem; }
   .diagram-container { padding: 1rem; }
-  .cards { margin-top: 1rem; }
-  .card { padding: 1rem; }
 }
 
 .header {
@@ -361,42 +357,6 @@ html[data-preset="notebook"] body {
     min-height: 0;
     max-width: var(--archify-diagram-max-width, 100%);
     max-height: 100%;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .cards {
-    flex: none;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 0.625rem;
-    margin-top: 0;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .cards:empty,
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .cards[hidden] {
-    display: none;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card {
-    padding: 0.625rem 0.875rem;
-    border-radius: 0.625rem;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card-header {
-    gap: 0.4rem;
-    margin-bottom: 0.3rem;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card h3 {
-    font-size: 0.78125rem;
-    line-height: 1.3;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card ul {
-    font-size: 0.71875rem;
-    line-height: 1.45;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card li {
-    margin-bottom: 0.15rem;
-    padding-left: 0.75rem;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .card li::before {
-    top: calc(0.725em - 1.75px);
-    width: 3.5px;
-    height: 3.5px;
   }
   html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback {
     flex: none;

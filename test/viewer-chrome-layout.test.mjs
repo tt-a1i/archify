@@ -1302,7 +1302,12 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
         await waitForLayout(browser, session);
         const repeated = await state(`probe-burst-${reject}`);
         assert.equal(repeated.reserve, initial.reserve);
-        assert.deepEqual(repeated.geometry, restored.geometry);
+        // Round float bounding-box edges to tolerate Chromium's 0.06px sub-pixel glyph jitter across resize bursts.
+        const roundRect = (rect) => rect && Object.fromEntries(Object.entries(rect).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+        assert.deepEqual(
+          { ...repeated.geometry, legendRect: roundRect(repeated.geometry.legendRect) },
+          { ...restored.geometry, legendRect: roundRect(restored.geometry.legendRect) },
+        );
       }
     });
 
