@@ -257,7 +257,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const horizontal = from.cy === to.cy;
     const axis = horizontal ? 1 : 0;
     const direction = Math.sign(horizontal ? to.cx - from.cx : to.cy - from.cy);
-    const gap = Math.max(HARD_ROUTE_RHYTHM.interior,
+    const gap = Math.max(layout.craft && !horizontal ? 28 : HARD_ROUTE_RHYTHM.interior,
       3.5 * (workflowEdgeStrokeWidth(edge) + workflowEdgeStrokeWidth(other)));
     function plan(relation, a, b, offset) {
       const fromSide = defaultFromSide(a, b);
@@ -821,6 +821,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // track between the incoming arrow and the departing shaft.
       if (layout.automaticSpacing && scene.edgeSteps.get(left) < workflow.mainPath?.length
           && scene.edgeSteps.get(right) < workflow.mainPath?.length) return HARD_ROUTE_RHYTHM.interior;
+      if (layout.craft && (nodes.get(left.from)?.lane !== nodes.get(left.to)?.lane
+          || nodes.get(right.from)?.lane !== nodes.get(right.to)?.lane)) return 28;
       return 14;
     },
     sideFor: (edge, endpoint) => allocatedPortSides(portOriginals.get(edge) || edge)[endpoint === 'source' ? 'fromSide' : 'toSide'],

@@ -2381,6 +2381,8 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   const runCard = svg.match(/<g[^>]*data-node-id="run"[\s\S]*?<\/g>\s*<\/g>|<g[^>]*data-node-id="run"[\s\S]*?<\/g>/)?.[0] ?? '';
   assert.match(runCard, /class="c-cloud"/, 'amber tone paints cloud palette');
   assert.match(runCard, /class="semantic-sigil s-cloud"/, 'amber tone styles icon tile');
+  assert.match(svg, /data-legend-semantic-kind="cloud"[\s\S]*?data-legend-static-count="1"/, 'amber tone appears in legend with exact visual count');
+  assert.match(svg, /data-legend-semantic-kind="backend"[\s\S]*?data-legend-static-count="1"/, 'backend legend count excludes amber-toned card');
 
   // Legacy / explicit-width workflows stay completely outside workflow craft.
   const legacy = structuredClone(workflow);
@@ -2388,6 +2390,36 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   const legacyResult = compileSuccessfully(legacy, 'showcase');
   assert.doesNotMatch(legacyResult.svg, /data-workflow-craft/);
   assert.match(legacyResult.svg, /data-composition-frame-kind="exception-lane"/);
+});
+
+test('workflow craft widens vertical counterflow tracks to 28px for clear error/retry separation', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Counterflow Spacing', locale: 'en', quality_profile: 'showcase', output: 'counterflow.html' },
+    lanes: [
+      { id: 'main', label: 'Pipeline' },
+      { id: 'EX', label: 'Recovery', variant: 'exception' },
+    ],
+    mainPath: ['ingest', 'summarize', 'publish'],
+    nodes: [
+      { id: 'ingest', lane: 'main', col: 0, type: 'frontend', icon: 'clock', label: 'Ingest', sublabel: 'Capture events' },
+      { id: 'summarize', lane: 'main', col: 1, type: 'backend', icon: 'bot', label: 'Summarize', sublabel: 'Generate digest' },
+      { id: 'publish', lane: 'main', col: 2, type: 'database', icon: 'database', label: 'Publish', sublabel: 'Write digest' },
+      { id: 'hold', lane: 'EX', col: 1, type: 'security', icon: 'sync', label: 'Hold Queue', sublabel: 'Keep pending slice' },
+    ],
+    edges: [
+      { id: 'm1', from: 'ingest', to: 'summarize', label: 'Batch ready', role: 'main', variant: 'emphasis' },
+      { id: 'm2', from: 'summarize', to: 'publish', label: 'Store summary', role: 'main', variant: 'emphasis' },
+      { id: 'err', from: 'summarize', to: 'hold', label: 'Transient fail', role: 'error', variant: 'security' },
+      { id: 'ret', from: 'hold', to: 'summarize', label: 'Retry < 3', role: 'return', variant: 'dashed' },
+    ],
+  };
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  const errEdge = receipt.edges.find(e => e.from === 'summarize' && e.to === 'hold');
+  const retEdge = receipt.edges.find(e => e.from === 'hold' && e.to === 'summarize');
+  assert.ok(errEdge && retEdge);
+  assert.equal(Math.abs(errEdge.points[0][0] - retEdge.points[0][0]), 28);
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

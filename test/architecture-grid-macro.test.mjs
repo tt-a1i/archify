@@ -530,7 +530,7 @@ test('compact four-row macro-grids stay within canvas bounds so grid routing kee
   assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
 });
 
-test('component tone decouples visual color from semantic type and legend grouping', () => {
+test('component tone decouples visual color from semantic type while keeping legend swatches and counts visually honest', () => {
   const spec = diagram([
     { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
     { id: 'worker', type: 'backend', tone: 'amber', icon: 'terminal', label: 'Local CLI Worker', sublabel: 'Subprocess runner', row: 0, col: 1 },
@@ -541,6 +541,7 @@ test('component tone decouples visual color from semantic type and legend groupi
   ], [
     region('Local workers', 'worker', 'helper'),
   ]);
+  spec.meta.legend = { entries: { cloud: { label: 'CLI workers' } } };
   const plan = compileArchitecture(spec);
   plan.validateArchitecture();
   const svg = plan.renderSvg();
@@ -548,8 +549,11 @@ test('component tone decouples visual color from semantic type and legend groupi
   assert.match(workerBlock, /data-node-kind="backend"/, 'semantic kind stays honest backend');
   assert.match(workerBlock, /class="c-cloud"/, 'amber tone paints cloud palette');
   assert.match(workerBlock, /class="semantic-sigil s-cloud"/, 'sigil badge matches amber tone');
-  assert.doesNotMatch(svg, /data-legend-semantic-kind="cloud"/, 'legend groups by honest semantic type, not visual tone');
-  assert.match(svg, /data-legend-semantic-kind="backend"/);
+  const backendLegend = svg.match(/<g data-legend-semantic-kind="backend"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  const cloudLegend = svg.match(/<g data-legend-semantic-kind="cloud"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  assert.match(backendLegend, /data-legend-static-count="1"/, 'backend legend reflects 1 rendered cyan card');
+  assert.match(cloudLegend, /CLI workers/, 'amber legend swatch uses custom label');
+  assert.match(cloudLegend, /data-legend-static-count="2"/, 'amber legend swatch reflects 2 rendered amber cards');
   assert.match(svg, /data-composition-frame-kind="region"[^>]*data-frame-tone="cloud"/, 'region frame respects majority amber tone');
 });
 

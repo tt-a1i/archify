@@ -4,9 +4,9 @@ import {
   changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
 } from '../shared/change-marks.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
-import { asArray } from '../shared/geometry.mjs';
+import { asArray, nodeVisualKind } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
-import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
+import { legendFootprint, resolveVisualLegend } from '../shared/legend.mjs';
 import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
@@ -806,7 +806,7 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
 export function laneHeaderWidth(lane, index, craft = false) {
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
   return craft
-    ? Math.ceil(textUnits(`${prefix} / ${lane.label}`) * 6.8) + 18
+    ? Math.ceil(textUnits(`${prefix} / ${lane.label}`) * 5.6) + 20
     : textUnits(`${prefix} / ${lane.label}`) * 6.2;
 }
 
@@ -1187,8 +1187,11 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (fromNode.lane !== toNode.lane) {
       // A shared recovery exits beside its incoming arrow. Its inset
       // departure already supplies the padding for a vertical caption.
-      const gap = (recoveryReturn || recoveryExit) && edge.label
-        ? Math.max(nodeClearance, workflowLabelWidth(edge.label, edge) + (recoveryExit ? 0 : 2 * inset)) : nodeClearance;
+      let gap = (recoveryReturn || recoveryExit) && edge.label
+        ? Math.max(nodeClearance, workflowLabelWidth(edge.label, edge, true, craft) + (recoveryExit ? 0 : 2 * inset)) : nodeClearance;
+      if (craft && edge.label && !edge.labelAt && later.col - earlier.col === 1) {
+        gap = Math.max(gap, workflowLabelWidth(edge.label, edge, true, craft) + 30);
+      }
       constraints.push({
         from: earlier.col, to: later.col,
         minimum: authoredNodeWidth(earlier) / 2 + gap + authoredNodeWidth(later) / 2,
@@ -1198,7 +1201,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
     // The measured mask includes the rounded pill's padding. Leave stems
     // beside it for the departure dot and the incoming chevron.
-    const craftStems = Math.max(20, Math.ceil(9 * workflowEdgeStrokeWidth(edge)) + 10);
+    const craftStems = Math.max(26, Math.ceil(9 * (edge.variant === 'emphasis' ? 2.15 : workflowEdgeStrokeWidth(edge))) + 12);
     const labeledDirectClearance = edge.label && !edge.labelAt
       ? Math.max(28, workflowLabelWidth(edge.label, edge, true, craft) + (craft ? craftStems : automatic ? 2 * inset : 8))
       : 28;
@@ -1875,9 +1878,8 @@ export function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
     'cloud',
     'external',
   ].map((kind) => ({ kind, label: i18nText(workflow.meta.locale, `legend.workflow.${kind}`) }));
-  const presentLegendKinds = new Set(asArray(workflow.nodes).map((node) => node.type));
   const workflowLegendEntries = [
-    ...reviewLegendEntries(changeReview, resolveLegend(workflow.meta?.legend, LEGEND_CATALOG, presentLegendKinds), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
+    ...reviewLegendEntries(changeReview, resolveVisualLegend(workflow.meta?.legend, LEGEND_CATALOG, asArray(workflow.nodes), { visualKindOf: nodeVisualKind }), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, workflow.meta?.legend, workflow.meta.locale),
   ];
   const legendFootprintOptions = layout.craft

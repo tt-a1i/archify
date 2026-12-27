@@ -111,7 +111,7 @@ function schemaSummary({ type, schema, definitions }) {
       const fields = [];
       for (const [key, child] of Object.entries(node.properties)) {
         const required = node.required?.includes(key);
-        if (!required && advancedFields.has(key) && !((type === 'architecture' || type === 'workflow') && (key === 'icon' || key === 'tone'))) continue;
+        if (!required && advancedFields.has(key) && !(key === 'icon' && (type === 'architecture' || type === 'workflow')) && !(key === 'tone' && type === 'architecture')) continue;
         const value = shape(child, defs);
         if (value || required) fields.push(`${key}${required ? '' : '?'}: ${value || 'object'}`);
       }

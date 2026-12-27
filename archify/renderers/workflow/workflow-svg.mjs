@@ -170,12 +170,12 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       const pillX = laneX + 10;
       const pillY = y + 6;
       const badge = renderChangeBadge(lane, frameChangeBadgePos(
-        frameTitleBox(pillX + 9, pillY + 14, 11, headerText),
+        frameTitleBox(pillX + 10, pillY + 14, 11.5, headerText),
         { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
       ));
       return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${isException ? ' data-lane-variant="exception"' : ''}${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="${laneCls}" stroke-width="1"/>
         <rect x="${pillX}" y="${pillY}" width="${pillW}" height="20" rx="6" class="${pillCls}"/>
-        <text${changeAttrs} x="${pillX + 9}" y="${pillY + 13.8}" class="${titleCls}" font-size="11" font-weight="600">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs} x="${pillX + 10}" y="${pillY + 14}" class="${titleCls}" font-size="11.5" font-weight="650">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
     }
     const labelClass = isException ? 't-security' : 't-heading';
     const badge = renderChangeBadge(lane, frameChangeBadgePos(

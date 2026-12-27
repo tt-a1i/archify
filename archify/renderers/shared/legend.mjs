@@ -75,6 +75,30 @@ export function resolveLegend(config, catalog, presentKinds) {
   });
 }
 
+export function resolveVisualLegend(config, catalog, items, { visualKindOf = (item) => item.type } = {}) {
+  const semanticCounts = new Map();
+  const visualCounts = new Map();
+  for (const item of items || []) {
+    if (item?.type) semanticCounts.set(item.type, (semanticCounts.get(item.type) || 0) + 1);
+    const visual = visualKindOf(item);
+    if (visual) visualCounts.set(visual, (visualCounts.get(visual) || 0) + 1);
+  }
+  const entries = resolveLegend(config, catalog, new Set(visualCounts.keys()));
+  return entries.map((entry) => {
+    const visualCount = visualCounts.get(entry.kind) || 0;
+    const semanticCount = semanticCounts.get(entry.kind) || 0;
+    if (visualCount === semanticCount) return entry;
+    // Tone overrides decouple rendered palette color from semantic data-node-kind.
+    // Emit the exact visual card count statically so the legend swatch and count
+    // stay honest without conflicting with the viewer's data-node-kind lens.
+    return {
+      ...entry,
+      interactive: false,
+      staticCount: visualCount,
+    };
+  });
+}
+
 // Labels render slightly larger than the layout font size; measure the
 // rendered size so a long label cannot run into the next entry.
 function renderedLegendFontSize(fontSize) {
@@ -87,7 +111,7 @@ function measuredEntryWidth(entry, fontSize, swatchGap) {
     swatchWidth
     + swatchGap
     + textUnits(entry.label) * renderedLegendFontSize(fontSize) * TEXT_ADVANCE_EM
-    + (entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0)
+    + (entry.interactive || entry.staticCount > 0 ? INTERACTIVE_BADGE_ALLOWANCE : 0)
     + (entry.trailingWidth ?? 0),
   );
 }
@@ -342,9 +366,19 @@ export function renderLegend({ entries, layout, renderSwatch, locale, labelClass
     const interactive = entry.interactive
       ? ` data-legend-kind="${esc(entry.kind)}" data-legend-label="${esc(entry.label)}"`
       : '';
+    const labelX = entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP);
+    let staticBadge = '';
+    if (entry.staticCount > 0) {
+      const countText = String(entry.staticCount);
+      const labelTextWidth = Math.ceil(textUnits(entry.label) * renderedFontSize * 0.54);
+      const badgeW = Math.max(14, countText.length * 5 + 8);
+      const badgeX = labelX + labelTextWidth + 4;
+      const badgeY = entry.baseline - 10;
+      staticBadge = `\n            <g class="legend-static-badge" data-legend-static-count="${countText}" aria-hidden="true"><rect x="${badgeX}" y="${badgeY}" width="${badgeW}" height="14" rx="7" fill="rgba(148,163,184,0.14)" stroke="rgba(148,163,184,0.28)" stroke-width="0.75"/><text x="${(badgeX + badgeW / 2).toFixed(1)}" y="${entry.baseline - 0.5}" class="t-muted" font-size="9" font-weight="600" text-anchor="middle">${countText}</text></g>`;
+    }
     parts.push(`          <g data-legend-semantic-kind="${esc(entry.kind)}"${interactive} data-legend-x="${entry.x}" data-legend-baseline="${entry.baseline}" data-legend-width="${entry.width}">`);
     parts.push(`            ${renderSwatch(entry)}`);
-    parts.push(`            <text x="${entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP)}" y="${entry.baseline}" class="${labelClass}" font-size="${renderedFontSize}" font-weight="${labelWeight}">${esc(entry.label)}</text>`);
+    parts.push(`            <text x="${labelX}" y="${entry.baseline}" class="${labelClass}" font-size="${renderedFontSize}" font-weight="${labelWeight}">${esc(entry.label)}</text>${staticBadge}`);
     parts.push('          </g>');
   }
   parts.push('        </g>');
