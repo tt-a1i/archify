@@ -6,6 +6,7 @@
       const fixedLayout = svg.matches('[data-sequence-column-fit], [data-timeline-ui], [data-waterfall-ui]');
       const byId = id => document.getElementById(id);
       const message = name => viewerText('viewer.edit.' + name);
+      const saveShortcut = /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '') ? '⌘S' : 'Ctrl+S';
       const button = byId('btn-direct-edit');
       const bar = byId('direct-edit-bar');
       const input = byId('direct-edit-input');
@@ -948,7 +949,6 @@
         const all = [...nodes.values(), ...edges.values(), ...groups.values()];
         write(all.filter(edited).map(owner => change(owner, owner.base)), 'after');
         undoStack.length = redoStack.length = 0;
-        savedSignature = JSON.stringify(patch());
         updateBar(true);
       }
 
@@ -1306,11 +1306,11 @@
 
         return '<!DOCTYPE html>\n' + clone.outerHTML;
       }
-      function markSaved() {
+      function markSaved(signature) {
+        savedSignature = signature;
         try {
-          if (ownKey) localStorage.removeItem(ownKey);
+          if (ownKey && !isDirty()) localStorage.removeItem(ownKey);
         } catch (_) {}
-        savedSignature = JSON.stringify(patch());
         updateBar(false);
       }
       async function saveHtml() {
@@ -1320,6 +1320,7 @@
         saving = true;
         updateBar(false);
         try {
+          const snapshotSignature = JSON.stringify(patch());
           const htmlText = buildSavedHtml();
           const token = await resolvePreviewToken();
           if (token) {
@@ -1338,7 +1339,7 @@
             let data = null;
             try { data = await response.json(); } catch (_) {}
             if (data && data.nextToken) updatePreviewToken(data.nextToken);
-            markSaved();
+            markSaved(snapshotSignature);
             notify(message('savedPreview'));
             return true;
           }
@@ -1348,7 +1349,7 @@
                 const writable = await fileHandle.createWritable();
                 await writable.write(htmlText);
                 await writable.close();
-                markSaved();
+                markSaved(snapshotSignature);
                 notify(viewerText('viewer.edit.savedUpdate', { name: fileHandle.name || suggestedFilename() }));
                 return true;
               } catch (err) {
@@ -1365,8 +1366,8 @@
               await writable.write(htmlText);
               await writable.close();
               fileHandle = picked;
-              markSaved();
-              notify(viewerText('viewer.edit.savedFirst', { name: picked.name || suggestedFilename() }), 3600);
+              markSaved(snapshotSignature);
+              notify(viewerText('viewer.edit.savedFirst', { name: picked.name || suggestedFilename(), shortcut: saveShortcut }), 3600);
               return true;
             } catch (err) {
               if (err && err.name === 'AbortError') return false;
@@ -1385,7 +1386,7 @@
           link.click();
           link.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
-          markSaved();
+          markSaved(snapshotSignature);
           notify(message('savedDownload'), 3600);
           return true;
         } catch (_) {
@@ -2070,7 +2071,7 @@
         offerDraft();
         hintDismissed = false;
         delete hint.dataset.fading;
-        hint.textContent = message(fixedLayout ? 'guide.locked' : 'guide.movable');
+        hint.textContent = viewerText(fixedLayout ? 'viewer.edit.guide.locked' : 'viewer.edit.guide.movable', { shortcut: saveShortcut });
         hint.hidden = Boolean(pendingDraft);
         updateBar();
         positionEditor();
@@ -2103,6 +2104,7 @@
       function toggle() { return active() ? exit() : enter(); }
 
       button.hidden = (window.self !== window.top && !isPreviewFrame()) || html.dataset.embed === 'true' || !svg.querySelector('g[data-node-id]');
+      saveButton.title = viewerText('viewer.edit.save.title', { shortcut: saveShortcut });
       button.addEventListener('click', toggle);
       undoButton.addEventListener('click', undo);
       redoButton.addEventListener('click', redo);

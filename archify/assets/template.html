@@ -611,7 +611,7 @@ class="a-security" stroke-width="1.5"/>
 <button id="edit-undo" type="button" disabled aria-keyshortcuts="Control+Z Meta+Z" title="{{i18n:viewer.edit.undo}} (Ctrl/⌘ Z)" aria-label="{{i18n:viewer.edit.undo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.undo}}</span></button>
 <button id="edit-redo" type="button" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="{{i18n:viewer.edit.redo}} (Ctrl/⌘ Shift+Z)" aria-label="{{i18n:viewer.edit.redo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.redo}}</span></button>
 <button id="edit-reset" type="button" disabled title="{{i18n:viewer.edit.reset}}" aria-label="{{i18n:viewer.edit.reset}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.reset}}</span></button>
-<button id="edit-save" type="button" disabled aria-keyshortcuts="Control+S Meta+S" title="{{i18n:viewer.edit.save.title}}" aria-label="{{i18n:viewer.edit.save}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.save}}</span></button>
+<button id="edit-save" type="button" disabled aria-keyshortcuts="Control+S Meta+S" title="{{i18n:viewer.edit.save}}" aria-label="{{i18n:viewer.edit.save}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.save}}</span></button>
 <button id="edit-help" type="button" aria-controls="direct-edit-help" aria-expanded="false" aria-label="{{i18n:viewer.edit.shortcuts}}" title="{{i18n:viewer.edit.shortcuts}} (?)">?</button>
 <button id="edit-done" type="button" aria-keyshortcuts="Escape" title="{{i18n:viewer.edit.done}} (Esc)">{{i18n:viewer.edit.done}}</button>
 </div>
@@ -10878,6 +10878,7 @@ const svg=document.querySelector('.diagram-container > svg');
 const fixedLayout=svg.matches('[data-sequence-column-fit], [data-timeline-ui], [data-waterfall-ui]');
 const byId=id=>document.getElementById(id);
 const message=name=>viewerText('viewer.edit.'+name);
+const saveShortcut=/mac|iphone|ipad|ipod/i.test(navigator.platform||navigator.userAgent||'')?'⌘S':'Ctrl+S';
 const button=byId('btn-direct-edit');
 const bar=byId('direct-edit-bar');
 const input=byId('direct-edit-input');
@@ -11762,7 +11763,6 @@ closePopover();
 const all=[...nodes.values(),...edges.values(),...groups.values()];
 write(all.filter(edited).map(owner=>change(owner,owner.base)),'after');
 undoStack.length=redoStack.length=0;
-savedSignature=JSON.stringify(patch());
 updateBar(true);
 }
 function record(value){
@@ -12105,11 +12105,11 @@ if(feedbackMenu)feedbackMenu.open=false;
 clone.querySelectorAll('a[download], textarea[readonly]').forEach(el=>el.remove());
 return'<!DOCTYPE html>\n'+clone.outerHTML;
 }
-function markSaved(){
+function markSaved(signature){
+savedSignature=signature;
 try{
-if(ownKey)localStorage.removeItem(ownKey);
+if(ownKey&&!isDirty())localStorage.removeItem(ownKey);
 }catch(_){}
-savedSignature=JSON.stringify(patch());
 updateBar(false);
 }
 async function saveHtml(){
@@ -12119,6 +12119,7 @@ closePopover();
 saving=true;
 updateBar(false);
 try{
+const snapshotSignature=JSON.stringify(patch());
 const htmlText=buildSavedHtml();
 const token=await resolvePreviewToken();
 if(token){
@@ -12137,7 +12138,7 @@ return false;
 let data=null;
 try{data=await response.json();}catch(_){}
 if(data&&data.nextToken)updatePreviewToken(data.nextToken);
-markSaved();
+markSaved(snapshotSignature);
 notify(message('savedPreview'));
 return true;
 }
@@ -12147,7 +12148,7 @@ try{
 const writable=await fileHandle.createWritable();
 await writable.write(htmlText);
 await writable.close();
-markSaved();
+markSaved(snapshotSignature);
 notify(viewerText('viewer.edit.savedUpdate',{name:fileHandle.name||suggestedFilename()}));
 return true;
 }catch(err){
@@ -12164,8 +12165,8 @@ const writable=await picked.createWritable();
 await writable.write(htmlText);
 await writable.close();
 fileHandle=picked;
-markSaved();
-notify(viewerText('viewer.edit.savedFirst',{name:picked.name||suggestedFilename()}),3600);
+markSaved(snapshotSignature);
+notify(viewerText('viewer.edit.savedFirst',{name:picked.name||suggestedFilename(),shortcut:saveShortcut}),3600);
 return true;
 }catch(err){
 if(err&&err.name==='AbortError')return false;
@@ -12184,7 +12185,7 @@ document.body.appendChild(link);
 link.click();
 link.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
-markSaved();
+markSaved(snapshotSignature);
 notify(message('savedDownload'),3600);
 return true;
 }catch(_){
@@ -12855,7 +12856,7 @@ status.hidden=true;
 offerDraft();
 hintDismissed=false;
 delete hint.dataset.fading;
-hint.textContent=message(fixedLayout?'guide.locked':'guide.movable');
+hint.textContent=viewerText(fixedLayout?'viewer.edit.guide.locked':'viewer.edit.guide.movable',{shortcut:saveShortcut});
 hint.hidden=Boolean(pendingDraft);
 updateBar();
 positionEditor();
@@ -12887,6 +12888,7 @@ return false;
 }
 function toggle(){return active()?exit():enter();}
 button.hidden=(window.self!==window.top&&!isPreviewFrame())||html.dataset.embed==='true'||!svg.querySelector('g[data-node-id]');
+saveButton.title=viewerText('viewer.edit.save.title',{shortcut:saveShortcut});
 button.addEventListener('click',toggle);
 undoButton.addEventListener('click',undo);
 redoButton.addEventListener('click',redo);

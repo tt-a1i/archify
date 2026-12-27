@@ -1686,6 +1686,8 @@ test('preview: POST /__archify/save enforces same-origin one-time CSRF token and
 
   try {
     await waitForState(preview.url, (state) => state.status === 'verified', 'save fixture did not verify');
+    const verifiedBefore = await (await fetch(new URL('/state', preview.url))).json();
+    assert.equal(verifiedBefore.lastDirectSave, null);
     const origin = new URL(preview.url).origin;
     const shell = await (await fetch(preview.url)).text();
     const tokenMatch = shell.match(/<meta name="archify-preview-save" content="([^"]+)">/);
@@ -1708,7 +1710,7 @@ test('preview: POST /__archify/save enforces same-origin one-time CSRF token and
     assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: 'not html' })).status, 400);
     assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: `<!DOCTYPE html><html><body>${token1}</body></html>` })).status, 400);
 
-    // Valid save overwrites output atomically and rotates the one-time CSRF token.
+    // Valid save overwrites output atomically and rotates the one-time CSRF token without mutating lastVerified.
     const saved1 = '<!DOCTYPE html>\n<html lang="en"><head><title>Saved Once</title></head><body><svg></svg></body></html>';
     const firstRes = await saveRequest({
       headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html; charset=utf-8' },
@@ -1720,6 +1722,9 @@ test('preview: POST /__archify/save enforces same-origin one-time CSRF token and
     assert.ok(firstPayload.nextToken && firstPayload.nextToken !== token1);
     assert.equal(fs.readFileSync(output, 'utf8'), saved1);
     assert.equal(await (await fetch(new URL('/artifact.html', preview.url))).text(), saved1);
+    const stateAfterFirst = await (await fetch(new URL('/state', preview.url))).json();
+    assert.deepEqual(stateAfterFirst.lastVerified, verifiedBefore.lastVerified, 'direct save must not mutate lastVerified');
+    assert.deepEqual(stateAfterFirst.lastDirectSave, { sha256: firstPayload.sha256, bytes: Buffer.byteLength(saved1) });
 
     // Replaying the consumed one-time token is rejected.
     const replay = await saveRequest({
@@ -1735,7 +1740,11 @@ test('preview: POST /__archify/save enforces same-origin one-time CSRF token and
       body: saved2,
     });
     assert.equal(secondRes.status, 200, secondRes.body);
+    const secondPayload = JSON.parse(secondRes.body);
     assert.equal(fs.readFileSync(output, 'utf8'), saved2);
+    const stateAfterSecond = await (await fetch(new URL('/state', preview.url))).json();
+    assert.deepEqual(stateAfterSecond.lastVerified, verifiedBefore.lastVerified, 'second direct save still preserves lastVerified');
+    assert.deepEqual(stateAfterSecond.lastDirectSave, { sha256: secondPayload.sha256, bytes: Buffer.byteLength(saved2) });
     assert.equal(fs.readdirSync(directory).filter((name) => name.startsWith('.archify-preview-commit-')).length, 0);
   } finally {
     await preview.stop();

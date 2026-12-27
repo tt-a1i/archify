@@ -220,6 +220,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await click('#btn-direct-edit');
   assert.deepEqual(await mode(), [true, true, false]);
   assert.equal(await focused(), 'edit-done');
+  const expectedShortcut = process.platform === 'darwin' ? '⌘S' : 'Ctrl+S';
   assert.deepEqual(await run(`({
     noLensButton: !document.getElementById('btn-semantic-lens'),
     noLensPanel: !document.getElementById('semantic-lens'),
@@ -227,6 +228,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       .every(sel => !document.querySelector(sel)),
     savePresent: Boolean(document.getElementById('edit-save')),
     saveDisabled: document.getElementById('edit-save').disabled,
+    saveTitleHasShortcut: document.getElementById('edit-save').title.includes(${JSON.stringify(process.platform === 'darwin' ? '⌘S' : 'Ctrl+S')}),
     hintVisible: !document.getElementById('direct-edit-hint').hidden,
     hintText: document.getElementById('direct-edit-hint').textContent,
   })`), {
@@ -235,8 +237,9 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     noPatchButtons: true,
     savePresent: true,
     saveDisabled: true,
+    saveTitleHasShortcut: true,
     hintVisible: true,
-    hintText: 'Drag cards to move · Double-click to edit text · Click to recolor · ⌘S to save',
+    hintText: 'Drag cards to move · Double-click to edit text · Click to recolor · ' + expectedShortcut + ' to save',
   });
   assert.deepEqual(await download('svg'), originalSvg, 'opening Edit is inert for serialization');
   const box = api + ' > rect.c-backend';
@@ -589,7 +592,38 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(await run('Archify.directEdit.isDirty()'), true, 'failed save preserves dirty state');
     assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Save failed/);
     assert.deepEqual(await run('errors'), [], 'failed save produces no unhandled rejection');
+
+    // Concurrent edit while an async save is in flight must stay dirty and keep its draft.
+    await run(`window.concurrentWritten = [];
+      window.showSaveFilePicker = () => new Promise(resolve => {
+        window.resolveConcurrentPicker = () => resolve({
+          name: 'concurrent.html',
+          async createWritable() {
+            return {
+              async write(content) { window.concurrentWritten.push(content); },
+              async close() {},
+            };
+          },
+        });
+      });
+      window.concurrentSavePromise = Archify.directEdit.save(); void 0`);
+    await click(title);
+    await key('ArrowRight');
+    await run('(async () => { window.resolveConcurrentPicker(); await window.concurrentSavePromise; })()');
+    assert.equal(await run('window.concurrentWritten.length'), 1);
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'edit made during async save remains dirty');
+    assert.equal(await run("document.getElementById('edit-save').disabled"), false, 'save stays enabled for newer edit');
+
+    // Reset after a completed save must stay dirty so the user can save the reset diagram back to disk.
+    assert.equal(await run('Archify.directEdit.save()'), true);
+    assert.equal(await run('Archify.directEdit.isDirty()'), false);
+    assert.equal(await run('window.concurrentWritten.length'), 2);
     await click('#edit-reset');
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'reset after save marks diagram dirty vs saved file');
+    assert.equal(await run("document.getElementById('edit-save').disabled"), false, 'save remains enabled after resetting a saved edit');
+    assert.equal(await run('Archify.directEdit.save()'), true, 'reset state can be saved back to disk');
+    assert.equal(await run('Archify.directEdit.isDirty()'), false);
+    assert.equal(await run('window.concurrentWritten.length'), 3);
 
     // Tier 3 fallback download when showSaveFilePicker is absent + Done with unsaved edits keeps changes with toast.
     await open();
@@ -615,6 +649,8 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(await run(`document.querySelector('${title}').textContent`), 'Gateway <v2>');
     await key('E', shift);
     await click('#edit-reset');
+    await open();
+    await key('E', shift);
     for (const value of [{ ...empty, diagramTitle: 'Unrelated' }, { ...empty, schemaVersion: 2 },
       { ...empty, nodes: { api: { dx: 1000000 } } }, { ...empty, nodes: { api: { tone: 'other' } } },
       { ...empty, nodes: { unknown: { label: 'not here' } } }]) {
@@ -1108,7 +1144,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     } else {
       assert.equal(await run("document.getElementById('edit-locked').checkVisibility()"), true);
       assert.equal(await run("document.getElementById('direct-edit-hint').textContent"),
-        'Double-click to edit text · Click to recolor · ⌘S to save');
+        'Double-click to edit text · Click to recolor · ' + (process.platform === 'darwin' ? '⌘S' : 'Ctrl+S') + ' to save');
       assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {'${id}': {dx: 2}}})`), false);
       await run(`document.querySelector('${group}').focus()`);
       await key('ArrowRight');

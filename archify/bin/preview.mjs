@@ -415,6 +415,7 @@ export async function startPreview(options) {
     generation: 0,
     revision: 0,
     lastVerified: null,
+    lastDirectSave: null,
     failure: null,
   };
 
@@ -488,13 +489,10 @@ export async function startPreview(options) {
       commitCandidateIdentity = undefined;
       artifactBuffer = savedBuffer;
       saveToken = randomBytes(32).toString('base64url');
-      if (state.lastVerified) {
-        state.lastVerified = {
-          ...state.lastVerified,
-          sha256: digest,
-          bytes: savedBuffer.byteLength,
-        };
-      }
+      state.lastDirectSave = {
+        sha256: digest,
+        bytes: savedBuffer.byteLength,
+      };
       return { ok: true, sha256: digest, bytes: savedBuffer.byteLength, nextToken: saveToken };
     } finally {
       if (commitCandidateBinding) releaseRegularFileBinding(commitCandidateBinding);
@@ -877,6 +875,7 @@ export async function startPreview(options) {
       artifactBuffer = candidate;
       lastGoodSourceHash = generationHash;
       state.status = 'verified';
+      state.lastDirectSave = null;
       if (!sameArtifact) {
         state.revision += 1;
         state.lastVerified = {
