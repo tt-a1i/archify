@@ -26,6 +26,9 @@ exceptions, constraints, timing caveats or interpretation.
 - **Native diagram** for a system, flow, schema or history. Choose from the [Type router](#type-router).
   For a Git checkout start with [Repository diagrams](#repository-diagrams).
   Finish ordinary diagrams with `finalize`. Run Code Analysis only on request.
+- **Open Canvas (`canvas`)** when custom geometry carries visual meaning (radial rings,
+  layered stacks, conceptual posters). Read [Open Canvas](references/open-canvas.md);
+  never use `canvas` to evade native layout errors.
 - **Code Analysis** for local repository health, coupling, cycles, layer violations, large files,
   complexity hotspots or refactoring orientation. No architecture JSON is required.
   Follow [Code Analysis](#code-analysis-local-repository-architecture).
@@ -52,7 +55,7 @@ patch for local revisions.
   `on-demand` suppresses offers. Automatic pages require user opt-in to `proactive` or `always-on`.
   Change global rules only on user request.
 - In every mode, neither generate nor offer a page for small talk, short or one-line answers,
-  ordinary code edits or fixes, routine status updates, raw command output, a requested native diagram,
+  ordinary code edits or fixes, routine status updates, raw command output, a requested native diagram or canvas,
   text-only or no-page requests, or when the user names another page tool or another skill already
   made a page for that reply. Make at most one page per reply.
 

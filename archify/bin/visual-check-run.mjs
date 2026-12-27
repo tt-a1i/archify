@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isExplainerHtml } from '../explainer/check.mjs';
+import { isCanvasOutputHtml } from '../renderers/shared/check-html.mjs';
 import {
   EXPLAINER_VIEWPORTS,
   explainerObservation,
@@ -70,7 +71,9 @@ export async function runBrowserEvidence({
     throw regularFileCaptureError('The visual-check artifact', capturedArtifact);
   }
   const artifactBytes = capturedArtifact.content.buffer;
-  const explainer = isExplainerHtml(artifactBytes.toString('utf8'));
+  const artifactHtml = artifactBytes.toString('utf8');
+  const explainer = isExplainerHtml(artifactHtml);
+  const canvas = !explainer && isCanvasOutputHtml(artifactHtml);
   const inspectionViewports = explainer ? EXPLAINER_VIEWPORTS : VISUAL_CHECK_VIEWPORTS;
   const captureViewports = explainer ? EXPLAINER_VIEWPORTS : CAPTURE_VIEWPORTS;
   const observe = explainer ? explainerObservation : observation;
@@ -88,6 +91,8 @@ export async function runBrowserEvidence({
     receipt.family = 'explainer';
     receipt.viewportPolicy = 'explainer-desktop-v1';
     receipt.containment.policy = 'horizontal-containment-readable-document-scroll';
+  } else if (canvas) {
+    receipt.family = 'canvas';
   }
   if (!directory.ok) {
     receipt.error = directory.error;
@@ -257,7 +262,11 @@ export async function runBrowserEvidence({
     const allObservations = [...observations.values()];
     const darkFailures = allObservations.filter(entry =>
       entry.theme === 'dark' && entry.qualityProfile === 'showcase' && !entry.readabilityOk);
-    const readabilityObservations = [...receipt.containment.viewports, ...darkFailures];
+    const readabilityObservations = canvas ? allObservations : [...receipt.containment.viewports, ...darkFailures];
+    if (canvas) {
+      receipt.containment.viewports = allObservations.map((entry) => ({ ...entry }));
+      receipt.viewerChrome.viewports = allObservations.map((entry) => ({ ...entry }));
+    }
     receipt.readability.viewports = readabilityObservations.map(entry => ({ ...entry }));
     receipt.themeStates.viewports = allObservations.map((entry) => ({
       width: entry.width,
@@ -293,7 +302,9 @@ export async function runBrowserEvidence({
       receipt.noJavaScript = { status: allObservations.every(e => e.noJavaScript.every(n => n.ok)) ? 'pass' : 'fail', observations: allObservations.map(e => ({width:e.width,theme:e.theme,ok:e.noJavaScript.every(n=>n.ok),states:e.noJavaScript})) };
       receipt.print = { status: allObservations.every(e => e.print.ok) ? 'pass' : 'fail', observations: allObservations.map(e => ({width:e.width,...e.print})) };
     }
-    receipt.ok = containmentPass && themeStatePass && readabilityPass && viewerChromePass && (!explainer || receipt.diagnostics.length === 0);
+    receipt.ok = containmentPass && themeStatePass && readabilityPass && viewerChromePass
+      && (!explainer || receipt.diagnostics.length === 0)
+      && (!canvas || receipt.diagnostics.every((entry) => entry.severity === 'warning'));
     receipt.status = receipt.ok ? 'pass' : 'fail';
     if (capture) writeStagedEvidence(ownership, outputs.contactSheet, contactSheetHtml({
       artifactPath: artifact,

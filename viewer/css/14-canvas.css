@@ -113,7 +113,7 @@ html[data-preset="classic"] .diagram-container > svg [data-node-id] {
   transition: opacity 0.18s ease, fill-opacity 0.18s ease, stroke-opacity 0.18s ease,
               filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg:not([data-diagram-type="canvas"]) [data-node-id]:hover {
   transform: translateY(-1.5px);
 }
 

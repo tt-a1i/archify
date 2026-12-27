@@ -7,11 +7,11 @@ import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { publishStorySvgOutputs } from './svg-output.mjs';
-import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
+import { SVG_DIAGRAM_TYPES } from './diagram-types.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, hasFeedbackFooter, loadViewerStyles } from './svg-bake.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const EXPORT_TYPES = NATIVE_DIAGRAM_TYPES;
+export const EXPORT_TYPES = SVG_DIAGRAM_TYPES;
 export const THEME_SELECTIONS = ['both', 'light', 'dark'];
 
 export class SvgExportError extends Error {

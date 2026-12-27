@@ -10,6 +10,7 @@ import {
   CHROME_NO_SANDBOX_ENV,
   CHROME_STARTUP_TIMEOUT_MS,
 } from './visual-check-constants.mjs';
+import { inspectCanvasGeometry } from './visual-check-canvas.mjs';
 import { inspectNativePrimaryLabels, visibleInDiagram } from './visual-check-metrics.mjs';
 
 function executable(file, platform = process.platform) {
@@ -785,7 +786,11 @@ export class ChromeVisualBrowser {
         });
       }
       var nativeLabels = {};
-      if (cardHeader || diagramType === 'waterfall') {
+      var canvasGeometry = null;
+      if (diagramType === 'canvas') {
+        canvasGeometry = (${inspectCanvasGeometry})(svg, diagram, qualityProfile === 'showcase', visible);
+        nativeLabels.primaryLabelCheckStatus = canvasGeometry.status;
+      } else if (cardHeader || diagramType === 'waterfall') {
         if (qualityProfile === 'showcase') nativeLabels.primaryLabelCheckStatus = measuredPrimaryLabels > 0 ? 'checked' : 'unavailable';
       } else {
         nativeLabels = (${inspectNativePrimaryLabels})(svg, diagram, qualityProfile === 'showcase', visible);
@@ -802,7 +807,18 @@ export class ChromeVisualBrowser {
       var minimum = null;
       var minimumNonEdge = null;
       var minimumEdge = null;
-      if (svg && scale > 0) {
+      if (svg && diagramType === 'canvas' && canvasGeometry) {
+        if (canvasGeometry.minimumProjectedTextPx != null) {
+          minimum = {
+            text: canvasGeometry.minimumProjectedText || '',
+            detail: 'canvas',
+            owner: null,
+            sourceFontPx: canvasGeometry.minimumProjectedTextPx,
+            projectedFontPx: canvasGeometry.minimumProjectedTextPx
+          };
+          minimumNonEdge = minimum;
+        }
+      } else if (svg && scale > 0) {
         Array.from(svg.querySelectorAll('text[data-node-label], text[data-boundary-label], text[data-detail="context"], g[data-detail="context"] text')).forEach(function (text) {
           if (text.getAttribute('data-detail') === 'fine' || text.closest('[data-detail="fine"]')) return;
           var edge = text.closest('[data-edge-from][data-edge-to]');
@@ -946,6 +962,7 @@ export class ChromeVisualBrowser {
         readerFit: svg ? svg.getAttribute('data-reader-fit') : null,
         diagramType: diagramType,
         qualityProfile: qualityProfile,
+        ...(canvasGeometry ? { canvasGeometry: canvasGeometry } : {}),
         primaryLabelCollisions: primaryLabelCollisions,
         primaryLabelCheckStatus: nativeLabels.primaryLabelCheckStatus,
         workflowGroupCaptionAdvisories: nativeLabels.workflowGroupCaptionAdvisories,

@@ -10,12 +10,13 @@
       var viewBox = svg && svg.viewBox && svg.viewBox.baseVal;
       var ratio = viewBox && viewBox.height > 0 ? viewBox.width / viewBox.height : 0;
       var readerFit = svg && svg.getAttribute('data-reader-fit');
+      var canvasMode = svg && svg.getAttribute('data-diagram-type') === 'canvas';
       var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
       var automaticLifecycle = widthFirstReading && svg.hasAttribute('data-lifecycle-layout');
       var readingScroll = widthFirstReading;
-      var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading;
+      var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading || canvasMode;
       var frame = 0;
       var settleFrame = 0;
       var lastWidth = 0;
@@ -89,11 +90,18 @@
       function minimumReadableScale() {
         var nodeMinimum = null;
         var edgeMinimum = null;
-        var selectors = 'text[data-node-label], text[data-boundary-label], text[data-detail="context"], g[data-detail="context"] text';
+        var selectors = canvasMode
+          ? 'text'
+          : 'text[data-node-label], text[data-boundary-label], text[data-detail="context"], g[data-detail="context"] text';
         Array.from(svg.querySelectorAll(selectors)).forEach(function (text) {
           if (text.getAttribute('data-detail') === 'fine' || text.closest('[data-detail="fine"]')) return;
-          var sourceFontPx = parseFloat(text.getAttribute('font-size') || '');
+          if (canvasMode && (text.getAttribute('data-decoration') === 'true' || text.closest('[data-decoration="true"]'))) return;
+          var sourceFontPx = parseFloat(text.getAttribute('font-size') || window.getComputedStyle(text).fontSize || '');
           if (!Number.isFinite(sourceFontPx)) return;
+          if (canvasMode) {
+            nodeMinimum = nodeMinimum == null ? sourceFontPx : Math.min(nodeMinimum, sourceFontPx);
+            return;
+          }
           var primary = text.hasAttribute('data-node-label') || text.hasAttribute('data-boundary-label');
           var context = text.getAttribute('data-detail') === 'context' || Boolean(text.closest('g[data-detail="context"]'));
           if (!primary && context && text.closest('[data-edge-from][data-edge-to]')) {

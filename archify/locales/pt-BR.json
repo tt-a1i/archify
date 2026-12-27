@@ -598,5 +598,7 @@
   "viewer.nav.back": "Voltar",
   "viewer.nav.back.title": "Voltar ao diagrama pai",
   "viewer.tooltips.label": "Dicas ao passar o cursor",
-  "viewer.tooltips.toggle": "Alternar dicas ao passar o cursor"
+  "viewer.tooltips.toggle": "Alternar dicas ao passar o cursor",
+  "diagram.description.canvas": "Um diagrama de tela SVG semântica aberta gerado pelo Archify.",
+  "viewer.export.excalidraw.unsupportedCanvas": "A exportação para Excalidraw não é compatível com diagramas Open Canvas. Exporte em SVG ou PNG."
 }

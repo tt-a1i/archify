@@ -598,5 +598,7 @@
   "viewer.nav.back": "Volver",
   "viewer.nav.back.title": "Volver al diagrama principal",
   "viewer.tooltips.label": "Descripciones emergentes",
-  "viewer.tooltips.toggle": "Alternar descripciones emergentes"
+  "viewer.tooltips.toggle": "Alternar descripciones emergentes",
+  "diagram.description.canvas": "Un diagrama de lienzo SVG semántico abierto generado por Archify.",
+  "viewer.export.excalidraw.unsupportedCanvas": "La exportación a Excalidraw no es compatible con diagramas Open Canvas. Exporta en SVG o PNG."
 }

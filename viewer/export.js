@@ -544,7 +544,15 @@
         });
       }
 
+      function isCanvasDiagram() {
+        var svg = document.querySelector('.diagram-container > svg');
+        return Boolean(svg && svg.getAttribute('data-diagram-type') === 'canvas');
+      }
+
       function downloadExcalidraw(base) {
+        if (isCanvasDiagram()) {
+          throw exportError('viewer.export.excalidraw.unsupportedCanvas');
+        }
         var clone = document.querySelector('.diagram-container svg').cloneNode(true);
         var canonical = cleanExportClone(clone);
         var edits = Archify.directEdit && Archify.directEdit.patch();
@@ -1271,7 +1279,8 @@
       // canvas.toBlob('image/webp') silently returns a PNG on browsers without
       // WebP encoding (older Safari), so detect explicitly.
       function supports(format) {
-        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png' || format === 'excalidraw') return true;
+        if (format === 'excalidraw') return !isCanvasDiagram();
+        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png') return true;
         if (format === 'webm') return canRecordMotion();
         var mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
         try {
@@ -1285,7 +1294,9 @@
       items().forEach(function (it) {
         if (it.dataset.format && !supports(it.dataset.format)) {
           it.disabled = true;
-          it.title = viewerText('viewer.export.unsupported');
+          it.title = it.dataset.format === 'excalidraw' && isCanvasDiagram()
+            ? viewerText('viewer.export.excalidraw.unsupportedCanvas')
+            : viewerText('viewer.export.unsupported');
         }
         if (it.dataset.action === 'copy' && !canCopyImage()) {
           it.disabled = true;

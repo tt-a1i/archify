@@ -598,5 +598,7 @@
   "viewer.nav.back": "Назад",
   "viewer.nav.back.title": "Вернуться к родительской диаграмме",
   "viewer.tooltips.label": "Всплывающие подсказки",
-  "viewer.tooltips.toggle": "Переключить всплывающие подсказки"
+  "viewer.tooltips.toggle": "Переключить всплывающие подсказки",
+  "diagram.description.canvas": "Открытая семантическая SVG-диаграмма холста, созданная Archify.",
+  "viewer.export.excalidraw.unsupportedCanvas": "Экспорт в Excalidraw не поддерживается для диаграмм Open Canvas. Используйте экспорт в SVG или PNG."
 }

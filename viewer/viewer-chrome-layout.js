@@ -15,6 +15,7 @@
       var nav = container && container.querySelector('.diagram-nav');
       var legend = svg && svg.querySelector('[data-legend]');
       var diagramType = svg && svg.dataset.diagramType;
+      var canvas = diagramType === 'canvas';
       var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
@@ -223,6 +224,7 @@
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         // A lifted dock can reach the legend even when its resting slot is clear.
         if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
+        if (canvas) return intersectionArea(lifted, protectedStageRect()) > 0;
         if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
         // Measure cards and labels, leaving empty lanes and segments available.

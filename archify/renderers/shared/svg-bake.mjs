@@ -4,6 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { isSiblingHtmlHref } from './svg-semantics.mjs';
 import { softwareNotices } from './software-notices.mjs';
 import { parse } from '../../shared/vendor/html-parser.mjs';
+import {
+  SVG_NS,
+  classifyUrlReference,
+  escapeXmlAttr,
+  escapeXmlText,
+  extractCssUrls,
+  inspectActiveSvgContent,
+  parseFiniteViewBox,
+  stripCssComments,
+} from './svg-policy.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const templatePath = path.join(skillRoot, 'assets', 'template.html');
@@ -49,7 +59,7 @@ export function loadViewerStyles(templateFile = templatePath) {
 }
 
 function stripComments(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+  return stripCssComments(css);
 }
 
 function findBlockEnd(css, openIndex) {
@@ -444,19 +454,19 @@ function splitRootTag(svg) {
 }
 
 function escapeXml(text) {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return escapeXmlText(text);
 }
 
 function escapeAttribute(text) {
-  return escapeXml(text).replace(/"/g, '&quot;');
+  return escapeXmlAttr(text);
 }
 
 function parseViewBox(value) {
-  const numbers = (value || '').trim().split(/[\s,]+/).map(Number);
-  if (numbers.length !== 4 || numbers.some((n) => !Number.isFinite(n)) || numbers[2] <= 0 || numbers[3] <= 0) {
+  const parsed = parseFiniteViewBox(value);
+  if (!parsed) {
     throw new Error(`svg-bake: canonical SVG needs a finite viewBox, got ${JSON.stringify(value)}`);
   }
-  return { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] };
+  return parsed;
 }
 
 function leadingAccessibleText(body) {
@@ -663,32 +673,13 @@ export function bakeSvg(svg, { theme, preset, diagramType = null, animateFlow = 
 }
 
 function activeSvgContent(svgString) {
-  const tags = new Set();
-  const hrefs = [];
-  const css = [];
-  let eventHandler = false;
-  const pending = [parse(svgString)];
-  const urlAttributes = new Set(['style', 'fill', 'stroke', 'filter', 'clip-path', 'mask', 'cursor', 'marker', 'marker-start', 'marker-mid', 'marker-end']);
-  while (pending.length) {
-    const node = pending.pop();
-    if (node.tagName) tags.add(node.tagName.toLowerCase());
-    for (const attribute of node.attrs || []) {
-      if (/^on[a-z]+$/i.test(attribute.name)) eventHandler = true;
-      // In SVG, the HTML parser exposes xlink:href under its local name href.
-      if (attribute.name === 'href' || attribute.name === 'xlink:href') hrefs.push(attribute.value.trim());
-      if (urlAttributes.has(attribute.name)) css.push(attribute.value);
-    }
-    if (node.tagName === 'style') css.push((node.childNodes || []).filter(child => child.nodeName === '#text').map(child => child.value).join(''));
-    pending.push(...(node.childNodes || []));
-  }
-  return { tags, hrefs, css: stripComments(css.join('\n')), eventHandler };
+  return inspectActiveSvgContent(svgString);
 }
 
 function externalReference({ hrefs, css }) {
-  const external = hrefs.find((href) => !(href === '' || href.startsWith('#') || href.startsWith('data:')));
+  const external = hrefs.find((href) => !['empty', 'local-fragment', 'data'].includes(classifyUrlReference(href)));
   if (external) return { code: 'svg/external-href', message: `references an external resource ${JSON.stringify(external.slice(0, 80))}`, fix: 'embed the asset as a data: URL or drop the reference' };
-  const urls = [...css.matchAll(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi)].map((match) => match[2].trim());
-  const externalUrl = urls.find((url) => !(url.startsWith('#') || url.startsWith('data:')));
+  const externalUrl = extractCssUrls(css).find((url) => !['local-fragment', 'data'].includes(classifyUrlReference(url)));
   if (externalUrl) return { code: 'svg/external-css-url', message: `CSS url() points outside the file ${JSON.stringify(externalUrl.slice(0, 80))}`, fix: 'use data: or #fragment url() targets only' };
   return null;
 }

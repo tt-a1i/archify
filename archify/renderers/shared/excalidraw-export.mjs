@@ -6,7 +6,8 @@ import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
-import { EXPORT_TYPES, renderDiagramHtml, SvgExportError } from './svg-export.mjs';
+import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
+import { renderDiagramHtml, SvgExportError } from './svg-export.mjs';
 
 // Parse as inert data. In particular, neither the artifact's scripts nor its
 // styles are evaluated by the CLI. The Viewer passes its cleaned SVG directly.
@@ -36,8 +37,20 @@ function canonicalSvg(source) {
 }
 
 function drawingOptions({ type, theme = 'light', preset = 'sketch', style, styles = loadViewerStyles() } = {}) {
+  if (type === 'canvas') {
+    throw new SvgExportError('Excalidraw export is not supported for Open Canvas ("canvas") diagrams. Export SVG or PNG instead.', {
+      stage: 'arguments',
+      code: 'export/excalidraw-unsupported-canvas',
+      diagnostics: [{
+        code: 'export/excalidraw-unsupported-canvas',
+        message: 'Excalidraw export is only supported for the 10 native structured diagram types, not "canvas".',
+        subject: { type: 'canvas' },
+        supportedFixes: ['use archify export-svg canvas <input.json> <output> for static dual-theme SVG, or export PNG/SVG from the Viewer'],
+      }],
+    });
+  }
   for (const [option, value, allowed] of [
-    ['type', type, EXPORT_TYPES], ['--theme', theme, BAKE_THEMES], ['--preset', preset, BAKE_PRESETS], ['--style', style, ['sketch']],
+    ['type', type, NATIVE_DIAGRAM_TYPES], ['--theme', theme, BAKE_THEMES], ['--preset', preset, BAKE_PRESETS], ['--style', style, ['sketch']],
   ]) {
     if (value !== undefined && !allowed.includes(value)) {
       throw new SvgExportError('Invalid ' + option + ' "' + value + '". Expected one of: ' + allowed.join(', '), {
@@ -59,6 +72,12 @@ export function svgToExcalidraw(source, options) {
 // used here is also provided by Archify's bundled HTML parser.
 // ARCHIFY:EXCALIDRAW_SCENE_START
 export function excalidrawScene(svg, { preset, style, variable }) {
+  function attr(el, name) {
+    return el?.getAttribute ? el.getAttribute(name) : el?.attrs?.find(a => a.name === name)?.value ?? null;
+  }
+  if (attr(svg, 'data-diagram-type') === 'canvas') {
+    throw new Error('Excalidraw export is not supported for Open Canvas diagrams. Export SVG or PNG instead.');
+  }
   const sketch = preset === 'sketch' || style === 'sketch';
   const roughness = sketch || ['pastel', 'playbook', 'notebook'].includes(preset) ? 1 : 0;
   const elements = [];
@@ -71,10 +90,6 @@ export function excalidrawScene(svg, { preset, style, variable }) {
   const guides = [];
   const accents = [];
   const sequence = attr(svg, 'data-sequence-column-fit') !== null;
-
-  function attr(el, name) {
-    return el?.getAttribute ? el.getAttribute(name) : el?.attrs?.find(a => a.name === name)?.value ?? null;
-  }
   function has(el, cls) {
     return (attr(el, 'class') || '').split(/\s+/).includes(cls);
   }
@@ -517,7 +532,8 @@ export function excalidrawScene(svg, { preset, style, variable }) {
 
 function diagramType(svg) {
   const attrs = new Map(svg.attrs.map(a => [a.name, a.value]));
-  const family = EXPORT_TYPES.find(type => attrs.has('data-' + type + '-ui'));
+  if (attrs.get('data-diagram-type') === 'canvas') return 'canvas';
+  const family = NATIVE_DIAGRAM_TYPES.find(type => attrs.has('data-' + type + '-ui'));
   if (family) return family;
   if (attrs.has('data-sequence-column-fit')) return 'sequence';
   if (attrs.has('data-lifecycle-layout')) return 'lifecycle';
@@ -586,6 +602,18 @@ export async function exportExcalidrawArtifact({ type, input, output, env, ...op
     if (!fs.existsSync(input)) throw new SvgExportError('Input file not found: ' + input, { stage, code: 'input/not-found' });
     const html = type ? await render(type, input, env) : fs.readFileSync(input, 'utf8');
     const svg = canonicalSvg(html);
+    if (diagramType(svg) === 'canvas') {
+      throw new SvgExportError('Excalidraw export is not supported for Open Canvas ("canvas") artifacts. Export SVG or PNG instead.', {
+        stage: 'input',
+        code: 'export/excalidraw-unsupported-canvas',
+        diagnostics: [{
+          code: 'export/excalidraw-unsupported-canvas',
+          message: 'Open Canvas HTML artifacts cannot be exported to Excalidraw.',
+          subject: { input, type: 'canvas' },
+          supportedFixes: ['export SVG or PNG from the Viewer, or run archify export-svg canvas <input.json> <output>'],
+        }],
+      });
+    }
     const scene = excalidrawScene(svg, palette);
     const content = JSON.stringify(scene, null, 2) + '\n';
     stage = 'output';

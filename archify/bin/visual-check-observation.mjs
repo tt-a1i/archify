@@ -3,6 +3,7 @@ import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { MIN_PROJECTED_NODE_TEXT_PX } from '../renderers/shared/desktop-readability.mjs';
 import { publishedBrowserEvidenceReceipts } from './visual-check-state.mjs';
 import { failureDiagnostic, viewportSubject } from './visual-check-diagnostics.mjs';
+import { CANVAS_MIN_FONT_PX, canvasObservationDiagnostics } from './visual-check-canvas.mjs';
 
 function htmlEscape(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -26,11 +27,29 @@ export function observation({ width, height, theme, metrics }) {
   const minimumProjectedEdgeTextPx = metrics.minimumProjectedEdgeTextPx == null
     ? null
     : Number(metrics.minimumProjectedEdgeTextPx);
-  const projectedReadabilityOk = minimumProjectedNodeTextPx == null
-    || minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX;
-  const { qualityProfile, primaryLabelCollisions = [] } = metrics;
+  const { qualityProfile, primaryLabelCollisions = [], canvasGeometry } = metrics;
   const showcase = qualityProfile === 'showcase';
-  const readabilityOk = projectedReadabilityOk && (!showcase || primaryLabelCollisions.length === 0);
+  const isCanvas = metrics.diagramType === 'canvas';
+  const requiredFontFloor = isCanvas
+    ? (showcase ? CANVAS_MIN_FONT_PX.showcase : CANVAS_MIN_FONT_PX.standard)
+    : MIN_PROJECTED_NODE_TEXT_PX;
+  const canvasChecks = canvasGeometry?.checks;
+  const canvasChecksPass = Boolean(
+    canvasGeometry
+    && (canvasGeometry.status === 'checked' || canvasGeometry.status === 'not-applicable')
+    && canvasGeometry.unverifiedRequiredTextCount === 0
+    && canvasChecks
+    && ['clipping', 'overlap', 'bounds', 'readability', 'contrast']
+      .every((key) => canvasChecks[key] === 'pass' || canvasChecks[key] === 'not-applicable')
+    && (canvasGeometry.issues || []).length === 0,
+  );
+  const projectedReadabilityOk = isCanvas
+    ? (canvasGeometry?.status === 'not-applicable'
+      || (Number.isFinite(minimumProjectedNodeTextPx) && minimumProjectedNodeTextPx >= requiredFontFloor))
+    : (minimumProjectedNodeTextPx == null || minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX);
+  const readabilityOk = isCanvas
+    ? (canvasChecksPass && projectedReadabilityOk)
+    : (projectedReadabilityOk && (!showcase || primaryLabelCollisions.length === 0));
   const readerLayout = metrics.readerLayout || null;
   const readerOverflow = metrics.readerOverflow || null;
   const readerFit = metrics.readerFit || null;
@@ -38,10 +57,13 @@ export function observation({ width, height, theme, metrics }) {
     overflowY
     && !overflowX
     && projectedReadabilityOk
-    && Number.isFinite(minimumProjectedNodeTextPx)
-    && ((readerLayout === 'adaptive' && readerOverflow === 'authored' && (readerFit === 'intrinsic-height' || readerFit === 'width-first'))
-      || (readerFit === 'authored-height' && metrics.diagramType === 'architecture'
-        && metrics.documentScrollUnclipped === true))
+    && (isCanvas
+      ? (readerLayout === 'adaptive' && readerOverflow === 'authored'
+        && (canvasGeometry?.status === 'not-applicable' || Number.isFinite(minimumProjectedNodeTextPx)))
+      : (Number.isFinite(minimumProjectedNodeTextPx)
+        && ((readerLayout === 'adaptive' && readerOverflow === 'authored' && (readerFit === 'intrinsic-height' || readerFit === 'width-first'))
+          || (readerFit === 'authored-height' && metrics.diagramType === 'architecture'
+            && metrics.documentScrollUnclipped === true)))),
   );
   const authoredClipped = readerFit === 'authored-height' && metrics.diagramType === 'architecture'
     && metrics.documentScrollUnclipped !== true;
@@ -81,6 +103,19 @@ export function observation({ width, height, theme, metrics }) {
       diagramType: metrics.diagramType, qualityProfile, primaryLabelCollisions,
       primaryLabelCheckStatus: metrics.primaryLabelCheckStatus,
     } : {}),
+    ...(isCanvas ? {
+      diagramType: 'canvas',
+      qualityProfile: qualityProfile || 'standard',
+      canvasGeometry: canvasGeometry || {
+        version: 1,
+        status: 'unavailable',
+        textCount: 0,
+        measuredTextCount: 0,
+        unverifiedRequiredTextCount: 1,
+        checks: { clipping: 'unavailable', overlap: 'unavailable', bounds: 'unavailable', readability: 'unavailable', contrast: 'unavailable' },
+        issues: [],
+      },
+    } : {}),
     ...(metrics.workflowGroupCaptionAdvisories?.length ? {
       workflowGroupCaptionAdvisories: metrics.workflowGroupCaptionAdvisories,
     } : {}),
@@ -96,7 +131,7 @@ export function observation({ width, height, theme, metrics }) {
     minimumProjectedNodeText: metrics.minimumProjectedNodeText || null,
     minimumProjectedNodeTextDetail: metrics.minimumProjectedNodeTextDetail || null,
     minimumProjectedNodeTextOwner: metrics.minimumProjectedNodeTextOwner || null,
-    minimumRequiredNodeTextPx: MIN_PROJECTED_NODE_TEXT_PX,
+    minimumRequiredNodeTextPx: requiredFontFloor,
     readabilityOk,
     hasLegend: Boolean(metrics.hasLegend),
     hasNavigationDock: Boolean(metrics.hasNavigationDock),
@@ -346,7 +381,12 @@ export function observationDiagnostics({ artifact, allObservations, readabilityO
       }));
     }
   }
+  const isCanvas = allObservations.some((entry) => entry.diagramType === 'canvas');
+  if (isCanvas) {
+    diagnostics.push(...canvasObservationDiagnostics({ artifact, allObservations, command }));
+  }
   for (const entry of readabilityObservations) {
+    if (entry.diagramType === 'canvas') continue;
     if (entry.minimumProjectedNodeTextPx == null || entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx) continue;
     diagnostics.push(failureDiagnostic({
       code: 'viewer/projected-text-readability',

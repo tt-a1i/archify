@@ -25,12 +25,13 @@ const rendererBrowser = {
   tree: ['tree-branches-browser', 'tree-timeline-showcase-layout', 'svg-export-img-browser'],
   timeline: ['tree-timeline-showcase-layout', 'svg-export-img-browser'],
   waterfall: ['desktop-reader-browser', 'svg-export-img-browser'],
+  canvas: ['canvas-browser', 'svg-export-img-browser', 'finalize-browser'],
 };
 const modes = Object.keys(rendererBrowser);
 const rendererPath = new RegExp(`^archify/(?:renderers/(${modes.join('|')})/|schemas/(${modes.join('|')})\\.schema\\.json$)`);
 const dispatch = 'archify/bin/cli/dispatch.mjs';
 const maintenance = 'archify/bin/cli/maintenance-commands.mjs';
-const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|generated-architecture|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
+const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|generated-architecture|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|svg-policy|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
 // Review export and PR pack code renders through the Viewer styles and ships in the package.
 const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
 const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;

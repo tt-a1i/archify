@@ -51,6 +51,9 @@ async function commandRender(args) {
   if (unknown.length) fail(`Unknown render option "${unknown[0]}".`);
   const [type, input, output] = repoArgs.rest;
   if (!type || !input || repoArgs.rest.length > 3) fail(usage());
+  if (type === 'canvas' && repoArgs.repoRoot) {
+    fail('canvas does not support --repo-root repository source evidence verification.');
+  }
   const result = await runArtifactStage([rendererPath(type), input, ...(output ? [output] : [])], {
     env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
   });
@@ -127,6 +130,9 @@ async function commandPreview(args) {
   const positional = repoArgs.rest.filter((arg) => !knownOptions.has(arg));
   const [type, input, output] = positional;
   if (!type || !input || positional.length > 3) fail(usage());
+  if (type === 'canvas' && repoArgs.repoRoot) {
+    fail('canvas does not support --repo-root repository source evidence verification.');
+  }
   rendererPath(type);
 
   try {
@@ -224,9 +230,11 @@ async function commandCheck(args, { prepare = false } = {}) {
       cliStdout().write(result.stdout);
     }
     if (receipt) {
-      if (provenance?.status === 'current' && ((provenance.type === 'explainer') !== (receipt.family === 'explainer'))) {
+      const expectedFamily = provenance?.type === 'explainer' ? 'explainer' : provenance?.type === 'canvas' ? 'canvas' : 'native';
+      const actualFamily = receipt.family === 'explainer' ? 'explainer' : receipt.family === 'canvas' ? 'canvas' : 'native';
+      if (provenance?.status === 'current' && expectedFamily !== actualFamily) {
         receipt.ok = false;
-        receipt.diagnostics = [...(receipt.diagnostics || []), diagnostic({code:'delivery/artifact-family-mismatch',message:'The checked artifact family differs from its delivery provenance.',subject:{artifact:artifactPath},evidence:{expectedType:provenance.type,actualFamily:receipt.family},supportedFixes:['Rebuild the artifact from its original specification.']})];
+        receipt.diagnostics = [...(receipt.diagnostics || []), diagnostic({code:'delivery/artifact-family-mismatch',message:'The checked artifact family differs from its delivery provenance.',subject:{artifact:artifactPath},evidence:{expectedType:provenance.type,actualFamily},supportedFixes:['Rebuild the artifact from its original specification.']})];
         setCliExitCode(1);
       }
       if (provenance) {
@@ -317,14 +325,21 @@ function parseValidateArguments(args, invocation = {}) {
     supportedFixes: [`use: archify ${invokingCommand} <type> <input.json> [options]`],
   });
   const renderer = rendererPath(type);
-  if ((withLayout || layoutJson) && type === 'explainer') {
+  if ((withLayout || layoutJson) && (type === 'explainer' || type === 'canvas')) {
     const option = withLayout ? '--with-layout' : '--layout-json';
-    rejectCliArgument(`${option} is supported for native diagram types; explainer has no layout report.`, {
+    rejectCliArgument(`${option} is supported for native diagram types; ${type} has no layout report.`, {
       code: 'cli/unsupported-option',
       subject: { command: invokingCommand, option, type },
       supportedFixes: withLayout && !layoutJson && json
-        ? ['remove --with-layout for explainer documents']
-        : ['use validate explainer <input> --json for explainer validation'],
+        ? [`remove --with-layout for ${type} documents`]
+        : [`use validate ${type} <input> --json for ${type} validation`],
+    });
+  }
+  if (repoRoot && type === 'canvas') {
+    rejectCliArgument('--repo-root is not supported for canvas diagrams.', {
+      code: 'cli/unsupported-option',
+      subject: { command: invokingCommand, option: '--repo-root', type },
+      supportedFixes: ['remove --repo-root for canvas, or use a native diagram type for repository evidence'],
     });
   }
   if (withLayout && (layoutJson || !json)) rejectCliArgument(

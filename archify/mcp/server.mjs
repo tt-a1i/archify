@@ -12,7 +12,7 @@ import {
   setSidecarNamespaceComponentKeyRuntime,
 } from '../bin/cli/delivery-paths.mjs';
 import { captureAtomicOutput, verifyAtomicOutput } from '../renderers/shared/atomic-output.mjs';
-import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
+import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES, SVG_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 import { canonicalFuturePath, OutputPathError, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { sameEntry, sameParent, sidecarNamespaceComponentKey } from '../renderers/shared/path-semantics.mjs';
 import { BAKE_PRESETS, BAKE_THEMES } from '../renderers/shared/svg-bake.mjs';
@@ -776,8 +776,11 @@ const TOOL_HANDLERS = {
     rejectUnknownKeys(args, ['type', 'inputPath', 'diagram', 'withLayout', 'quality', 'repoRoot'], 'archify_validate');
     const type = requireEnum(args.type, ALL_DIAGRAM_TYPES, 'type');
     const withLayout = optionalBoolean(args.withLayout, 'withLayout');
-    if (withLayout && type === 'explainer') {
-      throw new ToolInputError('withLayout is only supported for native diagram types, not "explainer".');
+    if (withLayout && (type === 'explainer' || type === 'canvas')) {
+      throw new ToolInputError(`withLayout is only supported for native diagram types, not "${type}".`);
+    }
+    if (args.repoRoot !== undefined && type === 'canvas') {
+      throw new ToolInputError('repoRoot is not supported for "canvas" diagrams.');
     }
     return withTempDir(async (tempDir) => {
       const inputFile = resolveJsonInput({
@@ -805,11 +808,14 @@ const TOOL_HANDLERS = {
       'archify_render',
     );
     const type = requireEnum(args.type, ALL_DIAGRAM_TYPES, 'type');
+    if (args.repoRoot !== undefined && type === 'canvas') {
+      throw new ToolInputError('repoRoot is not supported for "canvas" diagrams.');
+    }
     const outputPath = resolvePath(args.outputPath, 'outputPath', cwd);
     const hasSvg = args.svgOutputPath !== undefined;
     const svgOutputPath = hasSvg ? resolvePath(args.svgOutputPath, 'svgOutputPath', cwd) : undefined;
-    if (hasSvg && !NATIVE_DIAGRAM_TYPES.includes(type)) {
-      throw new ToolInputError('svgOutputPath is only supported for native diagram types, not "explainer".');
+    if (hasSvg && !SVG_DIAGRAM_TYPES.includes(type)) {
+      throw new ToolInputError('svgOutputPath is only supported for SVG diagram types (native + canvas), not "explainer".');
     }
     const theme = optionalEnum(args.theme, SVG_THEMES, 'theme');
     const preset = optionalEnum(args.preset, BAKE_PRESETS, 'preset');
@@ -891,6 +897,9 @@ const TOOL_HANDLERS = {
       'archify_finalize',
     );
     const type = requireEnum(args.type, ALL_DIAGRAM_TYPES, 'type');
+    if (args.repoRoot !== undefined && type === 'canvas') {
+      throw new ToolInputError('repoRoot is not supported for "canvas" diagrams.');
+    }
     const outputPath = resolvePath(args.outputPath, 'outputPath', cwd);
     const browserCheck = optionalBoolean(args.browserCheck, 'browserCheck');
     const updateNotice = optionalBoolean(args.updateNotice, 'updateNotice');

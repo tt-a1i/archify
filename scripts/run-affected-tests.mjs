@@ -31,6 +31,7 @@ const modeChecks = {
   tree: translationChecks,
   timeline: translationChecks,
   waterfall: translationChecks,
+  canvas: ['svg-bake', 'excalidraw-export'],
 };
 const renderers = Object.fromEntries(Object.entries(modeChecks).map(([mode, checks]) =>
   [mode, [new RegExp(`^${mode}-`), ...shared, ...checks]]));
@@ -55,7 +56,7 @@ const testsByOwner = {
   mcp: ['mcp-server'],
   'github-action': githubAction,
   'npm-homebrew': ['npm-homebrew-bundle'],
-  cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
+  cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication|canvas-)/,
     'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
     'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract', 'layout-report',
