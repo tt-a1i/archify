@@ -14,8 +14,9 @@ export function toPosix(p) {
 // inventory as the sources, so grouping never mixes two tree states;
 // directories the config excludes stay excluded.
 export const PACKAGE_MARKERS = ['package.json', 'pyproject.toml', '__init__.py'];
-// Java module boundaries: Maven and Gradle build files, collected for Java runs only.
+// Java and Kotlin module boundaries from Maven and Gradle build files.
 export const JAVA_BUILD_MARKERS = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+export const JVM_PROJECT_MARKERS = [...JAVA_BUILD_MARKERS, 'settings.gradle', 'settings.gradle.kts'];
 
 export function packageMarkersIn(names, config, markers = PACKAGE_MARKERS) {
   const exclude = matcher(config.exclude || []);
@@ -151,13 +152,23 @@ function collectFiles(root, config) {
   (function walk(dir, chain) {
     const parent = { root, abs: dir, chain, rel: toPosix(path.relative(root, dir)) };
     validatePath(parent);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      validatePath(parent);
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    // Check the directory around enumeration and traversal. Source capture
+    // independently revalidates each selected path around the descriptor read.
+    validatePath(parent);
+    for (const entry of entries) {
       if (ALWAYS_SKIP.has(entry.name)) continue;
       const abs = path.join(dir, entry.name);
       const rel = toPosix(path.relative(root, abs));
       if (!entry.isDirectory() && !entry.isFile()) continue;
-      const metadata = fs.lstatSync(abs, { bigint: true });
+      let metadata;
+      try {
+        metadata = fs.lstatSync(abs, { bigint: true });
+      } catch (error) {
+        // A swapped parent can make the next child disappear before the final check.
+        validatePath(parent);
+        throw error;
+      }
       if (metadata.isSymbolicLink() || entry.isDirectory() !== metadata.isDirectory() || entry.isFile() !== metadata.isFile()) changed(rel);
       const next = [...chain, { abs, metadata }];
       if (entry.isDirectory()) { if (!exclude(`${rel}/`)) walk(abs, next); continue; }

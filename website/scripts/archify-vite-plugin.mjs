@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const WEBSITE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(WEBSITE_DIR, '..');
 const ARCHIFY_RENDERERS = path.join(REPO_ROOT, 'archify', 'renderers');
+const ARCHIFY_SHARED = path.join(REPO_ROOT, 'archify', 'shared');
 const ARCHIFY_STORY = path.join(REPO_ROOT, 'archify', 'story');
 const ARCHIFY_SCRIPTS = path.join(REPO_ROOT, 'archify', 'scripts');
 const SHIMS_DIR = path.join(WEBSITE_DIR, 'src', 'lib', 'archify-shims');
@@ -34,22 +35,26 @@ const SHARED_SHIMS = new Map([
   [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'svg-export.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
   [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'output-path.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
   [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'owned-temp-directory.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [toPosix(path.join(ARCHIFY_STORY, 'output.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
-  [toPosix(path.join(ARCHIFY_STORY, 'vendor', 'html-parser.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'svg-output.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
+  [toPosix(path.join(ARCHIFY_SHARED, 'vendor', 'html-parser.mjs')), path.join(SHIMS_DIR, 'excalidraw-deps-stub.mjs')],
   [toPosix(path.join(ARCHIFY_SCRIPTS, 'check-render-output.mjs')), path.join(SHIMS_DIR, 'check-render-output-stub.mjs')],
   [toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'validator.mjs')), path.join(SHIMS_DIR, 'validator-browser-stub.mjs')],
 ]);
 
 const LIFECYCLE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'lifecycle', 'render-lifecycle.mjs'));
 const SEQUENCE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'sequence', 'render-sequence.mjs'));
+const ERD_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'erd', 'render-erd.mjs'));
+const CLASS_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'class', 'render-class.mjs'));
+const TIMELINE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'timeline', 'render-timeline.mjs'));
 const DIAGNOSTICS_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'diagnostics.mjs'));
 const ARCHIFY_RENDERERS_POSIX = `${toPosix(ARCHIFY_RENDERERS)}/`;
+const ARCHIFY_SHARED_POSIX = `${toPosix(ARCHIFY_SHARED)}/`;
 const ARCHIFY_STORY_POSIX = `${toPosix(ARCHIFY_STORY)}/`;
 
 function isInsideArchify(filePath) {
   if (typeof filePath !== 'string') return false;
   const norm = toPosix(filePath);
-  return norm.startsWith(ARCHIFY_RENDERERS_POSIX) || norm.startsWith(ARCHIFY_STORY_POSIX);
+  return norm.startsWith(ARCHIFY_RENDERERS_POSIX) || norm.startsWith(ARCHIFY_STORY_POSIX) || norm.startsWith(ARCHIFY_SHARED_POSIX);
 }
 
 function scopeSvgSelector(selector) {
@@ -174,6 +179,10 @@ export function archifyBrowserRendererPlugin() {
               'const DIAGNOSTIC_MODE = false;',
             )
             .replace(
+              'getContext: () => rendererContext() ?? process,',
+              'getContext: () => rendererContext() ?? (typeof process !== \'undefined\' ? process : { env: {}, argv: [], cwd: () => \'/\' }),',
+            )
+            .replace(
               'const readerSignal = new Int32Array(new SharedArrayBuffer(4));',
               'const readerSignal = null;',
             ),
@@ -196,6 +205,26 @@ export function archifyBrowserRendererPlugin() {
           .replace("fs.readFileSync(new URL('../../assets/template.html', import.meta.url), 'utf8')", "''");
         return {
           code: stripped,
+          map: null,
+        };
+      }
+      if (cleanId === ERD_PATH || cleanId === TIMELINE_PATH) {
+        const stripped = code.replace(
+          /if\s*\(sameEntry\(process\.argv\[1\][\s\S]*?\n\}\s*$/,
+          '',
+        );
+        return {
+          code: stripped,
+          map: null,
+        };
+      }
+      if (cleanId === CLASS_PATH) {
+        const stripped = code.replace(
+          /if\s*\(sameEntry\(process\.argv\[1\][\s\S]*?\n\}\s*$/,
+          '',
+        );
+        return {
+          code: `${stripped}\nexport { compileClass };\n`,
           map: null,
         };
       }

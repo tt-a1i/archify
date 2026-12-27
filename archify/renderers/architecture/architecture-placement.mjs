@@ -92,7 +92,8 @@ export function createPlacementPasses({
 }) {
   const { components } = state;
   const { canRoute, pathFor, routePlacement, makeRouter } = routing;
-  const { automaticPositions, placementInput, sizedComponents, measureComponent } = measurements;
+  const { grid, automaticPositions, placementInput, sizedComponents, measureComponent } = measurements;
+  const adaptiveGrid = Boolean(grid?.columns);
   const {
     resolveConnectionComposition, finishAutomaticLabels, routeArrowheads, drawnLabelProblems,
   } = sceneTools;
@@ -636,7 +637,7 @@ export function createPlacementPasses({
         if (slots && !slots.length) return false;
         const requiresSlot = slots ? rect => slots.some(slot => labelFitsShaft(rect, slot)) : undefined;
         const labels = blocked ? before.labels.map((rect, i) => i === index
-          ? { ...rect, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, next.points)) } : rect) : before.labels;
+          ? { ...rect, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, next.points), { spacious: adaptiveGrid }) } : rect) : before.labels;
         const candidate = finishAutomaticLabels({ ...before, labels, routes, arrowheads }, true, blocked ? {
           canMove: rect => rect.relation === label.relation, sideOnly: true, requiresSlot,
         } : undefined);
@@ -660,6 +661,24 @@ export function createPlacementPasses({
     return repaired;
   }
 
+  // A finished-route trial changes at most two relationships. If a third
+  // route still crosses an unrelated card, Clean Flow will reject every
+  // such trial before any of them can be installed.
+  function tooManyBlockedRoutes({ routes, boxes }) {
+    let blocked = 0;
+    for (const { relation, points } of routes) {
+      const segments = polylineSegments(points);
+      for (const box of boxes.values()) {
+        if (box.id === relation.from || box.id === relation.to) continue;
+        if (segments.some(segment => segmentIntersectsRect(segment, box, 2))) {
+          if (++blocked > 2) return true;
+          break;
+        }
+      }
+    }
+    return false;
+  }
+
   function simplifyFinishedComposition(initial, sceneRouter = state.router, { tryIncidentRepairs = false } = {}) {
     const reattachmentGapTolerance = 0.0001;
     const straight = new Set(initial.routes.filter(({ points }) => points.length === 2).map(({ relation }) => relation));
@@ -671,8 +690,11 @@ export function createPlacementPasses({
     }) : initial;
     // Route trials must pass scene validation and cannot move boxes or frame bounds.
     if (qualityProfile === 'showcase' && frameEnclosures(current.boxes, current.titles.boundaries).length) return current;
-    let beforeProblems;
     const borders = forRouting(initial.titles.boundaries).flatMap(frameBorderSegments);
+    if (largeScene && tooManyBlockedRoutes(current)) {
+      return tryIncidentRepairs && inferredStructure ? improveCaptions(current, boxes, borders) : current;
+    }
+    let beforeProblems;
     let outlines;
     const labelGap = (route, label) => segmentRectClearanceWithin({ start: route.points[0], end: route.points[1] }, label, Infinity);
     const detached = new Map();
@@ -714,7 +736,7 @@ export function createPlacementPasses({
         if (protectedEndpoints.has(route.relationIndex)) protectedEndpoints.set(route.relationIndex, endpointLabelZones(route));
       }
       const labels = current.labels.map(label => updates.has(label.relation)
-        ? { ...label, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, updates.get(label.relation).routed.points)) }
+        ? { ...label, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, updates.get(label.relation).routed.points), { spacious: adaptiveGrid }) }
         : label);
       const proposed = { ...current, routes, labels, titles, arrowheads, protectedEndpoints };
       const candidate = changes.some(({ conn }) => conn.label) ? finishAutomaticLabels(proposed, true, {
@@ -748,7 +770,7 @@ export function createPlacementPasses({
     }
     if (!tryIncidentRepairs) {
       sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides, clearsFrame) =>
-        acceptRoutes([{ conn, routed, sides }], clearsFrame));
+        acceptRoutes([{ conn, routed, sides }], clearsFrame), undefined, undefined, { repeat: !auto });
       const labelsByRelation = new Map(current.labels.map(label => [label.relation, label]));
       for (const route of current.routes) {
         if (route.points.length !== 2) continue;
@@ -770,14 +792,19 @@ export function createPlacementPasses({
       }
       routeBounds[1] = Math.min(routeBounds[1], bottom);
     }
-    sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, {
+    const repaired = sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, {
       tryIncidentRepairs, checkBypasses: tryIncidentRepairs && inferredStructure,
     });
-    if (tryIncidentRepairs && inferredStructure) {
-      const improved = spaceCaptions(current, boxes, borders);
-      if (improved !== current && candidateLabelCheck(current)(improved)) return improved;
+    if (repaired && (!auto || tryIncidentRepairs)) {
+      sceneRouter.simplifyFinishedRoutes(current.viewBox, borders, (conn, routed, sides, clearsFrame) =>
+        acceptRoutes([{ conn, routed, sides }], clearsFrame), undefined, entry => entry.points.length >= 4, { repeat: true });
     }
-    return current;
+    return tryIncidentRepairs && inferredStructure ? improveCaptions(current, boxes, borders) : current;
+  }
+
+  function improveCaptions(current, boxes, borders) {
+    const improved = spaceCaptions(current, boxes, borders);
+    return improved !== current && candidateLabelCheck(current)(improved) ? improved : current;
   }
 
   // Keep a caption beside its straight shaft when looking for a roomier
@@ -858,6 +885,7 @@ export function createPlacementPasses({
     // repair passes for candidates that already fail exact scene invariants.
     if (earlyReject && (
       !preservesDirectedColumns(boxes)
+      || (largeScene && tooManyBlockedRoutes(composed))
       || (checkEnclosures && frameEnclosures(boxes, composed.titles.boundaries).length > 0)
       || (checkDesktopFloor && !meetsDesktopTextFloor(composed, undefined, desktopFloorBaseline))
       || (canFinish && !canFinish(composed))

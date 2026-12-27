@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRangeDigest, decodeTypeScriptText, findRanges, rangeDigest, splitLines } from '../core/index.mjs';
-import { decodeSource as decodePythonSource } from '../core/source-decoding.mjs';
+import { decodeKotlinSource, decodeSource as decodePythonSource } from '../core/source-decoding.mjs';
 
 // Kept as an export of this module for existing callers; it lives in core/.
 export { createRangeDigest };
@@ -49,13 +49,17 @@ export function readInside(root, rel) {
   try {
     if (!fs.statSync(real).isFile()) return { status: 'missing', reason: 'path is no longer a file' };
     const bytes = fs.readFileSync(real);
-    return { status: 'ok', text: decodeSource(bytes, rel), byteSha256: sha256(bytes) };
+    const text = decodeSource(bytes, rel);
+    const raw = bytes.toString('utf8');
+    const bomText = raw.charCodeAt(0) === 0xfeff && raw.slice(1) === text ? raw : null;
+    return { status: 'ok', text, ...(bomText ? { bomText } : {}), byteSha256: sha256(bytes) };
   } catch (error) { return { status: 'unverifiable', reason: `file cannot be read (${error.code || error.message})` }; }
 }
 
 // Match the producer's decoding when checking captured source.
 export function decodeSource(bytes, file) {
   if (/\.(?:[mc]?[jt]s|[jt]sx)$/i.test(file)) return decodeTypeScriptText(bytes, true);
+  if (file.endsWith('.kt')) return decodeKotlinSource(bytes).sourceText;
   return decodePythonSource(bytes, file);
 }
 
@@ -63,6 +67,14 @@ export function decodeSource(bytes, file) {
 // same bytes are recognized whichever extractor captured them.
 function variants(text) {
   return text.charCodeAt(0) === 0xfeff ? [text, text.slice(1)] : [text];
+}
+
+// Match a text-only source hash against the language-decoded text or an
+// equivalent UTF-8 BOM form whose body is identical to the decoded text.
+export function matchesSourceTextHash(current, expected) {
+  if (current?.status !== 'ok' || typeof current.text !== 'string') return false;
+  if (sha256(current.text) === expected) return true;
+  return typeof current.bomText === 'string' && sha256(current.bomText) === expected;
 }
 
 
@@ -179,8 +191,10 @@ export function verifyTask(task, root, { now = new Date() } = {}) {
       for (const [hashes, kind] of [[source?.sourceHashes, 'bytes'], [source?.sourceTextHashes, 'text']]) {
         for (const [file, expected] of Object.entries(hashes || {})) {
           const current = readFile(file);
-          const actual = current.status === 'ok' ? kind === 'text' ? sha256(current.text) : current.byteSha256 : null;
-          if (current.status === 'missing' || (current.status === 'ok' && actual !== expected)) {
+          const matchesHash = current.status === 'ok' && (
+            kind === 'text' ? matchesSourceTextHash(current, expected) : current.byteSha256 === expected
+          );
+          if (current.status === 'missing' || (current.status === 'ok' && !matchesHash)) {
             reportBinding = 'changed'; scopeReason = `scanned file ${file} ${current.status === 'missing' ? 'is missing' : 'changed since the external report was generated'}`; break;
           }
           if (current.status !== 'ok' && reportBinding !== 'changed') { reportBinding = 'unverified'; scopeReason = `scanned file ${file} could not be checked (${current.reason})`; }

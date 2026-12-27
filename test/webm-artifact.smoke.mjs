@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -51,6 +52,44 @@ const ffmpeg = executable([process.env.ARCHIFY_FFMPEG, 'ffmpeg']);
 
 assert.ok(chrome, 'Chrome/Chromium is required for the WebM artifact smoke test (or set ARCHIFY_CHROME)');
 assert.ok(ffmpeg, 'ffmpeg is required for the WebM artifact smoke test (or set ARCHIFY_FFMPEG)');
+
+function spawnStoryTests() {
+  const ffprobe = executable([process.env.ARCHIFY_FFPROBE, 'ffprobe']);
+  assert.ok(ffprobe, 'ffprobe is required for the Story audio gate (or set ARCHIFY_FFPROBE)');
+  // The browser suite normally allows skips. A requested media check requires Chrome.
+  assert.ok(findChrome({ env: { ...process.env, ARCHIFY_CHROME: chrome } }), 'Story media tests require an executable Chrome');
+  const child = spawn(process.execPath, ['--test', path.join(__dirname, storyMediaBrowserTest)], {
+    env: { ...process.env, ARCHIFY_CHROME: chrome, ARCHIFY_FFMPEG: ffmpeg, ARCHIFY_FFPROBE: ffprobe },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGTERM');
+    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 2_000).unref();
+  }, 60_000);
+  timer.unref();
+  const done = new Promise((resolve, reject) => {
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      if (stdout) process.stdout.write(stdout);
+      if (stderr) process.stderr.write(stderr);
+      if (timedOut) reject(new Error('Story browser tests timed out after 60000ms'));
+      else if (signal) reject(new Error(`Story browser tests terminated by ${signal}`));
+      else if (code !== 0) reject(new Error(`Story browser tests exited with code ${code}`));
+      else resolve();
+    });
+  });
+  return { child, done };
+}
 
 function runStoryTests() {
   const ffprobe = executable([process.env.ARCHIFY_FFPROBE, 'ffprobe']);
@@ -359,7 +398,7 @@ const chromeProcess = spawn(chrome, [
   '--headless=new',
   '--disable-gpu',
   '--disable-dev-shm-usage',
-  '--no-sandbox',
+  ...(process.env.ARCHIFY_CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
   '--allow-file-access-from-files',
   '--autoplay-policy=no-user-gesture-required',
   '--log-level=3',
@@ -401,7 +440,7 @@ try {
     async function inspectKinds(file, expectedKinds, theme) {
       const url = new URL(pathToFileURL(file).href);
       url.searchParams.set('theme', theme);
-      await navigateReady(url, '!!(window.Archify && Archify.semanticLens)', `legend ${theme}`);
+      await navigateReady(url, '!!(window.Archify && Archify.legendPreview)', `legend ${theme}`);
       const result = await evaluate(cdp, sessionId, `(() => {
         var svg = document.querySelector('.diagram-container > svg');
         var entries = Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'));
@@ -410,10 +449,7 @@ try {
           theme: document.documentElement.getAttribute('data-theme'),
           kinds: entries.map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); }),
           bridge: !!svg.querySelector('[data-legend-bridge]'),
-          roles: entries.map(function (entry) { return entry.getAttribute('role'); }),
-          aria: entries.map(function (entry) { return entry.getAttribute('aria-label'); }),
           counts: entries.map(function (entry) { return entry.getAttribute('data-legend-count'); }),
-          tabStops: entries.filter(function (entry) { return entry.getAttribute('tabindex') === '0'; }).length,
           inside: entries.every(function (entry) {
             var box = entry.getBBox();
             return box.x >= vb.x && box.y >= vb.y && box.x + box.width <= vb.x + vb.width && box.y + box.height <= vb.y + vb.height;
@@ -429,19 +465,16 @@ try {
     for (const theme of ['dark', 'light']) {
       const dataflow = await inspectKinds(outputs.dataflow, ['database', 'default'], theme);
       assert.equal(dataflow.bridge, true);
-      assert.deepEqual(dataflow.roles, ['button', null]);
-      assert.deepEqual(dataflow.aria, ['Inspect data store, 1 node', null]);
       assert.deepEqual(dataflow.counts, ['1', null]);
-      assert.equal(dataflow.tabStops, 1);
       const lifecycle = await inspectKinds(outputs.lifecycle, ['start', 'active', 'success', 'final'], theme);
       assert.equal(lifecycle.bridge, true);
     }
 
-    await navigateReady(outputs.dataflow, '!!(window.Archify && Archify.semanticLens && Archify.exportMenu)', 'Dataflow database legend runtime');
+    await navigateReady(outputs.dataflow, '!!(window.Archify && Archify.legendPreview && Archify.exportMenu)', 'Dataflow database legend runtime');
     const databaseRuntime = await evaluate(cdp, sessionId, String.raw`(async function () {
       var entry = document.querySelector('[data-legend-kind="database"]');
-      entry.focus();
-      entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      entry.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+      var previewActive = document.querySelector('.diagram-container > svg').getAttribute('data-legend-preview-active');
       var originalCreateObjectURL = URL.createObjectURL;
       var originalAnchorClick = HTMLAnchorElement.prototype.click;
       var captured;
@@ -455,8 +488,7 @@ try {
         var exportedText = await captured;
         var exported = new DOMParser().parseFromString(exportedText, 'image/svg+xml').documentElement;
         return {
-          selected: Archify.semanticLens.active(),
-          lensOpen: Archify.semanticLens.isOpen(),
+          previewActive: previewActive,
           exportedKinds: Array.from(exported.querySelectorAll('[data-legend-semantic-kind]')).map(function (item) { return item.getAttribute('data-legend-semantic-kind'); }),
           exportedBridgeResidue: exported.querySelectorAll('[data-legend-bridge], [data-legend-kind], [data-legend-label], [data-legend-count], [data-legend-bridge-runtime]').length
         };
@@ -465,23 +497,15 @@ try {
         HTMLAnchorElement.prototype.click = originalAnchorClick;
       }
     })()`, true);
-    assert.deepEqual(databaseRuntime.selected, ['database']);
-    assert.equal(databaseRuntime.lensOpen, true);
+    assert.equal(databaseRuntime.previewActive, 'database');
     assert.deepEqual(databaseRuntime.exportedKinds, ['database', 'default']);
     assert.equal(databaseRuntime.exportedBridgeResidue, 0);
 
-    await navigateReady(outputs.custom, '!!(window.Archify && Archify.semanticLens && Archify.exportMenu)', 'custom legend runtime');
+    await navigateReady(outputs.custom, '!!(window.Archify && Archify.legendPreview && Archify.exportMenu)', 'custom legend runtime');
     const runtime = await evaluate(cdp, sessionId, String.raw`(async function () {
       var svg = document.querySelector('.diagram-container > svg');
       var entries = Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'));
       var interactive = entries.filter(function (entry) { return entry.hasAttribute('data-legend-kind'); });
-      var first = interactive[0];
-      var second = interactive[1];
-      first.focus();
-      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      var arrowMoved = document.activeElement === second;
-      second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      var selected = Archify.semanticLens.active();
       var visualMatrix = [];
       for (var preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
         if (!Archify.preset.apply(preset)) throw new Error('could not apply preset ' + preset);
@@ -509,13 +533,7 @@ try {
         var exportedText = await captured;
         var exported = new DOMParser().parseFromString(exportedText, 'image/svg+xml').documentElement;
         return {
-          labels: interactive.map(function (entry) { return entry.getAttribute('aria-label'); }),
-          roles: entries.map(function (entry) { return entry.getAttribute('role'); }),
           counts: interactive.map(function (entry) { return entry.getAttribute('data-legend-count'); }),
-          tabStops: interactive.filter(function (entry) { return entry.getAttribute('tabindex') === '0'; }).length,
-          arrowMoved: arrowMoved,
-          selected: selected,
-          lensOpen: Archify.semanticLens.isOpen(),
           visualMatrix: visualMatrix,
           forcedUnusedInteractive: entries.at(-1).hasAttribute('data-legend-kind'),
           exportedKinds: Array.from(exported.querySelectorAll('[data-legend-semantic-kind]')).map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); }),
@@ -527,13 +545,7 @@ try {
         HTMLAnchorElement.prototype.click = originalAnchorClick;
       }
     })()`, true);
-    assert.deepEqual(runtime.labels, ['Inspect Reader <UI> & ops, 1 node', 'Inspect Database, 1 node']);
-    assert.deepEqual(runtime.roles, ['button', 'button', null]);
     assert.deepEqual(runtime.counts, ['1', '1']);
-    assert.equal(runtime.tabStops, 1);
-    assert.equal(runtime.arrowMoved, true);
-    assert.deepEqual(runtime.selected, ['database']);
-    assert.equal(runtime.lensOpen, true);
     assert.equal(runtime.visualMatrix.length, 8);
     for (const entry of runtime.visualMatrix) {
       assert.deepEqual(entry.kinds, ['frontend', 'database', 'external']);
@@ -555,15 +567,14 @@ try {
 
     const embedUrl = new URL(pathToFileURL(outputs.custom).href);
     embedUrl.searchParams.set('embed', '1');
-    await navigateReady(embedUrl, '!!(window.Archify && Archify.semanticLens)', 'embedded legend');
+    await navigateReady(embedUrl, '!!(window.Archify && Archify.legendPreview)', 'embedded legend');
     const embed = await evaluate(cdp, sessionId, `(() => ({
-      roles: document.querySelectorAll('[data-legend-kind][role]').length,
       runtime: document.querySelectorAll('[data-legend-bridge-runtime]').length,
       kinds: Array.from(document.querySelectorAll('[data-legend-semantic-kind]')).map(function (entry) { return entry.getAttribute('data-legend-semantic-kind'); })
     }))()`);
-    assert.deepEqual(embed, { roles: 0, runtime: 0, kinds: ['frontend', 'database', 'external'] });
+    assert.deepEqual(embed, { runtime: 0, kinds: ['frontend', 'database', 'external'] });
 
-    await navigateReady(outputs.hidden, '!!(window.Archify && Archify.semanticLens)', 'hidden legend');
+    await navigateReady(outputs.hidden, '!!(window.Archify && Archify.legendPreview)', 'hidden legend');
     const hidden = await evaluate(cdp, sessionId, `(() => ({
       root: !!document.querySelector('[data-legend]'),
       bridge: !!document.querySelector('[data-legend-bridge]'),
@@ -689,12 +700,6 @@ try {
     })`);
     assert.deepEqual(advanced, { selected: 'relationship:fraud-check', pressed: 'true' });
 
-    await evaluate(cdp, sessionId, `document.querySelector('[role="tab"][data-target="base"]').click()`);
-    const pausedKey = await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`);
-    await delay(1550);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), pausedKey);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('#review-play').getAttribute('aria-pressed')`), 'false');
-
     const overview = await evaluate(cdp, sessionId, `(() => {
       document.querySelector('[role="tab"][data-target="delta"]').click();
       document.querySelector('#review-overview').click();
@@ -705,82 +710,6 @@ try {
       };
     })()`);
     assert.deepEqual(overview, { active: false, current: 0, selected: 0 });
-
-    await navigateReady(file, readyCondition, 'architecture-delta manual lifecycle navigator');
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    await waitForSelected('relationship:fraud-check', 'architecture-delta previous control');
-    const previousPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-previous').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(previousPause, { selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    const nextPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-next').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(nextPause, { selected: 'relationship:fraud-check', pressed: 'false' });
-
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    const rowPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('.change-row[data-change-key="component:queue"]').click();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(rowPause, { selected: 'component:queue', pressed: 'false' });
-
-    await navigateReady(file, readyCondition, 'architecture-delta focus lifecycle navigator');
-    const focusedPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      document.querySelector('#review-next').focus();
-      return {
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(focusedPause, { selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await navigateReady(file, readyCondition, 'architecture-delta hidden lifecycle navigator');
-    const hiddenPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
-      document.dispatchEvent(new Event('visibilitychange'));
-      return {
-        hidden: document.hidden,
-        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(hiddenPause, { hidden: true, selected: 'component:fraud', pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
-
-    await navigateReady(file, readyCondition, 'architecture-delta print lifecycle navigator');
-    const printPause = await evaluate(cdp, sessionId, `(() => {
-      document.querySelector('#review-play').click();
-      window.dispatchEvent(new Event('beforeprint'));
-      return {
-        status: document.querySelector('#review-status').textContent,
-        selected: document.querySelectorAll('.change-row[aria-current="step"]').length,
-        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
-      };
-    })()`);
-    assert.deepEqual(printPause, { status: 'Overview · 11 authored changes', selected: 0, pressed: 'false' });
-    await delay(1450);
-    assert.equal(await evaluate(cdp, sessionId, `document.querySelectorAll('.change-row[aria-current="step"]').length`), 0);
 
     const keyboard = await evaluate(cdp, sessionId, `(() => {
       document.querySelector('details').open = true;
@@ -793,21 +722,9 @@ try {
     })()`);
     assert.deepEqual(keyboard, { focused: 'relationship:fraud-check', selected: 'relationship:fraud-check' });
 
-    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
-    await navigateReady(file, readyCondition, 'architecture-delta reduced-motion navigator');
-    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
-    await delay(1550);
-    const reduced = await evaluate(cdp, sessionId, `({
-      selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
-      pressed: document.querySelector('#review-play').getAttribute('aria-pressed'),
-      nextDisabled: document.querySelector('#review-next').disabled
-    })`);
-    assert.deepEqual(reduced, { selected: 'component:fraud', pressed: 'false', nextDisabled: false });
-    await evaluate(cdp, sessionId, `document.querySelector('#review-next').click()`);
-
     await evaluate(cdp, sessionId, `document.querySelector('.change-row').click()`);
     await cdp.send('Emulation.setEmulatedMedia', { media: 'print' }, sessionId);
-    await delay(200);
+    await evaluate(cdp, sessionId, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
     const printState = await evaluate(cdp, sessionId, `({
       strip: getComputedStyle(document.querySelector('.review-strip')).display,
       base: getComputedStyle(document.querySelector('[data-view="base"]')).display,
@@ -840,7 +757,7 @@ try {
       var frames = Array.from(document.querySelectorAll('.snapshot-frame'));
       var explorers = frames.map(function (frame) {
         var child = frame.contentWindow;
-        return Boolean(child && child.Archify && child.Archify.focus && child.Archify.routeProbe && child.document.querySelector('#btn-node-finder'));
+        return Boolean(child && child.Archify && child.Archify.focus && child.document.querySelector('#btn-node-finder'));
       });
       var svgA = Archify.deltaExport.canonicalSvg();
       document.querySelector('#theme').click();
@@ -890,11 +807,119 @@ try {
     assert.ok(exportProof.size > 20_000, `Architecture Delta Share Card is unexpectedly small (${exportProof.size} bytes)`);
     assert.equal(exportProof.signature, '89504e470d0a1a0a');
 
-    // The first step ran on the wall clock. Let Chrome execute the same real
-    // callbacks for full playback and replay without waiting for every dwell.
-    // Run this last on this target so the media recorder retains its real clock.
-    await navigateReady(file, readyCondition, 'architecture-delta finite navigator');
+    // Run all virtual-time checks last on this target so the media recorder
+    // and Share Card export retain the real clock. Reuse one paused document so
+    // Chrome executes every real timer callback without stalling reloads or
+    // sleeping for every REVIEW_DWELL_MS interval.
+    await navigateReady(file, readyCondition, 'architecture-delta virtual-time lifecycle navigator');
     await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' }, sessionId);
+    const resetReview = () => evaluate(cdp, sessionId, `document.querySelector('#review-overview').click()`);
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'relationship:fraud-check');
+    await evaluate(cdp, sessionId, `document.querySelector('[role="tab"][data-target="base"]').click()`);
+    const pausedKey = await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`);
+    await advanceReviewTime(1550);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), pausedKey);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('#review-play').getAttribute('aria-pressed')`), 'false');
+
+    await resetReview();
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'relationship:fraud-check');
+    const previousPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-previous').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(previousPause, { selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    const nextPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-next').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(nextPause, { selected: 'relationship:fraud-check', pressed: 'false' });
+
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    const rowPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('.change-row[data-change-key="component:queue"]').click();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(rowPause, { selected: 'component:queue', pressed: 'false' });
+
+    await resetReview();
+    const focusedPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      document.querySelector('#review-next').focus();
+      return {
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(focusedPause, { selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await resetReview();
+    const hiddenPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return true; } });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const result = {
+        hidden: document.hidden,
+        selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+      delete document.hidden;
+      return result;
+    })()`);
+    assert.deepEqual(hiddenPause, { hidden: true, selected: 'component:fraud', pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey`), 'component:fraud');
+
+    await resetReview();
+    const printPause = await evaluate(cdp, sessionId, `(() => {
+      document.querySelector('#review-play').click();
+      window.dispatchEvent(new Event('beforeprint'));
+      return {
+        status: document.querySelector('#review-status').textContent,
+        selected: document.querySelectorAll('.change-row[aria-current="step"]').length,
+        pressed: document.querySelector('#review-play').getAttribute('aria-pressed')
+      };
+    })()`);
+    assert.deepEqual(printPause, { status: 'Overview · 11 authored changes', selected: 0, pressed: 'false' });
+    await advanceReviewTime(1450);
+    assert.equal(await evaluate(cdp, sessionId, `document.querySelectorAll('.change-row[aria-current="step"]').length`), 0);
+
+    await resetReview();
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
+    await evaluate(cdp, sessionId, `document.querySelector('#review-play').click()`);
+    await advanceReviewTime(1550);
+    const reduced = await evaluate(cdp, sessionId, `({
+      selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
+      pressed: document.querySelector('#review-play').getAttribute('aria-pressed'),
+      nextDisabled: document.querySelector('#review-next').disabled
+    })`);
+    assert.deepEqual(reduced, { selected: 'component:fraud', pressed: 'false', nextDisabled: false });
+    await evaluate(cdp, sessionId, `document.querySelector('#review-next').click()`);
+    await cdp.send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+    }, sessionId);
+
+    await resetReview();
     const playbackState = `({
       selected: document.querySelector('.change-row[aria-current="step"]')?.dataset.changeKey,
       label: document.querySelector('#review-play').textContent,
@@ -909,492 +934,6 @@ try {
     await advanceReviewTime(20_000);
     assert.deepEqual(await evaluate(cdp, sessionId, playbackState), finished, 'replay also stops at the last change');
     console.log(`ok Architecture Delta navigator + export: exact identity, complete explorers, static SVG, and ${exportProof.size}-byte Share Card`);
-  }
-
-  async function captureRouteShareCard(file, label, sourceId, targetId, options = {}) {
-    await navigateReady(file, '!!(window.Archify && Archify.routeProbe && Archify.exportMenu && Archify.exportMenu.downloadRouteShareCard)', label);
-    const routePayload = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
-      try {
-        window.alert = function (message) { window.__archifyRouteAlert = message; };
-        Archify.routeProbe.begin({ source: ${JSON.stringify(sourceId)}, focusNode: false });
-        if (!Archify.routeProbe.choose(${JSON.stringify(targetId)}, { updateUrl: false })) {
-          throw new Error('route did not resolve');
-        }
-        var snapshot = Archify.routeProbe.exportSnapshot();
-        if (!snapshot) throw new Error('resolved route exposed no export snapshot');
-        Archify.exportMenu.syncRouteShare();
-        var routeMenuItem = document.querySelector('[data-action="route-share-card"]');
-        var menuResolved = !!routeMenuItem && !routeMenuItem.hidden && !routeMenuItem.disabled;
-        var svg = document.querySelector('.diagram-container svg');
-        var firstEdgeKey = snapshot.edges[0].key;
-        var primaryCarrier = Array.from(svg.querySelectorAll('[data-edge-key]')).find(function (element) {
-          return element.getAttribute('data-edge-key') === firstEdgeKey && hasDrawableGeometry(element);
-        });
-        if (!primaryCarrier) throw new Error('route exposed no primary geometry carrier');
-        var duplicateCarrier = primaryCarrier.cloneNode(true);
-        var duplicateGeometry = /^(path|line|polyline)$/i.test(duplicateCarrier.tagName)
-          ? duplicateCarrier
-          : duplicateCarrier.querySelector('path, line, polyline');
-        if (duplicateGeometry.tagName.toLowerCase() === 'path') {
-          duplicateGeometry.setAttribute('d', duplicateGeometry.getAttribute('d') + ' M 0 0 L 1 1');
-        }
-        svg.appendChild(duplicateCarrier);
-        var duplicateGeometryRejected = Archify.routeProbe.exportSnapshot() === null;
-        var duplicateExportError = '';
-        try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-        catch (error) { duplicateExportError = String(error && error.message || error); }
-        duplicateCarrier.remove();
-        var primaryGeometry = /^(path|line|polyline)$/i.test(primaryCarrier.tagName)
-          ? primaryCarrier
-          : primaryCarrier.querySelector('path, line, polyline');
-        var geometryAttribute = primaryGeometry.tagName.toLowerCase() === 'path' ? 'd' :
-          primaryGeometry.tagName.toLowerCase() === 'polyline' ? 'points' : 'x2';
-        var originalGeometry = primaryGeometry.getAttribute(geometryAttribute);
-        primaryGeometry.setAttribute(geometryAttribute, '');
-        var emptyGeometryRejected = Archify.routeProbe.exportSnapshot() === null;
-        var emptyGeometryExportError = '';
-        try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-        catch (error) { emptyGeometryExportError = String(error && error.message || error); }
-        primaryGeometry.setAttribute(geometryAttribute, originalGeometry);
-        await new Promise(function (resolve) {
-          requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-        });
-        function stableLiveSnapshot() {
-          var clone = svg.cloneNode(true);
-          clone.style.removeProperty('transform');
-          clone.style.removeProperty('clip-path');
-          clone.removeAttribute('data-view-scale');
-          Array.from(clone.querySelectorAll('[data-legend-bridge-runtime]')).forEach(function (element) { element.remove(); });
-          return clone.outerHTML;
-        }
-        var liveBefore = stableLiveSnapshot();
-        var captured = [];
-        var downloads = [];
-        var originalCreateObjectURL = URL.createObjectURL.bind(URL);
-        var originalAnchorClick = HTMLAnchorElement.prototype.click;
-        var originalFillText = CanvasRenderingContext2D.prototype.fillText;
-        var headerMetrics = [];
-        URL.createObjectURL = function (blob) {
-          if (blob && blob.type && blob.type.indexOf('image/svg+xml') === 0) {
-            captured.push(blob.text());
-          }
-          return originalCreateObjectURL(blob);
-        };
-        HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
-        CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
-          if (headerMetrics.length < 2 && (y === 74 || y === 99)) {
-            headerMetrics.push({
-              y: y,
-              text: String(text),
-              width: this.measureText(String(text)).width,
-              maxWidth: y === 74 ? 860 : 1120
-            });
-          }
-          return originalFillText.apply(this, arguments);
-        };
-
-        var blob;
-        var routeReceipt;
-        var routeFingerprints = [];
-        try {
-          blob = await Archify.exportMenu.downloadRouteShareCard();
-          routeReceipt = {
-            format: document.documentElement.getAttribute('data-last-export-format'),
-            variant: document.documentElement.getAttribute('data-last-export-variant'),
-            width: document.documentElement.getAttribute('data-last-export-width'),
-            height: document.documentElement.getAttribute('data-last-export-height'),
-            canonical: document.documentElement.getAttribute('data-last-export-canonical'),
-            routeStateClean: document.documentElement.getAttribute('data-last-export-route-state-clean'),
-            error: document.documentElement.getAttribute('data-last-export-error')
-          };
-          var routeSvgText = captured[0] ? await captured[0] : '';
-          function fingerprint(text) {
-            var hash = 2166136261;
-            for (var index = 0; index < text.length; index++) {
-              hash ^= text.charCodeAt(index);
-              hash = Math.imul(hash, 16777619);
-            }
-            return (hash >>> 0).toString(16);
-          }
-          routeFingerprints.push(fingerprint(routeSvgText));
-
-          if (${JSON.stringify(options.journeyInvariance === true)}) {
-            async function captureJourneySource(action) {
-              action();
-              var captureIndex = captured.length;
-              await Archify.exportMenu.shareCard({ variant: 'route' });
-              routeFingerprints.push(fingerprint(await captured[captureIndex]));
-            }
-            await captureJourneySource(function () { Archify.routeProbe.selectJourneyIndex(0); });
-            await captureJourneySource(function () { Archify.routeProbe.selectJourneyIndex(Math.floor(snapshot.nodeIds.length / 2)); });
-            await captureJourneySource(function () { Archify.routeProbe.selectJourneyIndex(snapshot.nodeIds.length - 1); });
-            Archify.routeProbe.showOverview({ reveal: false });
-            Archify.motionGovernor.resume();
-            var started = Archify.routeProbe.playJourney();
-            if (!started) throw new Error('Route Journey could not enter playing state for invariance check');
-            await captureJourneySource(function () {});
-            Archify.routeProbe.pauseJourney({ preserveElapsed: false });
-            await captureJourneySource(function () {});
-            document.documentElement.setAttribute('data-motion', 'still');
-            await captureJourneySource(function () {});
-            document.documentElement.setAttribute('data-motion', 'live');
-            Archify.routeProbe.showOverview({ reveal: false });
-          }
-
-          var toBlobError = '';
-          var originalToBlob = HTMLCanvasElement.prototype.toBlob;
-          HTMLCanvasElement.prototype.toBlob = function (callback) { callback(null); };
-          try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-          catch (error) { toBlobError = String(error && error.message || error); }
-          finally { HTMLCanvasElement.prototype.toBlob = originalToBlob; }
-
-          var missingToBlobError = '';
-          HTMLCanvasElement.prototype.toBlob = undefined;
-          try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-          catch (error) { missingToBlobError = String(error && error.message || error); }
-          finally { HTMLCanvasElement.prototype.toBlob = originalToBlob; }
-
-          var missingContextError = '';
-          var originalGetContext = HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext = function () { return null; };
-          try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-          catch (error) { missingContextError = String(error && error.message || error); }
-          finally { HTMLCanvasElement.prototype.getContext = originalGetContext; }
-
-          var imageDecodeError = '';
-          var OriginalImage = window.Image;
-          function FailingImage() {}
-          Object.defineProperty(FailingImage.prototype, 'src', {
-            set: function () {
-              var instance = this;
-              queueMicrotask(function () {
-                if (typeof instance.onerror === 'function') instance.onerror(new Event('error'));
-              });
-            }
-          });
-          window.Image = FailingImage;
-          try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-          catch (error) { imageDecodeError = String(error && error.message || error); }
-          finally { window.Image = OriginalImage; }
-
-          var unknownVariantError = '';
-          try { await Archify.exportMenu.shareCard({ variant: 'unknown' }); }
-          catch (error) { unknownVariantError = String(error && error.message || error); }
-
-          var svgDownloadIndex = captured.length;
-          await Archify.exportMenu.run('svg');
-          var exportedSvgText = captured[svgDownloadIndex] ? await captured[svgDownloadIndex] : '';
-          var svgReceipt = {
-            format: document.documentElement.getAttribute('data-last-export-format'),
-            variant: document.documentElement.getAttribute('data-last-export-variant'),
-            canonical: document.documentElement.getAttribute('data-last-export-canonical')
-          };
-          await Archify.exportMenu.run('png');
-          var pngReceipt = {
-            format: document.documentElement.getAttribute('data-last-export-format'),
-            variant: document.documentElement.getAttribute('data-last-export-variant'),
-            canonical: document.documentElement.getAttribute('data-last-export-canonical')
-          };
-
-          var parser = new DOMParser();
-          var routeSvg = parser.parseFromString(routeSvgText, 'image/svg+xml').documentElement;
-          var exportedSvg = parser.parseFromString(exportedSvgText, 'image/svg+xml').documentElement;
-          var matchedNodeIds = Array.from(routeSvg.querySelectorAll('[data-node-id][data-share-route-match]')).map(function (node) {
-            return { id: node.getAttribute('data-node-id'), step: Number(node.getAttribute('data-share-route-step')) };
-          }).sort(function (a, b) { return a.step - b.step; }).map(function (item) { return item.id; });
-          var edgeSteps = new Map();
-          Array.from(routeSvg.querySelectorAll('[data-edge-key][data-share-route-match]')).forEach(function (edge) {
-            edgeSteps.set(edge.getAttribute('data-edge-key'), Number(edge.getAttribute('data-share-route-step')));
-          });
-          var matchedEdgeKeys = Array.from(edgeSteps).sort(function (a, b) { return a[1] - b[1]; }).map(function (entry) { return entry[0]; });
-          var expectedEdgeKeys = snapshot.edges.map(function (edge) { return edge.key; });
-          var routeNodeIds = Array.from(routeSvg.querySelectorAll('[data-node-id]')).map(function (node) { return node.getAttribute('data-node-id'); }).sort();
-          var liveNodeIds = Array.from(svg.querySelectorAll('[data-node-id]')).map(function (node) { return node.getAttribute('data-node-id'); }).sort();
-          var routeEdgeKeys = Array.from(new Set(Array.from(routeSvg.querySelectorAll('[data-edge-key]')).map(function (edge) { return edge.getAttribute('data-edge-key'); }))).sort();
-          var liveEdgeKeys = Array.from(new Set(Array.from(svg.querySelectorAll('[data-edge-key]')).map(function (edge) { return edge.getAttribute('data-edge-key'); }))).sort();
-
-          var bytes = new Uint8Array(await blob.arrayBuffer());
-          var binary = '';
-          for (var offset = 0; offset < bytes.length; offset += 32768) {
-            binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 32768));
-          }
-
-          await new Promise(function (resolve) {
-            requestAnimationFrame(function () { requestAnimationFrame(resolve); });
-          });
-          var liveAfter = stableLiveSnapshot();
-          var liveUnchanged = liveBefore === liveAfter;
-          var liveDiff = '';
-          if (!liveUnchanged) {
-            var diffIndex = 0;
-            while (diffIndex < liveBefore.length && diffIndex < liveAfter.length && liveBefore[diffIndex] === liveAfter[diffIndex]) diffIndex++;
-            liveDiff = 'at ' + diffIndex + ': before=' + liveBefore.slice(Math.max(0, diffIndex - 80), diffIndex + 160) +
-              ' after=' + liveAfter.slice(Math.max(0, diffIndex - 80), diffIndex + 160);
-          }
-
-          var asyncClearIndex = captured.length;
-          var asyncClearPromise = Archify.exportMenu.shareCard({ variant: 'route' });
-          Archify.routeProbe.clear({ updateUrl: false, preserveView: true });
-          var asyncClearBlob = await asyncClearPromise;
-          var asyncClearFingerprint = fingerprint(await captured[asyncClearIndex]);
-          var hiddenAfterClear = routeMenuItem.hidden && routeMenuItem.disabled &&
-            getComputedStyle(routeMenuItem).display === 'none';
-          var staleError = '';
-          try { await Archify.exportMenu.shareCard({ variant: 'route' }); }
-          catch (error) { staleError = String(error && error.message || error); }
-          await Archify.exportMenu.downloadRouteShareCard();
-          var failedReceipt = {
-            format: document.documentElement.getAttribute('data-last-export-format'),
-            variant: document.documentElement.getAttribute('data-last-export-variant'),
-            errorFormat: document.documentElement.getAttribute('data-last-export-error-format'),
-            error: document.documentElement.getAttribute('data-last-export-error')
-          };
-
-          return {
-            ok: true,
-            type: blob.type,
-            size: blob.size,
-            base64: btoa(binary),
-            snapshot: snapshot,
-            matchedNodeIds: matchedNodeIds,
-            matchedEdgeKeys: matchedEdgeKeys,
-            expectedEdgeKeys: expectedEdgeKeys,
-            routeShare: routeSvg.hasAttribute('data-share-route'),
-            routeLiveResidue: routeSvg.querySelectorAll('[data-route-match], [data-route-step], [data-route-start], [data-route-end], [data-route-journey-state], [data-route-journey-current], [data-route-journey-overlay]').length,
-            routeMotionResidue: (routeSvg.hasAttribute('data-animation') ? 1 : 0) + routeSvg.querySelectorAll('[data-animate]').length,
-            routeNodeIds: routeNodeIds,
-            liveNodeIds: liveNodeIds,
-            routeEdgeKeys: routeEdgeKeys,
-            liveEdgeKeys: liveEdgeKeys,
-            canonicalRouteResidue: exportedSvg.querySelectorAll('[data-route-match], [data-route-step], [data-route-start], [data-route-end], [data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle]').length,
-            canonicalRouteActive: exportedSvg.hasAttribute('data-route-active') || exportedSvg.hasAttribute('data-share-route'),
-            liveUnchanged: liveUnchanged,
-            liveDiff: liveDiff,
-            menuResolved: menuResolved,
-            duplicateGeometryRejected: duplicateGeometryRejected,
-            duplicateExportError: duplicateExportError,
-            emptyGeometryRejected: emptyGeometryRejected,
-            emptyGeometryExportError: emptyGeometryExportError,
-            toBlobError: toBlobError,
-            missingToBlobError: missingToBlobError,
-            missingContextError: missingContextError,
-            imageDecodeError: imageDecodeError,
-            unknownVariantError: unknownVariantError,
-            headerMetrics: headerMetrics,
-            routeLabelExecuted: !!window.__routeLabelExecuted,
-            svgReceipt: svgReceipt,
-            pngReceipt: pngReceipt,
-            exportedSvgRouteResidue: exportedSvg.hasAttribute('data-route-active') ||
-              exportedSvg.hasAttribute('data-share-route') ||
-              exportedSvg.querySelectorAll('[data-route-match], [data-route-step], [data-route-start], [data-route-end], [data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle]').length > 0,
-            exportedSvgDualTheme: /prefers-color-scheme:\s*light/.test(Array.from(exportedSvg.querySelectorAll('style')).map(function (style) { return style.textContent; }).join('\n')),
-            asyncClearStable: asyncClearBlob && asyncClearBlob.type === 'image/png' && asyncClearFingerprint === routeFingerprints[0],
-            hiddenAfterClear: hiddenAfterClear,
-            staleSnapshot: Archify.routeProbe.exportSnapshot(),
-            staleError: staleError,
-            routeFingerprints: routeFingerprints,
-            downloads: downloads,
-            routeReceipt: routeReceipt,
-            failedReceipt: failedReceipt
-          };
-        } finally {
-          URL.createObjectURL = originalCreateObjectURL;
-          HTMLAnchorElement.prototype.click = originalAnchorClick;
-          CanvasRenderingContext2D.prototype.fillText = originalFillText;
-        }
-      } catch (error) {
-        return { ok: false, error: String(error && error.message || error) };
-      }
-    })()`, true), 25_000, `${label} Route Card export`);
-
-    assert.equal(routePayload?.ok, true, routePayload?.error || `${label} Route Card export failed`);
-    assert.equal(routePayload.type, 'image/png');
-    assert.ok(routePayload.size > 20_000, `${label} Route Card is unexpectedly small (${routePayload.size} bytes)`);
-    const png = Buffer.from(routePayload.base64, 'base64');
-    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${label} Route Card is not a PNG`);
-    assert.equal(png.readUInt32BE(16), 1200, `${label} Route Card width`);
-    assert.equal(png.readUInt32BE(20), 630, `${label} Route Card height`);
-    const pngPath = path.join(tmp, `${label}.route-share-card.png`);
-    fs.writeFileSync(pngPath, png);
-    const sampledPixels = execFileSync(ffmpeg, [
-      '-v', 'error',
-      '-i', pngPath,
-      '-vf', 'scale=120:63',
-      '-frames:v', '1',
-      '-f', 'rawvideo',
-      '-pix_fmt', 'rgb24',
-      '-',
-    ], { maxBuffer: 4 * 1024 * 1024 });
-    const sampledColors = new Set();
-    for (let offset = 0; offset < sampledPixels.length; offset += 3) {
-      sampledColors.add(sampledPixels.subarray(offset, offset + 3).toString('hex'));
-    }
-    assert.ok(sampledColors.size >= 20, `${label} Route Card has only ${sampledColors.size} sampled colors`);
-    assert.equal(routePayload.routeShare, true);
-    assert.deepEqual(routePayload.matchedNodeIds, routePayload.snapshot.nodeIds);
-    assert.deepEqual(routePayload.matchedEdgeKeys, routePayload.expectedEdgeKeys);
-    assert.equal(routePayload.routeLiveResidue, 0);
-    assert.equal(routePayload.routeMotionResidue, 0);
-    assert.deepEqual(routePayload.routeNodeIds, routePayload.liveNodeIds);
-    assert.deepEqual(routePayload.routeEdgeKeys, routePayload.liveEdgeKeys);
-    assert.equal(routePayload.canonicalRouteResidue, 0);
-    assert.equal(routePayload.canonicalRouteActive, false);
-    assert.equal(routePayload.liveUnchanged, true, routePayload.liveDiff);
-    assert.equal(routePayload.menuResolved, true);
-    assert.equal(routePayload.duplicateGeometryRejected, true);
-    assert.match(routePayload.duplicateExportError, /Trace a route before exporting a Route Share Card/);
-    assert.equal(routePayload.emptyGeometryRejected, true);
-    assert.match(routePayload.emptyGeometryExportError, /Trace a route before exporting a Route Share Card/);
-    assert.match(routePayload.toBlobError, /canvas\.toBlob returned no data for Share Card/);
-    assert.match(routePayload.missingToBlobError, /canvas\.toBlob unavailable for Share Card/);
-    assert.match(routePayload.missingContextError, /2D canvas context unavailable for Share Card/);
-    assert.ok(routePayload.imageDecodeError);
-    assert.match(routePayload.unknownVariantError, /Unknown Share Card variant: unknown/);
-    assert.equal(routePayload.routeLabelExecuted, false);
-    assert.deepEqual(routePayload.headerMetrics.map((metric) => metric.y), [74, 99]);
-    assert.ok(routePayload.headerMetrics.every((metric) => metric.width <= metric.maxWidth + 0.5), `${label} title/subtitle overflowed the Share Card header`);
-    assert.deepEqual(routePayload.svgReceipt, { format: 'svg', variant: null, canonical: 'true' });
-    assert.deepEqual(routePayload.pngReceipt, { format: 'png', variant: null, canonical: 'true' });
-    assert.equal(routePayload.exportedSvgRouteResidue, false);
-    assert.equal(routePayload.exportedSvgDualTheme, true);
-    assert.equal(routePayload.asyncClearStable, true);
-    assert.equal(routePayload.hiddenAfterClear, true);
-    assert.equal(routePayload.staleSnapshot, null);
-    assert.match(routePayload.staleError, /Trace a route before exporting a Route Share Card/);
-    assert.ok(routePayload.routeFingerprints.every((fingerprint) => fingerprint === routePayload.routeFingerprints[0]), `${label} Route source changed across Journey state`);
-    assert.match(routePayload.downloads[0], /-route-share-card\.png$/);
-    assert.doesNotMatch(routePayload.downloads[0], /-route-.+-to-.+\.png$/);
-    assert.deepEqual(routePayload.routeReceipt, {
-      format: 'share-card',
-      variant: 'route',
-      width: '1200',
-      height: '630',
-      canonical: 'false',
-      routeStateClean: 'true',
-      error: null,
-    });
-    assert.equal(routePayload.failedReceipt.format, null);
-    assert.equal(routePayload.failedReceipt.variant, null);
-    assert.equal(routePayload.failedReceipt.errorFormat, 'share-card');
-    assert.match(routePayload.failedReceipt.error, /Trace a route before exporting a Route Share Card/);
-    if (options.expectedHops !== undefined) assert.equal(routePayload.snapshot.hops, options.expectedHops);
-    if (options.expectedSourceLabel !== undefined) assert.equal(routePayload.snapshot.source.label, options.expectedSourceLabel);
-    if (options.expectedTargetLabel !== undefined) assert.equal(routePayload.snapshot.target.label, options.expectedTargetLabel);
-    console.log(`ok ${label} Route Card: ${routePayload.size} bytes, ${routePayload.snapshot.nodeIds.length} nodes, ${routePayload.snapshot.edges.length} exact hops`);
-  }
-
-  async function verifyDynamicReducedMotionRoute(file, label, sourceId, targetId) {
-    await cdp.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-    }, sessionId);
-    await navigateReady(file, '!!(window.Archify && Archify.routeProbe && Archify.exportMenu && Archify.motionGovernor)', label);
-
-    async function sourceFingerprint() {
-      return withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
-        var originalCreateObjectURL = URL.createObjectURL.bind(URL);
-        var sourcePromise = null;
-        URL.createObjectURL = function (blob) {
-          if (!sourcePromise && blob && blob.type && blob.type.indexOf('image/svg+xml') === 0) sourcePromise = blob.text();
-          return originalCreateObjectURL(blob);
-        };
-        try {
-          await Archify.exportMenu.shareCard({ variant: 'route' });
-          var source = await sourcePromise;
-          var hash = 2166136261;
-          for (var index = 0; index < source.length; index++) {
-            hash ^= source.charCodeAt(index);
-            hash = Math.imul(hash, 16777619);
-          }
-          return (hash >>> 0).toString(16);
-        } finally {
-          URL.createObjectURL = originalCreateObjectURL;
-        }
-      })()`, true), 10_000, `${label} source fingerprint`);
-    }
-
-    const setup = await evaluate(cdp, sessionId, `(function () {
-      Archify.routeProbe.begin({ source: ${JSON.stringify(sourceId)}, focusNode: false });
-      if (!Archify.routeProbe.choose(${JSON.stringify(targetId)}, { updateUrl: false })) return { resolved: false };
-      Archify.routeProbe.showOverview({ reveal: false });
-      return {
-        resolved: true,
-        started: Archify.routeProbe.playJourney(),
-        playing: Archify.routeProbe.isJourneyPlaying(),
-        motion: document.documentElement.getAttribute('data-motion')
-      };
-    })()`);
-    assert.deepEqual(setup, { resolved: true, started: true, playing: true, motion: 'live' });
-    const before = await sourceFingerprint();
-
-    await cdp.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-    }, sessionId);
-    let reduced = null;
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      reduced = await evaluate(cdp, sessionId, `({
-        matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        motion: document.documentElement.getAttribute('data-motion'),
-        playing: Archify.routeProbe.isJourneyPlaying()
-      })`);
-      if (reduced.matches && reduced.motion === 'still' && !reduced.playing) break;
-      await delay(20);
-    }
-    assert.deepEqual(reduced, { matches: true, motion: 'still', playing: false });
-    const after = await sourceFingerprint();
-    assert.equal(after, before, `${label} source changed after dynamic reduced-motion paused Journey`);
-
-    await cdp.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-    }, sessionId);
-    console.log(`ok ${label}: dynamic reduced-motion paused Journey without changing Route Card source`);
-  }
-
-  async function captureRouteVisualMatrix(file, label, sourceId, targetId) {
-    await navigateReady(file, '!!(window.Archify && Archify.preset && Archify.routeProbe && Archify.exportMenu)', label);
-    const matrix = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
-      Archify.routeProbe.begin({ source: ${JSON.stringify(sourceId)}, focusNode: false });
-      if (!Archify.routeProbe.choose(${JSON.stringify(targetId)}, { updateUrl: false })) {
-        throw new Error('route did not resolve');
-      }
-      var identity = JSON.stringify(Archify.routeProbe.exportSnapshot());
-      var results = [];
-      for (var preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
-        if (!Archify.preset.apply(preset)) throw new Error('could not apply preset ' + preset);
-        for (var theme of ['dark', 'light']) {
-          document.documentElement.setAttribute('data-theme', theme);
-          var blob = await Archify.exportMenu.shareCard({ variant: 'route' });
-          var bytes = new Uint8Array(await blob.arrayBuffer());
-          var hash = 2166136261;
-          for (var index = 0; index < bytes.length; index++) {
-            hash ^= bytes[index];
-            hash = Math.imul(hash, 16777619);
-          }
-          var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-          results.push({
-            preset: preset,
-            theme: theme,
-            type: blob.type,
-            size: blob.size,
-            width: view.getUint32(16),
-            height: view.getUint32(20),
-            hash: (hash >>> 0).toString(16),
-            identity: JSON.stringify(Archify.routeProbe.exportSnapshot())
-          });
-        }
-      }
-      return { identity: identity, results: results };
-    })()`, true), 20_000, `${label} Route visual matrix`);
-
-    assert.equal(matrix.results.length, 8);
-    for (const result of matrix.results) {
-      assert.equal(result.type, 'image/png', `${label} ${result.preset}/${result.theme} MIME`);
-      assert.equal(result.width, 1200, `${label} ${result.preset}/${result.theme} width`);
-      assert.equal(result.height, 630, `${label} ${result.preset}/${result.theme} height`);
-      assert.ok(result.size > 20_000, `${label} ${result.preset}/${result.theme} is unexpectedly small`);
-      assert.equal(result.identity, matrix.identity, `${label} ${result.preset}/${result.theme} changed route identity`);
-    }
-    assert.equal(new Set(matrix.results.map((result) => result.hash)).size, 8, `${label} presets/themes should produce eight distinct PNGs`);
-    console.log(`ok ${label} Route visual matrix: Classic/Flow/Blueprint/Editorial x dark/light`);
   }
 
   async function captureReachShareCard(file, label, originId, direction, options = {}) {
@@ -1660,77 +1199,89 @@ try {
     console.log(`ok ${label} Reach Card: ${reachPayload.size} bytes, ${reachPayload.snapshot.nodeIds.length} nodes, ${reachPayload.snapshot.edges.length} authored links`);
   }
 
-  await verifyResolvedLegendContract(legendOutputs);
-  await verifySemanticPassportDismissal(path.resolve(skillRoot, '../docs/gallery/artifacts/production-deployment.architecture.html'));
-  await captureRouteShareCard(routeOutputs.architecture, 'architecture-route', 'users', 'api', { journeyInvariance: true });
-  await captureRouteShareCard(routeOutputs.workflow, 'workflow-route', 'user', 'approval');
-  await captureRouteShareCard(routeOutputs.sequence, 'sequence-route', 'web', 'db');
-  await captureRouteShareCard(routeOutputs.dataflow, 'dataflow-route', 'web', 'dashboard');
-  await captureRouteShareCard(routeOutputs.lifecycle, 'lifecycle-route', 'executing', 'cancelled');
-  await captureRouteShareCard(parallelOutput, 'parallel-route', 'users', 'cdn');
-  await captureRouteShareCard(specialRouteOutput, 'special-10-hop-route', 'Route_Source-01', 'Route_Target-10', {
-    expectedHops: 10,
-    expectedSourceLabel: specialSourceLabel,
-    expectedTargetLabel: specialTargetLabel,
-  });
-  await captureRouteVisualMatrix(routeOutputs.architecture, 'architecture-route', 'users', 'api');
-  await captureRouteVisualMatrix(routeOutputs.sequence, 'sequence-route', 'web', 'db');
-  await captureReachShareCard(routeOutputs.architecture, 'architecture-reach', 'users', 'downstream', { matrix: true });
-  await captureReachShareCard(routeOutputs.workflow, 'workflow-reach', 'user', 'downstream');
-  await captureReachShareCard(routeOutputs.sequence, 'sequence-reach', 'web', 'downstream');
-  await captureReachShareCard(routeOutputs.dataflow, 'dataflow-reach', 'web', 'downstream');
-  await captureReachShareCard(routeOutputs.lifecycle, 'lifecycle-reach', 'executing', 'downstream');
-  if (externalReachSource) {
-    assert.ok(fs.existsSync(externalReachSource), `external Reach Card source does not exist: ${externalReachSource}`);
-    await captureReachShareCard(
-      externalReachSource,
-      'external-reach',
-      process.env.ARCHIFY_REACH_CARD_ORIGIN || 'router',
-      process.env.ARCHIFY_REACH_CARD_DIRECTION || 'downstream',
-      { outputPath: externalReachOutput },
-    );
-    console.log(`ok external Reach Card artifact: ${externalReachOutput}`);
-  }
-  await verifyDynamicReducedMotionRoute(routeOutputs.architecture, 'architecture-route reduced motion', 'users', 'api');
-  await navigateReady(output, '!!(window.Archify && Archify.motion && Archify.motion.canRecord())', 'motion artifact');
-
-  const payload = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
-    try {
-      var blob = await Archify.motion.recordWebm({ duration: 1400, fps: 12 });
-      var bytes = new Uint8Array(await blob.arrayBuffer());
-      var binary = '';
-      for (var offset = 0; offset < bytes.length; offset += 32768) {
-        binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 32768));
-      }
-      return { ok: true, type: blob.type, size: blob.size, base64: btoa(binary) };
-    } catch (error) {
-      return { ok: false, error: String(error && error.message || error) };
+  const storyTask = profile === 'full' ? spawnStoryTests() : null;
+  storyTask?.done.catch(() => {});
+  let viewerError = null;
+  try {
+    await verifyResolvedLegendContract(legendOutputs);
+    await verifySemanticPassportDismissal(siteArtifact('gallery/artifacts/production-deployment.architecture.html'));
+    await captureReachShareCard(routeOutputs.architecture, 'architecture-reach', 'users', 'downstream', { matrix: true });
+    await captureReachShareCard(routeOutputs.workflow, 'workflow-reach', 'user', 'downstream');
+    await captureReachShareCard(routeOutputs.sequence, 'sequence-reach', 'web', 'downstream');
+    await captureReachShareCard(routeOutputs.dataflow, 'dataflow-reach', 'web', 'downstream');
+    await captureReachShareCard(routeOutputs.lifecycle, 'lifecycle-reach', 'executing', 'downstream');
+    if (externalReachSource) {
+      assert.ok(fs.existsSync(externalReachSource), `external Reach Card source does not exist: ${externalReachSource}`);
+      await captureReachShareCard(
+        externalReachSource,
+        'external-reach',
+        process.env.ARCHIFY_REACH_CARD_ORIGIN || 'router',
+        process.env.ARCHIFY_REACH_CARD_DIRECTION || 'downstream',
+        { outputPath: externalReachOutput },
+      );
+      console.log(`ok external Reach Card artifact: ${externalReachOutput}`);
     }
-  })()`, true), 20_000, 'WebM recording');
-  assert.equal(payload?.ok, true, payload?.error || 'WebM recording failed');
-  assert.match(payload.type, /^video\/webm/);
-  assert.ok(payload.size > 10_000, `WebM is unexpectedly small (${payload.size} bytes)`);
+    await navigateReady(output, '!!(window.Archify && Archify.motion && Archify.motion.canRecord())', 'motion artifact');
 
-  const webm = path.join(tmp, 'motion.webm');
-  fs.writeFileSync(webm, Buffer.from(payload.base64, 'base64'));
-  const frameMd5 = execFileSync(ffmpeg, [
-    '-v', 'error',
-    '-i', webm,
-    '-vf', 'fps=6,scale=320:-2',
-    '-f', 'framemd5',
-    '-',
-  ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
-  const hashes = frameMd5
-    .split('\n')
-    .filter((line) => line && !line.startsWith('#'))
-    .map((line) => line.split(',').at(-1).trim());
-  const uniqueFrames = new Set(hashes);
+    const payload = await withTimeout(evaluate(cdp, sessionId, String.raw`(async function () {
+      try {
+        var blob = await Archify.motion.recordWebm({ duration: 1400, fps: 12 });
+        var bytes = new Uint8Array(await blob.arrayBuffer());
+        var binary = '';
+        for (var offset = 0; offset < bytes.length; offset += 32768) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + 32768));
+        }
+        return { ok: true, type: blob.type, size: blob.size, base64: btoa(binary) };
+      } catch (error) {
+        return { ok: false, error: String(error && error.message || error) };
+      }
+    })()`, true), 20_000, 'WebM recording');
+    assert.equal(payload?.ok, true, payload?.error || 'WebM recording failed');
+    assert.match(payload.type, /^video\/webm/);
+    assert.ok(payload.size > 10_000, `WebM is unexpectedly small (${payload.size} bytes)`);
 
-  assert.ok(hashes.length >= 4, `decoded only ${hashes.length} WebM frames`);
-  assert.ok(uniqueFrames.size >= 2, 'decoded WebM frames are static');
-  console.log(`ok WebM artifact: ${payload.size} bytes, ${hashes.length} sampled frames, ${uniqueFrames.size} unique`);
-  await verifyArchitectureDeltaNavigator(path.resolve(skillRoot, '../examples/checkout-platform-delta.html'));
-  if (profile === 'full') runStoryTests();
+    const webm = path.join(tmp, 'motion.webm');
+    fs.writeFileSync(webm, Buffer.from(payload.base64, 'base64'));
+    const frameMd5 = execFileSync(ffmpeg, [
+      '-v', 'error',
+      '-i', webm,
+      '-vf', 'fps=6,scale=320:-2',
+      '-f', 'framemd5',
+      '-',
+    ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    const hashes = frameMd5
+      .split('\n')
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => line.split(',').at(-1).trim());
+    const uniqueFrames = new Set(hashes);
+
+    assert.ok(hashes.length >= 4, `decoded only ${hashes.length} WebM frames`);
+    assert.ok(uniqueFrames.size >= 2, 'decoded WebM frames are static');
+    console.log(`ok WebM artifact: ${payload.size} bytes, ${hashes.length} sampled frames, ${uniqueFrames.size} unique`);
+    await verifyArchitectureDeltaNavigator(path.resolve(skillRoot, '../examples/checkout-platform-delta.html'));
+  } catch (error) {
+    viewerError = error;
+    if (storyTask && storyTask.child.exitCode === null && storyTask.child.signalCode === null) {
+      storyTask.child.kill('SIGTERM');
+      const forceKill = setTimeout(() => {
+        if (storyTask.child.exitCode === null && storyTask.child.signalCode === null) {
+          storyTask.child.kill('SIGKILL');
+        }
+      }, 3_000);
+      forceKill.unref();
+      storyTask.child.once('close', () => clearTimeout(forceKill));
+    }
+    throw error;
+  } finally {
+    if (storyTask) {
+      try {
+        await storyTask.done;
+      } catch (storyError) {
+        if (!viewerError) throw storyError;
+        console.error(`Story browser check also failed: ${storyError.message}`);
+      }
+    }
+  }
 } finally {
   if (cdp && targetId) await withTimeout(cdp.send('Target.closeTarget', { targetId }), 500, 'target close').catch(() => {});
   if (cdp) cdp.socket.close();

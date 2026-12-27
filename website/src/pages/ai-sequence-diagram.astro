@@ -5,7 +5,6 @@ import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/ai-sequence-diagram.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/ai-sequence-diagram.zh.md';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: 'labels mode', label: 'Sequence Direct Edit limit', sub: 'Keeps lifeline columns locked' },
     ];
 ---
-<SiteLayout page="ai-sequence-diagram" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="ai-sequence-diagram" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="ai-sequence-diagram" />
   <main class="agent-guide agent-guide--wide-tables">
@@ -61,5 +60,5 @@ const kpis = lang === 'zh'
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="mermaid-editor.html">{lang === 'zh' ? '在线转换 sequenceDiagram →' : 'Try sequenceDiagram live →'}</a><a href="benchmark.html">{lang === 'zh' ? '五引擎完整基准 →' : 'Full 5-tool benchmark →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="mermaid-editor.html">{lang === 'zh' ? '在线转换 sequenceDiagram →' : 'Try sequenceDiagram live →'}</a><a href="benchmark.html">{lang === 'zh' ? '五引擎完整基准 →' : 'Full 5-tool benchmark →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '21+ 架构图示例库 →' : '21+ architecture examples →'}</a><a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
 </SiteLayout>

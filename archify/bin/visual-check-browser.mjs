@@ -420,6 +420,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // profiles from accumulating Windows Security Event 4625 failures and
     // tripping local account lockout (Event 4740) across repeated headless runs.
     '--disable-features=AutofillAiWalletPrivatePasses',
+    // Keep Chromium off the Linux desktop keyring (Secret Service/KWallet): a
+    // locked keyring shows an unlock prompt even for headless runs, and the
+    // temporary profile stores no secrets.
+    '--password-store=basic',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
@@ -907,7 +911,13 @@ export class ChromeVisualBrowser {
       var bodyStyle = window.getComputedStyle(document.body);
       var diagramStyle = diagram ? window.getComputedStyle(diagram) : null;
       var svgHeight = svg ? svg.getBoundingClientRect().height : 0;
-      var notesBelowFold = Boolean(reader) && document.documentElement.getAttribute('data-reader-rail') === 'bottom';
+      var cardsEl = reader && reader.querySelector('.cards');
+      var hasVisibleCards = Boolean(cardsEl && cardsEl.children.length && !cardsEl.hidden && window.getComputedStyle(cardsEl).display !== 'none');
+      var notesBelowFold = Boolean(reader)
+        && document.documentElement.getAttribute('data-reader-layout') === 'adaptive'
+        && document.documentElement.getAttribute('data-onescreen') !== 'true'
+        && Boolean(svg && svg.getAttribute('data-reader-fit') === 'intrinsic-height')
+        && hasVisibleCards;
       var pageComposition = {
         bodyPaddingPx: Math.round((parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0)),
         headerPx: Math.round(outerHeight(reader && reader.querySelector('.header'))),
@@ -935,7 +945,7 @@ export class ChromeVisualBrowser {
         // Reader excludes them from the one-screen fit, and so does this check.
         // The feedback footer always sits last, below the fold, for the same reason.
         scrollHeight: Math.max(window.innerHeight, Math.ceil(document.documentElement.scrollHeight - (
-          notesBelowFold ? outerHeight(reader.querySelector('.reader-rail')) : 0) - outerHeight(document.querySelector('.page-feedback')))),
+          notesBelowFold ? outerHeight(cardsEl) : 0) - outerHeight(document.querySelector('.page-feedback')))),
         resolvedTheme: document.documentElement.getAttribute('data-theme') || '',
         readerLayout: document.documentElement.getAttribute('data-reader-layout') || null,
         readerOverflow: document.documentElement.getAttribute('data-reader-overflow') || null,

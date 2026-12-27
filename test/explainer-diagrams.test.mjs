@@ -763,7 +763,7 @@ test('inline edit operands preserve escaped keys, quoted text, and URLs and excl
   const prefix = '/panels/1/blocks/2/spec';
   const original = { meta: { translations: { 'a~/b': 'Old' } } };
   const rendered = { meta: { output: 'diagram.html', quality_profile: 'showcase', locale: 'en',
-    translations: { ...original.meta.translations, 'viewer.lens.title': 'Compare groups' } } };
+    translations: { ...original.meta.translations, 'viewer.common.close': 'Dismiss' } } };
   const entry = { supportedFixes: [
     'set /nodes/0/label to "https://example.com/nodes/0 and set /nodes/1/label to a/b"',
     'if "api/v1, set /nodes/1/label" is recorded, set /nodes/0/label to "a/b" and remove /nodes/1/sublabel',
@@ -785,7 +785,7 @@ test('inline edit operands preserve escaped keys, quoted text, and URLs and excl
     entry.supportedFixes[2],
   ]);
   assert.equal(JSON.stringify(entry), before);
-  for (const path of ['/meta/output', '/meta/quality_profile', '/meta/locale', '/meta/translations/viewer.lens.title']) {
+  for (const path of ['/meta/output', '/meta/quality_profile', '/meta/locale', '/meta/translations/viewer.common.close']) {
     const synthetic = structuredClone(entry);
     synthetic.evidence.verifiedRepair.changes.push({ op: 'remove', path });
     synthetic.supportedFixes = [`remove ${path}`, `set /nodes/0/label to "a/b" and remove ${path}`];
@@ -1341,20 +1341,7 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.equal(prepared.diagrams.architecture.checks.check.ok, true);
   assert.equal(prepared.diagrams.workflow.checks.check.ok, true);
   assert.equal(prepared.diagrams.sequence.checks.check.ok, true);
-  assert.equal(prepared.diagrams.architecture.spec.meta.translations['viewer.lens.title'], undefined, 'frozen spec retains authored translations');
-  assert.match(prepared.diagrams.architecture.html, /Compare groups/);
-  assert.match(prepared.diagrams.workflow.html, /Compare groups/);
-  assert.match(prepared.diagrams.sequence.html, /Compare groups/);
-
-  const customLens = structuredClone(arch);
-  customLens.meta.translations['viewer.lens.title'] = 'Custom title';
-  const preparedCustom = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale: 'zh-CN' }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', customLens)] }] });
-  assert.match(preparedCustom.diagrams.architecture.html, /Custom title/);
-  assert.match(preparedCustom.diagrams.architecture.html, /选择一个分组以高亮对应元素。/);
-
-  const preparedZhTw = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale: 'zh-tw' }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', arch)] }] });
-  assert.match(preparedZhTw.diagrams.architecture.html, /比較分組/);
-  assert.match(preparedZhTw.diagrams.architecture.html, /選擇一個分組以反白對應元素。/);
+  assert.doesNotMatch(prepared.diagrams.architecture.html, /btn-semantic-lens|id="semantic-lens"/);
 
   const omittedLocaleMd = [
     '# State model {#state-model}',
@@ -1377,8 +1364,7 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.match(omittedEntry.svg, />Draft state<\/text>/, 'diagram legend displays custom role');
   const omittedI18n = JSON.parse(omittedEntry.html.match(/<script id="archify-i18n-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(omittedI18n.messages['viewer.kind.frontend'], 'Draft state', 'omitted-locale Viewer registers custom role label');
-  assert.equal(omittedI18n.messages['viewer.lens.title'], '比较分组', 'omitted-locale explainer defaults Viewer lens to zh-CN');
-  assert.equal(omittedI18n.messages['viewer.lens.instruction'], '选择一个分组以高亮对应元素。');
+  assert.equal(omittedI18n.locale, 'zh-CN', 'omitted-locale explainer defaults Viewer chrome to zh-CN');
 
   const bracedMd = [
     '# Braced role {#braced}',
@@ -1409,5 +1395,46 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
     [['role frontend | Only role'], 'explainer/diagram-rows'],
   ]) {
     assert.throws(() => compileExplainerDiagram('architecture', badRows), error => error.archifyDiagnostics?.some(item => item.code === code), code);
+  }
+});
+
+test('standard explainer preserves schema diagnostics when referenced diagram sets non-string meta.locale', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-explainer-bad-locale-'));
+  try {
+    for (const badLocale of [false, 0]) {
+      const specPath = path.join(dir, `bad-locale-${String(badLocale)}.architecture.json`);
+      const spec = {
+        schema_version: '3.0',
+        diagram_type: 'architecture',
+        meta: { title: 'Bad locale', locale: badLocale },
+        nodes: [{ id: 'a', label: 'A', role: 'frontend' }],
+        edges: [],
+      };
+      fs.writeFileSync(specPath, JSON.stringify(spec));
+      const doc = {
+        schema_version: '1.0',
+        diagram_type: 'explainer',
+        meta: { title: 'Test', locale: 'en' },
+        answer: { headline: 'H', summary: 'S' },
+        panels: [{
+          id: 'p',
+          title: 'Panel',
+          blocks: [{
+            type: 'diagram',
+            id: 'd1',
+            diagramType: 'architecture',
+            source: path.basename(specPath),
+            line: 10,
+          }],
+        }],
+      };
+      await assert.rejects(
+        () => prepareExplainerDiagrams(doc, { baseDir: dir, quality: 'standard' }),
+        error => Array.isArray(error.archifyDiagnostics) && error.archifyDiagnostics.some(d => d.code === 'explainer/diagram-schema'),
+        `expected schema diagnostic for non-string meta.locale=${String(badLocale)}`,
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

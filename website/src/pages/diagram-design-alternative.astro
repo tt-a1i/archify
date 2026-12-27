@@ -5,7 +5,6 @@ import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/diagram-design-alternative.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/diagram-design-alternative.zh.md';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '10 locales', label: 'Bundled Viewer UI', sub: 'Apache-2.0 · CJK wrapping' },
     ];
 ---
-<SiteLayout page="diagram-design-alternative" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="diagram-design-alternative" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="diagram-design-alternative" />
   <main class="agent-guide">

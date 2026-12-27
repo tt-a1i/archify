@@ -54,6 +54,10 @@
           "type": "boolean",
           "description": "false hides the feedback and GitHub star links in the page footer."
         },
+        "allow_relative_links": {
+          "type": "boolean",
+          "description": "true allows safe same-repository relative .html, .md, and .svg links without escaping the root directory."
+        },
         "repository": {
           "$ref": "common.schema.json#/$defs/repository"
         }

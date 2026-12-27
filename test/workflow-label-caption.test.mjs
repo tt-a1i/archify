@@ -287,13 +287,13 @@ test('an automatic label stays put when an authored route is just across a grid 
 
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
-    ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
-    ['docs/gallery/sources/agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
+    ['incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
+    ['release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
+    ['release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
+    ['agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
   ];
   for (const [file, text, place] of expected) {
-    const workflow = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+    const workflow = JSON.parse(fs.readFileSync(path.join(root, 'archify/examples', file), 'utf8'));
     const result = compile(workflow);
     assert.equal(result.ok, true, `${text} ${JSON.stringify(result.diagnostics)}`);
     const label = result.receipt.labels.find((item) => item.label === text);

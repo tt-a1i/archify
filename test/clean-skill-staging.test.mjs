@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { isMainModule, stageCleanSkill } from '../scripts/stage-clean-skill.mjs';
 
@@ -49,6 +49,34 @@ function repositoryFixture() {
   git(root, ['add', 'THIRD_PARTY_NOTICES.md']);
   return root;
 }
+
+test('staged Code Analysis keeps its runtime and Pyright notices without build inputs', async (t) => {
+  const root = repositoryFixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = fileURLToPath(new URL('../archify/modules/code-analysis/', import.meta.url));
+  const module = 'archify/modules/code-analysis';
+  const python = 'extract/py';
+  for (const file of ['package.json', 'NOTICE', python]) {
+    fs.cpSync(path.join(source, file), path.join(root, module, file), { recursive: true });
+  }
+  git(root, ['add', 'archify']);
+  const destination = path.join(root, 'staged');
+  stageCleanSkill({ repoRoot: root, destination });
+  const staged = path.join(destination, 'modules/code-analysis');
+  const { scripts, devDependencies, ...runtime } = JSON.parse(fs.readFileSync(path.join(source, 'package.json')));
+  const manifest = JSON.parse(fs.readFileSync(path.join(staged, 'package.json')));
+  assert.equal(manifest.license, 'MIT');
+  assert.deepEqual(manifest, runtime);
+  const py = path.join(staged, python);
+  assert.deepEqual(fs.readdirSync(py).filter(file => file.endsWith('.ts') || file === 'tsconfig.json'), []);
+  assert.deepEqual(fs.readdirSync(path.join(py, 'upstream')).sort(), ['LICENSE.txt', 'UPSTREAM.json']);
+  for (const file of ['NOTICE', 'extract/py/upstream/LICENSE.txt', 'extract/py/upstream/UPSTREAM.json']) {
+    assert.deepEqual(fs.readFileSync(path.join(staged, file)), fs.readFileSync(path.join(source, file)));
+  }
+  const { parsePython } = await import(pathToFileURL(path.join(py, 'analyze.mjs')));
+  assert.deepEqual(parsePython('answer = 42\n').errors, []);
+  assert.ok(parsePython('answer =\n').errors.length);
+});
 
 test('clean staging entry detection accepts a physical alias and fails closed when identity is unknown', (t) => {
   const aliasRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-stage-entry-alias-'));
@@ -119,15 +147,23 @@ test('clean staging rejects untracked required release inputs before creating ou
   }
 });
 
-test('clean staging requires shared path runtimes only when packaged code imports them', () => {
+test('clean staging requires shared runtimes only when packaged code imports them', () => {
   const root = repositoryFixture();
   const destination = path.join(root, 'staged-skill');
   try {
     fs.writeFileSync(
       path.join(root, 'archify', 'renderers', 'shared', 'generated-validators.mjs'),
-      "const runtime = import /* keep release dependencies complete */ (`./portable-path.mjs`);\nexport { runtime };\n",
+      "export { architecture } from './generated-architecture.mjs';\n"
+      + "const runtime = import /* keep release dependencies complete */ (`./portable-path.mjs`);\nexport { runtime };\n",
     );
     git(root, ['add', '.']);
+    assert.throws(
+      () => stageCleanSkill({ repoRoot: root, destination }),
+      /required package input is not tracked by Git: archify\/renderers\/shared\/generated-architecture[.]mjs/,
+    );
+    assert.equal(fs.existsSync(destination), false);
+    write(root, 'archify/renderers/shared/generated-architecture.mjs', 'export const architecture = () => true;\n');
+    git(root, ['add', 'archify/renderers/shared/generated-architecture.mjs']);
     git(root, ['rm', '--cached', '-f', 'archify/renderers/shared/portable-path.mjs']);
 
     assert.throws(

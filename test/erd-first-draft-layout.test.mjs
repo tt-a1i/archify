@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';

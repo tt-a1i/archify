@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { bipartiteArchitectureSpec } from './helpers/dense-fixture.mjs';
 import {
   assertCheckFailureReceipt, cli, deliveryPendingPath, deliveryProvenancePath,
-  run, sha256, skillRoot, tmp,
+  run, runFast, sha256, skillRoot, tmp,
 } from './helpers/cli.mjs';
 
 test('cli: finalize captures a near-limit check receipt with provenance after default-limit delivery', { timeout: 180000 }, () => {
@@ -73,12 +73,12 @@ test('cli: finalize captures a near-limit check receipt with provenance after de
   assert.equal(fs.existsSync(out), true, 'verified delivery remains available');
 });
 
-test('cli: deliver binds successful checker receipts to passing checks and candidate bytes', () => {
+test('cli: deliver binds successful checker receipts to passing checks and candidate bytes', async () => {
   const previousInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const dir = fs.mkdtempSync(path.join(tmp, 'checker-binding-'));
   const input = path.join(dir, 'candidate.workflow.json');
   const output = path.join(dir, 'delivered.html');
-  const delivered = run(['deliver', 'workflow', previousInput, output, '--json', '--no-update-notice']);
+  const delivered = await runFast(['deliver', 'workflow', previousInput, output, '--json', '--no-update-notice']);
   assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
   const previous = fs.readFileSync(output);
   const previousIdentity = JSON.parse(delivered.stdout).artifact;
@@ -177,7 +177,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
     assert.deepEqual(fs.readFileSync(output), previous, name);
     assert.equal(hasPendingJournal(), false, name);
   }
-  const checked = run(['check', output, '--require-provenance']);
+  const checked = await runFast(['check', output, '--require-provenance']);
   assert.equal(checked.status, 1, checked.stdout + checked.stderr);
   assert.equal(JSON.parse(checked.stdout).diagnostics[0].code, 'delivery/provenance-failed');
 
@@ -202,7 +202,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8')).status, 'current');
 });
 
-test('cli: deliver reports renderer failure as json and preserves the previous artifact', () => {
+test('cli: deliver reports renderer failure as json and preserves the previous artifact', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const input = path.join(tmp, 'invalid-delivery.workflow.json');
   const source = JSON.parse(fs.readFileSync(validInput, 'utf8'));
@@ -210,11 +210,11 @@ test('cli: deliver reports renderer failure as json and preserves the previous a
   fs.writeFileSync(input, JSON.stringify(source));
 
   const out = path.join(tmp, 'renderer-failure-preserved.html');
-  const delivered = run(['deliver', 'workflow', validInput, out, '--json']);
+  const delivered = await runFast(['deliver', 'workflow', validInput, out, '--json']);
   assert.equal(delivered.status, 0, delivered.stderr);
   const trustedPriorArtifact = fs.readFileSync(out);
 
-  const result = run(['deliver', 'workflow', input, out, '--json']);
+  const result = await runFast(['deliver', 'workflow', input, out, '--json']);
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stdout);
   assert.equal(failure.ok, false);
@@ -227,7 +227,7 @@ test('cli: deliver reports renderer failure as json and preserves the previous a
   assert.equal(provenance.artifact.sha256, sha256(out));
   assert.equal(provenance.receiptId, failure.receiptId);
 
-  const checked = run(['check', out]);
+  const checked = await runFast(['check', out]);
   assert.equal(checked.status, 1);
   const checkReceipt = JSON.parse(checked.stdout);
   assert.equal(checkReceipt.provenance, 'failed');
@@ -240,13 +240,13 @@ test('cli: deliver reports renderer failure as json and preserves the previous a
   assert.equal(visualReceipt.diagnostics[0].code, 'delivery/provenance-failed');
 });
 
-test('cli: a later successful delivery replaces stale provenance with an artifact-bound receipt', () => {
+test('cli: a later successful delivery replaces stale provenance with an artifact-bound receipt', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-provenance-recovers.html');
   fs.writeFileSync(out, '<!doctype html><title>old artifact</title>\n');
   fs.writeFileSync(deliveryProvenancePath(out), JSON.stringify({ status: 'failed' }));
 
-  const delivered = run(['deliver', 'workflow', input, out, '--json']);
+  const delivered = await runFast(['deliver', 'workflow', input, out, '--json']);
   assert.equal(delivered.status, 0, delivered.stderr);
   const receipt = JSON.parse(delivered.stdout);
   const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8'));
@@ -255,27 +255,27 @@ test('cli: a later successful delivery replaces stale provenance with an artifac
   assert.equal(provenance.receiptId, receipt.receiptId);
   assert.deepEqual(provenance.specification, receipt.specification);
   assert.deepEqual(provenance.artifact, receipt.artifact);
-  const currentCheck = run(['check', out]);
+  const currentCheck = await runFast(['check', out]);
   assert.equal(currentCheck.status, 0);
   assert.equal(JSON.parse(currentCheck.stdout).provenance, 'current');
   assert.equal(JSON.parse(currentCheck.stdout).deliveryReceiptId, receipt.receiptId);
 
   fs.appendFileSync(out, '<!-- changed after delivery -->');
-  const checked = run(['check', out]);
+  const checked = await runFast(['check', out]);
   assert.equal(checked.status, 1);
   const mismatch = JSON.parse(checked.stdout);
   assert.equal(mismatch.provenance, 'mismatch');
   assert.equal(mismatch.diagnostics[0].code, 'delivery/provenance-mismatch');
 });
 
-test('cli: unreadable preserved artifact still leaves a journal that blocks later checks', () => {
+test('cli: unreadable preserved artifact still leaves a journal that blocks later checks', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'unreadable-preserved-artifact.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'unreadable-preserved-artifact.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
 
   const wrapper = path.join(tmp, 'unreadable-preserved-artifact-wrapper.mjs');
   fs.writeFileSync(wrapper, `
@@ -296,7 +296,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
 
   assert.equal(result.status, 1);
   assert.equal(fs.existsSync(deliveryPendingPath(out)), true);
-  const checked = run(['check', out, '--require-provenance']);
+  const checked = await runFast(['check', out, '--require-provenance']);
   assert.equal(checked.status, 1);
   assertCheckFailureReceipt(
     JSON.parse(checked.stdout),
@@ -339,14 +339,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8')).status, 'failed');
 });
 
-test('cli: deliver reports unreadable input as json without touching the target', () => {
+test('cli: deliver reports unreadable input as json without touching the target', async () => {
   const input = path.join(tmp, 'malformed-delivery.json');
   fs.writeFileSync(input, '{not valid json');
   const out = path.join(tmp, 'malformed-input-preserved.html');
   const trustedPriorArtifact = '<!doctype html><title>still trusted</title>\n';
   fs.writeFileSync(out, trustedPriorArtifact);
 
-  const result = run(['deliver', 'architecture', input, out, '--json']);
+  const result = await runFast(['deliver', 'architecture', input, out, '--json']);
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stdout);
   assert.equal(failure.ok, false);
@@ -355,7 +355,7 @@ test('cli: deliver reports unreadable input as json without touching the target'
   assert.equal(fs.readFileSync(out, 'utf8'), trustedPriorArtifact);
 });
 
-test('cli: invalid source output metadata fails before renderer or delivery side effects', () => {
+test('cli: invalid source output metadata fails before renderer or delivery side effects', async () => {
   const workingDirectory = path.join(tmp, 'invalid-output-metadata');
   fs.mkdirSync(workingDirectory, { recursive: true });
   const input = path.join(workingDirectory, 'source.architecture.json');
@@ -366,7 +366,7 @@ test('cli: invalid source output metadata fails before renderer or delivery side
   const trustedPriorArtifact = '<!doctype html><title>metadata did not replace me</title>\n';
   fs.writeFileSync(out, trustedPriorArtifact);
 
-  const result = run(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
+  const result = await runFast(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stdout);
   assert.equal(failure.stage, 'prepare');
@@ -378,12 +378,12 @@ test('cli: invalid source output metadata fails before renderer or delivery side
   ]);
 });
 
-test('cli: deliver rejects a non-regular target before commit without a false success receipt', () => {
+test('cli: deliver rejects a non-regular target before commit without a false success receipt', async () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const outputDirectory = path.join(tmp, 'commit-target-is-a-directory.html');
   fs.mkdirSync(outputDirectory, { recursive: true });
 
-  const result = run(['deliver', 'architecture', input, outputDirectory, '--json']);
+  const result = await runFast(['deliver', 'architecture', input, outputDirectory, '--json']);
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stdout);
   assert.equal(failure.ok, false);
@@ -394,13 +394,13 @@ test('cli: deliver rejects a non-regular target before commit without a false su
   assert.equal(fs.readdirSync(outputDirectory).length, 0);
 });
 
-test('cli: deliver reports preparation failure as json without touching the blocker', () => {
+test('cli: deliver reports preparation failure as json without touching the blocker', async () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const blockingFile = path.join(tmp, 'delivery-parent-is-a-file');
   fs.writeFileSync(blockingFile, 'do not replace me');
   const out = path.join(blockingFile, 'cannot-write.html');
 
-  const result = run(['deliver', 'architecture', input, out, '--json']);
+  const result = await runFast(['deliver', 'architecture', input, out, '--json']);
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stdout);
   assert.equal(failure.ok, false);

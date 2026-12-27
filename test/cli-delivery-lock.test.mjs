@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   assertCheckFailureReceipt, cli, deliveryPendingPath, deliveryProvenancePath,
-  makeFakeOpeners, run, sha256, skillRoot, tmp,
+  makeFakeOpeners, run, runFast, sha256, skillRoot, tmp,
 } from './helpers/cli.mjs';
 
 function deliveryLockPath(file) {
@@ -62,11 +62,11 @@ function successorDeliveryState({ receiptId, input, output, pid = process.pid })
   };
 }
 
-test('cli: delivery pair rollback restores the previous HTML and marks it stale', () => {
+test('cli: delivery pair rollback restores the previous HTML and marks it stale', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-pair-rollback.html');
   const provenancePath = deliveryProvenancePath(out);
-  const initial = run(['deliver', 'workflow', input, out, '--json']);
+  const initial = await runFast(['deliver', 'workflow', input, out, '--json']);
   assert.equal(initial.status, 0, initial.stderr);
   const priorArtifact = fs.readFileSync(out);
 
@@ -92,17 +92,17 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.match(result.stdout, /previous files were restored/);
   assert.deepEqual(fs.readFileSync(out), priorArtifact);
   assert.equal(JSON.parse(fs.readFileSync(provenancePath, 'utf8')).status, 'failed');
-  const checked = run(['check', out]);
+  const checked = await runFast(['check', out]);
   assert.equal(checked.status, 1);
   assert.equal(JSON.parse(checked.stdout).provenance, 'failed');
 });
 
 for (const failureMode of ['journal-read', 'journal-unlink', 'journal-unlink-and-restore']) {
-  test(`cli: delivery finalization failure preserves previous bytes or recovery backup (${failureMode})`, () => {
+  test(`cli: delivery finalization failure preserves previous bytes or recovery backup (${failureMode})`, async () => {
     const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
     const replacement = path.join(skillRoot, 'examples/incident-response.workflow.json');
     const out = path.join(tmp, `${failureMode}.html`);
-    assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+    assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
     const previousHash = sha256(out);
     const wrapper = path.join(tmp, `${failureMode}.mjs`);
     fs.writeFileSync(wrapper, `
@@ -161,23 +161,23 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
       const backup = evidence.recoverableBackups.find((entry) => entry.label === 'HTML artifact');
       assert.ok(backup);
       assert.equal(sha256(backup.path), previousHash);
-      assert.equal(run(['check', out, '--require-provenance']).status, 1);
+      assert.equal((await runFast(['check', out, '--require-provenance'])).status, 1);
       return;
     } else {
       assert.equal(receipt.diagnostics[0].code, 'delivery/commit');
       assert.equal(sha256(out), previousHash);
-      assert.equal(run(['check', out, '--require-provenance']).status, 1);
+      assert.equal((await runFast(['check', out, '--require-provenance'])).status, 1);
     }
     const retry = run(['deliver', 'workflow', replacement, out, '--json']);
     assert.equal(retry.status, 0, retry.stderr || retry.stdout);
-    assert.equal(run(['check', out, '--require-provenance']).status, 0);
+    assert.equal((await runFast(['check', out, '--require-provenance'])).status, 0);
   });
 }
 
-test('cli: delivery pair rollback retains recoverable backups when restoration fails', () => {
+test('cli: delivery pair rollback retains recoverable backups when restoration fails', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-pair-recovery-required.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const physicalOut = fs.realpathSync.native(out);
   const priorArtifact = fs.readFileSync(out);
 
@@ -217,10 +217,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.deepEqual(fs.readFileSync(outputBackup.path), priorArtifact);
 });
 
-test('cli: delivery pair rollback retains backups when recovery-path inspection fails', () => {
+test('cli: delivery pair rollback retains backups when recovery-path inspection fails', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-pair-recovery-inspection-failure.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const physicalOut = fs.realpathSync.native(out);
   const priorArtifact = fs.readFileSync(out);
 
@@ -311,11 +311,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   }
 });
 
-test('cli: portable delivery lock: a process exit requires explicit stale-lock recovery before rerun', () => {
+test('cli: portable delivery lock: a process exit requires explicit stale-lock recovery before rerun', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'interrupted-delivery-pair.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const initialSha256 = sha256(out);
   const pendingPath = deliveryPendingPath(out);
 
@@ -402,7 +402,7 @@ test('cli: concurrent deliveries cannot replace the active attempt ownership', a
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'concurrent-delivery.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const ready = path.join(tmp, 'concurrent-delivery.ready');
   const release = path.join(tmp, 'concurrent-delivery.release');
   const wrapper = path.join(tmp, 'hold-active-delivery.mjs');
@@ -458,7 +458,7 @@ test('cli: a pre-lock failure cannot replace an active delivery attempt', async 
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'concurrent-pre-lock-failure.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const initialProvenance = fs.readFileSync(deliveryProvenancePath(out), 'utf8');
   const ready = path.join(tmp, 'concurrent-pre-lock-failure.ready');
   const release = path.join(tmp, 'concurrent-pre-lock-failure.release');
@@ -528,10 +528,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(JSON.parse(activeStdout).ok, true);
 });
 
-test('cli: portable delivery lock: a stale entry is preserved when a pre-lock failure is reported', () => {
+test('cli: portable delivery lock: a stale entry is preserved when a pre-lock failure is reported', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'stale-lock-pre-lock-failure.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -586,7 +586,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
 test('cli: portable delivery lock: simultaneous stale-lock contenders both fail closed', async (t) => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'simultaneous-stale-lock-contenders.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -662,14 +662,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   );
 });
 
-test('cli: portable delivery lock: lost ownership prevents failure provenance writes', () => {
+test('cli: portable delivery lock: lost ownership prevents failure provenance writes', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'lost-delivery-ownership.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'lost-delivery-ownership.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -727,14 +727,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(JSON.parse(fs.readFileSync(pendingPath, 'utf8')).receiptId, receipt.receiptId);
 });
 
-test('cli: portable delivery lock: failure provenance ownership loss reports retained recovery state', () => {
+test('cli: portable delivery lock: failure provenance ownership loss reports retained recovery state', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'failure-provenance-ownership-loss.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'failure-provenance-ownership-loss.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
@@ -784,10 +784,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: journal creation cannot overwrite a successor', () => {
+test('cli: portable delivery lock: journal creation cannot overwrite a successor', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'lost-ownership-before-journal-rename.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
@@ -832,10 +832,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: journal publish preserves a final-window claimant', () => {
+test('cli: portable delivery lock: journal publish preserves a final-window claimant', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'journal-final-window-claimant.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -892,10 +892,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   );
 });
 
-test('cli: portable delivery lock: journal candidate retirement preserves a replacement claimant', () => {
+test('cli: portable delivery lock: journal candidate retirement preserves a replacement claimant', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'journal-candidate-retirement-claimant.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const pendingPath = deliveryPendingPath(out);
   const candidateName = path.basename(pendingPath);
   const claimant = '{"claimant":"journal candidate retirement"}\n';
@@ -958,10 +958,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.existsSync(displacedCandidate), true);
 });
 
-test('cli: portable delivery lock: failed journal restore retains the previous journal and claimant', () => {
+test('cli: portable delivery lock: failed journal restore retains the previous journal and claimant', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'journal-restore-claimant.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -1028,10 +1028,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(previous.path, 'utf8'), previousJournal);
 });
 
-test('cli: portable delivery lock: an unverifiable new journal fails safely', () => {
+test('cli: portable delivery lock: an unverifiable new journal fails safely', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'unverifiable-new-journal.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -1071,10 +1071,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
 });
 
 for (const removalRole of ['journal', 'lock']) {
-  test(`cli: delivery preserves a ${removalRole} successor swapped at final public removal`, () => {
+  test(`cli: delivery preserves a ${removalRole} successor swapped at final public removal`, async () => {
     const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
     const out = path.join(tmp, `final-remove-${removalRole}.html`);
-    assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+    assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
     const publicPath = removalRole === 'journal' ? deliveryPendingPath(out) : deliveryLockPath(out);
     const displacedOwner = path.join(tmp, `final-remove-${removalRole}-owner`);
     const successor = `${JSON.stringify({
@@ -1126,14 +1126,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   });
 }
 
-test('cli: portable delivery lock: release loss cannot claim failed provenance', () => {
+test('cli: portable delivery lock: release loss cannot claim failed provenance', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'release-loss-after-failure.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'release-loss-after-failure.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
@@ -1182,11 +1182,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: commit entry preserves a successor owner', () => {
+test('cli: portable delivery lock: commit entry preserves a successor owner', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'lost-ownership-before-commit.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
@@ -1234,11 +1234,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: rollback stops after ownership is lost', () => {
+test('cli: portable delivery lock: rollback stops after ownership is lost', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'lost-ownership-before-rollback.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const priorArtifact = fs.readFileSync(out);
   const priorProvenance = fs.readFileSync(provenancePath);
@@ -1296,11 +1296,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: finalization preserves a successor owner', () => {
+test('cli: portable delivery lock: finalization preserves a successor owner', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'lost-ownership-before-finalization.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const priorArtifact = fs.readFileSync(out);
   const priorProvenance = fs.readFileSync(provenancePath);
@@ -1355,11 +1355,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: release preserves a successor owner', () => {
+test('cli: portable delivery lock: release preserves a successor owner', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'lost-ownership-before-release.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const priorArtifact = fs.readFileSync(out);
   const priorProvenance = fs.readFileSync(provenancePath);
@@ -1426,11 +1426,11 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
 });
 
-test('cli: portable delivery lock: release rejects a recreated journal', () => {
+test('cli: portable delivery lock: release rejects a recreated journal', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'recreated-journal-before-release.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
   const successor = successorDeliveryState({
@@ -1485,12 +1485,12 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.existsSync(receipt.diagnostics[0].evidence.recoverableBackups[0].path), true);
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), successor.pending);
   assert.equal(fs.existsSync(lockPath), true);
-  const strict = run(['check', out, '--require-provenance']);
+  const strict = await runFast(['check', out, '--require-provenance']);
   assert.equal(strict.status, 1, strict.stderr || strict.stdout);
   assert.equal(JSON.parse(strict.stdout).diagnostics[0].code, 'delivery/provenance-failed');
 });
 
-test('cli: portable delivery lock: release failure cannot claim delivery success', () => {
+test('cli: portable delivery lock: release failure cannot claim delivery success', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-lock-release-failure.html');
   const pendingPath = deliveryPendingPath(out);
@@ -1524,18 +1524,18 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   const provenance = JSON.parse(fs.readFileSync(provenancePath, 'utf8'));
   assert.equal(provenance.status, 'current');
   assert.equal(lock.receiptId, provenance.receiptId);
-  const strict = run(['check', out, '--require-provenance']);
+  const strict = await runFast(['check', out, '--require-provenance']);
   assert.equal(strict.status, 1, strict.stderr || strict.stdout);
   assert.equal(JSON.parse(strict.stdout).diagnostics[0].code, 'delivery/provenance-locked');
 });
 
-test('cli: portable delivery lock: failure-path release errors override the renderer status', () => {
+test('cli: portable delivery lock: failure-path release errors override the renderer status', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'delivery-failure-lock-release.html');
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
   const provenancePath = deliveryProvenancePath(out);
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const previousHash = sha256(out);
   const wrapper = path.join(tmp, 'delivery-failure-lock-release.mjs');
   fs.writeFileSync(wrapper, `
@@ -2016,10 +2016,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
 });
 
 for (const failureMode of ['empty-write', 'partial-write', 'close', 'replacement', 'cleanup-failure']) {
-  test(`cli: portable delivery lock: failed lock initialization is cleaned up and delivery can retry (${failureMode})`, () => {
+  test(`cli: portable delivery lock: failed lock initialization is cleaned up and delivery can retry (${failureMode})`, async () => {
     const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
     const out = path.join(tmp, `lock-init-${failureMode}.html`);
-    assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+    assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
     const previousHash = sha256(out);
     const lockPath = deliveryLockPath(out);
     const wrapper = path.join(tmp, `lock-init-${failureMode}.mjs`);
@@ -2119,14 +2119,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
     assert.equal(fs.existsSync(lockPath), false);
     const retry = run(['deliver', 'workflow', input, out, '--json']);
     assert.equal(retry.status, 0, retry.stderr || retry.stdout);
-    assert.equal(run(['check', out, '--require-provenance']).status, 0);
+    assert.equal((await runFast(['check', out, '--require-provenance'])).status, 0);
   });
 }
 
-test('cli: portable delivery lock: initialization ownership loss cannot claim failed provenance', () => {
+test('cli: portable delivery lock: initialization ownership loss cannot claim failed provenance', async () => {
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const out = path.join(tmp, 'lock-init-ownership-loss.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', input, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const lockPath = deliveryLockPath(out);
@@ -2244,13 +2244,13 @@ test('cli: portable delivery lock: a symlink lock is invalid even when it target
   assert.equal(fs.existsSync(out), false);
 });
 
-test('cli: an unrecognized delivery lock preserves user data and invalidates the previous artifact', () => {
+test('cli: an unrecognized delivery lock preserves user data and invalidates the previous artifact', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'unrecognized-lock.html');
   const lock = deliveryLockPath(out);
   const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, sentinel: 'user data' }));
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const previousHash = sha256(out);
   fs.writeFileSync(lock, bytes);
   const result = run(['deliver', 'workflow', replacementInput, out, '--json']);
@@ -2278,11 +2278,11 @@ test('cli: an unrecognized delivery lock preserves user data and invalidates the
   }
 });
 
-test('cli: a legacy per-artifact delivery lock remains a fail-closed migration barrier', () => {
+test('cli: a legacy per-artifact delivery lock remains a fail-closed migration barrier', async () => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const out = path.join(tmp, 'legacy-lock-migration.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, out, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(out);
   const provenancePath = deliveryProvenancePath(out);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -2306,14 +2306,14 @@ test('cli: a legacy per-artifact delivery lock remains a fail-closed migration b
   assert.equal(fs.existsSync(deliveryLockPath(out)), false);
   assert.equal(fs.existsSync(legacyLock), true);
 
-  const checked = run(['check', out, '--require-provenance']);
+  const checked = await runFast(['check', out, '--require-provenance']);
   assert.equal(checked.status, 1, checked.stderr || checked.stdout);
   const checkFailure = JSON.parse(checked.stdout);
   assert.equal(checkFailure.provenance, 'locked');
   assert.equal(checkFailure.diagnostics[0].subject.lock, legacyLock);
 });
 
-test('cli: a legacy lock beside a symlinked artifact target remains a migration barrier', (t) => {
+test('cli: a legacy lock beside a symlinked artifact target remains a migration barrier', async (t) => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const root = path.join(tmp, 'legacy-target-lock-symlink');
@@ -2324,7 +2324,7 @@ test('cli: a legacy lock beside a symlinked artifact target remains a migration 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const realOutput = path.join(realDirectory, 'diagram.html');
   const aliasOutput = path.join(aliasDirectory, 'alias.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, realOutput, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, realOutput, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(realOutput);
   const provenancePath = deliveryProvenancePath(realOutput);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -2374,7 +2374,7 @@ test('cli: an active delivery fences old binaries at both lexical and physical a
   fs.mkdirSync(aliasDirectory, { recursive: true });
   const realOutput = path.join(realDirectory, 'diagram.html');
   const aliasOutput = path.join(aliasDirectory, 'alias.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, realOutput, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, realOutput, '--json'])).status, 0);
   try {
     fs.symlinkSync(realOutput, aliasOutput, 'file');
   } catch (error) {
@@ -2441,7 +2441,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.existsSync(physicalLegacyLock), false);
 });
 
-test('cli: a legacy-fence acquisition failure cleans every lock created by the new attempt', (t) => {
+test('cli: a legacy-fence acquisition failure cleans every lock created by the new attempt', async (t) => {
   const initialInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
   const root = path.join(tmp, 'dual-lock-acquire-cleanup');
@@ -2452,7 +2452,7 @@ test('cli: a legacy-fence acquisition failure cleans every lock created by the n
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const realOutput = path.join(realDirectory, 'diagram.html');
   const aliasOutput = path.join(aliasDirectory, 'alias.html');
-  assert.equal(run(['deliver', 'workflow', initialInput, realOutput, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', initialInput, realOutput, '--json'])).status, 0);
   const artifactBefore = fs.readFileSync(realOutput);
   const provenancePath = deliveryProvenancePath(realOutput);
   const provenanceBefore = fs.readFileSync(provenancePath);
@@ -2537,14 +2537,14 @@ test('cli: rejected authored output does not write provenance outside the workin
   assert.equal('provenance' in failure, false);
 });
 
-test('cli: a failed provenance marker write and invalidation still leave a fail-closed journal', () => {
+test('cli: a failed provenance marker write and invalidation still leave a fail-closed journal', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'marker-write-failure.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'marker-write-failure.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const pendingPath = deliveryPendingPath(out);
   const priorProvenance = fs.readFileSync(provenancePath);
@@ -2574,14 +2574,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.ok(failure.diagnostics.some((entry) => entry.code === 'delivery/provenance-write'));
   assert.deepEqual(fs.readFileSync(provenancePath), priorProvenance);
   assert.equal(fs.existsSync(pendingPath), true);
-  const permissive = run(['check', out]);
+  const permissive = await runFast(['check', out]);
   assert.equal(permissive.status, 1);
   assertCheckFailureReceipt(
     JSON.parse(permissive.stdout),
     out,
     /^delivery\/provenance-failed$/,
   );
-  const strict = run(['check', out, '--require-provenance']);
+  const strict = await runFast(['check', out, '--require-provenance']);
   assert.equal(strict.status, 1);
   assertCheckFailureReceipt(
     JSON.parse(strict.stdout),
@@ -2590,14 +2590,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   );
 });
 
-test('cli: failed-provenance candidate retirement preserves a replacement claimant', () => {
+test('cli: failed-provenance candidate retirement preserves a replacement claimant', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'failed-provenance-retirement.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'failed-provenance-retirement.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
   const provenancePath = deliveryProvenancePath(out);
   const candidateName = path.basename(provenancePath);
   const claimant = '{"claimant":"failed provenance candidate retirement"}\n';

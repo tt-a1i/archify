@@ -488,8 +488,9 @@ async function capturedSource(t) {
       assert.equal(await run('document.activeElement.id'), 'code-analysis-info');
     }
 
+    await send('Page.bringToFront');
     await key('Enter', 13);
-    const svgSources = await run(`(async () => {
+    const { svgSources, webmBytes } = await run(`(async () => {
       const sources = [], createUrl = URL.createObjectURL;
       URL.createObjectURL = blob => {
         if (blob.type.startsWith('image/svg+xml')) sources.push(blob.text());
@@ -498,9 +499,12 @@ async function capturedSource(t) {
       HTMLAnchorElement.prototype.click = () => {};
       await Archify.exportMenu.run('svg');
       await Archify.exportMenu.run('png');
-      await Archify.motion.recordWebm({ duration: 350, fps: 10 });
-      return Promise.all(sources);
+      // Match the WebM artifact smoke test so a busy encoder has several
+      // recording intervals to deliver frames before the recorder stops.
+      const webm = await Archify.motion.recordWebm({ duration: 1400, fps: 12 });
+      return { svgSources: await Promise.all(sources), webmBytes: webm.size };
     })()`);
+    assert.ok(webmBytes > 0, 'the localized offline page exports a nonempty WebM');
     assert.equal(svgSources.length, 3, 'each export serialized a diagram SVG');
     for (const svg of svgSources) assert.doesNotMatch(svg, /code-analysis-|analysis-info-|analysis-entry|启动架构诊断/);
   });

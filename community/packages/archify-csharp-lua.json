@@ -1,0 +1,34 @@
+{
+  "name": "archify-csharp-lua",
+  "type": "wrapper",
+  "summary": {
+    "en": "Standalone C# (.NET and Unity) and Lua extractor that exports Archify raw facts and generates architecture diagram JSON for assembly or module dependencies.",
+    "zh": "独立的 C#（.NET 与 Unity）和 Lua 提取工具，导出 Archify raw facts，并生成程序集或模块依赖的架构图 JSON。"
+  },
+  "author": {
+    "name": "RudAns",
+    "url": "https://github.com/RudAns"
+  },
+  "repository": "https://github.com/RudAns/archify-csharp-lua",
+  "archify": "3.3.5",
+  "schemaVersions": [1],
+  "tags": ["csharp", "dotnet", "unity", "lua", "code-analysis"],
+  "evidence": [
+    {
+      "label": "Jellyfin assembly dependency diagram",
+      "url": "https://github.com/RudAns/archify-csharp-lua/blob/87dd6712c084d3239a7b44224035b8bea638c436/examples/jellyfin.architecture.json"
+    },
+    {
+      "label": "Unity sample (BoatAttack) assembly diagram",
+      "url": "https://github.com/RudAns/archify-csharp-lua/blob/87dd6712c084d3239a7b44224035b8bea638c436/examples/boatattack.architecture.json"
+    },
+    {
+      "label": "Lua sample (Kong) module diagram",
+      "url": "https://github.com/RudAns/archify-csharp-lua/blob/87dd6712c084d3239a7b44224035b8bea638c436/examples/kong.architecture.json"
+    },
+    {
+      "label": "Proposal, design note and test results",
+      "url": "https://github.com/tt-a1i/archify/issues/1836"
+    }
+  ]
+}

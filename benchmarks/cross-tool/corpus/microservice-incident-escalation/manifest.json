@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "id": "microservice-incident-escalation",
+  "title": "Microservice Incident Escalation",
+  "description": "Observability and on-call escalation topology from API gateway error spikes to Alertmanager, PagerDuty, Slack, and Status Page.",
+  "diagramFamily": "architecture",
+  "difficulty": "hard",
+  "nodes": [
+    {
+      "id": "api_gw",
+      "label": "API Gateway"
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout Service"
+    },
+    {
+      "id": "metrics",
+      "label": "Prometheus"
+    },
+    {
+      "id": "alertmgr",
+      "label": "Alertmanager"
+    },
+    {
+      "id": "pager",
+      "label": "PagerDuty"
+    },
+    {
+      "id": "runbook",
+      "label": "Runbook Engine"
+    },
+    {
+      "id": "slack",
+      "label": "Incident Slack"
+    },
+    {
+      "id": "status",
+      "label": "Status Page"
+    }
+  ],
+  "edges": [
+    {
+      "from": "api_gw",
+      "to": "checkout",
+      "label": "gRPC order"
+    },
+    {
+      "from": "checkout",
+      "to": "metrics",
+      "label": "export 5xx"
+    },
+    {
+      "from": "metrics",
+      "to": "alertmgr",
+      "label": "SLO breach"
+    },
+    {
+      "from": "alertmgr",
+      "to": "pager",
+      "label": "sev1 page"
+    },
+    {
+      "from": "alertmgr",
+      "to": "slack",
+      "label": "open thread"
+    },
+    {
+      "from": "pager",
+      "to": "runbook",
+      "label": "trigger checks"
+    },
+    {
+      "from": "runbook",
+      "to": "checkout",
+      "label": "health probe"
+    },
+    {
+      "from": "runbook",
+      "to": "slack",
+      "label": "post diagnostics"
+    },
+    {
+      "from": "slack",
+      "to": "status",
+      "label": "update incident"
+    },
+    {
+      "from": "pager",
+      "to": "slack",
+      "label": "ack status"
+    }
+  ]
+}

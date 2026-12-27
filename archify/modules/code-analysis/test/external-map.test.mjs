@@ -147,3 +147,17 @@ test('external map: reference ownership keeps related files as embedded source e
   assert.deepEqual(data.findings[0].componentIds, ['app']);
   assert.ok(data.snippets['lib/b.py'], 'the related file is still embedded for the finding panel');
 });
+
+test('external map: rules mapped to the boundary category get their own component indicator item', () => {
+  const layer = finding({ id: 'CONV-dddddddddddd' });
+  layer.dimension = 'architecture';
+  layer.external.category = 'architecture/boundary';
+  const naming = finding({ id: 'CONV-eeeeeeeeeeee', severity: 'warning' });
+  const app = overlay([layer, naming]).components.find(component => component.id === 'app');
+  const item = key => app.indicators.items.find(entry => entry.key === key);
+  assert.deepEqual(item('imported-boundary').findings, [layer.id]);
+  assert.equal(item('imported-boundary').label, 'Architecture boundary');
+  assert.equal(item('imported-boundary').status, 'red');
+  assert.deepEqual(item('conventions').findings, [naming.id]);
+  assert.equal(item('boundary'), undefined, 'the native boundary item stays reserved for configured layer rules');
+});

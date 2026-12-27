@@ -78,4 +78,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > Inspect this repository and build a two-level Archify architecture map: a high-level system overview linking via `drilldowns` to a detailed service diagram with `meta.parentHref` back-navigation. Attach pinned `file:line` source references and run real-browser checks.
 
-Explore more: [codebase architecture diagram](codebase-architecture-diagram.html), [5-tool Docker benchmark](benchmark.html), [PlantUML alternative](plantuml-alternative.html), [D2 alternative](d2-alternative.html), [diagram-design alternative](diagram-design-alternative.html), [PR diff & CI drift](pr-diff-ci-drift.html), or [18+ architecture examples](architecture-diagram-examples.html).
+Explore more: [codebase architecture diagram](codebase-architecture-diagram.html), [5-tool Docker benchmark](benchmark.html), [PlantUML alternative](plantuml-alternative.html), [D2 alternative](d2-alternative.html), [diagram-design alternative](diagram-design-alternative.html), [PR diff & CI drift](pr-diff-ci-drift.html), or [21+ architecture examples](architecture-diagram-examples.html).

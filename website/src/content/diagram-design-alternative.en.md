@@ -44,7 +44,7 @@ Every native Archify HTML file includes **opt-in offline editing and rich handof
 | **PNG / Video export** | Browser Viewer exports PNG/JPEG/WebP/SVG + 1080p 60 fps Story video | PNG/PDF require local Python + Playwright; no Story video |
 | **Code analysis & CI drift** | 8-language local static analysis (incl. Kotlin) + `file:line` links + `archify-action` (`ts`, `py`, `java`, `kotlin`) | None native |
 | **Localization** | 10 bundled Viewer locales + CJK label wrapping | English-only README |
-| **Zero-install browser preview** | Client-side [`/mermaid-editor`](mermaid-editor.html) (flowchart, sequenceDiagram, stateDiagram-v2) | No online Mermaid converter |
+| **Zero-install browser preview** | Client-side [`/mermaid-editor`](mermaid-editor.html) (flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, timeline) | No online Mermaid converter |
 
 *(Privacy note: Archify's local static Code Analysis runs on your machine with zero Archify cloud backend. When you invoke a coding agent such as Claude Code, Codex, or Cursor, prompts and files sent to that agent follow your configured model provider's privacy policy.)*
 

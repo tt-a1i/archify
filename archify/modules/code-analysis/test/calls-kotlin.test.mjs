@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { runTask } from '../bin/task.mjs';
 import { loadConfig, extractFacts } from '../lib/analysis.mjs';
 
 const config = () => ({ ...loadConfig(), include: ['**/*.kt'] });
@@ -34,6 +35,60 @@ class Service {
   assert.equal(bound.length, 1);
   assert.equal(bound[0].target.name, 'validate');
   assert.equal(bound[0].file, 'p1/Service.kt');
+});
+
+function savedQuestions(t, source) {
+  const entry = 'Entry.kt';
+  const root = fixture(t, { [entry]: source });
+  const { facts } = extractFacts(root, { language: 'kotlin' });
+  const ask = async symbol => {
+    fs.writeFileSync(path.join(root, 'raw-facts.json'), JSON.stringify(facts));
+    const task = await runTask([root, '--root', root, '--question', 'Who calls this function?', '--entry', entry, '--function', symbol, '--format', 'json']);
+    assert.equal(task.exitCode, 0);
+    return JSON.parse(task.body);
+  };
+  return { entry, facts, ask };
+}
+
+test('kotlin: saved task questions follow exact function ranges and callers only for matching captures', async t => {
+  const { entry, facts, ask } = savedQuestions(t, 'fun helper() = 1\nfun caller() = helper()\nfun other() = unknown()\n');
+  const { calls } = await ask('caller');
+  assert.equal(calls.coverage, 'available');
+  assert.match(calls.bindingCoverage, /kotlin.*same-scope/);
+  assert.equal(calls.total, 1);
+  assert.deepEqual(calls.records[0].targetNavigation.location, { file: entry, name: 'helper', line: 1, column: 1 });
+  const { callers } = await ask('helper');
+  assert.equal(callers.total, 1);
+  assert.equal(callers.records[0].navigation.location.line, 2);
+  facts.callModel = 'kotlin-static-lexical-v99';
+  assert.equal((await ask('helper')).callers.total, null);
+  facts.repository.adapter = 'java-parser@3';
+  await assert.rejects(ask('caller'), error => error.diagnostics[0].code === 'task/entry-invalid');
+});
+
+test('kotlin: saved questions never attribute recursion to a same-arity overload', async t => {
+  const { facts, ask } = savedQuestions(t, `fun parse(n: Int): Int = if (n == 0) 0 else parse(n - 1)
+fun parse(s: String): Int = s.length
+`);
+  assert.equal((await ask('parse(String)')).callers.total, 0);
+  const { calls } = await ask('parse(Int)');
+  assert.equal(calls.total, 1);
+  assert.equal(calls.records[0].targetNavigation.status, 'unresolved');
+  assert.equal(calls.records[0].fact.reason, 'ambiguous-binding');
+
+  // Old captures could point at the String overload despite fresh source and ranges.
+  facts.callModel = 'kotlin-static-lexical-v1';
+  const call = facts.calls[0];
+  delete call.reason;
+  call.resolution = 'kotlin-scope-function';
+  call.target = { name: 'parse', line: 2, column: 1 };
+  assert.equal((await ask('parse(String)')).callers.total, null);
+});
+
+test('kotlin: self calls stay unresolved while a different-arity overload can bind', t => {
+  const { facts } = savedQuestions(t, 'fun count(n: Int): Int = if (n > 0) count(n - 1) else count()\nfun count() = 0\n');
+  assert.equal(facts.calls[0].resolution, 'unresolved');
+  assert.equal(facts.calls[1].target.line, 2);
 });
 
 test('kotlin: fixed-arity overloads bind by exact arity, since no defaults or varargs apply', t => {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { renderDriftOverlay } from '../archify/modules/code-analysis/overlay/drift.mjs';
 import { driftFixture } from './helpers/code-analysis-drift-fixture.mjs';
 
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
@@ -118,4 +119,20 @@ test('Architecture drift opens from the toolbar, navigates pinned source and dow
   const width = await evalValue('document.querySelector("#architecture-drift-panel").getBoundingClientRect().width');
   assert.ok(width <= 560, 'panel stays within the narrow viewport');
   await take(paths ? 'drift-negative-narrow' : 'drift-narrow');
+
+  if (!paths) {
+    const twDir = path.join(dir, 'tw-drift');
+    fs.mkdirSync(twDir);
+    const delivered = fs.readFileSync(path.join(out, 'architecture-drift.html'), 'utf8').replace(/\n<script type="application\/json" id="architecture-drift-data">[\s\S]*?<\/script>\n<script type="application\/json" id="architecture-drift-messages">[\s\S]*?<\/script>\n<style>[\s\S]*?<\/style>\n<script>[\s\S]*?<\/script>/u, '');
+    fs.writeFileSync(path.join(twDir, 'architecture-drift.html'), renderDriftOverlay(delivered, { ...result, locale: 'zh-TW' }, 'a'.repeat(64)));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(twDir);
+    assert.equal(await evalValue('document.querySelector("#architecture-drift-toggle").textContent'), '架構漂移');
+    await click('#architecture-drift-toggle');
+    assert.equal(await evalValue('document.querySelector("#architecture-drift-panel").lang'), 'zh-TW');
+    const twPanelText = await read(panel);
+    assert.match(twPanelText, /1 條新增且未宣告/);
+    assert.match(twPanelText, /新增，圖上未宣告/);
+    assert.doesNotMatch(twPanelText, /个文件|个组件|条新增|无法判断/);
+  }
 });

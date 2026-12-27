@@ -5,7 +5,6 @@ import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/cursor-diagrams.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/cursor-diagrams.zh.md';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '/mermaid-editor', label: 'Zero-install bridge', sub: 'Client-side SVG / .excalidraw' },
     ];
 ---
-<SiteLayout page="cursor-diagrams" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="cursor-diagrams" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="cursor-diagrams" />
   <main class="agent-guide">
@@ -61,5 +60,5 @@ const kpis = lang === 'zh'
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex 实战 →' : 'Claude Code & Codex playbooks →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '18+ 架构图示例库 →' : '18+ architecture examples →'}</a><a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="claude-code-codex-diagrams.html">{lang === 'zh' ? 'Claude Code / Codex 实战 →' : 'Claude Code & Codex playbooks →'}</a><a href="architecture-diagram-examples.html">{lang === 'zh' ? '21+ 架构图示例库 →' : '21+ architecture examples →'}</a><a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a><a href="mermaid-editor.html">{lang === 'zh' ? '在线 Mermaid 编辑器 →' : 'Try Mermaid editor →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
 </SiteLayout>

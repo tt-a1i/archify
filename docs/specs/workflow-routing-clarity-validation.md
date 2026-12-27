@@ -38,8 +38,8 @@ channelY=180 unchanged. Three long overlaps of 113/113/98 SVG units became zero;
 proper crossings, ambiguous corridors, arrowhead collisions and label-clearance
 issues were zero. Maximum bends decreased from 3 to 2; maximum stretch stayed
 1.64. Public, sanitized regressions are checked in as
-`archify/test/workflow-routing-clarity.test.mjs` and
-`archify/test/workflow-shared-trunks.test.mjs`, with their matching fixtures.
+`test/workflow-routing-clarity.test.mjs` and
+`test/workflow-shared-trunks.test.mjs`, with their matching fixtures.
 
 Prior focused checks: 279 passed. Prior complete `env -u ARCHIFY_CHROME npm test`
 from `archify/`: 2360 total, 2277 passed, 0 failed, 83 skipped (201.195 seconds).

@@ -6,14 +6,86 @@ import { measureFunctions } from '../extract/ts/functions.mjs';
 
 // Saved captures retain their original contract; do not infer support from the
 // current producer constant or a numeric adapter revision.
-const BINDING_COVERAGE = new Map([
-  ['js-ts-lexical-v1', 'declarations-const-initializers-and-relative-named-imports'],
-  ['js-ts-lexical-v2', 'declarations-const-initializers-relative-named-imports-and-default-functions'],
-  ['js-ts-lexical-v3', 'declarations-const-initializers-relative-imports-and-stable-default-function-references'],
-  ['js-ts-lexical-v4', 'declarations-const-initializers-captured-static-imports-and-stable-default-function-references'],
-  ['js-ts-lexical-v5', 'declarations-const-initializers-and-stable-explicit-exports-through-captured-value-paths'],
-  ['js-ts-lexical-v6', 'declarations-const-initializers-stable-explicit-exports-and-static-commonjs-require'],
+function javaCompilerCoverage(scope) {
+  if (scope.semantic?.mode === 'unavailable') return 'static-source-candidates-jdk-unavailable-with-captured-build-scope';
+  if (scope.semantic?.mode === 'partial') return 'partial-jdk-compiler-source-method-bindings-under-captured-build-scope';
+  return 'optional-jdk-compiler-source-method-bindings-under-captured-build-scope';
+}
+
+const goInterfaceCoverage = scope => scope?.standardLibrary?.mode === 'disabled'
+  ? 'go-types-direct-functions-concrete-methods-and-interface-declarations-with-sdk-types-disabled'
+  : 'go-types-direct-functions-concrete-methods-and-interface-declarations-with-recorded-sdk-and-incomplete-thirdparty-types';
+
+const clang = { adapter: /^libclang@/, models: new Map([
+  ['cpp-source-direct-v1', 'libclang-direct-source-definitions-visible-in-one-translation-unit'],
+]) };
+const PRODUCERS = new Map([
+  ['ts', { adapter: /^typescript@/, models: new Map([
+    ['js-ts-lexical-v1', 'declarations-const-initializers-and-relative-named-imports'],
+    ['js-ts-lexical-v2', 'declarations-const-initializers-relative-named-imports-and-default-functions'],
+    ['js-ts-lexical-v3', 'declarations-const-initializers-relative-imports-and-stable-default-function-references'],
+    ['js-ts-lexical-v4', 'declarations-const-initializers-captured-static-imports-and-stable-default-function-references'],
+    ['js-ts-lexical-v5', 'declarations-const-initializers-and-stable-explicit-exports-through-captured-value-paths'],
+    ['js-ts-lexical-v6', 'declarations-const-initializers-stable-explicit-exports-and-static-commonjs-require'],
+  ]) }],
+  ['py', { adapter: /^(?:python|pyright-parser)@/, models: new Map([
+    ['python-lexical-v1', 'ordinary-module-definitions-and-direct-from-import-aliases'],
+    ['python-lexical-v2', 'ordinary-module-definitions-direct-imports-and-one-explicit-reexport'],
+    ['python-source-v1', 'captured-python-declarations-with-bounded-receiver-and-signature-types'],
+    ['python-source-v2', 'captured-python-declarations-with-bounded-local-flow-and-protocol-types'],
+    ['python-source-v3', 'captured-python-declarations-with-type-imports-generic-signatures-and-dependency-inputs'],
+  ]) }],
+  ['java', { adapter: /^java-parser@/, models: new Map([
+    ['java-static-lexical-v1', 'top-level-class-unique-static-fixed-arity-source-candidates'],
+    ['java-static-lexical-v2', 'top-level-class-and-explicit-qualified-static-source-candidates'],
+    ['java-static-lexical-v3', 'top-level-class-unique-fixed-arity-static-source-candidates'],
+    ['java-static-lexical-v4', 'top-level-class-static-source-candidates-with-captured-superclass-value-guards'],
+    ['java-static-lexical-v5', 'static-source-candidates-with-captured-parents-and-declared-direct-project-dependencies'],
+    ['java-static-lexical-v6', javaCompilerCoverage],
+  ]) }],
+  ['kotlin', { adapter: /^kotlin-source@1$/, models: new Map([
+    // v1 excluded the caller before testing uniqueness. Fresh ranges alone
+    // cannot establish whether a recorded overload target was unambiguous.
+    ['kotlin-static-lexical-v2', 'kotlin-same-scope-unique-fixed-arity-source-functions'],
+  ]) }],
+  ['go', { adapter: /^go-parser@/, models: new Map([
+    ['go-source-direct-v1', 'go-types-direct-source-functions-with-incomplete-external-types'],
+    ['go-source-direct-v2', 'go-types-direct-functions-and-concrete-methods-with-incomplete-external-types'],
+    ['go-source-direct-v3', goInterfaceCoverage],
+    ['go-source-direct-v4', goInterfaceCoverage],
+  ]) }],
+  ['rust', { adapter: /^rust-syn@/, models: new Map([
+    ['rust-source-direct-v1', 'rust-explicit-source-functions-under-declared-cargo-cfg-profile'],
+    ['rust-source-direct-v2', 'rust-explicit-functions-and-monomorphic-inherent-source-candidates-under-declared-cargo-cfg-profile'],
+    ['rust-source-direct-v3', 'rust-explicit-functions-monomorphic-and-unique-concrete-specialization-source-candidates-under-declared-cargo-cfg-profile'],
+    ['rust-source-direct-v4', 'rust-explicit-functions-and-unique-lifetime-only-inherent-source-candidates-under-declared-cargo-cfg-profile'],
+    ['rust-source-direct-v5', 'rust-trait-declarations-and-unique-impl-candidates'],
+    ['rust-source-direct-v6', 'rust-trait-candidates-and-default-method-bodies'],
+    ['rust-source-direct-v7', 'rust-accessor-return-types-and-generic-field-receivers'],
+    ['rust-source-direct-v8', 'rust-accessor-traits-generic-defaults-and-tuple-variant-receivers'],
+    ['rust-source-direct-v9', 'rust-preserved-local-macro-arguments'],
+    ['rust-source-direct-v10', 'rust-scoped-macro-arguments-under-active-cfg'],
+    ['rust-source-direct-v11', 'rust-trait-default-self-and-impl-body-macros'],
+    ['rust-source-direct-v12', 'rust-cfg-aware-impl-macro-template-provenance'],
+    ['rust-source-direct-v13', 'rust-closure-parameters-from-captured-function-signatures'],
+    ['rust-source-direct-v14', 'rust-closure-parameters-with-module-qualified-type-identity'],
+    ['rust-source-direct-v15', 'rust-declared-return-type-receivers-and-visible-trait-method-candidates'],
+  ]) }],
+  ['c', clang], ['cpp', clang],
 ]);
+
+export function matchesQuestionProducer(repository) {
+  return PRODUCERS.get(repository?.language)?.adapter.test(repository.adapter) ?? false;
+}
+
+// Saved questions and fresh comparisons must recognize the same models.
+export function callBindingCoverage(facts) {
+  if (!matchesQuestionProducer(facts?.repository)) return;
+  const { callModel, languageScope } = facts;
+  if (['java-static-lexical-v5', 'java-static-lexical-v6'].includes(callModel) && languageScope?.language !== 'java') return;
+  const coverage = PRODUCERS.get(facts.repository.language).models.get(callModel);
+  return typeof coverage === 'function' ? coverage(languageScope) : coverage;
+}
 
 const LIMIT = 40;
 const point = (source, offset) => {
@@ -23,35 +95,17 @@ const point = (source, offset) => {
 const before = (aLine, aColumn, bLine, bColumn) => aLine < bLine || (aLine === bLine && aColumn <= bColumn);
 
 export function questionCalls({ facts, factsPath, inspect, entry, location, symbol, text, selectedFunction, context = null }) {
-  const knownAdapter = facts?.repository?.language === 'ts' && /^typescript@/.test(facts?.repository?.adapter || '');
-  const pythonModel = facts?.repository?.language === 'py' && /^(?:python|pyright-parser)@/.test(facts?.repository?.adapter || '') && ['python-lexical-v1', 'python-lexical-v2', 'python-source-v1', 'python-source-v2', 'python-source-v3'].includes(facts?.callModel);
-  const pythonSource = pythonModel && ['python-source-v1', 'python-source-v2', 'python-source-v3'].includes(facts.callModel);
-  const javaAdapter = facts?.repository?.language === 'java' && /^java-parser@/.test(facts?.repository?.adapter || '');
-  const javaModel = javaAdapter && ['java-static-lexical-v1', 'java-static-lexical-v2', 'java-static-lexical-v3', 'java-static-lexical-v4', 'java-static-lexical-v5', 'java-static-lexical-v6'].includes(facts?.callModel)
-    && (!['java-static-lexical-v5', 'java-static-lexical-v6'].includes(facts.callModel) || facts.languageScope?.language === 'java');
-  const goModel = facts?.repository?.language === 'go' && /^go-parser@/.test(facts?.repository?.adapter || '') && ['go-source-direct-v1', 'go-source-direct-v2', 'go-source-direct-v3', 'go-source-direct-v4'].includes(facts?.callModel);
-  const rustModel = facts?.repository?.language === 'rust' && /^rust-syn@/.test(facts?.repository?.adapter || '') && ['rust-source-direct-v1', 'rust-source-direct-v2', 'rust-source-direct-v3', 'rust-source-direct-v4', 'rust-source-direct-v5', 'rust-source-direct-v6', 'rust-source-direct-v7', 'rust-source-direct-v8', 'rust-source-direct-v9', 'rust-source-direct-v10', 'rust-source-direct-v11', 'rust-source-direct-v12', 'rust-source-direct-v13', 'rust-source-direct-v14', 'rust-source-direct-v15'].includes(facts?.callModel);
-  const cppModel = ['c', 'cpp'].includes(facts?.repository?.language) && /^libclang@/.test(facts?.repository?.adapter || '') && facts?.callModel === 'cpp-source-direct-v1';
-  const capturedRangeModel = pythonModel || javaModel || goModel || rustModel || cppModel
-    || (knownAdapter && facts.repository.adapterRevision >= 23);
-const bindingCoverage = cppModel ? 'libclang-direct-source-definitions-visible-in-one-translation-unit' : rustModel ? (facts.callModel === 'rust-source-direct-v4' ? 'rust-explicit-functions-and-unique-lifetime-only-inherent-source-candidates-under-declared-cargo-cfg-profile' : facts.callModel === 'rust-source-direct-v3' ? 'rust-explicit-functions-monomorphic-and-unique-concrete-specialization-source-candidates-under-declared-cargo-cfg-profile' : facts.callModel === 'rust-source-direct-v2' ? 'rust-explicit-functions-and-monomorphic-inherent-source-candidates-under-declared-cargo-cfg-profile' : 'rust-explicit-source-functions-under-declared-cargo-cfg-profile') : goModel ? ((['go-source-direct-v3', 'go-source-direct-v4'].includes(facts.callModel)) ? (facts.languageScope?.standardLibrary?.mode === 'disabled' ? 'go-types-direct-functions-concrete-methods-and-interface-declarations-with-sdk-types-disabled' : 'go-types-direct-functions-concrete-methods-and-interface-declarations-with-recorded-sdk-and-incomplete-thirdparty-types') : facts.callModel === 'go-source-direct-v2' ? 'go-types-direct-functions-and-concrete-methods-with-incomplete-external-types' : 'go-types-direct-source-functions-with-incomplete-external-types') : pythonModel ? (facts.callModel === 'python-lexical-v2' ? 'ordinary-module-definitions-direct-imports-and-one-explicit-reexport' : 'ordinary-module-definitions-and-direct-from-import-aliases') : javaModel ? (facts.callModel === 'java-static-lexical-v5' ? 'static-source-candidates-with-captured-parents-and-declared-direct-project-dependencies' : facts.callModel === 'java-static-lexical-v4' ? 'top-level-class-static-source-candidates-with-captured-superclass-value-guards' : facts.callModel === 'java-static-lexical-v3' ? 'top-level-class-unique-fixed-arity-static-source-candidates' : facts.callModel === 'java-static-lexical-v2' ? 'top-level-class-and-explicit-qualified-static-source-candidates' : 'top-level-class-unique-static-fixed-arity-source-candidates') : knownAdapter ? BINDING_COVERAGE.get(facts?.callModel) : undefined;
+  const language = facts?.repository?.language;
+  const bindingCoverage = callBindingCoverage(facts);
+  const pythonModel = language === 'py' && Boolean(bindingCoverage);
+  const pythonSource = pythonModel && facts.callModel.startsWith('python-source-');
+  const javaVersion = language === 'java' && bindingCoverage ? Number(facts.callModel.split('-v').at(-1)) : 0;
+  const capturedRangeModel = language !== 'ts' || facts.repository.adapterRevision >= 23;
   const result = {
     coverage: 'unavailable', reason: null,
     provenance: { rawFactsPath: factsPath ? path.resolve(factsPath) : null, adapter: facts?.repository?.adapter ?? null, adapterRevision: facts?.repository?.adapterRevision ?? null,
       snapshotId: facts?.repository?.snapshotId ?? null, callModel: facts?.callModel ?? null },
-    bindingCoverage: pythonSource
-      ? (facts.callModel === 'python-source-v3'
-        ? 'captured-python-declarations-with-type-imports-generic-signatures-and-dependency-inputs'
-        : facts.callModel === 'python-source-v2'
-          ? 'captured-python-declarations-with-bounded-local-flow-and-protocol-types'
-          : 'captured-python-declarations-with-bounded-receiver-and-signature-types')
-      : javaModel && facts.callModel === 'java-static-lexical-v6'
-        ? (facts.languageScope?.semantic?.mode === 'unavailable'
-        ? 'static-source-candidates-jdk-unavailable-with-captured-build-scope'
-        : facts.languageScope?.semantic?.mode === 'partial'
-          ? 'partial-jdk-compiler-source-method-bindings-under-captured-build-scope'
-          : 'optional-jdk-compiler-source-method-bindings-under-captured-build-scope')
-        : bindingCoverage ?? 'unknown',
+    bindingCoverage: bindingCoverage ?? 'unknown',
     factRole: 'captured-evidence; use targetNavigation for current target locations',
     selection: { file: entry.file, kind: symbol ? 'function-source-range' : 'entry-file', range: null },
     total: null, included: 0, omitted: null, limit: LIMIT, records: [],
@@ -62,27 +116,34 @@ const bindingCoverage = cppModel ? 'libclang-direct-source-definitions-visible-i
       'At most 40 records are included in source order; total/included/omitted describe only the selected range. Read current source or the captured raw facts for omitted records.',
     ],
   };
-  if (javaModel && ['java-static-lexical-v2', 'java-static-lexical-v3', 'java-static-lexical-v4', 'java-static-lexical-v5', 'java-static-lexical-v6'].includes(facts.callModel)) result.limitations.push('Java v2 lexical binding follows explicit class-qualified paths to unique public static fixed-arity source methods in public top-level ordinary classes without explicit supertypes. In lexical fallback, type/value shadowing, duplicate classes, static value/wildcard imports, overload competition, varargs, inherited owners, lambdas and nested caller scopes can keep targets unknown. Lexical binding does not type-check argument applicability or establish compilation; valid navigation is captured evidence, not current whole-project re-resolution.');
+  if (javaVersion >= 2) result.limitations.push('Java v2 lexical binding follows explicit class-qualified paths to unique public static fixed-arity source methods in public top-level ordinary classes without explicit supertypes. In lexical fallback, type/value shadowing, duplicate classes, static value/wildcard imports, overload competition, varargs, inherited owners, lambdas and nested caller scopes can keep targets unknown. Lexical binding does not type-check argument applicability or establish compilation; valid navigation is captured evidence, not current whole-project re-resolution.');
   if (pythonModel) result.limitations = [
     'Records are captured Python ast.Call sites physically contained in the selected range, including nested functions and defaults; they are not necessarily direct or executed calls of the selected function. Definition ranges exclude preceding decorators.',
     'Targets identify unique ordinary undecorated module-level definitions or direct static from-import aliases. Attributes, classes, decorated targets, shadows and ambiguous bindings remain unresolved. This is lexical source navigation, not runtime callable identity, execution or reachability.',
     'Function ranges use captured UTF-16 coordinates and exact decoded-source slice hashes. Entry and imported target freshness are checked independently. Each factIndex refers to the unchanged captured calls array; at most 40 records are included.',
   ];
-  if (javaModel && ['java-static-lexical-v3', 'java-static-lexical-v4', 'java-static-lexical-v5', 'java-static-lexical-v6'].includes(facts.callModel)) result.limitations.push('In lexical fallback, different fixed arities may select a unique static declaration. Same-arity alternatives and any variable-arity sibling remain unknown; argument typing, generic applicability and full Java overload resolution are not performed.');
-  if (['java-static-lexical-v4','java-static-lexical-v5','java-static-lexical-v6'].includes(facts?.callModel)) result.limitations.push('Java v4 additionally permits explicit class qualifiers in callers extending a closed captured chain of ordinary top-level classes when inherited field names exclude the first qualifier. Inherited member types retain existing type guards. External, incomplete, cyclic or ambiguous ancestry remains unknown; no bare inherited calls, inherited target methods, argument applicability or runtime dispatch is established. Implicit Object contributes no value fields; the type-only JDK allowlist is not a value inventory. Under historical Java v4, new inherited-context targets and ancestor evidence had to stay within one captured Maven/Gradle marker root; cross-build classpaths remain unproved (java-inherited-build-scope). Existing non-inherited source-global candidates are not a Maven/Gradle classpath proof.');
-  if (['java-static-lexical-v5','java-static-lexical-v6'].includes(facts?.callModel)) result.limitations.push(...(facts.languageScope?.limitations || []), 'Java v5 admits direct declared project jar/test-jar source routes under recorded default POM properties; buildEvidence identifies captured parent/project/reactor inputs. All recorded metadata must remain fresh. This is not a Maven effective model, artifact resolver or proof of a complete compiler/runtime classpath.');
-  if (facts?.callModel === 'java-static-lexical-v6') result.limitations.push('Optional JDK binding analyzes captured source groups with an empty external classpath and annotation processing disabled. Only exact invocation spans and captured method declarations receive targets; failed groups retain lexical results under strict project visibility. Interface/abstract declarations without a body are separate navigation targets, not complexity functions. Runtime virtual dispatch is not inferred.');
+  if (javaVersion >= 3) result.limitations.push('In lexical fallback, different fixed arities may select a unique static declaration. Same-arity alternatives and any variable-arity sibling remain unknown; argument typing, generic applicability and full Java overload resolution are not performed.');
+  if (javaVersion >= 4) result.limitations.push('Java v4 additionally permits explicit class qualifiers in callers extending a closed captured chain of ordinary top-level classes when inherited field names exclude the first qualifier. Inherited member types retain existing type guards. External, incomplete, cyclic or ambiguous ancestry remains unknown; no bare inherited calls, inherited target methods, argument applicability or runtime dispatch is established. Implicit Object contributes no value fields; the type-only JDK allowlist is not a value inventory. Under historical Java v4, new inherited-context targets and ancestor evidence had to stay within one captured Maven/Gradle marker root; cross-build classpaths remain unproved (java-inherited-build-scope). Existing non-inherited source-global candidates are not a Maven/Gradle classpath proof.');
+  if (javaVersion >= 5) result.limitations.push(...(facts.languageScope?.limitations || []), 'Java v5 admits direct declared project jar/test-jar source routes under recorded default POM properties; buildEvidence identifies captured parent/project/reactor inputs. All recorded metadata must remain fresh. This is not a Maven effective model, artifact resolver or proof of a complete compiler/runtime classpath.');
+  if (javaVersion >= 6) result.limitations.push('Optional JDK binding analyzes captured source groups with an empty external classpath and annotation processing disabled. Only exact invocation spans and captured method declarations receive targets; failed groups retain lexical results under strict project visibility. Interface/abstract declarations without a body are separate navigation targets, not complexity functions. Runtime virtual dispatch is not inferred.');
   if (facts?.languageScope?.language === 'ts') {
     result.limitations.push(...facts.languageScope.limitations);
     if (facts.languageScope.excludedByProject?.length) result.limitations.push(`${facts.languageScope.excludedByProject.length} JS/TS source file(s) were excluded by project configuration; see raw-facts languageScope.excludedByProject.`);
   }
-  if (goModel) result.limitations = [
+  if (language === 'kotlin' && bindingCoverage) result.limitations = [
+    ...(facts.languageScope?.limitations || []),
+    'Kotlin records invocations in measured bodies. Only unqualified calls to a unique same-scope function with matching fixed arity can bind. Recursive calls and same-arity overloads stay unresolved. Imports, shadowing, default and vararg parameters, and receiver dispatch limit navigation. No compiler or runtime resolution is performed.',
+  ];
+  if (language === 'kotlin' && facts.callModel === 'kotlin-static-lexical-v1') result.limitations = [
+    'Kotlin v1 could attribute recursion to another overload. Recapture the source with the current Kotlin adapter to navigate calls and callers.',
+  ];
+  if (language === 'go' && bindingCoverage) result.limitations = [
     ...facts.languageScope.limitations,
     ['go-source-direct-v2', 'go-source-direct-v3', 'go-source-direct-v4'].includes(facts.callModel) ? 'Records inventory Go ast.CallExpr, including type conversions and nested literals. Targets follow captured free functions or compiler-selected concrete method declarations, including promoted methods, expressions and generic instances; interfaces and function variables stay unresolved. No runtime execution, nil safety, argument applicability or complete compilation is proved.' : 'Records inventory Go ast.CallExpr, including type conversions and calls in nested literals; unresolved does not establish callable identity. Targets are captured free-function declarations only; methods, interfaces and function variables are not resolved.',
     'Locations use exact UTF-16 source ranges and hashes. Metadata freshness is checked by the question entrypoint; at most 40 call records are presented. Read languageScope for selected packages, build conditions, excluded files and incomplete typing.',
   ];
-  if (rustModel) result.limitations = [...facts.languageScope.limitations, 'Targets identify source declarations under the recorded crate/cfg profile, not compiler type attribution, general macro expansion or runtime dispatch. Records with macroEvidence come from the local macro_rules! binding visible at the callsite (including block-local shadowing) whose single argument expression is used exactly once under the active cfg; the definition location is the captured macro name. Read excluded/opaque regions before interpreting absent callers.'];
-  if (cppModel) result.limitations = [...facts.languageScope.limitations, 'Calls are collected from the selected translation-unit context. Bound targets are ordinary source definitions visible in that unit; runtime dispatch and cross-unit linkage are not inferred. The compilation database must remain byte-for-byte unchanged for saved navigation.'];
+  if (language === 'rust' && bindingCoverage) result.limitations = [...(facts.languageScope?.limitations || []), 'Targets identify source declarations under the recorded crate/cfg profile, not compiler type attribution, general macro expansion or runtime dispatch. Records with macroEvidence come from the local macro_rules! binding visible at the callsite (including block-local shadowing) whose single argument expression is used exactly once under the active cfg; the definition location is the captured macro name. Read excluded/opaque regions before interpreting absent callers.'];
+  if (['c', 'cpp'].includes(language) && bindingCoverage) result.limitations = [...facts.languageScope.limitations, 'Calls are collected from the selected translation-unit context. Bound targets are ordinary source definitions visible in that unit; runtime dispatch and cross-unit linkage are not inferred. The compilation database must remain byte-for-byte unchanged for saved navigation.'];
   if (pythonSource) result.limitations = [
     'Records inventory Python source calls in the selected exact range, including nested bodies and defaults. Parsing uses transplanted Pyright syntax code; no Python executable, target execution or full Pyright type evaluator is used.',
     'python-source-declaration identifies a unique captured source anchor using receiver declarations, source inheritance/C3, explicit annotations, PEP 695 substitution, annotated fields/properties or positive isinstance narrowing. It does not determine runtime dispatch, argument applicability or whole-project validity. Unknown bases before a candidate, shadows, callable fields, arbitrary decorators, ambiguous unions and overload-dependent results remain unknown.',

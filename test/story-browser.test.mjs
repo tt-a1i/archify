@@ -104,12 +104,19 @@ test('a public story attaches once, follows native appearance and retains source
   await evaluate('Archify.motionGovernor.setMode("live",{persist:false});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
   assert.deepEqual(await evaluate(`(${motionState})(window)`),reducedPolicy,'the unenhanced interactive Viewer retains reduced-motion CSS and suppresses native transfers');
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  // Inject legacy .cards into the temp attached Story HTML before load so story-attachment.js exercises notes relocation.
+  const attachedHtml=fs.readFileSync(output,'utf8');
+  if(!attachedHtml.includes('class="cards"')){
+    const withCards=attachedHtml.replace(/(<\/div>\s*<input id="direct-edit-input")/,'<div class="cards"><div class="card"><h3>Notes</h3><ul><li>Relocated note</li></ul></div></div>$1');
+    assert.notEqual(withCards,attachedHtml,'expected .container end before direct-edit-input for legacy .cards fixture');
+    fs.writeFileSync(output,withCards);
+  }
   const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
   await evaluate('document.fonts.ready',true);
   const snapshot='[...document.querySelectorAll(".diagram-container > svg [data-node-id],.diagram-container > svg [data-edge-from]")].map(node=>[node.dataset.nodeId,node.dataset.edgeId,node.dataset.edgeFrom,node.dataset.edgeTo])';
   const original=await evaluate(snapshot);assert.equal(await evaluate('document.querySelectorAll("iframe").length'),0);
   const exportsBefore=await evaluate('[...document.querySelectorAll("#export-menu [data-format]")].map(button=>[button.dataset.format,button.textContent,button.hidden,button.disabled])');
-  await evaluate('window.nativeNotes=document.querySelector("#reader-rail > .cards");Archify.story.setView("live")',true);
+  await evaluate('window.nativeNotes=document.querySelector(".container > .cards");if(!window.nativeNotes)throw Error("Missing legacy .cards fixture");Archify.story.setView("live")',true);
   await evaluate('document.querySelector("#btn-motion").click()');assert.equal(await evaluate('Archify.motionGovernor.mode()'),'still');
   const loadingControls=await evaluate('document.querySelector("#btn-motion").click();[...document.querySelectorAll(".story-panel-controls button,.story-panel-controls input")].map(control=>control.disabled)');
   assert.ok(loadingControls.every(Boolean),'playback controls wait until the story is ready');
@@ -165,7 +172,7 @@ test('a public story attaches once, follows native appearance and retains source
   await evaluate('Archify.exportMenu.run("svg")',true);assert.equal(await evaluate('document.documentElement.dataset.lastExportCanonical'),'true');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#export-menu [data-format]")].map(button=>[button.dataset.format,button.textContent,button.hidden,button.disabled])'),exportsBefore);
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#export-menu button[data-story-format]")].map(button=>button.dataset.storyFormat)'),['webm','mp4']);
-  await evaluate('Archify.story.setView("live")',true);assert.deepEqual(await evaluate(snapshot),original);assert.equal(await evaluate('document.querySelector("#reader-rail > .cards")===window.nativeNotes'),true);
+  await evaluate('Archify.story.setView("live")',true);assert.deepEqual(await evaluate(snapshot),original);assert.equal(await evaluate('document.querySelector(".container > .cards")===window.nativeNotes'),true);
   await evaluate('Promise.all([Archify.story.setView("story"),Archify.story.setView("still")])',true);assert.equal(await evaluate('Archify.story.state().view'),'native');
   await evaluate('Promise.all([Archify.story.play(),Archify.story.setView("still")])',true);
   assert.equal(await evaluate('Archify.story.state().view'),'native');assert.equal(await evaluate('Archify.story.state().playing'),false,'switching away cancels a pending play request');
@@ -308,6 +315,57 @@ test('flowless guides stay out of the story opening clock',{
   assert.deepEqual(errors,[]);
 });
 
+
+test('a zoomed sequence shot clips messages under an opaque pinned participant row',{
+  skip:chrome?false:'Set ARCHIFY_CHROME for the real-browser story check.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-cast-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const cli=path.join(skill,'bin/archify.mjs'),source=path.join(dir,'async.html'),plan=path.join(dir,'brief.json'),output=path.join(dir,'story.html');
+  execFileSync(process.execPath,[cli,'render','sequence',path.join(skill,'examples/async-job-roundtrip.sequence.json'),source]);
+  const edges=scanStory(source).edges.map(edge=>edge.id),text='Explain this step.';
+  fs.writeFileSync(plan,JSON.stringify({version:2,title:'Async job roundtrip',intro:'Overview.',outro:'Recap.',opening:'fit',scenes:[
+    {title:'Work',points:[{anchor:'worker',title:'Work',text,via:edges.slice(3,6)}]},
+    {title:'Poll',points:[{anchor:'api',title:'Poll',text,via:edges.slice(10,14)}]},
+  ]}));
+  execFileSync(process.execPath,[cli,'story','attach',source,plan,output,'--json']);
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session,30000);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result?.value;};
+  await send('Network.enable');await send('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*']});
+  await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const frames=await evaluate(`(async()=>{
+    await Archify.story.setView('story');const win=document.querySelector('.story-panel iframe').contentWindow,doc=win.document;await doc.fonts.ready;
+    const content=doc.querySelector('.story-sequence-content'),cast=doc.querySelector('.story-sequence-cast'),backdrop=cast.querySelector('.story-sequence-backdrop');
+    const viewport=doc.querySelector('.viewport').getBoundingClientRect(),clipRect=doc.querySelector('#story-sequence-window rect');
+    return win.Story.shots.map(shot=>{
+      win.Story.seek(shot.start+(shot.end-shot.start)*.8);
+      const copies=[...cast.children].filter(node=>node!==backdrop),rows=copies.map(node=>node.getBoundingClientRect()),band=backdrop?.getBoundingClientRect();
+      const originals=[...content.querySelectorAll('[data-node-id]')].map(node=>node.getBoundingClientRect());
+      return {preset:shot.preset,clip:content.getAttribute('clip-path'),inline:content.style.clipPath,pinned:getComputedStyle(cast).display!=='none',
+        backdropFirst:!!backdrop&&cast.firstElementChild===backdrop,fill:backdrop&&getComputedStyle(backdrop).fill,
+        covers:!!band&&rows.every(row=>row.top>=band.top-.5&&row.bottom<=band.bottom+.5),
+        windowStartsBelow:!!backdrop&&Number(clipRect.getAttribute('y'))>=Number(backdrop.getAttribute('y'))+Number(backdrop.getAttribute('height'))-.01,
+        aligned:rows.every((row,index)=>Math.abs(row.left-originals[index].left)<.5&&Math.abs(row.width-originals[index].width)<.5),
+        share:band?band.height/viewport.height:0};
+    });
+  })()`);
+  const zoomed=frames.filter(frame=>frame.preset==='follow');
+  assert.equal(zoomed.length,2);
+  for(const frame of zoomed){
+    assert.equal(frame.pinned,true);
+    assert.equal(frame.clip,'url(#story-sequence-window)','zoomed shots clip messages to the window below the pinned row');
+    assert.equal(frame.inline,'','the clip uses the SVG attribute so frame export rasterizes it');
+    assert.equal(frame.backdropFirst,true,'the backdrop paints behind the pinned cards');
+    assert.notEqual(frame.fill,'none');
+    assert.equal(frame.covers,true,'the backdrop spans every pinned card');
+    assert.equal(frame.windowStartsBelow,true,'the message window starts where the backdrop ends');
+    assert.equal(frame.aligned,true,'pinned cards keep the x position and width of their lifelines');
+    assert.ok(frame.share<.3,`the pinned row covers ${Math.round(frame.share*100)}% of the viewport`);
+  }
+  const overview=frames.find(frame=>frame.preset==='resolve');
+  assert.equal(overview.pinned,false);assert.equal(overview.clip,null);
+});
 
 test('standalone Story renders source text as text and exports the highlighted card',{
   skip:chrome?false:'Set ARCHIFY_CHROME for the standalone Story player.',

@@ -55,6 +55,9 @@
         "quality_profile": {
           "$ref": "common.schema.json#/$defs/qualityProfile"
         },
+        "parentHref": {
+          "$ref": "common.schema.json#/$defs/parentHref"
+        },
         "repository": {
           "$ref": "common.schema.json#/$defs/repository"
         },
@@ -151,8 +154,8 @@
           },
           "at": {
             "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})$",
-            "description": "ISO 8601 timestamp with an explicit Z or ±HH:MM offset."
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2}))?$",
+            "description": "ISO 8601 timestamp with an explicit Z or ±HH:MM offset, or a calendar date YYYY-MM-DD. Every event of a timeline uses the same form."
           },
           "title": {
             "type": "string",

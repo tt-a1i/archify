@@ -1,17 +1,15 @@
 # Generated diagram artifacts and built documentation surfaces.
 # Keep source templates and the hand-authored landing page visible to Linguist.
 /examples/*.html linguist-generated=true
-/docs/cases/*.html linguist-generated=true
-/docs/cases/life/*.html linguist-generated=true
-/docs/gallery.html linguist-generated=true
-/docs/gallery/artifacts/*.html linguist-generated=true
-/docs/guide.html linguist-generated=true
-/docs/start.html linguist-generated=true
+/docs/cases/*.architecture.evidence.json linguist-generated=true
+/docs/cases/*.architecture.visual-check.html linguist-generated=true
+/docs/cases/explainer/finalize-delivery.html linguist-generated=true
 /experiments/**/*.html linguist-generated=true
 
 # Deterministic build outputs committed for zero-install and release verification.
 /archify/assets/template.html linguist-generated=true
 /archify/renderers/shared/generated-brand-marks.mjs linguist-generated=true
+/archify/renderers/shared/generated-architecture.mjs linguist-generated=true
 /archify/renderers/shared/generated-validators.mjs linguist-generated=true
 /archify/modules/code-analysis/extract/py/analyze.mjs linguist-generated=true
 /archify/modules/code-analysis/vendor/*.cjs linguist-generated=true

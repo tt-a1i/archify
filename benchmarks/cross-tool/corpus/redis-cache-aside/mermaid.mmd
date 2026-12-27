@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant client as Web Client
+  participant api as Catalog API
+  participant redis as Redis Cache
+  participant db as Primary DB
+  client->>api: GET /items/42
+  api->>redis: GET item:42
+  redis-->>api: cache miss
+  api->>db: SELECT item 42
+  db-->>api: row payload
+  api-->>redis: SETEX 300s
+  redis-->>api: OK
+  api-->>client: 200 JSON
+  client->>api: next read hit

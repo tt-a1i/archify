@@ -1,0 +1,22 @@
+digraph kafka_retry_dlq {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  producer [label="Order Producer"];
+  main_topic [label="orders.events"];
+  consumer [label="Billing Consumer"];
+  retry_5s [label="orders.retry.5s"];
+  retry_1m [label="orders.retry.1m"];
+  dlq [label="orders.dlq"];
+  ops [label="On-Call Alert"];
+  db [label="Billing DB"];
+  producer -> main_topic [label="publish event"];
+  main_topic -> consumer [label="consume batch"];
+  consumer -> db [label="commit charge"];
+  consumer -> retry_5s [label="transient fail", style=dashed];
+  retry_5s -> consumer [label="requeue 5s", style=dashed];
+  retry_5s -> retry_1m [label="still failing"];
+  retry_1m -> consumer [label="requeue 1m", style=dashed];
+  retry_1m -> dlq [label="max retries"];
+  dlq -> ops [label="page on-call"];
+}

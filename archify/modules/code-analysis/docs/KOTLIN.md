@@ -52,6 +52,9 @@ declarations found only in test anywhere, and test source binds test
 declarations of its own module only — Gradle project dependencies expose a
 neighbor module's main source set, never its unit-test sources. Build modules
 are bounded by `build.gradle(.kts)`, `settings.gradle(.kts)` or `pom.xml` markers.
+Paired questions compare the sorted marker paths in `resolution.options.buildMarkers`.
+Adding or removing a marker changes the observed resolution settings even
+when no Kotlin source changes. The adapter never reads marker contents.
 Dependencies, plugin-generated sources and build classpaths are honestly
 unmodeled in v1, exactly the Java adapter's treatment of Gradle. Mixed
 Kotlin/Java projects are analyzed one language at a time; cross-language
@@ -68,17 +71,21 @@ definition kinds (`KtNamedFunction`, `KtSecondaryConstructor`,
 
 ## Calls
 
-`kotlin-static-lexical-v1` inventories lowercase/simple invocation sites in
-measured bodies. A call binds as `kotlin-scope-function` only when all hold:
-unqualified callee; the caller is top-level or inside exactly one ordinary
-class/object without supertypes; exactly one same-scope captured function
-declaration matches the simple name and the exact fixed arity; no candidate
-has default values or `vararg`; no explicit import binds the same name; the
-name is neither shadowed nor a classifier. Fixed-arity overload resolution is
-exact in Kotlin when no defaults or varargs apply, so same-name different-arity
-candidates can bind. Receiver-qualified, chained, generic and dynamic calls
-stay unresolved with explicit reasons. This is a source candidate, never proof
-of compilation, applicability or runtime dispatch.
+`kotlin-static-lexical-v2` inventories lowercase/simple invocation sites in
+measured bodies. An unqualified call can bind as `kotlin-scope-function` at
+top level or inside one ordinary class or object without supertypes. Exactly
+one captured same-scope declaration must match the name and fixed arity.
+The enclosing function counts toward ambiguity. A sole self-match stays
+unresolved, while an overload of a different arity can still bind.
+
+Default or `vararg` parameters on any candidate prevent binding, as do
+explicit imports, shadowing and classifier names. Receiver-qualified,
+chained, generic and dynamic calls stay unresolved. These candidates do
+not establish compilation, applicability or runtime dispatch.
+
+Both saved and paired questions accept `.kt` entries. For saved questions,
+recapture v1 facts before navigating calls or callers. That model excluded
+the enclosing function too early and could select the wrong overload.
 
 ## Limitations
 

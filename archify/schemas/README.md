@@ -5,7 +5,7 @@ against one of the schemas in this folder before any layout work happens.
 
 ## Files
 
-| Schema | Governs | Structural arrays |
+| Schema | Governs | Main collections |
 |--------|---------|-------------------|
 | `workflow.schema.json` | `diagram_type: "workflow"` | `lanes`, `phases`, `groups`, `mainPath`, `nodes`, `edges` |
 | `sequence.schema.json` | `diagram_type: "sequence"` | `participants`, `segments`, `messages`, `activations` |
@@ -17,9 +17,12 @@ against one of the schemas in this folder before any layout work happens.
 | `class.schema.json` | `diagram_type: "class"` | `types`, `relationships` |
 | `timeline.schema.json` | `diagram_type: "timeline"` | `events` (`lanes` optional) |
 | `waterfall.schema.json` | `diagram_type: "waterfall"` | `spans` (each with optional `parent`) |
+| `explainer.schema.json` | [Explainer](../references/explainer-authoring.md), `diagram_type: "explainer"` | `answer`, `panels`, `sources` |
+| `story-choreography.schema.json` | [Story choreography](../references/story-authoring.md), optional `kind: "story-choreography"` | `views`, `steps` |
+| `pr-pack.schema.json` | [PR pack](../references/pr-review.md), `kind: "pr-pack"` | `views`, optional `changes` and `story` |
 | `common.schema.json` | shared `$defs` only (no top-level document) | — |
 
-Every diagram schema requires `schema_version`, `diagram_type`, and
+Each of the ten native diagram schemas requires `schema_version`, `diagram_type`, and
 `meta.title`. Timeline and Waterfall also require `meta.evidence`. Each mode's
 schema defines which structural arrays are required. Native delivery requires
 a durable portable `meta.output`. Architecture, Workflow, Sequence, Data Flow,
@@ -92,13 +95,15 @@ at least a 16px gutter between participant cards, which turns a
 wide canvas into column distance and label room rather than empty space on the
 right. Lane order, IDs, and message semantics are unchanged either way.
 
-`meta.views` is retired. The schemas still accept the old guided-view shape so
-existing files keep validating, but renderers ignore it; do not author it.
+`meta.views` is retired. Native schemas still validate its legacy shape,
+but renderers ignore it. Omit it from new inputs. The top-level `views`
+in Story choreography and PR packs remain active.
 
 ### Legend presentation contract
 
-Every `meta` object accepts the same optional legend shape without changing
-the schema version already selected for that renderer:
+All ten native diagram types accept `meta.legend.mode`. Tree, Timeline and
+Waterfall support the mode alone. The other seven also accept per-key
+`entries` overrides, as in this Architecture fragment:
 
 ```json
 "legend": {
@@ -134,7 +139,7 @@ Supported keys are renderer-owned:
 | Workflow | `frontend`, `backend`, `security`, `messagebus`, `database`, `cloud`, `external` |
 | Sequence | `emphasis`, `return`, `security`, `dashed`, `default` |
 | Dataflow | `emphasis`, `security`, `dashed`, `database`, `default` |
-| Lifecycle | `start`, `active`, `waiting`, `decision`, `success`, `failure`, `neutral`, `external` |
+| Lifecycle | `start`, `active`, `waiting`, `decision`, `success`, `failure`, `neutral`, `external`, `final` |
 | ERD | `pk`, `fk`, `uk`, `one`, `many`, `optional` |
 | Class | `dependency`, `association`, `inheritance`, `realization`, `composition`, `aggregation` |
 
@@ -145,15 +150,17 @@ by exact compiled node facts receive the interactive Semantic Legend bridge;
 this includes Dataflow `database` when a real `nodes[].type: "database"` fact
 exists.
 
-Every authored relationship collection (`connections`, `edges`, `messages`,
-`flows`, `transitions`, and ERD and Class `relationships`) accepts an optional author-controlled `id` using the shared ID
-pattern. The renderer keeps its source-order runtime key separately, while the
-authored ID enables a stable `#relation=<id>` viewer link that survives array
-reordering. ID-less documents remain valid and their relationship pins stay
-local to the current page.
+An authored relationship `id` gives the Viewer a stable `#relation=<id>`
+link across array reordering. IDs must be unique within `connections`,
+`edges`, `messages`, `flows`, `transitions` or `relationships`. They are
+optional for ordinary relationships. **A Sequence message or Dataflow flow
+with `payload` requires its own `id`.** A positional key cannot identify
+payload data after reordering. Without an ID, ordinary relationship pins
+stay local to the current page.
 
 Architecture components, Workflow and Data Flow nodes, Sequence participants,
-and Lifecycle states also accept one optional `brand`: either a canonical string returned
+and Lifecycle states accept an `icon` from the 50 semantic icons in
+`common.schema.json#/$defs/nodeIcon`. They also accept one optional `brand`: either a canonical string returned
 by `archify brands --json`, or a digest-pinned `{ "url", "sha256" }` object
 returned by `archify brands capture <url> --json`. Known IDs and known-brand
 domains use the bundled vector catalogue. Unknown URLs must be captured in that
@@ -167,8 +174,10 @@ output.
 Workflow supports schema versions 1 and 2. Version 1 remains the fixed-layout
 compatibility contract; version 2 opts into the readable workflow compiler and
 can be produced explicitly with `archify migrate workflow ... --to-schema 2`.
-Lifecycle accepts only version 3, an automatic main-path layout (see the
-[lifecycle renderer](../renderers/lifecycle/README.md)).
+Lifecycle is the diagram-specific compatibility exception. Only schema
+version 3 is accepted. To update a v2 source, replace lanes and manual
+geometry with `mainPath`, `states` and `transitions` as described in the
+[lifecycle renderer](../renderers/lifecycle/README.md).
 The other eight diagram schemas keep `schema_version` pinned to `1`; they have
 no schema-version migration command. For any of the ten diagram types, repair
 a legacy missing or nonportable `meta.output` in the source and run `validate`.
@@ -185,18 +194,12 @@ The field is additive and geometry-neutral: omitting it preserves existing
 workflow behavior and including a satisfied contract does not change SVG or
 layout-receipt bytes.
 
-A file that validates today must keep validating and rendering within its
-declared version throughout the 2.x release line. The explicitly reviewed
-portable-output hardening is the one exception: older v1 documents that omit
-`meta.output` must add a portable POSIX-relative `.html` path (for example,
-`reports/diagram.html`); ordinary explicit CLI output arguments do not replace
-this durable authored value. The workflow-only v1-to-v2 migration command may
-instead receive that value explicitly as `--output reports/diagram.html`; it
-writes the value only to its separate validated destination. Additive viewer,
-accessibility, and presentation improvements may enhance generated HTML, but
-they must not reinterpret authored IR or turn a previously valid profile-less
-v1 file into a new hard layout failure. Breaking IR changes require a new
-version; additive, backwards-compatible fields do not.
+Within the 3.x release line, preserve authored meaning and compatibility
+for supported schema versions, subject to the Lifecycle v2 → v3 transition
+and portable-output requirements above. Additive Viewer and accessibility
+changes must keep valid profile-less v1 layouts working. Breaking IR changes
+require a new schema version. Backwards-compatible additions can use the
+existing version.
 
 ## Shared definitions (common.schema.json)
 
@@ -220,13 +223,16 @@ The ten diagram schemas reference `common.schema.json#/$defs/...`:
   override shapes used by each renderer-owned key map
 - `guidedViews` — the retired `meta.views` shape, still accepted and ignored
 - `cards` — the summary-card blocks rendered below the SVG
-- `drilldowns` / `href` / `parentHref` — cross-HTML navigation. Targets are
-  same-directory `*.html` files (optional `?` / `#`). `href` on a node is sugar
-  for a one-entry `drilldowns` list (label defaults to the node label);
-  `drilldowns` wins if both are present. Passport lists all targets. One child:
-  native SVG `<a>` + visible mark, click follows the link, Alt-click focuses.
-  Several children: click focuses; Ctrl/double-click opens the first. Child
-  diagrams may set `meta.parentHref` for Back (runtime also accepts `?from=`).
+- `drilldowns` / `href` / `parentHref` — cross-HTML navigation. Architecture,
+  Workflow, Sequence, Dataflow and Lifecycle nodes support `href` and
+  `drilldowns` (with `drilldownTarget.diagram_type` accepting all ten native
+  diagram types). Targets are same-directory `*.html` files (optional `?` / `#`).
+  `href` on a node is sugar for a one-entry `drilldowns` list (label defaults
+  to the node label); `drilldowns` wins if both are present. Passport lists all
+  targets. One child: native SVG `<a>` + visible mark, click follows the link,
+  Alt-click focuses. Several children: click focuses; Ctrl/double-click opens
+  the first. All ten native diagram types accept `meta.parentHref` on child
+  diagrams for Back navigation (runtime also accepts `?from=`).
 
 Lifecycle state `type` is mode-specific (`start`/`active`/`waiting`/...) and
 stays in `lifecycle.schema.json`.
@@ -238,16 +244,17 @@ that need the same cross-platform acceptance boundary should use that wrapper.
 
 ## Runtime validation
 
-At development time, `scripts/generate-validators.mjs` compiles all ten
-diagram schemas with ajv's draft 2020-12 standalone generator using `strict: true` and
-`allErrors: true`. The generated `renderers/shared/generated-validators.mjs`
-is committed and shipped with the skill, so runtime validation has no npm or
-network dependency. `renderers/shared/validator.mjs` applies the matching
+At development time, `scripts/generate-validators.mjs` compiles the ten native
+diagrams, Explainer, Story choreography and PR pack schemas with ajv's draft 2020-12 standalone generator using `strict: true` and
+`allErrors: true`. The Skill ships both generated modules in `renderers/shared/`.
+`generated-validators.mjs` re-exports Architecture from `generated-architecture.mjs`
+so the standalone Action can ship that validator alone. Neither runtime needs
+npm or a network connection. `renderers/shared/validator.mjs` applies the matching
 standalone validator before the renderer's own layout checks.
-The shared loader then checks cross-collection facts that JSON Schema cannot
-express cleanly here: duplicate view IDs, duplicate focus IDs, focus IDs that do
-not exist in the diagram's semantic collection, and duplicate authored
-relationship IDs within the mode's relationship collection.
+The shared loader rejects duplicate authored relationship IDs
+(`relationship/duplicate-id`) and missing IDs on payload-bearing messages
+or flows (`payload/missing-id`). It does not resolve legacy `meta.views`
+focus targets or check uniqueness across those views.
 
 All ten modes support opt-in, revision-pinned repository evidence.
 `meta.repository` names the repository URL and full commit SHA, with optional
@@ -284,8 +291,8 @@ The profile validates only authored IR. It does not discover infrastructure,
 infer owners, or prove that a diagram matches a live environment. If a fact is
 unknown, leave the profile unset or obtain the fact instead of inventing it.
 
-`npm test` runs the generator in check mode and fails when the committed
-validators drift from their schemas.
+Run `pnpm run test:generated` from the repository root to check the committed
+validators against their schemas.
 
 ## Error format
 

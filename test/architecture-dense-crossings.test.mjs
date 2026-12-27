@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

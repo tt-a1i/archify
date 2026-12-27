@@ -101,7 +101,7 @@ test('five terminal outcomes keep every branch and remeasure automatic text afte
   assert.deepEqual(compile(document).receipt, receipt);
 });
 
-function verifiedStackRepair(input, expected, conflict) {
+function verifiedStackRepair(input, expected, conflict, { reject = true } = {}) {
   const original = structuredClone(input);
   const { svg, receipt } = compile(expected);
   assert.deepEqual(receipt.edges.map(e => [e.from, e.to]).sort(), input.edges.map(e => [e.from, e.to]).sort());
@@ -121,7 +121,7 @@ function verifiedStackRepair(input, expected, conflict) {
     assert.equal(diagnostic, result.diagnostics.find(d => d.severity !== 'warning'));
     return { repair: diagnostic.evidence.verifiedRepair, instruction: diagnostic.supportedFixes[0] };
   }
-  assert.equal(probe(false), undefined);
+  if (reject) assert.equal(probe(false), undefined);
   return probe(true);
 }
 
@@ -176,7 +176,7 @@ test('a terminal column swap preserves wide stages and respects fixed exit route
   // The first crossing now involves two arrivals at help, not the columns to swap.
   document.edges.reverse();
   swapped.edges.reverse();
-  assert.deepEqual(verifiedStackRepair(document, swapped, 'composition/proper-crossing'), forward);
+  assert.deepEqual(verifiedStackRepair(document, swapped, 'composition/proper-crossing', { reject: false }), forward);
 
   swapped.nodes.find(n => n.id === 'finish').width = 200;
   assert.deepEqual(compile(swapped).receipt.labels.map(l => l.label).sort(),

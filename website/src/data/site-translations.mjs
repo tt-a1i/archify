@@ -5,7 +5,7 @@ export const indexCopy = {
       'answers-body':'Conclusion first, then one panel per question: tables, steps, charts and checked diagrams, with numbered sources and code pinned to a commit.',
       'answers-p99-q':'Why did P99 jump while the mean stayed flat?',
       'answers-tls-q':'What crosses the wire before the first request?',
-      'answers-repo-q':'How does finalize keep the last good file? Read from the repo.',
+      'answers-repo-q':'If finalize fails, which HTML file is on disk?',
       'answers-rent-q':'What should I confirm before signing a lease?',
       'style-clean':'Clean · light','style-editorial':'Editorial · dark','style-product':'Product · light','style-swiss':'Swiss · light',
       'arch-k':'Architecture',
@@ -68,10 +68,10 @@ export const indexCopy = {
       'insight-more-sub':'Languages · toolchains · offline and live modes',
       'label-trust':'Verified delivery',
       'trust-h2':'Checked before <em>it reaches you.</em>',
-      'trust-body':'Finalize validates and delivers the artifact, then checks the file it delivered. A failed render never replaces the last good one.',
+      'trust-body':'A failed render leaves your existing HTML in place. If a check fails after delivery, the new HTML is already on disk. The finalize receipt tells you which stage failed.',
       'gate-1-h':'The source means what it says','gate-1-p':'Schema and references, then the layout itself: crossings, label clearance and legend room.',
-      'gate-2-h':'Nothing half-written','gate-2-p':'Rendered beside the target and swapped in atomically, so a failed render leaves your file as it was.',
-      'gate-3-h':'The file is the one that was checked','gate-3-p':'The delivered HTML is read back and checked again; the receipt records its hash.',
+      'gate-2-h':'Check before replacing','gate-2-p':'Archify checks the HTML in a temporary folder before writing it and its delivery record to the destination.',
+      'gate-3-h':'Verify the delivered file','gate-3-p':'Archify reads the delivered HTML and compares its size and hash with the delivery record.',
       'gate-4-h':'Readable in a real browser','gate-4-p':'Chrome checks overflow and text size at several desktop sizes. Opt-in for one-page answers.',
       'sum-head':'From the receipt','sum-text':'smallest node text 7 px · required 6 px',
       'label-qs':'Quick start',
@@ -97,7 +97,7 @@ export const indexCopy = {
       'answers-body':'结论在最前面，每个面板回答一个问题：表格、步骤、图表和经过校验的图，结论标注编号来源，代码固定到具体提交。',
       'answers-p99-q':'P99 暴涨、平均值不动，是什么原因？',
       'answers-tls-q':'第一次打开 HTTPS 网站，发出请求前发生了什么？',
-      'answers-repo-q':'读仓库：finalize 失败时怎么保住旧产物？',
+      'answers-repo-q':'finalize 失败时，旧 HTML 还在吗？',
       'answers-rent-q':'第一次租房，签合同前要确认什么？',
       'style-clean':'简洁 · 浅色','style-editorial':'杂志 · 深色','style-product':'产品 · 浅色','style-swiss':'网格 · 浅色',
       'arch-k':'架构图',
@@ -160,10 +160,10 @@ export const indexCopy = {
       'insight-more-sub':'支持语言 · 工具链要求 · 离线与实时模式',
       'label-trust':'交付前校验',
       'trust-h2':'交到你手里之前，<br><em>已经检查过了。</em>',
-      'trust-body':'finalize 先校验并交付，再检查交付出去的那个文件。渲染失败时，上一个合格的文件不会被替换。',
+      'trust-body':'渲染失败时，旧 HTML 仍在。交付后的检查失败时，新文件已经写入。查看 finalize 回执就能定位失败阶段。',
       'gate-1-h':'内容说的就是它的意思','gate-1-p':'先查结构和引用，再查布局本身：连线交叉、标签避让和图例空间。',
-      'gate-2-h':'不会留下半成品','gate-2-p':'在目标旁边渲染，再原子替换；渲染失败时，你的文件保持原样。',
-      'gate-3-h':'交付的就是检查过的那个文件','gate-3-p':'把交付的 HTML 读回来再查一遍，回执里记下它的哈希。',
+      'gate-2-h':'先校验，再写入','gate-2-p':'Archify 先在临时目录里渲染和校验，通过后才写入目标 HTML 和交付记录。',
+      'gate-3-h':'复查已交付的文件','gate-3-p':'Archify 重新读取已交付的 HTML，对照交付记录核对字节数和哈希。',
       'gate-4-h':'真浏览器里读得清','gate-4-p':'Chrome 会在几种桌面尺寸下检查溢出和字号。一页式解答按需开启。',
       'sum-head':'回执摘录','sum-text':'最小节点文字 7 px · 要求 6 px',
       'label-qs':'快速开始',
@@ -184,15 +184,15 @@ export const indexCopy = {
       'footer-changelog':'更新日志','footer-license':'许可证','footer-community':'社区包',
     }
   };
-export const guideCopy = {
+const guideCopy = {
         en: {
-          navGuide:'Guide',navProof:'Proof Lab',navStart:'Get started',navCommunity:'Community',navInstall:'Install',versionLabel:'Scenario guide / development / v[[ARCHIFY_VERSION]]',eyebrow:'Question-first diagramming', headline:'Choose the question.<br>Get the <em>right diagram.</em>', lede:'Describe what your audience needs to understand. Archify recommends one bounded visual recipe—plus the evidence it must contain, when not to use it, and a prompt you can copy.',
-          metricRecipes:'real-world<br>recipes',metricModes:'diagram modes<br>with recipes',metricRuntime:'runtime<br>dependencies',chooserTitle:'What must the diagram explain?',chooserBody:'Write a situation, not a diagram type. Specific system facts produce a stronger recommendation.',placeholder:'Example: Show an API request with JWT auth, a Redis cache miss, database fallback, and async tracing.',recommend:'Recommend a recipe →',clear:'Clear',libraryEyebrow:'Recipe library',libraryTitle:'13 small, opinionated starting points.',libraryBody:'Each recipe answers one technical question. That boundary keeps the result legible, reviewable, and honest about missing evidence.',footerLeft:'Generated from the same recipe source as the Archify CLI.',all:'All recipes',recommended:'Recommended recipe',use:'Use when',avoid:'Avoid when',must:'Evidence to include',presentation:'Presentation',prompt:'Copy-ready prompt',copyPrompt:'Copy prompt',copied:'Copied',copySuccess:'Copied to clipboard.',copyFailure:'Copy failed. Select the text manually.',alternatives:'Other possible fits:',confidence:'confidence',open:'Open recipe',proofReady:'Verified proof',proofLink:'Open verified example ↗',
+          navGuide:'Guide',navProof:'Proof Lab',navStart:'Get started',navCommunity:'Community',navInstall:'Install',eyebrow:'Question-first diagramming', headline:'Choose the question.<br>Get the <em>right diagram.</em>', lede:'Describe what your audience needs to understand. Archify recommends one bounded visual recipe—plus the evidence it must contain, when not to use it, and a prompt you can copy.',
+          metricRecipes:'real-world<br>recipes',metricModes:'diagram modes<br>with recipes',metricRuntime:'runtime<br>dependencies',chooserTitle:'What must the diagram explain?',chooserBody:'Write a situation, not a diagram type. Specific system facts produce a stronger recommendation.',placeholder:'Example: Show an API request with JWT auth, a Redis cache miss, database fallback, and async tracing.',recommend:'Recommend a recipe →',clear:'Clear',libraryEyebrow:'Recipe library',libraryBody:'Each recipe answers one technical question. That boundary keeps the result legible, reviewable, and honest about missing evidence.',footerLeft:'Generated from the same recipe source as the Archify CLI.',all:'All recipes',recommended:'Recommended recipe',use:'Use when',avoid:'Avoid when',must:'Evidence to include',presentation:'Presentation',prompt:'Copy-ready prompt',copyPrompt:'Copy prompt',copied:'Copied',copySuccess:'Copied to clipboard.',copyFailure:'Copy failed. Select the text manually.',alternatives:'Other possible fits:',confidence:'confidence',open:'Open recipe',proofReady:'Verified proof',proofLink:'Open verified example ↗',
           samples:[['API + cache miss','Show an API request with JWT auth, a Redis cache miss, database fallback, and async tracing.'],['Kafka + DLQ','Map Kafka topics, ordered processors, consumer groups, replay, state stores, and the dead-letter queue.'],['Incident response','Show how responders detect, triage, mitigate, escalate, communicate, and verify recovery.']]
         },
         zh: {
-          navGuide:'场景指南',navProof:'验证作品集',navStart:'开始使用',navCommunity:'社区包',navInstall:'安装',versionLabel:'场景指南 / 开发版 / v[[ARCHIFY_VERSION]]',eyebrow:'先问题，后图表',headline:'先选对问题，<br>再得到<em>对的图。</em>',lede:'描述受众真正需要理解的内容。Archify 会推荐一个有边界的视觉配方，同时给出证据清单、禁用条件和可复制提示词。',
-          metricRecipes:'个真实场景<br>配方',metricModes:'种图表模式<br>有入门配方',metricRuntime:'个运行时<br>依赖',chooserTitle:'这张图必须解释什么？',chooserBody:'写清场景，不要只写图表类型。系统事实越具体，推荐越可靠。',placeholder:'例如：展示带 JWT 鉴权、Redis 缓存未命中、数据库回退和异步追踪的 API 请求。',recommend:'推荐配方 →',clear:'清空',libraryEyebrow:'配方库',libraryTitle:'13 个小而专的起点。',libraryBody:'每个配方只回答一个技术问题。清晰的边界让图更易读、可评审，也不会掩盖证据缺口。',footerLeft:'网页与 Archify CLI 使用同一份配方数据生成。',all:'全部配方',recommended:'推荐配方',use:'适合',avoid:'不要这样用',must:'必须包含的证据',presentation:'表现建议',prompt:'可直接复制的提示词',copyPrompt:'复制提示词',copied:'已复制',copySuccess:'已复制到剪贴板。',copyFailure:'复制失败，请手动选择文本。',alternatives:'其他可能：',confidence:'置信度',open:'打开配方',proofReady:'已验证成品',proofLink:'打开验证成品 ↗',
+          navGuide:'场景指南',navProof:'验证作品集',navStart:'开始使用',navCommunity:'社区包',navInstall:'安装',eyebrow:'先问题，后图表',headline:'先选对问题，<br>再得到<em>对的图。</em>',lede:'描述受众真正需要理解的内容。Archify 会推荐一个有边界的视觉配方，同时给出证据清单、禁用条件和可复制提示词。',
+          metricRecipes:'个真实场景<br>配方',metricModes:'种图表模式<br>有入门配方',metricRuntime:'个运行时<br>依赖',chooserTitle:'这张图必须解释什么？',chooserBody:'写清场景，不要只写图表类型。系统事实越具体，推荐越可靠。',placeholder:'例如：展示带 JWT 鉴权、Redis 缓存未命中、数据库回退和异步追踪的 API 请求。',recommend:'推荐配方 →',clear:'清空',libraryEyebrow:'配方库',libraryBody:'每个配方只回答一个技术问题。清晰的边界让图更易读、可评审，也不会掩盖证据缺口。',footerLeft:'网页与 Archify CLI 使用同一份配方数据生成。',all:'全部配方',recommended:'推荐配方',use:'适合',avoid:'不要这样用',must:'必须包含的证据',presentation:'表现建议',prompt:'可直接复制的提示词',copyPrompt:'复制提示词',copied:'已复制',copySuccess:'已复制到剪贴板。',copyFailure:'复制失败，请手动选择文本。',alternatives:'其他可能：',confidence:'置信度',open:'打开配方',proofReady:'已验证成品',proofLink:'打开验证成品 ↗',
           samples:[['API + 缓存未命中','展示带 JWT 鉴权、Redis 缓存未命中、数据库回退和异步追踪的 API 请求。'],['Kafka + 死信','梳理 Kafka Topic、有序处理器、消费者组、重放、状态存储和死信队列。'],['事故处置','展示响应者如何发现、分诊、缓解、升级、沟通并验证恢复。']]
         }
       };

@@ -5,7 +5,6 @@ import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/codebase-architecture-diagram.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/codebase-architecture-diagram.zh.md';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '4-lang CI', label: 'archify-action drift guard', sub: 'ts · py · java · kotlin' },
     ];
 ---
-<SiteLayout page="codebase-architecture-diagram" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="codebase-architecture-diagram" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="codebase-architecture-diagram" />
   <main class="agent-guide agent-guide--wide-tables">

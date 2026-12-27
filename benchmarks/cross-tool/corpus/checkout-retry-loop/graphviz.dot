@@ -1,0 +1,41 @@
+digraph checkout_retry_loop {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  subgraph cluster_client {
+    label="Storefront & API";
+    cart [label="Cart Submit"];
+    order_api [label="Order API"];
+    confirm [label="Order Confirmed"];
+    cancel [label="Order Cancelled"];
+  }
+  subgraph cluster_payments {
+    label="Payment & Risk";
+    idemp [label="Idempotency Check"];
+    fraud [label="Fraud Screen"];
+    gateway [label="Payment Gateway"];
+    ledger [label="Order Ledger"];
+  }
+  subgraph cluster_recovery {
+    label="Retry & Recovery";
+    retry_q [label="Retry Queue"];
+    backoff [label="Backoff Worker"];
+    manual [label="Manual Review"];
+    dlq [label="Dead Letter Queue"];
+  }
+  cart -> order_api [label="submit order"];
+  order_api -> idemp [label="check key"];
+  idemp -> fraud [label="new key"];
+  idemp -> confirm [label="duplicate ok", style=dashed];
+  fraud -> gateway [label="low risk"];
+  fraud -> manual [label="high risk"];
+  gateway -> ledger [label="captured"];
+  ledger -> confirm [label="paid"];
+  gateway -> retry_q [label="timeout"];
+  retry_q -> backoff [label="schedule"];
+  backoff -> gateway [label="retry charge", style=dashed];
+  backoff -> dlq [label="exhausted"];
+  manual -> gateway [label="approved", style=dashed];
+  manual -> cancel [label="rejected"];
+  dlq -> cancel [label="abort order"];
+}

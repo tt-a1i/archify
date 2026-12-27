@@ -9,7 +9,7 @@
 - **Choose Archify (`Apache-2.0`)** for private SQL migrations, Prisma schemas, Drizzle models, or multi-tenant ERD specs where **zero cloud upload**, **zero overlapping relationship lines**, **offline `Shift+E` table dragging**, and **`.excalidraw` export** matter most.
 - **Choose Mermaid `erDiagram`** when a compact 3–4 table schema must live directly inside a GitHub README or Pull Request Markdown block.
 - **Choose PlantUML** when you already maintain `.puml` database docs in a JVM pipeline and need tiny `14.1 KB` SVGs (note `1` clip in our benchmark).
-- **Honest `origin/main` note:** Our hosted browser [`/mermaid-editor`](mermaid-editor.html) on `main` (`v3.4.0`) currently converts **`flowchart`/`graph`, `sequenceDiagram`, and `stateDiagram-v2`** — use the full **`archify` Skill** in Claude Code, Codex, or Cursor to author native `erd` diagrams today.
+- Paste a Mermaid `erDiagram` into the browser [`/mermaid-editor`](mermaid-editor.html), refine it with Shift+E and export editable HTML.
 
 <span id="benchmark" class="section-anchor" aria-hidden="true"></span>
 
@@ -60,4 +60,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > Read `prisma/schema.prisma` (or `migrations/*.sql`) and generate an Archify `erd` diagram in standalone interactive HTML. Keep PK/FK fields, tenant isolation boundaries, and cardinality labels clear with zero overlaps, and verify in a real browser.
 
-Explore more: [5-tool Docker benchmark](benchmark.html), [local & private codebase guide](local-offline-private-codebase.html), [AI flowchart generator](ai-flowchart-generator.html), [D2 alternative](d2-alternative.html), [PlantUML alternative](plantuml-alternative.html), or [18+ examples](architecture-diagram-examples.html).
+Explore more: [5-tool Docker benchmark](benchmark.html), [local & private codebase guide](local-offline-private-codebase.html), [AI flowchart generator](ai-flowchart-generator.html), [D2 alternative](d2-alternative.html), [PlantUML alternative](plantuml-alternative.html), or [21+ examples](architecture-diagram-examples.html).

@@ -8,7 +8,7 @@
 
 ## 官方引擎直接对照：83 个场景
 
-[`ts-official-cases.mjs`](../test/ts-official-cases.mjs) 给出每个场景的唯一 ID、完整输入和投影策略。测试直接启动同版本 `tsserver`，或调用其 Compiler API / Language Service，再与真实 Archify 提取结果比较。
+[`ts-official-cases.mjs`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/archify/modules/code-analysis/test/ts-official-cases.mjs) 给出每个场景的唯一 ID、完整输入和投影策略。测试直接启动同版本 `tsserver`，或调用其 Compiler API / Language Service，再与真实 Archify 提取结果比较。
 
 | 层次 | 数量 | 逐项检查 |
 | --- | ---: | --- |
@@ -17,7 +17,9 @@
 | 语法与范围 | 23 | 文件种类、JSX/TSX、函数与调用库存、恢复语法树、重载、装饰器、Unicode 行分隔符、UTF-16 列和 UTF-8/UTF-16 BOM；带 BOM 的源码问题同时验证新鲜度。 |
 | 定义候选 | 9 | Language Service 的本地函数、const 箭头、ESM 别名/default/转发、CommonJS 解构与自引用；成员导航、重绑定导出保留未知。 |
 
-2026-11-17，macOS / Node 20.20.2，在真实 SDK **5.6.3、5.9.3、6.0.3 上各 83 项通过**。revision 28 已复跑，并增加每个 caller Program 完整成员与共享函数目标的断言。这不覆盖范围内每个补丁版本。从模块目录执行：
+2026-11-17，macOS / Node 20.20.2，在真实 SDK **5.6.3、5.9.3、6.0.3 上各 83 项通过**。revision 28 已复跑，并增加每个 caller Program 完整成员与共享函数目标的断言。这不覆盖范围内每个补丁版本。
+
+Skill ZIP 不含本模块的 `test/` 目录。请在 Archify 源码仓库的 `archify/modules/code-analysis/` 目录执行本文命令。
 
 ```sh
 node --test test/ts-official-*.test.mjs test/ts-upstream-ledger.test.mjs
@@ -28,7 +30,7 @@ CI 在 Linux 的完整模块测试和 macOS、Windows 的安装包任务中执�
 
 ## 上游源码批量语法投影：915 个案例
 
-[`ts-upstream-syntax-probe.mjs`](../test/ts-upstream-syntax-probe.mjs) 扫描 compiler/conformance 的 **12,445 个输入文件**，重建含可捕获 JS/CJS/MJS/JSX 的 **915 个案例、1,216 份源码**。自带 SDK 5.9.3 上全部匹配，无失败；每个上游路径和结果写入 JSON。
+[`ts-upstream-syntax-probe.mjs`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/archify/modules/code-analysis/test/ts-upstream-syntax-probe.mjs) 扫描 compiler/conformance 的 **12,445 个输入文件**，重建含可捕获 JS/CJS/MJS/JSX 的 **915 个案例、1,216 份源码**。自带 SDK 5.9.3 上全部匹配，无失败；每个上游路径和结果写入 JSON。
 
 ```sh
 node test/ts-upstream-syntax-probe.mjs /path/to/TypeScript-v6.0.3 /tmp/upstream-syntax.json
@@ -43,7 +45,7 @@ node test/ts-upstream-inventory.mjs /path/to/TypeScript-v6.0.3 /tmp/upstream-inv
 
 ## 人工迁移的上游观察点：6 项
 
-独立台账是 [`ts-upstream-cases.json`](../test/ts-upstream-cases.json)，对应 [`ts-upstream-alignment.test.mjs`](../test/ts-upstream-alignment.test.mjs)。
+独立台账是 [`ts-upstream-cases.json`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/archify/modules/code-analysis/test/ts-upstream-cases.json)，对应 [`ts-upstream-alignment.test.mjs`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/archify/modules/code-analysis/test/ts-upstream-alignment.test.mjs)。
 
 | ID | 固定上游来源 | 当前结果 |
 | --- | --- | --- |

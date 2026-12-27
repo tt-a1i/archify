@@ -1,16 +1,16 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from './Navigation.astro';
-import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
-import { galleryEntryFor, taskCases } from '../data/task-cases.mjs';
+import { gallery } from '../data/site';
+import { taskCases } from '../data/task-cases.mjs';
 import { canonicalUrl } from '../data/site-urls.mjs';
 
 interface Props { item: typeof taskCases[number]; lang: 'en' | 'zh' }
 const { item, lang } = Astro.props;
 const copy = item[lang];
-const evidence = galleryEntryFor(item.galleryId);
+const evidence = gallery.entries.find(entry => entry.id === item.galleryId)!;
 const checksPassed = evidence.checks.length > 0 && evidence.checks.every((check: { ok: boolean }) => check.ok === true);
 const sections = [
   { id: 'answer', label: lang === 'zh' ? '先说结论' : 'Short answer' },
@@ -24,7 +24,7 @@ const zh = lang === 'zh';
 const citationTitle = zh ? copy.question.replace(/[？?]$/, '') : copy.title.replace(/ — Archify$/, '');
 const markdownCitation = `[${citationTitle}](${canonicalUrl(item.page, lang)})\n\n${zh ? 'Archify 任务答案，附有经校验的源文件支撑图解。' : 'Archify task answer with a verified source-backed diagram.'}`;
 ---
-<SiteLayout page={item.page} lang={lang} head={head} css={css}>
+<SiteLayout page={item.page} lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page={item.page} />
   <main class="agent-guide">

@@ -4,7 +4,6 @@ import Navigation from '../components/Navigation.astro';
 import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/offline-edit-excalidraw-pptx.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/offline-edit-excalidraw-pptx.zh.md';
-import head from '../data/agent-diagrams-head.html?raw';
 import agentCss from '../styles/agent-diagrams.css?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '.pptx', label: 'CLI Story decks', sub: 'archify story pptx · CLI-only' },
     ];
 ---
-<SiteLayout page="offline-edit-excalidraw-pptx" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="offline-edit-excalidraw-pptx" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="offline-edit-excalidraw-pptx" />
   <main class="agent-guide agent-guide--wide-tables">

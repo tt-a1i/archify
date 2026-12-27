@@ -13,16 +13,16 @@ with the bundled standalone validator. No dependency installation is required.
 If `output.html` is omitted, the renderer uses the required `meta.output` value
 from the JSON file.
 
-For semantic placement, use schema version 2 and `"layout": {"mode": "auto"}`.
-Specify lanes, node lane membership, the ordered `mainPath`, edge roles and
-optional edge `condition` text. Each ordered phase lists its `nodeIds` once.
-Unassigned nodes follow the phases. The engine derives columns and wraps
-measured card text before routing. It ignores legacy edge geometry and
-recomputes any generated node columns. Omit canvas, node size and offset
-pins, column ranges and groups. Without this opt-in, native column limits
-and route pins still apply. The Workflow schema covers both modes. It requires
-`nodes[].col` from 0 through 5 for column-based layouts and makes it optional
-for automatic placement.
+For new workflows, use schema version 2. Omit `layout` and give each node a
+`lane` and integer `col` from 0 through 5. Specify the ordered `mainPath`,
+edge roles and any edge `condition` text. Optional phases use `fromCol` and
+`toCol`. See the [tool approval example](../../examples/tool-approval.workflow.json).
+
+The schema also accepts existing documents with automatic placement. In
+that mode, phases list `nodeIds` once each and unassigned nodes follow the
+phases. The engine derives columns, wraps measured card text before routing
+and ignores legacy edge geometry. Canvas, node size and offset pins, column
+ranges and groups are incompatible with this mode.
 
 Showcase compares routed layouts with lane order, path direction and caption
 clearance intact. It tries compact cards again if widening blocks routing.
@@ -43,7 +43,9 @@ legend.
 
 ## Input
 
-Workflow JSON files must set:
+Start with [agent-tool-call.workflow.json](../../examples/agent-tool-call.workflow.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least one lane and one node. Omit `mainPath` unless it lists at least two nodes.
 
 ```json
 {
@@ -71,9 +73,7 @@ reinterpreted as v2.
 
 Omit `meta.viewBox` for the common v2 case so the compiler can use intrinsic
 measured bounds. In v1, the omitted width remains fixed at 720 and height is
-derived from lane count. A complete worked example lives at
-`archify/examples/agent-tool-call.workflow.json`; its `schema_version` selects
-the applicable contract.
+derived from lane count.
 
 The schema lives at:
 
@@ -302,7 +302,10 @@ coordinate pin. When either endpoint side is omitted, the v2 compiler chooses
 a feasible side; an authored side restricts that endpoint to the named port.
 An infeasible preset returns `workflow/route-preset-conflict` with the actual
 rejected `evidence.invariant`. For node clearance it also identifies the node,
-segment, endpoint role, and required clearance. Use that obstacle to revise
+segment, endpoint role, and required clearance. For lane, phase, or group label
+clearance, `evidence.compositionObstacle` identifies the blocking label. A
+`fromCol` edit for a blocking group is offered only when the group keeps its
+nodes and every node keeps its resolved group. Use that obstacle to revise
 the connected placement or route constraints, then revalidate; minimum segment
 lengths alone do not establish a clear path. Concrete alternatives for
 `workflow/route-preset-conflict` are checked by replanning the complete workflow

@@ -1,0 +1,16 @@
+@startuml
+title Redis Cache-Aside Read Path
+participant "Web Client" as client
+participant "Catalog API" as api
+participant "Redis Cache" as redis
+participant "Primary DB" as db
+client -> api : GET /items/42
+api -> redis : GET item:42
+redis --> api : cache miss
+api -> db : SELECT item 42
+db --> api : row payload
+api --> redis : SETEX 300s
+redis --> api : OK
+api --> client : 200 JSON
+client -> api : next read hit
+@enduml

@@ -52,7 +52,7 @@
 | 能力维度 | Archify `v3.4.0`（`Apache-2.0`） | Mermaid | ProcessOn | draw.io | Excalidraw |
 | --- | --- | --- | --- | --- | --- |
 | **免费开源** | **是**（`Apache-2.0`） | 是（MIT） | 免费增值 SaaS | 是（Apache-2.0） | 是（MIT） |
-| **免安装网页预览** | [`/mermaid-editor`](mermaid-editor.html)（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`） | Mermaid Live | 在线工作区 | app.diagrams.net | excalidraw.com |
+| **免安装网页预览** | [`/mermaid-editor`](mermaid-editor.html)（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`erDiagram`、`classDiagram`、`timeline`） | Mermaid Live | 在线工作区 | app.diagrams.net | excalidraw.com |
 | **AI Agent Skill 工作流** | **是**（类型化 JSON + 浏览器校验） | 文本生成（易重叠） | 内置网页 AI | `drawio-skill` / MCP | Excalidraw MCP |
 | **离线手动微调** | **`Shift+E` Direct Edit** | 改代码 | 在线画布 | 完整 GUI 画布 | 完整白板 |
 | **`.excalidraw` 与 `.pptx`** | **`.excalidraw`** + **CLI `.pptx`** | 无原生 | 无原生 `.excalidraw` | XML / PNG / PDF | 原生 `.excalidraw` |
@@ -61,7 +61,7 @@
 
 ## 两种方式立即开始画流程图
 
-1. **零安装直接试**：打开纯前端 [`/mermaid-editor`](mermaid-editor.html)，粘贴 `flowchart`、`sequenceDiagram` 或 `stateDiagram-v2`，切换 8 套预设并下载 SVG 或 `.excalidraw`。
+1. **零安装直接试**：打开纯前端 [`/mermaid-editor`](mermaid-editor.html)，粘贴 `flowchart`、`sequenceDiagram` 、`stateDiagram-v2`、`erDiagram`、`classDiagram` 或 `timeline`，切换 8 套预设并下载可编辑 HTML、SVG 或 `.excalidraw`。
 2. **安装完整 Archify Skill（含离线 `Shift+E` 微调与浏览器校验）**：
 
 ```bash
@@ -70,4 +70,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > 用 Archify 把这段审批与重试流程画成可离线交互的 HTML 流程图，分离错误回流边避免标签重叠，运行真实浏览器检查，并演示如何按 `Shift+E` 微调节点。
 
-延伸阅读：[Mermaid 在线编辑器](mermaid-editor.html)、[Mermaid 替代方案](mermaid-alternative.html)、[draw.io 替代方案](drawio-alternative.html)、[Excalidraw 替代方案](excalidraw-alternative.html)、[五引擎基准实测](benchmark.html) 或 [18+ 示例库](architecture-diagram-examples.html)。
+延伸阅读：[Mermaid 在线编辑器](mermaid-editor.html)、[Mermaid 替代方案](mermaid-alternative.html)、[draw.io 替代方案](drawio-alternative.html)、[Excalidraw 替代方案](excalidraw-alternative.html)、[五引擎基准实测](benchmark.html) 或 [21+ 示例库](architecture-diagram-examples.html)。

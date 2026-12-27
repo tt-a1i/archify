@@ -7,7 +7,7 @@ import { canonicalOrigin, canonicalUrl, canonicalPath, sitePages } from '../src/
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { contributorRoutes, validateContributors } from '../src/data/contributor-card.mjs';
-import { taskCases, galleryManifest } from '../src/data/task-cases.mjs';
+import { taskCases } from '../src/data/task-cases.mjs';
 import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
 import { articleDates } from '../src/data/site-metadata.mjs';
 import contributorsData from '../src/data/contributors.json' with { type: 'json' };
@@ -108,7 +108,10 @@ export function selectedArtifacts(root) {
   });
 }
 
-export function validateTaskCases(records, selected, { root = fileURLToPath(new URL('../../docs/', import.meta.url)), manifest = galleryManifest } = {}) {
+export function validateTaskCases(records, selected, {
+  root = fileURLToPath(new URL('../.public/', import.meta.url)),
+  manifest = JSON.parse(fs.readFileSync(new URL('../.public/gallery/manifest.json', import.meta.url), 'utf8')),
+} = {}) {
   const slugs = new Set();
   const pages = new Set();
   for (const item of records) {
@@ -152,7 +155,7 @@ export function validateTaskCases(records, selected, { root = fileURLToPath(new 
   }
 }
 
-export function validateSourceCases(records, { root = fileURLToPath(new URL('../../docs/', import.meta.url)) } = {}) {
+export function validateSourceCases(records, { root = fileURLToPath(new URL('../.public/', import.meta.url)) } = {}) {
   const slugs = new Set(['mco-runtime', 'git-architecture-review', ...taskCases.map(item => item.slug)]);
   const pages = new Set(['cases/mco-runtime', 'cases/git-architecture-review', ...taskCases.map(item => item.page)]);
   const permalinkPattern = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/[^#\s]+#L\d+(?:-L\d+)?$/;

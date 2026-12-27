@@ -15,7 +15,9 @@ from the JSON file.
 
 ## Input
 
-Sequence JSON files must set:
+Start with [cache-miss-request.sequence.json](../../examples/cache-miss-request.sequence.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least two participants and one message. Give each message carrying a `payload` a unique `id`.
 
 ```json
 {
@@ -35,9 +37,7 @@ Sequence JSON files must set:
 ```
 
 The timeline scales with the viewBox height: a taller `meta.viewBox` buys more
-message room, a shorter one shrinks the readable band instead of clipping. A
-complete worked example lives at
-`archify/examples/cache-miss-request.sequence.json`.
+message room, a shorter one shrinks the readable band instead of clipping.
 
 The schema lives at:
 
@@ -73,8 +73,10 @@ muted text color.
 | Lifelines | from y 142 down to height − 65 (drawn to just above the legend); band must be ≥120px tall |
 | Message `y` range | `[160, height − 83]` |
 | Message spacing | ≥28px vertical between messages that share horizontal space |
-| Arrow span | ≥60px horizontal between the two participants |
-| Message notes | 8.5px context text under the arrow (7px when needed to preserve wrapping or clearance), visible at normal Read zoom (Map hides it without changing timeline geometry), wrapped at 11px line spacing inside one gap between neighbouring lifelines (the widest gap the message spans; gaps within 0.5px count as equal and resolve to the left-most, where notes have always started), clear of activation bars; long unbroken text breaks after `/ . - ? & = # _`, otherwise at any character, so the full note is kept in every export. In `showcase`, a crowded multiline note can use the spare inset of its own gap at the same font size, with a 13px line advance at 8.5px and 11px at 7px. The renderer checks each line against the later message. A note that still reaches a later message fails as `sequence/note-overlap` with the `y` that message needs, a note past the canvas content limit fails as `sequence/note-canvas-limit` with the `meta.viewBox[1]` it needs, and a segment label still covering a message label, route or note after its four upward steps fails as `sequence/segment-label-overlap`; each diagnostic names the source path and offers a verified `supportedFixes` edit when one exists |
+| Arrow span | ≥60px horizontal between distinct participants |
+| Self-message | Same `from` and `to`: a 42px-high orthogonal loop, right by default and left at the rightmost participant. Width follows the label at the active quality profile. The loop ends at or above `height − 69`; automatic height includes the full loop and wrapped note. Insufficient lane space fails as `sequence/self-message-space`; a loop outside the timeline fails as `sequence/self-message-timeline` |
+| Self-message spacing | In shared horizontal space, leave at least 28px after the previous route ends, so the next label clears the loop (70px between unannotated self-call starts). Crowding fails as `sequence/self-message-overlap`; wrapped notes may require more space and use the existing note diagnostics. An isolated spacing fix is offered only if it preserves the time order of all messages |
+| Message notes | 8.5px context text under the arrow (under the return leg for a self-message) (7px when needed to preserve wrapping or clearance), visible at normal Read zoom (Map hides it without changing timeline geometry), wrapped at 11px line spacing inside one gap between neighbouring lifelines (the loop-side gap for a self-message, otherwise the widest gap the message spans; gaps within 0.5px count as equal and resolve to the left-most, where notes have always started), clear of activation bars; long unbroken text breaks after `/ . - ? & = # _`, otherwise at any character, so the full note is kept in every export. In `showcase`, a crowded multiline note can use the spare inset of its own gap at the same font size, with a 13px line advance at 8.5px and 11px at 7px. The renderer checks each line against the later message. Simultaneous self-call notes use 7px if that clears an overlap. A persistent overlap is reported without moving the messages. A note that still reaches a later message fails as `sequence/note-overlap` with the `y` that message needs, a note past the canvas content limit fails as `sequence/note-canvas-limit` with the `meta.viewBox[1]` it needs (also checked for self-messages in standard quality), and a segment label still covering a message label, route or note after its four upward steps fails as `sequence/segment-label-overlap`; each diagnostic names the source path and offers a verified `supportedFixes` edit when one exists |
 | Segments | y pixel ranges with `to > from`, inside `[72, lifeline bottom + 20]` |
 | Legend | last row baseline at height − 54; extra rows wrap upward and stay 12px below the timeline content |
 
@@ -111,14 +113,12 @@ for the bounded authoring repair and explicit-fixed preservation rules.
 
 ## Design Rules
 
-- Messages currently require distinct `from` and `to` participants. Although
-  schema-v1 accepts matching IDs, this renderer does not draw self-call loops
-  and rejects them with `sequence/self-message-unsupported`, naming the message
-  path and participant. Increasing column distance cannot repair a self-message.
-  Preserve an internal step's wording, ownership, and order in a note on an
-  actual interaction or an explicitly ordered card. Do not invent another
-  participant or change the target merely to pass validation. These authoring
-  choices require semantic review and are not advertised as automatic fixes.
+- Use identical `from` and `to` IDs for work inside one participant. The loop
+  turns right by default and left at the rightmost participant. Keep enough
+  lane space for the complete label.
+  Loops and their notes retain authored ownership, wording and time order.
+  Notes on inward left-turning loops align toward their owner, rather than
+  appearing beneath the previous participant.
 - Put participants across the top, ordered by the story the reader should
   follow.
 - Time moves downward.
@@ -126,7 +126,7 @@ for the bounded authoring repair and explicit-fixed preservation rules.
 - Use `security` for auth, consent, permission, and policy calls.
 - Use `return` for quiet response messages.
 - Use `dashed` for async trace, event, logging, and non-blocking work.
-- Use segments as light background guides; keep segment labels short and keep each frame edge at least 4px off every message arrow. Check the complete wrapped note as well as its arrow before closing a phase. `validate` and `check` report crossings in `composition.sequenceNoteBorders` as review evidence, without blocking finalization. An offered `supportedFixes` edit extends only the named bottom edge; when no isolated edit fits, adjust the phase boundaries and message spacing together, preserving the full note and message order.
+- Use segments as light background guides; keep segment labels short and keep each frame edge at least 4px off every message arrow. A suggested border position clears every horizontal arrow, leaves the entire flagged self-message loop on one side, and keeps the phase range and title placement valid. Check the complete wrapped note as well as its arrow before closing a phase. `validate` and `check` report crossings in `composition.sequenceNoteBorders` as review evidence, without blocking finalization. An offered `supportedFixes` edit extends only the named bottom edge; when no isolated edit fits, adjust the phase boundaries and message spacing together, preserving the full note and message order.
 - Keep labels concise, but try `meta.column_fit: "spread"` before shortening a
   meaningful participant label just to fit the fixed boxes.
 

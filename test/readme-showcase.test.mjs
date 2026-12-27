@@ -1,3 +1,4 @@
+import { fixtureRoot, siteArtifact } from './helpers/site-artifacts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -116,11 +117,13 @@ test('retired README motion GIF and receipt stay out of version control', () => 
   assert.equal(tracked, '', 'retired showcase GIF and receipt must not be tracked in Git');
 });
 
-test('showcase preflight verifies checked-in scenes and rejects invalid artifacts or receipt counts', t => {
+test('showcase preflight verifies rendered scenes and rejects invalid artifacts or receipt counts', t => {
   const scenes = showcaseScenes;
+  for (const scene of scenes) siteArtifact(scene.artifact);
+  const generatedRoot = fixtureRoot();
   assert.deepEqual(scenes.map(scene => scene.id), ['signal-flow', 'blueprint', 'classic']);
-  assert.doesNotThrow(() => verifyShowcaseSceneArtifacts(scenes));
-  assert.throws(() => verifyShowcaseSceneArtifacts([{ ...scenes[0], receipt: '12 nodes · 8/9 checks' }]),
+  assert.doesNotThrow(() => verifyShowcaseSceneArtifacts(scenes, generatedRoot));
+  assert.throws(() => verifyShowcaseSceneArtifacts([{ ...scenes[0], receipt: '12 nodes · 8/9 checks' }], generatedRoot),
     /signal-flow: .*receipt declares 8\/9 checks, but the artifact has 9\/9 checks/);
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-showcase-preflight-'));

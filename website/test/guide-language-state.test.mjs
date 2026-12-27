@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { guideCopy } from '../src/data/site-translations.mjs';
+import { guideCopyFor } from '../src/data/site-translations.mjs';
 
 const key = 'archify-guide-language-state.v1';
 const script = fs.readFileSync(new URL('../src/scripts/guide.js', import.meta.url), 'utf8');
@@ -26,7 +26,7 @@ function page({ language = 'en', href = 'https://archify.si/guide', target = 'ht
     return elements.get(id);
   }
   element('guide-data').textContent = JSON.stringify(recipes);
-  element('site-copy').textContent = JSON.stringify(guideCopy);
+  element('site-copy').textContent = JSON.stringify(guideCopyFor(recipes));
   const document = {
     documentElement: {}, getElementById: element, querySelectorAll() { return []; },
     createElement() { return { textContent: '', get innerHTML() { return this.textContent; } }; },

@@ -5,12 +5,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
+import { validateSchema } from '../../archify/renderers/shared/validator.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { canonicalPath, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { contributorPaths, publishSeo, selectedArtifacts, caseMetadata, cleanDocumentDescriptionMeta, SOCIAL_IMAGE, SEO_BLOCK_START, SEO_BLOCK_END, SEO_NAV_START, SEO_NAV_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
-const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
+const docs = fileURLToPath(new URL('../.public/', import.meta.url));
+
+test('published cases and Gallery sources use valid native diagram schemas', () => {
+  // Only declared inputs are diagrams. The same directories also contain evidence receipts.
+  const inputs = [
+    ...PUBLISHED_CASES.map(entry => entry.input).filter(input => input?.endsWith('.json')),
+    ...CASES.map(entry => `gallery/sources/${entry.input}`),
+  ];
+  for (const input of inputs) {
+    assert.doesNotThrow(() => {
+      const source = JSON.parse(fs.readFileSync(path.join(docs, input), 'utf8'));
+      validateSchema(source.diagram_type, source);
+    }, input);
+  }
+});
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-search-'));
   fs.cpSync(path.join(docs, 'gallery'), path.join(root, 'gallery'), { recursive: true });
@@ -37,7 +53,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const cardRoutes = contributors.filter(route => /^\/(?:zh\/)?c\//.test(route));
     assert.equal(indexableContributors.length, 2, 'keep /contributors and /zh/contributors in sitemap');
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + indexableContributors.length);
-    assert.equal(urls.length - indexableContributors.length, 136, '96 localized pages, 16 gallery artifacts and 24 standalone cases');
+    assert.equal(urls.length - indexableContributors.length, 145, '102 localized pages, 16 gallery artifacts and 27 standalone cases');
     for (const route of indexableContributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     for (const route of cardRoutes) assert.ok(!urls.includes(`https://archify.si${route}`), `${route} excluded from sitemap`);
     assert.equal(new Set(urls).size, urls.length);
@@ -82,6 +98,11 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
         const source = JSON.parse(fs.readFileSync(path.join(docs, entry.input), 'utf8'));
         assert.equal(entry.title, source.meta.title);
         assert.equal(entry.lang, source.meta.locale || 'en');
+      }
+      if (entry.render === 'architecture') {
+        const snapshot = JSON.parse(fs.readFileSync(new URL('../../docs/' + entry.input.replace(/\.json$/, '.evidence.json'), import.meta.url)));
+        const payload = published.match(/<script id="archify-source-evidence-data" type="application\/json">(.*?)<\/script>/);
+        assert.deepEqual(JSON.parse(payload[1]), snapshot.evidence, entry.artifact);
       }
       assertCaseMetadata(published, entry, name);
       assert.ok(urls.includes(`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`));

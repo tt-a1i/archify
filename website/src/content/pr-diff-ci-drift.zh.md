@@ -8,7 +8,7 @@
 
 ## 官方 PR / MR 双通道协作方式
 
-- **自动化 CI 门禁（GitHub Actions `archify-action`）：** 在每次 `pull_request` 上确定性运行（支持 `mode: code-analysis`、`compare` 或 `auto`）。纯源码 `code-analysis` 产出建议型 `comment.md` 与 `receipt.json`（没有受跟踪的 JSON 图时**不会**生成可视化图表）。当仓库存在受跟踪的 `*.architecture.json`（或显式传入 `base-diagram` / `head-diagram`）时，`compare` 与 `auto` 会额外产出独立 `delta.html`（`Before / Delta / After` 三态对比）与浅/深色 SVG，并支持可选 `fail-on-drift` 门禁。
+- **自动化 CI 门禁（GitHub Actions `archify-action`）：** 在每次 `pull_request` 上确定性运行（支持 `mode: code-analysis`、`compare` 或 `auto`）。纯源码 `code-analysis` 产出建议型 `comment.md` 与 `receipt.json`（没有受跟踪的 JSON 图时**不会**生成可视化图表）。当仓库中的受跟踪 `*.architecture.json` 在本次 PR 中发生变更（或显式传入 `diagram-path` / `base-diagram` / `head-diagram`）时，`compare` 与 `auto` 会额外产出独立 `delta.html`（`Before / Delta / After` 三态对比）与浅/深色 SVG，并支持可选 `fail-on-drift` 门禁。
 - **交互式变更演练（`archify-pr` Skill，覆盖 GitHub 与 GitLab）：** 通过 `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes` 随核心 `archify` 一并安装。在三点 diff 上标出 `added` / `modified` / `removed` 并保留一跳上下文，**绝不**输出 `SAFE`、`LOW RISK` 或 `MERGEABLE` 结论。
 
 真实 PR 四方实测案例可阅读 [Git 架构评审对比（`tt-a1i/pr-lens-demo#5`）](cases/git-architecture-review.html)。
@@ -105,7 +105,7 @@ jobs:
           include-hidden-files: true
 ```
 
-产出 `delta.html`（`Before / Delta / After`）、浅/深色 head SVG、`comment.md` 与 `receipt.json`。
+在 base 与 head 快照均存在时产出 `delta.html`（`Before / Delta / After`）、浅/深色 head SVG、`comment.md` 与 `receipt.json`。若 PR 为新增图表（无 base 快照），则产出 SVG 但无 `delta.html`；若 PR 删除图表（无 head 快照），则两者均不产出。
 
 ### 3. 联合校验（源码分析 + 受跟踪 JSON，可选严格门禁）
 
@@ -202,7 +202,7 @@ node <archify-pr-root>/bin/archify-pr.mjs pr attach <gitlab-mr-url> \
 
 | 工具 | 免手工 JSON 源码漂移检测 | GitHub PR 输出 | GitLab MR 支持 | 离线三态 HTML | 与官方 Archify 关系 |
 | --- | --- | --- | --- | --- | --- |
-| **`archify-action` + `archify-pr`（`tt-a1i/archify`）** | 支持——CI 内置 `ts`、`py`、`java`、`kotlin`（本地 8 语言） | 黏性评论 + `receipt.json`；存在受跟踪 JSON 时生成 `delta.html` 与 SVG（`preview-base-url`） | 支持——`pr build --platform gitlab` 动态 Story SVG | 支持——`delta.html`（有受跟踪 JSON 时产出） | **官方内置（`Apache-2.0`）** |
+| **`archify-action` + `archify-pr`（`tt-a1i/archify`）** | 支持——CI 内置 `ts`、`py`、`java`、`kotlin`（本地 8 语言） | 黏性评论 + `receipt.json`；受跟踪 JSON 变更或指定 `diagram-path` 时生成 `delta.html` 与 SVG（`preview-base-url`） | 支持——`pr build --platform gitlab` 动态 Story SVG | 支持——`delta.html`（base 与 head 快照均存在时产出） | **官方内置（`Apache-2.0`）** |
 | **`arvindand/archify-pr-action`** | 独立第三方仓库 | 第三方 GitHub Action | 不适用 | 不适用 | **非官方 Archify** |
 | **PR Lens / ArchiLens** | 自动化 PR 分析 | PR 摘要/图解 | 视工具而定 | 视工具而定 | 独立工具 |
 | **Eraserbot（Eraser.io）** | 云端 SaaS PR 机器人 | 托管评论与链接 | 视托管集成 | 仅云端托管 | 闭源 SaaS |

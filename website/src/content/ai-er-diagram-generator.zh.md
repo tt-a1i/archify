@@ -9,7 +9,7 @@
 - **选 Archify（`Apache-2.0`）**：面对私有 SQL 迁移脚本、Prisma Schema、Drizzle 模型或多租户数据库设计，重视**零云端上传**、**零关系线重叠**、**离线 `Shift+E` 拖拽微调**与 **`.excalidraw` 导出**。
 - **选 Mermaid `erDiagram`**：3–4 张表的小型关系模型需要直接嵌在 GitHub README 或 PR Markdown 代码块中渲染。
 - **选 PlantUML**：已有 JVM 文档流水线维护 `.puml` 数据库文档且追求 `14.1 KB` 超小 SVG（注：本次基准存在 `1` 处裁切）。
-- **`origin/main` 实况说明**：当前线上 `main`（`v3.4.0`）的纯前端 [`/mermaid-editor`](mermaid-editor.html) 支持 **`flowchart`/`graph`、`sequenceDiagram` 与 `stateDiagram-v2`**——如需生成原生 `erd` 数据库关系图，请直接在 Claude Code、Codex 或 Cursor 中使用完整 **`archify` Skill**。
+- 在浏览器中打开 [`/mermaid-editor`](mermaid-editor.html)，粘贴 Mermaid `erDiagram`，即可用 Shift+E 微调并导出可编辑 HTML。
 
 <span id="benchmark" class="section-anchor" aria-hidden="true"></span>
 
@@ -60,4 +60,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > 读取 `prisma/schema.prisma`（或 `migrations/*.sql`），用 Archify 生成独立的离线交互 `erd` 数据库关系图 HTML。清晰标注主键/外键、多租户隔离边界与基数关系，确保零重叠并执行真实浏览器检查。
 
-延伸阅读：[五引擎基准实测](benchmark.html)、[内网离线与私有仓指南](local-offline-private-codebase.html)、[AI 流程图生成器](ai-flowchart-generator.html)、[D2 替代方案](d2-alternative.html)、[PlantUML 替代方案](plantuml-alternative.html) 或 [18+ 示例库](architecture-diagram-examples.html)。
+延伸阅读：[五引擎基准实测](benchmark.html)、[内网离线与私有仓指南](local-offline-private-codebase.html)、[AI 流程图生成器](ai-flowchart-generator.html)、[D2 替代方案](d2-alternative.html)、[PlantUML 替代方案](plantuml-alternative.html) 或 [21+ 示例库](architecture-diagram-examples.html)。

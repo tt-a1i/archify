@@ -51,10 +51,6 @@ test('only legends with an exact node-kind meaning publish bridge entries', () =
   assert.equal((architecture.match(/data-legend-bridge=""/g) || []).length, 1);
 
   const workflow = canonicalSvg(render('workflow', (document) => {
-    // The production fixture intentionally fills its legend band with authored
-    // routes, so legacy implicit-auto correctly hides that legend. Keep this
-    // semantic bridge contract focused by rendering the same typed nodes with
-    // an explicit full legend and no relationship geometry in the band.
     document.meta.legend = { mode: 'all' };
     delete document.meta.viewBox;
     document.edges = [];
@@ -86,62 +82,23 @@ test('only legends with an exact node-kind meaning publish bridge entries', () =
   assert.match(dataflow, />Legend</);
 });
 
-test('runtime decoration derives counts from compiled node facts and stays viewer-only', () => {
+test('runtime decoration derives counts and pure hover preview without any Semantic Lens dock button or dialog', () => {
   const html = render('architecture');
   const svg = canonicalSvg(html);
-  assert.match(html, /collectKinds\(\)\.forEach\(function \(kind\) \{ facts\[kind\.id\] = kind; \}\)/);
-  assert.match(html, /var count = fact \? fact\.nodes\.length : 0/);
+  assert.match(html, /Archify\.legendPreview\s*=/);
   assert.match(html, /data-legend-bridge-runtime/);
   assert.match(html, /data-legend-count-badge/);
-  assert.match(html, /entry\.setAttribute\('role', 'button'\)/);
-  assert.match(html, /legendBridge\.setAttribute\('role', legendEntries\.length >= 3 \? 'toolbar' : 'group'\)/);
-  assert.match(html, /var visibleLabel = entry\.getAttribute\('data-legend-label'\) \|\| fact\.label/);
-  assert.match(html, /entry\.setAttribute\('aria-label', viewerCount\('viewer\.lens\.legend\.inspect', count/);
-  assert.match(html, /if \(!legendBridge \|\| html\.getAttribute\('data-embed'\) === 'true'\) return false/);
-  assert.doesNotMatch(svg, /data-legend-bridge-runtime|data-legend-count=|role="toolbar"/);
-  assert.doesNotMatch(svg, /data-legend-kind="[^"]+"[^>]+(?:role=|aria-pressed=)/);
-});
-
-test('preview is soft, input-aware, and yields to stronger exploration owners', () => {
-  const html = render('workflow');
-  const preview = html.slice(
-    html.indexOf('function previewLegendKind'),
-    html.indexOf('function syncLegendPreview'),
-  );
+  assert.match(html, /data-legend-preview-active/);
+  assert.match(html, /data-legend-preview-match/);
+  assert.match(html, /data-legend-preview-peer/);
   assert.match(html, /window\.matchMedia\('\(hover: hover\) and \(pointer: fine\)'\)/);
-  assert.match(html, /event\.pointerType === 'touch' \|\| \(finePointerQuery && !finePointerQuery\.matches\)/);
-  assert.match(html, /legendBridge\.addEventListener\('focusin'/);
-  assert.match(html, /legendBridge\.addEventListener\('focusout'/);
-  assert.match(preview, /data-legend-preview-match/);
-  assert.match(preview, /data-legend-preview-peer/);
-  assert.doesNotMatch(preview, /renderFlowOverlay|data-semantic-lens-overlay/);
-  assert.match(html, /selectedKinds\.length > 0 \|\| !panel\.hidden \|\| html\.getAttribute\('data-present'\) === 'true'/);
-  assert.match(html, /data-focus-active.*data-intent-trace-active/s);
-  assert.match(html, /data-route-picking.*data-relationship-preview-active/s);
-  assert.match(html, /svg\[data-legend-preview-active\] \[data-node-id\]/);
+  assert.doesNotMatch(html, /btn-semantic-lens|id="semantic-lens"|Archify\.semanticLens|semantic-lens-flow/);
+  assert.doesNotMatch(svg, /data-legend-bridge-runtime|data-legend-count=|role="toolbar"/);
 });
 
-test('activation delegates to Semantic Lens and supports roving keyboard navigation', () => {
-  const html = render('lifecycle');
-  const activation = html.slice(
-    html.indexOf('function activateLegendEntry'),
-    html.indexOf('function removeFlowOverlay'),
-  );
-  assert.match(activation, /select\(entry\.getAttribute\('data-legend-kind'\)\)/);
-  assert.match(activation, /open\(\{ opener: entry \}\)/);
-  assert.match(html, /event\.key === 'Enter' \|\| event\.key === ' '/);
-  assert.match(html, /event\.key === 'ArrowRight'/);
-  assert.match(html, /event\.key === 'ArrowLeft'/);
-  assert.match(html, /event\.key === 'Home'/);
-  assert.match(html, /event\.key === 'End'/);
-  assert.match(html, /lensOpener\.focus\(\)/);
-  assert.match(html, /entry\.setAttribute\('aria-pressed', selected \? 'true' : 'false'\)/);
-});
-
-test('bridge state is print-safe, reduced-motion-safe, and absent from canonical export', () => {
+test('legend preview is print-safe, reduced-motion-safe, and absent from canonical export', () => {
   const html = render('architecture');
-  assert.match(html, /\[data-legend-bridge-runtime\] \{ display: none !important; \}/);
-  assert.match(html, /html:not\(\[data-embed="true"\]\) \.diagram-container \{\s*padding: 0\.75rem 0\.75rem 4\.25rem;/);
+  assert.match(html, /\[data-legend-bridge-runtime\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
   assert.match(html, /data-legend-hit[^}]*transition/s);
   assert.match(html, /prefers-reduced-motion: reduce[\s\S]*\[data-legend-hit\]/);
   assert.match(html, /clone\.removeAttribute\('data-legend-preview-active'\)/);

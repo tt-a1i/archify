@@ -85,10 +85,10 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       if (!blob) throw new Error('Export did not produce SVG');
       const text = await blob.text();
       const root = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
-      const transient = root.querySelectorAll('[data-focus-selected], [data-reach-match], [data-lens-selected], [data-intent-trace-overlay], [data-route-probe-overlay], [data-route-journey-overlay], [data-source-evidence-beacon], [data-relationship-hit-overlay]');
+      const transient = root.querySelectorAll('[data-focus-selected], [data-reach-match], [data-legend-preview-selected], [data-intent-trace-overlay], [data-source-evidence-beacon], [data-relationship-hit-overlay]');
       return { text, liveUnchanged: before === after, transientCount: transient.length,
         geometry: root.getAttribute('viewBox'), liveGeometry: svg.getAttribute('viewBox'),
-        rootClean: !['data-view-scale', 'data-focus-active', 'data-reach-active', 'data-route-active', 'data-lens-active', 'data-share-route', 'data-share-reach'].some(a => root.hasAttribute(a)),
+        rootClean: !['data-view-scale', 'data-focus-active', 'data-reach-active', 'data-legend-preview-active', 'data-share-reach'].some(a => root.hasAttribute(a)),
         resources: performance.getEntriesByType('resource').map(e => e.name).filter(n => /^https?:/.test(n)), errors: exportTestErrors };
     })()`, true);
     assert.equal(value.liveUnchanged, true, `${label}: live SVG changed`);
@@ -193,8 +193,6 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       zoom: `Archify.view.zoomIn();`,
       focus: `if (!Archify.focus.set('api', { toggle: false, updateUrl: false })) throw new Error('focus failed');`,
       preview: `if (!Archify.intentTrace.show('api')) throw new Error('preview failed');`,
-      lens: `Archify.semanticLens.select('backend'); if (!Archify.semanticLens.active()) throw new Error('lens failed');`,
-      route: `Archify.routeProbe.begin({ source: 'users', focusNode: false }); if (!Archify.routeProbe.choose('db', { updateUrl: false })) throw new Error('route failed');`,
       upstream: `Archify.focus.set('api', { toggle: false, updateUrl: false }); if (!Archify.focus.reach('upstream', { toggle: false, updateUrl: false, reveal: false })) throw new Error('reach failed');`,
       downstream: `Archify.focus.set('api', { toggle: false, updateUrl: false }); if (!Archify.focus.reach('downstream', { toggle: false, updateUrl: false, reveal: false })) throw new Error('reach failed');`,
     };
@@ -222,9 +220,8 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
           };
           try {
             if (format === 'share-card') {
-              Archify.routeProbe.begin({ source: 'users', focusNode: false });
-              Archify.routeProbe.choose('api', { updateUrl: false });
-              blob = await Archify.exportMenu.shareCard({ variant: 'route' });
+              Archify.focus.reach('downstream', { toggle: false, updateUrl: false, reveal: false });
+              blob = await Archify.exportMenu.shareCard({ variant: 'reach' });
             }
             else await Archify.exportMenu.run(format);
           } finally { URL.createObjectURL = original; }
@@ -260,7 +257,7 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
   // Private checks supplement the real public exports. The hook exists only in
   // this disposable test artifact; production receives no testing interface.
   const html = fs.readFileSync(files.architecture, 'utf8');
-  let cleanup = html.match(/function cleanExportClone\(clone\) \{[\s\S]*?\n      \}/)?.[0];
+  let cleanup = html.match(/function cleanExportClone\(clone\)\s*\{[\s\S]*?\n\}/)?.[0];
   if (!cleanup && process.env.ARCHIFY_EXPORT_BASELINE_DIR) {
     const start = html.indexOf('        // View transforms and neighborhood focus');
     const end = html.indexOf('        var vb = svg.viewBox.baseVal;', start);
@@ -269,8 +266,10 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
   }
   assert.ok(cleanup, 'the extracted cleanup implementation is present');
   const cleanupReference = html.includes('function cleanExportClone(clone)') ? 'cleanExportClone' : cleanup;
-  const hooked = html.replace('      function download(blob, filename) {',
-    `      window.exportCleanupTest = { serialize: serializeSvg, clean: ${cleanupReference} };\n      function download(blob, filename) {`);
+  const downloadAnchor = /function download\(blob,\s*filename\)\s*\{/;
+  assert.match(html, downloadAnchor);
+  const hooked = html.replace(downloadAnchor,
+    (match) => `window.exportCleanupTest = { serialize: serializeSvg, clean: ${cleanupReference} };\n${match}`);
   assert.notEqual(hooked, html);
   const privateFile = path.join(scratch, 'private.html');
   fs.writeFileSync(privateFile, hooked);
@@ -298,9 +297,7 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
         clone.appendChild(node);
         return node;
       });
-      clone.setAttribute('data-share-route', 'true');
       clone.setAttribute('data-share-reach', 'upstream');
-      group.setAttribute('data-share-route-match', '');
       group.setAttribute('data-share-reach-match', '');
       const clean = exportCleanupTest.clean(clone);
       const once = clone.outerHTML;
@@ -312,7 +309,7 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       return { clean, twiceClean, unchanged: before === svg.outerHTML, idempotent: once === clone.outerHTML,
         authored: group.outerHTML === authored, labels: labels.map(n => n.getAttribute('aria-label')),
         restorationRecords: clone.querySelectorAll('[data-source-evidence-count], [data-source-evidence-original-label]').length,
-        shares: clone.hasAttribute('data-share-route') || clone.hasAttribute('data-share-reach'),
+        shares: clone.hasAttribute('data-share-reach'),
         emptyClean, emptyUnchanged: emptyBefore === empty.outerHTML };
     })()`);
     assert.deepEqual(result, { clean: true, twiceClean: true, unchanged: true, idempotent: true,
@@ -322,23 +319,16 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
   });
 
   await t.test('share decoration follows cleanup and preserves snapshot rejection behavior', async () => {
-    for (const variant of ['route', 'upstream', 'downstream']) {
+    for (const variant of ['upstream', 'downstream']) {
       await load(privateFile);
       const result = await evaluate(`(() => {
         const variant = ${JSON.stringify(variant)};
-        let snapshot;
-        if (variant === 'route') {
-          Archify.routeProbe.begin({ source: 'users', focusNode: false });
-          Archify.routeProbe.choose('db', { updateUrl: false });
-          snapshot = Archify.routeProbe.exportSnapshot();
-        } else {
-          Archify.focus.set('api', { toggle: false, updateUrl: false });
-          Archify.focus.reach(variant, { toggle: false, updateUrl: false, reveal: false });
-          snapshot = Archify.focus.reachabilitySnapshot();
-        }
+        Archify.focus.set('api', { toggle: false, updateUrl: false });
+        Archify.focus.reach(variant, { toggle: false, updateUrl: false, reveal: false });
+        const snapshot = Archify.focus.reachabilitySnapshot();
         if (!snapshot) throw new Error('missing ' + variant + ' snapshot');
-        const key = variant === 'route' ? 'routeSnapshot' : 'reachSnapshot';
-        const field = variant === 'route' ? 'routeStateClean' : 'reachStateClean';
+        const key = 'reachSnapshot';
+        const field = 'reachStateClean';
         const svg = document.querySelector('.diagram-container > svg');
         const before = svg.outerHTML;
         const data = exportCleanupTest.serialize(1, { [key]: snapshot });
@@ -350,8 +340,8 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
         const root = new DOMParser().parseFromString(data.svgString, 'image/svg+xml').documentElement;
         return { text: data.svgString, canonical: data.canonicalStateClean, accepted: data[field],
           rejected: rejected[field], invalidDimensions: invalidDimensions[field], unchanged: before === svg.outerHTML,
-          route: root.hasAttribute('data-share-route'), reach: root.getAttribute('data-share-reach'),
-          ids: [...root.querySelectorAll('[data-share-route-match][data-node-id], [data-share-reach-match][data-node-id]')].map(n => n.getAttribute('data-node-id')).sort(),
+          reach: root.getAttribute('data-share-reach'),
+          ids: [...root.querySelectorAll('[data-share-reach-match][data-node-id]')].map(n => n.getAttribute('data-node-id')).sort(),
           expectedIds: snapshot.nodeIds.slice().sort() };
       })()`);
       assert.equal(result.canonical, true);
@@ -359,8 +349,7 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       assert.equal(result.rejected, false);
       assert.equal(result.invalidDimensions, false);
       assert.equal(result.unchanged, true);
-      assert.equal(result.route, variant === 'route');
-      assert.equal(result.reach, variant === 'route' ? null : variant);
+      assert.equal(result.reach, variant);
       assert.deepEqual(result.ids, result.expectedIds);
       if (evidence) fs.writeFileSync(path.join(evidence, `share-${variant}.svg`), result.text);
       const { text, ...observation } = result;

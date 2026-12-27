@@ -32,7 +32,7 @@
   const contains=(outer,inner)=>inner.x>=outer.x-1&&inner.y>=outer.y-1&&inner.x+inner.width<=outer.x+outer.width+1&&inner.y+inner.height<=outer.y+outer.height+1;
   const scopes=(facts.frames||[]).map(frame=>({...frame,members:nodes.filter(node=>(frame.label&&nodeById.get(node.dataset.nodeId).context?.split(' › ').includes(frame.label))||contains(frame,boxes.get(node.dataset.nodeId))).map(node=>node.dataset.nodeId),
     messages:facts.sequence?facts.edges.filter(edge=>(edgeBoxes.get(edge.id)||[]).some(box=>contains(frame,box))).map(edge=>edge.id):[]}));
-  const sequenceCast=facts.sequence?vector('g',{class:'story-sequence-cast'},svg):null,castCopies=new Map();
+  const sequenceCast=facts.sequence?vector('g',{class:'story-sequence-cast'},svg):null,castCopies=new Map(),castBackdrop=sequenceCast&&vector('rect',{class:'story-sequence-backdrop'},sequenceCast);
   if(sequenceCast)for(const node of nodes){const copy=node.cloneNode(true);for(const part of [copy,...copy.querySelectorAll('*')]){for(const name of [...part.attributes].map(a=>a.name))if(name==='id'||name==='tabindex'||name==='role'||name.startsWith('data-')||name.startsWith('aria-'))part.removeAttribute(name);part.style.animation='none';}sequenceCast.append(copy);castCopies.set(node.dataset.nodeId,copy);}
   const contextLabels=[...svg.querySelectorAll(':scope > text')].map(node=>{const b=node.getBBox();return {node,box:{x:b.x,y:b.y,width:b.width,height:b.height}};});
   const entryWrappers=new Map(nodes.map(node=>{const wrapper=vector('g',{class:'story-entry'});node.before(wrapper);wrapper.append(node);return [node,wrapper];}));
@@ -410,9 +410,10 @@
     const full=shot.preset==='establish'||shot.preset==='resolve',chosen=new Set(to.nodes),lines=new Set(to.edges);
     const scan=openingScans.get(i),pinned=facts.sequence&&(!full||scan&&t>=scan.at),castTop=stageWidth*.0094;
     if(sequenceContent){
-      sequenceContent.style.clipPath=scan&&pinned?'url(#story-sequence-window)':'';
+      if(pinned)sequenceContent.setAttribute('clip-path','url(#story-sequence-window)');else sequenceContent.removeAttribute('clip-path');
       const header=castTop+Math.max(...[...boxes.values()].map(box=>box.height))*scale+stageWidth*.0016;
       for(const [key,value]of Object.entries({x:-x/scale,y:(header-y)/scale,width:viewW/scale,height:Math.max(0,viewH-header)/scale}))sequenceClip.setAttribute(key,value);
+      for(const [key,value]of Object.entries({x:-x/scale,y:-y/scale,width:viewW/scale,height:Math.min(header,viewH)/scale}))castBackdrop.setAttribute(key,value);
     }
     for(const node of nodes){const r=projected(node.dataset.nodeId,{scale,x,y});node.classList.toggle('story-cropped',!full&&!chosen.has(node.dataset.nodeId)&&!inside(r));node.classList.toggle('story-muted',!full&&!chosen.has(node.dataset.nodeId));node.classList.toggle('story-focus',chosen.has(node.dataset.nodeId));node.style.visibility=pinned?'hidden':'';}
     for(const edge of edgeElements)edge.classList.toggle('story-muted',!full&&!lines.has(edge.dataset.edgeId));

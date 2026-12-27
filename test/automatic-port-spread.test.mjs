@@ -1,4 +1,4 @@
-import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
+import { runRendererInProcess, successfulStdout } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -167,6 +167,43 @@ test('architecture: automatic fan-out uses distinct ports with corner clearance 
       `port ${x},${y} must leave the hub normally with at least 14px corner clearance`,
     );
   }
+});
+
+test('architecture: a five-way fan-in into a tall target renders every tooth straight', async () => {
+  const html = await render('architecture', {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Fan-in repro', quality_profile: 'showcase' },
+    components: [
+      { id: 's1', type: 'external', label: 'source 1', pos: [30, 60], size: [150, 56] },
+      { id: 's2', type: 'external', label: 'source 2', pos: [30, 150], size: [150, 56] },
+      { id: 's3', type: 'external', label: 'source 3', pos: [30, 240], size: [150, 56] },
+      { id: 's4', type: 'external', label: 'source 4', pos: [30, 330], size: [150, 56] },
+      { id: 's5', type: 'external', label: 'source 5', pos: [30, 420], size: [150, 56] },
+      { id: 'target', type: 'messagebus', label: 'bus', pos: [400, 60], size: [160, 420] },
+    ],
+    connections: [
+      { id: 'ins1', from: 's1', to: 'target', label: 'edge 1', fromSide: 'right', toSide: 'left' },
+      { id: 'ins2', from: 's2', to: 'target', label: 'edge 2', fromSide: 'right', toSide: 'left' },
+      { id: 'ins3', from: 's3', to: 'target', label: 'edge 3', fromSide: 'right', toSide: 'left' },
+      { id: 'ins4', from: 's4', to: 'target', label: 'edge 4', fromSide: 'right', toSide: 'left' },
+      { id: 'ins5', from: 's5', to: 'target', label: 'edge 5', fromSide: 'right', toSide: 'left' },
+    ],
+  });
+
+  for (const [id, laneY] of [['ins1', 88], ['ins2', 178], ['ins4', 358], ['ins5', 448]]) {
+    assert.deepEqual(
+      connectionPoints(html, id),
+      [[180, laneY], [400, laneY]],
+      `${id} must run straight at its source centre`,
+    );
+  }
+  const middle = connectionPoints(html, 'ins3');
+  assert.equal(middle.length, 2, 'ins3 must run straight');
+  assert.equal(middle[0][0], 180);
+  assert.equal(middle[1][0], 400);
+  assert.equal(middle[0][1], middle[1][1], 'ins3 must keep one horizontal axis');
+  assert.ok(Math.abs(middle[0][1] - 268) <= 2, 'ins3 must run near its source centre');
 });
 
 test('architecture: automatic port assignment is stable when relationship input order changes', async () => {
@@ -459,6 +496,7 @@ test('authoring defaults point to the bounded automatic port rules and READMEs d
   }
   assert.match(fs.readFileSync(path.join(repoRoot, 'README_ZH.md'), 'utf8'), /共享的自动端点会确定性展开/);
   assert.match(fs.readFileSync(path.join(repoRoot, 'README_JA.md'), 'utf8'), /共有される自動接続点は決定論的に分散/);
+  assert.match(fs.readFileSync(path.join(repoRoot, 'README_KO.md'), 'utf8'), /자동 연결점을 분산.*입력이 같으면.*같은 위치/);
 });
 
 function settledDetourDataflow() {

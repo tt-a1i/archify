@@ -4,7 +4,6 @@ import SiteLayout from './SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import PageFaq from '../components/PageFaq.astro';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -26,7 +25,7 @@ const channel = productChannel === 'development' ? (zh ? '开发版' : 'developm
 const sections = headings.filter(heading => heading.depth === 2).map((heading, index) => ({ slug: sectionIds[index], text: heading.text }));
 sections.push({ slug: 'faq', text: zh ? '常见问题' : 'Frequently asked questions' });
 ---
-<SiteLayout page={page} lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page={page} lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page={page} />
   <main class="agent-guide agent-guide--wide-tables">

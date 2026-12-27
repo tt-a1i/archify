@@ -127,18 +127,15 @@ reviews:
       - name: Contribution scope
         mode: warning
         instructions: >-
-          Read CONTRIBUTING.md, REVIEWING.md, and .github/PULL_REQUEST_TEMPLATE.md. Pass when
-          the PR explains the user problem, one focused behavior or delivery
-          slice, compatibility/migration impact, and failure/rollback behavior
-          where applicable, and the implementation fits that scope. New contracts,
-          defaults, or broad product behavior need a linked issue or recorded
-          maintainer scope decision. Narrow fixes may use a concrete reproduction;
-          small documentation or test corrections may use a rationale. Do not
-          require a PR to close every item of a tracking issue. Accept
-          equivalent prose and omission of inapplicable template sections, not just
-          exact headings or checked boxes. Warn once with the specific missing facts;
-          read the latest description and maintainer decisions before repeating
-          a warning. Do not classify missing evidence as a confirmed runtime defect.
+          Read CONTRIBUTING.md, REVIEWING.md, and .github/PULL_REQUEST_TEMPLATE.md,
+          using CONTRIBUTING.md as the single source of truth for contribution
+          scope, issue-linking, and rationale requirements. Pass when the PR
+          satisfies those rules and the implementation fits the stated scope.
+          Accept equivalent prose and omission of inapplicable template sections,
+          not just exact headings or checked boxes. Warn once with the specific
+          missing facts; read the latest description and maintainer decisions
+          before repeating a warning. Do not classify missing evidence as a
+          confirmed runtime defect.
       - name: Validation evidence
         mode: warning
         instructions: >-
@@ -171,6 +168,7 @@ knowledge_base:
       - .agents/skills/archify-review/SKILL.md
       - .agents/skills/test-value/SKILL.md
       - CONTRIBUTING.md
+      - REVIEW.md
       - REVIEWING.md
       - .github/PULL_REQUEST_TEMPLATE.md
       - archify/references/delivery-contract.md

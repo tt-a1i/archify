@@ -5,7 +5,6 @@ import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/ai-flowchart-generator.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/ai-flowchart-generator.zh.md';
 import agentCss from '../styles/agent-diagrams.css?raw';
-import head from '../data/agent-diagrams-head.html?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '8 presets', label: 'Incl. 4 hand-drawn', sub: 'Native .excalidraw export' },
     ];
 ---
-<SiteLayout page="ai-flowchart-generator" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="ai-flowchart-generator" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="ai-flowchart-generator" />
   <main class="agent-guide agent-guide--wide-tables">

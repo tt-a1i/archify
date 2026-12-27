@@ -10,13 +10,13 @@
     "url": "https://github.com/andres-sacco"
   },
   "repository": "https://github.com/andres-sacco/archunit-sarif-demo",
-  "archify": "3.3.5",
+  "archify": ">=3.3.5 <3.4.1",
   "schemaVersions": [1],
   "tags": ["java", "archunit", "sarif", "code-analysis"],
   "evidence": [
     {
       "label": "Converter source at the tested commit",
-      "url": "https://github.com/andres-sacco/archunit-sarif-demo/blob/8076c4b8a3f84fcb6a57a95453615cfe548b7dec/src/test/java/com/example/shop/arch/SarifReport.java"
+      "url": "https://github.com/andres-sacco/archunit-sarif-demo/blob/0de724b0f9ab86c627e7360e88326a7dc6d2aad8/src/test/java/com/example/shop/arch/SarifReport.java"
     },
     {
       "label": "Module diagram with imported ArchUnit findings",

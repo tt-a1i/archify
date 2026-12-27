@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { DESKTOP_READER_DIAGRAM_WIDTH, meetsDesktopReadabilityFloor, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
@@ -34,8 +33,20 @@ export const layout = {
 };
 export const diagramAreaTop = layout.stageY + layout.stageH + 22;
 // Every route search, including nested validation probes, must see the
-// same column centers. Isolate alternate measurements per compile.
-const columns = new AsyncLocalStorage();
+// same column centers. Isolate alternate measurements per compile with a
+// synchronous stack (no node:async_hooks dependency).
+const columnStack = [];
+const columns = {
+  getStore: () => (columnStack.length ? columnStack[columnStack.length - 1] : undefined),
+  run(store, fn) {
+    columnStack.push(store);
+    try {
+      return fn();
+    } finally {
+      columnStack.pop();
+    }
+  },
+};
 export const stageX = index => columns.getStore()?.sizes[index]?.center ?? layout.leftX + index * layout.colGap;
 export const stageWidth = index => columns.getStore()?.sizes[index]?.width ?? layout.stageW;
 export const hasStageSpace = () => Boolean(columns.getStore()?.expanded);

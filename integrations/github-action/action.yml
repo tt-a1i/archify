@@ -1,9 +1,13 @@
 name: archify-action
-description: Compare Architecture JSON, check changes in source dependencies and complexity, and update a pull request report.
+author: 'tt-a1i'
+description: 'Official tt-a1i/archify (https://archify.si): auto/compare/code-analysis PR diffs (ts/py/java/kotlin) & fail-on-drift.'
+branding:
+  icon: 'git-pull-request'
+  color: 'blue'
 
 inputs:
   mode:
-    description: 'auto, compare, or code-analysis'
+    description: 'Execution mode: auto, compare, or code-analysis.'
     default: auto
   base-diagram:
     description: Workspace-relative base Architecture JSON file. Use with head-diagram.
@@ -18,7 +22,7 @@ inputs:
   analysis-path:
     description: Source directory in Git. Enables Code Analysis in auto mode. Defaults to . in code-analysis mode.
   language:
-    description: 'Bundled Code Analysis adapter (ts for JavaScript and TypeScript, py, java, or kotlin).'
+    description: 'Bundled Code Analysis adapter: ts (JS/TS), py, java, or kotlin.'
     default: ts
   preset:
     description: 'SVG preset (classic, signal-flow, blueprint, editorial, sketch, pastel, playbook, notebook).'
@@ -34,6 +38,9 @@ inputs:
   comment-id:
     description: Stable identifier for this report. Use different IDs for independent jobs.
     default: architecture
+  publish-pr-artifacts:
+    description: 'Publish lightweight zero-source Delta HTML to GitHub PR Artifacts: auto, true, or false.'
+    default: 'auto'
   fail-on-drift:
     description: Fail after reporting diagram regressions, new warnings or errors, or undeclared dependencies.
     default: 'false'
@@ -65,6 +72,12 @@ outputs:
   drift-status:
     description: 'clean, drift, skipped, or error.'
     value: ${{ steps.archify.outputs.drift-status }}
+  pr-artifacts-published:
+    description: 'true if at least one Delta HTML was published to GitHub PR Artifacts, otherwise false.'
+    value: ${{ steps.archify.outputs.pr-artifacts-published }}
+  pr-artifact-urls:
+    description: JSON array of published GitHub PR Artifact URLs.
+    value: ${{ steps.archify.outputs.pr-artifact-urls }}
 
 runs:
   using: composite
@@ -85,6 +98,7 @@ runs:
         INPUT_PREVIEW_BASE_URL: ${{ inputs.preview-base-url }}
         INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
         INPUT_COMMENT_ID: ${{ inputs.comment-id }}
+        INPUT_PUBLISH_PR_ARTIFACTS: ${{ inputs.publish-pr-artifacts }}
         INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
         INPUT_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}

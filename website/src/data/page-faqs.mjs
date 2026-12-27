@@ -625,6 +625,102 @@ export const pageFaqs = {
       ],
     },
   ],
+  'cases/fastapi-dependency-injection': [
+    {
+      question: [
+        'Why does FastAPI maintain three separate AsyncExitStacks per HTTP request?',
+        '为什么 FastAPI 在单次 HTTP 请求中要维护三层独立的 AsyncExitStack？',
+      ],
+      answer: [
+        'At commit 48f3584, fastapi_middleware_astack closes uploaded form bodies outside route dispatch, fastapi_function_astack exits right after the endpoint returns before sending the response, and fastapi_inner_astack stays open until response streaming finishes so request-scoped yield dependencies remain alive.',
+        '在固定提交 48f3584 中，fastapi_middleware_astack 负责在路由外关闭上传表单体，fastapi_function_astack 在端点返回后、发送响应前退出，fastapi_inner_astack 则维持到流式响应发送完成，保证请求级 yield 依赖不会提前销毁。',
+      ],
+    },
+    {
+      question: [
+        'What happens if a FastAPI yield dependency swallows an exception without re-raising?',
+        '如果 FastAPI 的 yield 依赖吞掉异常且未重新抛出，会发生什么？',
+      ],
+      answer: [
+        'In fastapi/routing.py (L160-176), if a request-scoped yield dependency suppresses an exception and leaves response completion unfinished, response_awaited stays False and FastAPI raises FastAPIError. Suppression inside function_stack before response assignment raises UnboundLocalError instead, and suppression after response completion runs after response_awaited is already True.',
+        '在 fastapi/routing.py（L160-176）中，若 request_stack 内的 yield 依赖吞掉异常并导致响应未完成，response_awaited 会保持为 False 并抛出 FastAPIError；但若 function_stack 依赖在 response 赋值前吞掉异常，会先在 L166 触发 UnboundLocalError，而响应完成后再吞掉内层清理异常时 response_awaited 已为 True。',
+      ],
+    },
+    {
+      question: [
+        'How does FastAPI cache nested Depends() calls within a single request?',
+        'FastAPI 如何在单次请求内缓存嵌套的 Depends() 调用？',
+      ],
+      answer: [
+        'solve_dependencies() keys its per-request dependency_cache by _get_cache_key(): a tuple of (dependant.call, sorted OAuth scopes if used, computed scope). Passing use_cache=False bypasses lookup and re-invokes the dependency.',
+        'solve_dependencies() 使用 _get_cache_key() 作为请求内 dependency_cache 的键，由 (dependant.call、按需排序的 OAuth scopes、computed scope) 组成；传入 use_cache=False 会绕过缓存重新调用。',
+      ],
+    },
+  ],
+  'cases/vllm-paged-attention-scheduler': [
+    {
+      question: [
+        'Does vLLM v1 swap KV-cache blocks to CPU memory on preemption?',
+        'vLLM v1 在发生抢占时会把 KV-Cache 块换出到 CPU 内存吗？',
+      ],
+      answer: [
+        'No. At pinned commit cde8b75, Scheduler._preempt_request() frees the victim’s GPU blocks directly, resets num_computed_tokens to 0, sets RequestStatus.PREEMPTED, and prepends it to self.waiting for recomputation (separate external KV connectors excepted).',
+        '不会。在固定提交 cde8b75 中，Scheduler._preempt_request() 直接释放牺牲者的 GPU 块、将 num_computed_tokens 归零、标记 RequestStatus.PREEMPTED 并插回 waiting 队首等待重算（外部 KV 连接器另论）。',
+      ],
+    },
+    {
+      question: [
+        'How does vLLM’s BlockPool manage uncached vs prefix-cached free blocks?',
+        'vLLM 的 BlockPool 如何同时管理未缓存块与前缀缓存空闲块？',
+      ],
+      answer: [
+        'BlockPool.free_blocks() shares one free_block_queue with asymmetric insertion: uncached blocks (block_hash is None) are prepended (LIFO for GPU locality, evicted first), while prefix-cached blocks are appended (FIFO LRU, evicted last).',
+        'BlockPool.free_blocks() 在同一条 free_block_queue 中采用非对称入队：无哈希未缓存块头插（LIFO 优先复用、先淘汰），前缀缓存块尾插（FIFO LRU 后淘汰）。',
+      ],
+    },
+    {
+      question: [
+        'Why does vLLM cap full-prompt prefix cache hits at prompt_length - 1?',
+        '为什么 vLLM 会把全命中前缀缓存长度封顶在 prompt_length - 1？',
+      ],
+      answer: [
+        'KVCacheManager.get_computed_blocks() calls request.get_max_cache_hit_length() so the final prompt token is always recomputed to produce logits. Because allocate_slots() requires block-size alignment, this can recompute the trailing block.',
+        'KVCacheManager.get_computed_blocks() 调用 request.get_max_cache_hit_length()，确保末尾 prompt token 一定会重新计算以输出 logits；由于 allocate_slots() 要求块对齐，这可能会触发末尾整块重算。',
+      ],
+    },
+  ],
+  'cases/ragflow-document-chunking-pipeline': [
+    {
+      question: [
+        'Does current RAGFlow still run ingestion in Python rag/svr/task_executor.py?',
+        '当前版本的 RAGFlow 是否仍在 Python 的 rag/svr/task_executor.py 中执行摄取？',
+      ],
+      answer: [
+        'No. At pinned commit 99b7142, the top-level rag/ directory is gone; document parsing, chunking, tokenization, and hybrid retrieval live in Go under internal/ingestion/, internal/engine/, and internal/service/nlp/ using embedded canvas DSL templates.',
+        '不是。在固定提交 99b7142 中，顶层已无 rag/ 目录；解析模板、切分、分词与混合检索已迁入 Go 的 internal/ingestion/、internal/engine/ 与 internal/service/nlp/，基于内嵌 Canvas DSL 驱动。',
+      ],
+    },
+    {
+      question: [
+        'How does RAGFlow apply vector_similarity_weight across Elasticsearch vs Infinity?',
+        'RAGFlow 如何在 Elasticsearch 与 Infinity 等引擎间应用 vector_similarity_weight？',
+      ],
+      answer: [
+        'In internal/service/nlp/retrieval.go (L948-986), only EngineInfinity forwards caller weights in buildInfinityFusionExpr(). Other backends use fixed esFusionWeights = "0.001,1" for initial recall, then RerankStandard() applies tkWeight = 1-vw and vtWeight = vw.',
+        '在 internal/service/nlp/retrieval.go（L948-986）中，仅 EngineInfinity 会把调用方真实权重传给 buildInfinityFusionExpr()；其他后端首轮召回固定使用 esFusionWeights = "0.001,1"，再由 RerankStandard() 按 tkWeight = 1-vw 与 vtWeight = vw 重排。',
+      ],
+    },
+    {
+      question: [
+        'How does RAGFlow keep canvas-debug ingestion dry-runs from calling embedding APIs?',
+        'RAGFlow 如何避免画布调试模式误调向量化 API？',
+      ],
+      answer: [
+        'TokenizerComponent.Invoke() in internal/ingestion/component/tokenizer.go (L435-452) embeds chunks only when shouldHaveEmbedding() sees a valid owner (kb_id for document pipelines or memory_id for memory pipelines). Debug runs omit both and stay side-effect free.',
+        'internal/ingestion/component/tokenizer.go（L435-452）中的 TokenizerComponent.Invoke() 仅在存在 kb_id（文档流水线）或 memory_id（记忆流水线）时调用向量化；调试运行不带这两者，因而保持零副作用。',
+      ],
+    },
+  ],
   'mermaid-editor': [
     {
       question: [
@@ -642,18 +738,18 @@ export const pageFaqs = {
         '浏览器在线编辑器支持哪些 Mermaid 图型？',
       ],
       answer: [
-        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
-        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
+        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), erDiagram, classDiagram, timeline, and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
+        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）、erDiagram、classDiagram、timeline 和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
       ],
     },
     {
       question: [
-        'Can I export editable .excalidraw files or standalone SVGs for free?',
-        '可以免费导出可编辑的 .excalidraw 文件或独立 SVG 吗？',
+        'Can I edit diagrams visually and export editable HTML or .excalidraw for free?',
+        '可以在浏览器里直接拖拽微调，并免费导出可编辑 HTML 或 .excalidraw 吗？',
       ],
       answer: [
-        'Yes. Every export runs locally in your browser with no account or server upload: download standalone SVGs with embedded Archify preset variables (all 8 presets including sketch, pastel, playbook, and notebook), export native .excalidraw scenes, or copy the Archify JSON IR.',
-        '可以。所有导出均在浏览器本地完成，无需登录或上传：可下载内嵌 Archify 预设变量（含 sketch、pastel、playbook、notebook 等全部 8 套预设）的独立 SVG、导出原生 .excalidraw 场景文件，或复制 Archify JSON IR。',
+        'Yes. Click Interactive Edit (Shift+E) to lazy-load the full Archify Viewer right inside the browser (movable node dragging with snap guides for workflow, lifecycle, erd and class; labels mode for sequence and timeline). Download standalone offline editable .html, .svg, or native .excalidraw scenes locally with zero upload.',
+        '可以。点击「直接编辑 (Shift+E)」即可按需懒加载完整 Archify 查看器（workflow、lifecycle、erd 与 class 支持 movable 拖拽吸附对齐；sequence 与 timeline 保持 labels 模式）。并可免费在本地下载离线可编辑 .html、独立 .svg 或原生 .excalidraw 场景文件，零上传。',
       ],
     },
   ],
@@ -928,8 +1024,8 @@ export const pageFaqs = {
         '这里的开源架构图是真实源码分析还是手绘示意图？',
       ],
       answer: [
-        'All 13 OSS case articles (including Dify, Ollama, Gemini CLI, LangGraph, OpenCode, MCP TS SDK, Codex, n8n, Open WebUI, Cline, Browser-Use, Astron Agent, and Cobra) are independent static source analyses bound to exact 40-character commit SHAs with clickable GitHub permalinks. They are not upstream endorsements or runtime traces.',
-        '全部 13 篇开源案例（涵盖 Dify、Ollama、Gemini CLI、LangGraph、OpenCode、MCP TS SDK、Codex、n8n、Open WebUI、Cline、Browser-Use、Astron Agent 与 Cobra）均为绑定精确 40 位提交 SHA 的独立静态源码分析，附可点击 GitHub 永久链接，不代表上游背书，也不是运行时 trace。',
+        'All 16 OSS case articles (including Dify, Ollama, Gemini CLI, LangGraph, OpenCode, MCP TS SDK, Codex, n8n, Open WebUI, Cline, Browser-Use, Astron Agent, and Cobra) are independent static source analyses bound to exact 40-character commit SHAs with clickable GitHub permalinks. They are not upstream endorsements or runtime traces.',
+        '全部 16 篇开源案例（涵盖 Dify、Ollama、Gemini CLI、LangGraph、OpenCode、MCP TS SDK、Codex、n8n、Open WebUI、Cline、Browser-Use、Astron Agent 与 Cobra）均为绑定精确 40 位提交 SHA 的独立静态源码分析，附可点击 GitHub 永久链接，不代表上游背书，也不是运行时 trace。',
       ],
     },
     {
@@ -948,8 +1044,8 @@ export const pageFaqs = {
         '能否在不安装任何工具的情况下先用自己的图试用 Archify？',
       ],
       answer: [
-        'Yes. Open /mermaid-editor in any browser and paste a Mermaid flowchart/graph, sequenceDiagram, or stateDiagram-v2. It runs Archify’s native deterministic layout engine 100% client-side with zero upload, 8 presets (4 hand-drawn), SVG download, and .excalidraw export.',
-        '可以。直接在浏览器打开 /mermaid-editor 并粘贴 Mermaid flowchart/graph、sequenceDiagram 或 stateDiagram-v2，即可 100% 纯前端零上传运行 Archify 原生确定性布局引擎，支持 8 套预设（4 手绘）、SVG 下载与 .excalidraw 导出。',
+        'Yes. Open /mermaid-editor in any browser and paste a Mermaid flowchart/graph, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline. It runs Archify’s native deterministic layout engine 100% client-side with zero upload, 8 presets (4 hand-drawn), SVG download, and .excalidraw export.',
+        '可以。直接在浏览器打开 /mermaid-editor 并粘贴 Mermaid flowchart/graph、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline，即可 100% 纯前端零上传运行 Archify 原生确定性布局引擎，支持 8 套预设（4 手绘）、SVG 下载与 .excalidraw 导出。',
       ],
     },
     {
@@ -1234,8 +1330,8 @@ export const pageFaqs = {
         '不安装任何东西也能免费体验 Archify 画流程图吗？',
       ],
       answer: [
-        'Yes. Open https://archify.si/mermaid-editor in any browser to paste a Mermaid flowchart, sequenceDiagram, or stateDiagram-v2, switch between 8 presets (4 hand-drawn), and download SVG or .excalidraw 100% client-side. Install the full Archify Skill (Apache-2.0) to unlock plain-language authoring, offline Shift+E Direct Edit, and real-browser layout checks.',
-        '可以。在任意浏览器打开 https://archify.si/mermaid-editor，粘贴 Mermaid flowchart、sequenceDiagram 或 stateDiagram-v2，即可纯前端切换 8 套预设（含 4 套手绘风）并下载 SVG 或 .excalidraw。安装完整 Archify Skill（Apache-2.0）可解锁自然语言出图、离线 Shift+E 拖拽微调与真实浏览器检查。',
+        'Yes. Open https://archify.si/mermaid-editor in any browser to paste a Mermaid flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline, switch between 8 presets (4 hand-drawn), and use Shift+E Direct Edit and download editable HTML, SVG or .excalidraw 100% client-side. Install the full Archify Skill (Apache-2.0) to unlock plain-language authoring and real-browser layout checks.',
+        '可以。在任意浏览器打开 https://archify.si/mermaid-editor，粘贴 Mermaid flowchart、sequenceDiagram、stateDiagram-v2、erDiagram、classDiagram 或 timeline，即可纯前端切换 8 套预设（含 4 套手绘风）、使用 Shift+E 微调并下载可编辑 HTML、SVG 或 .excalidraw。安装完整 Archify Skill（Apache-2.0）可解锁自然语言出图与真实浏览器检查。',
       ],
     },
     {
@@ -1272,12 +1368,12 @@ export const pageFaqs = {
     },
     {
       question: [
-        'Does the online /mermaid-editor support erDiagram on v3.4.0?',
-        'v3.4.0 版本的在线 /mermaid-editor 支持 erDiagram 吗？',
+        'Does the online /mermaid-editor support erDiagram?',
+        '在线 /mermaid-editor 支持 erDiagram 吗？',
       ],
       answer: [
-        'On current stable main (v3.4.0), the hosted /mermaid-editor converts flowchart/graph, sequenceDiagram, and stateDiagram-v2. To generate native erd database diagrams today, install the full archify Skill in Claude Code, Codex, or Cursor and pass your SQL, Prisma, or ORM schema.',
-        '在当前稳定版 main（v3.4.0）上，托管的 /mermaid-editor 支持 flowchart/graph、sequenceDiagram 与 stateDiagram-v2。如需立刻生成原生 erd 数据库关系图，请在 Claude Code、Codex 或 Cursor 中安装完整 archify Skill 并传入 SQL、Prisma 或 ORM Schema。',
+        'Yes. Paste erDiagram into /mermaid-editor to render it locally, adjust tables with Shift+E and export editable HTML.',
+        '支持。在 /mermaid-editor 中粘贴 erDiagram 即可本地渲染，用 Shift+E 调整表格并导出可编辑 HTML。',
       ],
     },
     {

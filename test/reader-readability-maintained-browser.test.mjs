@@ -97,6 +97,7 @@ test('declared wide synthetic reader preserves geometry and reaches edge/node re
           return {
             active: Archify.readerLayout.active(), receipt: Archify.readerLayout.receipt(),
             layout: html.getAttribute('data-reader-layout'), overflow: html.getAttribute('data-reader-overflow'),
+            oneScreen: html.getAttribute('data-onescreen') === 'true',
             readerFit: svg.getAttribute('data-reader-fit'), minText: svg.getAttribute('data-reader-min-text'),
             geometry: ['viewBox', 'width', 'height'].map(function (name) { return svg.getAttribute(name); }),
             edgeCount: edge.length, nodeCount: node.length,
@@ -105,16 +106,14 @@ test('declared wide synthetic reader preserves geometry and reaches edge/node re
             edgeFinite: edge.length > 0 && edge.every(Number.isFinite),
             nodeFinite: node.length > 0 && node.every(Number.isFinite),
             overflowX: Math.max(html.scrollWidth, document.body.scrollWidth) > innerWidth,
-            // Bottom notes, index, and the page colophon sit below the fold by design.
-            overflowY: Math.max(html.scrollHeight, document.body.scrollHeight) - (html.getAttribute('data-reader-rail') === 'bottom'
-              ? document.getElementById('reader-rail').getBoundingClientRect().height + parseFloat(getComputedStyle(document.getElementById('reader-rail')).marginTop)
-              : 0) - (function () {
+            // The page colophon may sit below the fold on non-one-screen pages.
+            overflowY: Math.max(html.scrollHeight, document.body.scrollHeight) - (html.getAttribute('data-onescreen') === 'true' ? 0 : (function () {
               var footer = document.querySelector('.page-feedback');
               if (!footer || footer.hidden) return 0;
               var style = getComputedStyle(footer);
               if (style.display === 'none') return 0;
               return footer.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
-            })() > innerHeight + 1,
+            })()) > innerHeight + 1,
             theme: html.getAttribute('data-theme'), motion: html.getAttribute('data-motion'),
             motionMode: Archify.motionGovernor.mode(), detailLevel: container.getAttribute('data-detail-level'),
             cameraScale: camera.scale, cameraMode: camera.mode,
@@ -154,7 +153,9 @@ test('declared wide synthetic reader preserves geometry and reaches edge/node re
           assert.ok(state.chromeIntersectionArea <= 0, JSON.stringify(state));
           assert.equal(state.geometry[0], '0 0 1428 706');
           if (state.overflowY) assert.equal(state.overflow, 'authored', JSON.stringify(state));
-          if (width === 1440) assert.ok(state.receipt.width >= 1294, JSON.stringify(state));
+          // One-screen mode keeps the colophon inside 100dvh, trading ~5%
+          // width for zero scroll while still staying above the 7.5px floor.
+          if (width === 1440) assert.ok(state.receipt.width >= (state.oneScreen ? 1200 : 1294), JSON.stringify(state));
           await stable();
           assert.deepEqual(await snapshot(), state, `${width}x${height} ${theme}: unstable reader`);
         }

@@ -12,8 +12,9 @@ import {
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, stableValueKey, workflowEdgeName,
-  workflowEdgeStrokeWidth, workflowLabelWidth,
+  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, WORKFLOW_CRAFT_EDGE_HEIGHT,
+  canonicalWorkflowGroups, groupFrame,
+  resolvedNodeGroup, stableValueKey, workflowEdgeName, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { nestedReturnPoints } from './workflow-return-fan.mjs';
@@ -256,7 +257,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const horizontal = from.cy === to.cy;
     const axis = horizontal ? 1 : 0;
     const direction = Math.sign(horizontal ? to.cx - from.cx : to.cy - from.cy);
-    const gap = Math.max(HARD_ROUTE_RHYTHM.interior,
+    const gap = Math.max(layout.craft && !horizontal ? 28 : HARD_ROUTE_RHYTHM.interior,
       3.5 * (workflowEdgeStrokeWidth(edge) + workflowEdgeStrokeWidth(other)));
     function plan(relation, a, b, offset) {
       const fromSide = defaultFromSide(a, b);
@@ -364,7 +365,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (y <= lastLaneBottom || y !== endY || points[i - 1][1] >= y || points[i + 2][1] >= y) continue;
       const label = candidateLabelRect(edge, points);
       const [lx, ly] = labelPoint({ labelSegment: i }, points);
-      if (lx !== label.lx || ly !== label.ly) continue;
+      const craftCentered = layout.craft && lx === label.lx && ly + 13 === label.ly;
+      if (!craftCentered && (lx !== label.lx || ly !== label.ly)) continue;
 
       const clearTop = lastLaneBottom + (workflow.layout?.mode === 'auto' ? 10 : 4);
       const delta = Math.max(0, clearTop - label.y);
@@ -560,6 +562,31 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }]);
   }
 
+  function verifiedGroupPlacementFix(edgeName, groupId) {
+    const groupIndex = workflow.groups.findIndex(({ id }) => id === groupId);
+    const group = workflow.groups[groupIndex];
+    const members = (candidate) => groupFrame(workflow, candidate).members.join();
+    const columns = Array.from({ length: group.toCol + 1 }, (_, col) => col)
+      .filter((col) => col !== group.fromCol)
+      .sort((a, b) => Math.abs(a - group.fromCol) - Math.abs(b - group.fromCol));
+    for (const fromCol of columns) {
+      const moved = { ...group, fromCol };
+      // An overlapping group can own a newly framed node and hide the absorption.
+      if (members(moved) !== members(group)) continue;
+      const groups = canonicalWorkflowGroups({
+        ...workflow, groups: workflow.groups.map((entry) => (entry === group ? moved : entry)),
+      });
+      // Distinct groups can share a label.
+      if (workflow.nodes.some((node) => (
+        resolvedNodeGroup(workflow, node)?.id !== resolvedNodeGroup({ groups }, node)?.id
+      ))) continue;
+      if (acceptsFix((document) => { document.groups[groupIndex].fromCol = fromCol; })) {
+        return `set fromCol on group "${groupId}" to ${fromCol} so its label clears edge "${edgeName}"`;
+      }
+    }
+    return null;
+  }
+
   function readablePresetVia(edge, from, to, start, end, fromSide, toSide) {
     const preset = edge.route;
     let via;
@@ -635,6 +662,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       delete document.edges[edgeIndex].route;
     })) {
       supportedFixes.push(`remove route from edge "${edgeName}" so readable-v2 can use its verified automatic candidate`);
+    }
+    if (rejection.compositionObstacle?.kind === 'group-label') {
+      const fix = verifiedGroupPlacementFix(edgeName, rejection.compositionObstacle.id);
+      if (fix) supportedFixes.push(fix);
     }
     throwDiagnosticError(message, [{
       code: 'workflow/route-preset-conflict',
@@ -790,6 +821,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // track between the incoming arrow and the departing shaft.
       if (layout.automaticSpacing && scene.edgeSteps.get(left) < workflow.mainPath?.length
           && scene.edgeSteps.get(right) < workflow.mainPath?.length) return HARD_ROUTE_RHYTHM.interior;
+      if (layout.craft && (nodes.get(left.from)?.lane !== nodes.get(left.to)?.lane
+          || nodes.get(right.from)?.lane !== nodes.get(right.to)?.lane)) return 28;
       return 14;
     },
     sideFor: (edge, endpoint) => allocatedPortSides(portOriginals.get(edge) || edge)[endpoint === 'source' ? 'fromSide' : 'toSide'],
@@ -854,7 +887,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
       }
     }
-    for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
+    // A 12px step skips the first 16px slot beside a straight arrival.
+    // Two reciprocal turns need both slots on the same half of the face.
+    const pitch = layoutFeedback.parallelTracks && !verticalSide ? HARD_ROUTE_RHYTHM.interior : TRACK_PITCH_PX;
+    for (let offset = 0; offset <= limit; offset += pitch) {
       tryOffset(offset);
       // Space a departure away from the incoming arrow. On a wide face
       // leave the middle tracks for the handoff and its label. Fall back
@@ -1796,9 +1832,9 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }));
     const automatic = workflow.layout?.mode === 'auto';
     const components = [...nodes.values()];
-    const frames = automatic ? scene.workflowCompositionFrames().filter(frame => frame.kind !== 'group') : [];
+    const frames = (automatic || layout.craft) ? scene.workflowCompositionFrames().filter(frame => frame.kind !== 'group') : [];
     const lanes = frames.filter(frame => frame.kind === 'lane');
-    const gap = LANE_LABEL_GAP;
+    const gap = layout.craft ? 4 : LANE_LABEL_GAP;
     const coversFrame = rect => frames.some(frame => rectsOverlap(rect, frame, gap)
       && (rect.x < frame.x + gap || rect.y < frame.y + gap
         || rect.x + rect.width > frame.x + frame.width - gap
@@ -1810,8 +1846,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const vertical = points[i - 1][0] === x ? points[i - 1] : points[i + 1];
       return segmentIntersectsRect({ start: points[i], end: vertical }, rect);
     });
-    const crowded = rect => automatic && (masksTurn(rect)
-      || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001)));
+    // A small overlap tolerated by validation can hide the entire run
+    // from the source to its first bend. Repair it after routing.
+    const crowded = rect => automatic
+      ? masksTurn(rect) || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001))
+      : layout.craft && rectsOverlap(rect, nodes.get(rect.relation.from)) && masksTurn(rect);
     if (!labels.some(label => coversFrame(label) || crowded(label)
         || routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
     const adjusted = placeAutomaticLabels({
@@ -1819,9 +1858,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       requiresPlacement: crowded, allowsPlacement: rect => !crowded(rect),
       titles: [...sceneLabelObstacles(), ...scene.workflowLegendRects()],
       viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
-      maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
+      maxOwnRouteDistance: layout.craft ? WORKFLOW_CRAFT_EDGE_HEIGHT : EDGE_LABEL_HEIGHT,
+      ownershipMargin: 2, fallbackRing: false,
       canMove: label => independentAutomaticRoute(label.relation) && !hasAuthoredLabelPlacement(label.relation),
-      preferredPositions({ relationIndex, lx, ly, y: top, width, height }) {
+      preferredPositions(label) {
+        const { relationIndex, lx, ly, y: top, width, height } = label;
         const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
         const ascent = ly - top;
         if (layout.columnFrames && automatic && points.length > 2) {
@@ -1832,7 +1873,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
               ? [[x, (y + startY) / 2 + ascent - height / 2]] : [];
           });
         }
-        if (automatic && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
+        if ((automatic || crowded(label)) && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
           // Put a drop caption beside the shaft, centered in the nearest
           // crossed gutter. The anchor is a text baseline, not a center.
           const inline = [], beside = [], inset = [];

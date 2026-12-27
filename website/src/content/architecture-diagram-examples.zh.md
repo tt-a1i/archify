@@ -1,20 +1,20 @@
-# 18+ 真实开源架构图与 10 种原生图型示例库
+# 21+ 真实开源架构图与 10 种原生图型示例库
 
-**一句话结论——去哪里找真正可核验、而非“方框加箭头”演示稿的软件架构图示例？** 本索引汇总了 `archify.si` 上线运行的 **18 篇真实案例文章**（**13 篇固定提交开源源码架构图**、**2 篇深度架构评审专题**、**3 篇已校验工程任务答案**）以及覆盖全部 **10 种原生图型的 16 份 Gallery 成品**——每份均为离线可交互单文件 HTML，并附结构化 JSON 源稿。严格 **`Apache-2.0`** 开源、免登录，可直接联动 [`/mermaid-editor`](mermaid-editor.html) 在线转换。
+**一句话结论——去哪里找真正可核验、而非“方框加箭头”演示稿的软件架构图示例？** 本索引汇总了 `archify.si` 上线运行的 **21 篇真实案例文章**（**16 篇固定提交开源源码架构图**、**2 篇深度架构评审专题**、**3 篇已校验工程任务答案**）以及覆盖全部 **10 种原生图型的 16 份 Gallery 成品**——每份均为离线可交互单文件 HTML，并附结构化 JSON 源稿。严格 **`Apache-2.0`** 开源、免登录，可直接联动 [`/mermaid-editor`](mermaid-editor.html) 在线转换。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
 ## 这些架构图示例为何“可核验”
 
-- **绑定 40 位固定提交 SHA，拒绝泛化臆造：** 13 篇开源架构图均为独立静态源码分析，逐边附固定提交 GitHub 永久链接证据，严格区分直接调用、部署连线与静态未知边界。*（不代表上游维护者背书，也不是线上运行时 trace。）*
+- **绑定 40 位固定提交 SHA，拒绝泛化臆造：** 16 篇开源架构图均为独立静态源码分析，逐边附固定提交 GitHub 永久链接证据，严格区分直接调用、部署连线与静态未知边界。*（不代表上游维护者背书，也不是线上运行时 trace。）*
 - **离线打开且生成后仍可微调：** 任意 HTML 成品均无需后端服务即可打开。按 **`Shift+E`** 进入离线 Direct Edit（**7 类 `movable` 图型**支持磁吸拖拽与多选；**3 类 `labels` 图型**锁定等比坐标仅改文本样式），支持导出 **`.excalidraw`**（查看器与 CLI）以及仅 CLI 提供的可编辑 **`.pptx` Story 演示稿**（`archify story pptx`）。
 - **成品与源稿一一对应：** 每一张交互图都并排公开对应的类型化 JSON IR（`cases/*.json`、`gallery/sources/*.json`），便于直接对照学习。
 
 <span id="oss-cases" class="section-anchor" aria-hidden="true"></span>
 
-## 13 篇固定提交开源项目架构图示例
+## 16 篇固定提交开源项目架构图示例
 
-以下全部 13 个案例均已上线于 `origin/main`，同时提供源码证据文章、离线交互 HTML 与结构化 JSON：
+以下全部 16 个案例同时提供源码证据文章、离线交互 HTML 与结构化 JSON：
 
 | 开源仓库与固定提交 | 剖析焦点 | 在线专题与交互图 | 源 JSON |
 | --- | --- | --- | --- |
@@ -31,6 +31,9 @@
 | `browser-use/browser-use` @ `30dffbb` | Python REPL 子进程组、共享 500 事件缓冲与 CDP 域名守卫 | [阅读 Browser-Use 案例](cases/browser-use-repl-guard.html) · [交互架构图](cases/browser-use-repl-guard.architecture.html) | [JSON](cases/browser-use-repl-guard.architecture.json) |
 | `iflytek/astron-agent` @ `a77c92a` | Console、Agent、Workflow、Knowledge、公开 nginx 绕过路径与可选 Kafka | [阅读 Astron Agent 案例](cases/astron-agent-runtime.html) · [交互架构图](cases/astron-agent-runtime.architecture.html) | [JSON](cases/astron-agent-runtime.architecture.json) |
 | `spf13/cobra` @ `e392f32` | `doc.GenMan` 直接调用方、`fillHeader` 职责与静态未知 `io.Writer` 边界 | [阅读 Cobra 案例](cases/cobra-genman.html) · [交互架构图](cases/cobra-genman.architecture.html) | [JSON](cases/cobra-genman.architecture.json) |
+| `fastapi/fastapi` @ `48f3584` | 依赖注入与清理作用域 | [阅读 FastAPI 案例](cases/fastapi-dependency-injection.html) · [交互架构图](cases/fastapi-dependency-injection.architecture.html) | [JSON](cases/fastapi-dependency-injection.architecture.json) |
+| `vllm-project/vllm` @ `cde8b75` | 分页注意力与调度 | [阅读 vLLM 案例](cases/vllm-paged-attention-scheduler.html) · [交互架构图](cases/vllm-paged-attention-scheduler.architecture.html) | [JSON](cases/vllm-paged-attention-scheduler.architecture.json) |
+| `infiniflow/ragflow` @ `99b7142` | 文档分块流水线 | [阅读 RAGFlow 案例](cases/ragflow-document-chunking-pipeline.html) · [交互架构图](cases/ragflow-document-chunking-pipeline.architecture.html) | [JSON](cases/ragflow-document-chunking-pipeline.architecture.json) |
 
 <span id="ten-types" class="section-anchor" aria-hidden="true"></span>
 
@@ -57,7 +60,7 @@
 
 ## 2 篇深度架构评审与 3 篇已校验任务答案
 
-补齐 [`/cases`](cases.html) 中的全部 **18 篇案例文章**：
+补齐 [`/cases`](cases.html) 中的全部 **21 篇案例文章**：
 
 - **四方 Git PR 实测（`tt-a1i/pr-lens-demo#5` @ `8bcb443e`）：** [Mermaid、draw.io、D2 与 Archify 怎么选？](cases/git-architecture-review.html)——围绕 202 响应语义、幂等锁占位与队列持久化三道代码评审题横向对照。
 - **深度源码专题（`MCO` @ `9f1a1cf`）：** [MCO 运行时源码案例](cases/mco-runtime.html) · [交互架构图](cases/mco-runtime.architecture.html)——输出解码、流式写入与临时目录清理。
@@ -68,8 +71,8 @@
 
 ## 在线体验引擎或为自己的仓库生成架构图
 
-- **免安装浏览器沙盒：** 打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法)，粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）或 `stateDiagram-v2` 子集，直接在浏览器内运行 Archify 原生确定性引擎，支持 8 套预设（4 手绘）、下载 SVG 与导出 `.excalidraw`。
+- **免安装浏览器沙盒：** 打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法)，粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）、`stateDiagram-v2`、`erDiagram`、`classDiagram` 或 `timeline` 子集，直接在浏览器内运行 Archify 原生确定性引擎，支持 8 套预设（4 手绘）、下载可编辑 HTML、SVG 与导出 `.excalidraw`。
 - **本地代码库流程（明确隐私边界）：** 运行 `node <installed-path>/bin/archify.mjs code-analysis prepare . --out ./out/analysis --language ts` 完成 **8 语言零上传、零 Token 静态分析**（含无需 JDK 的 Kotlin）。将 `./out/analysis` 交给 Coding Agent 撰写交互图时，提示词仅发往你配置的模型提供方（私有内网请使用本地 Ollama 或自建 vLLM）。
 - **离线微调与导出：** 在任意独立 HTML 中按 **`Shift+E`**（`localStorage` 可写时按编辑提交保存草稿；`Done` 仅关闭编辑器；关闭前请下载 `.patch.json` 留存，注意它仅用于浏览器侧恢复/导出，不会被 `build --patch` 回放）；查看器或 CLI 导出 `.excalidraw`，可编辑 `.pptx` 演示稿仅通过 CLI `archify story pptx` 导出。
 
-延伸阅读：[在 Cursor 中使用 Archify](cursor-diagrams.html)、[Claude Code / Codex 实战指南](claude-code-codex-diagrams.html)、[五引擎 Docker 基准实测](benchmark.html)、[AI 时序图生成器对比](ai-sequence-diagram.html)、[全部 18 个案例库](cases.html)，以及 [验证作品集（`/gallery`）](gallery.html)。
+延伸阅读：[在 Cursor 中使用 Archify](cursor-diagrams.html)、[Claude Code / Codex 实战指南](claude-code-codex-diagrams.html)、[五引擎 Docker 基准实测](benchmark.html)、[AI 时序图生成器对比](ai-sequence-diagram.html)、[全部 21 个案例库](cases.html)，以及 [验证作品集（`/gallery`）](gallery.html)。

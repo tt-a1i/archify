@@ -1,0 +1,37 @@
+erDiagram
+  tenant {
+    uuid id PK
+    varchar_64_ slug UK
+    varchar_120_ name
+  }
+  workspace {
+    uuid id PK
+    uuid tenant_id FK
+    varchar_120_ title
+  }
+  subscription {
+    uuid id PK
+    uuid tenant_id FK
+    varchar_32_ plan
+  }
+  user_account {
+    uuid id PK
+    varchar_255_ email UK
+  }
+  membership {
+    uuid id PK
+    uuid workspace_id FK
+    uuid user_id FK
+    varchar_32_ role
+  }
+  audit_event {
+    uuid id PK
+    uuid workspace_id FK
+    varchar_64_ action
+  }
+  tenant ||--o{ workspace : "owns"
+  tenant ||--o{ subscription : "billed by"
+  workspace ||--o{ membership : "grants"
+  user_account ||--o{ membership : "joins"
+  workspace ||--o{ audit_event : "records"
+  user_account ||--o{ audit_event : "triggers"

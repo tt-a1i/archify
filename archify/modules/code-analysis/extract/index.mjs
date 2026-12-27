@@ -9,7 +9,7 @@ import * as cppAdapter from './cpp/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fail } from './shared/diagnostics.mjs';
-import { JAVA_BUILD_MARKERS, listFiles } from './shared/files.mjs';
+import { JVM_PROJECT_MARKERS, listFiles } from './shared/files.mjs';
 
 const INVENTORY_ADAPTERS = [tsAdapter, pyAdapter, javaAdapter, kotlinAdapter, goAdapter, rustAdapter];
 const ADAPTERS = [...INVENTORY_ADAPTERS, cAdapter, cppAdapter];
@@ -39,7 +39,7 @@ export function selectAdapter(root, config, requested) {
   // The markerless preference drops the JVM adapters only when a non-JVM
   // language remains; a directory holding only Java and Kotlin sources keeps
   // both and reaches the dominance/ambiguity checks like any other mix.
-  const javaProject = [...JAVA_BUILD_MARKERS, 'settings.gradle', 'settings.gradle.kts'].some((name) => fs.existsSync(path.join(root, name)));
+  const javaProject = JVM_PROJECT_MARKERS.some((name) => fs.existsSync(path.join(root, name)));
   const nonJvm = matched.filter((a) => a !== javaAdapter && a !== kotlinAdapter);
   const withoutJava = matched.length > 1 && !javaProject && nonJvm.length ? nonJvm : matched;
   // A C++ translation-unit selection also covers C translation units from the

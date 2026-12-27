@@ -71,6 +71,6 @@ test('MCO case inventory includes both wrappers and preserves original artifact 
     const file = `cases/mco-runtime.architecture.${extension}`;
     const published = fs.readFileSync(new URL(file, output));
     const original = extension === 'html' ? Buffer.from(stripPublishedArtifactMetadata(published.toString('utf8'))) : published;
-    assert.deepEqual(original, fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)), file);
+    assert.deepEqual(original, fs.readFileSync(new URL(extension === 'html' ? `../.public/${file}` : `../../docs/${file}`, import.meta.url)), file);
   }
 });

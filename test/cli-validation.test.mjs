@@ -540,9 +540,51 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   const plain = run(['validate', 'workflow', input, '--json'], { env: gateEnv });
   const combined = run(['validate', 'workflow', input, '--json', '--with-layout'], { env: gateEnv });
   assert.equal(plain.status, 1, plain.stderr || plain.stdout);
-  assert.equal(JSON.parse(plain.stdout).stage, 'check');
   assert.equal(combined.status, plain.status, combined.stderr || combined.stdout);
-  assert.equal(combined.stdout, plain.stdout);
+  const normalizeOutputLimitReceipt = (stdout, label) => {
+    const receipt = JSON.parse(stdout);
+    assert.equal(receipt.ok, false, `${label}: expected ok=false`);
+    assert.equal(receipt.stage, 'check', `${label}: expected stage=check`);
+    assert.equal(receipt.diagnostics.length, 1, `${label}: expected one diagnostic`);
+    const [entry] = receipt.diagnostics;
+    const { evidence } = entry;
+    assert.equal(entry.code, 'artifact/check-output-limit', label);
+    assert.equal(evidence.systemCode, 'ENOBUFS', label);
+    assert.equal(evidence.limitBytes, 1024, label);
+    assert.ok(
+      Number.isInteger(evidence.receivedBytes) && evidence.receivedBytes > evidence.limitBytes,
+      `${label}: unexpected receivedBytes=${evidence.receivedBytes}`,
+    );
+    assert.equal(
+      entry.message,
+      `The artifact checker exceeded the ${evidence.limitBytes} byte output buffer and was terminated before reporting a verdict (${evidence.receivedBytes} stdout bytes received); the artifact was not judged.`,
+      label,
+    );
+    const exitedCleanlyBeforeKill = evidence.status === 0 && !('signal' in evidence);
+    const terminatedBySigterm = evidence.status === null && evidence.signal === 'SIGTERM';
+    const terminatedOnWindows = process.platform === 'win32'
+      && Number.isInteger(evidence.status) && evidence.status !== 0 && !('signal' in evidence);
+    assert.ok(
+      exitedCleanlyBeforeKill || terminatedBySigterm || terminatedOnWindows,
+      `${label}: unexpected termination evidence ${JSON.stringify(evidence)}`,
+    );
+    const { signal, status, receivedBytes, ...stableEvidence } = evidence;
+    return {
+      ...receipt,
+      diagnostics: [{
+        ...entry,
+        message: entry.message.replace(
+          `(${receivedBytes} stdout bytes received)`,
+          '(<receivedBytes> stdout bytes received)',
+        ),
+        evidence: stableEvidence,
+      }],
+    };
+  };
+  assert.deepEqual(
+    normalizeOutputLimitReceipt(combined.stdout, 'combined'),
+    normalizeOutputLimitReceipt(plain.stdout, 'plain'),
+  );
   assert.deepEqual(fs.readdirSync(validateTemp), [], 'a failed check must leave no temporary files');
 });
 
@@ -891,4 +933,33 @@ test('render rejects an extra positional argument', () => {
 
   assert.notEqual(result.status, 0);
   assert.deepEqual(fs.readdirSync(dir), ['spec.json']);
+});
+
+test('checkerDiagnostics keeps zero-pixel workflow crossing hints logical and preserves manual route hints', async () => {
+  const { checkerDiagnostics } = await import('../archify/bin/cli/runtime.mjs');
+  const checker = {
+    composition: {
+      issues: [
+        { severity: 'error', code: 'composition/proper-crossing', relationship: 'a->b' },
+        { severity: 'error', code: 'composition/ambiguous-corridor', relationship: 'c->d' },
+      ],
+    },
+  };
+  const zeroPixel = Buffer.from(JSON.stringify({ edges: [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }] }));
+  const logical = checkerDiagnostics(checker, { type: 'workflow', specification: zeroPixel });
+  for (const entry of logical) {
+    const text = entry.supportedFixes.join(' ');
+    assert.doesNotMatch(text, /\b(via|route|channelX|channelY)\b/);
+  }
+  assert.match(logical[0].supportedFixes[0], /lanes/);
+  assert.match(logical[0].supportedFixes[0], /keep normal steps out of exception lanes/);
+  assert.match(logical[1].supportedFixes[0], /columns|lanes/);
+
+  for (const manualEdge of [{ from: 'a', to: 'b', via: [[10, 20]] }, { from: 'a', to: 'b', channelX: 120 }, { from: 'a', to: 'b', channelY: 80 }]) {
+    const pinned = checkerDiagnostics(checker, { type: 'workflow', specification: JSON.stringify({ edges: [manualEdge] }) });
+    for (const entry of pinned) assert.match(entry.supportedFixes.join(' '), /via\/route\/channelX\/channelY/);
+  }
+
+  const fallback = checkerDiagnostics(checker, { type: 'architecture', specification: zeroPixel });
+  for (const entry of fallback) assert.match(entry.supportedFixes.join(' '), /via\/route\/channelX\/channelY/);
 });

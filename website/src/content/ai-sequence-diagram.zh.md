@@ -83,4 +83,4 @@
 
 > Use Archify to generate an interactive `sequence` diagram for [OAuth2 PKCE / cache-aside / webhook retry] with explicit participants, return arrows, and failure branches. Do not invent undocumented retries or timeouts. Run `finalize` with real-browser checks and save both the typed JSON and standalone HTML. Remind reviewers that offline `Shift+E` Direct Edit runs in `labels` mode for sequence diagrams (keeping lifeline columns aligned).
 
-延伸阅读：[Mermaid 替代方案](mermaid-alternative.html)、[五引擎完整基准测试](benchmark.html)、[18+ 真实架构图示例库](architecture-diagram-examples.html)，以及 [Cursor 指南](cursor-diagrams.html) 和 [Claude Code / Codex 实战](claude-code-codex-diagrams.html)。
+延伸阅读：[Mermaid 替代方案](mermaid-alternative.html)、[五引擎完整基准测试](benchmark.html)、[21+ 真实架构图示例库](architecture-diagram-examples.html)，以及 [Cursor 指南](cursor-diagrams.html) 和 [Claude Code / Codex 实战](claude-code-codex-diagrams.html)。

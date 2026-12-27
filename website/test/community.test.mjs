@@ -119,44 +119,56 @@ test('community sponsors: homepage strip anchor resolves and sponsor links discl
   assert.ok(ambassadorRel.includes('noopener'), 'Devin Ambassador mark must use rel="noopener"');
   assert.ok(!ambassadorRel.includes('sponsored'), 'Devin Ambassador mark must not imply paid sponsorship');
 
-  const expectedPaidHrefs = paid.map((link) => attr(link, 'href'));
-  const cases = [
-    { file: 'index.html', moreHref: 'community.html#sponsors', ariaLabel: 'Partners and sponsors', yuzuLabel: 'Yuzuapi' },
-    { file: 'zh.html', moreHref: 'zh/community.html#sponsors', ariaLabel: '合作伙伴与赞助', yuzuLabel: '柚子API（Yuzuapi）' },
-  ];
-  for (const { file, moreHref, ariaLabel, yuzuLabel } of cases) {
+  const communityPaidHrefs = [...new Set(paid.map((link) => attr(link, 'href')))];
+  for (const [file, expectedMoreHref, expectedLang] of [
+    ['index.html', 'community.html#sponsors', 'en'],
+    ['zh.html', 'zh/community.html#sponsors', 'zh'],
+  ]) {
     const homeDom = parse(fs.readFileSync(path.join(dist, file), 'utf8'));
     const strip = elements(homeDom, 'section').find((node) => hasClass(node, 'sponsors-strip'));
     assert.ok(strip, `${file}: homepage must render the compact sponsors strip`);
-    assert.equal(attr(strip, 'aria-label'), ariaLabel, `${file}: sponsors strip aria-label must match locale`);
+    assert.equal(
+      attr(strip, 'aria-label'),
+      expectedLang === 'zh' ? '合作伙伴与赞助' : 'Partners and sponsors',
+      `${file}: strip aria-label must match locale`,
+    );
 
-    const more = elements(strip, 'a').filter((node) => hasClass(node, 'strip-more'));
-    assert.equal(more.length, 1, `${file}: strip must render one details link`);
-    assert.equal(attr(more[0], 'href'), moreHref, `${file}: details link must point to the localized #sponsors section`);
+    const more = elements(strip, 'a').find((node) => hasClass(node, 'strip-more'));
+    assert.ok(more, `${file}: strip must retain the .strip-more link`);
+    assert.equal(attr(more, 'href'), expectedMoreHref, `${file}: .strip-more must route to ${expectedMoreHref}`);
 
-    const items = elements(strip, 'a').filter((node) => hasClass(node, 'strip-item'));
-    const stripAmbassador = items.filter((node) => hasClass(node, 'strip-featured'));
-    assert.equal(stripAmbassador.length, 1, `${file}: strip must render the featured Devin Ambassador item`);
-    assert.equal(attr(stripAmbassador[0], 'href'), 'https://devin.ai', `${file}: Devin Ambassador must link directly to https://devin.ai`);
-    assert.equal(attr(stripAmbassador[0], 'target'), '_blank', `${file}: Devin Ambassador must open externally`);
-    const stripAmbassadorRel = (attr(stripAmbassador[0], 'rel') || '').split(/\s+/).filter(Boolean);
-    assert.ok(stripAmbassadorRel.includes('noopener') && stripAmbassadorRel.includes('noreferrer'),
-      `${file}: Devin Ambassador must use rel="noopener noreferrer"`);
-    assert.ok(!stripAmbassadorRel.includes('sponsored'), `${file}: Devin Ambassador must not imply paid sponsorship`);
+    const brandLinks = elements(strip, 'a').filter((node) => hasClass(node, 'strip-item'));
+    assert.equal(brandLinks.length, 1 + communityPaidHrefs.length, `${file}: strip must link Devin and every paid sponsor`);
 
-    const stripPaid = items.filter((node) => !hasClass(node, 'strip-featured'));
+    const [stripAmbassador, ...stripPaid] = brandLinks;
+    assert.equal(attr(stripAmbassador, 'href'), 'https://devin.ai', `${file}: Devin strip item must link directly to https://devin.ai`);
+    assert.equal(attr(stripAmbassador, 'target'), '_blank', `${file}: Devin strip item must open externally`);
+    const stripAmbassadorRel = (attr(stripAmbassador, 'rel') || '').split(/\s+/).filter(Boolean);
+    assert.ok(stripAmbassadorRel.includes('noopener'), `${file}: Devin strip item must include rel="noopener"`);
+    assert.ok(stripAmbassadorRel.includes('noreferrer'), `${file}: Devin strip item must include rel="noreferrer"`);
+    assert.ok(!stripAmbassadorRel.includes('sponsored'), `${file}: Devin strip item must not imply paid sponsorship`);
+
     assert.deepEqual(
-      stripPaid.map((node) => attr(node, 'href')),
-      expectedPaidHrefs,
-      `${file}: paid sponsor strip items must link directly to their outbound UTM/referral URLs in order`,
+      stripPaid.map((link) => attr(link, 'href')),
+      communityPaidHrefs,
+      `${file}: paid strip items must link directly to the exact outbound sponsor URLs in community.html#sponsors`,
     );
     for (const link of stripPaid) {
-      assert.equal(attr(link, 'target'), '_blank', `${file}: paid sponsor strip item must open externally`);
+      assert.equal(attr(link, 'target'), '_blank', `${file}: paid strip item must open externally`);
       const rel = (attr(link, 'rel') || '').split(/\s+/).filter(Boolean);
-      assert.ok(rel.includes('noopener') && rel.includes('noreferrer') && rel.includes('sponsored'),
-        `${file}: paid sponsor strip item must use rel="noopener noreferrer sponsored"`);
+      assert.ok(rel.includes('noopener'), `${file}: paid strip item must include rel="noopener"`);
+      assert.ok(rel.includes('noreferrer'), `${file}: paid strip item must include rel="noreferrer"`);
+      assert.ok(rel.includes('sponsored'), `${file}: paid strip item must include rel="sponsored"`);
     }
-    const yuzuText = elements(stripPaid.at(-1), 'span')[0]?.childNodes?.map((child) => child.value || '').join('').trim();
-    assert.equal(yuzuText, yuzuLabel, `${file}: localized Yuzuapi label must match locale`);
+    const yuzuLink = stripPaid.find((link) => (attr(link, 'href') || '').includes('yuzuapi.com'));
+    assert.ok(yuzuLink, `${file}: paid strip items must include Yuzuapi`);
+    const yuzuLabel = expectedLang === 'zh' ? '柚子API（Yuzuapi）' : 'Yuzuapi';
+    assert.equal(
+      attr(yuzuLink, 'aria-label'),
+      expectedLang === 'zh' ? `${yuzuLabel}（在新标签页打开）` : `${yuzuLabel} (opens in new tab)`,
+      `${file}: Yuzuapi aria-label must match locale`,
+    );
+    const yuzuText = elements(yuzuLink, 'span').map((span) => (span.childNodes || []).map((c) => c.value || '').join('')).join('').trim();
+    assert.equal(yuzuText, yuzuLabel, `${file}: Yuzuapi visible label must match locale`);
   }
 });

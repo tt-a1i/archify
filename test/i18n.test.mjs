@@ -76,6 +76,14 @@ test('explicit en, zh-CN, and ko preserve complete authored field inventories ac
       const locale = candidate.document.meta.locale;
       const result = await run(type, candidate.document);
       assert.equal(result.status, 0, `${type}/${locale}: ${result.stderr || result.stdout}`);
+      if (type === 'architecture') {
+        const { components, boundaries } = candidate.document;
+        const tags = components.map(c => c.tag).filter(Boolean);
+        assert.ok(tags.length && boundaries?.length, 'exercise both tags and frame titles');
+        for (const text of [...tags, ...boundaries.map(b => b.label)]) {
+          assert.ok(candidate.authored.includes(text) && result.html.includes(`>${text}</text>`), text);
+        }
+      }
       assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
       assert.match(result.html, new RegExp(`<svg\\b[^>]*\\blang="${locale}"`));
       assert.match(result.html, new RegExp(`"locale":"${locale}"`));
@@ -222,8 +230,8 @@ test('a previously unsupported locale localizes renderer-owned output once meta.
     assert.match(result.html, /<svg\b[^>]*\blang="fr"/, type);
     assert.match(result.html, /<text\b[^>]*>Légende<\/text>/, `${type}: covered key did not localize`);
     assert.match(result.html, />Exporter le diagramme</, `${type}: covered key did not localize`);
-    // A missing outline label falls back to the canonical English message.
-    assert.match(result.html, />Node index</, `${type}: uncovered key did not fall back to English`);
+    // A missing finder label falls back to the canonical English message.
+    assert.match(result.html, /aria-label="Find a node"/, `${type}: uncovered key did not fall back to English`);
     assert.match(
       result.stderr,
       new RegExp(`meta\\.locale "fr" resolves ${report.coveredKeys}/${report.totalKeys} renderer-owned messages \\(\\d+%\\) from ${report.coveredKeys} meta\\.translations entries; ${report.totalKeys - report.coveredKeys} fall back to English`),
@@ -538,7 +546,7 @@ test('enrolling a catalog is a data-only change and works from an unrelated work
   const french = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/locales/fr.json'), 'utf8'));
   // Drop a known key so this fixture exercises partial-coverage disclosure
   // independently of future changes to the example catalog.
-  delete french['viewer.rail.show'];
+  delete french['viewer.nav.find'];
   fs.writeFileSync(path.join(packageRoot, 'locales/fr.json'), JSON.stringify(french));
   const manifestPath = path.join(packageRoot, 'locales/manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -576,6 +584,14 @@ test('every Viewer message reference resolves through the shared catalog', () =>
     !key.endsWith('.') && !keys.has(key) && !(keys.has(`${key}.one`) && keys.has(`${key}.other`))
   ));
   assert.deepEqual(unresolved, []);
+});
+
+test('bundled WebM menu hints and recording messages do not promise a fixed duration', () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const key of ['viewer.export.motion6s', 'viewer.export.recording']) {
+      assert.doesNotMatch(translateMessage(locale, key), /\p{Nd}/u, `${locale}: ${key}`);
+    }
+  }
 });
 
 test('every supported catalog is complete and preserves interpolation variables', () => {
@@ -648,8 +664,6 @@ for (const locale of ['fr', 'pt', 'de', 'it']) {
       'viewer.preset.badge.signalFlow': 'SIGNAL FLOW',
       'viewer.nav.radar.short': 'MAP',
       'viewer.nav.level.map': 'MAP',
-      'viewer.nav.lens.short': 'LENS',
-      'viewer.nav.route.short': 'ROUTE',
       'viewer.nav.read': 'READ',
       'viewer.nav.level.read': 'READ',
       'viewer.nav.level.full': 'FULL',
@@ -666,41 +680,16 @@ test('runtime labels stay localized after composition', () => {
   assert.equal(translateMessage('zh-CN', 'viewer.passport.relationship.connectsFrom'), '连接自');
   assert.equal(translateMessage('zh-CN', 'viewer.nav.level.auto'), '自动');
 
-  const zhHops = translateCount('zh-CN', 'viewer.route.hop', 2);
-  assert.equal(
-    translateMessage('zh-CN', 'viewer.finder.result.routeTarget', { label: '终点', links: zhHops }),
-    '选择终点作为路径终点，2 跳',
-  );
-  const enHop = translateCount('en', 'viewer.route.overview.hop', 1);
-  const enNode = translateCount('en', 'viewer.route.overview.node', 2);
-  assert.equal(
-    translateMessage('en', 'viewer.route.overview.status', { nodes: enNode, hops: enHop }),
-    '2 nodes · 1 step · shortest path',
-  );
-
   assert.equal(translateMessage('ko', 'viewer.kind.backend'), '백엔드');
   assert.equal(translateMessage('ko', 'viewer.kind.decision'), '판단');
   assert.equal(translateMessage('ko', 'viewer.passport.relationship.connectsFrom'), '연결 출처');
   assert.equal(translateMessage('ko', 'viewer.nav.level.auto'), '자동');
-  const koHops = translateCount('ko', 'viewer.route.hop', 2);
-  assert.equal(
-    translateMessage('ko', 'viewer.finder.result.routeTarget', { label: '도착', links: koHops }),
-    '도착을(를) 경로 도착점으로 선택, 홉 2개',
-  );
 });
 
 test('Share Card and export failures use catalog messages instead of fixed English', () => {
   assert.equal(
-    translateCount('zh-CN', 'viewer.export.card.routeSummary', 2, { source: '来源', target: '目标' }),
-    '路径：来源 → 目标 · 2 步',
-  );
-  assert.equal(
     translateMessage('zh-CN', 'viewer.export.error.toBlobNull', { label: '分享卡片' }),
     '分享卡片的 canvas.toBlob 未返回数据',
-  );
-  assert.equal(
-    translateCount('ko', 'viewer.export.card.routeSummary', 2, { source: '출발', target: '도착' }),
-    '경로: 출발 → 도착 · 방향성 홉 2개',
   );
   assert.equal(
     translateMessage('ko', 'viewer.export.error.toBlobNull', { label: '공유 카드' }),
@@ -719,7 +708,7 @@ test('Share Card and export failures use catalog messages instead of fixed Engli
   }
 });
 
-test('Arabic route and reach summaries use count-neutral labels and preserve direction and maximum depth', () => {
+test('Arabic reach summaries use count-neutral labels and preserve direction and maximum depth', () => {
   // The existing one/other API cannot select Arabic dual/few/many forms.
   // Label/value wording keeps these summaries correct without changing it.
   for (const count of [0, 1, 2, 3, 10, 11, 100]) {
@@ -729,10 +718,6 @@ test('Arabic route and reach summaries use count-neutral labels and preserve dir
     assert.equal(nodes, `عدد العُقد: ${count}`);
     assert.equal(links, `عدد الروابط: ${count}`);
     assert.equal(hops, `عدد القفزات: ${count}`);
-    assert.equal(
-      translateCount('ar', 'viewer.export.card.routeSummary', count, { source: 'API Gateway', target: 'قاعدة البيانات' }),
-      `المسار: من API Gateway إلى قاعدة البيانات · عدد الخطوات: ${count}`,
-    );
     for (const direction of ['upstream', 'downstream']) {
       const label = translateMessage('ar', `viewer.export.direction.${direction}`);
       assert.equal(

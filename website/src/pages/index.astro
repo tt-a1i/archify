@@ -4,14 +4,13 @@ import { productChannel } from '../data/product-facts';
 import SupportedDiagrams from '../components/SupportedDiagrams.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
-import Brand from '../components/Brand';
+import Brand from '../components/Brand.astro';
 import SponsorsStrip from '../components/SponsorsStrip.astro';
 import ProductFacts from '../components/ProductFacts.astro';
 import ContributorsBand from '../components/ContributorsBand.astro';
 import { contributorLinks } from '../data/contributor-links';
 import { sourceRef } from '../data/product-facts';
 import { defaultProofLabels } from '../data/default-proof-labels.mjs';
-import head from '../data/index-head.html?raw';
 import css from '../styles/index.css?raw';
 import pageScript from '../scripts/index.js?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
@@ -33,7 +32,7 @@ const { lang = 'en' } = Astro.props;
 const cloudflare = Astro.site?.origin === 'https://archify.si';
 const artifactExt = cloudflare ? '' : '.html';
 ---
-<SiteLayout page="index" lang={lang} head={versioned(head)} css={css}>
+<SiteLayout page="index" lang={lang} css={css}>
 
   <!-- NAV -->
   <Navigation page="index" />
@@ -171,7 +170,7 @@ const artifactExt = cloudflare ? '' : '.html';
     </div>
   </section>
 
-  <!-- COMPACT SPONSORS STRIP — direct outbound partner links; "View partners & perks" links to /community#sponsors -->
+  <!-- COMPACT SPONSORS STRIP — direct outbound partner links; full matrix on /community#sponsors -->
   <SponsorsStrip lang={lang} />
 
   <!-- ANSWERS — one-page explainers: the conclusion first, then panels that explain and can be checked -->
@@ -197,9 +196,9 @@ const artifactExt = cloudflare ? '' : '.html';
           <span class="life-q" data-i18n="answers-tls-q">What crosses the wire before the first request?</span>
         </a>
         <a class="page-card fade-up d2" href={`cases/explainer/finalize-delivery${artifactExt}`} target="_blank" rel="noopener">
-          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt="Archify finalize 经过哪些模块？失败时旧产物怎么保住？" loading="lazy" decoding="async" width="640" height="1152"></span>
+          <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt={lang === 'zh' ? 'Archify finalize 的交付顺序与失败处理' : 'Archify finalize stages and failure handling'} loading="lazy" decoding="async" width="640" height="931"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-product">Product · light</span><span class="life-open" aria-hidden="true">↗</span></span>
-          <span class="life-q" data-i18n="answers-repo-q">How does finalize keep the last good file? Read from the repo.</span>
+          <span class="life-q" data-i18n="answers-repo-q">If finalize fails, which HTML file is on disk?</span>
         </a>
         <a class="page-card fade-up d3" href={`cases/explainer/first-rental${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/first-rental.webp" alt="第一次在大城市租房，签合同前要确认哪些事？" loading="lazy" decoding="async" width="640" height="912"></span>
@@ -254,7 +253,7 @@ const artifactExt = cloudflare ? '' : '.html';
             <span class="type-more-arrow" aria-hidden="true">→</span>
           </a>
           <a class="type-more" href="cases.html">
-            <span data-en="Browse all 18 OSS & task cases" data-zh="浏览全部 18 个开源源码与任务案例">Browse all 18 OSS & task cases</span>
+            <span data-en="Browse all 21 OSS & task cases" data-zh="浏览全部 21 个开源源码与任务案例">Browse all 21 OSS & task cases</span>
             <span class="type-more-sub" data-en="Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more" data-zh="涵盖 Dify · OpenCode · LangGraph · Codex · n8n · Ollama 等">Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more</span>
             <span class="type-more-arrow" aria-hidden="true">→</span>
           </a>
@@ -319,13 +318,13 @@ const artifactExt = cloudflare ? '' : '.html';
           <p class="section-label"><span>04</span><span data-i18n="label-trust">Verified delivery</span></p>
           <h2 class="section-heading" data-i18n="trust-h2">Checked before <em>it reaches you.</em></h2>
         </div>
-        <p class="section-body" data-i18n="trust-body">Finalize validates and delivers the artifact, then checks the file it delivered. A failed render never replaces the last good one.</p>
+        <p class="section-body" data-i18n="trust-body">A failed render leaves your existing HTML in place. If a check fails after delivery, the new HTML is already on disk. The finalize receipt tells you which stage failed.</p>
       </header>
       <div class="trust-layout" id="trust-run">
         <ol class="gates">
           <li class="gate" style="--d:1.5s"><span class="gate-no">01</span><div><h3><code>validate</code><span data-i18n="gate-1-h">The source means what it says</span></h3><p data-i18n="gate-1-p">Schema and references, then the layout itself: crossings, label clearance and legend room.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Nothing half-written</span></h3><p data-i18n="gate-2-p">Rendered beside the target and swapped in atomically, so a failed render leaves your file as it was.</p></div><span class="gate-pass">PASS</span></li>
-          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">The file is the one that was checked</span></h3><p data-i18n="gate-3-p">The delivered HTML is read back and checked again; the receipt records its hash.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.3s"><span class="gate-no">02</span><div><h3><code>deliver</code><span data-i18n="gate-2-h">Check before replacing</span></h3><p data-i18n="gate-2-p">Archify checks the HTML in a temporary folder before writing it and its delivery record to the destination.</p></div><span class="gate-pass">PASS</span></li>
+          <li class="gate" style="--d:2.9s"><span class="gate-no">03</span><div><h3><code>check</code><span data-i18n="gate-3-h">Verify the delivered file</span></h3><p data-i18n="gate-3-p">Archify reads the delivered HTML and compares its size and hash with the delivery record.</p></div><span class="gate-pass">PASS</span></li>
           <li class="gate" style="--d:3.6s"><span class="gate-no">04</span><div><h3><code>browser-check</code><span data-i18n="gate-4-h">Readable in a real browser</span></h3><p data-i18n="gate-4-p">Chrome checks overflow and text size at several desktop sizes. Opt-in for one-page answers.</p></div><span class="gate-pass">PASS</span></li>
         </ol>
         <figure class="run">
@@ -492,7 +491,6 @@ const artifactExt = cloudflare ? '' : '.html';
     </div>
   </dialog>
 
-  <script is:inline src="assets/site-language.js"></script>
   <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
 
 </SiteLayout>

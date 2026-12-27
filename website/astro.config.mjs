@@ -1,6 +1,4 @@
 import { defineConfig } from 'astro/config';
-import react from '@astrojs/react';
-import tailwindcss from '@tailwindcss/vite';
 import { writeFileSync } from 'node:fs';
 import { siteTarget } from './scripts/site-target.mjs';
 import { publishSeo } from './scripts/publish-seo.mjs';
@@ -29,9 +27,9 @@ export default defineConfig({
   publicDir: './.public',
   compressHTML: false,
   build: { format: 'file' },
-  integrations: [react(), publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
+  integrations: [publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
   vite: {
-    plugins: [archifyBrowserRendererPlugin(), tailwindcss()],
+    plugins: [archifyBrowserRendererPlugin()],
     server: {
       fs: {
         allow: [

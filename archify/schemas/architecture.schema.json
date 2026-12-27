@@ -114,6 +114,7 @@
           "sublabel": { "type": "string" },
           "tag": { "type": "string" },
           "icon": { "$ref": "common.schema.json#/$defs/nodeIcon" },
+          "tone": { "$ref": "common.schema.json#/$defs/nodeTone" },
           "brand": { "$ref": "common.schema.json#/$defs/brandMark" },
           "drilldowns": { "$ref": "common.schema.json#/$defs/drilldowns" },
           "href": { "$ref": "common.schema.json#/$defs/nodeHrefSugar" },
@@ -141,6 +142,7 @@
         "additionalProperties": false,
         "required": ["kind", "label", "wraps"],
         "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/id" },
           "kind": { "enum": ["region", "security-group"] },
           "label": { "type": "string", "minLength": 1 },
           "wraps": {

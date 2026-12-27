@@ -590,6 +590,39 @@ test('render output check: crossover halos fail closed when sibling adjacency is
   }
 });
 
+test('render output check: explicitly hidden crossover underlays do not resolve a proper X', () => {
+  const underlay = (d, attrs = '') => `<path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none" ${attrs}/>`;
+  const route = (d, id, from, to) => `<path data-edge-id="${id}" data-edge-from="${from}" data-edge-to="${to}" data-composition-crossover="halo" d="${d}" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>`;
+  const horizontal = 'M 20 60 L 200 60';
+  const vertical = 'M 100 20 L 100 120';
+  const fixture = attrs => `${underlay(horizontal)}${route(horizontal, 'left', 'a', 'b')}
+    ${underlay(vertical, attrs)}${route(vertical, 'right', 'c', 'd')}`;
+
+  for (const [attrs, visible] of [
+    ['', true],
+    ['opacity="1" stroke-opacity="100%" display="inline" visibility="visible"', true],
+    ['opacity="0"', false],
+    ['opacity="0%"', false],
+    ['opacity="0 %"', true],
+    ['stroke-opacity="0 %"', true],
+    ['opacity="0."', true],
+    ['opacity="  0%  "', false],
+    ['stroke-opacity="0.0"', false],
+    ['stroke-opacity="0%"', false],
+    ['display="none"', false],
+    ['visibility="hidden"', false],
+    ['visibility="collapse"', false],
+  ]) {
+    for (const profile of ['standard', 'showcase']) {
+      const { code, result } = checkHtml(fixture(attrs), profile);
+      assert.equal(code === 0, visible || profile === 'standard', `${profile}: ${attrs}`);
+      assert.equal(result.composition.metrics.resolvedCrossovers, visible ? 1 : 0, attrs);
+      assert.equal(result.composition.metrics.properCrossings, visible ? 0 : 1, attrs);
+      assert.equal(result.composition.issues.some(issue => issue.code === 'composition/proper-crossing'), !visible, attrs);
+    }
+  }
+});
+
 test('render output check: a crossover marker without a matching underlay fails closed', () => {
   const { code, result } = checkHtml(`
     <path data-graph-role="automatic-crossover-underlay" d="M 20 61 L 200 61" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none"/>
@@ -747,6 +780,33 @@ test('render output check: label containment respects a negative viewBox origin'
   assert.match(issue.detail, /extends past the right edge by 30px \(label rect \[150, 48, 60, 14\]; viewBox 240x160 at -60,-40\)/);
 });
 
+test('render output check: sequence notes use the message key across reordered and missing arrows', () => {
+  const { result } = checkHtml(`
+    <rect data-composition-frame-kind="segment" data-composition-frame-id="0" x="0" y="10" width="230" height="60"/>
+    <path data-edge-key="7" d="M 20 110 L 200 110" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="0" d="M 20 40 L 200 40" class="a-default" marker-end="url(#arrowhead)"/>
+    <g data-edge-key="0"><text data-detail="context" x="40" y="70" font-size="10">結果</text></g>
+    <g data-edge-key="1"><text data-detail="context" x="40" y="70">Missing</text></g>
+  `, 'standard', '0 0 240 154', '', ' data-sequence-column-fit="fixed"');
+  const notes = result.composition.sequenceNoteBorders;
+  assert.deepEqual(notes.map(issue => [issue.subject.path, issue.evidence.messageY]), [['/messages/0/note', 40]]);
+  assert.ok(Math.abs(notes[0].evidence.note.width - 24.8) < 0.0001);
+});
+
+test('render output check: sequence notes retain keys on groups with repeated endpoints', () => {
+  const message = (key, y) => `
+    <g data-edge-key="${key}" data-edge-from="a" data-edge-to="b">
+      <g data-detail="context"><rect x="70" y="${y - 20}" width="80" height="12" class="c-mask"/></g>
+      <path data-composition-edge-from="a" data-composition-edge-to="b" d="M 20 ${y} L 200 ${y}" class="a-default" marker-end="url(#arrowhead)"/>
+      <text data-detail="context" x="40" y="${y + 20}">Note</text>
+    </g>`;
+  const { result } = checkHtml(`
+    <rect data-composition-frame-kind="segment" data-composition-frame-id="0" x="0" y="60" width="230" height="30"/>
+    ${message(2, 30)}${message(4, 70)}
+  `, 'standard', '0 0 240 154', '', ' data-sequence-column-fit="fixed"');
+  assert.equal(result.composition.sequenceNoteBorders?.[0].subject.path, '/messages/4/note');
+});
+
 test('render output check: repeated endpoint messages keep their own stable owner identity', () => {
   const { code, result } = checkHtml(`
     <g data-edge-key="0" data-edge-from="client" data-edge-to="api" data-edge-label="first request">
@@ -792,6 +852,30 @@ test('render output check: duplicate fragments of another relationship count onc
     </g>
   `, 'showcase');
   assert.equal(result.composition.metrics.labelRouteClearanceIssues, 1);
+});
+
+test('render output check: label warnings follow the first violating subpath, not label order', () => {
+  const { result } = checkHtml(`
+    <path data-edge-key="0" data-edge-from="a" data-edge-to="b" d="M 20 10 L 200 10" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="1" data-edge-from="c" data-edge-to="d" d="M 20 100 L 200 100" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="2" data-edge-from="e" data-edge-to="f" d="M 20 80 L 200 80 M 20 30 L 200 30" class="a-default" marker-end="url(#arrowhead)"/>
+    <g data-edge-key="0" data-edge-label="top"><rect x="80" y="24" width="60" height="14" class="c-mask"/></g>
+    <g data-edge-key="1" data-edge-label="bottom"><rect x="80" y="74" width="60" height="14" class="c-mask"/></g>
+  `, 'standard');
+  const issues = result.composition.issues.filter(item => item.code === 'composition/label-route-clearance');
+  assert.deepEqual(issues.map(item => [item.label, item.segmentIndex, item.threshold]), [
+    ['bottom', 0, 2], ['top', 1, 2],
+  ]);
+});
+
+test('render output check: distant disconnected routes retain the nearest clean label clearance', () => {
+  const { result } = checkHtml(`
+    <path data-edge-key="0" d="M 20 10 L 200 10" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="1" d="M 20 900 L 200 900 M 20 630.25 L 200 630.25" class="a-default" marker-end="url(#arrowhead)"/>
+    <g data-edge-key="0"><rect x="80" y="20" width="60" height="10" class="c-mask"/></g>
+  `, 'showcase', '0 0 1600 1000');
+  assert.equal(result.composition.metrics.labelRouteClearanceIssues, 0);
+  assert.equal(result.composition.metrics.minLabelRouteClearance, 600.3);
 });
 
 test('render output check: label-route thresholds include exact 2px and 4px boundaries', () => {

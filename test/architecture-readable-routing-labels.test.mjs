@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRouter } from '../archify/renderers/architecture/routing.mjs';
-import { reservedLabelRect } from '../archify/renderers/architecture/labels.mjs';
+import { reservedLabelRect } from '../archify/renderers/shared/automatic-labels.mjs';
 import { labelPoint, rectsOverlap, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
 function fixture() {

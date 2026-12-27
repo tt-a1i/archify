@@ -48,7 +48,7 @@ function usesReferences(source) {
       references.push({ line: index + 1, value: match[1] ?? match[2] ?? match[3] });
     }
     if (
-      /^\s*(?:-\s*)?(?:"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*[>|][0-9+-]*\s*(?:#.*)?$/.test(line)
+      /^\s*(?:-\s*)?(?:"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*(?:&[\w-]+\s+)?[>|][0-9+-]*\s*(?:#.*)?$/.test(line)
     ) {
       blockScalarIndent = leadingSpaces(line);
     }
@@ -92,9 +92,13 @@ test('workflow action pinning scanner ignores local and Docker Actions', () => {
     '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567',
     '  - run: |',
     '      echo "uses: actions/checkout@v4"',
+    '  - run: &harden-test-cache |',
+    '      uses: example/inside-shell@v1',
+    '  - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
   ].join('\n');
   assert.deepEqual(
     usesReferences(source).map(({ value }) => value),
-    ['./local-action', 'docker://alpine:3.20', 'actions/checkout@0123456789abcdef0123456789abcdef01234567'],
+    ['./local-action', 'docker://alpine:3.20', 'actions/checkout@0123456789abcdef0123456789abcdef01234567',
+      'actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'],
   );
 });

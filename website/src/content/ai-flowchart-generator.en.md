@@ -52,7 +52,7 @@ All numbers below come verbatim from `benchmarks/cross-tool/results/report.json`
 | Capability | Archify `v3.4.0` (`Apache-2.0`) | Mermaid | ProcessOn | draw.io | Excalidraw |
 | --- | --- | --- | --- | --- | --- |
 | **Free & open source** | **Yes** (`Apache-2.0`) | Yes (MIT) | Freemium SaaS | Yes (Apache-2.0) | Yes (MIT) |
-| **Zero-install browser preview** | [`/mermaid-editor`](mermaid-editor.html) (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) | Mermaid Live | Web workspace | app.diagrams.net | excalidraw.com |
+| **Zero-install browser preview** | [`/mermaid-editor`](mermaid-editor.html) (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`) | Mermaid Live | Web workspace | app.diagrams.net | excalidraw.com |
 | **AI agent Skill workflow** | **Yes** (typed JSON + browser checks) | Text prompt (risks overlap) | Built-in web AI prompt | `drawio-skill` / MCP | Excalidraw MCP |
 | **Offline manual editing** | **`Shift+E` Direct Edit** | Edit text | Online workspace | Full GUI canvas | Full whiteboard |
 | **`.excalidraw` & `.pptx` export** | **`.excalidraw`** + **CLI `.pptx`** | No native | No native `.excalidraw` | XML / PNG / PDF | Native `.excalidraw` |
@@ -61,7 +61,7 @@ All numbers below come verbatim from `benchmarks/cross-tool/results/report.json`
 
 ## Generate a flowchart in 2 ways
 
-1. **Zero install (right in your browser)**: open [`/mermaid-editor`](mermaid-editor.html), paste a Mermaid `flowchart`, `sequenceDiagram`, or `stateDiagram-v2`, preview across 8 presets, and download SVG or `.excalidraw` (100% client-side).
+1. **Zero install (right in your browser)**: open [`/mermaid-editor`](mermaid-editor.html), paste a Mermaid `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, or `timeline`, preview across 8 presets, and download editable HTML, SVG or `.excalidraw` (100% client-side).
 2. **Full Archify Skill (adds `Shift+E` Direct Edit & real-browser checks)**:
 
 ```bash
@@ -70,4 +70,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > Draw this approval and retry workflow with Archify as an interactive offline HTML flowchart. Separate error/retry return edges cleanly with zero label overlap, verify in a real browser, and export a hand-drawn `sketch` preset if helpful.
 
-Explore more: [Mermaid editor](mermaid-editor.html), [Mermaid alternative](mermaid-alternative.html), [draw.io alternative](drawio-alternative.html), [Excalidraw alternative](excalidraw-alternative.html), [5-tool Docker benchmark](benchmark.html), or [18+ examples](architecture-diagram-examples.html).
+Explore more: [Mermaid editor](mermaid-editor.html), [Mermaid alternative](mermaid-alternative.html), [draw.io alternative](drawio-alternative.html), [Excalidraw alternative](excalidraw-alternative.html), [5-tool Docker benchmark](benchmark.html), or [21+ examples](architecture-diagram-examples.html).

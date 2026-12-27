@@ -205,8 +205,5 @@ export function resolveImports(described, sourceSetVisible = () => true) {
   const entries = [...unique.values()].sort((a, b) => compare(a.record.from, b.record.from) || a.record.line - b.record.line || compare(a.record.specifier, b.record.specifier));
   const unresolved = { external: 0, outside: 0, unknown: 0, opaque: 0 };
   for (const { reason } of entries) if (reason) unresolved[reason] += 1;
-  return {
-    imports: entries.map(entry => entry.record), unresolved,
-    resolveType: (unit, reference) => visibleCandidates(unit, referenceTargets(unit, reference)),
-  };
+  return { imports: entries.map(entry => entry.record), unresolved };
 }

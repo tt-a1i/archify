@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-agent-orchestration",
+  "title": "Multi-Agent Orchestration",
+  "description": "Planner dispatches specialist research and coding agents, reviewed through a policy gate and sandbox before synthesis.",
+  "diagramFamily": "workflow",
+  "difficulty": "hard",
+  "lanes": [
+    {
+      "id": "control",
+      "label": "Orchestrator"
+    },
+    {
+      "id": "workers",
+      "label": "Specialist Agents"
+    },
+    {
+      "id": "safety",
+      "label": "Verification & Gate"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "task_in",
+      "label": "Task Intake"
+    },
+    {
+      "id": "planner",
+      "label": "Planner Agent"
+    },
+    {
+      "id": "synthesizer",
+      "label": "Synthesizer"
+    },
+    {
+      "id": "researcher",
+      "label": "Research Agent"
+    },
+    {
+      "id": "coder",
+      "label": "Coding Agent"
+    },
+    {
+      "id": "reviewer",
+      "label": "Review Agent"
+    },
+    {
+      "id": "policy",
+      "label": "Policy Gate"
+    },
+    {
+      "id": "sandbox",
+      "label": "Test Sandbox"
+    },
+    {
+      "id": "final_out",
+      "label": "Final Report"
+    }
+  ],
+  "edges": [
+    {
+      "from": "task_in",
+      "to": "planner",
+      "label": "parse goal"
+    },
+    {
+      "from": "planner",
+      "to": "researcher",
+      "label": "gather facts"
+    },
+    {
+      "from": "planner",
+      "to": "coder",
+      "label": "draft code"
+    },
+    {
+      "from": "researcher",
+      "to": "coder",
+      "label": "citations"
+    },
+    {
+      "from": "coder",
+      "to": "policy",
+      "label": "check scope"
+    },
+    {
+      "from": "policy",
+      "to": "sandbox",
+      "label": "allow exec"
+    },
+    {
+      "from": "sandbox",
+      "to": "reviewer",
+      "label": "test logs"
+    },
+    {
+      "from": "reviewer",
+      "to": "coder",
+      "label": "fix issues"
+    },
+    {
+      "from": "reviewer",
+      "to": "synthesizer",
+      "label": "approved"
+    },
+    {
+      "from": "researcher",
+      "to": "synthesizer",
+      "label": "summary"
+    },
+    {
+      "from": "synthesizer",
+      "to": "final_out",
+      "label": "publish"
+    }
+  ]
+}

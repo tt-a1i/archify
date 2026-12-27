@@ -77,7 +77,7 @@ test('browser announces verified source counts without visual marks and restores
   const delivered = run(['deliver', 'architecture', data.input, artifactPath, '--repo-root', data.root, '--json']);
   assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
   const html = fs.readFileSync(artifactPath, 'utf8');
-  const initialization = html.match(/Archify\.sourceEvidence = \(function \(\) \{[\s\S]*?\}\)\(\);/)?.[0];
+  const initialization = html.match(/Archify\.sourceEvidence\s*=\s*\(function\s*\(\)\s*\{[\s\S]*?\}\)\(\);/)?.[0];
   assert.ok(initialization);
   const browser = new ChromeVisualBrowser(findChrome());
   try {
@@ -282,7 +282,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
   assert.deepEqual(observed.clean, { detail: '', links: [], visible: false });
   assert.equal(observed.node.links.length, 2);
   assert.ok(observed.node.detail.endsWith(node.detail));
-  assert.equal(observed.hover, node.detail);
+  assert.equal(observed.hoverBubble, false);
   assert.equal(observed.nodeMatches, 1);
   assert.equal(observed.matches, 1);
   assert.deepEqual(observed.found, observed.pinned);
@@ -315,7 +315,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
     const clean = clickArrow(1);
     const selected = svg.querySelector('[data-node-detail]');
     selected.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
-    const hover = document.querySelector('.claim-preview').textContent;
+    const hoverBubble = Boolean(document.querySelector('.claim-preview'));
     Archify.focus.set(selected.dataset.nodeId, { toggle: false });
     const node = passport();
     Archify.finder.open();
@@ -345,7 +345,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
           .map(el => el.textContent).join('') });
     }
     await Archify.exportMenu.run('png');
-    return { node, pinned, clean, found, hover, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
+    return { node, pinned, clean, found, hoverBubble, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
   }
 });
 
@@ -353,7 +353,7 @@ test('comment-only evidence remains advisory through all four finalize gates', {
   skip: !process.env.ARCHIFY_CHROME,
   timeout: 120000,
 }, () => {
-  const data = fixture();
+  const data = fixture('web-app-auto.architecture.json');
   fs.writeFileSync(path.join(data.root, 'notes.js'), '// verify against the implementation\n');
   git(data.root, 'add', 'notes.js');
   git(data.root, 'commit', '-qm', 'add notes');

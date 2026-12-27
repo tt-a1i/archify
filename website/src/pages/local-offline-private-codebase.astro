@@ -4,7 +4,6 @@ import Navigation from '../components/Navigation.astro';
 import PageFaq from '../components/PageFaq.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/local-offline-private-codebase.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/local-offline-private-codebase.zh.md';
-import head from '../data/agent-diagrams-head.html?raw';
 import agentCss from '../styles/agent-diagrams.css?raw';
 import benchmarkCss from '../styles/benchmark.css?raw';
 import playbookCss from '../styles/geo-playbooks.css?raw';
@@ -29,7 +28,7 @@ const kpis = lang === 'zh'
       { value: '10 locales', label: 'Single offline HTML file', sub: 'Built-in Shift+E edit' },
     ];
 ---
-<SiteLayout page="local-offline-private-codebase" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+<SiteLayout page="local-offline-private-codebase" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="local-offline-private-codebase" />
   <main class="agent-guide">

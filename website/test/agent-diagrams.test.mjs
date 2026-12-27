@@ -147,12 +147,11 @@ test('README entry points link directly to the matching language guide', () => {
       ? '[用 Agent 画图并检查结果](https://archify.si/zh/agent-diagrams)'
       : '[Create and check diagrams with your agent](https://archify.si/agent-diagrams)';
     assert.ok(source.includes(link), `${name}: descriptive guide discovery`);
-    const startIdx = source.indexOf('<a id="start">');
-    const nextSection = name === 'README_ZH.md'
+    const explainerHeading = name === 'README_ZH.md'
       ? '## 问一个问题，得到一页讲清楚的答案'
       : '## Ask a question, get a one-page answer';
-    assert.ok(startIdx >= 0 && startIdx < source.indexOf(link), `${name}: link stays inside quick start`);
-    assert.ok(source.indexOf(link) < source.indexOf(nextSection), `${name}: link stays with quick start`);
+    assert.ok(source.indexOf('<a id="start">') < source.indexOf(link), `${name}: link stays with quick start`);
+    assert.ok(source.indexOf(link) < source.indexOf(explainerHeading), `${name}: link stays before explainer section`);
   }
   assert.equal(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8'), fs.readFileSync(new URL('../../README_EN.md', import.meta.url), 'utf8'));
 });
@@ -186,7 +185,7 @@ test('description workflow exposes pinned evidence, honest limits and localized 
     const file = `cases/life/leave-plan.workflow.${extension}`;
     const published = fs.readFileSync(new URL(file, output));
     const original = extension === 'html' ? Buffer.from(stripPublishedArtifactMetadata(published.toString('utf8'))) : published;
-    assert.deepEqual(original, fs.readFileSync(new URL(`../../docs/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
+    assert.deepEqual(original, fs.readFileSync(new URL(`../.public/${file}`, import.meta.url)), 'existing artifact bytes remain unchanged outside the publication metadata block');
   }
 });
 

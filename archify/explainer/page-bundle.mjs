@@ -67,6 +67,15 @@ export const EXPLAINER_EXPORT_OMIT_SELECTOR = [
   ...EXPLAINER_EXPORT_OMIT.attrs.map(attr => `[${attr}]`),
 ].join(',');
 
+const ZH_TW_TAGS = new Set(['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo']);
+export function explainerLocaleKey(value) {
+  if (typeof value !== 'string') return 'en';
+  const normalized = value.trim().toLowerCase();
+  if (ZH_TW_TAGS.has(normalized) || normalized.startsWith('zh-hant-')) return 'zh-TW';
+  if (normalized.startsWith('zh')) return 'zh';
+  return 'en';
+}
+
 export const EXPLAINER_READER_WORDS = Object.freeze({
   en: Object.freeze({
     answer: 'Answer',
@@ -178,16 +187,89 @@ export const EXPLAINER_READER_WORDS = Object.freeze({
     }),
     tagline: '把你想理解、规划或分享的事，变成可以互动的可视化作品。',
   }),
+  'zh-TW': Object.freeze({
+    answer: '結論',
+    feedback: Object.freeze({
+      trigger: '回饋', issue: '提交 Issue', issueHint: '回報問題或功能建議',
+      email: '寄信回饋', copyEmail: '複製信箱地址', starPrompt: '如果 Archify 幫到了你',
+      star: '按個 Star', starLabel: '在 GitHub 給 Archify 按 Star', starTitle: '在 GitHub 支持 Archify',
+      starBody: '你的每一顆 Star，都是我們持續開源打磨的最大動力。',
+    }),
+    answerMark: '答', scope: '適用於', sources: '來源', print: '列印 / PDF', image: '長圖',
+    imageHints: Object.freeze(['最清晰', '體積最小', '相容最好']),
+    export: '匯出', style: '樣式',
+    styles: Object.freeze({ clean: '簡潔', editorial: '雜誌', product: '產品', swiss: '網格' }),
+    auto: '系統', light: '淺色', dark: '深色', typical: '典型值',
+    explore: '開啟互動圖',
+    exploreTitle: '縮放、搜尋節點、追蹤路徑和上下游，匯出圖片或動畫',
+    close: '關閉', loading: '正在開啟互動圖…', graph: '圖的結構',
+    changes: '結構變更', added: '新增', removed: '刪除', modified: '修改',
+    copy: '複製', copied: '已複製', walk: '逐步看', walkMessages: '逐條看訊息',
+    walkFlow: '沿流程看', prev: '上一步', next: '下一步', end: '結束',
+    ask: '追問', askQuote: '追問這段',
+    askPlaceholder: '哪裡沒看懂，或者希望這塊補充什麼？',
+    askCopy: '複製追問', askCopied: '已複製，貼給 agent 即可', askCancel: '取消',
+    askChips: Object.freeze(['沒看懂這塊', '展開講講', '舉個例子', '依據是什麼？']),
+    askPage: '頁面', askFile: '檔案', askWhere: '位置', askQuoteLabel: '引用', askQuestion: '問題',
+    askNote: '會一併複製頁面、面板位置和 ID，agent 可以只改這一塊。',
+    askPatch: '請用 Archify 的面板替換（patch explainer）只更新這個面板，保留它的 ID。',
+    messages: Object.freeze({
+      diagramScroll: '左右滑動檢視圖表；也可聚焦圖框後按方向鍵。開啟互動圖可檢視全圖。',
+      diagramTooSmall: '此圖在目前頁寬下放不下且文字會太小，請開啟互動圖檢視。',
+      diagramTargetUnavailable: '圖中目標無法使用。',
+      diagramOpenFailed: '無法開啟此互動圖。',
+      locationChanged: '原文位置已變化',
+      temporaryStorage: '僅暫存在本頁，重新整理或關閉會遺失。',
+      noFollowUps: '還沒有儲存的追問。',
+      followUpConflict: '追問已在其他分頁變更。',
+      followUpDeleted: '已刪除追問。',
+      followUpDeleteFailed: '無法刪除。',
+      emptyQuestion: '請輸入問題。',
+      followUpSaved: '已儲存追問。',
+      draftConflict: '這條追問已在其他分頁變更，已保留草稿。',
+      draftSaveFailed: '無法儲存，已保留輸入。',
+      snippetCopyFailed: '複製失敗，請選取程式碼後手動複製。',
+      sourceDetails: '來源詳情',
+      readParagraph: '閱讀這段',
+      sourcePinned: '固定於',
+      openSource: '開啟原文',
+      exportSubstituted: '目前瀏覽器不支援匯出 {0}，已改存為 PNG。',
+      exportFailed: '目前瀏覽器無法匯出長圖，請改用{0}。',
+      panelTitle: '面板 {0} · {1}',
+      followUpCopiedOne: '已複製 {0} 條追問。',
+      followUpsCopied: '已複製 {0} 條追問。',
+      patchPanels: '需要修改編號面板時，請用 Archify 的面板替換（patch explainer），保留這些面板的 ID。',
+    }),
+    tagline: '把你想理解、規劃或分享的事，變成可以互動的視覺化作品。',
+  }),
 });
 
 const readerJs = fs.readFileSync(new URL('./reader.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+export const EXPLAINER_READER_CHUNK_NAMES = Object.freeze(['export', 'viewer', 'walks', 'follow-ups', 'sources']);
+export const EXPLAINER_READER_CHUNKS = Object.freeze(
+  Object.fromEntries(
+    EXPLAINER_READER_CHUNK_NAMES.map(name => [
+      name,
+      fs.readFileSync(new URL(`./chunks/chunk-${name}.js`, import.meta.url), 'utf8').replace(/\r\n?/g, '\n'),
+    ]),
+  ),
+);
 const escapeScriptJson = value => JSON.stringify(value).replace(
   /[<>&\u2028\u2029]/g,
   character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
 );
-export const EXPLAINER_PACKAGED_READER_JS = `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
+const exportContractPrefix = () => `const ARCHIFY_EXPORT_CONTRACT=${escapeScriptJson({
   omitSelector: EXPLAINER_EXPORT_OMIT_SELECTOR,
-})};\n${readerJs}`;
+})};`;
+export const EXPLAINER_CORE_READER_JS = readerJs;
+export function renderExplainerReaderScripts(chunkNames = EXPLAINER_READER_CHUNK_NAMES) {
+  const selected = [...new Set(chunkNames)].filter(name => Object.hasOwn(EXPLAINER_READER_CHUNKS, name));
+  const prefix = `${selected.includes('export') ? `${exportContractPrefix()}\n` : ''}const ARCHIFY_READER_CHUNKS=${escapeScriptJson(selected)};\n`;
+  const coreTag = `<script id="explainer-reader">${prefix}${readerJs}</script>`;
+  const chunkTags = selected.map(name => `<script data-explainer-chunk="${name}">${EXPLAINER_READER_CHUNKS[name]}</script>`);
+  return coreTag + chunkTags.join('');
+}
+export const EXPLAINER_PACKAGED_READER_JS = `${exportContractPrefix()}\nconst ARCHIFY_READER_CHUNKS=${escapeScriptJson(EXPLAINER_READER_CHUNK_NAMES)};\n${readerJs}\n${EXPLAINER_READER_CHUNK_NAMES.map(name => EXPLAINER_READER_CHUNKS[name]).join('')}`;
 
 export const packPageBundle = bundle => packDependencies(swap(bundle, 'html', 'htmlGzip', html => gzipSync(html, { level: 6 }).toString('base64')));
 

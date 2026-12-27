@@ -44,7 +44,7 @@ Archify 生成的每份原生 HTML 都内置了纯提示词模板所没有的**�
 | **图片与视频导出** | 查看器直接导出 PNG/JPEG/WebP/SVG + 1080p 60 fps Story 视频 | PNG/PDF 需本地 Python + Playwright；无 Story 视频 |
 | **代码分析与 CI 防漂移** | 8 语言本地静态分析（含 Kotlin）+ `file:line` 溯源 + `archify-action`（`ts`/`py`/`java`/`kotlin`） | 无内置能力 |
 | **多语言支持** | 10 套查看器语言 + 中文自动换行 | 纯英文 README |
-| **免安装浏览器体验** | 纯前端 [`/zh/mermaid-editor`](mermaid-editor.html)（flowchart / sequenceDiagram / stateDiagram-v2） | 无在线 Mermaid 转换器 |
+| **免安装浏览器体验** | 纯前端 [`/zh/mermaid-editor`](mermaid-editor.html)（flowchart / sequenceDiagram / stateDiagram-v2 / erDiagram / classDiagram / timeline） | 无在线 Mermaid 转换器 |
 
 *（隐私边界：Archify 本地静态代码分析全程在你的机器运行，无 Archify 云端后端；通过 Claude Code、Codex 或 Cursor 等 Agent 调用模型时，发送到模型服务商的内容遵循你所配置服务商的隐私政策。）*
 

@@ -6,7 +6,6 @@
     "output": "examples/sequence-cache-miss-request.html",
     "viewBox": [1080, 580],
     "column_fit": "spread",
-    "animation": "trace",
     "quality_profile": "showcase"
   },
   "participants": [

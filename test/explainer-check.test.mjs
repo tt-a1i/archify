@@ -1,3 +1,4 @@
+import { siteArtifact } from './helpers/site-artifacts.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -109,10 +110,10 @@ test('Explainer ignores Shadow DOM text in a body detached by a frameset', () =>
   assert.ok(result.diagnostics.every(({ code }) => code !== 'explainer/unsupported-shadow-dom'));
 });
 
-test('historical Light DOM Explainers still pass validation', () => {
+test('historical and freshly rendered Explainers still pass validation', () => {
   for (const name of ['finalize-delivery', 'first-rental', 'p99-tail-latency', 'tls-first-visit']) {
-    const file = new URL(`../docs/cases/explainer/${name}.html`, import.meta.url);
-    const result = checkExplainerHtml(fs.readFileSync(file, 'utf8'), { file: file.pathname });
+    const file = siteArtifact(`cases/explainer/${name}.html`);
+    const result = checkExplainerHtml(fs.readFileSync(file, 'utf8'), { file });
     assert.deepEqual(result.diagnostics, [], name);
     assert.equal(result.ok, true, name);
   }

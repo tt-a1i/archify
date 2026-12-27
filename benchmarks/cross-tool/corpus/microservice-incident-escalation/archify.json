@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Microservice Incident Escalation",
+    "locale": "en",
+    "quality_profile": "standard",
+    "output": "microservice-incident-escalation.html"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "api_gw",
+      "type": "frontend",
+      "label": "API Gateway",
+      "sublabel": "public traffic"
+    },
+    {
+      "id": "checkout",
+      "type": "backend",
+      "label": "Checkout Service",
+      "sublabel": "core RPC"
+    },
+    {
+      "id": "metrics",
+      "type": "database",
+      "label": "Prometheus",
+      "sublabel": "SLO scraper"
+    },
+    {
+      "id": "alertmgr",
+      "type": "messagebus",
+      "label": "Alertmanager",
+      "sublabel": "dedupe & route"
+    },
+    {
+      "id": "pager",
+      "type": "external",
+      "label": "PagerDuty",
+      "sublabel": "on-call page"
+    },
+    {
+      "id": "runbook",
+      "type": "security",
+      "label": "Runbook Engine",
+      "sublabel": "auto triage"
+    },
+    {
+      "id": "slack",
+      "type": "external",
+      "label": "Incident Slack",
+      "sublabel": "war room"
+    },
+    {
+      "id": "status",
+      "type": "cloud",
+      "label": "Status Page",
+      "sublabel": "public comms"
+    }
+  ],
+  "connections": [
+    {
+      "id": "e1",
+      "from": "api_gw",
+      "to": "checkout",
+      "label": "gRPC order",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "checkout",
+      "to": "metrics",
+      "label": "export 5xx",
+      "variant": "dashed"
+    },
+    {
+      "id": "e3",
+      "from": "metrics",
+      "to": "alertmgr",
+      "label": "SLO breach",
+      "variant": "security"
+    },
+    {
+      "id": "e4",
+      "from": "alertmgr",
+      "to": "pager",
+      "label": "sev1 page",
+      "variant": "security"
+    },
+    {
+      "id": "e5",
+      "from": "alertmgr",
+      "to": "slack",
+      "label": "open thread"
+    },
+    {
+      "id": "e6",
+      "from": "pager",
+      "to": "runbook",
+      "label": "trigger checks"
+    },
+    {
+      "id": "e7",
+      "from": "runbook",
+      "to": "checkout",
+      "label": "health probe",
+      "variant": "dashed"
+    },
+    {
+      "id": "e8",
+      "from": "runbook",
+      "to": "slack",
+      "label": "post diagnostics"
+    },
+    {
+      "id": "e9",
+      "from": "slack",
+      "to": "status",
+      "label": "update incident",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e10",
+      "from": "pager",
+      "to": "slack",
+      "label": "ack status",
+      "variant": "dashed"
+    }
+  ]
+}

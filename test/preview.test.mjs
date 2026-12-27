@@ -439,19 +439,36 @@ console.log(JSON.stringify({
   }
 });
 
-test('preview: commit rechecks the live digest when watcher and poll have not seen a newer save', { timeout: 10000 }, async () => {
+test('preview: commit rechecks the live digest when watcher and poll have not seen a newer save', { timeout: 10000 }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-preview-commit-race-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'diagram.json');
   const output = path.join(tmp, 'diagram.html');
   const deliveryCli = path.join(tmp, 'commit-race-delivery.mjs');
+  const intermediateDone = path.join(tmp, 'intermediate-done');
+  const currentSaved = path.join(tmp, 'current-saved');
+  const releaseCurrent = path.join(tmp, 'release-current');
   fs.writeFileSync(deliveryCli, `
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 const [, , input, output] = process.argv.slice(2);
 const source = JSON.parse(fs.readFileSync(input, 'utf8'));
-await new Promise((resolve) => setTimeout(resolve, source.title === 'Prior Good' ? 30 : 260));
+async function waitForFile(file, limitMs = 5000) {
+  const deadline = Date.now() + limitMs;
+  while (!fs.existsSync(file) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+if (source.title === 'Intermediate A') {
+  await waitForFile(${JSON.stringify(currentSaved)});
+} else if (source.title === 'Current B') {
+  await waitForFile(${JSON.stringify(releaseCurrent)});
+}
 const artifact = Buffer.from('<!doctype html><title>' + source.title + '</title><svg></svg>');
 fs.writeFileSync(output, artifact);
+if (source.title === 'Intermediate A') {
+  fs.writeFileSync(${JSON.stringify(intermediateDone)}, 'done');
+}
 console.log(JSON.stringify({
   ok: true,
   artifact: { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength },
@@ -476,17 +493,24 @@ console.log(JSON.stringify({
     fs.writeFileSync(input, JSON.stringify({ title: 'Intermediate A' }));
     await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 2, 'intermediate generation did not start');
     fs.writeFileSync(input, JSON.stringify({ title: 'Current B' }));
+    fs.writeFileSync(currentSaved, 'saved');
 
-    await new Promise((resolve) => setTimeout(resolve, 340));
+    // Wait deterministically for Intermediate A to finish and generation 3 to
+    // begin (blocked on releaseCurrent) instead of racing a fixed wall-clock sleep.
+    await waitForState(preview.url, (state) => state.status === 'checking' && state.generation === 3, 'current generation did not supersede intermediate generation');
+    assert.ok(fs.existsSync(intermediateDone), 'intermediate generation did not complete before generation 3 started');
     assert.equal(fs.readFileSync(output, 'utf8'), priorArtifact, 'superseded intermediate bytes replaced the prior last-good output');
     const pending = await stateAt(preview.url);
     assert.equal(pending.revision, 1, 'superseded intermediate bytes advanced the browser revision');
 
+    fs.writeFileSync(releaseCurrent, 'go');
     const current = await waitForState(preview.url, (state) => state.status === 'verified' && state.generation === 3, 'current generation did not verify');
     assert.equal(current.revision, 2);
     assert.match(fs.readFileSync(output, 'utf8'), /Current B/);
     assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /Intermediate A/);
   } finally {
+    if (!fs.existsSync(currentSaved)) fs.writeFileSync(currentSaved, 'cleanup');
+    if (!fs.existsSync(releaseCurrent)) fs.writeFileSync(releaseCurrent, 'cleanup');
     await preview.stop();
   }
 });
@@ -1620,6 +1644,108 @@ test('preview: HEAD returns GET representation metadata without a response body'
       assert.equal(head.headers['content-type'], get.headers['content-type'], pathname);
       assert.equal(Number(head.headers['content-length']), Buffer.byteLength(get.body), pathname);
     }
+  } finally {
+    await preview.stop();
+  }
+});
+
+test('preview: POST /__archify/save enforces same-origin one-time CSRF token and atomically overwrites only outputPath', { timeout: 30000 }, async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-preview-save-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const input = path.join(directory, 'diagram.architecture.json');
+  const output = path.join(directory, 'diagram.html');
+  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
+  source.meta.title = 'Direct Save Preview';
+  fs.writeFileSync(input, JSON.stringify(source));
+  const preview = await startPreview({ type: 'architecture', input, output, open: false, watch: false });
+  t.after(() => preview.stop({ force: true }));
+
+  function saveRequest({ method = 'POST', pathname = '/__archify/save', headers = {}, body = '' } = {}) {
+    const target = new URL(preview.url);
+    return new Promise((resolve, reject) => {
+      const request = http.request({
+        hostname: target.hostname,
+        port: target.port,
+        method,
+        path: pathname,
+        headers: {
+          Host: `${target.hostname}:${target.port}`,
+          ...headers,
+        },
+      }, (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => { text += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode, body: text, headers: response.headers }));
+      });
+      request.on('error', reject);
+      if (body) request.write(body);
+      request.end();
+    });
+  }
+
+  try {
+    await waitForState(preview.url, (state) => state.status === 'verified', 'save fixture did not verify');
+    const verifiedBefore = await (await fetch(new URL('/state', preview.url))).json();
+    assert.equal(verifiedBefore.lastDirectSave, null);
+    const origin = new URL(preview.url).origin;
+    const shell = await (await fetch(preview.url)).text();
+    const tokenMatch = shell.match(/<meta name="archify-preview-save" content="([^"]+)">/);
+    assert.ok(tokenMatch && tokenMatch[1].length >= 32, 'preview shell exposes a random save token');
+    const token1 = tokenMatch[1];
+
+    // Artifact on disk and /artifact.html must never contain the save token.
+    assert.equal(fs.readFileSync(output, 'utf8').includes(token1), false);
+    assert.equal((await (await fetch(new URL('/artifact.html', preview.url))).text()).includes(token1), false);
+
+    // Reject method, host, origin, fetch-site, token, content-type, payload, and path traversal violations.
+    assert.equal((await saveRequest({ method: 'GET' })).status, 405);
+    assert.equal((await saveRequest({ pathname: '/__archify/save/../../etc/passwd' })).status, 405);
+    assert.equal((await saveRequest({ headers: { Host: 'evil.example' } })).status, 403);
+    assert.equal((await saveRequest({ headers: { 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: '<!DOCTYPE html><html></html>' })).status, 403);
+    assert.equal((await saveRequest({ headers: { Origin: 'http://evil.example', 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: '<!DOCTYPE html><html></html>' })).status, 403);
+    assert.equal((await saveRequest({ headers: { Origin: origin, 'Sec-Fetch-Site': 'cross-site', 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: '<!DOCTYPE html><html></html>' })).status, 403);
+    assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': 'wrong-token', 'Content-Type': 'text/html' }, body: '<!DOCTYPE html><html></html>' })).status, 403);
+    assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/plain' }, body: '<!DOCTYPE html><html></html>' })).status, 415);
+    assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: 'not html' })).status, 400);
+    assert.equal((await saveRequest({ headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html' }, body: `<!DOCTYPE html><html><body>${token1}</body></html>` })).status, 400);
+
+    // Valid save overwrites output atomically and rotates the one-time CSRF token without mutating lastVerified.
+    const saved1 = '<!DOCTYPE html>\n<html lang="en"><head><title>Saved Once</title></head><body><svg></svg></body></html>';
+    const firstRes = await saveRequest({
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html; charset=utf-8' },
+      body: saved1,
+    });
+    assert.equal(firstRes.status, 200, firstRes.body);
+    const firstPayload = JSON.parse(firstRes.body);
+    assert.equal(firstPayload.ok, true);
+    assert.ok(firstPayload.nextToken && firstPayload.nextToken !== token1);
+    assert.equal(fs.readFileSync(output, 'utf8'), saved1);
+    assert.equal(await (await fetch(new URL('/artifact.html', preview.url))).text(), saved1);
+    const stateAfterFirst = await (await fetch(new URL('/state', preview.url))).json();
+    assert.deepEqual(stateAfterFirst.lastVerified, verifiedBefore.lastVerified, 'direct save must not mutate lastVerified');
+    assert.deepEqual(stateAfterFirst.lastDirectSave, { sha256: firstPayload.sha256, bytes: Buffer.byteLength(saved1) });
+
+    // Replaying the consumed one-time token is rejected.
+    const replay = await saveRequest({
+      headers: { Origin: origin, 'X-Archify-Save-Token': token1, 'Content-Type': 'text/html; charset=utf-8' },
+      body: saved1,
+    });
+    assert.equal(replay.status, 403);
+
+    // Second save using the rotated nextToken succeeds cleanly.
+    const saved2 = '<!DOCTYPE html>\n<html lang="en"><head><title>Saved Twice</title></head><body><svg></svg></body></html>';
+    const secondRes = await saveRequest({
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-Archify-Save-Token': firstPayload.nextToken, 'Content-Type': 'text/html; charset=utf-8' },
+      body: saved2,
+    });
+    assert.equal(secondRes.status, 200, secondRes.body);
+    const secondPayload = JSON.parse(secondRes.body);
+    assert.equal(fs.readFileSync(output, 'utf8'), saved2);
+    const stateAfterSecond = await (await fetch(new URL('/state', preview.url))).json();
+    assert.deepEqual(stateAfterSecond.lastVerified, verifiedBefore.lastVerified, 'second direct save still preserves lastVerified');
+    assert.deepEqual(stateAfterSecond.lastDirectSave, { sha256: secondPayload.sha256, bytes: Buffer.byteLength(saved2) });
+    assert.equal(fs.readdirSync(directory).filter((name) => name.startsWith('.archify-preview-commit-')).length, 0);
   } finally {
     await preview.stop();
   }

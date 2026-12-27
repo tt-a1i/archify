@@ -8,7 +8,7 @@
 
 ## How the two official PR/MR paths work together
 
-- **Automated CI (`archify-action` on GitHub Actions):** Runs deterministically on every `pull_request` using `mode: code-analysis`, `compare`, or `auto`. Source-only `code-analysis` produces an advisory `comment.md` + `receipt.json` (no visual diagram without tracked JSON). When tracked `*.architecture.json` files (or explicit `base-diagram`/`head-diagram` pairs) are present, `compare` and `auto` also generate standalone `delta.html` (`Before / Delta / After`) and Camo-checked light/dark head SVGs, with an optional `fail-on-drift` gate.
+- **Automated CI (`archify-action` on GitHub Actions):** Runs deterministically on every `pull_request` using `mode: code-analysis`, `compare`, or `auto`. Source-only `code-analysis` produces an advisory `comment.md` + `receipt.json` (no visual diagram without tracked JSON). When a tracked `*.architecture.json` file changes in the PR (or you pass explicit `diagram-path` / `base-diagram` / `head-diagram` inputs), `compare` and `auto` also generate standalone `delta.html` (`Before / Delta / After`) and Camo-checked light/dark head SVGs, with an optional `fail-on-drift` gate.
 - **Interactive walkthrough (`archify-pr` Skill for GitHub & GitLab):** Installed alongside core `archify` from `https://archify.si` (`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`). Marks `added`, `modified`, and `removed` components across a three-dot diff with one hop of context. Never emits `SAFE`, `LOW RISK`, or `MERGEABLE` verdicts.
 
 For a real four-tool side-by-side review of one pinned pull request (`tt-a1i/pr-lens-demo#5`), read the [Git architecture review case](cases/git-architecture-review.html).
@@ -105,7 +105,7 @@ jobs:
           include-hidden-files: true
 ```
 
-Outputs `delta.html` (`Before / Delta / After`), Camo-checked light/dark head SVGs, `comment.md`, and `receipt.json`.
+Outputs `delta.html` (`Before / Delta / After`), Camo-checked light/dark head SVGs, `comment.md`, and `receipt.json` when both base and head snapshots exist. If the PR adds the diagram (no base snapshot), it produces SVGs without `delta.html`; if the PR removes it (no head snapshot), it produces neither.
 
 ### 3. Combined verification (source analysis + tracked JSON, optional strict gate)
 
@@ -202,7 +202,7 @@ Remove `--dry-run` only after reviewing the target MR block or comment preview. 
 
 | Tool | Source-only drift (no manual JSON) | GitHub PR output | GitLab MR support | Offline HTML delta | Relationship to Archify |
 | --- | --- | --- | --- | --- | --- |
-| **`archify-action` + `archify-pr` (`tt-a1i/archify`)** | Yes — `ts`, `py`, `java`, `kotlin` in CI (8 langs locally) | Sticky comment + `receipt.json`; `delta.html` & SVGs when tracked JSON exists (`preview-base-url`) | Yes — `pr build --platform gitlab` animated Story SVG | Yes — `delta.html` (`Before / Delta / After`, with tracked JSON) | **Official (`Apache-2.0`)** |
+| **`archify-action` + `archify-pr` (`tt-a1i/archify`)** | Yes — `ts`, `py`, `java`, `kotlin` in CI (8 langs locally) | Sticky comment + `receipt.json`; `delta.html` & SVGs when a tracked JSON changes or `diagram-path` is set (`preview-base-url`) | Yes — `pr build --platform gitlab` animated Story SVG | Yes — `delta.html` (`Before / Delta / After`, when both base & head snapshots exist) | **Official (`Apache-2.0`)** |
 | **`arvindand/archify-pr-action`** | Separate third-party repo | Third-party GitHub Action | N/A | N/A | **Not official Archify** |
 | **PR Lens / ArchiLens** | Automated PR analysis | PR summary / visuals | Varies by tool | Tool-specific | Independent tools |
 | **Eraserbot (Eraser.io)** | Cloud SaaS PR bot | Hosted comments & links | Check hosted integrations | Cloud-hosted only | Proprietary SaaS |

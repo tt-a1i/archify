@@ -80,7 +80,7 @@ Cursor 生成的每份 Archify 原生 HTML 图表均可完全离线使用：
 - **Direct Edit（`Shift+E`）：** **7 类图型**（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 **`movable`** 磁吸拖拽、框选多选、行内改字与样式、撤销/重置；**3 类图型**（`sequence`、`timeline`、`waterfall`）保持 **`labels`** 模式，仅编辑文本样式以锁定等比时间轴与泳道列几何。
 - **草稿与 `.patch.json` 边界：** 每次编辑提交都会在浏览器 **`localStorage`** 可写时尝试保存草稿（若被禁用或已满则静默跳过），点击 **Done** 仅关闭编辑器，不会静默覆写磁盘上的原始 JSON 或 HTML。关闭前如需留存调整请下载 **`.patch.json`**——注意 Viewer 导出的 `.patch.json` **仅用于浏览器侧恢复/留存**，**不会**被 `archify build --patch` 直接读取或回放。
 - **多风格与格式导出：** 查看器内可切换 **8 套 SVG 预设**（4 套工程风 + 4 套手绘风：`sketch`、`pastel`、`playbook`、`notebook`），支持 Viewer 与 CLI 导出原生 **`.excalidraw`**；可编辑 **`.pptx` Story 演示稿**仅通过 **CLI** 导出（`archify story pptx`，不在浏览器查看器菜单中）。
-- **免安装 `/mermaid-editor` 体验：** 在给 Cursor 装 Skill 前想先验证原生确定性布局引擎？打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法) 粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）或 `stateDiagram-v2` 子集，100% 纯前端零上传渲染，一键导出 SVG 与 `.excalidraw`。
+- **免安装 `/mermaid-editor` 体验：** 在给 Cursor 装 Skill 前想先验证原生确定性布局引擎？打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法) 粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）、`stateDiagram-v2`、`erDiagram`、`classDiagram` 或 `timeline` 子集，100% 纯前端零上传渲染，一键导出可编辑 HTML、SVG 与 `.excalidraw`。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
@@ -108,4 +108,4 @@ Cursor 生成的每份 Archify 原生 HTML 图表均可完全离线使用：
 | CI 提示找不到 `archify-pr-action` | 官方不存在名为 `archify-pr-action` 的仓库。请改用 `tt-a1i/archify/integrations/github-action@main`（`archify-action`）并设置 `analysis-path: .`。 |
 | `archify-action` 不支持 Go / Rust / C++ | `archify-action` 当前内置 `ts`、`py`、`java` 与 `kotlin`；Go/Rust/C/C++ 请在本地安装对应工具链后运行 `code-analysis prepare`。 |
 
-延伸阅读：[18+ 真实开源架构图与 10 种图型示例库](architecture-diagram-examples.html)、[AI 时序图生成器对比与实测](ai-sequence-diagram.html)、[免安装 `/mermaid-editor`](mermaid-editor.html)、[Claude Code / Codex / Cursor 实战](claude-code-codex-diagrams.html)，以及 [内网离线与私有仓隐私边界](local-offline-private-codebase.html)。
+延伸阅读：[21+ 真实开源架构图与 10 种图型示例库](architecture-diagram-examples.html)、[AI 时序图生成器对比与实测](ai-sequence-diagram.html)、[免安装 `/mermaid-editor`](mermaid-editor.html)、[Claude Code / Codex / Cursor 实战](claude-code-codex-diagrams.html)，以及 [内网离线与私有仓隐私边界](local-offline-private-codebase.html)。

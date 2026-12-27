@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "rag-pipeline",
+  "title": "RAG Retrieval Pipeline",
+  "description": "Document ingestion, chunking, embedding, vector indexing, retrieval, and grounded LLM generation.",
+  "diagramFamily": "dataflow",
+  "difficulty": "medium",
+  "nodes": [
+    {
+      "id": "docs",
+      "label": "Source Docs"
+    },
+    {
+      "id": "chunker",
+      "label": "Text Chunker"
+    },
+    {
+      "id": "embedder",
+      "label": "Embedding Model"
+    },
+    {
+      "id": "vectordb",
+      "label": "Vector Store"
+    },
+    {
+      "id": "query_api",
+      "label": "Query API"
+    },
+    {
+      "id": "retriever",
+      "label": "Top-K Retriever"
+    },
+    {
+      "id": "llm",
+      "label": "LLM Generator"
+    },
+    {
+      "id": "answer",
+      "label": "Cited Answer"
+    }
+  ],
+  "edges": [
+    {
+      "from": "docs",
+      "to": "chunker",
+      "label": "raw text"
+    },
+    {
+      "from": "chunker",
+      "to": "embedder",
+      "label": "chunks"
+    },
+    {
+      "from": "embedder",
+      "to": "vectordb",
+      "label": "vectors"
+    },
+    {
+      "from": "query_api",
+      "to": "embedder",
+      "label": "query text"
+    },
+    {
+      "from": "query_api",
+      "to": "retriever",
+      "label": "query vector"
+    },
+    {
+      "from": "vectordb",
+      "to": "retriever",
+      "label": "top-k matches"
+    },
+    {
+      "from": "retriever",
+      "to": "llm",
+      "label": "context pack"
+    },
+    {
+      "from": "llm",
+      "to": "answer",
+      "label": "cited answer"
+    }
+  ]
+}

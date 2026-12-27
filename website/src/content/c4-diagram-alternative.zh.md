@@ -78,4 +78,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > 扫描当前仓库并用 Archify 生成两层离线交互架构图：顶层总览通过 `drilldowns` 跳转到核心服务详情图，详情图设置 `meta.parentHref` 支持返回。附固定提交 `file:line` 源码引用并执行真实浏览器检查。
 
-延伸阅读：[本地代码库架构图](codebase-architecture-diagram.html)、[五引擎基准实测](benchmark.html)、[PlantUML 替代方案](plantuml-alternative.html)、[D2 替代方案](d2-alternative.html)、[diagram-design 替代方案](diagram-design-alternative.html)、[PR Diff 与 CI 门禁](pr-diff-ci-drift.html) 或 [18+ 架构图示例库](architecture-diagram-examples.html)。
+延伸阅读：[本地代码库架构图](codebase-architecture-diagram.html)、[五引擎基准实测](benchmark.html)、[PlantUML 替代方案](plantuml-alternative.html)、[D2 替代方案](d2-alternative.html)、[diagram-design 替代方案](diagram-design-alternative.html)、[PR Diff 与 CI 门禁](pr-diff-ci-drift.html) 或 [21+ 架构图示例库](architecture-diagram-examples.html)。
