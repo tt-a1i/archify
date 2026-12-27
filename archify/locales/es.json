@@ -238,7 +238,6 @@
   "viewer.feedback.starPrompt": "Gratis y Open Source",
   "viewer.feedback.star": "Dar Star",
   "viewer.feedback.starLabel": "Dar estrella a Archify en GitHub",
-  "viewer.feedback.starTitle": "100% local y de código abierto",
   "viewer.feedback.starBody": "Una estrella ayuda a que más desarrolladores descubran Archify",
   "viewer.guide.facts": "{nodes} · {relationships}",
   "viewer.guide.fact.node.one": "{count} nodo semántico",

@@ -226,7 +226,6 @@
   "viewer.feedback.starPrompt": "Free & Open Source",
   "viewer.feedback.star": "Star on GitHub",
   "viewer.feedback.starLabel": "Star Archify on GitHub",
-  "viewer.feedback.starTitle": "100% local & open source",
   "viewer.feedback.starBody": "A quick star helps more developers discover Archify",
   "viewer.guide.facts": "{nodes} · {relationships}",
   "viewer.guide.fact.node.one": "{count} semantic node",

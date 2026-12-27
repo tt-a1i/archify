@@ -226,7 +226,6 @@
   "viewer.feedback.starPrompt": "مجاني ومفتوح المصدر",
   "viewer.feedback.star": "أضف Star",
   "viewer.feedback.starLabel": "امنح Archify نجمة على GitHub",
-  "viewer.feedback.starTitle": "محلي 100% ومفتوح المصدر",
   "viewer.feedback.starBody": "نجمة سريعة تساعد المزيد من المطورين على اكتشاف Archify",
   "viewer.guide.facts": "{nodes} · {relationships}",
   "viewer.guide.fact.node.one": "{count} عقدة دلالية",
