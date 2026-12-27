@@ -270,7 +270,7 @@ test('Route Probe preserves directed paths, Journey and export contracts', {
     await run(`document.getElementById('node-finder-input').value='PostgreSQL';document.getElementById('node-finder-input').dispatchEvent(new Event('input',{bubbles:true}))`);
     await key('Enter', 'Enter', 13); assert.equal((await snapshot('finder-result')).active, 'result');
     for (const [name, action] of [
-      ['focus', `Archify.focus.set('api',{toggle:false})`], ['lens', `Archify.semanticLens.select('backend')`],
+      ['focus', `Archify.focus.set('api',{toggle:false})`],
     ]) {
       await load('trace'); await run(`Archify.motionGovernor.resume()`); await route(); await run('Archify.routeProbe.playJourney()'); await run(action);
       const s = await snapshot(name + '-takeover'); assert.equal(s.active, null); assert.equal(s.overlays, 0); assert.equal(s.pulses, 0);

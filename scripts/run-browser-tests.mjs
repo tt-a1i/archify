@@ -54,7 +54,7 @@ try {
       'intent-trace-browser', 'route-probe-browser', 'repository-investigation',
       'semantic-radar', 'story-choreography-browser', 'focus-browser',
       'repair-rounds', 'direct-edit-browser', 'offline-font-browser',
-      'semantic-lens-browser', 'code-analysis-standalone-browser',
+      'code-analysis-standalone-browser',
     ].map(name => path.join('test', `${name}.test.mjs`)),
     snakeShards: true,
   });

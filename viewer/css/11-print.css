@@ -94,15 +94,12 @@
     pointer-events: auto !important;
   }
   .diagram-container svg [data-detail-anchor] { transform: none !important; }
-  .diagram-container svg[data-lens-active] [data-node-id],
-  .diagram-container svg[data-lens-active] [data-edge-from],
   .diagram-container svg[data-legend-preview-active] [data-node-id],
   .diagram-container svg[data-legend-preview-active] [data-edge-from] {
     opacity: 1 !important;
     filter: none !important;
   }
   [data-legend-bridge-runtime] { display: none !important; }
-  .semantic-lens-overlay { display: none !important; }
   .relationship-hit-overlay { display: none !important; }
   .relationship-pulse-overlay { display: none !important; }
   .route-probe-overlay, .route-journey-overlay { display: none !important; }

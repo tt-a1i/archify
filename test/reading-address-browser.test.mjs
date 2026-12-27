@@ -62,7 +62,7 @@ test('native copy links preserve a host page and opaque reader state without cha
     try {
       const copied = await (${action});
       // Observe transient feedback before another CDP round trip can outlive it.
-      const button = document.getElementById(${JSON.stringify(action.startsWith('Archify.focus.') ? 'btn-focus-copy' : action.startsWith('Archify.routeProbe.') ? 'route-probe-copy' : 'semantic-lens-copy')});
+      const button = document.getElementById(${JSON.stringify(action.startsWith('Archify.focus.') ? 'btn-focus-copy' : 'route-probe-copy')});
       return { copied, text, clipboardCalls,
         residual: document.querySelectorAll('textarea[readonly]').length,
         feedback: { text: button.textContent, accessible: button.getAttribute('aria-label') } };
@@ -76,7 +76,6 @@ test('native copy links preserve a host page and opaque reader state without cha
     ['Archify.focus.reach("downstream", {reveal:false,updateUrl:false})', 'Archify.focus.copyLink()', 'focus=source&reach=downstream'],
     ['Archify.focus.inspectRelationshipById("calls", {updateUrl:false})', 'Archify.focus.copyLink()', 'relation=calls'],
     ['Archify.routeProbe.begin({source:"source",focusNode:false}); Archify.routeProbe.choose("target", {updateUrl:false})', 'Archify.routeProbe.copyLink()', 'route=source~target'],
-    ['Archify.semanticLens.select("component", {updateUrl:false})', 'Archify.semanticLens.copyLink()', 'lens=component'],
   ];
   const check = async (contextId, address) => {
     for (const [setup, action, state] of states) {
@@ -172,8 +171,7 @@ test('native copy links preserve a host page and opaque reader state without cha
   const restoredScript = `<script>addEventListener('load', () => {
     parent.postMessage({type:'native-reading-restored', hash:location.hash,
       focus:Archify.focus.active(), relationship:Archify.focus.relationship(),
-      reach:Archify.focus.reachability(), route:Archify.routeProbe.result(),
-      lens:Archify.semanticLens.active()}, '*');
+      reach:Archify.focus.reachability(), route:Archify.routeProbe.result()}, '*');
   }, {once:true});</script>`;
   const reopenedReader = html.replace('<head>',
     '<head><script>location.replace(location.href.replace(/#.*$/, "") + "#" + __STATE__);</script>')

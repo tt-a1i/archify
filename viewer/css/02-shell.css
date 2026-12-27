@@ -61,7 +61,6 @@ html[data-embed="true"] .diagram-nav,
 html[data-embed="true"] .overview-map,
 html[data-embed="true"] .focus-chip,
 html[data-embed="true"] .route-probe,
-html[data-embed="true"] .semantic-lens,
 html[data-embed="true"] .diagram-guide,
 html[data-embed="true"] .node-finder,
 html[data-embed="true"] .node-outline { display: none !important; }

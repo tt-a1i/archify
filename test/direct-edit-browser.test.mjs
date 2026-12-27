@@ -24,6 +24,13 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
     return result.result.value;
   }
+  // Auto-accept beforeunload prompts during intentional test reloads while recording them.
+  let beforeUnloadCount = 0;
+  browser.cdp.subscribe((message) => {
+    if (message.method !== 'Page.javascriptDialogOpening' || message.sessionId !== session) return;
+    if (message.params?.type === 'beforeunload') beforeUnloadCount += 1;
+    browser.cdp.send('Page.handleJavaScriptDialog', { accept: true }, session).catch(() => {});
+  });
   async function open(query = '', artifact = file) {
     const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
     await send('Page.navigate', { url: pathToFileURL(artifact).href + '?theme=light' + query });
@@ -65,24 +72,6 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     const p = new DOMPoint(${x}, ${y}).matrixTransform(document.querySelector('.diagram-container > svg').getScreenCTM());
     return { x: p.x, y: p.y };
   })()`);
-  async function choosePatch(json) {
-    const filename = path.join(tmp, 'saved.patch.json');
-    fs.writeFileSync(filename, json);
-    const { root } = await send('DOM.getDocument');
-    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#edit-file' });
-    await run(`window.imported = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('Patch not processed')), 3000);
-      const status = document.getElementById('direct-edit-status');
-      const observer = new MutationObserver(() => {
-        observer.disconnect();
-        clearTimeout(timer);
-        resolve(status.textContent);
-      });
-      observer.observe(status, { childList: true });
-    }); void 0`);
-    await send('DOM.setFileInputFiles', { nodeId, files: [filename] });
-    return run('imported');
-  }
   async function drag(dx, dy, modifiers = 0, selector = title) {
     const start = await point(selector);
     const scale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
@@ -119,6 +108,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.errors = [];
     addEventListener('error', event => errors.push(event.message));
+    addEventListener('unhandledrejection', event => errors.push(String(event.reason)));
     window.alert = message => { throw new Error(message); };
     window.downloads = [];
     document.addEventListener('click', event => {
@@ -230,6 +220,27 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await click('#btn-direct-edit');
   assert.deepEqual(await mode(), [true, true, false]);
   assert.equal(await focused(), 'edit-done');
+  const expectedShortcut = process.platform === 'darwin' ? '⌘S' : 'Ctrl+S';
+  assert.deepEqual(await run(`({
+    noLensButton: !document.getElementById('btn-semantic-lens'),
+    noLensPanel: !document.getElementById('semantic-lens'),
+    noPatchButtons: ['#edit-copy', '#edit-patch', '#edit-import', '#edit-files', '#edit-file', '#direct-edit-files']
+      .every(sel => !document.querySelector(sel)),
+    savePresent: Boolean(document.getElementById('edit-save')),
+    saveDisabled: document.getElementById('edit-save').disabled,
+    saveTitleHasShortcut: document.getElementById('edit-save').title.includes(${JSON.stringify(process.platform === 'darwin' ? '⌘S' : 'Ctrl+S')}),
+    hintVisible: !document.getElementById('direct-edit-hint').hidden,
+    hintText: document.getElementById('direct-edit-hint').textContent,
+  })`), {
+    noLensButton: true,
+    noLensPanel: true,
+    noPatchButtons: true,
+    savePresent: true,
+    saveDisabled: true,
+    saveTitleHasShortcut: true,
+    hintVisible: true,
+    hintText: 'Drag cards to move · Double-click to edit text · Click to recolor · ' + expectedShortcut + ' to save',
+  });
   assert.deepEqual(await download('svg'), originalSvg, 'opening Edit is inert for serialization');
   const box = api + ' > rect.c-backend';
   const originalTitle = await point(title);
@@ -435,34 +446,228 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       const ink = Array.from({length:40}, (_, i) => sample(820+i, 330)[0] < 180);
       return [r > g + 70, ink.some(Boolean), ink.includes(false)];
     })()`), [true, true, true], 'security-colored stroke and separated dash segments are in the PNG');
-    await run(`Object.defineProperty(navigator, 'clipboard', {
-      configurable: true, value: { writeText: async text => { window.copiedPatch = text; } }
+
+    // Direct Save Tier 2 (File System Access API): first save prompts, remembers handle,
+    // second ⌘S overwrites directly, AbortError cancels silently, and saved HTML reopens cleanly.
+    assert.deepEqual(await run(`({
+      dirty: Archify.directEdit.isDirty(),
+      saveDisabled: document.getElementById('edit-save').disabled,
+      saveDirtyAttr: document.getElementById('edit-save').dataset.dirty,
+      doneSecondary: document.getElementById('edit-done').dataset.secondary,
+    })`), { dirty: true, saveDisabled: false, saveDirtyAttr: 'true', doneSecondary: 'true' });
+    await run(`(() => {
+      window.pickerCalls = [];
+      window.writtenHtml = [];
+      window.abortNextPicker = true;
+      window.showSaveFilePicker = async (opts) => {
+        window.pickerCalls.push(opts);
+        if (window.abortNextPicker) {
+          window.abortNextPicker = false;
+          throw new DOMException('User cancelled', 'AbortError');
+        }
+        return {
+          name: 'direct-edit.html',
+          async createWritable() {
+            let buf = '';
+            return {
+              async write(chunk) { buf += chunk; },
+              async close() { window.writtenHtml.push(buf); },
+            };
+          },
+        };
+      };
+    })()`);
+    await click('#edit-save');
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'cancelled picker keeps dirty state');
+    assert.equal(await run('writtenHtml.length'), 0);
+    await key('s', meta);
+    await run(`new Promise((resolve, reject) => {
+      const start = performance.now();
+      (function poll() {
+        if (!Archify.directEdit.isDirty() && window.writtenHtml.length === 1) return resolve();
+        if (performance.now() - start > 4000) return reject(Error('Save timed out'));
+        requestAnimationFrame(poll);
+      })();
+    })`);
+    const firstSave = await run(`({
+      pickerCount: pickerCalls.length,
+      suggestedName: pickerCalls[1]?.suggestedName,
+      dirty: Archify.directEdit.isDirty(),
+      saveDisabled: document.getElementById('edit-save').disabled,
+      status: document.getElementById('direct-edit-status').textContent,
+      draftCount: Object.keys(localStorage).filter(k => k.startsWith('archify:direct-edit:')).length,
+    })`);
+    assert.equal(firstSave.pickerCount, 2);
+    assert.equal(firstSave.suggestedName, 'direct-edit.html');
+    assert.equal(firstSave.dirty, false);
+    assert.equal(firstSave.saveDisabled, true);
+    assert.match(firstSave.status, /Saved to direct-edit\.html/);
+    assert.equal(firstSave.draftCount, 0, 'saving clears localStorage draft');
+
+    // Second edit + ⌘S reuses remembered handle with zero picker prompt.
+    await click(title);
+    await key('ArrowDown');
+    assert.equal(await run('Archify.directEdit.isDirty()'), true);
+    await key('s', control);
+    await run(`new Promise((resolve, reject) => {
+      const start = performance.now();
+      (function poll() {
+        if (!Archify.directEdit.isDirty() && window.writtenHtml.length === 2) return resolve();
+        if (performance.now() - start > 4000) return reject(Error('Second save timed out'));
+        requestAnimationFrame(poll);
+      })();
+    })`);
+    assert.equal(await run('pickerCalls.length'), 2, 'second save reuses file handle without prompting');
+    assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Updated direct-edit\.html/);
+
+    // Verify saved HTML is pristine and reopens in Chrome with edits baked and full interactivity intact.
+    const savedHtml = await run('writtenHtml[1]');
+    assert.ok(savedHtml.startsWith('<!DOCTYPE html>\n'), 'saved HTML starts with doctype');
+    const savedDom = await run(`(() => {
+      const doc = new DOMParser().parseFromString(writtenHtml[1], 'text/html');
+      const root = doc.documentElement;
+      const svg = doc.querySelector('.diagram-container > svg');
+      return {
+        rootDirtyAttrs: ['data-direct-edit', 'data-edit-pan', 'data-present', 'data-reader-layout', 'data-ambient-motion', 'style']
+          .filter(a => root.hasAttribute(a)),
+        transientCount: svg.querySelectorAll('[data-edit-overlay], [data-archify-suppressed-title], [data-archify-title-holder], [data-legend-bridge-runtime], [data-ambient-flow-overlay], [data-relationship-hit-overlay]').length,
+        apiTitle: svg.querySelector('g[data-node-id="api"] > title')?.textContent || null,
+        barHidden: doc.getElementById('direct-edit-bar').hidden,
+        saveDisabled: doc.getElementById('edit-save').disabled,
+      };
+    })()`);
+    assert.deepEqual(savedDom.rootDirtyAttrs, [], 'saved <html> has no runtime attributes');
+    assert.equal(savedDom.transientCount, 0, 'saved <svg> has zero transient overlays or suppressed titles');
+    assert.match(savedDom.apiTitle || '', /^Gateway <v2>/, 'restored node <title> reflects edited label');
+    assert.equal(savedDom.barHidden, true);
+    assert.equal(savedDom.saveDisabled, true);
+    const savedFile = path.join(tmp, 'saved-roundtrip.html');
+    fs.writeFileSync(savedFile, savedHtml);
+    await open('', savedFile);
+    const reopened = await run(`({
+      label: document.querySelector('${title}').textContent,
+      subtitle: document.querySelector('${subtitle}').textContent,
+      toneSecurity: Boolean(document.querySelector('${api} > rect.c-security')),
+      frame: document.querySelector('${frame}').textContent,
+      dashed: getComputedStyle(document.querySelector('path[data-edge-id="api-sql"]')).strokeDasharray !== 'none',
+      transform: document.querySelector('${api}').getAttribute('transform'),
+      suppressedTitle: Archify.hoverTooltips.titleText(document.querySelector('${api}')),
+      directEditReady: !document.getElementById('btn-direct-edit').hidden,
+      errors,
+    })`);
+    assert.equal(reopened.label, 'Gateway <v2>');
+    assert.equal(reopened.subtitle, '');
+    assert.equal(reopened.toneSecurity, true);
+    assert.equal(reopened.frame, 'Production');
+    assert.equal(reopened.dashed, true);
+    assert.match(reopened.transform || '', /translate\(8,\s*1\)/);
+    assert.match(reopened.suppressedTitle || '', /Gateway <v2>/);
+    assert.equal(reopened.directEditReady, true);
+    assert.deepEqual(reopened.errors, []);
+
+    // Reopened saved HTML: dragging again must compose with the baked edge plate transform instead of jumping back.
+    await key('E', shift);
+    const savedSqlPlate = await point(sql);
+    await drag(12, 8, alt, title);
+    const movedSqlPlate = await point(sql);
+    const reopenScale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
+    assert.ok(movedSqlPlate.x > savedSqlPlate.x + 2 * reopenScale, 'edge plate advances cumulatively from saved position');
+    assert.ok(movedSqlPlate.y > savedSqlPlate.y + 1 * reopenScale, 'edge plate keeps cumulative vertical offset');
+    assert.match(
+      await run(`document.querySelector('g[data-edge-id="api-sql"]').getAttribute('transform') || ''`),
+      /translate\([^)]+\)\s+translate\([^)]+\)/,
+      'reopened edge plate composes new transform with baked plateTransform',
+    );
+    // Save failure (non-AbortError) must not throw an unhandled rejection, must keep dirty state, and must notify the user.
+    await run(`window.showSaveFilePicker = async () => ({
+      name: 'direct-edit.html',
+      async createWritable() {
+        return {
+          async write() { throw new Error('disk full'); },
+          async close() {},
+        };
+      },
     }); void 0`);
-    await click('#edit-copy');
-    await click('#edit-patch');
-    await download();
-    const json = await run('body');
-    assert.equal(await run('copiedPatch'), json);
-    assert.deepEqual(JSON.parse(json), expected);
+    assert.equal(await run('Archify.directEdit.save()'), false);
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'failed save preserves dirty state');
+    assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Save failed/);
+    assert.deepEqual(await run('errors'), [], 'failed save produces no unhandled rejection');
+
+    // Concurrent edit while an async save is in flight must stay dirty and keep its draft.
+    await run(`window.concurrentWritten = [];
+      window.showSaveFilePicker = () => new Promise(resolve => {
+        window.resolveConcurrentPicker = () => resolve({
+          name: 'concurrent.html',
+          async createWritable() {
+            return {
+              async write(content) { window.concurrentWritten.push(content); },
+              async close() {},
+            };
+          },
+        });
+      });
+      window.concurrentSavePromise = Archify.directEdit.save(); void 0`);
+    await click(title);
+    await key('ArrowRight');
+    await run('(async () => { window.resolveConcurrentPicker(); await window.concurrentSavePromise; })()');
+    assert.equal(await run('window.concurrentWritten.length'), 1);
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'edit made during async save remains dirty');
+    assert.equal(await run("document.getElementById('edit-save').disabled"), false, 'save stays enabled for newer edit');
+
+    // Reset after a completed save must stay dirty so the user can save the reset diagram back to disk.
+    assert.equal(await run('Archify.directEdit.save()'), true);
+    assert.equal(await run('Archify.directEdit.isDirty()'), false);
+    assert.equal(await run('window.concurrentWritten.length'), 2);
     await click('#edit-reset');
-    const invalid = { ...expected, edges: { 'api-sql': { dashed: 'yes' } } };
-    assert.match(await choosePatch(JSON.stringify(invalid)), /invalid/i);
-    assert.deepEqual(await edits(), empty, 'a late invalid field cannot partly apply');
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'reset after save marks diagram dirty vs saved file');
+    assert.equal(await run("document.getElementById('edit-save').disabled"), false, 'save remains enabled after resetting a saved edit');
+    assert.equal(await run('Archify.directEdit.save()'), true, 'reset state can be saved back to disk');
+    assert.equal(await run('Archify.directEdit.isDirty()'), false);
+    assert.equal(await run('window.concurrentWritten.length'), 3);
+
+    // Tier 3 fallback download when showSaveFilePicker is absent + Done with unsaved edits keeps changes with toast.
+    await open();
+    await key('E', shift);
+    assert.equal(await run(`Archify.directEdit.applyPatch(${JSON.stringify(expected)})`), true);
+    await run('delete window.showSaveFilePicker; void 0');
+    await click('#edit-save');
+    const downloadedHtml = await download();
+    assert.equal(downloadedHtml.name, 'direct-edit.html');
+    assert.match(downloadedHtml.type, /^text\/html/);
+    assert.match(await run('body'), /^<!DOCTYPE html>\n/);
+    assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Downloaded updated HTML/);
+    assert.equal(await run('Archify.directEdit.isDirty()'), false);
+
+    // Done with unsaved edits keeps edits on page and shows toast without confirm dialog.
+    await click(title);
+    await key('ArrowRight');
+    assert.equal(await run('Archify.directEdit.isDirty()'), true);
+    await click('#edit-done');
+    assert.deepEqual(await mode(), [false, false, false]);
+    assert.equal(await run("document.getElementById('direct-edit-status').hidden"), false);
+    assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Kept on this page/);
+    assert.equal(await run(`document.querySelector('${title}').textContent`), 'Gateway <v2>');
+    await key('E', shift);
+    await click('#edit-reset');
+    await open();
+    await key('E', shift);
     for (const value of [{ ...empty, diagramTitle: 'Unrelated' }, { ...empty, schemaVersion: 2 },
       { ...empty, nodes: { api: { dx: 1000000 } } }, { ...empty, nodes: { api: { tone: 'other' } } },
       { ...empty, nodes: { unknown: { label: 'not here' } } }]) {
       assert.equal(await run(`Archify.directEdit.applyPatch(${JSON.stringify(value)})`), false);
     }
     assert.equal(await run("document.getElementById('edit-undo').disabled"), true);
-    assert.match(await choosePatch(json), /applied/i);
+    assert.equal(await run(`Archify.directEdit.applyPatch(${JSON.stringify(expected)})`), true);
     assert.deepEqual(await edits(), expected);
     assert.deepEqual(await download('svg'), svg);
     assert.deepEqual(await download('excalidraw'), scene);
     assert.deepEqual(await download('png'), raster);
     await key('z', control);
-    assert.deepEqual(await edits(), empty, 'one undo reverts the entire file import');
+    assert.deepEqual(await edits(), empty, 'one undo reverts the entire applyPatch');
     await key('Z', control | shift);
+    const unloadBefore = beforeUnloadCount;
     await open();
+    assert.ok(beforeUnloadCount > unloadBefore, 'unsaved edits register beforeunload protection');
     assert.deepEqual(await edits(), empty, 'drafts leave the initial reading view untouched');
     assert.deepEqual(await download('svg'), originalSvg);
     await key('E', shift);
@@ -472,7 +677,9 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.deepEqual(await edits(), empty);
     await key('Z', control | shift);
     await click('#edit-reset');
+    const unloadAfterReset = beforeUnloadCount;
     await open();
+    assert.equal(beforeUnloadCount, unloadAfterReset, 'Reset releases beforeunload protection');
     await key('E', shift);
     assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
     assert.deepEqual(await download('svg'), originalSvg);
@@ -642,16 +849,10 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   assert.equal(await opacity(), '1');
   await click('#edit-redo');
   assert.equal(await opacity(), '0');
-  await click('#edit-patch');
-  const patch = await download();
-  assert.match(patch.name, /\.json$/);
-  assert.equal(patch.type, 'application/json');
-  assert.deepEqual(await run('JSON.parse(body)'), {
+  assert.deepEqual(await edits(), {
     ...empty, nodes: { api: { dx: 16, dy: -8, label: 'API & <v2>', sublabel: 'FastAPI :9000' } },
     edges: { 'cache-read-through': { label: 'cache lookup' }, 'api-sql': { hidden: true } },
   });
-  await click('#edit-patch');
-  assert.deepEqual(await download(), patch);
   await download('svg');
   assert.deepEqual(await run(`(() => {
     const doc = new DOMParser().parseFromString(body, 'image/svg+xml');
@@ -942,6 +1143,8 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       assert.equal(await visible(), true);
     } else {
       assert.equal(await run("document.getElementById('edit-locked').checkVisibility()"), true);
+      assert.equal(await run("document.getElementById('direct-edit-hint').textContent"),
+        'Double-click to edit text · Click to recolor · ' + (process.platform === 'darwin' ? '⌘S' : 'Ctrl+S') + ' to save');
       assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {'${id}': {dx: 2}}})`), false);
       await run(`document.querySelector('${group}').focus()`);
       await key('ArrowRight');

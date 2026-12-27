@@ -172,12 +172,12 @@ test('Finder preserves search, keyboard, contextual Route selection and cleanup'
     await load();
     await run('Archify.preset.open()');
     for (const signal of [{isComposing:true}, {isComposing:false,keyCode:229}]) {
-      for (const shortcut of ['/', '?', 't', 's', 'e', 'f', 'm', 'l', 'r', '+', '=', '-', '0', 'Escape']) {
+      for (const shortcut of ['/', '?', 't', 's', 'e', 'f', 'm', 'r', '+', '=', '-', '0', 'Escape']) {
         const result = await run(`(async () => {
           const state = () => ({finder:Archify.finder.isOpen(),guide:Archify.guide.isOpen(),presetOpen:Archify.preset.isOpen(),
             preset:Archify.preset.current(),theme:document.documentElement.getAttribute('data-theme'),
             exporting:Archify.exportMenu.isOpen(),presentation:Archify.presentation.active(),radar:Archify.radar.isOpen(),
-            lens:Archify.semanticLens.isOpen(),route:Archify.routeProbe.active(),camera:Archify.view.state(),
+            route:Archify.routeProbe.active(),camera:Archify.view.state(),
             focus:document.activeElement.id,hash:location.hash});
           const before = state(), event = new KeyboardEvent('keydown', ${JSON.stringify({key:shortcut,bubbles:true,cancelable:true,...signal})});
           document.dispatchEvent(event);
@@ -267,9 +267,7 @@ test('Finder preserves search, keyboard, contextual Route selection and cleanup'
     await load();
     await run('Archify.exportMenu.open(); Archify.finder.open()'); await opened();
     assert.equal(await run('Archify.exportMenu.isOpen()'), false);
-    await run('Archify.semanticLens.open(); Archify.finder.open()'); await opened();
-    assert.equal(await run('Archify.semanticLens.isOpen()'), false);
-    await run(`Archify.finder.close(); document.querySelector('[data-legend-kind][role="button"]').focus()`);
+    await run(`Archify.finder.close(); document.querySelector('[data-legend-kind]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
     assert.equal(await run(`document.querySelector('.diagram-container > svg').hasAttribute('data-legend-preview-active')`), true);
     await run('Archify.finder.open()'); await opened();
     assert.equal(await run(`document.querySelector('.diagram-container > svg').hasAttribute('data-legend-preview-active')`), false);

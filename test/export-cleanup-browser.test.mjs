@@ -85,10 +85,10 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       if (!blob) throw new Error('Export did not produce SVG');
       const text = await blob.text();
       const root = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
-      const transient = root.querySelectorAll('[data-focus-selected], [data-reach-match], [data-lens-selected], [data-intent-trace-overlay], [data-route-probe-overlay], [data-route-journey-overlay], [data-source-evidence-beacon], [data-relationship-hit-overlay]');
+      const transient = root.querySelectorAll('[data-focus-selected], [data-reach-match], [data-legend-preview-selected], [data-intent-trace-overlay], [data-route-probe-overlay], [data-route-journey-overlay], [data-source-evidence-beacon], [data-relationship-hit-overlay]');
       return { text, liveUnchanged: before === after, transientCount: transient.length,
         geometry: root.getAttribute('viewBox'), liveGeometry: svg.getAttribute('viewBox'),
-        rootClean: !['data-view-scale', 'data-focus-active', 'data-reach-active', 'data-route-active', 'data-lens-active', 'data-share-route', 'data-share-reach'].some(a => root.hasAttribute(a)),
+        rootClean: !['data-view-scale', 'data-focus-active', 'data-reach-active', 'data-route-active', 'data-legend-preview-active', 'data-share-route', 'data-share-reach'].some(a => root.hasAttribute(a)),
         resources: performance.getEntriesByType('resource').map(e => e.name).filter(n => /^https?:/.test(n)), errors: exportTestErrors };
     })()`, true);
     assert.equal(value.liveUnchanged, true, `${label}: live SVG changed`);
@@ -193,7 +193,6 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
       zoom: `Archify.view.zoomIn();`,
       focus: `if (!Archify.focus.set('api', { toggle: false, updateUrl: false })) throw new Error('focus failed');`,
       preview: `if (!Archify.intentTrace.show('api')) throw new Error('preview failed');`,
-      lens: `Archify.semanticLens.select('backend'); if (!Archify.semanticLens.active()) throw new Error('lens failed');`,
       route: `Archify.routeProbe.begin({ source: 'users', focusNode: false }); if (!Archify.routeProbe.choose('db', { updateUrl: false })) throw new Error('route failed');`,
       upstream: `Archify.focus.set('api', { toggle: false, updateUrl: false }); if (!Archify.focus.reach('upstream', { toggle: false, updateUrl: false, reveal: false })) throw new Error('reach failed');`,
       downstream: `Archify.focus.set('api', { toggle: false, updateUrl: false }); if (!Archify.focus.reach('downstream', { toggle: false, updateUrl: false, reveal: false })) throw new Error('reach failed');`,

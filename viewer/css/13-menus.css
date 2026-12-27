@@ -524,7 +524,6 @@ html[data-preset="editorial"] .toolbar button,
 html[data-preset="editorial"] .preset-menu,
 html[data-preset="editorial"] .export-menu,
 html[data-preset="editorial"] .overview-map,
-html[data-preset="editorial"] .semantic-lens,
 html[data-preset="editorial"] .route-probe,
 html[data-preset="editorial"] .focus-chip,
 html[data-preset="editorial"] .diagram-guide,
@@ -846,7 +845,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .overview-map,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .focus-chip,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .route-probe,
-  html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .semantic-lens,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .diagram-guide,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .node-finder {
     transform: translateX(var(--archify-scroll-x, 0px));
@@ -875,14 +873,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   .overview-map-surface { height: 4rem; }
   .overview-map-feedback { right: 0.5rem; bottom: 3.7rem; }
-  .semantic-lens {
-    right: 0.5rem;
-    bottom: 3.7rem;
-    width: calc(100% - 1rem);
-    max-height: calc(100% - 4.2rem);
-  }
-  .semantic-lens[data-dock-side] { left: auto; right: 0.5rem; }
-  .semantic-lens-kinds { max-height: min(12rem, 34vh); }
   .focus-chip {
     left: 0.5rem;
     top: 0.5rem;

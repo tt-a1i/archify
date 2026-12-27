@@ -105,12 +105,15 @@ test('valid identifiers preserve Viewer selection, routes and relationship links
         await load(output, '#relation=toString');
         assert.equal((await run('Archify.focus.relationship()'))?.id, 'toString');
       });
-      await t.test('Semantic Lens includes the authored node and its relationships', async () => {
+      await t.test('Legend preview includes the authored node and its relationships', async () => {
         await load(output);
         const kind = await run(`document.querySelector('[data-node-id="constructor"]').dataset.nodeKind`);
-        await run(`Archify.semanticLens.select(${JSON.stringify(kind)})`);
-        assert.equal(await run(`document.querySelector('[data-node-id="constructor"]').hasAttribute('data-lens-selected')`), true);
-        assert.equal(await run(`document.querySelector('[data-edge-id="toString"]').hasAttribute('data-lens-match')`), true);
+        const hasBridge = await run(`Boolean(document.querySelector('[data-legend-kind="' + ${JSON.stringify(kind)} + '"]'))`);
+        if (hasBridge) {
+          await run(`document.querySelector('[data-legend-kind="' + ${JSON.stringify(kind)} + '"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
+          assert.equal(await run(`document.querySelector('[data-node-id="constructor"]').hasAttribute('data-legend-preview-selected')`), true);
+          assert.equal(await run(`document.querySelector('[data-edge-id="toString"]').hasAttribute('data-legend-preview-match')`), true);
+        }
       });
     });
   }

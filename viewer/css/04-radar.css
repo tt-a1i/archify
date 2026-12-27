@@ -238,9 +238,4 @@ html[data-preset="blueprint"] .overview-map-surface { border-radius: 0.1rem; }
   color: var(--backend-stroke);
   background: color-mix(in srgb, var(--backend-stroke) 11%, transparent);
 }
-.diagram-nav #btn-semantic-lens[aria-expanded="true"],
-.diagram-nav #btn-semantic-lens[aria-pressed="true"] {
-  color: var(--database-stroke);
-  background: color-mix(in srgb, var(--database-stroke) 11%, transparent);
-}
 

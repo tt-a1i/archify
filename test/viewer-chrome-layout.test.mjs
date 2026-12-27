@@ -105,7 +105,6 @@ async function waitForLayout(browser, sessionId) {
             rect(container && container.querySelector(':scope > svg')),
             rect(document.querySelector('.diagram-nav')),
             rect(document.querySelector('[data-legend]')),
-            rect(document.getElementById('semantic-lens')),
             rect(document.getElementById('overview-map')),
             container ? getComputedStyle(container).getPropertyValue('--archify-nav-reserve') : ''
           ].join('|');
@@ -144,7 +143,6 @@ async function finalGeometry(browser, sessionId) {
     var legend = document.querySelector('[data-legend]');
     var nav = document.querySelector('.diagram-nav');
     var svg = container && container.querySelector(':scope > svg');
-    var lens = document.getElementById('semantic-lens');
     var radar = document.getElementById('overview-map');
     var passport = document.getElementById('focus-chip');
     var chromeReceipt = window.Archify && Archify.viewerChromeLayout
@@ -173,7 +171,6 @@ async function finalGeometry(browser, sessionId) {
       && typeof Archify.viewerChromeLayout.stageRect === 'function'
       ? Archify.viewerChromeLayout.stageRect()
       : null;
-    var lensRect = lens && !lens.hidden && getComputedStyle(lens).display !== 'none' ? lens.getBoundingClientRect() : null;
     var radarRect = radar && !radar.hidden && getComputedStyle(radar).display !== 'none' ? radar.getBoundingClientRect() : null;
     var passportRect = passport && !passport.hidden && getComputedStyle(passport).display !== 'none' ? passport.getBoundingClientRect() : null;
     var stageDockIntersectionArea = area(stageRect, navRect);
@@ -194,8 +191,6 @@ async function finalGeometry(browser, sessionId) {
         .filter(item => area(item.getBoundingClientRect(), navRect) > 0).map(item => item.textContent),
       legendDockIntersectionArea: stageDockIntersectionArea > 0 ? area(legendRect, navRect) : 0,
       semanticDockIntersectionArea: semanticDockIntersectionArea,
-      legendLensIntersectionArea: area(legendRect, lensRect),
-      navLensIntersectionArea: area(navRect, lensRect),
       legendRadarIntersectionArea: area(legendRect, radarRect),
       navRadarIntersectionArea: area(navRect, radarRect),
       legendPassportIntersectionArea: area(legendRect, passportRect),
@@ -669,12 +664,12 @@ test('the desktop dock clears visible content before and after scrolling and rem
   const browser = await pool.acquire();
   t.after(() => browser.close());
   for (const [example, width, height, selector] of [
-    ['incident-response.workflow.json', 1366, 768, '[data-node-id="recover"]'],
+    ['incident-response.workflow.json', 1024, 768, '[data-node-id="verify"]'],
     [CASES.workflow, 1024, 560, '[data-node-id="external"]'],
     ['payment-processors.class.json', 1024, 560, '[data-node-id="paypal_wallet"]'],
     ['subscription-billing.erd.json', 1024, 560, '[data-node-id="refund"]'],
     ['payment-platform.tree.json', 1280, 480, '[data-node-id="reconciliation"]'],
-    ['drilldown-api.sequence.json', 1024, 560, 'g[data-edge-from="db"] text'],
+    ['drilldown-api.sequence.json', 960, 560, 'g[data-edge-from="db"] text'],
   ]) {
     const session = await load(browser, render(example.split('.').at(-2), example), { width, height });
     const overlapsContent = `(() => {
@@ -987,24 +982,15 @@ test('localized multiline Legends remain clear across required viewports, themes
   }
 });
 
-test('Semantic Lens and Radar protect the final Legend and Dock rectangles', {
+test('Radar protects the final Legend and Dock rectangles', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
   const browser = await pool.acquire();
   try {
     const sessionId = await load(browser, render('architecture', CASES.architecture), { width: 1440, height: 900 });
-    await evaluate(browser, sessionId, `document.getElementById('btn-semantic-lens').click()`);
+    await evaluate(browser, sessionId, `document.getElementById('btn-overview-map').click()`);
     await waitForLayout(browser, sessionId);
-    let receipt = await finalGeometry(browser, sessionId);
-    assert.equal(receipt.legendLensIntersectionArea, 0, JSON.stringify(receipt));
-    assert.equal(receipt.navLensIntersectionArea, 0, JSON.stringify(receipt));
-
-    await evaluate(browser, sessionId, `(function () {
-      document.getElementById('btn-semantic-lens').click();
-      document.getElementById('btn-overview-map').click();
-    })()`);
-    await waitForLayout(browser, sessionId);
-    receipt = await finalGeometry(browser, sessionId);
+    const receipt = await finalGeometry(browser, sessionId);
     assert.equal(receipt.legendRadarIntersectionArea, 0, JSON.stringify(receipt));
     assert.equal(receipt.navRadarIntersectionArea, 0, JSON.stringify(receipt));
   } finally {

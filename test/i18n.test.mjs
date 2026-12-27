@@ -664,7 +664,6 @@ for (const locale of ['fr', 'pt', 'de', 'it']) {
       'viewer.preset.badge.signalFlow': 'SIGNAL FLOW',
       'viewer.nav.radar.short': 'MAP',
       'viewer.nav.level.map': 'MAP',
-      'viewer.nav.lens.short': 'LENS',
       'viewer.nav.route.short': 'ROUTE',
       'viewer.nav.read': 'READ',
       'viewer.nav.level.read': 'READ',

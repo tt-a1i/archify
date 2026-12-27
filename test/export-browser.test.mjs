@@ -178,8 +178,6 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       assert.equal(await run('Archify.exportMenu.isOpen()'), false);
       await run('Archify.preset.open();Archify.exportMenu.open()');
       assert.equal(await run('Archify.preset.isOpen()'), false);
-      await run('Archify.semanticLens.open();Archify.exportMenu.open()');
-      assert.equal(await run('Archify.semanticLens.isOpen()'), false);
       const menu = await run(`(() => { const r = document.getElementById('export-menu').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: innerWidth, height: innerHeight }; })()`);
       assert.ok(menu.left >= -1 && menu.right <= menu.width + 1 && menu.top >= -1 && menu.bottom <= menu.height + 1, JSON.stringify(menu));
       const state = await record('menu-' + width);

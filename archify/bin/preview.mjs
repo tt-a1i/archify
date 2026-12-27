@@ -1,6 +1,6 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -27,6 +27,7 @@ const defaultDebounceMs = 400;
 const defaultPollMs = 800;
 const defaultStopGraceMs = 3000;
 const defaultStopKillMs = 750;
+const maxSaveBytes = 32 * 1024 * 1024;
 const diagramTypes = new Set(NATIVE_DIAGRAM_TYPES);
 let previewCommitSequence = 0;
 
@@ -404,6 +405,8 @@ export async function startPreview(options) {
   let activeEpoch = 0;
   let pendingBuild = false;
   let artifactBuffer = null;
+  let saveToken = randomBytes(32).toString('base64url');
+  let savingToDisk = false;
   const clients = new Set();
   const sockets = new Set();
   const state = {
@@ -412,6 +415,7 @@ export async function startPreview(options) {
     generation: 0,
     revision: 0,
     lastVerified: null,
+    lastDirectSave: null,
     failure: null,
   };
 
@@ -430,17 +434,78 @@ export async function startPreview(options) {
     for (const res of clients) sendState(res);
   }
 
-  const page = Buffer.from(previewPage());
+  const shellTemplate = previewPage();
+  function renderShellPage() {
+    return Buffer.from(shellTemplate.replace(
+      '<meta name="viewport" content="width=device-width,initial-scale=1">',
+      `<meta name="viewport" content="width=device-width,initial-scale=1">\n  <meta name="archify-preview-save" content="${saveToken}">`,
+    ));
+  }
+  function tokensMatch(provided, expected) {
+    if (typeof provided !== 'string' || !provided) return false;
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    return a.byteLength === b.byteLength && timingSafeEqual(a, b);
+  }
+  function commitDirectSave(savedBuffer) {
+    let commitCandidatePath;
+    let commitCandidateIdentity;
+    let commitCandidateBinding;
+    try {
+      resolveOutputPath(outputRequest);
+      const outputCapture = captureAtomicOutput(outputPath);
+      if (outputCapture.status !== 'captured') throw atomicOutputError(outputCapture);
+      const beforeStage = verifyAtomicOutput(outputCapture.snapshot);
+      if (beforeStage.status !== 'match') throw atomicOutputError(beforeStage);
+      const digest = sha256(savedBuffer);
+      ({
+        candidatePath: commitCandidatePath,
+        identity: commitCandidateIdentity,
+      } = stagePreviewCommit(outputCapture.commitPath, savedBuffer, outputCapture.mode));
+      const candidateCapture = captureRegularFileBinding(commitCandidatePath, {
+        subject: 'candidate',
+        expectedSha256: digest,
+        expectedBytes: savedBuffer.byteLength,
+        expectedIdentity: commitCandidateIdentity,
+        ...(outputCapture.mode === null ? {} : { expectedMode: outputCapture.mode }),
+      });
+      if (candidateCapture.status !== 'captured') throw atomicOutputError(candidateCapture);
+      commitCandidateBinding = candidateCapture.binding;
+      const beforeCommit = verifyAtomicOutput(outputCapture.snapshot);
+      if (beforeCommit.status !== 'match') throw atomicOutputError(beforeCommit);
+      const publication = publishRegularFileBinding(
+        commitCandidateBinding,
+        commitCandidatePath,
+        outputCapture.snapshot,
+        { subject: 'candidate' },
+      );
+      if (!['committed', 'committed-with-warning'].includes(publication.status)) {
+        throw atomicOutputError(publication);
+      }
+      const releasedCandidate = releaseRegularFileBinding(commitCandidateBinding);
+      commitCandidateBinding = undefined;
+      if (releasedCandidate.status !== 'released') throw atomicOutputError(releasedCandidate);
+      commitCandidatePath = undefined;
+      commitCandidateIdentity = undefined;
+      artifactBuffer = savedBuffer;
+      saveToken = randomBytes(32).toString('base64url');
+      state.lastDirectSave = {
+        sha256: digest,
+        bytes: savedBuffer.byteLength,
+      };
+      return { ok: true, sha256: digest, bytes: savedBuffer.byteLength, nextToken: saveToken };
+    } finally {
+      if (commitCandidateBinding) releaseRegularFileBinding(commitCandidateBinding);
+      if (commitCandidatePath && commitCandidateIdentity) {
+        removeOwnedRegularFile(commitCandidatePath, commitCandidateIdentity);
+      }
+    }
+  }
   const server = http.createServer((req, res) => {
     const expectedHost = `${loopbackHost}:${port}`;
     if (req.headers.host !== expectedHost) {
       res.writeHead(403, responseHeaders('text/plain; charset=utf-8'));
       res.end('Forbidden host');
-      return;
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { ...responseHeaders('text/plain; charset=utf-8'), Allow: 'GET, HEAD' });
-      res.end('Method not allowed');
       return;
     }
 
@@ -453,7 +518,115 @@ export async function startPreview(options) {
       return;
     }
 
+    if (url.pathname === '/__archify/save') {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { ...responseHeaders('text/plain; charset=utf-8'), Allow: 'POST' });
+        res.end('Method not allowed');
+        return;
+      }
+      const expectedOrigin = `http://${expectedHost}`;
+      if (req.headers.origin !== expectedOrigin) {
+        res.writeHead(403, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Forbidden origin');
+        return;
+      }
+      const fetchSite = req.headers['sec-fetch-site'];
+      if (fetchSite !== undefined && fetchSite !== 'same-origin') {
+        res.writeHead(403, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Forbidden fetch site');
+        return;
+      }
+      const providedToken = req.headers['x-archify-save-token'];
+      if (!tokensMatch(providedToken, saveToken)) {
+        res.writeHead(403, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Forbidden token');
+        return;
+      }
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (contentType !== 'text/html') {
+        res.writeHead(415, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Unsupported media type');
+        return;
+      }
+      if (stopping) {
+        res.writeHead(503, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Preview is stopping');
+        return;
+      }
+      if (child || savingToDisk) {
+        res.writeHead(409, responseHeaders('text/plain; charset=utf-8'));
+        res.end('Build or save in progress');
+        return;
+      }
+      savingToDisk = true;
+      const chunks = [];
+      let totalBytes = 0;
+      let tooLarge = false;
+      let handled = false;
+      const release = () => { savingToDisk = false; };
+      req.on('data', (chunk) => {
+        if (tooLarge) return;
+        totalBytes += chunk.byteLength;
+        if (totalBytes > maxSaveBytes) {
+          tooLarge = true;
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('aborted', () => {
+        if (handled) return;
+        handled = true;
+        release();
+      });
+      req.on('error', () => {
+        if (handled) return;
+        handled = true;
+        release();
+      });
+      req.on('end', () => {
+        if (handled) return;
+        handled = true;
+        try {
+          if (tooLarge) {
+            res.writeHead(413, responseHeaders('text/plain; charset=utf-8'));
+            res.end('Payload too large');
+            return;
+          }
+          if (stopping || child) {
+            res.writeHead(409, responseHeaders('text/plain; charset=utf-8'));
+            res.end('Build in progress');
+            return;
+          }
+          const savedBuffer = Buffer.concat(chunks, totalBytes);
+          const text = savedBuffer.toString('utf8');
+          if (!savedBuffer.byteLength || !/^\s*(?:<!doctype html>|<html\b)/i.test(text) || text.includes(saveToken)) {
+            res.writeHead(400, responseHeaders('text/plain; charset=utf-8'));
+            res.end('Invalid HTML payload');
+            return;
+          }
+          const result = commitDirectSave(savedBuffer);
+          const body = Buffer.from(`${safeJson(result)}\n`);
+          res.writeHead(200, { ...responseHeaders('application/json; charset=utf-8'), 'Content-Length': body.byteLength });
+          res.end(body);
+        } catch (error) {
+          const body = Buffer.from(`${safeJson({ ok: false, error: error.message || 'Save failed' })}\n`);
+          res.writeHead(500, { ...responseHeaders('application/json; charset=utf-8'), 'Content-Length': body.byteLength });
+          res.end(body);
+        } finally {
+          release();
+        }
+      });
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { ...responseHeaders('text/plain; charset=utf-8'), Allow: 'GET, HEAD' });
+      res.end('Method not allowed');
+      return;
+    }
+
     if (url.pathname === '/') {
+      const page = renderShellPage();
       res.writeHead(200, {
         ...responseHeaders('text/html; charset=utf-8'),
         'Content-Security-Policy': "default-src 'none'; frame-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
@@ -702,6 +875,7 @@ export async function startPreview(options) {
       artifactBuffer = candidate;
       lastGoodSourceHash = generationHash;
       state.status = 'verified';
+      state.lastDirectSave = null;
       if (!sameArtifact) {
         state.revision += 1;
         state.lastVerified = {
