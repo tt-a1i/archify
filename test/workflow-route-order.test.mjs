@@ -603,16 +603,22 @@ const incident = path.join(__dirname, 'fixtures', 'workflow-first-draft', 'incid
 test('a label that does not fit its preferred stretch moves to a run that clears every node, so the edge does not detour to make room', () => {
   const validation = spawnSync(process.execPath, [cli, 'validate', 'workflow', incident, '--quality', 'showcase', '--json'], { encoding: 'utf8' });
   assert.equal(validation.status, 0, validation.stdout + validation.stderr);
-  const result = compileWorkflow({ workflow: JSON.parse(fs.readFileSync(incident, 'utf8')) });
-  const edge = result.receipt.edges.find((entry) => entry.from === 'triage' && entry.to === 'status');
-  const source = result.receipt.nodes.find(node => node.id === 'triage');
-  const target = result.receipt.nodes.find(node => node.id === 'status');
-  assert.equal(edge.points.length, 3, 'one bend, even with the short horizontal run');
-  const [start, turn, end] = edge.points;
-  assert.equal(start[1], source.y + source.height);
-  assert.deepEqual(turn, [start[0], end[1]]);
-  assert.deepEqual(end, [target.x, target.y + target.height / 2]);
-  assert.ok(end[0] - turn[0] < result.receipt.labels.find(label => label.label === 'customer impact').width);
+  const raw = JSON.parse(fs.readFileSync(incident, 'utf8'));
+  for (const qualityProfile of ['showcase', 'standard']) {
+    const result = compileWorkflow({ workflow: structuredClone(raw), qualityProfile });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const edge = result.receipt.edges.find((entry) => entry.from === 'triage' && entry.to === 'status');
+    const source = result.receipt.nodes.find(node => node.id === 'triage');
+    const target = result.receipt.nodes.find(node => node.id === 'status');
+    assert.equal(edge.points.length, 3, `${qualityProfile}: one bend, even with the short horizontal run`);
+    const [start, turn, end] = edge.points;
+    assert.equal(start[1], source.y + source.height);
+    assert.deepEqual(turn, [start[0], end[1]]);
+    assert.deepEqual(end, [target.x, target.y + target.height / 2]);
+    if (qualityProfile === 'standard') {
+      assert.ok(end[0] - turn[0] < result.receipt.labels.find(label => label.label === 'customer impact').width);
+    }
+  }
 });
 
 // Two error edges into Denied used to share a 12px port gap (arrowheads

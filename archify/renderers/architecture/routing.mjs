@@ -76,6 +76,7 @@ export function createArchitectureRouter(components, connections, {
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
   preferredCandidates, reservedSides,
+  spaciousLabels = false,
 } = {}) {
   return createRouter(components, connections, {
     acceptsBypass,
@@ -85,6 +86,7 @@ export function createArchitectureRouter(components, connections, {
     distinctAutomaticPorts: true,
     countSharedEndpointCrossings: true,
     preferReadableRoutes: true,
+    alignFacingCorridors: true,
     repairAutomaticPorts: automaticPlacement,
     readablePorts,
     spreadLanes,
@@ -99,9 +101,10 @@ export function createArchitectureRouter(components, connections, {
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.
     readabilityBottomMargin: fixedCanvas ? 0 : 24,
+    spaciousLabels,
     frames,
     labelRectFor: (conn, points, { routes, labels }) => (conn.label ? reservedLabelRect({
-      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points)) },
+      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points), { spacious: spaciousLabels }) },
       points,
       routes: routes.map((route, index) => ({ relationIndex: index, points: route })),
       labels,
@@ -180,6 +183,7 @@ export function createRouter(components, connections = [], {
   distinctAutomaticPorts = false,
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
+  alignFacingCorridors = false,
   sideFor = null,
   reservedSides = null,
   portOrderFor = null,
@@ -197,6 +201,7 @@ export function createRouter(components, connections = [], {
   spreadLanes = false,
   frameClearance = 0,
   separateRuns = false,
+  spaciousLabels = false,
   compactFanOutChannels = false,
   moveLoopsFromSpine = false,
   acceptSimplification = null,
@@ -1411,7 +1416,8 @@ export function createRouter(components, connections = [], {
         pathCache, selectedSides, planningMetrics, state,
         options: {
           interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
-          readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+          readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification, spaciousLabels,
+          alignFacingCorridors,
         },
         operations: {
           routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,

@@ -697,10 +697,6 @@
         ['theme', 'embed', 'present'].forEach(function (key) {
           if (!params.has(key) && current.has(key)) params.set(key, current.get(key));
         });
-        var tooltips = current.get('tooltips');
-        if (!params.has('tooltips') && (tooltips === 'on' || tooltips === 'off')) {
-          params.set('tooltips', tooltips);
-        }
         var query = params.toString();
         return filename + (query ? '?' + query : '') + hash;
       }
