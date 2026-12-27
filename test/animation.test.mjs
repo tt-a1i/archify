@@ -110,7 +110,7 @@ test('blueprint preset reaches every visual surface without changing the default
   assert.match(html, /data-preset-badge-blueprint="BLUEPRINT \/ REV 01"/);
   assert.match(html, /\[data-preset="blueprint"\]\[data-theme="dark"\]/);
   assert.match(html, /svg\[data-preset="blueprint"\] \.c-grid/);
-  assert.match(html, /html\[data-preset="blueprint"\] \.card/);
+  assert.match(html, /html\[data-preset="blueprint"\] \.diagram-container/);
 });
 
 test('blueprint preset is accepted by all five typed renderers', async () => {

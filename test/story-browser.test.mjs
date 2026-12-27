@@ -104,12 +104,19 @@ test('a public story attaches once, follows native appearance and retains source
   await evaluate('Archify.motionGovernor.setMode("live",{persist:false});new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))',true);
   assert.deepEqual(await evaluate(`(${motionState})(window)`),reducedPolicy,'the unenhanced interactive Viewer retains reduced-motion CSS and suppresses native transfers');
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  // Inject legacy .cards into the temp attached Story HTML before load so story-attachment.js exercises notes relocation.
+  const attachedHtml=fs.readFileSync(output,'utf8');
+  if(!attachedHtml.includes('class="cards"')){
+    const withCards=attachedHtml.replace(/(<\/div>\s*<input id="direct-edit-input")/,'<div class="cards"><div class="card"><h3>Notes</h3><ul><li>Relocated note</li></ul></div></div>$1');
+    assert.notEqual(withCards,attachedHtml,'expected .container end before direct-edit-input for legacy .cards fixture');
+    fs.writeFileSync(output,withCards);
+  }
   const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
   await evaluate('document.fonts.ready',true);
   const snapshot='[...document.querySelectorAll(".diagram-container > svg [data-node-id],.diagram-container > svg [data-edge-from]")].map(node=>[node.dataset.nodeId,node.dataset.edgeId,node.dataset.edgeFrom,node.dataset.edgeTo])';
   const original=await evaluate(snapshot);assert.equal(await evaluate('document.querySelectorAll("iframe").length'),0);
   const exportsBefore=await evaluate('[...document.querySelectorAll("#export-menu [data-format]")].map(button=>[button.dataset.format,button.textContent,button.hidden,button.disabled])');
-  await evaluate('window.nativeNotes=document.querySelector(".container > .cards");Archify.story.setView("live")',true);
+  await evaluate('window.nativeNotes=document.querySelector(".container > .cards");if(!window.nativeNotes)throw Error("Missing legacy .cards fixture");Archify.story.setView("live")',true);
   await evaluate('document.querySelector("#btn-motion").click()');assert.equal(await evaluate('Archify.motionGovernor.mode()'),'still');
   const loadingControls=await evaluate('document.querySelector("#btn-motion").click();[...document.querySelectorAll(".story-panel-controls button,.story-panel-controls input")].map(control=>control.disabled)');
   assert.ok(loadingControls.every(Boolean),'playback controls wait until the story is ready');

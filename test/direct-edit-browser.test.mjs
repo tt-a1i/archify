@@ -761,7 +761,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
   });
   await t.test('a new edge label and a solid override stay attached through sketch repaint and reset', async () => {
-    await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
+    await run("document.fonts.ready.then(() => { Archify.preset.apply('sketch'); return Archify.layoutStability.whenStable(); })");
     const sketch = await download('svg');
     await click(await screenPoint(420, 330));
     await key('Enter');

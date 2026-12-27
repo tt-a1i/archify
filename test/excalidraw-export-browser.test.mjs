@@ -71,6 +71,12 @@ test('offline Excalidraw downloads match the CLI under live theme, preset and fo
     await click('#btn-export');
     assert.equal(await run(`document.querySelector('${selector} strong').textContent`), 'Excalidraw (.excalidraw)');
     await click(selector);
+    await run(`(async () => {
+      const deadline = performance.now() + 5000;
+      while (!downloads.length && !document.documentElement.dataset.lastExportError && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    })()`);
     assert.equal(await run('downloads.length'), 1, await run('document.documentElement.dataset.lastExportError'));
     const file = await run('downloads.pop()');
     assert.equal(file.name, filename);

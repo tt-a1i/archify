@@ -684,7 +684,9 @@ test('inline and external Workflow card repairs target the authored source and k
     const rendered = await run(['render', 'explainer', write(dir, document), output, '--quality', 'showcase']);
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
     const { html } = unpackPageBundle(bundle(output)).preparedDiagrams.diagrams['tool-flow'];
-    assert.ok(html.includes(`<li>${detail.replaceAll('"', '&quot;')}</li>`));
+    assert.ok(html.includes('<svg'), 'prepared diagram renders its canonical SVG');
+    const savedCards = external ? spec.cards : document.panels[0].blocks[1].spec.cards;
+    assert.ok(savedCards.some((c) => c.items.includes(detail)), 'repair preserves full detail in cards JSON');
   }
 });
 

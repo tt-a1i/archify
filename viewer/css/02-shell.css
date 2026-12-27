@@ -302,7 +302,7 @@ html[data-preset="notebook"] body {
 /* Desktop one-screen framing: keep header, full fitted canvas, compact cards,
    and slim colophon inside 100dvh without hiding overflow so unexpected tall
    content remains scrollable and visual checks stay honest. */
-@media screen and (min-width: 900px) and (min-height: 680px) {
+@media screen and (min-width: 1024px) and (min-height: 680px) {
   html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) body {
     --archify-page-top: 0.75rem;
     display: flex;
@@ -370,20 +370,9 @@ html[data-preset="notebook"] body {
     border-radius: 0.375rem;
     background-size: 0.85rem 0.77rem;
   }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback-words {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback-tagline {
-    font-size: 0.6875rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback-btn {
     height: 1.5rem;
-    padding: 0 0.6rem;
+    padding: 0 0.55rem;
     font-size: 0.6875rem;
   }
   html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback-star {
@@ -391,8 +380,8 @@ html[data-preset="notebook"] body {
     font-size: 0.6875rem;
   }
   html[data-onescreen="true"]:not([data-embed="true"]):not([data-present="true"]):not([data-story-active]):not([data-bauify="on"]) .page-feedback-star-pill {
-    height: 1.375rem;
-    padding: 0 0.55rem;
+    height: 1.3125rem;
+    padding: 0 0.525rem;
     font-size: 0.6875rem;
   }
 }

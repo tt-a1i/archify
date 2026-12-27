@@ -10,7 +10,7 @@
     const decode=()=>page??=new TextDecoder().decode(Uint8Array.from(atob(payload.html),c=>c.charCodeAt(0)));
     const element=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
     const panel=element('section','story-panel');panel.lang='en';panel.hidden=true;panel.setAttribute('aria-label','Story');diagram.after(panel);
-    const cards=document.querySelector('.container > .cards'),cardsHome=document.createComment('Native notes position');
+    const cards=document.querySelector('.container > .cards, #reader-rail > .cards'),cardsHome=document.createComment('Native notes position');
     function showNotes(active){
       if(active&&cards&&!cardsHome.isConnected){cards.before(cardsHome);cards.classList.replace('cards','story-notes');panel.after(cards);}
       else if(!active&&cardsHome.isConnected){cards.classList.replace('story-notes','cards');cardsHome.replaceWith(cards);}

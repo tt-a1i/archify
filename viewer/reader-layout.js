@@ -27,7 +27,7 @@
       var oneScreenRejected = false;
       var WIDE_RATIO = 1.55;
       var MIN_DESKTOP_WIDTH = 1024;
-      var MIN_ONESCREEN_WIDTH = 900;
+      var MIN_ONESCREEN_WIDTH = 1024;
       var MIN_ONESCREEN_HEIGHT = 680;
       var MIN_READER_WIDTH = 960;
       var MAX_READER_WIDTH = 1920;

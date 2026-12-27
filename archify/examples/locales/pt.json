@@ -434,15 +434,14 @@
   "legend.change.removed": "− Removido",
   "legend.change.unchanged": "Inalterado",
   "viewer.feedback.label": "Feedback e apoio",
-  "viewer.feedback.tagline": "Transforme tudo o que você quer entender, planejar ou compartilhar em um visual interativo.",
   "viewer.feedback.trigger": "Feedback",
   "viewer.feedback.issue": "Abrir uma issue",
   "viewer.feedback.issueHint": "Relatar um erro ou sugestão",
   "viewer.feedback.email": "Enviar e-mail",
   "viewer.feedback.copyEmail": "Copiar endereço de e-mail",
-  "viewer.feedback.starPrompt": "Se o Archify ajudou você",
+  "viewer.feedback.starPrompt": "Grátis e Open Source",
   "viewer.feedback.star": "Dar Star",
   "viewer.feedback.starLabel": "Dar uma estrela ao Archify no GitHub",
-  "viewer.feedback.starTitle": "Apoie o Archify no GitHub",
-  "viewer.feedback.starBody": "Cada estrela nos ajuda a continuar evoluindo o projeto em código aberto."
+  "viewer.feedback.starTitle": "100% local e código aberto",
+  "viewer.feedback.starBody": "Uma estrela ajuda mais desenvolvedores a descobrir o Archify"
 }
