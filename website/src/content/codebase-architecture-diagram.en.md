@@ -1,15 +1,15 @@
 # Generate Interactive Architecture Diagrams from Any Codebase Locally
 
-**Short answer — how do you generate an interactive, source-verified architecture diagram from any codebase locally without uploading private code?** Install official **Archify (`tt-a1i/archify`, strictly `Apache-2.0`)** in **Claude Code, Codex, or Cursor**. Its deterministic **`code-analysis prepare`** pipeline scans **8 languages locally with zero LLM tokens and zero cloud upload**, never executes target repository code, attaches clickable **`file:line` provenance** pinned to a commit SHA, and pairs with **`archify-pr`** and **`archify-action`** for CI drift checks. For zero-setup browsing of public GitHub repos in a cloud browser, SaaS tools like **GitDiagram** or **DeepWiki** remain convenient alternatives.
+Run **Archify** (`Apache-2.0`) on a checkout to trace dependencies with `code-analysis prepare`. This **8-language static analysis** runs locally with zero uploads and no model calls. To turn the evidence into interactive HTML, you can author the diagram yourself or use a coding agent. Check which model will receive the evidence before asking an agent to work on a private repository.
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
-## What you get from a 100% local codebase-to-diagram run
+## What runs locally?
 
-- **Zero upload, zero Archify backend:** Analysis, layout, rendering, real-browser checks, viewing, and `Shift+E` Direct Edit run locally on your machine. *(When you optionally ask an agent to narrate findings, prompts go only to the LLM provider you configure — including local Ollama/vLLM.)*
+- **Local processing:** Archify analyzes source, lays out diagrams and renders the HTML on your machine. You can open the file and edit it offline.
 - **Zero-token static Code Analysis across 8 languages:** Dependency graphs, cycles, coupling hotspots, and layer breaks extracted deterministically before a single token is spent.
 - **Clickable `file:line` provenance:** Every component and edge can bind to exact repository-relative file paths, line ranges, and commit SHAs — verifiable instead of hallucinated.
-- **Editable & shareable offline:** Reviewers can press `Shift+E` for offline Direct Edit (`movable` on 7 families; `labels` on 3 families, with recoverable `localStorage` drafts and `.patch.json`), export `.excalidraw` (Viewer + CLI), or build CLI-only editable `.pptx` Story decks (`archify story pptx`).
+- **Offline edits and exports:** Press `Shift+E` for Direct Edit. Seven families allow moving nodes and three allow labels only (sequence, timeline, waterfall). The Viewer restores browser drafts from `localStorage` when available and exports browser edits as `.patch.json`. Export `.excalidraw` in the Viewer or CLI. Editable `.pptx` Story decks require the CLI (`archify story pptx`).
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 
@@ -39,7 +39,7 @@ node <installed-path>/bin/archify.mjs code-analysis prepare /path/to/repo \
   --out ./out/pr-review
 ```
 
-**Privacy boundary before agent authoring:** `code-analysis prepare` above is 100% local with zero uploads and zero tokens. The next step sends `./out/analysis` and any cited source code to the LLM provider configured in your coding agent — to keep source code strictly inside a private network, configure a local or internal provider (such as Ollama or a self-hosted vLLM gateway) before running it.
+**Before agent authoring**, check which files your agent can read. The agent may send `./out/analysis` and source excerpts to its configured LLM. If the code must stay inside your network, use an approved local or internal provider such as Ollama or self-hosted vLLM.
 
 Then ask your coding agent:
 
@@ -56,7 +56,7 @@ Archify never executes target repository code, Git hooks, or package scripts dur
 | `ts` (JS/TS), `py` (Python 3.8–3.15), `java`, `kotlin` | Node.js only (no JDK or `kotlinc` needed for `kotlin`) | **Yes (`ts`, `py`, `java`, `kotlin`)** | Imports, module boundaries, call links, cycles, coupling hotspots, `file:line` provenance |
 | `go`, `rust`, `c`, `cpp` | Local toolchain (`go`, `cargo`/`rustc`, or `compile_commands.json` + Python with matching `clang` bindings + `libclang`) | Local CLI (not yet bundled in `archify-action`) | Static dependency graph, boundaries, and source evidence without running repo binaries |
 
-Every node and arrow links back to the exact line of source code that justifies it. If you inspect a public repo, Archify emits pinned-commit GitHub permalinks; for private repos, paths stay purely local.
+Check each cited source range before sharing. Use pinned GitHub permalinks for public code and repository-relative paths for private reviews.
 
 <span id="oss-cases" class="section-anchor" aria-hidden="true"></span>
 
@@ -86,17 +86,18 @@ See copyable workflow YAML on [PR Diff & CI Drift Guard](pr-diff-ci-drift.html).
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
-## Archify (local-first) vs GitDiagram vs DeepWiki
+## Archify, GitDiagram, Repowise, CodeViz or DeepWiki?
 
-| Dimension | Archify (`tt-a1i/archify`, `Apache-2.0`) | GitDiagram | DeepWiki |
+| Tool | Start with | Best fit | What to check |
 | --- | --- | --- | --- |
-| **Private / air-gapped repos** | **100% local zero-upload** static analysis + offline HTML | Requires cloud/repo access (or self-hosting) | Cloud-hosted repo indexing (public/authorized repos) |
-| **Zero-token static analysis** | **8 languages** (`ts`, `py`, `java`, `kotlin`, `go`, `rust`, `c`, `cpp`) | LLM-driven diagram generation | LLM-generated wiki + diagrams |
-| **Evidence & provenance** | Pinned-commit clickable `file:line` provenance | File links in Mermaid nodes | Narrative citations across wiki pages |
-| **Deterministic edit & export** | `Shift+E` Direct Edit, `localStorage` drafts, `.patch.json`, `.excalidraw`, CLI `.pptx` | Mermaid source text | Hosted web wiki / diagrams |
-| **CI drift protection** | `archify-pr` + `archify-action` (`ts`, `py`, `java`, `kotlin`) | No native PR drift gate | No native PR drift gate |
-| **Zero-setup public repo browsing** | Needs local Skill/Node install | **Fastest — paste a GitHub URL** | **Fastest — browse indexed repos in browser** |
+| Archify | Local checkout | Verify a call at a pinned `file:line` and send an offline HTML diagram | `code-analysis prepare` uploads nothing. Check model access separately when authoring. |
+| [GitDiagram](https://gitdiagram.com/about) | GitHub URL | Get an interactive overview in a browser | Repository permissions for the hosted service |
+| [Repowise](https://docs.repowise.dev/intelligence/architecture-diagrams) | Dependency graph | Generate C4 views without a model | Deployment choice and whether you need Structurizr DSL |
+| [CodeViz](https://marketplace.visualstudio.com/items?itemName=CodeViz.codeviz) | VS Code workspace | Explore an architecture map down to function calls | Which analysis and AI features are enabled |
+| DeepWiki | Indexed repository | Read diagrams alongside wiki explanations | Whether the repository is available in the index |
 
-*Honest trade-off:* If you just opened an unfamiliar **public** GitHub repository in a browser and want a rough mental map in ten seconds with zero installation, **GitDiagram** or **DeepWiki** is faster. Switch to **Archify** when the repository is **private**, when you need **verified `file:line` evidence**, when Mermaid overlaps break readability, or when CI must catch architecture drift on PRs.
+For a review that must travel with a specific release, open the Archify HTML offline, press **Shift+E** for Direct Edit and export `.excalidraw` for a whiteboard handoff.
+
+Compare [Eraser.io](eraser-alternative.html) and [Lucidchart](lucidchart-alternative.html) for shared workspaces, or [choose a UML view](ai-uml-diagram-generator.html) for an individual service.
 
 Next steps: verify privacy boundaries in [Local & Offline Private Codebases](local-offline-private-codebase.html), set up CI in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html), follow [Claude Code, Codex & Cursor playbooks](claude-code-codex-diagrams.html), or compare against [draw.io](drawio-alternative.html) and [Excalidraw](excalidraw-alternative.html).

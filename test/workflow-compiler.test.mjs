@@ -2345,7 +2345,7 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
     diagram_type: 'workflow',
     meta: { title: 'Studio Workflow Craft', locale: 'zh-CN', quality_profile: 'showcase', output: 'studio-craft.html' },
     lanes: [
-      { id: 'entry', label: '请求入口' },
+      { id: 'entry', label: 'Request intake' },
       { id: 'exec', label: '核心执行' },
       { id: 'EX', label: '异常处理', variant: 'exception' },
     ],
@@ -2371,6 +2371,16 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   assert.match(svg, /class="c-lane c-lane-exception"/);
   assert.doesNotMatch(svg, /data-composition-frame-kind="exception-lane"/, 'EX lane uses one clean dashed frame');
   assert.match(svg, /class="wf-lane-pill wf-lane-pill-exception"/);
+  const headings = [...svg.matchAll(/(<rect\b[^>]*class="wf-lane-pill[^"]*"[^>]*>)\s*(<text\b[^>]*>)([^<]+)<\/text>/g)];
+  assert.equal(headings.length, workflow.lanes.length);
+  for (const [, rect, title, text] of headings) {
+    const pill = numericRect(rect);
+    const left = Number(attribute(title, 'x')) - pill.x;
+    // JetBrains Mono advances Latin by 0.6em and the CJK fallback uses a full em.
+    const em = [...text].reduce((sum, ch) => sum + (/\p{Script=Han}/u.test(ch) ? 1 : 0.6), 0);
+    const right = pill.width - left - em * Number(attribute(title, 'font-size'));
+    assert.ok(left >= 8 && Math.abs(right - left) <= 3, `${text} has pill insets ${left} and ${right}`);
+  }
   assert.match(svg, /svg\[data-node-ui\]\[data-workflow-craft\] \.wf-lane-pill \{/, 'lane header pill fill applies across all visual presets');
   assert.match(svg, /rx="10" class="c-frontend"/);
   assert.doesNotMatch(svg, /data-sigil-anchor=""/);
@@ -2428,7 +2438,7 @@ test('workflow craft single-column vertical stacks reserve full 72px card height
     schema_version: 2,
     diagram_type: 'workflow',
     meta: { title: 'Vertical Craft Stack', locale: 'en', quality_profile: 'showcase', output: 'vertical-craft.html' },
-    lanes: [{ id: 'pipe', label: 'Pipeline' }],
+    lanes: [{ id: 'pipe', label: 'Scheduled verification batch 0042' }],
     mainPath: ['s1', 's2', 's3'],
     nodes: [
       { id: 's1', lane: 'pipe', col: 0, type: 'frontend', icon: 'clock', label: 'Start', sublabel: 'Trigger run' },
@@ -2440,7 +2450,9 @@ test('workflow craft single-column vertical stacks reserve full 72px card height
       { id: 'e2', from: 's2', to: 's3', label: 'Approved', role: 'main', variant: 'emphasis' },
     ],
   };
-  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  const { receipt, svg } = compileSuccessfully(workflow, 'showcase');
+  const pill = numericRect(svg.match(/<rect\b[^>]*class="wf-lane-pill"[^>]*>/)[0]);
+  assertRectInsideRect(pill, laneFrameRect(svg), 'single-column lane title');
   const byId = new Map(receipt.nodes.map(n => [n.id, n]));
   const gap1 = byId.get('s2').y - (byId.get('s1').y + byId.get('s1').height);
   const gap2 = byId.get('s3').y - (byId.get('s2').y + byId.get('s2').height);

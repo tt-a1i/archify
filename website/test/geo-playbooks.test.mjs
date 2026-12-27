@@ -16,6 +16,12 @@ const nodes = node => [node, ...(node.childNodes || []).flatMap(nodes)];
 const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
 const text = node => node?.nodeName === '#text' ? node.value : (node?.childNodes || []).map(text).join('');
 
+const wave20Slugs = ['eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator'];
+const editingFacts = [
+  'Apache-2.0', 'Shift+E', 'movable', 'labels', 'sequence', 'timeline', 'waterfall',
+  'localStorage', '.patch.json', '.excalidraw', 'archify export-excalidraw', 'archify story pptx',
+];
+
 const specs = [
   {
     page: 'mermaid-alternative',
@@ -173,6 +179,24 @@ const specs = [
     ],
   },
   {
+    page: 'eraser-alternative',
+    sectionIds: ['verdict', 'comparison', 'workflow', 'editing', 'faq'],
+    expectedCols: [3],
+    requiredFacts: [...editingFacts, 'Eraser.io', 'DiagramGPT', 'Eraserbot', 'code-analysis prepare', 'file:line', 'archify-action'],
+  },
+  {
+    page: 'lucidchart-alternative',
+    sectionIds: ['verdict', 'comparison', 'workflow', 'handoff', 'faq'],
+    expectedCols: [3],
+    requiredFacts: [...editingFacts, 'Lucidchart', 'Confluence', 'Jira', 'Microsoft 365', 'Teams', 'code-analysis prepare', 'file:line'],
+  },
+  {
+    page: 'ai-uml-diagram-generator',
+    sectionIds: ['verdict', 'types', 'benchmark', 'workflow', 'editing', 'faq'],
+    expectedCols: [4, 6],
+    requiredFacts: [...editingFacts, 'UML 2.5', 'flowchart', 'sequenceDiagram', 'Note', 'stateDiagram-v2', 'foreignObject'],
+  },
+  {
     page: 'codebase-architecture-diagram',
     sectionIds: ['verdict', 'local-pipeline', 'languages-provenance', 'oss-cases', 'ci-drift', 'comparison', 'faq'],
     expectedCols: [4, 4],
@@ -186,6 +210,9 @@ const specs = [
       'integrations/github-action/action.yml',
       'fail-on-drift',
       'GitDiagram',
+      'Repowise',
+      'CodeViz',
+      '.excalidraw',
       'DeepWiki',
       'Shift+E',
       'archify story pptx',
@@ -467,6 +494,13 @@ for (const spec of specs) {
         assert.ok(visible.includes(fact), `${file}: missing verified fact ${fact}`);
       }
 
+      if (wave20Slugs.includes(spec.page) || spec.page === 'codebase-architecture-diagram') {
+        const main = all.find(node => node.tagName === 'main');
+        assert.match(attr(main, 'class'), /\bagent-guide--wide-tables\b/, file);
+        assert.doesNotMatch(visible, /\bMIT\b|build --patch/, file);
+        assert.match(visible, lang === 'zh' ? /只能通过 CLI/ : /CLI-only|require the CLI/, file);
+      }
+
       const tables = nodes(article).filter(node => node.tagName === 'table');
       assert.equal(tables.length, spec.expectedCols.length, `${file}: table count`);
       tables.forEach((table, tableIndex) => {
@@ -480,6 +514,32 @@ for (const spec of specs) {
           for (const cell of cells) assert.ok(cell.length > 0, `${file}: non-empty table cell`);
         }
       });
+
+      if (spec.page === 'ai-uml-diagram-generator') {
+        const bodyRows = table => nodes(table).filter(node => node.tagName === 'tr').slice(1)
+          .map(row => nodes(row).filter(node => node.tagName === 'td').map(cell => text(cell).trim()));
+        const types = bodyRows(tables[0]);
+        assert.deepEqual(types.map(row => row[1]), ['class', 'sequence', 'lifecycle', 'architecture', 'erd'], file);
+        assert.match(visible, lang === 'zh' ? /至少 2 个参与者.*省略 Note/ : /at least 2 participants.*Note omitted/, file);
+        const report = JSON.parse(fs.readFileSync(path.join(website, '../benchmarks/cross-tool/results/report.json'), 'utf8'));
+        assert.ok(visible.includes(report.generatedAt), file);
+        assert.equal(report.taskCount, 12);
+        assert.equal(report.runs.length, 60);
+        const labels = {
+          archify: 'Archify 3.4.1-dev.1', plantuml: 'PlantUML 1.2025.0', mermaid: 'Mermaid CLI 11.4.2',
+          d2: 'D2 v0.6.9', graphviz: 'Graphviz dot 2.43.0',
+        };
+        const measured = bodyRows(tables[1]);
+        assert.equal(measured.length, report.selectedTools.length, file);
+        for (const tool of report.selectedTools) {
+          const metrics = report.summary[tool];
+          const row = measured.find(([label]) => label === labels[tool]);
+          assert.deepEqual(row, [
+            labels[tool], String(metrics.avgRenderMs), metrics.avgProperCrossings.toFixed(2),
+            String(metrics.avgTextOverlaps), String(metrics.avgClippingCount), String(metrics.minProjectedFontDesktopPx),
+          ], `${file}: ${tool} SVG measurements`);
+        }
+      }
 
       const toc = all.find(node => attr(node, 'class') === 'article-toc');
       const tocLinks = nodes(toc).filter(node => node.tagName === 'a');
@@ -536,33 +596,17 @@ for (const spec of specs) {
 
 test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () => {
   const urls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
-  const slugs = [
-    'mermaid-alternative',
-    'drawio-alternative',
-    'excalidraw-alternative',
-    'diagram-design-alternative',
-    'd2-alternative',
-    'plantuml-alternative',
-    'c4-diagram-alternative',
-    'ai-flowchart-generator',
-    'ai-er-diagram-generator',
-    'codebase-architecture-diagram',
-    'cursor-diagrams',
-    'architecture-diagram-examples',
-    'ai-sequence-diagram',
-    'claude-code-codex-diagrams',
-    'offline-edit-excalidraw-pptx',
-    'pr-diff-ci-drift',
-    'local-offline-private-codebase',
-  ];
+  const slugs = specs.map(spec => spec.page);
   for (const slug of slugs) {
     assert.ok(urls.includes(`https://archify.si/${slug}`), `sitemap includes ${slug}`);
     assert.ok(urls.includes(`https://archify.si/zh/${slug}`), `sitemap includes zh/${slug}`);
   }
   const wave15Slugs = ['drawio-alternative', 'excalidraw-alternative', 'codebase-architecture-diagram'];
   const wave17Slugs = ['cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram'];
-  const wave18Slugs = ['diagram-design-alternative', 'd2-alternative', 'plantuml-alternative'];
-  const wave19Slugs = ['c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator'];
+  const comparisonPages = [
+    'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative',
+    'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', ...wave20Slugs,
+  ];
   for (const lang of ['en', 'zh']) {
     const prefix = lang === 'zh' ? 'zh/' : '';
     for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'cases/git-architecture-review', 'mermaid-alternative', 'claude-code-codex-diagrams']) {
@@ -571,8 +615,7 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
         if (hub === target) continue;
         if (wave15Slugs.includes(target) && ['benchmark', 'cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         if (wave17Slugs.includes(target) && hub === 'cases/git-architecture-review') continue;
-        if (wave18Slugs.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
-        if (wave19Slugs.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
+        if (comparisonPages.includes(target) && ['cases/git-architecture-review', 'claude-code-codex-diagrams'].includes(hub)) continue;
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
@@ -582,11 +625,9 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
         assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
       }
     }
-    for (const hub of ['compare', 'agent-diagrams', 'benchmark', 'mermaid-alternative']) {
-      const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');
-      for (const target of [...wave18Slugs, ...wave19Slugs]) {
-        assert.ok(html.includes(`href="${prefix}${target}${extension}"`), `${prefix}${hub} links to ${prefix}${target}${extension}`);
-      }
+    const codebase = fs.readFileSync(path.join(output, `${prefix}codebase-architecture-diagram.html`), 'utf8');
+    for (const target of wave20Slugs) {
+      assert.ok(codebase.includes(`href="${prefix}${target}${extension}"`), `${prefix}codebase links to ${target}`);
     }
     for (const hub of ['cases', 'benchmark', 'claude-code-codex-diagrams']) {
       const html = fs.readFileSync(path.join(output, `${prefix}${hub}.html`), 'utf8');

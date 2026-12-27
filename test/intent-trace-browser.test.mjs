@@ -115,7 +115,7 @@ test('Intent Trace preserves input handoffs, transient geometry and cleanup', {
         overlays:svg.querySelectorAll('[data-intent-trace-overlay]').length,
         directions:[...svg.querySelectorAll('.intent-trace-flow')].map(n=>n.getAttribute('data-direction')),
         status:document.getElementById('intent-trace-status').textContent,
-        focus:Archify.focus.active(),route:Archify.routeProbe.active(),owner:Archify.motionGovernor.owner(),
+        focus:Archify.focus.active(),owner:Archify.motionGovernor.owner(),
         errors:intentErrors,external:performance.getEntriesByType('resource').map(e=>e.name).filter(n=>/^https?:/.test(n))};
     })()`);
     assert.deepEqual(state.errors, [], scenario); assert.deepEqual(state.external, [], scenario);
@@ -282,16 +282,14 @@ test('Intent Trace preserves input handoffs, transient geometry and cleanup', {
     await load();
     const blockers = await run(`(()=>{
       const html=document.documentElement,svg=document.querySelector('.diagram-container > svg'),container=svg.parentElement,p=Archify.intentTrace;
-      const cases=[[html,'data-embed','true'],[html,'data-guide-open','true'],[svg,'data-lens-active',''],[svg,'data-relationship-preview-active','']];
+      const cases=[[html,'data-embed','true'],[html,'data-guide-open','true'],[svg,'data-relationship-preview-active','']];
       const results=cases.map(([el,name,value])=>{p.show('api');el.setAttribute(name,value);const before=p.active(),rejected=p.show('api'),after=p.active();el.removeAttribute(name);return {before,rejected,after};});
       container.classList.add('is-panning');results.push({rejected:p.show('api'),after:p.active()});container.classList.remove('is-panning');return results;
     })()`);
     for (const row of blockers) { assert.equal(row.rejected, false); assert.equal(row.after, null); }
-    assert.ok(blockers.slice(0, 4).every(row => row.before === 'api'));
+    assert.ok(blockers.slice(0, 3).every(row => row.before === 'api'));
     for (const [name, action, release] of [
       ['focus', `Archify.focus.set('api',{toggle:false})`, `Archify.focus.clear({updateUrl:false})`],
-      ['route', `Archify.routeProbe.begin({source:'users'})`, `Archify.routeProbe.clear({updateUrl:false})`],
-      ['lens', `Archify.semanticLens.select('backend')`, `Archify.semanticLens.clear({updateUrl:false})`],
     ]) {
       await load(); await move('db'); await run(`intentWait(()=>Archify.intentTrace.active()==='db')`);
       await run(action); await snapshot(name + '-handoff');

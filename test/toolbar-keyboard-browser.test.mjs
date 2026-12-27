@@ -63,12 +63,6 @@ test('Viewer toolbars move focus between enabled top-level controls with directi
         return {
           page: run(document.querySelector('.toolbar'), '#btn-theme, #btn-preset, #btn-motion, #btn-present, #btn-export'),
           dock: run(document.querySelector('.diagram-nav'), ':scope > button'),
-          rail: (() => {
-            const toolbar = document.querySelector('.rail-controls');
-            document.documentElement.dataset.readerRail = 'true';
-            for (const button of toolbar.querySelectorAll('button')) button.hidden = false;
-            return run(toolbar, ':scope > button');
-          })()
         };
       })()`, returnByValue: true,
     });

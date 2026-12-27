@@ -89,13 +89,9 @@ The CLI also accepts `export-excalidraw <type> <input.json> <output.excalidraw>`
 or `export-excalidraw <artifact.html> <output.excalidraw>`. Use the Viewer
 for unsaved page edits. For an editable PowerPoint deck, see [Story](story-authoring.md#editable-powerpoint).
 
-The export menu can also copy/download full-diagram PNG, download JPEG/WebP, download a dual-theme SVG, and record a trace-enabled WebM. Viewer state—Guide, Lens, finder, focus, route, camera, radar, presentation, motion ownership, and temporary overlays—must be removed from canonical export.
+The export menu can also copy/download full-diagram PNG, download JPEG/WebP, download a dual-theme SVG, and record a trace-enabled WebM. Viewer state—Guide, Lens, finder, focus, camera, radar, presentation, motion ownership, and temporary overlays—must be removed from canonical export.
 
 Opening, closing, or completing an export preserves the live Focus/Reach selection for continued exploration. Export-owned download activation is not outside dismissal; genuine outside activation and Escape retain their existing behavior. Full-diagram PNG/SVG exports still contain the complete canonical diagram, while the Reach Share Card communicates the active authored closure.
-
-### Route Share Card
-
-After a real directed Route Probe resolves, the reader may use **Export → Route Share Card**. It reuses the exact ordered route snapshot and the shared Share Card seam: `format=share-card`, `variant=route`. The isolated clone may use only static `data-share-route-*` decoration. It is download-only, fails closed for stale/unreachable/conflicting routes, and never becomes the canonical artifact.
 
 ### Reach Share Card
 

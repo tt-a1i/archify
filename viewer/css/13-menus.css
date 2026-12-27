@@ -524,8 +524,6 @@ html[data-preset="editorial"] .toolbar button,
 html[data-preset="editorial"] .preset-menu,
 html[data-preset="editorial"] .export-menu,
 html[data-preset="editorial"] .overview-map,
-html[data-preset="editorial"] .semantic-lens,
-html[data-preset="editorial"] .route-probe,
 html[data-preset="editorial"] .focus-chip,
 html[data-preset="editorial"] .diagram-guide,
 html[data-preset="editorial"] .node-finder {
@@ -694,7 +692,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   mask-repeat: no-repeat;
   mask-size: contain;
 }
-.toolbar .export-menu button[data-action="route-share-card"]::before,
 .toolbar .export-menu button[data-action="reach-share-card"]::before {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='black' stroke-width='1.7' d='M3 4.5h14v11H3zM6 12l2.5-2.5 2 2 1.5-1.5 2 2'/%3E%3Ccircle cx='13.8' cy='7.3' r='1.2' fill='black'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='black' stroke-width='1.7' d='M3 4.5h14v11H3zM6 12l2.5-2.5 2 2 1.5-1.5 2 2'/%3E%3Ccircle cx='13.8' cy='7.3' r='1.2' fill='black'/%3E%3C/svg%3E");
@@ -715,15 +712,12 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l7 4v7l-7 4-7-4v-7zM3 6.5l7 4 7-4M10 10.5v7' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l7 4v7l-7 4-7-4v-7zM3 6.5l7 4 7-4M10 10.5v7' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
 }
-.toolbar .export-menu button[data-action="route-share-card"],
 .toolbar .export-menu button[data-action="reach-share-card"] {
   color: var(--text);
   background: color-mix(in srgb, var(--frontend-stroke) 7%, transparent);
 }
-.toolbar .export-menu button[data-action="route-share-card"]::before,
 .toolbar .export-menu button[data-action="reach-share-card"]::before { color: var(--frontend-stroke); opacity: 1; }
 .toolbar .export-menu button[hidden] { display: none; }
-.toolbar .export-menu button[data-action="route-share-card"]:hover,
 .toolbar .export-menu button[data-action="reach-share-card"]:hover {
   background: color-mix(in srgb, var(--frontend-stroke) 12%, transparent);
 }
@@ -845,8 +839,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .diagram-nav,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .overview-map,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .focus-chip,
-  html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .route-probe,
-  html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .semantic-lens,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .diagram-guide,
   html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] .node-finder {
     transform: translateX(var(--archify-scroll-x, 0px));
@@ -875,24 +867,24 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   .overview-map-surface { height: 4rem; }
   .overview-map-feedback { right: 0.5rem; bottom: 3.7rem; }
-  .semantic-lens {
-    right: 0.5rem;
-    bottom: 3.7rem;
-    width: calc(100% - 1rem);
-    max-height: calc(100% - 4.2rem);
-  }
-  .semantic-lens[data-dock-side] { left: auto; right: 0.5rem; }
-  .semantic-lens-kinds { max-height: min(12rem, 34vh); }
   .focus-chip {
     left: 0.5rem;
     top: 0.5rem;
     width: calc(100% - 1rem);
     max-width: none;
   }
-  .relationship-lens-head { padding-top: 0.7rem; }
+  .relationship-lens-head { padding: 0.7rem 0.75rem 0.65rem; }
   .relationship-lens-drag-handle { display: none; }
   .relationship-lens-list { max-height: min(12rem, 38vh); }
-  .relationship-lens-actions #btn-focus-relations { display: block; color: var(--database-stroke); }
+  .relationship-lens-actions #btn-focus-relations {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 0.45rem;
+    color: var(--database-stroke);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
   .focus-chip:not([data-relations-expanded="true"]) .relationship-lens-head { border-bottom-color: transparent; }
   .focus-chip:not([data-relations-expanded="true"]) .relationship-lens-list { display: none; }
   /* While a mobile reader previews one relationship, turn the full Lens
@@ -944,35 +936,7 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   .diagram-guide-shortcuts { padding: 0.46rem 0.7rem 0.52rem; }
   .diagram-guide-action[data-guide-action="present"] { grid-column: auto; }
-  .route-probe[data-guide-open="true"] {
-    visibility: hidden;
-    pointer-events: none;
-  }
   .node-finder-results { max-height: min(16rem, 38vh); }
-  .route-probe {
-    left: 0.5rem;
-    bottom: 3.7rem;
-    width: calc(100% - 1rem);
-    min-width: 0;
-  }
-  .route-probe[data-route-dock="top"] {
-    top: 0.5rem;
-    bottom: auto;
-  }
-  .route-probe[data-finder-open="true"] {
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .route-probe-head { padding: 0.45rem 0.48rem 0.38rem; }
-  .route-probe-path { padding: 0.35rem 0.48rem 0.2rem; }
-  .route-probe-node { min-height: 2.75rem !important; }
-  .route-journey-controls {
-    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem minmax(0, 1fr);
-    padding: 0.08rem 0.48rem 0.32rem;
-  }
-  .route-journey-controls button { min-height: 2.75rem; }
-  .route-probe-status { padding: 0.05rem 0.48rem 0.38rem; }
-  .route-probe-node { max-width: 7.5rem; }
   
   
   
@@ -1051,7 +1015,6 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
 @media (max-width: 420px) {
   .export-menu-section { grid-template-columns: 1fr; }
   .export-menu-heading,
-  .toolbar .export-menu button[data-action="route-share-card"],
   .toolbar .export-menu button[data-action="reach-share-card"] { grid-column: 1; }
 }
 

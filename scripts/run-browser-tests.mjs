@@ -51,10 +51,10 @@ try {
       'code-analysis-task-browser', 'repository-evidence-types-browser', 'export-selection-browser',
       'viewer-camera-browser', 'joint-layout-browser', 'diagram-quality-e2e-browser',
       'export-cleanup-browser', 'viewer-chrome-layout', 'reader-layout-settle-browser',
-      'intent-trace-browser', 'route-probe-browser', 'repository-investigation',
+      'intent-trace-browser', 'repository-investigation',
       'semantic-radar', 'story-choreography-browser', 'focus-browser',
       'repair-rounds', 'direct-edit-browser', 'offline-font-browser',
-      'semantic-lens-browser', 'code-analysis-standalone-browser',
+      'code-analysis-standalone-browser',
     ].map(name => path.join('test', `${name}.test.mjs`)),
     snakeShards: true,
   });

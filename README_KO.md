@@ -37,7 +37,7 @@
   <a href="https://skills.sh/tt-a1i/archify/archify"><img src="https://img.shields.io/badge/installs-200K%2B-0EA5E9?style=flat-square" alt="skills.sh 설치 20만 회 이상" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache License 2.0" /></a>
   <a href="#설치-옵션"><img src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_OpenCode_%7C_Copilot-7C3AED?style=flat-square" alt="Claude Code, Codex, Cursor, OpenCode, GitHub Copilot 지원" /></a>
-  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.4.1--dev.1-0891b2?style=flat-square" alt="개발 버전 3.4.1-dev.1" /></a>
+  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.5.1--dev.1-0891b2?style=flat-square" alt="개발 버전 3.5.1-dev.1" /></a>
 </p>
 
 <p align="center">
@@ -241,7 +241,7 @@ Export 메뉴에서 PNG를 클립보드에 복사하거나 이미지와 영상�
 
 ## 빠른 시작
 
-**현재 개발 버전:** `v3.4.1-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
+**현재 개발 버전:** `v3.5.1-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
 
 ### 1. 설치
 

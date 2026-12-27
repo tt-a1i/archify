@@ -1,5 +1,5 @@
-import { channelStation, leftChannelExtent, phaseKey } from './lane-channels.mjs';
-import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, workflowLaneInset } from './workflow-layout.mjs';
+import { channelHeadingReserve, channelStation, leftChannelExtent, phaseKey } from './lane-channels.mjs';
+import { SUBLABEL_CANVAS_LIMIT, workflowLaneInset } from './workflow-layout.mjs';
 
 // One sweep over the canonical lane/rank order. Retire a track only
 // after both ports have been placed, including for loops and parallel
@@ -82,7 +82,7 @@ export function rescueLayout(workflow) {
     const dx = offset.get(edge.from) ?? run / 2;
     track.distance += track.sign < 0 ? dx : run - dx;
   }
-  const laneLabelWidth = Math.ceil(Math.max(...lanes.map(laneHeaderWidth))) + 32;
+  const laneLabelWidth = channelHeadingReserve(lanes) + 32;
   const laneW = Math.max(keyWidth, laneLabelWidth, extents[0] + cardWidth + run + extents[1]);
   const left = 16 + extents[0], cx = left + cardWidth / 2;
   const members = new Map(lanes.map(l => [l.id, []]));
