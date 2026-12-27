@@ -844,6 +844,10 @@
         }
         return true;
       }
+      function startFrom(nodeId) {
+        if (!nodeId || !nodesById()[nodeId]) return false;
+        return begin({ source: nodeId, focusNode: false });
+      }
       function toggle(options) {
         if (mode !== 'idle') {
           clear({ restoreFocus: true });
@@ -1014,6 +1018,7 @@
 
       return {
         begin: begin,
+        startFrom: startFrom,
         choose: choose,
         clear: clear,
         toggle: toggle,

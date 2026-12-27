@@ -207,7 +207,8 @@ html[data-preset="blueprint"] .node-finder-results { border-radius: 0.18rem; }
    on purpose, so they are excluded from the darker rule. Route-target
    finders keep their --security-stroke status color, so they are excluded
    too. */
-html[data-theme="light"] .semantic-passport-meta [data-passport="kind"],
+html[data-theme="light"] .focus-chip[data-focus-tone="frontend"] .semantic-passport-meta [data-passport="kind"],
+html[data-theme="light"] .focus-chip:not([data-focus-tone]) .semantic-passport-meta [data-passport="kind"],
 html[data-theme="light"] .node-finder:not([data-context="route-target"]) .node-finder-result em:not([data-zero]) {
   color: var(--reader-accent, var(--frontend-stroke));
 }
