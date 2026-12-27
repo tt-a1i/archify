@@ -366,6 +366,8 @@ export const ZH_TW = {
   "Hub modules": "高耦合模組",
   "Concentration": "程式碼集中度",
   "Internal imports": "內部實作相依",
+  "Unresolved internal imports": "未解析的內部匯入",
+  "Find the directory the cited import names start in and analyze that directory. Until then, read an otherwise clean result as incomplete.": "找出所引用匯入名稱起始所在的目錄，並分析該目錄。在此之前，即使結果看似沒有其他問題，也應視為不完整。",
   "Complex functions": "高複雜度函式",
   "Duplicate code": "重複程式碼",
   "Needs attention": "有待核查的訊號",

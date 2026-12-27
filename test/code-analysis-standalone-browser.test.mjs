@@ -292,7 +292,7 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
   }
 });
 
-test('standalone view names unresolved internal imports and the next step in both locales',{skip:chrome?false:'Set ARCHIFY_CHROME for standalone browser acceptance.'},async t=>{
+test('standalone view names unresolved internal imports and the next step in every locale',{skip:chrome?false:'Set ARCHIFY_CHROME for standalone browser acceptance.'},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-low-resolution-browser-'));
   let browser;
   t.after(async () => {
@@ -307,7 +307,7 @@ test('standalone view names unresolved internal imports and the next step in bot
   const session=await browser.sessionPromise;
   const send=(method,params={})=>browser.cdp.send(method,params,session);
   const run=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});assert.equal(r.exceptionDetails,undefined,r.exceptionDetails?.exception?.description);return r.result?.value;};
-  for(const [locale,title,next] of [['en','Unresolved internal imports','analyze that directory'],['zh-CN','未解析的内部导入','分析该目录']]){
+  for(const [locale,title,next] of [['en','Unresolved internal imports','analyze that directory'],['zh-CN','未解析的内部导入','分析该目录'],['zh-TW','未解析的內部匯入','分析該目錄']]){
     const result=spawnSync(process.execPath,[cli,'code-analysis','prepare',root,'--language','py','--out',path.join(dir,locale),'--locale',locale],{encoding:'utf8'});
     assert.equal(result.status,0,result.stdout);
     const loaded=browser.cdp.waitFor('Page.loadEventFired',session);
