@@ -34,17 +34,17 @@ export function extract(root, config) {
   const { contents: snapshot, packageMarkers } = snapshotSources(absRoot, config, f => PY_EXT.test(f));
   const files = [...snapshot.keys()];
   const fileSet = new Set(files);
+  // Every initializer makes its directory a regular package, even one `include`
+  // leaves out, and its ancestors exist. Edges still target captured files only.
+  const markers = new Set(packageMarkers);
   const directories = new Set();
-  for (const file of files) {
+  for (const file of [...files, ...packageMarkers.filter(marker => path.posix.basename(marker) === '__init__.py')]) {
     const parts = file.split('/');
     for (let i = 1; i < parts.length; i += 1) directories.add(parts.slice(0, i).join('/'));
   }
   const analyses = [...snapshot].map(([file, bytes]) => analyzeFile(file, bytes, targetVersion));
   const dependencies = captureDeclarations(fs.realpathSync(absRoot), config.python?.declarations, targetVersion, fileSet);
   const records = analyses.map(analysis => analysis.record);
-  // Every initializer makes its directory a regular package, even one `include`
-  // leaves out. Edges still target captured files only.
-  const markers = new Set(packageMarkers);
   const packageDirs = packageDirectories(records, fileSet, directories, markers);
   resolveSourceCalls(analyses, (from, module, level, name) => {
     if (level && dependencies.origins.has(from)) return dependencies.locate(from, module, level, name);

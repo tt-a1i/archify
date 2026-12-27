@@ -9,7 +9,8 @@
 // not matched. The rule reports when suspects name at least two different
 // modules (names that do not all point to the same files) and are at least half
 // of all imports that look internal, so one third-party name colliding with a
-// file does not trigger it.
+// file does not trigger it. Only files in the module graph count, on both ends:
+// an import of a test file is neither evidence for nor against.
 import { STDLIB } from '../../../extract/py/stdlib.mjs';
 
 export const code = 'coupling/low-resolution';
@@ -32,10 +33,11 @@ export function run({ graph, config, facts }) {
   const providers = importableNames(facts.files.map((f) => f.path), facts.packageMarkers || []);
   const suspects = [];
   const provided = new Map(); // matched name → the files it could mean
+  const asked = new Set(); // matched names the imports ask for
   let resolved = 0;
   for (const imp of facts.imports) {
     if (imp.implicit || !analyzed.has(imp.from)) continue;
-    if (imp.resolved) { resolved += 1; continue; }
+    if (imp.resolved) { if (analyzed.has(imp.to)) resolved += 1; continue; }
     if (STDLIB.has(imp.specifier.split('.')[0])) continue;
     // `from pkg import sub` records `pkg`; the file may be named by the member.
     const candidates = [imp.specifier, ...(imp.names || []).map((name) => `${imp.specifier}.${name}`)];
@@ -45,12 +47,15 @@ export function run({ graph, config, facts }) {
     if (matched.length) {
       suspects.push({ file: imp.from, line: imp.line, specifier: imp.specifier });
       for (const name of matched) provided.set(name, new Set([...(provided.get(name) || []), ...filesFor(name)]));
+      // `from pkg import sub` asks for pkg.sub; the package only carries it.
+      const members = matched.filter((name) => name !== imp.specifier);
+      for (const name of members.length ? members : matched) asked.add(name);
     }
   }
   const total = resolved + suspects.length;
   const share = total ? suspects.length / total : 0;
   // `helpers` and `libs.helpers` can be two names for one file, so count file sets.
-  const modules = new Set([...provided.values()].map((files) => [...files].sort().join('\n'))).size;
+  const modules = new Set([...asked].map((name) => [...provided.get(name)].sort().join('\n'))).size;
   if (suspects.length < MIN_IMPORTS || modules < MIN_NAMES || share < MIN_SHARE) return [];
   return [{
     code, dimension, severity, confidence,

@@ -245,6 +245,25 @@ print(importlib.import_module('${module}').work)`);
   }
 });
 
+test('Python namespace portions exist when an omitted initializer is all they hold', (t) => {
+  const files = {
+    'src/ns/pkg/__init__.py': '', 'ns/pkg/sub.py': '', 'ns/pkg/helper.py': '',
+    'ns/pkg/run.py': 'import helper\n', 'main.py': 'import ns.pkg.sub\nimport solo\n',
+    'src/solo/__init__.py': '',
+  };
+  const { root } = analyze(t, files);
+  // src/ns/pkg is a regular package, so it wins over ns/pkg and has no sub.
+  const actual = python(root, `import sys, os
+sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'src')]
+import ns.pkg.sub`);
+  assert.match(actual.stderr, /No module named 'ns\.pkg\.sub'/);
+  const include = Object.keys(files).filter((file) => !file.startsWith('src/'));
+  const { facts } = extractFacts(root, { language: 'py', config: { ...config, include } });
+  assert.deepEqual(facts.imports.map((edge) => [edge.from, edge.to ?? null]), [['main.py', null], ['main.py', null], ['ns/pkg/run.py', 'ns/pkg/helper.py']]);
+  // A package left out entirely is still in the tree, not a third-party name.
+  assert.deepEqual([facts.unresolved.external, facts.unresolved.unknown], [0, 2]);
+});
+
 test('Python sibling lookup finds a package whose initializer include leaves out', (t) => {
   const files = {
     'scripts/helpers/__init__.py': '', 'scripts/helpers/io.py': '', 'scripts/helpers/net.py': '',
@@ -375,6 +394,15 @@ test('Python low-resolution warning counts a submodule named only by `from pkg i
   assert.equal(lowResolution(overlapping)[0]?.evidence.unresolved, 2);
 });
 
+test('Python low-resolution share leaves out resolved imports of files outside the module graph', (t) => {
+  const { findings } = analyze(t, {
+    'libs/left.py': '', 'libs/right.py': '', 'tests/a.py': '', 'tests/b.py': '', 'tests/c.py': '',
+    'main.py': 'import left\nimport right\nimport tests.a\nimport tests.b\nimport tests.c\n',
+  });
+  const [finding] = lowResolution(findings);
+  assert.deepEqual([finding?.evidence.resolved, finding?.evidence.unresolved], [0, 2]);
+});
+
 test('Python low-resolution evidence changes when a new file makes another import suspect', (t) => {
   const files = { 'libs/helpers.py': '', 'libs/extra.py': '', 'jobs/run.py': 'import helpers\nimport extra\nimport util\n' };
   const [before] = lowResolution(analyze(t, files).findings);
@@ -407,6 +435,9 @@ test('Python low-resolution warning ignores third-party, standard-library and pa
     ['files that share the name they import', { 'adapters/redis.py': 'import redis\n', 'adapters/kafka.py': 'import kafka\n' }],
     ['a single coincidence', { 'libs/helpers.py': '', 'jobs/run.py': 'import helpers\n' }],
     ['one name that collides, imported twice', { 'ci/plugins/yaml.py': '', 'a.py': 'import yaml\n', 'b.py': 'from yaml import safe_load\n' }],
+    ['one package member imported twice', {
+      'libs/shared/__init__.py': '', 'libs/shared/left.py': '', 'a.py': 'from shared import left\n', 'b.py': 'from shared import left\n',
+    }],
     ['one statement naming two files', { 'libs/shared/left.py': '', 'libs/shared/right.py': '', 'jobs/run.py': 'from shared import left, right\n' }],
     ['names that only test files provide', { 'tests/fixtures/flask.py': '', 'tests/fixtures/redis.py': '', 'a.py': 'import flask\n', 'b.py': 'import redis\n' }],
     ['mostly resolved', {
