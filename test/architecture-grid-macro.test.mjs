@@ -477,3 +477,126 @@ test('overlapping unpadded adaptive regions clear straddlesTop when relocating d
     );
   }
 });
+
+test('compact four-row macro-grids stay within canvas bounds so grid routing keeps facing links straight', () => {
+  const spec = diagram([
+    card('system', 0, 0, 'external'), card('alert', 0, 1), card('prefs', 0, 2, 'database'), card('cli', 0, 3, 'cloud'),
+    card('ui', 1, 0, 'frontend'), card('app', 1, 1), card('store', 1, 2), card('vault', 1, 3, 'security'),
+    card('local', 2, 0), card('scan', 2, 1), card('probe', 2, 2), card('api', 2, 3, 'external'),
+    card('files', 3, 0, 'database'), card('disk', 3, 1, 'database'), card('live', 3, 2, 'cloud'),
+  ], [
+    { id: 'system-ui', from: 'system', to: 'ui', label: '点击打开全部用量', variant: 'dashed' },
+    { id: 'ui-app', from: 'ui', to: 'app', label: '手动刷新' },
+    { id: 'app-store', from: 'app', to: 'store', label: '按批刷新', variant: 'emphasis' },
+    { id: 'store-probe', from: 'store', to: 'probe', label: '已启用且需刷新', variant: 'emphasis' },
+    { id: 'probe-store', from: 'probe', to: 'store', label: '成功换新，失败退避', variant: 'emphasis' },
+    { id: 'probe-api', from: 'probe', to: 'api', label: '按需查询', variant: 'emphasis' },
+    { id: 'api-probe', from: 'api', to: 'probe', label: '响应映射为指标' },
+    { id: 'probe-vault', from: 'probe', to: 'vault', label: '按需读取登录信息', variant: 'security' },
+    { id: 'store-prefs', from: 'store', to: 'prefs', label: '保存成功快照' },
+    { id: 'prefs-store', from: 'prefs', to: 'store', label: '启动恢复快照' },
+    { id: 'prefs-app', from: 'prefs', to: 'app', label: '账户与布局' },
+    { id: 'prefs-cli', from: 'prefs', to: 'cli', label: '读取共享数据' },
+    { id: 'cli-store', from: 'cli', to: 'store', label: '可选刷新请求', variant: 'dashed' },
+    { id: 'store-ui', from: 'store', to: 'ui', label: '账户指标', variant: 'emphasis' },
+    { id: 'app-local', from: 'app', to: 'local', label: '定时检查或强制刷新', variant: 'dashed' },
+    { id: 'local-scan', from: 'local', to: 'scan', label: '到期并行采集' },
+    { id: 'scan-local', from: 'scan', to: 'local', label: '历史与额度', variant: 'emphasis' },
+    { id: 'local-ui', from: 'local', to: 'ui', label: '本地读数', variant: 'emphasis' },
+    { id: 'scan-probe', from: 'scan', to: 'probe', label: '补入本地历史' },
+    { id: 'files-scan', from: 'files', to: 'scan', label: '增量读取' },
+    { id: 'scan-disk', from: 'scan', to: 'disk', label: '更新变化项' },
+    { id: 'disk-scan', from: 'disk', to: 'scan', label: '复用文件进度' },
+    { id: 'live-scan', from: 'live', to: 'scan', label: '返回实时额度' },
+    { id: 'app-alert', from: 'app', to: 'alert', label: '账户轮次结束后评估', variant: 'dashed' },
+    { id: 'local-alert', from: 'local', to: 'alert', label: '发布后触发评估', variant: 'dashed' },
+    { id: 'alert-system', from: 'alert', to: 'system', label: '已开启且获授权', variant: 'dashed' },
+    { id: 'cli-scan', from: 'cli', to: 'scan', label: '本地扫描' },
+  ], [
+    region('应用调度与账户采集', 'app', 'store', 'scan', 'probe'),
+    region('本机数据文件', 'files', 'disk'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  assert.ok(plan.composition.routes.some(route => route.station), 'expected adaptive grid layered router to succeed');
+  for (const route of plan.composition.routes) {
+    assert.ok(route.points.every(([x, y]) => x >= 12 && y >= 12),
+      `route ${route.relation.id} ventured too close to canvas origin: ${JSON.stringify(route.points)}`);
+  }
+  const byId = new Map(plan.composition.routes.map(route => [route.relation.id, route.points]));
+  for (const id of ['ui-app', 'local-scan', 'scan-local', 'probe-api', 'api-probe', 'alert-system', 'system-ui']) {
+    assert.equal(byId.get(id).length, 2, `expected ${id} to stay straight, got ${JSON.stringify(byId.get(id))}`);
+  }
+  assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
+});
+
+test('component tone decouples visual color from semantic type while keeping legend swatches and counts visually honest', () => {
+  const spec = diagram([
+    { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
+    { id: 'worker', type: 'backend', tone: 'amber', icon: 'terminal', label: 'Local CLI Worker', sublabel: 'Subprocess runner', row: 0, col: 1 },
+    { id: 'helper', type: 'backend', tone: 'amber', icon: 'tool', label: 'Task Shim', sublabel: 'Child process', row: 1, col: 1 },
+  ], [
+    { from: 'api', to: 'worker', label: 'Spawn', variant: 'emphasis' },
+    { from: 'worker', to: 'helper', label: 'Exec' },
+  ], [
+    region('Local workers', 'worker', 'helper'),
+  ]);
+  spec.meta.legend = { entries: { cloud: { label: 'CLI workers' } } };
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const svg = plan.renderSvg();
+  const workerBlock = svg.match(/<g[^>]*data-node-id="worker"[\s\S]*?<\/g>\s*<\/g>|<g[^>]*data-node-id="worker"[\s\S]*?<\/g>/)?.[0] ?? '';
+  assert.match(workerBlock, /data-node-kind="backend"/, 'semantic kind stays honest backend');
+  assert.match(workerBlock, /class="c-cloud"/, 'amber tone paints cloud palette');
+  assert.match(workerBlock, /class="semantic-sigil s-cloud"/, 'sigil badge matches amber tone');
+  const backendLegend = svg.match(/<g data-legend-semantic-kind="backend"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  const cloudLegend = svg.match(/<g data-legend-semantic-kind="cloud"[\s\S]*?<\/g>\s*<\/g>/)?.[0] ?? '';
+  assert.match(backendLegend, /data-legend-static-count="1"/, 'backend legend reflects 1 rendered cyan card');
+  assert.match(cloudLegend, /CLI workers/, 'amber legend swatch uses custom label');
+  assert.match(cloudLegend, /data-legend-static-count="2"/, 'amber legend swatch reflects 2 rendered amber cards');
+  assert.match(svg, /data-composition-frame-kind="region"[^>]*data-frame-tone="cloud"/, 'region frame respects majority amber tone');
+
+  // Equal-count tone swaps still disable interactive data-node-kind hover so
+  // legend swatches never highlight the wrong colored cards.
+  const swapped = diagram([
+    { id: 'svc', type: 'backend', tone: 'amber', icon: 'server', label: 'Local CLI', sublabel: 'Subprocess', row: 0, col: 0 },
+    { id: 'fn', type: 'cloud', tone: 'emerald', icon: 'cloud', label: 'Edge Fn', sublabel: 'Serverless', row: 0, col: 1 },
+  ], [{ from: 'svc', to: 'fn', label: 'Invoke' }]);
+  const swappedPlan = compileArchitecture(swapped);
+  swappedPlan.validateArchitecture();
+  const swappedSvg = swappedPlan.renderSvg();
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="backend" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="cloud" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="backend"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="cloud"/);
+});
+
+test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {
+  const pair = (colA, colB) => [
+    { id: 'a', type: 'backend', icon: 'server', label: 'A', sublabel: 'Service A', row: 0, col: colA },
+    { id: 'b', type: 'database', icon: 'database', label: 'B', sublabel: 'Store B', row: 0, col: colB },
+  ];
+  const withVia = {
+    meta: { title: 'Partial via tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [{ from: 'a', to: 'b', fromSide: 'right', toSide: 'left', via: [[180, 110]] }],
+  };
+  const withLabelAt = {
+    meta: { title: 'Partial labelAt tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(1, 2),
+    connections: [{ from: 'a', to: 'b', label: 'Call', labelAt: [340, 104] }],
+  };
+  for (const [spec, expected] of [
+    [withVia, [[40, 80], [200, 80]]],
+    [withLabelAt, [[200, 80], [360, 80]]],
+  ]) {
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    assert.deepEqual(plan.buildLayoutReport().components.map(c => [c.x, c.y]), expected);
+    const svg = plan.renderSvg();
+    assert.match(svg, /data-grid-craft=""/, 'studio craft CSS remains active on partial grid edge tweaks');
+    assert.match(svg, /\.sigil-badge/);
+  }
+});

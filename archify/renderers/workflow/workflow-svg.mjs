@@ -20,11 +20,11 @@ import {
   portMarkerAttr, renderConnectorJunctions,
 } from '../shared/connector-style.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
+import { NODE_CARD_ATTR, WORKFLOW_CRAFT_ATTR, nodeCardStyle, workflowCraftStyle } from '../shared/node-card-style.mjs';
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
-  GROUP_FRAME_BOTTOM_INSET, LANE_TITLE,
+  CRAFT_LANE_TITLE_SIZE, GROUP_FRAME_BOTTOM_INSET, LANE_TITLE,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
   exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
   phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
@@ -144,6 +144,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     nodes, edgeSteps, nodeStep, phaseSpan, groupSpan, laneTitle, laneTitleHeight,
   } = scene;
   const { pathFor, labelRectFor, independentAutomaticRoute } = router;
+  const craft = Boolean(layout.craft);
   const autoCards = usesAutomaticCards(workflow);
   const minimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
 
@@ -152,31 +153,54 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       ?? { x: layout.laneX, width: scene.renderedLaneWidth };
     const y = laneTop(lane.id);
     const height = laneHeight(index);
-    const inner = lane.variant === 'exception' && exceptionLaneBounds(laneX, y, renderedLaneWidth, height);
+    const isException = lane.variant === 'exception';
+    const inner = !craft && isException && exceptionLaneBounds(laneX, y, renderedLaneWidth, height);
     const exception = inner
       ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
-    const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
     const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
     const laneRect = { x: laneX, y, width: renderedLaneWidth, height };
     const { text, lines, width, extraHeight } = laneTitle(lane.id);
+    const wrapped = lines.length > 1;
+    const captionAt = x => (wrapped
+      ? lines.map(({ text: line }, lineIndex) => `<tspan x="${x}" dy="${lineIndex ? LANE_TITLE.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      : esc(lines[0].text));
+    const titleAttributes = wrapped ? ` aria-label="${esc(text)}"` : '';
+
+    if (craft) {
+      const laneCls = isException ? 'c-lane c-lane-exception' : 'c-lane';
+      const pillCls = isException ? 'wf-lane-pill wf-lane-pill-exception' : 'wf-lane-pill';
+      const titleCls = isException ? 't-security wf-lane-title-exception' : 't-heading wf-lane-title';
+      const pillX = laneX + 10;
+      const pillY = y + 6;
+      const titleX = pillX + 10;
+      const titleY = pillY + 14;
+      const pillHeight = 20 + extraHeight;
+      const badgeTitle = lane.labelMaxWidth === undefined
+        ? frameTitleBox(titleX, titleY, CRAFT_LANE_TITLE_SIZE, text)
+        : { x: pillX, y: pillY, width, height: pillHeight };
+      const badge = renderChangeBadge(lane, frameChangeBadgePos(
+        badgeTitle,
+        { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
+      ));
+      return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${isException ? ' data-lane-variant="exception"' : ''}${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="${laneCls}" stroke-width="1"/>
+        <rect x="${pillX}" y="${pillY}" width="${width}" height="${pillHeight}" rx="6" class="${pillCls}"/>
+        <text${changeAttrs}${titleAttributes} x="${titleX}" y="${titleY}" class="${titleCls}" font-size="${CRAFT_LANE_TITLE_SIZE}" font-weight="650">${captionAt(titleX)}</text>${badge ? `\n        ${badge}` : ''}`;
+    }
+
+    const labelClass = isException ? 't-security' : 't-heading';
     const labelX = laneX + LANE_TITLE.inset;
     const labelY = y + LANE_TITLE.baseline;
-    const titleBox = frameTitleBox(labelX, labelY, LANE_TITLE.fontSize, lines[0].text);
-    const wrapped = lines.length > 1;
-    const caption = wrapped
-      ? lines.map(({ text: line }, lineIndex) => {
-        const dy = lineIndex ? LANE_TITLE.lineHeight : 0;
-        return `<tspan x="${labelX}" dy="${dy}">${esc(line)}</tspan>`;
-      }).join('')
-      : esc(lines[0].text);
-    const accessibleLabel = wrapped ? ` aria-label="${esc(text)}"` : '';
+    const measuredTitle = frameTitleBox(labelX, labelY, LANE_TITLE.fontSize, lines[0].text);
+    const badgeTitle = wrapped
+      ? { ...measuredTitle, width, height: measuredTitle.height + extraHeight }
+      : measuredTitle;
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
-      wrapped ? { ...titleBox, width, height: titleBox.height + extraHeight } : titleBox,
+      badgeTitle,
       { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
     ));
     return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
-        <text${changeAttrs}${accessibleLabel} x="${labelX}" y="${labelY}" class="${labelClass}" font-size="${LANE_TITLE.fontSize}" font-weight="600">${caption}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs}${titleAttributes} x="${labelX}" y="${labelY}" class="${labelClass}" font-size="${LANE_TITLE.fontSize}" font-weight="600">${captionAt(labelX)}</text>${badge ? `\n        ${badge}` : ''}`;
   }
 
   function renderPhase(phase) {
@@ -224,6 +248,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${phase.cx}" y="${phase.baseline}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
     return heading + renderNodeCard(node, labels, {
       meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
+      ...(craft ? { rx: 10 } : {}),
     });
   }
 
@@ -249,7 +274,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
 
   function renderEdgePaths() {
     const routes = workflow.edges.map(edge => pathFor(edge));
-    const ports = portDotRoutes(routes);
+    const ports = craft ? new Set() : portDotRoutes(routes);
     const junctions = renderConnectorJunctions(connectorJunctions(workflow.edges.map((edge, index) => ({
       key: index, points: routes[index].points, radius: workflowCornerRadius(routes[index].points),
       tone: markerTone(changeMarkerFor(edge, (arrowClassMap[edge.variant || 'default'] || arrowClassMap.default)[1], changeReview)),
@@ -262,9 +287,18 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
     if (!rect) return '';
     const { lx, ly, width: labelW } = rect;
-    const pill = edgeLabelPillAttrs(rect.height, edge.variant);
+    const multiline = rect.parts?.length > 1;
+    const pill = edgeLabelPillAttrs(craft ? (multiline ? 16 : rect.height) : rect.height, edge.variant);
+    if (craft) {
+      const fontSize = multiline ? 10.5 : 11;
+      const textY = !multiline ? rect.y + rect.height / 2 + fontSize * 0.35 : ly;
+      return `        <g data-detail="context" ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}>
+          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
+          <text x="${lx}" y="${textY}" class="${edgeLabelAccent(edge.variant)}" font-size="${fontSize}" font-weight="500" text-anchor="middle">${edgeCaptionText(edge, rect, rect.leading ?? 15)}</text>
+        </g>`;
+    }
     return `        <g data-detail="context" ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}>
-          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${rect.parts?.length > 1 ? ' data-pill-multiline=""' : ''}/>
+          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
           <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${edgeCaptionText(edge, rect)}</text>
         </g>`;
   }
@@ -281,7 +315,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       locale: workflow.meta.locale,
       layout: workflowLegendLayout(obstacles),
       renderSwatch: (entry) => renderChangeLegendSwatch(entry)
-        || `<rect x="${entry.x}" y="${entry.baseline - 8}" width="14" height="9" rx="2" class="${componentFill[entry.kind] || 'c-external'}" stroke-width="1"/>`,
+        || (craft
+          ? `<rect x="${entry.x}" y="${entry.baseline - 9}" width="16" height="10" rx="2.5" class="${componentFill[entry.kind] || 'c-external'}" stroke-width="1"/>`
+          : `<rect x="${entry.x}" y="${entry.baseline - 8}" width="14" height="9" rx="2" class="${componentFill[entry.kind] || 'c-external'}" stroke-width="1"/>`),
     });
   }
 
@@ -291,7 +327,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const stacked = (layout.nodeOffsets || hasVerticalStack(workflow))
       && asArray(layout.laneHeights).some(height => height > WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX);
     const [width, height] = viewBox;
-    if (stacked || predictedFixedWidthOverflow({ viewBoxWidth: width, viewBoxHeight: height, diagramType: 'workflow' })) {
+    if (craft && !stacked) {
+      readerFit = ' data-reader-fit="intrinsic-height" data-reader-min-text="8.5" data-reader-primary-text="13.5"';
+    } else if (stacked || predictedFixedWidthOverflow({ viewBoxWidth: width, viewBoxHeight: height, diagramType: 'workflow' })) {
       // A landscape workflow can spill below the fold only because the
       // reader enlarged it. Give up enlargement before hiding the last
       // lane. Tall stacks and narrow chains still read at page width.
@@ -306,10 +344,10 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   }
   const rescue = scene.layoutFeedback.rescue ? ' data-degradation-rung="3" data-layout-mode="ordered-rail-rescue"' : '';
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract}${rescue} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract}${rescue} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${craft ? ` ${WORKFLOW_CRAFT_ATTR}` : ''}>
 ${svgAccessibleText(workflow.meta, 'workflow')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
-${nodeCardStyle()}
+${nodeCardStyle()}${craft ? `\n${workflowCraftStyle()}` : ''}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />

@@ -10,12 +10,12 @@ import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { cardTextWidth, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
-  asArray, isFinitePoint, routeBudgetMetrics,
+  asArray, isFinitePoint, nodeVisualKind, routeBudgetMetrics,
   collectLabelRouteClearance, normalizeRoutePoints, NUMERIC_CLEARANCE_PX,
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns, frameComponentOrder } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
-import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
+import { legendFootprint, resolveVisualLegend } from '../shared/legend.mjs';
 import {
   hasAuthoredLabelPlacement, createArchitectureRouter, routeStrokeWidth, routeLabelDistance,
 } from './routing.mjs';
@@ -200,10 +200,11 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   });
 
   const architectureLegendEntries = [
-    ...reviewLegendEntries(changeReview, resolveLegend(
+    ...reviewLegendEntries(changeReview, resolveVisualLegend(
       arch.meta?.legend,
       LEGEND_CATALOG,
-      new Set([...initialComponents.values()].map((component) => component.type)),
+      [...initialComponents.values()],
+      { visualKindOf: nodeVisualKind },
     ), arch.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, arch.meta?.legend, arch.meta.locale),
   ];

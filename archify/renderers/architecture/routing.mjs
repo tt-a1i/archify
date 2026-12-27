@@ -86,6 +86,7 @@ export function createArchitectureRouter(components, connections, {
     distinctAutomaticPorts: true,
     countSharedEndpointCrossings: true,
     preferReadableRoutes: true,
+    alignFacingCorridors: true,
     repairAutomaticPorts: automaticPlacement,
     readablePorts,
     spreadLanes,
@@ -182,6 +183,7 @@ export function createRouter(components, connections = [], {
   distinctAutomaticPorts = false,
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
+  alignFacingCorridors = false,
   sideFor = null,
   reservedSides = null,
   portOrderFor = null,
@@ -1415,6 +1417,7 @@ export function createRouter(components, connections = [], {
         options: {
           interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
           readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification, spaciousLabels,
+          alignFacingCorridors,
         },
         operations: {
           routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,

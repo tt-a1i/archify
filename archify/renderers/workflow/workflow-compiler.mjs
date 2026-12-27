@@ -412,6 +412,21 @@ function compileWorkflowInternal({
   } = laneGeometry;
 
   function workflowLegendLayout(obstacles = []) {
+    if (layout.craft) {
+      return {
+        x: layout.laneX,
+        baselineY: legendY(),
+        width: layout.laneW,
+        fontSize: 9.5,
+        itemGap: 14,
+        minTitleY: lastLaneBottom() + 8,
+        obstacles,
+        unfit: workflow.meta?.legend === undefined ? 'hide' : 'error',
+        diagramType: 'workflow',
+        inlineTitle: true,
+        locale: workflow.meta.locale,
+      };
+    }
     return {
       x: layout.compactFirstColumn ? layout.laneX : 20,
       baselineY: legendY(),
@@ -459,7 +474,7 @@ function compileWorkflowInternal({
       const height = laneHeight(index);
       const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
       frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
-      if (lane.variant === 'exception') {
+      if (lane.variant === 'exception' && !layout.craft) {
         frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane',
           ...exceptionLaneBounds(x, y, width, height), radius: 8 });
       }
@@ -486,17 +501,24 @@ function compileWorkflowInternal({
   function workflowSceneLabelObstacles() {
     const obstacles = [];
     for (const lane of asArray(workflow.lanes)) {
-      const x = (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + LANE_TITLE.inset;
-      const top = laneTop(lane.id) + LANE_TITLE.baseline - LANE_TITLE.fontSize;
-      for (const [index, { width }] of laneTitle(lane.id).lines.entries()) {
+      const laneX = layout.columnFrames?.get(lane.id)?.x ?? layout.laneX;
+      const title = laneTitle(lane.id);
+      if (layout.craft) {
         obstacles.push({
-          kind: 'lane-header',
-          id: lane.id,
-          x,
-          y: top + index * LANE_TITLE.lineHeight,
-          width,
-          height: LANE_TITLE.lineHeight,
+          kind: 'lane-header', id: lane.id,
+          x: laneX + 10, y: laneTop(lane.id) + 6,
+          width: title.width, height: 20 + title.extraHeight,
         });
+      } else {
+        const x = laneX + LANE_TITLE.inset;
+        const top = laneTop(lane.id) + LANE_TITLE.baseline - LANE_TITLE.fontSize;
+        for (const [index, { width }] of title.lines.entries()) {
+          obstacles.push({
+            kind: 'lane-header', id: lane.id, x,
+            y: top + index * LANE_TITLE.lineHeight,
+            width, height: LANE_TITLE.lineHeight,
+          });
+        }
       }
     }
     for (const phase of asArray(workflow.phases)) {
@@ -875,7 +897,7 @@ function compileWorkflowInternal({
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
     if (layoutFeedback.parallelTracks) layout.returnGap = 0;
-    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks)
+    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks || layout.craft)
         && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       const bottom = lastLaneBottom();
       let lowest = bottom;
@@ -898,7 +920,9 @@ function compileWorkflowInternal({
         layout.laneHeights[last] += extra;
         layout.groupFooterHeights[last] += extra;
       } else if (title && lowest > bottom) {
-        const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
+        const ruleTop = layout.craft ? legendY() - 28 : title.y;
+        const gap = layout.craft ? 12 : HARD_ROUTE_RHYTHM.interior;
+        const extra = Math.max(0, Math.ceil(lowest + gap - ruleTop));
         layout.returnGap = (layout.returnGap ?? 0) + extra;
       }
     }

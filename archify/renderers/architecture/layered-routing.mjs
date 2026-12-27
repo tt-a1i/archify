@@ -142,7 +142,7 @@ function axisTracks(cards, horizontal, grid) {
     const start = horizontal ? c.y : c.x;
     const end = horizontal ? c.bottom : c.x + c.width;
     for (const d of offsets) {
-      tracks.add(start - d);
+      if (start - d >= 12) tracks.add(start - d);
       tracks.add(end + d);
     }
   }
@@ -240,6 +240,7 @@ function routes(a, b, label, scene, edge, paired) {
       bounds.bottom = Math.max(bounds.bottom, s.bottom);
       segments.push(s);
     }
+    if (bounds.left < scene.minLeft || bounds.top < scene.minTop) return;
     const slots = stations(segments, label, scene, pinned && labelPoint(edge, points), paired, sideEntry);
     if (!slots.length) return;
     const bends = points.length - 2;
@@ -474,8 +475,11 @@ export function routeLayers({ boxes, rows, stations, outerLane, grid }, edges, f
     const sides = new Set(neighbors.flatMap(peer => verticalPorts(box, peer)));
     if (neighbors.length > 2 * (horizontalPorts(box, 1).length + sides.size)) return;
   }
+  const obstacleState = obstacles(boxes, frames, grid);
   const scene = {
-    ...obstacles(boxes, frames, grid),
+    ...obstacleState,
+    minLeft: Math.max(0, Math.min(12, ...obstacleState.cards.map(c => c.left))),
+    minTop: Math.max(0, Math.min(12, ...obstacleState.cards.map(c => c.top))),
     grid,
     bypassClearance: grid ? OUTLINE_RUN_GAP + 1 : BYPASS_CLEARANCE,
     peers,

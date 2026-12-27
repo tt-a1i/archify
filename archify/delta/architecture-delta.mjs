@@ -200,7 +200,7 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'detail', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
+  semantic: ['type', 'label', 'detail', 'sublabel', 'tag', 'brand', 'icon', 'tone', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };

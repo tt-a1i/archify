@@ -1,4 +1,4 @@
-import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
@@ -1093,9 +1093,11 @@ export function createWorkflowValidation(scene, router, {
   function validateReadableNodeText() {
     const diagnostics = [];
     const minimum = readableSublabelMinimum();
+    const maximumCanvasWidth = layout.craft
+      ? Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * nodeTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX)
+      : SUBLABEL_CANVAS_LIMIT;
     for (const node of nodes.values()) {
       if (!node.sublabel) continue;
-      const maximumCanvasWidth = SUBLABEL_CANVAS_LIMIT;
       const fontBudgetExceeded = minimum > nodeTextFit.sublabelPreferred;
       const minimumW = Math.max(...workflowTextLines(node, 'sublabel').map(line => minimumNodeTextWidth(line, minimum)));
       if (!fontBudgetExceeded && minimumW <= availableNodeTextWidth(node.width)) continue;

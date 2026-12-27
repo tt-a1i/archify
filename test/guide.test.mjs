@@ -123,8 +123,10 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
     if (type === 'architecture' || type === 'workflow') {
       assert.match(index, /componentType.*frontend\|backend\|database.*external/);
       assert.match(index, /variant.*default\|emphasis\|security\|dashed/);
+      assert.match(index, /\bicon\?: nodeIcon\b/);
     }
     if (type === 'architecture') {
+      assert.match(index, /\btone\?: nodeTone\b/);
       const openingParagraphs = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
       assert.match(openingParagraphs, /compact `build` patches that omit `layout`, omit `row`\/`col`/);
     }

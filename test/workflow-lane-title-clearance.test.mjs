@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseAttrs } from '../archify/renderers/shared/svg-tags.mjs';
+import { cardTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,6 +70,35 @@ test('an opted-in lane title wraps without pushing a straight handoff past the f
   assert.ok(spans.every(([, , text]) => !/^[）。，]/u.test(text)));
   const lastBaseline = Number(label[1]) + spans.reduce((sum, [, dy]) => sum + Number(dy), 0);
   assert.ok(result.receipt.nodes[1].y > lastBaseline);
+});
+
+test('a wrapped studio heading fits its pill and keeps the whole background clear of the handoff', () => {
+  const workflow = withoutSides(laneTitleWorkflow, ['handoff']);
+  const lane = workflow.lanes[1];
+  lane.label = 'Review and approve the proposed release schedule';
+  lane.labelMaxWidth = 100;
+  const result = compile(workflow);
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+
+  const heading = result.svg.match(/(<rect [^>]*class="wf-lane-pill"[^>]*>)\s*(<text [^>]*aria-label="02 \/ [^"]+"[^>]*>)(.*?)<\/text>/u);
+  assert.ok(heading, 'expected a wrapped studio lane title');
+  const { x, y, width, height } = parseAttrs(heading[1]);
+  const pill = { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
+  const title = parseAttrs(heading[2]);
+  const spans = [...heading[3].matchAll(/<tspan ([^>]+)>([^<]+)<\/tspan>/gu)];
+  assert.ok(spans.length > 1 && pill.width <= lane.labelMaxWidth);
+  assert.equal(spans.map(([, , text]) => text).join(''), `02 / ${lane.label}`);
+  let baseline = Number(title.y);
+  for (const [, attributes, text] of spans) {
+    const line = parseAttrs(attributes);
+    baseline += Number(line.dy);
+    assert.ok(Number(line.x) + cardTextWidth(text.trimEnd(), Number(title['font-size'])) <= pill.x + pill.width);
+  }
+  assert.ok(baseline < pill.y + pill.height && pill.y + pill.height < result.receipt.nodes[1].y);
+  const { points } = result.receipt.edges[0];
+  for (const [index, start] of points.slice(0, -1).entries()) {
+    assert.ok(!segmentIntersectsRect({ start, end: points[index + 1] }, pill));
+  }
 });
 
 test('a short title fits without changing the existing drawing and v1 rejects the wrap option', () => {

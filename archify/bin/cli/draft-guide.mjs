@@ -87,7 +87,7 @@ const advancedFields = new Set(`
   pos size pad origin gapX gapY cellW cellH entityW headerH rowH nodeW nodeMaxW typeW typeMaxW
   via channelX channelY labelAt labelDx labelDy labelSegment fromSide toSide route bias width height
   yOffset viewBox column_fit subtitle animation visual_preset legend feedback_links return views
-  parentHref translations engineering_profile href drilldowns brand icon change emphasis previousType
+  parentHref translations engineering_profile href drilldowns brand icon tone change emphasis previousType
   base_revision semanticChecks
 `.trim().split(/\s+/));
 
@@ -111,7 +111,7 @@ function schemaSummary({ type, schema, definitions }) {
       const fields = [];
       for (const [key, child] of Object.entries(node.properties)) {
         const required = node.required?.includes(key);
-        if (!required && advancedFields.has(key) && !(type === 'architecture' && key === 'icon')) continue;
+        if (!required && advancedFields.has(key) && !(key === 'icon' && (type === 'architecture' || type === 'workflow')) && !(key === 'tone' && type === 'architecture')) continue;
         const value = shape(child, defs);
         if (value || required) fields.push(`${key}${required ? '' : '?'}: ${value || 'object'}`);
       }

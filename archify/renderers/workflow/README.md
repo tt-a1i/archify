@@ -76,17 +76,18 @@ measured bounds. In v1, the omitted width remains fixed at 720 and height is
 derived from lane count.
 
 On a v2 lane, `labelMaxWidth` sets the target width of its heading, including
-the lane number, in SVG pixels (minimum 64). For example:
+the lane number and any pill padding, in SVG pixels (minimum 64). For example:
 
 ```json
 { "id": "approval", "label": "Release approval and readiness", "labelMaxWidth": 120 }
 ```
 
 The lane grows vertically to fit the heading. A single grapheme or a run of
-closing punctuation can exceed the target width. Routing checks the measured
-width of each line. Workflows with absolute geometry retain their established
-horizontal title clearance. Check absolute y coordinates when a wrapped heading
-makes a lane taller. Leave the field out for a single-line title.
+closing punctuation can exceed the target width. Routing avoids each line of
+a plain heading and the entire background of a studio heading. Workflows with
+absolute geometry retain their established horizontal title clearance. Check
+absolute y coordinates when a heading makes a lane taller. Leave the field out
+for a single-line title.
 
 The schema lives at:
 
