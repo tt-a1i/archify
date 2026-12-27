@@ -954,6 +954,11 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   html[data-embed="true"][data-share-moment="true"] .diagram-container {
     padding-top: 4.25rem;
   }
+  
+  .cards {
+    grid-template-columns: 1fr;
+    margin-top: 1rem;
+  }
   /* Let wrapped controls take their actual height before sizing the diagram. */
   html[data-present="true"]:not([data-embed="true"]) body {
     display: flex;

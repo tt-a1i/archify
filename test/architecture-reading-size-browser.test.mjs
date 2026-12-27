@@ -78,7 +78,7 @@ test('short architecture cards keep all text inside their authored borders', asy
   });
 });
 
-test('compact automatic architecture renders a pure one-screen canvas on desktop', async t => {
+test('compact automatic architecture keeps its notes on the first desktop screen', async t => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-architecture-notes-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -98,12 +98,14 @@ test('compact automatic architecture renders a pure one-screen canvas on desktop
   t.after(() => browser.close());
   const height = 820;
   const metrics = await browser.inspect({ artifactPath, width: 1280, height, theme: 'light' });
-  const observed = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+  const bounds = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
     const stage = document.querySelector('.diagram-container').getBoundingClientRect();
-    return { cards: document.querySelectorAll('.cards .card').length, stageBottom: stage.bottom, scrollHeight: document.documentElement.scrollHeight, innerHeight };
+    return [...document.querySelectorAll('.cards .card')].map(card => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return stage.bottom <= top && bottom > top && bottom <= innerHeight;
+    });
   })()` }, await browser.sessionPromise);
-  assert.equal(observed.result.value.cards, 0);
-  assert.ok(observed.result.value.stageBottom <= height && observed.result.value.scrollHeight <= height, JSON.stringify(observed.result.value));
+  assert.deepEqual(bounds.result.value, [true, true]);
   assert.ok(metrics.minimumProjectedNodeTextPx >= 6);
 });
 

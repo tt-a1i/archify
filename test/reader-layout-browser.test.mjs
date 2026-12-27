@@ -1169,7 +1169,8 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.equal((await snapshot('available-width-below-floor')).receipt.width, 824);
       await load(wide, { width: 1440, height: 300 });
       const geometry = (await snapshot('short-window')).geometry;
-      await evaluate(`document.querySelector('.header').style.minHeight = '1200px'`);
+      await evaluate(`document.querySelector('.header').style.minHeight = '1000px';
+        document.querySelector('.cards').innerHTML = '<div style="height:1200px">Long content</div>'`);
       await stable();
       const overflow = await snapshot('long-content');
       assert.equal(overflow.receipt.width, 960);
@@ -1208,6 +1209,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       await load(wide, { width: 1920, height: 1080 });
       const before = await snapshot('before-content');
       await evaluate(`document.querySelector('.header h1').textContent = 'Long reader title '.repeat(30);
+        document.querySelector('.cards').innerHTML += '<div class="card" style="height:500px">Late card</div>';
         for (var i = 0; i < 30; i += 1) { dispatchEvent(new Event('resize')); Archify.readerLayout.schedule(); }
         Archify.view.zoomIn();`);
       await stable();
@@ -1223,6 +1225,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
 
     check('optional content and browser interfaces retain their fallback behavior', async ({ viewport, stable, snapshot, load, variant, inactive }) => {
       const file = variant('optional', { ratio: 3, beforeViewer: `
+        document.querySelector('.cards').remove();
         // Other Viewer modules require the chapter control IDs. Only remove
         // Reader's optional layout selector, keeping those controls available.
         document.querySelector('.guided-views')?.classList.remove('guided-views');
@@ -1254,7 +1257,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       const fontGate = await evaluate(`(async function () {
         var resolved = false;
         var ready = Archify.readerLayout.whenStable().then(function () { resolved = true; });
-        document.querySelector('.header').style.minHeight = '450px';
+        document.querySelector('.cards').style.minHeight = '450px';
         await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
         var beforeReady = resolved;
         readerTestReleaseFonts();

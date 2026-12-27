@@ -124,9 +124,9 @@
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
+  max-width: 100%;
   color: var(--text);
   text-decoration: none;
-  white-space: nowrap;
 }
 .page-feedback-brand:hover .page-feedback-name { color: var(--frontend-stroke); }
 .page-feedback-mark {
@@ -137,6 +137,11 @@
   box-shadow: inset 0 0 0 1px var(--panel-border);
   background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 360' fill='none'%3E%3Cpath d='M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z' fill='%230856F5'/%3E%3Cpath d='M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z' fill='%231DBBB7'/%3E%3Crect x='146' y='16' width='110' height='104' rx='30' fill='%230856F5'/%3E%3Crect x='18' y='238' width='110' height='104' rx='28' fill='%230856F5'/%3E%3Crect x='274' y='238' width='108' height='104' rx='28' fill='%231DBBB7'/%3E%3C/svg%3E") center / 1.05rem 0.95rem no-repeat;
   flex-shrink: 0;
+}
+.page-feedback-words {
+  display: grid;
+  gap: 0.1875rem;
+  min-width: 0;
 }
 .page-feedback-name {
   font-size: 0.8125rem;
@@ -152,10 +157,19 @@
   line-height: 1;
   color: var(--text-faint, var(--text-muted));
 }
+.page-feedback-tagline {
+  font-size: 0.71875rem;
+  line-height: 1.25;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
 .page-feedback-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
   margin-inline-start: auto;
 }
 .page-feedback-menu {
@@ -411,7 +425,10 @@ html[data-theme="light"] .page-feedback-star .diagram-guide-star { color: #c8840
 html[data-embed="true"] .page-feedback,
 html[data-present="true"] .page-feedback { display: none; }
 @media (max-width: 560px) {
-  .page-feedback-popover { inset-inline-end: 0; inset-inline-start: auto; }
+  .page-feedback-actions { margin-inline-start: 0; }
+  .page-feedback-star-prompt { display: none; }
+  .page-feedback-star { padding: 0.125rem 0.1875rem 0.125rem 0.5rem; gap: 0.35rem; }
+  .page-feedback-popover { inset-inline-end: auto; inset-inline-start: 0; }
   .page-feedback-star-tip { inset-inline-end: auto; inset-inline-start: 0; }
 }
 @media (forced-colors: active) {

@@ -451,6 +451,7 @@
   "legend.change.removed": "− Supprimé",
   "legend.change.unchanged": "Inchangé",
   "viewer.feedback.label": "Retours et soutien",
+  "viewer.feedback.tagline": "Transformez code et idées en diagrammes interactifs",
   "viewer.feedback.trigger": "Retours",
   "viewer.feedback.issue": "Ouvrir une issue",
   "viewer.feedback.issueHint": "Signaler un bug ou une idée",

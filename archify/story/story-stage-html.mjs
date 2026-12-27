@@ -99,6 +99,7 @@ const stageLabelsFor = (locale) => ({
   present: translateMessage(locale, 'viewer.present.present'),
   exit: translateMessage(locale, 'viewer.present.exit.label'),
   feedbackLabel: translateMessage(locale, 'viewer.feedback.label'),
+  feedbackTagline: translateMessage(locale, 'viewer.feedback.tagline'),
   feedbackTrigger: translateMessage(locale, 'viewer.feedback.trigger'),
   feedbackIssue: translateMessage(locale, 'viewer.feedback.issue'),
   feedbackIssueHint: translateMessage(locale, 'viewer.feedback.issueHint'),
@@ -248,12 +249,14 @@ ${toolbar.css}
 .stage-pane.is-active{display:block}
 .stage-pane>svg{display:block;width:100%;height:auto;border-radius:10px}
 .stage-feedback{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;margin:2px 0 0;padding-top:10px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
-.stage-feedback-brand{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--ink);text-decoration:none;white-space:nowrap}
+.stage-feedback-brand{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--ink);text-decoration:none}
 .stage-feedback-brand:hover .stage-feedback-name{color:var(--accent)}
 .stage-feedback-mark{display:inline-block;width:26px;height:26px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--border);background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 360' fill='none'%3E%3Cpath d='M151 94 81 164C67 178 60 191 60 212V248H97V212C97 204 100 199 106 193L179 120Z' fill='%230856F5'/%3E%3Cpath d='M238 135C252 132 261 126 270 116L321 167C334 180 339 194 339 213V248H303V213C303 204 300 199 294 193Z' fill='%231DBBB7'/%3E%3Crect x='146' y='16' width='110' height='104' rx='30' fill='%230856F5'/%3E%3Crect x='18' y='238' width='110' height='104' rx='28' fill='%230856F5'/%3E%3Crect x='274' y='238' width='108' height='104' rx='28' fill='%231DBBB7'/%3E%3C/svg%3E") center/16px 14px no-repeat;flex-shrink:0}
+.stage-feedback-words{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 9px;min-width:0}
 .stage-feedback-name{font-size:13px;font-weight:650;line-height:1;letter-spacing:-.01em;color:var(--ink);transition:color .15s}
 .stage-feedback-domain{font-size:12px;font-weight:450;color:var(--muted);opacity:.78}
-.stage-feedback-actions{display:inline-flex;align-items:center;gap:8px;margin-left:auto}
+.stage-feedback-tagline{font-size:11.5px;line-height:1.25;color:var(--muted);overflow-wrap:anywhere}
+.stage-feedback-actions{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%;margin-left:auto}
 .stage-feedback-menu{position:relative}
 .stage-feedback-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted);font-size:12px;font-weight:500;line-height:1;text-decoration:none;cursor:pointer;user-select:none;list-style:none;transition:border-color .15s,background-color .15s,color .15s}
 .stage-feedback-btn::-webkit-details-marker{display:none}
@@ -291,7 +294,7 @@ ${toolbar.css}
 @media(prefers-reduced-motion:reduce){.stage-star,.stage-star-tip{transform:none!important;transition:opacity .12s ease,visibility .12s}}
 .stage-star-icon{width:13px;height:13px;background:#e2a421;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6z'/%3E%3C/svg%3E") center/contain no-repeat}
 .stage-star:hover .stage-star-icon{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6z' stroke='black' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4l-3.8 2 .7-4.3-3.1-3 4.3-.6z' stroke='black' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E")}
-@media(max-width:560px){.stage-feedback-popover{right:0;left:auto}.stage-star-tip{right:auto;left:0}}
+@media(max-width:560px){.stage-feedback-actions{margin-left:0}.stage-star-prompt{display:none}.stage-star{padding:2px 3px 2px 8px;gap:6px}.stage-feedback-popover{right:auto;left:0}.stage-star-tip{right:auto;left:0}}
 @media(forced-colors:active){.stage-star-icon{forced-color-adjust:none;background:LinkText}.stage-gh,.stage-feedback-icon,.stage-feedback-item-icon{forced-color-adjust:none;background:ButtonText}}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
 .stage-step{background-color:var(--surface);color:var(--ink);border-color:var(--border);border-radius:10px;padding:8px 10px;text-align:left;display:flex;align-items:center;gap:8px}
@@ -365,7 +368,7 @@ body.is-presenting{padding:0;overflow:hidden}
   <nav class="steps" aria-label="${escapeHtml(labels.steps)}">${stepButtons}</nav>
   <p class="hint" id="stage-status">${escapeHtml(labels.hint)}</p>
   <footer class="stage-feedback" aria-label="${escapeHtml(labels.feedbackLabel)}">
-    <a class="stage-feedback-brand" href="https://archify.si" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-mark" aria-hidden="true"></span><span class="stage-feedback-name">Archify</span><span class="stage-feedback-domain">· archify.si</span></a>
+    <a class="stage-feedback-brand" href="https://archify.si" target="_blank" rel="noopener noreferrer"><span class="stage-feedback-mark" aria-hidden="true"></span><span class="stage-feedback-words"><span class="stage-feedback-name">Archify <span class="stage-feedback-domain">· archify.si</span></span><span class="stage-feedback-tagline">${escapeHtml(labels.feedbackTagline)}</span></span></a>
     <div class="stage-feedback-actions">
     <span class="stage-star-wrap"><a class="stage-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(labels.feedbackStarLabel)}" aria-describedby="stage-star-tip"><span class="stage-gh" aria-hidden="true"></span><span class="stage-star-prompt">${escapeHtml(labels.feedbackStarPrompt)}</span><span class="stage-star-pill"><span class="stage-star-icon" aria-hidden="true"></span><span>${escapeHtml(labels.feedbackStar)}</span><span class="stage-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="stage-star-tip" id="stage-star-tip" role="tooltip"><strong>${escapeHtml(labels.feedbackStarTitle)}</strong><span>${escapeHtml(labels.feedbackStarBody)}</span></span></span>
     <details class="stage-feedback-menu" data-feedback-menu>

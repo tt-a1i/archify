@@ -217,6 +217,7 @@
   "viewer.guide.credit": "Archify が役に立ったら、GitHub でスターを付けると助かります",
   "viewer.guide.star": "スター",
   "viewer.feedback.label": "フィードバックと応援",
+  "viewer.feedback.tagline": "コードとアイデアを、対話できる図解に",
   "viewer.feedback.trigger": "フィードバック",
   "viewer.feedback.issue": "Issue を作成",
   "viewer.feedback.issueHint": "不具合報告や改善提案",

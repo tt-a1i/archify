@@ -217,6 +217,7 @@
   "viewer.guide.credit": "ชอบ Archify ไหม? กดดาวบน GitHub ช่วยสนับสนุนเราได้",
   "viewer.guide.star": "ติดดาว",
   "viewer.feedback.label": "ข้อเสนอแนะและการสนับสนุน",
+  "viewer.feedback.tagline": "เปลี่ยนโค้ดและไอเดียให้เป็นไดอะแกรมเชิงโต้ตอบ",
   "viewer.feedback.trigger": "ข้อเสนอแนะ",
   "viewer.feedback.issue": "เปิด issue",
   "viewer.feedback.issueHint": "แจ้งบั๊กหรือเสนอแนะ",

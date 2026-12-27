@@ -13,6 +13,7 @@ export const browserTestFiles = [
   'code-analysis-drift-browser.test.mjs',
   'focus-browser.test.mjs',
   'motion-governor-browser.test.mjs',
+  'reader-cards-overflow-browser.test.mjs',
   'viewer-camera-browser.test.mjs',
   'joint-layout-browser.test.mjs',
   'compact-header-clearance.test.mjs',

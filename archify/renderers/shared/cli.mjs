@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withElementDetails } from './element-details.mjs';
-import { applyTemplate } from './utils.mjs';
+import { applyTemplate, renderCards } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
 import { installRendererDiagnosticBoundary, throwDiagnosticError, recordDiagnostic } from './diagnostics.mjs';
@@ -260,7 +260,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
     title: meta.title,
     subtitle: meta.subtitle,
     svg: withElementDetails(svg, diagramType, diagram),
-    cards: '',
+    cards: renderCards(cards),
     locale: meta.locale,
     visualPreset: meta.visual_preset || 'classic',
     diagramButton: diagramType === 'architecture' && Boolean(meta.repository),

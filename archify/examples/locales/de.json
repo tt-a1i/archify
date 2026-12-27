@@ -434,6 +434,7 @@
   "legend.change.removed": "− Entfernt",
   "legend.change.unchanged": "Unverändert",
   "viewer.feedback.label": "Feedback und Unterstützung",
+  "viewer.feedback.tagline": "Code und Ideen als interaktive Diagramme",
   "viewer.feedback.trigger": "Feedback",
   "viewer.feedback.issue": "Issue eröffnen",
   "viewer.feedback.issueHint": "Fehler melden oder Idee vorschlagen",

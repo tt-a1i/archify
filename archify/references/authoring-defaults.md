@@ -6,13 +6,14 @@ For fresh drafts, `node bin/archify.mjs guide --draft <type>` summarizes the cor
 
 ## First draft checks
 
-**Composition & substance.** Show a complete behavior on canvas with distinct roles, the key guard or failure path and outcome. Use semantic types and short role `sublabel`s where supported. Put supporting explanations in element `detail` and citations (single-diagram HTML omits bottom `cards`).
+**Composition & substance.** Show a complete behavior on canvas with distinct roles, the key guard or failure path and outcome. Use semantic types and short role `sublabel`s where supported. Try 1–3 `cards` if a verified exception, constraint, timing caveat or interpretation helps.
 
 Respect a narrow request. Otherwise trace adjacent responsibilities until the reader can explain the result before opening Focus. Clarify ambiguous nodes, including Sequence participants and Tree files or modules. Choose types by responsibility instead of defaulting everything to `backend`. Keep supporting `detail` and citations on the relevant elements. Add `meta.subtitle` only on request.
 
+- On system overviews, use 1–2 short `cards` when they clarify who initiates a connection, where retries resume or what persists.
 - Prefer a space between CJK text and ASCII identifiers (`MCP 服务`, `SQLite 落库`, `POST 请求`).
 
-Compact graphs accept native `activations` and explicit message times. Inventory patches omit presentation fields. Use full native JSON and `finalize` for precise timing, dense ERDs or representative Tree branches and Class contracts when extraction misses the intended scope.
+Compact graphs accept native `cards`, `activations` and explicit message times. Inventory patches omit presentation fields. Use full native JSON and `finalize` for rich cards, precise timing, dense ERDs or representative Tree branches and Class contracts when extraction misses the intended scope.
 
 Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise place the semantic macro-grid for Architecture (`layout.mode: "grid"`, `row`/`col`) and Workflow v2 (`lane` + `col`, omitting `layout.mode: "auto"`), and omit pixel positions, sizes, spacing, ports, routes, label offsets and canvas dimensions, even when present in an example. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
 

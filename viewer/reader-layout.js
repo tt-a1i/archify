@@ -6,9 +6,11 @@
       var svg = diagram && diagram.querySelector(':scope > svg');
       var legend = svg && svg.querySelector('[data-legend]');
       var header = shell && shell.querySelector('.header');
+      var cards = shell && shell.querySelector('.cards');
       var viewBox = svg && svg.viewBox && svg.viewBox.baseVal;
       var ratio = viewBox && viewBox.height > 0 ? viewBox.width / viewBox.height : 0;
       var readerFit = svg && svg.getAttribute('data-reader-fit');
+      var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
       var automaticLifecycle = widthFirstReading && svg.hasAttribute('data-lifecycle-layout');
@@ -29,6 +31,7 @@
       var MIN_DESKTOP_WIDTH = 1024;
       var MIN_ONESCREEN_WIDTH = 1024;
       var MIN_ONESCREEN_HEIGHT = 680;
+      var MAX_ONESCREEN_CARDS_HEIGHT = 180;
       var MIN_READER_WIDTH = 960;
       var MAX_READER_WIDTH = 1920;
       var MAX_AUTOMATIC_SCALE = 1.5;
@@ -205,6 +208,17 @@
         }
         if (!legend.hasAttribute('data-reader-legend-corner')) legend.setAttribute('data-reader-legend-corner', '');
       }
+      function hasCards() {
+        if (cards) {
+          var empty = !cards.children.length;
+          if (empty && !cards.hidden) cards.hidden = true;
+          else if (!empty && cards.hidden && !html.hasAttribute('data-embed') && !html.hasAttribute('data-present')) cards.hidden = false;
+        }
+        return Boolean(cards && cards.children.length && visible(cards));
+      }
+      function fitBottomCards() {
+        return fitCards && visible(cards);
+      }
       function belowFold() {
         return html.getAttribute('data-onescreen') === 'true' ? 0 : outerHeight(feedback);
       }
@@ -257,7 +271,7 @@
         if (capped) diagramWidth = automaticWidthCap;
         var oneScreen = html.getAttribute('data-onescreen') === 'true';
         var lifecycleFits = automaticLifecycle && diagramWidth / ratio + chrome.diagramY <= automaticAreaHeight;
-        if (capped && !lifecycleFits) {
+        if (capped && !fitBottomCards() && !lifecycleFits) {
           html.style.setProperty('--archify-diagram-min-height', automaticAreaHeight + 'px');
           html.setAttribute('data-reader-area', 'true');
         } else {
@@ -281,8 +295,8 @@
           settleFrame = 0;
           if (!eligible() || !lastWidth) return;
           var oneScreen = html.getAttribute('data-onescreen') === 'true';
-          if (oneScreen &&
-              Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > window.innerHeight + 1) {
+          if (oneScreen && ((hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT) ||
+              Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > window.innerHeight + 1)) {
             oneScreenRejected = true;
             setOneScreen(false);
             schedule();
@@ -335,16 +349,21 @@
           minWidth = Math.min(readableMinimumWidth, viewportCap);
         }
         var primaryWidth = primaryReadingWidth();
-        var bottomFit = oneScreenEligible() && !widthFirstReading;
+        var bottomFit = oneScreenEligible() && !widthFirstReading && !(hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT);
         var wantOneScreen = bottomFit && !oneScreenRejected;
         setOneScreen(wantOneScreen);
+        if (oneScreenEligible() && !widthFirstReading && hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT) {
+          oneScreenRejected = true;
+        }
         if (bottomFit) primaryWidth = 0;
         if (primaryWidth > 0) minWidth = Math.max(minWidth, Math.min(maxWidth, primaryWidth + chrome.diagramX));
         chrome = chromeMetrics();
+        var cardsHeight = wantOneScreen && hasCards() ? outerHeight(cards) : 0;
         var feedbackHeight = wantOneScreen ? outerHeight(feedback) : 0;
         var shellGap = wantOneScreen ? number(window.getComputedStyle(shell).rowGap || window.getComputedStyle(shell).gap) : 0;
         var fixedHeight = wantOneScreen
-          ? chrome.bodyY + chrome.diagramY + outerHeight(header) + shellGap + feedbackHeight
+          ? chrome.bodyY + chrome.diagramY + outerHeight(header) + shellGap +
+            (cardsHeight ? cardsHeight + shellGap : 0) + feedbackHeight
           : chrome.bodyY + chrome.diagramY + SAFE_BOTTOM_GAP + outerHeight(header);
         var availableSvgHeight = Math.max(1, window.innerHeight - fixedHeight);
         // Never squish or letterbox an SVG below its hard readability floor
@@ -438,13 +457,14 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        if (header) resizeObserver.observe(header);
+        [header, cards].forEach(function (element) { if (element) resizeObserver.observe(element); });
       }
       if (typeof MutationObserver === 'function') {
         var contentObserver = new MutationObserver(function () {
           oneScreenRejected = false;
           schedule();
         });
+        if (cards) contentObserver.observe(cards, { attributes: true, childList: true, subtree: true });
         contentObserver.observe(html, { attributes: true, attributeFilter: ['data-embed', 'data-present', 'data-story-active', 'data-bauify'] });
       }
       schedule();

@@ -217,6 +217,7 @@
   "viewer.guide.credit": "O Archify ajudou? Deixe uma estrela no GitHub",
   "viewer.guide.star": "Dar estrela",
   "viewer.feedback.label": "Sugestões e suporte",
+  "viewer.feedback.tagline": "Transforme código e ideias em diagramas interativos",
   "viewer.feedback.trigger": "Feedback",
   "viewer.feedback.issue": "Abrir uma issue",
   "viewer.feedback.issueHint": "Relate um erro ou envie uma sugestão",

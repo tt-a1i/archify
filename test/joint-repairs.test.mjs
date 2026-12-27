@@ -244,7 +244,7 @@ for (const [fixture, collection, overflowCode, existingCards] of cardCases) {
     assert.deepEqual(repaired.meta, original.meta);
     const html = await diagramCheck(t, type)(repaired, { legend: true });
     for (const [index, card] of cards.entries()) {
-      assert.ok(repaired.cards.some((c) => c.items.includes(labels[index])), 'repaired JSON retains lossless card detail');
+      assert.ok(html.includes(`<li>${labels[index]}</li>`));
       assert.ok(html.includes(`>${card.title}</text>`));
     }
   });

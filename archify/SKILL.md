@@ -4,7 +4,7 @@ description: >-
   Use when visualizing requirements, Mermaid or code as architecture, workflow, sequence, data-flow,
   lifecycle/state, ERD, class, tree, timeline or waterfall diagrams. Show a complete behavior on
   canvas with distinct roles, the key guard or failure and the outcome. Use role sublabels and
-  keep Focus `detail` and citations on elements. Standalone HTML with image/SVG/WebM export and guided video. Code
+  verified cards where helpful. Standalone HTML with image/SVG/WebM export and guided video. Code
   Analysis maps repos with repository evidence. Not for dashboards. By default, briefly offer
   Explainers. Generate only on request (做成一页, 用页面讲). [archify explainer: on-demand]
   [archify explainer: proactive].
@@ -18,9 +18,8 @@ metadata:
 
 Show a complete behavior within the requested scope. Put the decisive guard or failure path
 and outcome on canvas. Distinguish roles with semantic types and clarify ambiguous nodes with
-short `sublabel`s. Keep citations and Focus `detail` on the relevant elements. Single-diagram HTML
-renders a pure one-screen canvas without bottom `cards`; omit `cards` on fresh drafts (existing JSONs
-with `cards` remain schema-compatible).
+short `sublabel`s. Keep citations and Focus `detail`. Consider 1–3 reader `cards` for verified
+exceptions, constraints, timing caveats or interpretation.
 
 ## Choose the artifact
 
@@ -88,7 +87,7 @@ Follow [Repository authoring](references/repository-authoring.md).
 4. Run `node bin/archify.mjs build --session <latest-file> --patch patch.json` for showcase delivery.
    Check the receipt, omissions and each requested clause.
 
-Use native JSON below for supplied geometry, standard quality, explicit timing,
+Use native JSON below for supplied geometry, standard quality, rich cards, explicit timing,
 dense ERDs or incomplete inventories, including representative Tree branches and Class contracts.
 
 ## Existing candidate handoff
@@ -208,7 +207,7 @@ Sequence.
 For a project README, deliver a static SVG by default. Follow an explicit request for a link or
 interactive HTML. Use Chrome or Chromium to export the finished HTML to a new file with
 `node <skill-dir>/bin/export-svg.mjs <diagram.html> <image.svg> [auto|light|dark]`. If the answer depends
-on small labels, deliver a paste-ready Markdown image and a short caption that
+on small labels or Viewer cards, deliver a paste-ready Markdown image and a short caption that
 answers the question at normal text size.
 
 For a README or project document, inspect the delivered diagram at its intended reading size. Follow

@@ -31,7 +31,7 @@ const pageHelpers = `(() => {
     // The dock may lift to the viewport floor; layout contracts use its resting box.
     const dock = Archify.viewerChromeLayout.dockRect();
     return {
-      boxes: ['.container', '.header', '.guided-views', '.diagram-container',
+      boxes: ['.container', '.header', '.guided-views', '.cards', '.diagram-container',
         '.diagram-container > svg', '.diagram-nav', '[data-legend]']
         .map(selector => [selector, selector === '.diagram-nav'
           ? ['left', 'top', 'right', 'bottom', 'width', 'height'].map(key => rounded(dock[key]))
@@ -118,7 +118,7 @@ const observerCounters = `(() => {
   addEventListener('error', event => __jointErrors.push(event.message));
   addEventListener('unhandledrejection', event => __jointErrors.push(String(event.reason)));
   window.__jointObservers = { resizeReader: 0, resizeChrome: 0, mutationReader: 0, mutationChrome: 0 };
-  const reader = element => element.matches && element.matches('.header, .guided-views');
+  const reader = element => element.matches && element.matches('.header, .guided-views, .cards');
   const chrome = element => element.matches && element.matches('.diagram-nav, .diagram-container > svg, [data-legend]');
   const Resize = window.ResizeObserver;
   if (Resize) window.ResizeObserver = class extends Resize {
@@ -131,7 +131,7 @@ const observerCounters = `(() => {
   const Mutation = window.MutationObserver;
   if (Mutation) window.MutationObserver = class extends Mutation {
     constructor(callback) { super((entries, observer) => {
-      if (entries.some(entry => reader(entry.target) || (entry.target === document.documentElement && ['data-embed', 'data-present', 'data-story-active', 'data-bauify'].includes(entry.attributeName)))) __jointObservers.mutationReader++;
+      if (entries.some(entry => reader(entry.target))) __jointObservers.mutationReader++;
       if (entries.some(entry => chrome(entry.target) || entry.target === document.documentElement)) __jointObservers.mutationChrome++;
       callback(entries, observer);
     }); }
@@ -336,9 +336,8 @@ test('one joint wait preserves real Reader/Chrome convergence at the CLI boundar
       const after = await joint('feedback-after', `
         Object.keys(__jointObservers).forEach(key => { __jointObservers[key] = 0; });
         document.querySelector('.diagram-nav').style.height = '110px';
-        document.querySelector('.header').style.minHeight = '1440px';
-        document.documentElement.setAttribute('data-story-active', '');
-        document.documentElement.removeAttribute('data-story-active');
+        document.querySelector('.header').style.minHeight = '240px';
+        document.querySelector('.cards').insertAdjacentHTML('beforeend', '<div class="card" style="height:1200px">Late supporting content</div>');
         document.documentElement.setAttribute('data-preset', 'blueprint');
       `);
       clearStage(after, 'feedback-after');
@@ -399,7 +398,7 @@ test('one joint wait preserves real Reader/Chrome convergence at the CLI boundar
         let resolved = false;
         const waiting = Archify.layoutStability.whenStable().then(() => { resolved = true; return __jointRaw(); });
         document.querySelector('.diagram-nav').style.height = '100px';
-        document.querySelector('.header').style.minHeight = '450px';
+        document.querySelector('.cards').style.minHeight = '450px';
         await __jointFrames(12);
         const beforeReady = resolved;
         __jointFontGate.status = 'loaded';
@@ -440,7 +439,7 @@ test('one joint wait preserves real Reader/Chrome convergence at the CLI boundar
           document.querySelector('.header h1').style.fontFamily = 'JointLateFont, monospace';
           run.loaded = run.face.load().then(() => {
             document.querySelector('.diagram-nav').style.height = '115px';
-            document.querySelector('.header').style.minHeight = '390px';
+            document.querySelector('.cards').style.minHeight = '390px';
           });
           // Register a handler immediately; the awaited copy below still fails.
           run.loaded.catch(() => {});
