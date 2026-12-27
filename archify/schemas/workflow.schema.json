@@ -63,30 +63,24 @@
           "$ref": "common.schema.json#/$defs/portableOutputPath"
         },
         "animation": {
-          "enum": [
-            "trace",
-            "none"
-          ]
+          "$ref": "common.schema.json#/$defs/animation"
         },
         "feedback_links": {
           "type": "boolean",
           "description": "false hides the page footer with feedback and GitHub star links."
         },
+        "return": {
+          "$ref": "common.schema.json#/$defs/returnLink"
+        },
         "visual_preset": {
-          "enum": [
-            "classic",
-            "signal-flow",
-            "blueprint",
-            "editorial"
-          ]
+          "$ref": "common.schema.json#/$defs/visualPreset"
         },
         "quality_profile": {
-          "enum": [
-            "standard",
-            "showcase"
-          ]
+          "$ref": "common.schema.json#/$defs/qualityProfile"
         },
-        "parentHref": { "$ref": "common.schema.json#/$defs/parentHref" },
+        "parentHref": {
+          "$ref": "common.schema.json#/$defs/parentHref"
+        },
         "repository": {
           "$ref": "common.schema.json#/$defs/repository"
         },
@@ -97,18 +91,34 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "mode": { "$ref": "common.schema.json#/$defs/legendMode" },
+            "mode": {
+              "$ref": "common.schema.json#/$defs/legendMode"
+            },
             "entries": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "frontend": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "backend": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "database": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "cloud": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "security": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "messagebus": { "$ref": "common.schema.json#/$defs/legendEntry" },
-                "external": { "$ref": "common.schema.json#/$defs/legendEntry" }
+                "frontend": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "backend": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "database": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "cloud": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "security": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "messagebus": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                },
+                "external": {
+                  "$ref": "common.schema.json#/$defs/legendEntry"
+                }
               }
             }
           }
@@ -142,8 +152,12 @@
           "label"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -167,14 +181,13 @@
     },
     "phases": {
       "type": "array",
+      "description": "Disjoint column ranges (inclusive) or, in automatic workflows, ordered phases with nodeIds.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "id",
-          "label",
-          "fromCol",
-          "toCol"
+          "label"
         ],
         "properties": {
           "id": {
@@ -195,12 +208,14 @@
             "maximum": 5
           },
           "variant": {
-            "enum": [
-              "default",
-              "emphasis",
-              "security",
-              "dashed"
-            ]
+            "$ref": "common.schema.json#/$defs/variant"
+          },
+          "nodeIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
           }
         }
       }
@@ -218,8 +233,12 @@
           "toCol"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -241,12 +260,7 @@
             "maximum": 5
           },
           "variant": {
-            "enum": [
-              "default",
-              "emphasis",
-              "security",
-              "dashed"
-            ]
+            "$ref": "common.schema.json#/$defs/variant"
           }
         }
       }
@@ -298,13 +312,17 @@
         "required": [
           "id",
           "lane",
-          "col",
           "type",
           "label"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "detail": { "type": "string", "minLength": 1 },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -313,8 +331,7 @@
           },
           "col": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 5
+            "minimum": 0
           },
           "type": {
             "$ref": "common.schema.json#/$defs/componentType"
@@ -323,19 +340,29 @@
             "type": "string",
             "minLength": 1
           },
-          "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "explanation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
           "sublabel": {
             "type": "string"
           },
           "tag": {
             "type": "string"
           },
-          "icon": { "$ref": "common.schema.json#/$defs/nodeIcon" },
+          "icon": {
+            "$ref": "common.schema.json#/$defs/nodeIcon"
+          },
           "brand": {
             "$ref": "common.schema.json#/$defs/brandMark"
           },
-          "drilldowns": { "$ref": "common.schema.json#/$defs/drilldowns" },
-          "href": { "$ref": "common.schema.json#/$defs/nodeHrefSugar" },
+          "drilldowns": {
+            "$ref": "common.schema.json#/$defs/drilldowns"
+          },
+          "href": {
+            "$ref": "common.schema.json#/$defs/nodeHrefSugar"
+          },
           "sources": {
             "$ref": "common.schema.json#/$defs/sourceReferences"
           },
@@ -363,8 +390,14 @@
           "to"
         ],
         "properties": {
-          "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
-          "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
+          },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -439,12 +472,28 @@
           "width": {
             "type": "number",
             "minimum": 0.5
+          },
+          "condition": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
     },
     "cards": {
       "$ref": "common.schema.json#/$defs/cards"
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "const": "auto"
+        }
+      }
     }
   },
   "$defs": {
@@ -465,12 +514,88 @@
       }
     },
     "side": {
-      "enum": [
-        "left",
-        "right",
-        "top",
-        "bottom"
-      ]
+      "$ref": "common.schema.json#/$defs/side"
+    }
+  },
+  "if": {
+    "required": [
+      "layout"
+    ],
+    "properties": {
+      "layout": true
+    }
+  },
+  "then": {
+    "properties": {
+      "schema_version": {
+        "const": 2
+      },
+      "groups": false,
+      "meta": {
+        "type": "object",
+        "properties": {
+          "viewBox": false
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "width": false,
+            "height": false,
+            "yOffset": false
+          }
+        }
+      },
+      "phases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "nodeIds": true,
+            "fromCol": false,
+            "toCol": false
+          },
+          "required": [
+            "nodeIds"
+          ]
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "phases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "fromCol": true,
+            "toCol": true,
+            "nodeIds": false
+          },
+          "required": [
+            "fromCol",
+            "toCol"
+          ]
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "col": {
+              "type": "integer",
+              "maximum": 5
+            }
+          },
+          "required": [
+            "col"
+          ]
+        }
+      }
     }
   }
 }

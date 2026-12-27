@@ -1,0 +1,513 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Temporal Workflow Task：粘性队列与普通队列调度流程",
+    "subtitle": "运行中工作流的下一个 Workflow Task：从调度、Matching 投递、Worker 领取到完成后的去向决策",
+    "locale": "zh-CN",
+    "output": "output.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/temporalio/temporal.git",
+      "revision": "bd0b1dcfb7d57da02e41d7be68335aced357410f",
+      "provider": "github",
+      "link_mode": "web"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "History 服务"
+        },
+        "messagebus": {
+          "label": "Matching 服务"
+        },
+        "frontend": {
+          "label": "Worker"
+        },
+        "security": {
+          "label": "回退 / 超时分支"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "history",
+      "label": "History 服务（调度 · 粘性状态 · 超时）"
+    },
+    {
+      "id": "matching",
+      "label": "Matching 服务（校验 · 投递）"
+    },
+    {
+      "id": "worker",
+      "label": "Worker（轮询 · 执行 · 上报）"
+    },
+    {
+      "id": "timeout",
+      "label": "超时分支",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "schedule_phase",
+      "label": "调度与任务生成",
+      "nodeIds": [
+        "need",
+        "schedule",
+        "prepare",
+        "timeout"
+      ]
+    },
+    {
+      "id": "route_phase",
+      "label": "Matching 校验与投递",
+      "variant": "emphasis",
+      "nodeIds": [
+        "push",
+        "check",
+        "deliver",
+        "redirect"
+      ]
+    },
+    {
+      "id": "finish_phase",
+      "label": "完成与去向决策",
+      "variant": "dashed",
+      "nodeIds": [
+        "claim",
+        "decide"
+      ]
+    }
+  ],
+  "mainPath": [
+    "need",
+    "schedule",
+    "prepare",
+    "push",
+    "check",
+    "deliver",
+    "claim",
+    "decide"
+  ],
+  "nodes": [
+    {
+      "id": "need",
+      "lane": "history",
+      "type": "backend",
+      "label": "需要新 Workflow Task",
+      "sublabel": "信号、活动完成等",
+      "explanation": "运行中的工作流需要新的 Workflow Task 时进入调度：例如 Signal 写入事件后返回 CreateWorkflowTask=true（仅在非首个 WFT 退避期），或 Activity 完成时返回 CreateWorkflowTask=true；提交后由 update_workflow_util 在没有待处理 WFT 且工作流未暂停时新增 WFT Scheduled 事件。",
+      "sources": [
+        {
+          "path": "service/history/api/signalworkflow/api.go",
+          "line": 84,
+          "end_line": 115,
+          "label": "信号触发 CreateWorkflowTask"
+        },
+        {
+          "path": "service/history/api/update_workflow_util.go",
+          "line": 80,
+          "end_line": 89,
+          "label": "无待处理 WFT 且未暂停才调度"
+        },
+        {
+          "path": "service/history/api/respondactivitytaskcompleted/api.go",
+          "line": 125,
+          "end_line": 128,
+          "label": "活动完成触发 WFT"
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "lane": "history",
+      "type": "backend",
+      "label": "调度：选择目标队列",
+      "sublabel": "已设粘性→sticky；否则 normal",
+      "explanation": "ScheduleWorkflowTask 仅在无待处理 WFT 且工作流未暂停时新增 WFT。AddWorkflowTaskScheduledEventAsHeartbeat 用 CurrentTaskQueue 取队列：若 executionInfo.StickyTaskQueue 非空，返回粘性队列 {Name=StickyTaskQueue, Kind=STICKY, NormalName=普通 TaskQueue}；否则返回普通队列 {TaskQueue, Kind=NORMAL}。该队列写入 WFT Scheduled 事件。",
+      "sources": [
+        {
+          "path": "service/history/workflow/mutable_state_impl.go",
+          "line": 1522,
+          "end_line": 1534,
+          "label": "CurrentTaskQueue 选择粘性或普通"
+        },
+        {
+          "path": "service/history/workflow/workflow_task_state_machine.go",
+          "line": 356,
+          "end_line": 403,
+          "label": "写 Scheduled 事件并生成任务"
+        },
+        {
+          "path": "service/history/workflow/util.go",
+          "line": 83,
+          "end_line": 100,
+          "label": "调度前置条件"
+        }
+      ]
+    },
+    {
+      "id": "prepare",
+      "lane": "history",
+      "type": "backend",
+      "label": "生成传输任务与计时器",
+      "sublabel": "快照队列名；粘性建 S2S 超时",
+      "explanation": "非内联路径（bypassTaskGeneration=false）在调度后生成任务：若当前已设粘性且不是会话绑定（SessionWorkerQueue 为空），额外创建 Schedule-To-Start 超时计时器，到点时间为 ScheduledTime + TaskQueueScheduleToStartTimeout 返回的粘性 S2S 超时；同时总是添加 WorkflowTask 传输任务，并把创建时的当前队列名快照到传输任务。之后即使工作流变成粘性，处理该传输任务仍使用快照队列名（当时没有为粘性建计时器）。",
+      "sources": [
+        {
+          "path": "service/history/workflow/task_generator.go",
+          "line": 461,
+          "end_line": 491,
+          "label": "生成 S2S 计时器与传输任务"
+        },
+        {
+          "path": "service/history/workflow/mutable_state_impl.go",
+          "line": 1744,
+          "end_line": 1755,
+          "label": "粘性队列与 S2S 超时"
+        },
+        {
+          "path": "service/history/workflow/workflow_task_state_machine.go",
+          "line": 393,
+          "end_line": 403,
+          "label": "非内联时生成任务"
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "lane": "history",
+      "type": "backend",
+      "label": "推送 Matching",
+      "sublabel": "队列、S2S 超时、会话指令",
+      "explanation": "传输任务由 transfer queue 处理器执行 processWorkflowTask：用传输任务快照的 TaskQueue 调用 TaskQueueScheduleToStartTimeout，得到目标 TaskQueue（STICKY 附 NormalName，或 NORMAL）与超时；释放可变状态锁后调用 pushWorkflowTask → Matching.AddWorkflowTask，请求携带 TaskQueue、SessionDirective（仅粘性且存在会话状态时非空）与 ScheduleToStartTimeout（>0 才带）。",
+      "sources": [
+        {
+          "path": "service/history/transfer_queue_active_task_executor.go",
+          "line": 375,
+          "end_line": 401,
+          "label": "用传输任务队列快照推送"
+        },
+        {
+          "path": "service/history/transfer_queue_task_executor_base.go",
+          "line": 205,
+          "end_line": 223,
+          "label": "构造 AddWorkflowTask 请求"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "lane": "matching",
+      "type": "messagebus",
+      "label": "粘性可用性校验",
+      "sublabel": "10 秒无 poller 判不可用",
+      "explanation": "Matching.AddWorkflowTask 解析任务队列分区：普通队列不做 Worker 在线校验；粘性分区在无会话指令时以 create=false 加载分区管理器（只使用已加载的分区，未加载即视为不可用），随后 checkBoundWorker → stickyWorkerAvailable 要求 pm!=nil 且 HasPollerAfter(\"\", now-10s)。不满足则返回 StickyWorkerUnavailable。stickyPollerUnavailableWindow=10s（源码注释：默认粘性 Schedule-To-Start 超时为 5s）。会话绑定与版本化校验不在本图范围。",
+      "sources": [
+        {
+          "path": "service/matching/matching_engine.go",
+          "line": 929,
+          "end_line": 963,
+          "label": "加载粘性分区并校验"
+        },
+        {
+          "path": "service/matching/matching_engine.go",
+          "line": 4446,
+          "end_line": 4484,
+          "label": "10 秒轮询窗口判定"
+        },
+        {
+          "path": "service/matching/matching_engine.go",
+          "line": 82,
+          "end_line": 84,
+          "label": "粘性 poller 不可用窗口"
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "lane": "matching",
+      "type": "messagebus",
+      "label": "投递到目标分区队列",
+      "sublabel": "先同步 poller，否则写 backlog",
+      "explanation": "AddWorkflowTask 按请求的 ScheduleToStartTimeout 计算任务 ExpiryTime（now + duration，0 则无）。随后 partition.AddTask：活动分区先 TrySyncMatch 直接交给等待中的 poller，未同步匹配成功则 SpoolTask 持久化到 backlog。过期任务在读取校验（IsTaskExpired）或轮询时被丢弃。普通 WFT 的 ScheduleToStartTimeout 为 WorkflowRunTimeout；粘性任务以及被回退重推到普通队列的任务沿用粘性 S2S 超时作为 Matching 任务 TTL。",
+      "sources": [
+        {
+          "path": "service/matching/task_queue_partition_manager.go",
+          "line": 545,
+          "end_line": 609,
+          "label": "同步匹配或写入 backlog"
+        },
+        {
+          "path": "service/matching/matching_engine.go",
+          "line": 966,
+          "end_line": 980,
+          "label": "按 S2S 超时设置任务过期时间"
+        },
+        {
+          "path": "service/matching/task_validation.go",
+          "line": 63,
+          "end_line": 70,
+          "label": "读取时丢弃过期任务"
+        }
+      ]
+    },
+    {
+      "id": "redirect",
+      "lane": "history",
+      "type": "security",
+      "label": "粘性不可用：改推普通队列",
+      "sublabel": "用 NormalName 重推",
+      "explanation": "当 Matching 返回 StickyWorkerUnavailable 且不是会话绑定（单/多会话指令走解绑，本图省略）时：传输执行器用 mutable state 中的原始普通队列名构造 {Name=TaskQueue, Kind=NORMAL}，再次调用 pushWorkflowTask；并继续沿用粘性 ScheduleToStartTimeout 作为 Matching 任务 TTL，因为粘性 S2S 计时器已经存在。此处不立即清除粘性：若新 Worker 之后领取该任务，RecordWorkflowTaskStarted 会清粘性；若仍无人领取，S2S 超时任务会清粘性并重新创建普通队列 WFT。",
+      "sources": [
+        {
+          "path": "service/history/transfer_queue_active_task_executor.go",
+          "line": 403,
+          "end_line": 439,
+          "label": "粘性不可用回退普通队列"
+        }
+      ]
+    },
+    {
+      "id": "claim",
+      "lane": "worker",
+      "type": "frontend",
+      "label": "Worker 领取并执行",
+      "sublabel": "普通队列领走→清粘性、全量历史",
+      "explanation": "Worker 轮询 sticky 或 normal 队列（Matching.PollWorkflowTaskQueue → pollTask），取到任务后 Matching 调 History.RecordWorkflowTaskStarted（PollRequest 记录 poller 的队列）。History 按当前 WFT 队列与 poller 队列判断：若当前是粘性队列而 poller 队列名不同（例如原 Worker 离线后其他 Worker 从普通队列领走），清除粘性（StickyClearForStartedOffStickyQueue）；随后响应 StickyExecutionEnabled = IsStickyTaskQueueSet()，此时为 false，前端下发全量历史；若当前是普通队列而 poller 是粘性队列，则返回 ObsoleteMatchingTask，由 Matching 丢弃并继续轮询；若原粘性 Worker 从粘性队列领取，则保留粘性、返回增量历史。Worker 执行完成后调用 RespondWorkflowTaskCompleted。",
+      "sources": [
+        {
+          "path": "service/matching/matching_engine.go",
+          "line": 1087,
+          "end_line": 1132,
+          "label": "Worker 轮询进入 pollTask"
+        },
+        {
+          "path": "service/history/api/recordworkflowtaskstarted/api.go",
+          "line": 160,
+          "end_line": 202,
+          "label": "跨队列领取清粘性，拒绝陈旧粘性 poll"
+        },
+        {
+          "path": "service/history/api/recordworkflowtaskstarted/api.go",
+          "line": 528,
+          "end_line": 538,
+          "label": "StickyExecutionEnabled 决定全量或增量"
+        }
+      ]
+    },
+    {
+      "id": "decide",
+      "lane": "history",
+      "type": "backend",
+      "label": "处理完成并决定去向",
+      "sublabel": "设/清粘性，决定下一 WFT",
+      "explanation": "RespondWorkflowTaskCompleted：请求不带 StickyAttributes（或 WorkerTaskQueue 为空）→ ClearStickyTaskQueue(StickyClearForCacheDisabled)；带 StickyAttributes 且 build/deployment 条件满足 → SetStickyTaskQueue(该 Worker 的队列名, ScheduleToStartTimeout)。随后若工作流运行中且未暂停，需要新 WFT 的条件包括 ForceCreateNewWorkflowTask、WFT 失败、缓冲事件/消息、活动取消、部署迁移、会话活动等待绑定等。bypassTaskGeneration = ReturnNewWorkflowTask && wtFailedCause==nil（当前 SDK 总是设置 ReturnNewWorkflowTask）：为真时新 WFT 立即内联启动并随完成响应作为 NewWorkflowTask 返回同一 Worker，不生成传输任务与 S2S 计时器、不经 Matching；版本化 buildId 不匹配、部署迁移、会话等待绑定等会把 bypassTaskGeneration 置 false，改走调度与 Matching。无需新 WFT 时保持等待下一事件。",
+      "sources": [
+        {
+          "path": "service/history/api/respondworkflowtaskcompleted/api.go",
+          "line": 381,
+          "end_line": 402,
+          "label": "按 StickyAttributes 设/清粘性"
+        },
+        {
+          "path": "service/history/api/respondworkflowtaskcompleted/api.go",
+          "line": 598,
+          "end_line": 708,
+          "label": "决定下一 WFT 与内联启动"
+        },
+        {
+          "path": "service/history/api/respondworkflowtaskcompleted/api.go",
+          "line": 868,
+          "end_line": 889,
+          "label": "内联新 WFT 随完成响应返回"
+        }
+      ]
+    },
+    {
+      "id": "timeout",
+      "lane": "timeout",
+      "type": "security",
+      "label": "粘性 S2S 超时到点",
+      "sublabel": "WFT 未开始→清粘性重调",
+      "explanation": "粘性任务创建时设立的 Schedule-To-Start 计时器到点后由 History 定时器执行器处理：要求 WFT 仍存在、attempt/stamp 匹配且 StartedEventID 仍为空；记录 WorkflowTaskTimedOut(SCHEDULE_TO_START)，ApplyWorkflowTaskTimedOutEvent 对 S2S 超时不递增 attempt；failWorkflowTask 调用 ClearStickyTaskQueue(StickyClearForWorkflowTaskFailure)，并因清掉了粘性把 incrementAttempt 置为 false（普通粘性失败相当于获得一次普通队列重试）。随后 updateWorkflowExecution 调用 workflow.ScheduleWorkflowTask 新增新的 WFT；由于粘性已清除，新 WFT 走普通队列。",
+      "sources": [
+        {
+          "path": "service/history/timer_queue_active_task_executor.go",
+          "line": 442,
+          "end_line": 479,
+          "label": "S2S 超时且未开始则记 TimedOut"
+        },
+        {
+          "path": "service/history/workflow/workflow_task_state_machine.go",
+          "line": 263,
+          "end_line": 303,
+          "label": "S2S 超时不递增 attempt"
+        },
+        {
+          "path": "service/history/workflow/workflow_task_state_machine.go",
+          "line": 1065,
+          "end_line": 1070,
+          "label": "失败清粘性，一次普通重试"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "need-schedule",
+      "from": "need",
+      "to": "schedule",
+      "label": "触发调度",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "schedule-prepare",
+      "from": "schedule",
+      "to": "prepare",
+      "label": "非内联路径",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "prepare-push",
+      "from": "prepare",
+      "to": "push",
+      "label": "传输任务出队",
+      "role": "async",
+      "variant": "default"
+    },
+    {
+      "id": "prepare-timeout",
+      "from": "prepare",
+      "to": "timeout",
+      "label": "S2S 到点且未开始",
+      "role": "branch",
+      "variant": "security"
+    },
+    {
+      "id": "timeout-schedule",
+      "from": "timeout",
+      "to": "schedule",
+      "label": "清粘性后重调普通 WFT",
+      "role": "return",
+      "variant": "dashed"
+    },
+    {
+      "id": "push-check",
+      "from": "push",
+      "to": "check",
+      "label": "AddWorkflowTask",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "check-deliver",
+      "from": "check",
+      "to": "deliver",
+      "label": "可用 / 普通队列",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "check-redirect",
+      "from": "check",
+      "to": "redirect",
+      "label": "StickyWorkerUnavailable",
+      "role": "branch",
+      "variant": "security"
+    },
+    {
+      "id": "redirect-deliver",
+      "from": "redirect",
+      "to": "deliver",
+      "label": "重推普通队列",
+      "role": "branch",
+      "variant": "dashed"
+    },
+    {
+      "id": "deliver-claim",
+      "from": "deliver",
+      "to": "claim",
+      "label": "poller 领取（sticky / normal）",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "claim-decide",
+      "from": "claim",
+      "to": "decide",
+      "label": "完成上报",
+      "role": "main",
+      "variant": "default"
+    },
+    {
+      "id": "decide-claim-inline",
+      "from": "decide",
+      "to": "claim",
+      "label": "内联返回新 WFT（跳过 Matching）",
+      "role": "return",
+      "variant": "dashed",
+      "route": "auto",
+      "fromSide": "right",
+      "toSide": "right",
+      "labelSegment": 1,
+      "channelX": 1280
+    },
+    {
+      "id": "decide-schedule",
+      "from": "decide",
+      "to": "schedule",
+      "label": "需新 WFT 但未内联",
+      "role": "return",
+      "variant": "dashed",
+      "route": "up-channel",
+      "fromSide": "top",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "三个关键分支",
+      "items": [
+        "原 Worker 不在线：粘性分区 10 秒内无 poller → Matching 返回 StickyWorkerUnavailable → History 用 NormalName 重推普通队列（暂不清粘性，沿用粘性 S2S 超时作为 TTL）",
+        "迟迟没人领取：粘性 S2S 计时器到点且 WFT 尚未开始 → 记录 WorkflowTaskTimedOut(S2S)、清粘性、不递增 attempt，重新调度普通队列 WFT",
+        "被别的 Worker 领走：普通队列 poller 领取时 History 清粘性（StartedOffStickyQueue）并返回 StickyExecutionEnabled=false 全量历史；之后该 Worker 完成时可把粘性改设为它的队列"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "完成时如何改写粘性",
+      "items": [
+        "带 StickyAttributes.WorkerTaskQueue（且 build / deployment 条件满足）→ SetStickyTaskQueue 指向该 Worker 的队列和 S2S 超时",
+        "不带 StickyAttributes 或 WorkerTaskQueue 为空 → ClearStickyTaskQueue(StickyClearForCacheDisabled)",
+        "WFT 失败或心跳超时 → failWorkflowTask 清粘性；普通粘性失败获得一次普通队列重试，不递增 attempt"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "完成后的下一次去向",
+      "items": [
+        "内联：ReturnNewWorkflowTask=true 且无失败（当前 SDK 总是设置 true）→ 新 WFT 直接调度并启动，随完成响应作为 NewWorkflowTask 返回同一 Worker；不生成传输任务、不建 S2S 计时器，跳过 Matching",
+        "未内联：WFT 失败、版本化 buildId 不匹配、部署迁移、会话活动等待绑定等令 bypassTaskGeneration=false → 生成传输任务，按当前粘性状态重新走调度与 Matching",
+        "无需新 WFT：不调度，保持等待，直到下一事件再次触发"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "边界与范围",
+      "items": [
+        "普通队列不校验 Worker 在线；普通 WFT 任务过期时间取 WorkflowRunTimeout，粘性任务以及被改推普通队列的任务沿用粘性 S2S 超时",
+        "Matching 用 10 秒轮询窗口判断粘性 Worker 可用性（源码注释：默认粘性 S2S 超时为 5 秒）",
+        "本图聚焦运行中工作流；未展开 Worker Session 绑定（单/多会话解绑）、Worker 版本化、推测式（speculative）WFT 及会话队列排空分支"
+      ]
+    }
+  ],
+  "layout": {
+    "mode": "auto"
+  }
+}

@@ -55,12 +55,12 @@ export function run({ graph, facts }) {
   const files = [...new Set(edges.flatMap((e) => [e.from, e.to]))].sort();
   const all = cyclicComponents(files, edges, true);
   const allParts = partitionEdges(all, edges);
-  if (['java', 'rust'].includes(facts.repository.language)) return all.map(scc => {
+  if (['java', 'kotlin', 'rust'].includes(facts.repository.language)) return all.map(scc => {
     const internal = allParts.get(scc[0]), pathEdges = indexPathEdges(internal);
     const path = shortestCycle(scc[0], node => [...(pathEdges.get(node)?.keys() || [])].sort());
     return {
       code, dimension, confidence, severity: facts.repository.language === 'rust' ? 'info' : 'warning',
-      message: `${scc.length} ${facts.repository.language === 'rust' ? 'Rust' : 'Java'} files form a structural dependency cycle: ${path.join(' → ')} → ${path[0]}. ${facts.repository.language === 'rust' ? 'Rust mod/use declarations are compile-time source relationships, not runtime imports or partial initialization.' : 'Imports and type references do not establish class initialization order or runtime failure.'}`,
+      message: `${scc.length} ${{ rust: 'Rust', kotlin: 'Kotlin' }[facts.repository.language] || 'Java'} files form a structural dependency cycle: ${path.join(' → ')} → ${path[0]}. ${facts.repository.language === 'rust' ? 'Rust mod/use declarations are compile-time source relationships, not runtime imports or partial initialization.' : 'Imports and type references do not establish class initialization order or runtime failure.'}`,
       subject: { files: scc },
       evidence: {
         kind: 'structural',
@@ -105,7 +105,7 @@ export function run({ graph, facts }) {
         ? `${scc.length} files form a module-scope import cycle with a possible partial-initialization read: ${candidate.importer}:${candidate.line} imports ${candidate.name} from ${candidate.entry}, whose recorded binding is at line ${candidate.boundAt}, after its line-${candidate.viaLine} import. Inspect the candidate load order starting with ${candidate.entry}; static line ordering alone does not prove failure.`
         : isEager
           ? `${scc.length} files form a module-scope import cycle: ${cycleText}. Load-time behavior is not verified; accesses to partially initialized modules may depend on import order.`
-          : `${scc.length} files form a dependency cycle containing deferred or conditional imports: ${cycleText}. Initialization-time behavior is not proven: functions can be called during import, and dynamic imports or guards need execution context. Any module-scope subcycles are reported separately.`,
+          : `${scc.length} files form a dependency cycle containing deferred or conditional imports: ${cycleText}. Initialization-time behavior is not proven: functions can be called during import, lazy imports load on first use, and dynamic imports or guards need execution context. Any module-scope subcycles are reported separately.`,
       subject: { files: scc },
       evidence: {
         kind: isEager ? 'eager' : 'deferred',
@@ -165,7 +165,7 @@ function indexBindings(symbols) {
 function findPartialInitCandidate(set, internal, bindings) {
   const out = new Map();
   for (const e of internal) (out.get(e.from) || out.set(e.from, []).get(e.from)).push(e);
-  for (const list of out.values()) list.sort((a, b) => a.line - b.line || (a.to < b.to ? -1 : 1));
+  for (const list of out.values()) list.sort((a, b) => a.line - b.line || (a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
   const sorted = [...internal].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.line - b.line));
   for (const e of sorted) {
     if (!e.names || !e.names.length || e.names[0] === '*') continue;

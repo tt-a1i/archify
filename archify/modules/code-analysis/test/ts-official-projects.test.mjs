@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { extractFacts, loadConfig } from '../lib/analysis.mjs';
 import { PROJECT_CASES } from './ts-official-cases.mjs';
-import { configuredProgram, officialFixture, serverProjects, sdkPath } from './ts-official-oracle.mjs';
+import { configuredProgram, officialFixture, serverProjectBatch, sdkPath } from './ts-official-oracle.mjs';
 
-for (const observation of PROJECT_CASES) test(`official tsserver ${observation.id}`, async t => {
-  const { root, selected } = officialFixture(t, observation);
-  const peers = await serverProjects(root, selected);
+const fixtures = PROJECT_CASES.map(observation => officialFixture({ after }, observation));
+let projects;
+before(async () => {
+  projects = await serverProjectBatch(fixtures);
+});
+
+for (const [index, observation] of PROJECT_CASES.entries()) test(`official tsserver ${observation.id}`, () => {
+  const { root, selected } = fixtures[index];
+  const peers = projects[index];
   assert.equal(peers.get(observation.entry).config, observation.config);
   let observed;
   const { facts } = extractFacts(root, { language: 'ts', config: { ...loadConfig(null), exclude: [], typescript: { sdk: sdkPath } }, onCapture: input => { observed = input.options; } });

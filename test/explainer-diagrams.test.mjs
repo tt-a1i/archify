@@ -1213,8 +1213,10 @@ test('cyclic workflow preserves deliverability after folding return routes into 
 });
 
 test('bounded preparation preserves authored order and HTML/SVG bytes with shorthand alternatives and changes', async t => {
-  const ringRows = [...Array.from({ length: 6 }, (_, i) => `n${i} | N${i}`),
-    ...Array.from({ length: 6 }, (_, i) => `n${i} > n${(i + 1) % 6}`), 'n0 > n4', 'n1 > n3', 'n2 > n5'];
+  // The wider titles reserve card widths, so the return to n3 needs the
+  // shorthand alternative even when the renderer can fold unpinned lanes.
+  const ringRows = [...Array.from({ length: 6 }, (_, i) => `n${i} | Approval ${i}`),
+    ...Array.from({ length: 6 }, (_, i) => `n${i} > n${(i + 1) % 6}`), 'n0 > n4', 'n5 > n3', 'n2 > n5'];
   const spec = compileExplainerDiagram('workflow', ringRows, { id: 'ring' });
   await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('workflow', structuredClone(spec))])),
     error => error.archifyDiagnostics?.some(entry => entry.code === 'explainer/diagram-render'));
@@ -1354,6 +1356,35 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.match(preparedZhTw.diagrams.architecture.html, /比較分組/);
   assert.match(preparedZhTw.diagrams.architecture.html, /選擇一個分組以反白對應元素。/);
 
+  const findNode = (node, match) => {
+    if (match(node)) return node;
+    for (const child of node.childNodes || []) {
+      const found = findNode(child, match);
+      if (found) return found;
+    }
+    return null;
+  };
+  const nodeAttr = (node, name) => node?.attrs?.find(entry => entry.name === name)?.value;
+  const nodeText = node => (node?.childNodes || []).map(child => child.nodeName === '#text' ? child.value : nodeText(child)).join('');
+
+  for (const [locale, expectedTitle, expectedInstruction] of [
+    ['ru', 'Сравнить группы', 'Выберите группу для подсветки.'],
+    ['th', 'เปรียบเทียบกลุ่ม', 'เลือกกลุ่มเพื่อเน้นองค์ประกอบ'],
+    ['ja', 'グループを比較', 'ハイライトするグループを選択してください。'],
+    ['pt-BR', 'Comparar grupos', 'Escolha um grupo para destacar.'],
+  ]) {
+    const preparedLocale = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', arch)] }] });
+    const parsedDom = parse(preparedLocale.diagrams.architecture.html);
+    const titleEl = findNode(parsedDom, node => nodeAttr(node, 'id') === 'semantic-lens-title');
+    const instructionEl = findNode(parsedDom, node => nodeAttr(node, 'class') === 'semantic-lens-instruction');
+    const i18nEl = findNode(parsedDom, node => nodeAttr(node, 'id') === 'archify-i18n-data');
+    assert.equal(nodeText(titleEl), expectedTitle, `${locale}: #semantic-lens-title`);
+    assert.equal(nodeText(instructionEl), expectedInstruction, `${locale}: .semantic-lens-instruction`);
+    const embedded = JSON.parse(nodeText(i18nEl));
+    assert.equal(embedded.messages['viewer.lens.title'], expectedTitle, `${locale}: catalog title`);
+    assert.equal(embedded.messages['viewer.lens.instruction'], expectedInstruction, `${locale}: catalog instruction`);
+  }
+
   const omittedLocaleMd = [
     '# State model {#state-model}',
     '',
@@ -1407,5 +1438,46 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
     [['role frontend | Only role'], 'explainer/diagram-rows'],
   ]) {
     assert.throws(() => compileExplainerDiagram('architecture', badRows), error => error.archifyDiagnostics?.some(item => item.code === code), code);
+  }
+});
+
+test('standard explainer preserves schema diagnostics when referenced diagram sets non-string meta.locale', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-explainer-bad-locale-'));
+  try {
+    for (const badLocale of [false, 0]) {
+      const specPath = path.join(dir, `bad-locale-${String(badLocale)}.architecture.json`);
+      const spec = {
+        schema_version: '3.0',
+        diagram_type: 'architecture',
+        meta: { title: 'Bad locale', locale: badLocale },
+        nodes: [{ id: 'a', label: 'A', role: 'frontend' }],
+        edges: [],
+      };
+      fs.writeFileSync(specPath, JSON.stringify(spec));
+      const doc = {
+        schema_version: '1.0',
+        diagram_type: 'explainer',
+        meta: { title: 'Test', locale: 'en' },
+        answer: { headline: 'H', summary: 'S' },
+        panels: [{
+          id: 'p',
+          title: 'Panel',
+          blocks: [{
+            type: 'diagram',
+            id: 'd1',
+            diagramType: 'architecture',
+            source: path.basename(specPath),
+            line: 10,
+          }],
+        }],
+      };
+      await assert.rejects(
+        () => prepareExplainerDiagrams(doc, { baseDir: dir, quality: 'standard' }),
+        error => Array.isArray(error.archifyDiagnostics) && error.archifyDiagnostics.some(d => d.code === 'explainer/diagram-schema'),
+        `expected schema diagnostic for non-string meta.locale=${String(badLocale)}`,
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

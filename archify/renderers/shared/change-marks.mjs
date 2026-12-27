@@ -1,4 +1,5 @@
 import { esc, textUnits } from './utils.mjs';
+import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
 import { translateMessage } from './i18n.mjs';
 
 export const CHANGE_STATES = Object.freeze(['added', 'modified', 'removed', 'unchanged']);
@@ -101,6 +102,12 @@ export function renderChangeEdgePrefix(item) {
 // toggles), and the top edge of the viewport.
 export const CHANGE_BADGE_INSET = 5;
 const CHANGE_BADGE_TEXT_CLEARANCE = 2;
+// Keep the same safety margin when fitting editable text and positioning
+// the badge against existing text.
+export const NODE_BADGE_CLEARANCE = Object.freeze({
+  x: CHANGE_BADGE_SIZES.node.width / 2 + CHANGE_BADGE_TEXT_CLEARANCE,
+  y: CHANGE_BADGE_SIZES.node.height / 2 + CHANGE_BADGE_TEXT_CLEARANCE,
+});
 
 export function nodeChangeBadgePos(rect, { rx = 8, rightInset = 0, minTop = 2, avoid = null } = {}) {
   const { width, height } = CHANGE_BADGE_SIZES.node;
@@ -117,10 +124,10 @@ export function nodeChangeBadgePos(rect, { rx = 8, rightInset = 0, minTop = 2, a
   };
   if (Array.isArray(avoid) && rect.height >= height * 2 + CHANGE_BADGE_INSET * 2) {
     const inside = place(true);
-    const pad = CHANGE_BADGE_TEXT_CLEARANCE;
+    const { x, y } = NODE_BADGE_CLEARANCE;
     const clear = avoid.every((box) => !box
-      || inside.x + halfW + pad <= box.x || box.x + box.width <= inside.x - halfW - pad
-      || inside.y + halfH + pad <= box.y || box.y + box.height <= inside.y - halfH - pad);
+      || inside.x + x <= box.x || box.x + box.width <= inside.x - x
+      || inside.y + y <= box.y || box.y + box.height <= inside.y - y);
     if (clear) return inside;
   }
   return place(false);
@@ -228,19 +235,22 @@ const FIXED_FALLBACK_TONES = Object.freeze({
   'arrowhead-dashed': 'dashed',
 });
 
-function fixedMarker(id, tone) {
+function fixedMarker(id, tone, connector) {
   return `
           <marker id="${id}" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${FIXED_MARKER_WIDTH}" markerHeight="${FIXED_MARKER_HEIGHT}" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />
+            ${connector ? chevronMarkerShape(tone) : `<polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />`}
           </marker>`;
 }
 
-export function changeMarkerDefinitions(review) {
+// Connector families draw chevrons and also need change-toned port dots.
+export function changeMarkerDefinitions(review, { connector = false } = {}) {
+  const states = ['added', 'modified', 'removed'];
   const change = review.active
-    ? ['added', 'modified', 'removed'].map((state) => fixedMarker(`arrowhead-change-${state}`, `change-${state}`)).join('')
+    ? states.map((state) => fixedMarker(`arrowhead-change-${state}`, `change-${state}`, connector)).join('')
+      + (connector ? portMarkerDefinitions(states.map(state => `change-${state}`)) : '')
     : '';
   const emphasis = review.fixedEmphasisMarkers
-    ? Object.entries(FIXED_FALLBACK_TONES).map(([id, tone]) => fixedMarker(`${id}-fixed`, tone)).join('')
+    ? Object.entries(FIXED_FALLBACK_TONES).map(([id, tone]) => fixedMarker(`${id}-fixed`, tone, connector)).join('')
     : '';
   return change + emphasis;
 }

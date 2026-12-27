@@ -6,6 +6,10 @@ import {
   artifactIdentity,
   checkerDiagnostics,
   checkerOutputLimitDiagnostics,
+  cliConsole,
+  cliCwd,
+  cliEnv,
+  cliStderr,
   diagnostic,
   engineeringProfileFromArtifact,
   extractExplainerWritingArgs,
@@ -13,14 +17,14 @@ import {
   extractRepoRootArgs,
   formatDiagnostics,
   inputDiagnostic,
-  prepareExplainerInput,
   reportArtifactFailure,
   rejectCliArgument,
   rendererEnv,
   rendererFailure,
   rendererPath,
   rendererWarnings,
-  runNode,
+  runArtifactStage,
+  setCliExitCode,
   skillRoot,
   sourceEvidenceFromArtifact,
   specificationLocaleDiagnostics,
@@ -58,8 +62,7 @@ import {
   writeDeliveryFailureReceipt,
 } from './delivery-transaction.mjs';
 
-async function commandDeliver(args) {
-  await loadSidecarPathRuntime();
+function parseDeliveryArguments(args, capabilities) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const writingArgs = extractExplainerWritingArgs(repoArgs.rest);
@@ -67,7 +70,8 @@ async function commandDeliver(args) {
   const json = repoArgs.rest.includes('--json');
   const open = repoArgs.rest.includes('--open');
   const noUpdateNotice = repoArgs.rest.includes('--no-update-notice');
-  const knownOptions = new Set(['--json', '--open', '--no-update-notice']);
+  const knownOptions = new Set(['--json', '--no-update-notice']);
+  if (capabilities.openDeliveredArtifact) knownOptions.add('--open');
   const unknown = repoArgs.rest.filter((arg) => arg.startsWith('--') && !knownOptions.has(arg));
   if (unknown.length) rejectCliArgument(`Unknown deliver option "${unknown[0]}".`, {
     code: 'cli/unknown-option',
@@ -81,6 +85,13 @@ async function commandDeliver(args) {
     supportedFixes: ['use: archify deliver <type> <input.json> [output.html] [options]'],
   });
   const renderer = rendererPath(type);
+  return { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer };
+}
+
+async function commandDeliver(args, { prepare = false, capabilities = {} } = {}) {
+  if (!prepare) await loadSidecarPathRuntime();
+  const { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer } = parseDeliveryArguments(args, capabilities);
+  if (prepare) return true;
   const {
     canonicalFuturePath,
     pathsAlias,
@@ -113,7 +124,7 @@ async function commandDeliver(args) {
   let stagingDirectory;
   let stagingIdentity;
   let deliveryAliasOutput;
-  let protectedInputs = type === 'explainer' ? null : [path.resolve(input)];
+  let protectedInputs = type === 'explainer' ? null : [path.resolve(cliCwd(), input)];
   const assertDeliveryInputPaths = output => {
     if (type !== 'explainer' || !output || !/\.html?$/i.test(output)) return;
     if (!protectedInputs) throw new Error('Explainer inputs could not be inspected; failure evidence was not written.');
@@ -130,7 +141,7 @@ async function commandDeliver(args) {
         error: error.message,
         diagnostics: [...(options.diagnostics || []), ...(error.archifyDiagnostics || [diagnostic({
           code: 'explainer/input-publication', message: error.message,
-          subject: { input: path.resolve(input), output: options.output },
+          subject: { input: path.resolve(cliCwd(), input), output: options.output },
           supportedFixes: ['repair the original draft and choose evidence paths distinct from its local inputs'],
         })])],
       });
@@ -159,16 +170,17 @@ async function commandDeliver(args) {
     ...options,
     ...(updateCheck ? { update: await updateCheck } : {}),
   });
-  const inputPath = path.resolve(input);
+  const inputPath = path.resolve(cliCwd(), input);
   let specification;
   let diagram;
+  let explainerRuntime;
   let explainerBundle;
   try {
     specification = fs.readFileSync(inputPath);
     if (type === 'explainer') {
-      const { declaredExplainerInputPaths } = await import('../../explainer/prepare.mjs');
-      protectedInputs = declaredExplainerInputPaths(specification.toString('utf8'), inputPath);
-      explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality, writingMode: writingArgs.writingMode });
+      explainerRuntime = await capabilities.loadExplainer();
+      protectedInputs = explainerRuntime.declaredExplainerInputPaths(specification.toString('utf8'), inputPath);
+      explainerBundle = await explainerRuntime.prepareExplainerInput(specification, inputPath, { repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality, writingMode: writingArgs.writingMode });
       // Prepared patch/finalize inputs may retain resources relative to their
       // original draft rather than the execution-only temporary input.
       protectedInputs = [...new Set([...protectedInputs, explainerBundle.sourcePath,
@@ -179,14 +191,14 @@ async function commandDeliver(args) {
   } catch (error) {
     // A rejected prepared bundle may name original resources outside this
     // execution-only draft. Do not trust its paths or publish failure evidence.
-    if (type === 'explainer' && process.env.ARCHIFY_EXPLAINER_PREPARED) protectedInputs = null;
+    if (type === 'explainer' && cliEnv().ARCHIFY_EXPLAINER_PREPARED) protectedInputs = null;
     const repair = inputDiagnostic(error, inputPath);
     await reportDeliveryFailure({
       json,
       stage: 'input',
       type,
       input: inputPath,
-      output: path.resolve(requestedOutput || `${type}.html`),
+      output: path.resolve(cliCwd(), requestedOutput || `${type}.html`),
       error: `Could not read delivery input "${inputPath}": ${error.message}`,
       diagnostics: error.archifyDiagnostics || [repair],
     });
@@ -198,8 +210,9 @@ async function commandDeliver(args) {
   let provenancePath;
   let preparedDeliveryTargets;
   try {
-    if (type !== 'explainer' || authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput);
+    if (type !== 'explainer' || authoredOutput !== undefined) validateAuthoredOutputPath(authoredOutput, { cwd: cliCwd() });
     ({ outputPath } = resolveOutputPath({
+      cwd: cliCwd(),
       requestedOutput,
       authoredOutput,
       defaultOutput: `${type}.html`,
@@ -211,7 +224,7 @@ async function commandDeliver(args) {
     // spelling. That keeps its realpath-derived sidecars discoverable.
     outputPath = canonicalFuturePath(outputPath);
   } catch (error) {
-    const attemptedOutput = path.resolve(
+    const attemptedOutput = path.resolve(cliCwd(),
       requestedOutput
       || (typeof authoredOutput === 'string' && authoredOutput)
       || `${type}.html`,
@@ -280,7 +293,7 @@ async function commandDeliver(args) {
       otherOutputPaths: [outputPath],
     }));
   } catch (error) {
-    const attemptedOutput = path.resolve(requestedOutput || authoredOutput || `${type}.html`);
+    const attemptedOutput = path.resolve(cliCwd(), requestedOutput || authoredOutput || `${type}.html`);
     const failure = {
       json,
       stage: 'prepare',
@@ -338,7 +351,7 @@ async function commandDeliver(args) {
     provenancePath = provenanceCapture.commitPath;
     outputDirectory = path.dirname(outputPath);
     const { startDeliveryUpdateCheck } = await import('../delivery-update.mjs');
-    updateCheck = startDeliveryUpdateCheck();
+    updateCheck = startDeliveryUpdateCheck({ env: cliEnv() });
   } catch (error) {
     await reportPreparedArtifactFailure({
       command: 'deliver', json, stage: 'prepare', type, input: inputPath, output: outputPath, receiptId,
@@ -555,8 +568,7 @@ async function commandDeliver(args) {
     let preparedBundlePath;
     if (explainerBundle) {
       try {
-        const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
-        preparedBundlePath = writePreparedBundle(stagingDirectory, explainerBundle);
+        preparedBundlePath = explainerRuntime.writePreparedBundle(stagingDirectory, explainerBundle);
         captureDeliveryStagingFile(preparedBundlePath, artifactIdentity(fs.readFileSync(preparedBundlePath)));
       } catch (error) {
         await reportDeliveryFailure({json,stage:'prepare',type,input:inputPath,output:outputPath,error:error.message,
@@ -564,7 +576,7 @@ async function commandDeliver(args) {
         return;
       }
     }
-    const render = runNode([renderer, specificationSnapshotPath, candidatePath], {
+    const render = await runArtifactStage([renderer, specificationSnapshotPath, candidatePath], {
       stdio: 'pipe',
       // The page is rendered in staging; paths inside it are written relative to where it is delivered.
       env: { ...rendererEnv(qualityArgs.quality, repoArgs.repoRoot, true), ...(preparedBundlePath ? { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath, ARCHIFY_EXPLAINER_SNAPSHOT_INPUT: inputPath, ARCHIFY_EXPLAINER_PAGE_DIR: path.dirname(outputPath) } : {}) },
@@ -588,32 +600,9 @@ async function commandDeliver(args) {
       ...await specificationLocaleDiagnostics(type, specification),
       ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
     ];
-    for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
-    // An outdated installation adds a small local notice to the page before
-    // the artifact check, so the check, receipt hash, and provenance all bind
-    // the bytes that are delivered. Any failure leaves the page unchanged.
-    let updateNotice = null;
-    const noticeCandidatePath = `${candidatePath}.update-notice`;
-    try {
-      const { injectUpdateNotice, resolveUpdateNotice } = await import('../update-notice.mjs');
-      const notice = await resolveUpdateNotice({ optOut: noUpdateNotice });
-      if (notice) {
-        const injected = injectUpdateNotice(fs.readFileSync(candidatePath, 'utf8'), notice);
-        if (injected.embedded) {
-          fs.writeFileSync(noticeCandidatePath, injected.html, { flag: 'wx' });
-          fs.renameSync(noticeCandidatePath, candidatePath);
-          updateNotice = {
-            embedded: true,
-            installedVersion: notice.installedVersion,
-            availableVersion: notice.availableVersion,
-          };
-        }
-      }
-    } catch {
-      // The notice is optional; the rendered candidate is still checked below.
-      updateNotice = null;
-      try { fs.rmSync(noticeCandidatePath, { force: true }); } catch {}
-    }
+    for (const warning of warnings) cliStderr().write(`archify: ${warning.message}\n`);
+    // Check and hash the final candidate, including any optional notice.
+    const updateNotice = await capabilities.applyUpdateNotice?.(candidatePath, noUpdateNotice);
     try {
       const renderedCandidate = fs.readFileSync(candidatePath);
       if (preparedDeliveryTargets.artifact.mode !== null) {
@@ -626,12 +615,12 @@ async function commandDeliver(args) {
     }
 
     const checkMaxBuffer = artifactCheckMaxBuffer();
-    const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), candidatePath], {
+    const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), candidatePath], {
       stdio: 'pipe',
       maxBuffer: checkMaxBuffer,
     });
     if (check.status !== 0) {
-      if (check.stderr) process.stderr.write(check.stderr);
+      if (check.stderr) cliStderr().write(check.stderr);
       const outputLimit = checkerOutputLimitDiagnostics(check, checkMaxBuffer);
       if (outputLimit) {
         await reportDeliveryFailure({
@@ -660,7 +649,7 @@ async function commandDeliver(args) {
         input: inputPath,
         output: outputPath,
         error: 'Final artifact check failed; the previous artifact was preserved.',
-        diagnostics: checkerDiagnostics(checker),
+        diagnostics: checkerDiagnostics(checker, { type, specification }),
         status: check.status ?? 1,
         checker,
       });
@@ -748,7 +737,7 @@ async function commandDeliver(args) {
     const engineeringProfile = engineeringProfileFromArtifact(artifact);
     const { composition } = result;
     const explainer = explainerBundle
-      ? (await import('../../explainer/prepare.mjs')).explainerDeliveryEvidence(explainerBundle)
+      ? explainerRuntime.explainerDeliveryEvidence(explainerBundle)
       : undefined;
     const receipt = {
       schemaVersion: 1,
@@ -826,6 +815,7 @@ async function commandDeliver(args) {
     try {
       assertDeliveryInputPaths(outputPath);
       const currentOutputPath = canonicalFuturePath(resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput,
         authoredOutput,
         defaultOutput: `${type}.html`,
@@ -860,10 +850,7 @@ async function commandDeliver(args) {
     }
 
     try {
-      if (explainerBundle) {
-        const { assertPreparedDependencies } = await import('../../explainer/prepare.mjs');
-        assertPreparedDependencies(explainerBundle);
-      }
+      if (explainerBundle) explainerRuntime.assertPreparedDependencies(explainerBundle);
       const committed = commitDeliveryPair({
         htmlCandidate: candidatePath,
         htmlContent: receipt.artifact,
@@ -976,34 +963,24 @@ async function commandDeliver(args) {
     }
 
     if (open) {
-      try {
-        const { openArtifact } = await import('../open-artifact.mjs');
-        receipt.open = openArtifact(outputPath);
-      } catch {
-        receipt.open = {
-          requested: true,
-          status: 'unsupported',
-          target: outputPath,
-          method: null,
-        };
-      }
+      receipt.open = await capabilities.openDeliveredArtifact(outputPath);
       if (receipt.open.status !== 'opened') {
-        console.error(`Could not open the verified artifact (${receipt.open.status}). ${receipt.open.failure?.reason || 'Open it manually.'} Target: ${outputPath}`);
+        cliConsole().error(`Could not open the verified artifact (${receipt.open.status}). ${receipt.open.failure?.reason || 'Open it manually.'} Target: ${outputPath}`);
       }
     }
 
     receipt.update = await updateCheck;
 
     if (json) {
-      console.log(JSON.stringify(receipt, null, 2));
+      cliConsole().log(JSON.stringify(receipt, null, 2));
     } else {
-      console.log(`delivered ${type} ${outputPath}`);
+      cliConsole().log(`delivered ${type} ${outputPath}`);
       const engineering = receipt.validation.engineeringProfile
         ? `; engineering ${receipt.validation.engineeringProfile}: pass`
         : '';
-      console.log(`${receipt.validation.checksPassed}/${receipt.validation.checkCount} artifact checks; composition ${receipt.validation.compositionProfile}: ${receipt.validation.compositionStatus}${engineering}; sha256 ${receipt.artifact.sha256.slice(0, 12)}`);
-      if (receipt.open?.status === 'opened') console.log(`opened ${outputPath}`);
-      if (receipt.update.noticeRequired) console.log(receipt.update.noticeText);
+      cliConsole().log(`${receipt.validation.checksPassed}/${receipt.validation.checkCount} artifact checks; composition ${receipt.validation.compositionProfile}: ${receipt.validation.compositionStatus}${engineering}; sha256 ${receipt.artifact.sha256.slice(0, 12)}`);
+      if (receipt.open?.status === 'opened') cliConsole().log(`opened ${outputPath}`);
+      if (receipt.update.noticeRequired) cliConsole().log(receipt.update.noticeText);
     }
   } finally {
     if (deliveryOwnership) {
@@ -1019,16 +996,16 @@ async function commandDeliver(args) {
             recoverableBackups: commitRecoveryBackups,
           };
         }
-        console.error(formatDiagnostics(
+        cliConsole().error(formatDiagnostics(
           `Delivery cleanup could not release its lock for "${outputPath}".`,
           [deliveryLockFailureDiagnostic(outputPath, error)],
         ));
-        process.exitCode = 1;
+        setCliExitCode(1);
       }
     }
     if (recoveryRequired) {
       releaseOwnedStagingBindings(stagingOwnership, fileBindingRuntime);
-      console.error(`Recovery required: delivery backups were retained at "${stagingDirectory}".`);
+      cliConsole().error(`Recovery required: delivery backups were retained at "${stagingDirectory}".`);
     } else {
       try {
         cleanupOwnedStagingDirectory(
@@ -1038,7 +1015,7 @@ async function commandDeliver(args) {
           fileBindingRuntime,
         );
       } catch (error) {
-        console.error(`Warning: could not remove delivery staging directory "${stagingDirectory}": ${error.message}`);
+        cliConsole().error(`Warning: could not remove delivery staging directory "${stagingDirectory}": ${error.message}`);
       }
     }
   }

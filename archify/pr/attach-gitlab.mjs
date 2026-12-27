@@ -46,8 +46,11 @@ function apiEnvironment(glab, url) {
 
 export async function attachGitLab({ pullRequest, repo, target = 'comment', dryRun, allowStale, receiptPath, receipt, markdown, glab, attachments }) {
   if (target !== 'comment') fail('cli/unsupported-option', 'arguments', 'GitLab supports --target comment.');
-  if (receipt.platform !== 'gitlab' || attachments.some((asset) => asset.animated || asset.story || !asset.path.endsWith('.svg'))) {
-    fail('pr-attach/gitlab-static-pack-required', 'receipt', 'Build a static pack with --platform gitlab and standalone views.');
+  // Story walkthroughs and --animate-flow views are self-contained CSS-animated
+  // SVGs. GitLab renders uploaded SVGs through <img>, which plays CSS animation
+  // and runs no script, so they publish like static views.
+  if (receipt.platform !== 'gitlab' || attachments.some((asset) => !asset.path.endsWith('.svg'))) {
+    fail('pr-attach/gitlab-static-pack-required', 'receipt', 'Build the pack with --platform gitlab so every asset is a single-theme SVG.');
   }
   const { url, project, iid, webUrl } = parseTarget(pullRequest, repo, receipt);
   const env = apiEnvironment(glab, url);

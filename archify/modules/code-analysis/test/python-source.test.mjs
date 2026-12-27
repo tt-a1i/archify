@@ -50,9 +50,11 @@ const syntax = [
   ['3.13', 'class Box[T = int]: pass\n'],
   ['3.14', 'result = t"hello {name}"\n'],
   ['3.14', 'try: pass\nexcept ValueError, TypeError: pass\n'],
+  ['3.15', 'lazy import json\n'],
+  ['3.15', 'lazy from json import loads\n'],
 ];
-test('Python 3.8–3.14 syntax gates follow language targets, including PEP 701 checker rules', () => {
-  for (let minor = 8; minor <= 14; minor++) for (const [minimum, code] of syntax)
+test('Python 3.8–3.15 syntax gates follow language targets, including PEP 701 checker rules', () => {
+  for (let minor = 8; minor <= 15; minor++) for (const [minimum, code] of syntax)
     assert.equal(parsePython(code, `3.${minor}`).errors.length > 0, minor < Number(minimum.split('.')[1]), `target 3.${minor}, feature ${minimum}: ${code}`);
   assert.ok(parsePython('result = f"{\'a\\nb\'}"', '3.11').errors.length);
   assert.equal(parsePython('result = f"{\'a\\nb\'}"', '3.12').errors.length, 0);
@@ -61,12 +63,12 @@ test('Python target selection is recorded and invalid configuration fails before
   const current = fixture(t, { 'entry.py': 'class Box[T]: pass\n' });
   const older = extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: '3.11' } }) }).facts;
   assert.ok(older.parse_errors.length); assert.notEqual(older.repository.adapter, current.facts.repository.adapter);
-  for (const value of ['3.15', '2.7', 3.14, 'latest']) assert.throws(() => extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: value } }) }), error => error.diagnostics[0].code === 'extract/python-target-version');
+  for (const value of ['3.16', '2.7', 3.14, 'latest']) assert.throws(() => extractFacts(current.root, { language: 'py', config: mergeConfig(loadConfig(), { python: { targetVersion: value } }) }), error => error.diagnostics[0].code === 'extract/python-target-version');
 });
 
 test('Python parser matches upstream version gates and unterminated continuation diagnostics', () => {
   // Adapted from Pyright 1.1.414 parser.test.ts: FinallyExit1,
-  // TrailingBackslashCRAtEOF, and the Python 3.14 lazy import cases.
+  // TrailingBackslashCRAtEOF, and the lazy import cases at 3.14 and 3.15.
   const returning = 'def work():\n    try: pass\n    finally: return 1\n';
   assert.equal(parsePython(returning, '3.13').errors.length, 0);
   assert.equal(parsePython(returning, '3.14').errors.length, 1);
@@ -74,7 +76,30 @@ test('Python parser matches upstream version gates and unterminated continuation
   assert.ok(trailing.errors.some(error => /unexpected EOF/i.test(error.message)));
   for (const statement of ['lazy import json', 'lazy from json import loads']) {
     assert.equal(parsePython(statement + '\n', '3.14').errors.length, 1);
+    assert.equal(parsePython(statement + '\n', '3.15').errors.length, 0);
   }
+  assert.equal(parsePython('lazy from json import *\n', '3.15').errors.length, 1);
+});
+test('Python 3.15 target accepts lazy imports and keeps invalid lazy forms as parse errors', t => {
+  const files = { 'entry.py': 'lazy import helper\nimport lazy\nfrom lazy import value\nwith open(__file__):\n    lazy import helper\n', 'helper.py': '', 'lazy.py': 'value = 1\n',
+    'star.py': 'lazy from helper import *\n', 'func.py': 'def load():\n    lazy import helper\n', 'klass.py': 'class Box:\n    lazy import helper\n',
+    'guard.py': 'try:\n    pass\nfinally:\n    lazy import helper\n', 'future.py': 'lazy from __future__ import annotations\n' };
+  const older = fixture(t, files).facts;
+  assert.deepEqual(older.parse_errors.map(error => error.path).sort(), ['entry.py', 'func.py', 'future.py', 'guard.py', 'klass.py', 'star.py']);
+  assert.deepEqual(older.imports, []);
+  const current = fixture(t, files, { targetVersion: '3.15' }).facts;
+  assert.equal(current.repository.adapter, 'pyright-parser@1.1.414/python-3.15');
+  // Placement errors match CPython 3.15; a lazy import in a module-level `with` is allowed.
+  assert.deepEqual(current.parse_errors.map(error => [error.path, error.message]).sort(), [
+    ['func.py', 'lazy import not allowed inside functions (line 2)'],
+    ['future.py', 'lazy from __future__ import is not allowed (line 1)'],
+    ['guard.py', 'lazy import not allowed inside try/except blocks (line 4)'],
+    ['klass.py', 'lazy import not allowed inside classes (line 2)'],
+    ['star.py', "Wildcard imports cannot be used with 'lazy' (line 1)"],
+  ]);
+  assert.deepEqual(current.imports.map(edge => [edge.from, edge.to, edge.lazy]), [
+    ['entry.py', 'helper.py', true], ['entry.py', 'lazy.py', undefined], ['entry.py', 'lazy.py', undefined], ['entry.py', 'helper.py', true],
+  ]);
 });
 
 test('Python type comments are not executable calls and byte loader arguments remain opaque', t => {
@@ -810,6 +835,125 @@ def shadow(ctx):
   const { facts } = fixture(t, { 'entry.py': text });
   assert.deepEqual(markedTargets(facts, text), { before: 'Item.work', replaced: 'Other.work', 'branch-local': 'Item.work', 'maybe-unbound': null,
     'conflicting-join': null, 'agreeing-join': 'Item.work', carried: null, 'match-store': null, 'early-exit': 'Item.work', 'guard-invalidated': 'Other.work', 'conditional-walrus': null, 'decorator-shadow': null });
+});
+
+test('Python loop exits join receiver rebindings before break and continue', t => {
+  const text = `class Item:
+    def work(self): pass
+class Other:
+    def work(self): pass
+def chosen(flag, ctx):
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        break
+    item.work() # site: for-break-conflict
+    item = Item()
+    for _ in (0,):
+        item = Item()
+        break
+    item.work() # site: for-break-agreeing
+    item = Item()
+    while flag:
+        item = Other()
+        break
+    item.work() # site: while-break-conflict
+    item = Item()
+    while flag:
+        item = Other()
+        continue
+    item.work() # site: while-continue-conflict
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        continue
+    item.work() # site: for-continue-conflict
+    item = Item()
+    while flag:
+        item = Item()
+        continue
+    item.work() # site: while-continue-agreeing
+    item = Item()
+    for _ in (0,):
+        break
+    item.work() # site: break-no-rebind
+    item = Item()
+    while flag:
+        if flag:
+            item = Other()
+            break
+    item.work() # site: conditional-break
+    item = Item()
+    for _ in (0,):
+        for _ in (0,):
+            item = Other()
+            break
+        item.work() # site: nested-inner-break
+    item.work() # site: nested-after-outer
+    item = Item()
+    for _ in (0,):
+        for _ in (0,):
+            pass
+        else:
+            item = Other()
+            break
+    item.work() # site: loop-else-outer-break
+    item = Item()
+    for _ in (0,):
+        item = Other()
+        break
+    else:
+        item = Item()
+    item.work() # site: break-skips-else
+    item = Item()
+    for _ in (0,):
+        try:
+            item = Other()
+            break
+        finally:
+            item = Item()
+    item.work() # site: finally-after-break
+    item = Item()
+    for _ in (0,):
+        with ctx:
+            item = Other()
+            break
+    item.work() # site: with-break
+    item = Item()
+    for _ in (0,):
+        match flag:
+            case True:
+                item = Other()
+                break
+    else:
+        item = Item()
+    item.work() # site: match-break-skips-else
+    item = Item()
+    match Other():
+        case item if item is None:
+            pass
+        case _:
+            item.work() # site: match-guard-failed-capture
+    item = Item()
+    match flag:
+        case True if (item := Other()) is None:
+            pass
+    item.work() # site: match-guard-walrus-after
+    item = Item()
+    match flag:
+        case None as item:
+            return
+        case _:
+            item.work() # site: match-unguarded-capture-fallback
+    item.work() # site: match-unguarded-capture-after
+`;
+  const { facts } = fixture(t, { 'entry.py': text });
+  assert.deepEqual(markedTargets(facts, text), { 'for-break-conflict': null, 'for-break-agreeing': 'Item.work', 'while-break-conflict': null,
+    'while-continue-conflict': null, 'for-continue-conflict': null, 'while-continue-agreeing': 'Item.work', 'break-no-rebind': 'Item.work',
+    'conditional-break': null, 'nested-inner-break': null, 'nested-after-outer': null, 'loop-else-outer-break': null,
+    'break-skips-else': null, 'finally-after-break': 'Item.work', 'with-break': null, 'match-break-skips-else': null,
+    'match-guard-failed-capture': null, 'match-guard-walrus-after': null,
+    'match-unguarded-capture-fallback': 'Item.work', 'match-unguarded-capture-after': 'Item.work' });
 });
 
 test('Python typed iteration, generator send, awaited returns and source super calls retain their static declarations', t => {

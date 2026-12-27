@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 const hash = text => createHash('sha256').update(text).digest('hex');
 
 /** Stable authored-content identity; excludes filesystem relocation and outer reader presentation. */
-export function computeExplainerRevision({document,sourceText=JSON.stringify(document),preparedSources={},preparedDiagrams={},dependencies}) {
-  const sourceSha256 = hash(sourceText);
+export function computeExplainerRevision({document,sourceText=JSON.stringify(document),source,preparedSources={},preparedDiagrams={},dependencies}) {
+  const sourceSha256 = typeof source?.sha256 === 'string' ? source.sha256 : hash(sourceText);
   const sources = preparedSources.sources || preparedSources;
   const assets = preparedSources.assets || {};
   const diagrams = preparedDiagrams.diagrams || preparedDiagrams;

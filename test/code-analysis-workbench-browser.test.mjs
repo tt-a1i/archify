@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -51,14 +50,7 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
   assert.ok(!fs.readFileSync(first.diagram, 'utf8').includes('id="bauify-analysis"'), 'the original diagram is not overlaid');
 
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await browser.cdp.send('Browser.close').catch(() => {});
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => {
@@ -124,6 +116,18 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
   fs.writeFileSync(taskFile, JSON.stringify(task));
   const initialZh=path.join(dir,'initial-zh.html');
   fs.writeFileSync(initialZh,buildOverlay({ir:{...ir,meta:{...ir.meta,locale:'zh-CN'}},graph:initialRead('module-graph.json'),facts:initialRead('raw-facts.json'),findings:initialFindings.diagnostics,findingsDocument:initialFindings,sourceRoot:root,html:fs.readFileSync(first.diagram,'utf8'),run:{openAnalysis:true,rules:initialFindings.rules}}).html);
+  const initialTw = path.join(dir, 'initial-tw.html');
+  fs.writeFileSync(initialTw, buildOverlay({
+    ir: { ...ir, meta: { ...ir.meta, locale: 'zh-Hant' } },
+    graph: initialRead('module-graph.json'),
+    facts: initialRead('raw-facts.json'),
+    findings: initialFindings.diagnostics,
+    findingsDocument: initialFindings,
+    sourceRoot: root,
+    html: fs.readFileSync(first.diagram, 'utf8'),
+    map: { app: initialRead('module-graph.json').modules.map(module => module.id) },
+    run: { openAnalysis: true, rules: initialFindings.rules },
+  }).html);
   const graphAtStart = initialRead('module-graph.json');
   const factsAtStart = initialRead('raw-facts.json');
   const fileCycle = { ...initialFindings.diagnostics.find(f => f.id === cycleId), severity: 'warning' };
@@ -201,6 +205,19 @@ test('prepared workbench localizes, copies first-screen evidence, keeps comparis
       await run("document.querySelector('.views-option[data-view=diagram]').click()");
     }
   }
+  await open(initialTw);
+  assert.equal(await run("document.querySelector('#bauify-reader').lang"), 'zh-TW');
+  assert.equal(await run("document.getElementById('btn-bauify').textContent"), '架構診斷');
+  await run("document.querySelector('#bauify-stage .first-all').click()");
+  await run('new Promise(resolve => setTimeout(resolve, 400))');
+  const twCoverage = await run("document.querySelector('.coverage .cov').textContent");
+  assert.match(twCoverage, /未檢查：[^。]*重複程式碼/);
+  assert.doesNotMatch(twCoverage, /重复代码/);
+  await run("document.querySelector('g[data-node-id=app]').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+  const twPanel = await run("document.getElementById('bauify-panel').innerText");
+  assert.match(twPanel, /個檔案/);
+  assert.match(twPanel, /組循環相依/);
+  assert.doesNotMatch(twPanel, /个文件|组循环依赖/);
   await open(first.html);
   // Observe the clipboard adapter independently of browser-owned permissions.
   await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.__copied = value; } } })");

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { importExternal } from '../lib/external.mjs';
+import { parseEslint } from '../import/eslint.mjs';
 import { acceptFinding, reviewFindings } from '../lib/review.mjs';
 import { buildTask, validateTask } from '../lib/task.mjs';
 import { DiagnosticError } from '../core/index.mjs';
@@ -31,12 +32,45 @@ function sarif(result, uri = 'src/a.js') {
   }] };
 }
 
+test('ESLint rule metadata is looked up only for explicit string IDs on the rules object', () => {
+  const unrelated = { docs: { url: 'https://example.test/unrelated' } };
+  const rulesMeta = Object.create({ toString: unrelated, constructor: unrelated });
+  rulesMeta.null = unrelated;
+  rulesMeta.unused = { docs: { url: 'https://example.test/unused' } };
+  const messages = [null, 'toString', 'constructor', 'unused'].map(ruleId => ({ ruleId, message: 'Check this', severity: 1 }));
+  const [run] = parseEslint({ metadata: { rulesMeta }, results: [{ filePath: 'src/a.js', messages }] });
+  assert.deepEqual(run.records.map(record => record.helpUri), [undefined, undefined, undefined, rulesMeta.unused.docs.url]);
+});
+
+test('SARIF fix descriptions resolve rule and component templates with their arguments', t => {
+  const artifactChanges = [{ artifactLocation: { uri: 'src/a.js' }, replacements: [{ deletedRegion: { startLine: 1 } }] }];
+  const report = sarif({ fixes: ['remove', 'rename'].map(id => ({ description: { id, arguments: ['unused'] }, artifactChanges })) });
+  const { driver } = report.runs[0].tool;
+  driver.rules[0].messageStrings = { remove: { text: 'Delete {0}' } };
+  driver.globalMessageStrings = { rename: { text: 'Rename {0}' }, remove: { text: 'Global fallback' } };
+  const [finding] = workspace(t)('sarif', report).diagnostics;
+  assert.deepEqual(finding.supportedFixes, ['Delete unused', 'Rename unused']);
+});
+
 test('SARIF relative URI escapes resolve to the actual repository filename', (t) => {
   const load = workspace(t);
   const imported = load('sarif', sarif({}, 'src/a%20b.js'));
   assert.equal(imported.diagnostics[0].subject.file, 'src/a b.js');
   assert.ok(imported.diagnostics[0].evidenceDigest, 'the real source file supplies captured evidence');
   assert.equal(imported.diagnostics[0].external.binding, 'verified');
+});
+
+test('file URI controls cannot become local evidence or coverage paths after decoding', t => {
+  const load = workspace(t);
+  const source = { pathMappings: [{ from: '/src', to: 'src' }] };
+  for (const escape of ['%00', '%0A', '%1F', '%7F']) {
+    const { diagnostics: [finding], sources: [run] } = load('sarif', sarif({}, 'file:///src/a.ts' + escape + 'b'), source);
+    assert.deepEqual(finding.subject, {});
+    assert.equal(finding.evidenceDigest, undefined);
+    assert.deepEqual(run.coverage.files, []);
+    assert.ok(run.notices.some(notice => notice.code === 'external/path-unresolved'));
+  }
+  assert.equal(load('sarif', sarif({}, 'file:///src/a%20b.js'), source).diagnostics[0].subject.file, 'src/a b.js');
 });
 
 test('SARIF descriptor references with an empty toolComponent default to the driver', (t) => {

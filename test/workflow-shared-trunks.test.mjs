@@ -1,9 +1,9 @@
+import { runRendererInProcess } from './helpers/renderer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -27,7 +27,7 @@ function sharedCrossingWorkflow() {
   };
 }
 
-test('shared crossings retain actionable diagnostics in public compilation and layout JSON', (t) => {
+test('shared crossings retain actionable diagnostics in public compilation and layout JSON', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-crossing-diagnostics-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const renderer = fileURLToPath(new URL('../archify/renderers/workflow/render-workflow.mjs', import.meta.url));
@@ -42,19 +42,18 @@ test('shared crossings retain actionable diagnostics in public compilation and l
     assert.equal(diagnostic.subject.id, 'ab');
     assert.equal(diagnostic.evidence.otherRelationship.id, 'ac');
     assert.deepEqual(diagnostic.evidence.point, [180, 165]);
+    assert.match(diagnostic.message, /adjust route\/via, bias, or channel coordinates/);
     assert.ok(diagnostic.supportedFixes.some(fix => /route\/via/.test(fix)));
 
     const input = path.join(dir, `${profile}.workflow.json`);
     fs.writeFileSync(input, JSON.stringify(workflow));
-    const child = spawnSync(process.execPath, [renderer, input, path.join(dir, `${profile}.html`), '--layout-json'], {
-      encoding: 'utf8', env: { ...process.env, ARCHIFY_QUALITY_PROFILE: profile },
-    });
+    const child = await runRendererInProcess([renderer, input, path.join(dir, `${profile}.html`), '--layout-json'], { env: { ...process.env, ARCHIFY_QUALITY_PROFILE: profile } });
     assert.equal(child.status, profile === 'showcase' ? 1 : 0, child.stderr);
     assert.deepEqual(JSON.parse(child.stdout).diagnostics, compiled.receipt.diagnostics);
   }
 });
 
-test('workflow v2 compiler and final HTML agree on crossings at redundant via points', (t) => {
+test('workflow v2 compiler and final HTML agree on crossings at redundant via points', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-crossing-waypoints-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const split of ['neither', 'left', 'right', 'both']) {
@@ -73,7 +72,7 @@ test('workflow v2 compiler and final HTML agree on crossings at redundant via po
       // Keep the generated strokes intact; only set the checker's quality profile.
       const svg = compiled.svg.replace('data-quality-profile="standard"', `data-quality-profile="${profile}"`);
       fs.writeFileSync(file, `<html><body>${svg}</body></html>`);
-      const checked = spawnSync(process.execPath, [checker, file], { encoding: 'utf8' });
+      const checked = await runRendererInProcess([checker, file]);
       const receipt = JSON.parse(checked.stdout);
       assert.equal(checked.status, profile === 'showcase' ? 1 : 0, `${split}/${profile}`);
       assert.equal(receipt.composition.metrics.properCrossings, 1, `${split}/${profile}`);
@@ -111,20 +110,20 @@ function checkGeometry(t, body, profile = 'showcase', contract = 'readable-v2') 
   return checkRenderOutputHtml(geometryHtml(body, profile, contract), { file: `<${t.name}>` });
 }
 
-function checkSvg(t, body, profile = 'showcase', contract = 'readable-v2') {
+async function checkSvg(t, body, profile = 'showcase', contract = 'readable-v2') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-shared-trunks-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'diagram.html');
   fs.writeFileSync(file, geometryHtml(body, profile, contract));
-  const result = spawnSync(process.execPath, [checker, file], { encoding: 'utf8' });
+  const result = await runRendererInProcess([checker, file]);
   return { code: result.status, receipt: JSON.parse(result.stdout) };
 }
 
-test('workflow v2 artifact reports a long mixed-style shared endpoint even for explicit paths', (t) => {
+test('workflow v2 artifact reports a long mixed-style shared endpoint even for explicit paths', async (t) => {
   const body = `
     <path data-edge-id="return" data-edge-from="result" data-edge-to="decision" data-edge-role="return" d="M 200 180 L 200 40 L 40 40 L 40 180" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
     <path data-edge-id="finish" data-edge-from="result" data-edge-to="reply" data-edge-role="main" d="M 200 180 L 200 80 L 300 80" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>`;
-  const result = checkSvg(t, body);
+  const result = await checkSvg(t, body);
   assert.equal(result.code, 1, 'showcase must not accept the 100px overlap');
   const issue = result.receipt.composition.issues.find(x => x.code === 'composition/ambiguous-corridor');
   assert.equal(issue?.overlapLength, 100);
@@ -156,12 +155,12 @@ test('workflow v2 rejects mismatched roles, widths, nonterminal and opposing sho
   }
 });
 
-test('workflow v2 warns in standard while v1 keeps its authored shared-endpoint contract', (t) => {
+test('workflow v2 warns in standard while v1 keeps its authored shared-endpoint contract', async (t) => {
   const body='<path data-edge-from="a" data-edge-to="b" d="M 40 100 L 200 100" class="a-default" marker-end="url(#arrowhead)"/><path data-edge-from="a" data-edge-to="c" d="M 40 100 L 200 100 L 200 180" class="a-default" marker-end="url(#arrowhead)"/>';
-  const standard=checkSvg(t,body,'standard');
+  const standard=await checkSvg(t,body,'standard');
   assert.equal(standard.code,0);
   assert.equal(standard.receipt.composition.issues.find(x=>x.code==='composition/ambiguous-corridor')?.severity,'warning');
-  const legacy=checkSvg(t,body,'showcase','fixed-v1');
+  const legacy=await checkSvg(t,body,'showcase','fixed-v1');
   assert.equal(legacy.code,0);
   assert.equal(legacy.receipt.composition.metrics.ambiguousCorridors,0);
 });
@@ -178,8 +177,8 @@ test('shared-trunk routing is deterministic under repeated and reordered input',
   assert.deepEqual(compileWorkflow({workflow,qualityProfile:'showcase'}),first);
 });
 
-test('workflow v2 detects arrow collisions even without coincident centerlines', (t) => {
-  const result = checkSvg(t, `
+test('workflow v2 detects arrow collisions even without coincident centerlines', async (t) => {
+  const result = await checkSvg(t, `
     <path data-edge-from="a" data-edge-to="result" d="M 40 80 L 200 80" class="a-emphasis" stroke-width="6" marker-end="url(#arrowhead-emphasis)"/>
     <path data-edge-from="b" data-edge-to="result" d="M 40 100 L 200 100" class="a-emphasis" stroke-width="6" marker-end="url(#arrowhead-emphasis)"/>`);
   assert.equal(result.code, 1);
@@ -222,7 +221,7 @@ test('workflow v2 does not exempt proper crossings between explicit paths sharin
   assert.equal(result.composition.metrics.properCrossings,1);
 });
 
-test('via crossing analysis preserves real touches and the v1 shared-endpoint contract', (t) => {
+test('via crossing analysis preserves real touches and the v1 shared-endpoint contract', async (t) => {
   const arrow = (to, d) => `<path data-edge-from="a" data-edge-to="${to}" d="${d}" class="a-default" marker-end="url(#arrowhead)"/>`;
   const vertical = arrow('c', 'M 150 40 L 150 180');
   for (const path of [
@@ -230,14 +229,14 @@ test('via crossing analysis preserves real touches and the v1 shared-endpoint co
     'M 40 100 L 150 100 L 150 180', // Real bend, not a straight-through via.
     'M 40 100 L 150 100 L 80 100 L 80 180', // Reversal.
   ]) {
-    const result = checkSvg(t, arrow('b', path) + vertical);
+    const result = await checkSvg(t, arrow('b', path) + vertical);
     assert.equal(result.receipt.composition.metrics.properCrossings, 0, path);
   }
   const crossing = arrow('b', 'M 40 100 L 150 100 L 220 100') + vertical;
-  const legacy = checkSvg(t, crossing, 'showcase', 'fixed-v1');
+  const legacy = await checkSvg(t, crossing, 'showcase', 'fixed-v1');
   assert.equal(legacy.receipt.composition.metrics.properCrossings, 0);
   const stale = crossing.replaceAll('class="a-default"', 'data-composition-points="20,20;60,20" class="a-default"');
-  const readable = checkSvg(t, stale);
+  const readable = await checkSvg(t, stale);
   assert.equal(readable.code, 1);
   assert.equal(readable.receipt.composition.metrics.properCrossings, 1, 'actual strokes override stale points');
 });
@@ -251,11 +250,15 @@ test('compiler and artifact checks both report independent shared arrowheads', (
       {id:'b',lane:'top',col:1,type:'backend',label:'B'},
       {id:'c',lane:'bottom',col:2,type:'backend',label:'C'},
     ],
-    edges:['a','b'].map(from=>({id:from,from,to:'c',fromSide:'bottom',toSide:'top',channelY:180,variant:from==='a'?'emphasis':'dashed'})),
+    edges:['b','a'].map(from=>({id:from,from,to:'c',fromSide:'bottom',toSide:'top',channelY:180,variant:from==='a'?'emphasis':'dashed'})),
   };
   const result=compileWorkflow({workflow,qualityProfile:'standard'});
   assert.equal(result.ok,true,JSON.stringify(result));
-  assert.equal(result.receipt.diagnostics.filter(d=>d.code==='composition/arrowhead-collision').length,1);
+  const collisions = result.receipt.diagnostics.filter(d=>d.code==='composition/arrowhead-collision');
+  assert.equal(collisions.length, 1);
+  const { subject, evidence } = collisions[0];
+  assert.equal(workflow.edges[subject.index].id, subject.edge);
+  assert.equal(workflow.edges[evidence.otherRelationship.index].id, evidence.otherEdge);
   const checked=checkGeometry(t,result.svg.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,''),'standard');
   assert.equal(checked.composition.metrics.arrowheadCollisions,1);
 });
@@ -270,4 +273,62 @@ test('composition diagnostics name edges by their authored index', () => {
   assert.ok(diagnostic, JSON.stringify(compiled.receipt.diagnostics));
   const [first, second] = [...diagnostic.message.matchAll(/edges\[(\d+)\] id "([^"]+)"/g)].map(match => [Number(match[1]), match[2]]);
   for (const [index, id] of [first, second]) assert.equal(workflow.edges[index].id, id);
+});
+
+test('zero-pixel workflow validation preserves edge.role in short-trunk corridor checks', async () => {
+  const { createWorkflowValidation } = await import('../archify/renderers/workflow/workflow-validation.mjs');
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Role guard', output: 'role-guard.html', quality_profile: 'standard' },
+    lanes: [{ id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }],
+    nodes: [
+      { id: 'src', lane: 'top', col: 0, type: 'backend', label: 'Src' },
+      { id: 'dst1', lane: 'top', col: 1, type: 'backend', label: 'Dst1' },
+      { id: 'dst2', lane: 'bottom', col: 1, type: 'backend', label: 'Dst2' },
+    ],
+    edges: [
+      { id: 'e1', from: 'src', to: 'dst1', role: 'branch' },
+      { id: 'e2', from: 'src', to: 'dst2', role: 'return' },
+    ],
+  };
+  const nodeMap = new Map(workflow.nodes.map((n, i) => [n.id, { ...n, x: i === 0 ? 40 : 200, y: i === 2 ? 180 : 60, width: 80, height: 48, cx: i === 0 ? 80 : 240, cy: i === 2 ? 204 : 84 }]));
+  const paths = new Map([
+    [workflow.edges[0], { points: [[120, 84], [140, 84], [200, 84]] }],
+    [workflow.edges[1], { points: [[120, 84], [140, 84], [140, 204], [200, 204]] }],
+  ]);
+  const makeValidator = (wf, edgePaths) => {
+    const workflowDiagnostics = [];
+    const validator = createWorkflowValidation({
+      workflow: wf, qualityResolvedWorkflow: wf, resolvedQualityProfile: 'standard',
+      layout: { laneX: 40, laneY: 40, laneW: 320, laneH: 100, laneGap: 20, laneTitleH: 24, colXs: [80, 240], nodeW: 80, nodeH: 48 },
+      laneHeight: () => 100, laneTitleHeight: () => 24, laneGroupHeaderH: () => 0, laneTop: i => 40 + i * 120, legendY: 270,
+      nodeTextFit: new Map(), nodes: nodeMap,
+      sourceIndexes: { lanes: new Map(wf.lanes.map((l, i) => [l, i])), nodes: new Map(wf.nodes.map((n, i) => [n, i])), edges: new Map(wf.edges.map((e, i) => [e, i])) },
+      workflowCompositionFrames: () => [], phaseSpan: () => null,
+      workflowDiagnostics, discoverFixes: false, workflowSceneLabelObstacles: () => [],
+    }, {
+      edgeSides: () => ({ fromSide: 'right', toSide: 'left' }),
+      pathFor: e => edgePaths.get(e),
+      labelRectFor: () => null,
+    }, {
+      acceptsFix: () => false, compileLabelRepair: () => ({ ok: false }),
+      verifiedEndpointFixes: () => [], enforceLegacyColumnCapacity: () => {},
+      hasCompleteMeasuredPlan: () => true,
+    });
+    return { validator, workflowDiagnostics };
+  };
+  const mismatched = makeValidator(workflow, paths);
+  mismatched.validator.validateWorkflow();
+  const mismatchedCorridors = mismatched.workflowDiagnostics.filter(d => d.code === 'composition/ambiguous-corridor');
+  assert.equal(mismatchedCorridors.length, 1, 'mismatched roles must not share a short trunk');
+  assert.doesNotMatch(mismatchedCorridors[0].message, /\b(via|channelX|channelY)\b/);
+  const matched = { ...workflow, edges: workflow.edges.map(e => ({ ...e, role: 'branch' })) };
+  const matchedPaths = new Map([
+    [matched.edges[0], paths.get(workflow.edges[0])],
+    [matched.edges[1], paths.get(workflow.edges[1])],
+  ]);
+  const sameRole = makeValidator(matched, matchedPaths);
+  sameRole.validator.validateWorkflow();
+  assert.equal(sameRole.workflowDiagnostics.filter(d => d.code === 'composition/ambiguous-corridor').length, 0,
+    'matching roles may share a short 20px trunk');
 });

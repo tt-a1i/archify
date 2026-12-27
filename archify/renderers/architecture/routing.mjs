@@ -4,6 +4,7 @@
 
 import {
   segmentIntersectsRect,
+  polylineSegments,
   anchor,
   automaticPortSpread,
   alignAutomaticFacingPorts,
@@ -17,7 +18,6 @@ import {
   normalizeRoutePoints,
   rectsOverlap,
   roundedPath,
-  roundedPathSegments,
   collectBorderRuns,
   collectRouteRhythmIssues,
   frameBorderSegments,
@@ -26,10 +26,13 @@ import {
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { reservedLabelRect } from '../shared/automatic-labels.mjs';
-import { drawnPathViolatesClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
+import { drawnPathViolatesClearance, visibleCrossings } from '../shared/route-crossings.mjs';
+import { cachedCrossingPath, cachedPolylinesBounds } from '../shared/route-shape-cache.mjs';
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 
 import {
   AUTOMATIC_PORT_CORNER_GUTTER,
+  BYPASS_CLEARANCE,
   LABEL_CLEARANCE,
   READABLE_PORT_GAP,
   SIDE_ORDER,
@@ -69,10 +72,17 @@ export {
 // Use the same architecture route preferences for rendering and placement checks.
 export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
+  acceptsBypass,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
+  preferredCandidates, reservedSides,
+  spaciousLabels = false,
 } = {}) {
   return createRouter(components, connections, {
+    acceptsBypass,
+    componentGapPx: acceptsBypass ? BYPASS_CLEARANCE : 0,
+    cornerRadius: CONNECTOR_CORNER_RADIUS,
+    cornerClamp: CONNECTOR_CORNER_CLAMP,
     distinctAutomaticPorts: true,
     countSharedEndpointCrossings: true,
     preferReadableRoutes: true,
@@ -84,13 +94,16 @@ export function createArchitectureRouter(components, connections, {
     compactFanOutChannels,
     moveLoopsFromSpine,
     sideFor,
+    preferredCandidates,
+    reservedSides,
     portOrderFor,
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.
     readabilityBottomMargin: fixedCanvas ? 0 : 24,
+    spaciousLabels,
     frames,
     labelRectFor: (conn, points, { routes, labels }) => (conn.label ? reservedLabelRect({
-      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points)) },
+      label: { relation: conn, label: conn.label, ...connectionLabelBoxAt(conn, labelPoint(conn, points), { spacious: spaciousLabels }) },
       points,
       routes: routes.map((route, index) => ({ relationIndex: index, points: route })),
       labels,
@@ -117,6 +130,8 @@ export function createArchitectureRouter(components, connections, {
  *   endpoint side of a relationship whose author did not pin one, for a type
  *   that reads its layout on a different axis than architecture's row fan-out;
  *   an endpoint this hook leaves undefined keeps the shared inference
+ * @param {Map<object, {fromSide: string, toSide: string}>} [options.reservedSides]
+ *   temporary automatic grid ports to keep together through the side sweep
  * @param {(conn: object, endpoint: 'source'|'target', side: string) => number|undefined} [options.portOrderFor]
  *   coordinate used to sort an inferred port instead of its peer's center
  * @param {number} [options.maxPortSpacing] widest spacing the automatic port
@@ -137,6 +152,8 @@ export function createArchitectureRouter(components, connections, {
  *   (its own endpoints stay at the 2-unit clearance) and falls back to the
  *   tight search only when no spaced route is accepted, so a detour does not
  *   run along a neighbouring box edge 3 units away from its border.
+ * @param {(conn: object, points: number[][]) => boolean} [options.acceptsBypass]
+ *   extra obstacle check for a complete alternative routing pass
  * @param {number} [options.minimumTerminalSegmentPx = 0] shortest first and
  *   last segment any automatic route may have, applied even with
  *   compositionFloors off: a type that rounds its corners when drawing needs
@@ -166,6 +183,7 @@ export function createRouter(components, connections = [], {
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
   sideFor = null,
+  reservedSides = null,
   portOrderFor = null,
   maxPortSpacing = null,
   minimumPortSpacing = 0,
@@ -173,6 +191,7 @@ export function createRouter(components, connections = [], {
   compositionFloors = true,
   crossingFreeGridFirst = false,
   componentGapPx = 0,
+  acceptsBypass,
   minimumTerminalSegmentPx = 0,
   readabilityBottomMargin = 0,
   repairAutomaticPorts = false,
@@ -180,10 +199,15 @@ export function createRouter(components, connections = [], {
   spreadLanes = false,
   frameClearance = 0,
   separateRuns = false,
+  spaciousLabels = false,
   compactFanOutChannels = false,
   moveLoopsFromSpine = false,
   acceptSimplification = null,
+  cornerRadius = 8,
+  cornerClamp = 0.5,
 } = {}) {
+  // Every planned and serialized route uses the renderer's drawn corner shape.
+  const roundedRoute = points => roundedPath(points, cornerRadius, cornerClamp);
   const frameBorders = frames.flatMap((frame) => frameBorderSegments(frame));
   // Labels of already-routed relationships, reserved while planning the rest.
   const state = {
@@ -280,12 +304,57 @@ export function createRouter(components, connections = [], {
       : { ...component, x: component.x - gap, y: component.y - gap, width: component.width + gap * 2, height: component.height + gap * 2 }));
   }
 
+  // Only clip a search that would otherwise be refused. Detours can leave
+  // the corridor, so acceptance still checks every card and reserved mask.
+  function* gridCorridors(conn, gap, start, end) {
+    const all = [...gridComponentObstacles(conn, gap), ...reservedLabelObstacles(2)];
+    if (all.length <= gridObstacleLimit) {
+      yield all;
+      return;
+    }
+    let previous;
+
+    for (const margin of [180, 360]) {
+      const left = Math.min(start[0], end[0]) - margin;
+      const right = Math.max(start[0], end[0]) + margin;
+      const top = Math.min(start[1], end[1]) - margin;
+      const bottom = Math.max(start[1], end[1]) + margin;
+      const nearby = rect => rect.x <= right && rect.x + rect.width >= left
+        && rect.y <= bottom && rect.y + rect.height >= top;
+      // Preserve the original grid coordinates of a small connected scene
+      // when only remote, unconnected cards put it over budget.
+      const connected = incidentEndpoints.size < gridObstacleLimit
+        && all.filter(rect => rect.id == null || incidentEndpoints.has(rect.id) || nearby(rect));
+      const local = connected && connected.length <= gridObstacleLimit ? connected : all.filter(nearby);
+      if (!previous || local.length !== previous.length || local.some((rect, i) => rect !== previous[i])) yield local;
+      previous = local;
+    }
+  }
+
+  function* gridSearches(conn, start, end, resolvedRoutes) {
+    for (const strict of crossingFreeGridFirst ? [true, false] : [false]) {
+      const peers = strict ? unrelatedResolvedRoutes(conn, resolvedRoutes) : resolvedRoutes
+        .filter(({ conn: other }) => distinctAutomaticPorts && relationshipsShareEndpoint(conn, other)
+          && !hasAuthoredRouteGeometry(other) && !other.labelAt && !conn.labelAt);
+      const avoidedSegments = peers.flatMap(entry => polylineSegments(entry.points));
+      if (strict && !avoidedSegments.length) continue;
+      for (const gap of gridComponentGaps) {
+        for (const obstacles of gridCorridors(conn, gap, start, end)) {
+          yield { strict, avoidedSegments, gap, obstacles };
+        }
+      }
+    }
+  }
+
   function routeClearsComponents(conn, points, clearance = 2, labels = state.reservedLabels, obstacles = components.values()) {
-    const endpointIds = new Set([conn.from, conn.to]);
+    if (acceptsBypass && !acceptsBypass(conn, points)) return false;
+    const probe = { start: null, end: null };
     for (const component of obstacles) {
-      if (endpointIds.has(component.id)) continue;
+      if (component.id === conn.from || component.id === conn.to) continue;
       for (let index = 0; index < points.length - 1; index += 1) {
-        if (segmentIntersectsRect({ start: points[index], end: points[index + 1] }, component, clearance)) {
+        probe.start = points[index];
+        probe.end = points[index + 1];
+        if (segmentIntersectsRect(probe, component, clearance)) {
           return false;
         }
       }
@@ -296,10 +365,12 @@ export function createRouter(components, connections = [], {
   function routeClearsEndpointComponents(points, from, to) {
     const lastSegment = points.length - 2;
     const sameComponent = repairAutomaticPorts && from === to;
+    const probe = { start: null, end: null };
     for (let index = 0; index <= lastSegment; index += 1) {
-      const segment = { start: points[index], end: points[index + 1] };
-      if (index > 0 && !(sameComponent && index === lastSegment) && segmentIntersectsRect(segment, from)) return false;
-      if (index < lastSegment && !(sameComponent && index === 0) && segmentIntersectsRect(segment, to)) return false;
+      probe.start = points[index];
+      probe.end = points[index + 1];
+      if (index > 0 && !(sameComponent && index === lastSegment) && segmentIntersectsRect(probe, from)) return false;
+      if (index < lastSegment && !(sameComponent && index === 0) && segmentIntersectsRect(probe, to)) return false;
     }
     return true;
   }
@@ -356,6 +427,7 @@ export function createRouter(components, connections = [], {
     for (let i = 0, len = resolvedRoutes.length; i < len; i += 1) {
       const entry = resolvedRoutes[i];
       if (relationshipsShareEndpoint(conn, entry.conn)) continue;
+      if (!polylinesBoundsOverlap(points, entry.points, segmentCoordinateTolerancePx)) continue;
       if (countSharedEndpointCrossings && crossingPoints(points, entry, 1)) return true;
       for (let left = 0; left < points.length - 1; left += 1) {
         for (let right = 0; right < entry.points.length - 1; right += 1) {
@@ -389,6 +461,7 @@ export function createRouter(components, connections = [], {
     for (const entry of resolvedRoutes) {
       if (relationshipsShareEndpoint(conn, entry.conn)
           && (!distinctAutomaticPorts || hasAuthoredRouteGeometry(entry.conn) || entry.conn.labelAt || conn.labelAt)) continue;
+      if (!polylinesBoundsOverlap(points, entry.points, segmentCoordinateTolerancePx)) continue;
       for (let left = 0; left < points.length - 1; left += 1) {
         for (let right = 0; right < entry.points.length - 1; right += 1) {
           if (collinearOverlapLength(
@@ -404,21 +477,21 @@ export function createRouter(components, connections = [], {
   }
 
   function collinearBacktrack(a, b, c) {
-    const first = [b[0] - a[0], b[1] - a[1]];
-    const second = [c[0] - b[0], c[1] - b[1]];
-    const cross = first[0] * second[1] - first[1] * second[0];
-    const dot = first[0] * second[0] + first[1] * second[1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const ex = c[0] - b[0], ey = c[1] - b[1];
+    const cross = dx * ey - dy * ex;
+    const dot = dx * ex + dy * ey;
     const backtrackTolerance = 0.0001;
     return Math.abs(cross) <= backtrackTolerance && dot < -backtrackTolerance;
   }
 
+  const verticalSides = new Set(['top', 'bottom']);
+  const horizontalSides = new Set(['left', 'right']);
   function sideAwareBridgeCandidates(start, end, fromSide, toSide) {
     const startStub = outwardStub(start, fromSide);
     const endStub = outwardStub(end, toSide);
     const rawCandidates = [];
     const minimumBridge = 16;
-    const verticalSides = new Set(['top', 'bottom']);
-    const horizontalSides = new Set(['left', 'right']);
 
     // Port spreading can leave parallel-side anchors only a few pixels apart.
     // Route through a bounded outside channel so we keep both endpoint normals
@@ -456,13 +529,15 @@ export function createRouter(components, connections = [], {
       [startStub, [endStub[0], startStub[1]], endStub],
       [startStub, [startStub[0], endStub[1]], endStub],
     );
-    return rawCandidates.map((candidate) => normalizeRoutePoints([start, ...candidate, end]))
-      .filter((points) => points.length >= 2)
-      .filter((points) => !collinearBacktrack(points[0], points[1], points[2] || points[1]))
-      .filter((points) => !collinearBacktrack(points.at(-3) || points.at(-2), points.at(-2), points.at(-1)))
-      .filter((points) => routeHonorsEndpointSides(points, fromSide, toSide))
-      .sort((a, b) => a.length - b.length)
-      .map((points) => points.slice(1, -1));
+    const bridges = [];
+    for (const candidate of rawCandidates) {
+      const points = normalizeRoutePoints([start, ...candidate, end]);
+      if (points.length < 2 || collinearBacktrack(points[0], points[1], points[2] || points[1])
+          || collinearBacktrack(points.at(-3) || points.at(-2), points.at(-2), points.at(-1))
+          || !routeHonorsEndpointSides(points, fromSide, toSide)) continue;
+      bridges.push(points.slice(1, -1));
+    }
+    return bridges.sort((a, b) => a.length - b.length);
   }
 
 
@@ -474,10 +549,22 @@ export function createRouter(components, connections = [], {
 
   // A reciprocal pair is repaired jointly after planning, so crossings that
   // involve it are not final yet; keep the established first choice there.
-  const reciprocal = (conn) => connections.some((other) => other.from === conn.to && other.to === conn.from);
-  function siblingCrossings(conn, points, resolvedRoutes) {
-    if (reciprocal(conn)) return 0;
-    return crossingCount(conn, points, resolvedRoutes.filter((entry) => !reciprocal(entry.conn)));
+  const reciprocalCache = new Map();
+  function reciprocal(conn) {
+    if (!reciprocalCache.has(conn)) {
+      reciprocalCache.set(conn, connections.some(other => other.from === conn.to && other.to === conn.from));
+    }
+    return reciprocalCache.get(conn);
+  }
+  function crossesSibling(conn, points, resolvedRoutes) {
+    if (reciprocal(conn)) return false;
+    for (const entry of resolvedRoutes) {
+      // routeConflictsWithResolved has already checked every unrelated
+      // pair when this router counts drawn crossings.
+      if (countSharedEndpointCrossings && !relationshipsShareEndpoint(conn, entry.conn)) continue;
+      if (!reciprocal(entry.conn) && crossingCount(conn, points, [entry])) return true;
+    }
+    return false;
   }
 
   function routeVia(conn, from, to, start, end, fromSide, toSide, resolvedRoutes = [], endpointStubPx = 24) {
@@ -530,7 +617,7 @@ export function createRouter(components, connections = [], {
             && routeMeetsCompositionFloors(points)
             && !routeConflictsWithResolved(conn, points, resolvedRoutes)
             && (!compactFanOutChannels || (!routeOverlapsResolved(conn, points, resolvedRoutes)
-              && !siblingCrossings(conn, points, resolvedRoutes)))
+              && !crossesSibling(conn, points, resolvedRoutes)))
           ),
         });
         if (rhythmBridge) return rhythmBridge.slice(1, -1);
@@ -622,12 +709,13 @@ export function createRouter(components, connections = [], {
         let commitFirstFeasible = null;
         for (const candidate of ordered) {
           const points = [start, ...candidate, end];
-          if (!(routeClearsEndpointComponents(points, from, to)
-              && routeMeetsCompositionFloors(points)
-              && !routeConflictsWithResolved(conn, points, resolvedRoutes)
-              && (!distinctAutomaticPorts || (!routeOverlapsResolved(conn, points, resolvedRoutes)
-                && !siblingCrossings(conn, points, resolvedRoutes))))) continue;
-          const commitSiblings = clearsComponentsRelocatingSiblings(points);
+          if (!routeClearsEndpointComponents(points, from, to)
+              || (!isInferredRowFanOut && !routeClearsComponents(conn, points))
+              || !routeMeetsCompositionFloors(points)
+              || routeConflictsWithResolved(conn, points, resolvedRoutes)
+              || (distinctAutomaticPorts && (routeOverlapsResolved(conn, points, resolvedRoutes)
+                || crossesSibling(conn, points, resolvedRoutes)))) continue;
+          const commitSiblings = isInferredRowFanOut ? clearsComponentsRelocatingSiblings(points) : () => {};
           if (!commitSiblings) continue;
           if (!conn.label || !labelRectFor) {
             commitSiblings();
@@ -654,37 +742,43 @@ export function createRouter(components, connections = [], {
         // channel. Step outward through the corridor to a free parallel
         // channel before searching.
         if (distinctAutomaticPorts) {
-          const channels = (from, to, mid, endMargin) => {
-            const [low, high] = [Math.min(from, to) + endMargin, Math.max(from, to) - endMargin];
-            const values = [];
-            for (let offset = 16; mid - offset >= low || mid + offset <= high; offset += 16) {
-              values.push(...[mid + offset, mid - offset].filter((value) => value >= low && value <= high));
-            }
-            return values;
-          };
+          // Every interior channel has the same departure and arrival
+          // direction on its axis. Avoid building an entire family that
+          // cannot satisfy the endpoint sides. Keep the exact check below.
           const findChannel = (endMargin, relocateSiblings = false) => {
-            for (const candidate of [
-              ...channels(start[0], end[0], midX, endMargin).map((x) => [[x, start[1]], [x, end[1]]]),
-              ...channels(start[1], end[1], midY, endMargin).map((y) => [[start[0], y], [end[0], y]]),
-            ]) {
-              const points = [start, ...candidate, end];
-              if (!(routeHonorsEndpointSides(points, fromSide, toSide)
-                  && routeClearsEndpointComponents(points, from, to)
-                  && routeMeetsCompositionFloors(points)
-                  && !routeConflictsWithResolved(conn, points, resolvedRoutes)
-                  && !routeOverlapsResolved(conn, points, resolvedRoutes)
-                  && !siblingCrossings(conn, points, resolvedRoutes))) continue;
-              if (!relocateSiblings) {
-                if (routeClearsComponents(conn, points)) return candidate;
-                continue;
-              }
-              const commitSiblings = clearsComponentsRelocatingSiblings(points);
-              if (commitSiblings) {
-                commitSiblings();
-                return candidate;
+            for (let axis = 0; axis < 2; axis++) {
+              const forward = start[axis] < end[axis];
+              const positive = axis ? 'bottom' : 'right';
+              const negative = axis ? 'top' : 'left';
+              const min = Math.min(start[axis], end[axis]);
+              const max = Math.max(start[axis], end[axis]);
+              const low = min + endMargin;
+              const high = max - endMargin;
+              if (low - min >= 1 && max - high >= 1 && SIDE_ORDER.includes(fromSide) && SIDE_ORDER.includes(toSide)
+                  && (fromSide !== (forward ? positive : negative) || toSide !== (forward ? negative : positive))) continue;
+              const mid = axis ? midY : midX;
+              for (let offset = 16; mid - offset >= low || mid + offset <= high; offset += 16) {
+                for (const value of [mid + offset, mid - offset]) {
+                  if (value < low || value > high) continue;
+                  const first = withCoordinate(start, axis, value);
+                  const last = withCoordinate(end, axis, value);
+                  const points = [start, first, last, end];
+                  if (!routeHonorsEndpointSides(points, fromSide, toSide)
+                      || !routeClearsEndpointComponents(points, from, to)
+                      || !routeClearsComponents(conn, points, 2, relocateSiblings ? [] : state.reservedLabels)
+                      || !routeMeetsCompositionFloors(points)
+                      || routeConflictsWithResolved(conn, points, resolvedRoutes)
+                      || routeOverlapsResolved(conn, points, resolvedRoutes)
+                      || crossesSibling(conn, points, resolvedRoutes)) continue;
+                  if (relocateSiblings) {
+                    const commit = clearsComponentsRelocatingSiblings(points);
+                    if (!commit) continue;
+                    commit();
+                  }
+                  return [first, last];
+                }
               }
             }
-            return undefined;
           };
           const ordinary = findChannel(24);
           if (ordinary) return ordinary;
@@ -703,11 +797,12 @@ export function createRouter(components, connections = [], {
         // forcing the author to hand-place via points.
         // Alternative endpoint pairs are cheap probes, not another grid-search
         // budget. A legal short bridge often beats the first grid detour.
-        if (!state.allowGridSearch) return sideSafe[0] || sideAware[0] || horizontalFirst;
+        const fallback = sideSafe[0] || sideAware[0] || horizontalFirst;
+        if (!state.allowGridSearch) return fallback;
         if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
           planningMetrics.gridBudgetExhaustedCount += 1;
           planningMetrics.conflictFallbackCount += 1;
-          return sideSafe[0] || sideAware[0] || horizontalFirst;
+          return fallback;
         }
         // First-draft architecture graphs are not always planar at their
         // authored node positions. The renderer gives automatic crossings a
@@ -715,49 +810,24 @@ export function createRouter(components, connections = [], {
         // ambiguous shared corridors without forcing the model to hand-route
         // a sprawling perimeter detour. Cheap candidates above still prefer a
         // genuinely crossing-free path whenever one is available.
-        if (crossingFreeGridFirst) {
-          const unrelatedSegments = unrelatedResolvedRoutes(conn, resolvedRoutes)
-            .flatMap((entry) => entry.points.slice(1).map((end, index) => ({ start: entry.points[index], end })));
-          for (const gap of unrelatedSegments.length ? gridComponentGaps : []) {
-            planningMetrics.gridSearchCount += 1;
-            const strict = shortestOrthogonalGridRoute({
-              start,
-              end,
-              points: [start, end],
-              obstacles: [...gridComponentObstacles(conn, gap), ...reservedLabelObstacles(2)],
+        for (const { strict, avoidedSegments, gap, obstacles } of gridSearches(conn, start, end, resolvedRoutes)) {
+          if (obstacles.length > gridObstacleLimit) {
+            planningMetrics.gridAttempts.push({
+              relationship: conn.id || `${conn.from}->${conn.to}`,
               fromSide,
               toSide,
-              clearance: 2,
-              maximumObstacleCount: gridObstacleLimit,
-              endpointStubPx,
-              maximumGridNodes: gridNodeLimit,
-              avoidedSegments: unrelatedSegments,
-              allowAvoidedCrossings: false,
-              minimumAvoidedOverlapPx: 8,
-              routeSeparationPx: 8,
-              minimumSegmentPx: interiorSegmentPx,
-              borderSegments: frameBorders,
-              bendPenaltyPx: gridBendPenaltyPx,
+              inputAvoidedSegmentCount: avoidedSegments.length,
+              status: 'obstacle-budget-exceeded',
+              obstacleCount: obstacles.length,
+              accepted: false,
             });
-            if (strict
-                && routeClearsEndpointComponents(strict.points, from, to)
-                && routeClearsComponents(conn, strict.points)
-                && !routeConflictsWithResolved(conn, strict.points, resolvedRoutes)
-                && !routeOverlapsResolved(conn, strict.points, resolvedRoutes)
-                && routeMeetsCompositionFloors(strict.points)
-                && spacedRouteIsClean(strict.points, gap)) {
-              planningMetrics.gridRoutedCount += 1;
-              return strict.points.slice(1, -1);
-            }
+            continue;
           }
-        }
-        const avoidedSegments = resolvedRoutes
-          .filter((entry) => distinctAutomaticPorts && relationshipsShareEndpoint(conn, entry.conn)
-            && !hasAuthoredRouteGeometry(entry.conn) && !entry.conn.labelAt && !conn.labelAt)
-          .flatMap((entry) => entry.points.slice(1).map((end, index) => ({
-            start: entry.points[index], end,
-          })));
-        for (const gap of gridComponentGaps) {
+          if (planningMetrics.gridSearchCount >= planningMetrics.maximumGridSearchCount) {
+            planningMetrics.gridBudgetExhaustedCount += 1;
+            planningMetrics.conflictFallbackCount += 1;
+            return fallback;
+          }
           const gridMetrics = {};
           planningMetrics.gridSearchCount += 1;
           planningMetrics.avoidedSegmentCount += avoidedSegments.length;
@@ -765,7 +835,7 @@ export function createRouter(components, connections = [], {
             start,
             end,
             points: [start, end],
-            obstacles: [...gridComponentObstacles(conn, gap), ...reservedLabelObstacles(2)],
+            obstacles,
             fromSide,
             toSide,
             clearance: 2,
@@ -773,7 +843,7 @@ export function createRouter(components, connections = [], {
             endpointStubPx,
             maximumGridNodes: gridNodeLimit,
             avoidedSegments,
-            allowAvoidedCrossings: true,
+            allowAvoidedCrossings: !strict,
             minimumAvoidedOverlapPx: 8,
             routeSeparationPx: 8,
             minimumSegmentPx: interiorSegmentPx,
@@ -796,7 +866,7 @@ export function createRouter(components, connections = [], {
           const meetsFloors = searched
             ? routeMeetsCompositionFloors(searched.points) && spacedRouteIsClean(searched.points, gap) : false;
           const accepted = Boolean(
-            searched && clearsEndpoints && clearsComponents && clearsSharedCorridors && meetsFloors,
+            searched && clearsEndpoints && clearsComponents && (!strict || clearsRelationships) && clearsSharedCorridors && meetsFloors,
           );
           planningMetrics.gridAttempts.push({
             relationship: conn.id || `${conn.from}->${conn.to}`,
@@ -809,6 +879,7 @@ export function createRouter(components, connections = [], {
               rejectedBy: [
                 ...(!clearsEndpoints ? ['endpoint-components'] : []),
                 ...(!clearsComponents ? ['components'] : []),
+                ...(strict && !clearsRelationships ? ['relationships'] : []),
                 ...(!clearsSharedCorridors ? ['shared-corridor'] : []),
                 ...(!meetsFloors ? ['composition-floors'] : []),
               ],
@@ -827,7 +898,7 @@ export function createRouter(components, connections = [], {
         // obstacle; otherwise preserve the historical deterministic fallback
         // and let the endpoint-direction gate explain the side mismatch.
         planningMetrics.conflictFallbackCount += 1;
-        return sideSafe[0] || sideAware[0] || horizontalFirst;
+        return fallback;
       }
     }
   }
@@ -926,6 +997,8 @@ export function createRouter(components, connections = [], {
   // A caller may own the endpoint side of a relationship; whatever it leaves
   // unresolved keeps architecture's row fan-out inference.
   function inferredSide(conn, endpoint) {
+    const reservation = reservedSides?.get(conn);
+    if (reservation) return endpoint === 'source' ? reservation.fromSide : reservation.toSide;
     return sideFor?.(conn, endpoint) || (moveLoopsFromSpine && freeLoopSide(conn)) || fanOutSide(conn, endpoint);
   }
   const automaticPorts = automaticPortSpread(connections, components, {
@@ -937,13 +1010,18 @@ export function createRouter(components, connections = [], {
     ...(distinctAutomaticPorts ? { spacingFor: (left, right) =>
       readablePorts || compactFanOutChannels || markerSpacing(left, right) > 14 ? portSpacing(left, right) : 14 } : {}),
   });
+  const inferredByConnection = new Map();
   function inferredConnectionSides(conn) {
+    // A custom side resolver can depend on the caller's current plan.
+    if (!sideFor && inferredByConnection.has(conn)) return inferredByConnection.get(conn);
     const from = components.get(conn.from);
     const to = components.get(conn.to);
-    return {
+    const sides = {
       fromSide: chosenSide(conn.fromSide, inferredSide(conn, 'source') || defaultFromSide(from, to)),
       toSide: chosenSide(conn.toSide, inferredSide(conn, 'target') || defaultToSide(from, to)),
     };
+    if (!sideFor) inferredByConnection.set(conn, sides);
+    return sides;
   }
 
   function connectionSides(conn) {
@@ -956,7 +1034,7 @@ export function createRouter(components, connections = [], {
   // trunk per fan-in) reads its sides here: connectionSides() plans routes, and
   // planning asks the grouping what the trunks are.
   function inferredSides(conn) {
-    return inferredConnectionSides(conn);
+    return { ...inferredConnectionSides(conn) };
   }
 
   function connectionEndpointSide(conn, endpoint) {
@@ -1041,19 +1119,24 @@ export function createRouter(components, connections = [], {
     return { point: preferred, spread: true, crowded: true };
   }
 
-  function connectionGeometry(conn, sides = inferredConnectionSides(conn)) {
+  function connectionGeometry(conn, sides = inferredConnectionSides(conn), endpoints) {
+    if (sides.geometry) return sides.geometry;
     const from = components.get(conn.from);
     const to = components.get(conn.to);
     const inferred = inferredConnectionSides(conn);
     const { fromSide, toSide } = sides;
     const legacyPorts = fromSide === inferred.fromSide && toSide === inferred.toSide ? automaticPorts.get(conn) : null;
     let source = reserveAutomaticPorts
-      ? automaticEndpoint(conn, 'from', from, fromSide, inferred.fromSide)
+      ? endpoints?.from.get(fromSide) ?? automaticEndpoint(conn, 'from', from, fromSide, inferred.fromSide)
       : { point: legacyPorts?.from || anchor(from, fromSide), spread: Boolean(legacyPorts?.from) };
     const loopSource = repairAutomaticPorts && from === to && fromSide === toSide ? source.point : null;
     let target = reserveAutomaticPorts
-      ? automaticEndpoint(conn, 'to', to, toSide, inferred.toSide, loopSource)
+      ? endpoints?.to.get(toSide) ?? automaticEndpoint(conn, 'to', to, toSide, inferred.toSide, loopSource)
       : { point: legacyPorts?.to || anchor(to, toSide), spread: Boolean(legacyPorts?.to) };
+    if (endpoints) {
+      endpoints.from.set(fromSide, source);
+      endpoints.to.set(toSide, target);
+    }
     if (loopSource && target.crowded) {
       const { alternates } = automaticEndpoint(conn, 'from', from, fromSide, inferred.fromSide, null, true);
       for (const point of alternates) {
@@ -1107,10 +1190,13 @@ export function createRouter(components, connections = [], {
     const points = hasAuthoredRouteGeometry(conn)
       ? authoredPoints
       : normalizeRoutePoints(authoredPoints);
-    return { d: roundedPath(points, 8), points };
+    return { points };
   }
 
   function cachePath(conn, routed, sides) {
+    // Trial routes are measured from their points. Serialize only the
+    // ones that become part of a plan, preserving the public key order.
+    if (routed.d === undefined) routed = { d: roundedRoute(routed.points), ...routed };
     pathCache.set(conn, routed);
     selectedSides.set(conn, { fromSide: sides.fromSide, toSide: sides.toSide });
     return routed;
@@ -1118,6 +1204,7 @@ export function createRouter(components, connections = [], {
 
   function candidateSidePairs(conn) {
     const inferred = inferredConnectionSides(conn);
+    if (reservedSides?.has(conn)) return [{ ...inferred, deviationCount: 0, distance: 0, geometry: null }];
     const authoredFrom = conn.fromSide && conn.fromSide !== 'auto' ? conn.fromSide : null;
     const authoredTo = conn.toSide && conn.toSide !== 'auto' ? conn.toSide : null;
     const fromOptions = authoredFrom
@@ -1126,22 +1213,25 @@ export function createRouter(components, connections = [], {
     const toOptions = authoredTo
       ? [authoredTo]
       : [inferred.toSide, ...SIDE_ORDER.filter((side) => side !== inferred.toSide)];
-    return fromOptions.flatMap((fromSide) => toOptions.map((toSide) => ({
-      fromSide,
-      toSide,
-      deviationCount: Number(fromSide !== inferred.fromSide) + Number(toSide !== inferred.toSide),
-    }))).sort((left, right) => {
-      if (left.deviationCount !== right.deviationCount) {
-        return left.deviationCount - right.deviationCount;
+    // A side sweep commits its winner only after comparing all pairs.
+    // Compact fan-out can relocate provisional labels mid-sweep, and
+    // custom hooks can consult caller state. Recompute those trials.
+    const endpoints = reserveAutomaticPorts && conn.from !== conn.to && !sideFor
+      ? { from: new Map(), to: new Map() } : null;
+    const reusable = !compactFanOutChannels && !sideFor && !preferredCandidates;
+    const pairs = [];
+    for (const fromSide of fromOptions) for (const toSide of toOptions) {
+      const deviationCount = Number(fromSide !== inferred.fromSide) + Number(toSide !== inferred.toSide);
+      const pair = { fromSide, toSide, deviationCount, distance: 0, geometry: null };
+      if (deviationCount) {
+        const geometry = connectionGeometry(conn, pair, endpoints);
+        const { start, end } = geometry;
+        pair.distance = Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]);
+        if (reusable) pair.geometry = geometry;
       }
-      const leftGeometry = connectionGeometry(conn, left);
-      const rightGeometry = connectionGeometry(conn, right);
-      const leftDistance = Math.abs(leftGeometry.end[0] - leftGeometry.start[0])
-        + Math.abs(leftGeometry.end[1] - leftGeometry.start[1]);
-      const rightDistance = Math.abs(rightGeometry.end[0] - rightGeometry.start[0])
-        + Math.abs(rightGeometry.end[1] - rightGeometry.start[1]);
-      return leftDistance - rightDistance;
-    });
+      pairs.push(pair);
+    }
+    return pairs.sort((a, b) => a.deviationCount - b.deviationCount || a.distance - b.distance);
   }
 
   function routeIsClear(conn, routed, geometry, resolvedRoutes, labels = state.reservedLabels, obstacles = components.values()) {
@@ -1153,10 +1243,8 @@ export function createRouter(components, connections = [], {
       && !routeOverlapsResolved(conn, routed.points, resolvedRoutes);
   }
 
-  const crossingPaths = new WeakMap();
   function crossingPath(points) {
-    if (!crossingPaths.has(points)) crossingPaths.set(points, prepareCrossingPath(roundedPathSegments(points, 8)));
-    return crossingPaths.get(points);
+    return cachedCrossingPath(points, cornerRadius, cornerClamp);
   }
 
   function roundedPathClearsComponents({ conn, points }) {
@@ -1168,29 +1256,13 @@ export function createRouter(components, connections = [], {
     return true;
   }
 
-  function polylinesBoundsOverlap(a, b) {
-    let aMinX = Infinity, aMaxX = -Infinity, aMinY = Infinity, aMaxY = -Infinity;
-    for (let i = 0, len = a.length; i < len; i += 1) {
-      const x = a[i][0], y = a[i][1];
-      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
-      if (x < aMinX) aMinX = x;
-      if (x > aMaxX) aMaxX = x;
-      if (y < aMinY) aMinY = y;
-      if (y > aMaxY) aMaxY = y;
-    }
-    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
-    for (let i = 0, len = b.length; i < len; i += 1) {
-      const x = b[i][0], y = b[i][1];
-      if (!(Number.isFinite(x) && Number.isFinite(y))) return true;
-      if (x < bMinX) bMinX = x;
-      if (x > bMaxX) bMaxX = x;
-      if (y < bMinY) bMinY = y;
-      if (y > bMaxY) bMaxY = y;
-    }
+  function polylinesBoundsOverlap(a, b, tolerance = 1e-6) {
+    const aBounds = cachedPolylinesBounds(a), bBounds = cachedPolylinesBounds(b);
+    if (!aBounds || !bBounds) return true;
     // Keep the exact 1e-6 EPSILON margin used by overlaps() in route-crossings.mjs
     // so tangent or nearly-touching rounded paths are never skipped.
-    return aMinX <= bMaxX + 1e-6 && bMinX <= aMaxX + 1e-6
-      && aMinY <= bMaxY + 1e-6 && bMinY <= aMaxY + 1e-6;
+    return aBounds.minX <= bBounds.maxX + tolerance && bBounds.minX <= aBounds.maxX + tolerance
+      && aBounds.minY <= bBounds.maxY + tolerance && bBounds.minY <= aBounds.maxY + tolerance;
   }
 
   function crossingPoints(points, other, limit = Infinity) {
@@ -1217,7 +1289,7 @@ export function createRouter(components, connections = [], {
     }, 0);
   }
 
-  function readabilityCost(conn, routed, resolvedRoutes) {
+  function readabilityCost(conn, routed, resolvedRoutes, bestCost = Infinity) {
     const points = routed.points;
     // Keep the established cost for approaching a shared endpoint with a
     // pinned label. Pricing the X here can leave two arrows on the same
@@ -1229,8 +1301,10 @@ export function createRouter(components, connections = [], {
     // one crossing must not justify an arbitrarily long perimeter excursion.
     const bendCostPx = 48;
     const crossingCostPx = 160;
-    return routeLength(points) + Math.max(0, points.length - 2) * bendCostPx
-      + crossingCount(conn, points, costPeers) * crossingCostPx;
+    const base = routeLength(points) + Math.max(0, points.length - 2) * bendCostPx;
+    // Crossing penalties are nonnegative and callers only accept strict gains.
+    if (base >= bestCost) return base;
+    return base + crossingCount(conn, points, costPeers) * crossingCostPx;
   }
 
   function computePath(conn, resolvedRoutes) {
@@ -1245,20 +1319,24 @@ export function createRouter(components, connections = [], {
 
     let firstFallback = null;
     const clearRoute = (endpointStubPx) => {
-      let firstClear = null;
-      for (const sides of candidateSidePairs(conn)) {
+      // The inferred pair is the unique zero-deviation choice. On an
+      // ordinary pass it cannot relocate labels, so defer sorting the
+      // remaining pairs until this first choice actually fails.
+      const tryFirst = !compactFanOutChannels && !sideFor && !preferredCandidates;
+      let pairs = tryFirst ? [inferredConnectionSides(conn)] : candidateSidePairs(conn);
+      for (let index = 0; index < pairs.length; index++) {
+        const sides = pairs[index];
         const geometry = connectionGeometry(conn, sides);
         // This pair cannot pass the port-spacing check. Keep the original
         // fallback, but save the shared grid budget for viable ports.
-        if (repairAutomaticPorts && firstFallback && geometry.crowded) continue;
-        const routed = routedForGeometry(conn, resolvedRoutes, geometry, endpointStubPx);
-        if (!firstFallback) firstFallback = { routed, sides };
-        if (routeIsClear(conn, routed, geometry, resolvedRoutes)) {
-          firstClear = { routed, sides };
-          break;
+        if (!(repairAutomaticPorts && firstFallback && geometry.crowded)) {
+          const routed = routedForGeometry(conn, resolvedRoutes, geometry, endpointStubPx);
+          if (!firstFallback) firstFallback = { routed, sides };
+          if (routeIsClear(conn, routed, geometry, resolvedRoutes)) return { routed, sides };
         }
+        if (tryFirst && index === 0) pairs = candidateSidePairs(conn);
       }
-      return firstClear;
+      return null;
     };
     // Reserved labels are a preference, not an obstacle. A route that has no
     // corridor around them, or that would have to detour far around them,
@@ -1336,12 +1414,12 @@ export function createRouter(components, connections = [], {
         pathCache, selectedSides, planningMetrics, state,
         options: {
           interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
-          readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+          readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification, spaciousLabels,
         },
         operations: {
           routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
           connectionGeometry, routedForGeometry, cachePath, candidateSidePairs, routeIsClear, crossingPoints,
-          crossingCount, readabilityCost, endpointSlotsClear,
+          crossingCount, readabilityCost, endpointSlotsClear, roundedRoute,
         },
       });
     }
@@ -1478,7 +1556,7 @@ export function createRouter(components, connections = [], {
             || !endpointSlotsClear([next], others, other => connectionSides(other), { points: before, sides })
             || !routeIsClear(conn, next, { from, to, ...sides }, others, [])
             || !roundedPathClearsComponents(next)) continue;
-        yield { points, d: roundedPath(points, 8) };
+        yield { points, d: roundedRoute(points) };
       }
     }
   }
@@ -1492,7 +1570,7 @@ export function createRouter(components, connections = [], {
     components, interiorSegmentPx, microSegmentPx, pathCache, selectedSides, incidentEndpoints,
     portSpacing, inferredSides, connectionGeometry, cachePath, candidateSidePairs, routeIsClear,
     routeClearsComponents, routeOverlapsResolved, roundedPathClearsComponents, crossingPoints,
-    routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor,
+    routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor, roundedRoute,
   });
 
   return { ports: automaticPorts, pathFor, connectionSides, inferredSides, connectionEndpointSide, routingMetrics,

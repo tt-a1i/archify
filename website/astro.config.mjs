@@ -1,9 +1,8 @@
 import { defineConfig } from 'astro/config';
-import react from '@astrojs/react';
-import tailwindcss from '@tailwindcss/vite';
 import { writeFileSync } from 'node:fs';
 import { siteTarget } from './scripts/site-target.mjs';
 import { publishSeo } from './scripts/publish-seo.mjs';
+import { archifyBrowserRendererPlugin } from './scripts/archify-vite-plugin.mjs';
 import { fileURLToPath } from 'node:url';
 
 const target = siteTarget();
@@ -28,6 +27,20 @@ export default defineConfig({
   publicDir: './.public',
   compressHTML: false,
   build: { format: 'file' },
-  integrations: [react(), publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
-  vite: { plugins: [tailwindcss()] },
+  integrations: [publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
+  vite: {
+    plugins: [archifyBrowserRendererPlugin()],
+    server: {
+      fs: {
+        allow: [
+          '.',
+          '../archify/renderers',
+          '../archify/story',
+          '../archify/scripts',
+          '../archify/assets',
+          '../archify/locales',
+        ],
+      },
+    },
+  },
 });

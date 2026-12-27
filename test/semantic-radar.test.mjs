@@ -6,12 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-semantic-radar-'));
 const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
+const pool = createSharedVisualBrowser(chromePath);
+test.after(() => pool.close());
 
 const CASES = {
   architecture: 'web-app.architecture.json',
@@ -88,28 +91,23 @@ async function loadArtifact(browser, artifactPath, { width = 1440, height = 900 
 }
 
 async function radarRects(browser, sessionId, setup) {
-  return evaluate(browser, sessionId, `(function () {
+  return evaluate(browser, sessionId, `(async function () {
     ${setup}
-    return new Promise(function (resolve) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          var radar = document.getElementById('overview-map').getBoundingClientRect();
-          var controls = document.querySelector('.diagram-nav').getBoundingClientRect();
-          var passport = document.getElementById('focus-chip');
-          var passportRect = passport && !passport.hidden ? passport.getBoundingClientRect() : null;
-          resolve({
-            radar: { left: radar.left, top: radar.top, right: radar.right, bottom: radar.bottom },
-            controls: { left: controls.left, top: controls.top, right: controls.right, bottom: controls.bottom },
-            passport: passportRect ? {
-              left: passportRect.left,
-              top: passportRect.top,
-              right: passportRect.right,
-              bottom: passportRect.bottom
-            } : null
-          });
-        });
-      });
-    });
+    await Archify.layoutStability.whenStable();
+    var radar = document.getElementById('overview-map').getBoundingClientRect();
+    var controls = document.querySelector('.diagram-nav').getBoundingClientRect();
+    var passport = document.getElementById('focus-chip');
+    var passportRect = passport && !passport.hidden ? passport.getBoundingClientRect() : null;
+    return {
+      radar: { left: radar.left, top: radar.top, right: radar.right, bottom: radar.bottom },
+      controls: { left: controls.left, top: controls.top, right: controls.right, bottom: controls.bottom },
+      passport: passportRect ? {
+        left: passportRect.left,
+        top: passportRect.top,
+        right: passportRect.right,
+        bottom: passportRect.bottom
+      } : null
+    };
   })()`, true);
 }
 
@@ -157,9 +155,9 @@ test('all typed renderers inherit one viewer-only Semantic Radar', () => {
     assert.match(html, /id="overview-map-expand"[^>]+aria-label="Open full semantic radar"/, mode);
     assert.match(html, /id="overview-map-feedback" role="status" aria-live="polite" hidden/, mode);
     assert.match(html, /id="btn-overview-map"[^>]+aria-label="Open semantic radar"[^>]+aria-expanded="false"[^>]+aria-controls="overview-map"/, mode);
-    assert.match(html, /Archify\.radar = \(function \(\)/, mode);
-    assert.match(html, /document\.createElementNS\(namespace, 'svg'\)/, mode);
-    assert.match(html, /mapSvg\.setAttribute\('aria-label', viewerText\('viewer\.radar\.nodes'\)\)/, mode);
+    assert.match(html, /Archify\.radar\s*=\s*\(function\s*\(\)/, mode);
+    assert.match(html, /document\.createElementNS\(namespace,\s*'svg'\)/, mode);
+    assert.match(html, /mapSvg\.setAttribute\('aria-label',\s*viewerText\('viewer\.radar\.nodes'\)\)/, mode);
     assert.match(html, /diagram\.querySelectorAll\('\[data-node-id\]'\)/, mode);
     assert.equal((html.match(/<svg\b/g) || []).length, 1, `${mode} keeps one static canonical SVG`);
     assert.doesNotMatch(canonicalSvg(html), /overview-map|Semantic radar|data-radar-node-id/, mode);
@@ -168,55 +166,56 @@ test('all typed renderers inherit one viewer-only Semantic Radar', () => {
 
 test('Semantic Radar derives semantic node bounds and focuses stable IDs', () => {
   const html = render('workflow', CASES.workflow);
-  assert.match(html, /box = node\.getBBox\(\)/);
-  assert.match(html, /rect\.setAttribute\('data-radar-node-id', id\)/);
-  assert.match(html, /rect\.setAttribute\('data-kind', node\.getAttribute\('data-node-kind'\) \|\| 'neutral'\)/);
-  assert.match(html, /rect\.setAttribute\('aria-label', viewerText\('viewer\.radar\.focus'/);
-  assert.match(html, /Archify\.focus\.set\(id, \{ toggle: false \}\)/);
-  assert.match(html, /Archify\.view\.reveal\(\[id\], \{ includeNeighbors: true, reason: 'radar' \}\)/);
+  assert.match(html, /box\s*=\s*node\.getBBox\(\)/);
+  assert.match(html, /rect\.setAttribute\('data-radar-node-id',\s*id\)/);
+  assert.match(html, /rect\.setAttribute\('data-kind',\s*node\.getAttribute\('data-node-kind'\)\s*\|\|\s*'neutral'\)/);
+  assert.match(html, /rect\.setAttribute\('aria-label',\s*viewerText\('viewer\.radar\.focus'/);
+  assert.match(html, /Archify\.focus\.set\(id,\s*\{\s*toggle:\s*false\s*\}\)/);
+  assert.match(html, /Archify\.view\.reveal\(\[id\],\s*\{\s*includeNeighbors:\s*true,\s*reason:\s*'radar'\s*\}\)/);
   assert.match(html, /function bringNodeIntoWindow\(node\)/);
-  assert.match(html, /window\.scrollY \+ rect\.top \+ rect\.height \/ 2 - window\.innerHeight \/ 2/);
+  assert.match(html, /window\.scrollY\s*\+\s*rect\.top\s*\+\s*rect\.height\s*\/\s*2\s*-\s*window\.innerHeight\s*\/\s*2/);
   assert.match(html, /data-radar-active/);
 });
 
 test('Semantic Radar tracks desktop camera and mobile contained scroll', () => {
   const html = render('sequence', CASES.sequence);
   assert.match(html, /function logicalViewport\(\)/);
-  assert.match(html, /x = viewBox\.x \+ container\.scrollLeft \/ metrics\.scale/);
-  assert.match(html, /var visible = Archify\.view\.logicalViewport\(\)/);
-  assert.match(html, /viewport\.setAttribute\('width', String\(visible\.width\)\)/);
+  assert.match(html, /x\s*=\s*viewBox\.x\s*\+\s*container\.scrollLeft\s*\/\s*metrics\.scale/);
+  assert.match(html, /var visible\s*=\s*Archify\.view\.logicalViewport\(\)/);
+  assert.match(html, /viewport\.setAttribute\('width',\s*String\(visible\.width\)\)/);
   assert.match(html, /viewerText\('viewer\.radar\.viewport\.width'/);
-  assert.match(html, /function centerAt\(logicalX, logicalY, options\)/);
-  assert.match(html, /minimumScale: 1\.5, instant: true/);
-  assert.match(html, /container\.scrollTo\(\{ left: mobileTarget, behavior: options\.instant \? 'auto' : 'smooth' \}\)/);
-  assert.match(html, /data-wide-diagram="true"\] \.overview-map/);
+  assert.match(html, /function centerAt\(logicalX,\s*logicalY,\s*options\)/);
+  assert.match(html, /minimumScale:\s*1\.5,\s*instant:\s*true/);
+  assert.match(html, /container\.scrollTo\(\{\s*left:\s*mobileTarget,\s*behavior:\s*options\.instant\s*\?\s*'auto'\s*:\s*'smooth'\s*\}\)/);
+  assert.match(html, /data-wide-diagram="true"\]\s*\.overview-map/);
   assert.match(html, /function updateDocking\(\)/);
-  assert.match(html, /chip\.style\.top = Math\.round\(top\) \+ 'px';[\s\S]+Archify\.radar\.sync\(\)/);
-  assert.match(html, /var navigation = container\.querySelector\('\.diagram-nav'\)/);
-  assert.match(html, /if \(controlRect\) bottom = Math\.min\(bottom, controlRect\.top - placementGap\)/);
-  assert.match(html, /hardBlockers: \[lensRect, controlRect, legendRect\]\.filter\(Boolean\)/);
+  assert.match(html, /chip\.style\.top\s*=\s*Math\.round\(top\)\s*\+\s*'px';[\s\S]+Archify\.radar\.sync\(\)/);
+  assert.match(html, /var navigation\s*=\s*container\.querySelector\('\.diagram-nav'\)/);
+  assert.match(html, /if\s*\(controlRect\)\s*bottom\s*=\s*Math\.min\(bottom,\s*controlRect\.top\s*-\s*placementGap\)/);
+  assert.match(html, /hardBlockers:\s*\[lensRect,\s*controlRect,\s*legendRect\]\.filter\(Boolean\)/);
   assert.match(html, /function cornerCandidates\(context\)/);
-  assert.match(html, /function nearbyCandidates\(context, reference\)/);
-  assert.match(html, /nearbyCandidates\(context, reference\)\.concat\(cornerCandidates\(context\)\)/);
-  assert.match(html, /var placementOptions = \{ softWeight: manualPosition \? 0 : 100 \}/);
-  assert.match(html, /manualPosition && positionIsValid\(manualPosition, context\)/);
-  assert.match(html, /panelHead\.addEventListener\('pointerdown', beginPanelDrag\)/);
-  assert.match(html, /surface\.addEventListener\('pointerdown',[\s\S]+viewportDrag = \{ pointerId: event\.pointerId \}/);
+  assert.match(html, /function nearbyCandidates\(context,\s*reference\)/);
+  assert.match(html, /nearbyCandidates\(context,\s*reference\)\.concat\(cornerCandidates\(context\)\)/);
+  assert.match(html, /var placementOptions\s*=\s*\{\s*softWeight:\s*manualPosition\s*\?\s*0\s*:\s*100\s*\}/);
+  assert.match(html, /manualPosition\s*&&\s*positionIsValid\(manualPosition,\s*context\)/);
+  assert.match(html, /panelHead\.addEventListener\('pointerdown',\s*beginPanelDrag\)/);
+  assert.match(html, /surface\.addEventListener\('pointerdown',[\s\S]+viewportDrag\s*=\s*\{\s*pointerId:\s*event\.pointerId\s*\}/);
   assert.match(html, /--archify-radar-top/);
   assert.match(html, /\.overview-map\[data-docked="true"\]/);
 });
 
 test('Semantic Radar keeps redundant accessible navigation and clean exports', () => {
   const html = render('architecture', CASES.architecture);
+  const radarSource = fs.readFileSync(path.join(skillRoot, '../viewer/semantic-radar.js'), 'utf8');
   assert.match(html, /Semantic radar \(M\)/);
-  assert.match(html, /e\.key === 'm' \|\| e\.key === 'M'/);
-  assert.match(html, /e\.key === 'Escape' && Archify\.radar\.isOpen\(\)/);
-  assert.match(html, /event\.key === 'ArrowLeft'[\s\S]+event\.key === 'ArrowRight'[\s\S]+event\.key === 'ArrowUp'[\s\S]+event\.key === 'ArrowDown'/);
-  assert.match(html, /node && \(event\.key === 'Enter' \|\| event\.key === ' '\)/);
-  assert.match(html, /\.overview-map-viewport \{[\s\S]*?pointer-events: none;/);
-  assert.match(html, /html\[data-embed="true"\] \.overview-map/);
+  assert.match(html, /e\.key\s*===\s*'m'\s*\|\|\s*e\.key\s*===\s*'M'/);
+  assert.match(html, /e\.key\s*===\s*'Escape'\s*&&\s*Archify\.radar\.isOpen\(\)/);
+  assert.match(html, /event\.key\s*===\s*'ArrowLeft'[\s\S]+event\.key\s*===\s*'ArrowRight'[\s\S]+event\.key\s*===\s*'ArrowUp'[\s\S]+event\.key\s*===\s*'ArrowDown'/);
+  assert.match(html, /node\s*&&\s*\(event\.key\s*===\s*'Enter'\s*\|\|\s*event\.key\s*===\s*' '\)/);
+  assert.match(html, /\.overview-map-viewport\s*\{[\s\S]*?pointer-events:\s*none/);
+  assert.match(html, /html\[data-embed="true"\]\s*\.overview-map/);
   assert.match(html, /class="overview-map no-print"/);
-  assert.match(html, /The radar is built at runtime so the checked artifact still contains[\s\S]+one canonical SVG block/);
+  assert.match(radarSource, /The radar is built at runtime so the checked artifact still contains[\s\S]+one canonical SVG block/);
   assert.doesNotMatch(canonicalSvg(html), /overview-map-node|overview-map-viewport/);
 });
 
@@ -229,7 +228,7 @@ test('Semantic Radar stays above the measured MAP control strip', {
     path.join(skillRoot, 'examples', CASES.architecture),
     artifact,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, artifact, { width: 1440, height: 900 });
     const rects = await radarRects(browser, sessionId, `
@@ -257,7 +256,7 @@ test('Semantic Radar avoids an expanded mobile Passport without hiding a collisi
     pinnedArchitectureInput('radar-mobile-passport.json'),
     artifact,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, artifact, { width: 390, height: 600 });
     const state = await evaluate(browser, sessionId, `(function () {
@@ -356,7 +355,7 @@ test('Semantic Radar reports a consistent unavailable state and recovers when sp
     pinnedArchitectureInput('radar-unavailable.json'),
     artifact,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, artifact, { width: 390, height: 300 });
     const unavailable = await evaluate(browser, sessionId, `(function () {
@@ -453,13 +452,16 @@ test('Semantic Radar automatically avoids a tall Semantic Passport', {
     input,
     artifact,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, artifact, { width: 1200, height: 700 });
     const rects = await radarRects(browser, sessionId, `
       var container = document.querySelector('.diagram-container');
       window.scrollTo(0, Math.max(0, container.offsetTop));
       Archify.focus.set('hub', { toggle: false });
+      // Scrolling lifts the navigation dock on a separate frame. Open against
+      // its final bounds so the drag target is valid when the pointer moves.
+      await Archify.layoutStability.whenStable();
       Archify.radar.open();
     `);
     assert.ok(rects.passport, JSON.stringify(rects, null, 2));
@@ -515,7 +517,7 @@ test('Semantic Radar titlebar drag persists while surface drag still pans the di
     path.join(skillRoot, 'examples', CASES.architecture),
     artifact,
   ]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, artifact, { width: 1440, height: 900 });
     const geometry = await evaluate(browser, sessionId, `(async function () {
@@ -652,7 +654,7 @@ test('closing a pending Radar request prevents retry and reflow from reopening i
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
   render('architecture', CASES.architecture);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, path.join(tmp, 'architecture.html'), { width: 390, height: 300 });
     const transition = await evaluate(browser, sessionId, `(function () {
@@ -695,7 +697,7 @@ test('Radar reflects camera viewport, status and Focus activity through normal c
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
   render('architecture', CASES.architecture);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const browser = await pool.acquire();
   try {
     const sessionId = await loadArtifact(browser, path.join(tmp, 'architecture.html'));
     await browser.cdp.send('Emulation.setEmulatedMedia', { features: [

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
-import { verifyRepositoryEvidence } from '../renderers/shared/repository-evidence.mjs';
+import { spawnRepositoryGit, verifyRepositoryEvidence } from '../renderers/shared/repository-evidence.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 import { chartFromData, compileExplainerChart } from './charts.mjs';
+import { isSafeRelativeLink } from './inline.mjs';
 
 const MAX_CODE_BYTES = 16 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -68,8 +68,11 @@ function safePath(document, value, pointer, component) {
   return value;
 }
 
+// Ignore inherited Git overrides for every operation on this checkout.
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+
 function gitBytes(document, repoRoot, args, pointer, limit = MAX_CODE_BYTES) {
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], { maxBuffer: limit });
+  const result = spawnRepositoryGit(repoRoot, args, { gitEnv, maxBuffer: limit });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length > limit) {
     fail(document, pointer, 'source', 'source-read', 'The pinned repository resource could not be read within the size limit.',
       'Use an available, readable source file smaller than 16 MiB.');
@@ -201,8 +204,14 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
     if (entry.url) {
       let url; try { url = new URL(entry.url); } catch {}
-      if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || /[\u0000-\u0020\u007f]/.test(entry.url)) fail(context, `${pointer}/url`, 'source', 'source-url',
-        'Source links require credential-free HTTP(S) URLs.', 'Use https://example.com/article.');
+      const allowRelativeLinks = document.meta?.allow_relative_links === true;
+      const safeWeb = url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !/[\u0000-\u0020\u007f]/.test(entry.url);
+      const safeLocal = allowRelativeLinks && isSafeRelativeLink(entry.url);
+      if (!safeWeb && !safeLocal) fail(context, `${pointer}/url`, 'source', 'source-url',
+        allowRelativeLinks
+          ? 'Source links require credential-free HTTP(S) URLs or safe relative .html/.md/.svg paths.'
+          : 'Source links require credential-free HTTP(S) URLs.',
+        allowRelativeLinks ? 'Use ./subpage.html or https://example.com/article.' : 'Use https://example.com/article.');
     }
     sources[entry.id] = Object.freeze({id:entry.id,title:entry.title,...(entry.url?{url:entry.url}:{}),...(entry.path?{path:entry.path}:{}),...(entry.lines?{lines:[...entry.lines]}:{}),...(entry.revision?{revision:entry.revision}:{})});
     if (codeIds.has(entry.id)) {
@@ -211,16 +220,25 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
   }
 
-  // Reuse the base64 payload already kept by dependencies without retaining a second full-file buffer.
+  function verifySources(repository, references) {
+    return verifyRepositoryEvidence('architecture', { meta: { repository }, components: references.map(({ entry }) => ({
+      id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }],
+    })) }, repoRoot, { gitEnv });
+  }
+
+  // The pinned file is read once per object (and credential-scanned in full
+  // before any excerpt is taken), but only the cited line range is frozen:
+  // a shared page must never carry whole unreferenced source files.
   const frozenFiles = new Map();
   function readPinnedBytes(object, index) {
-    const frozen = frozenFiles.get(object);
-    return frozen ? Buffer.from(frozen.contentBase64, 'base64')
-      : gitBytes(context, repoRoot, ['show', object], `/sources/${index}`);
-  }
-  function freezePinnedBytes(object, bytes) {
-    if (!frozenFiles.has(object)) frozenFiles.set(object, digest(bytes));
+    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', '--no-textconv', object], `/sources/${index}`));
     return frozenFiles.get(object);
+  }
+  const frozenExcerpts = new Map();
+  function freezeExcerpt(object, lines, excerpt) {
+    const key = `${object}:${lines[0]}-${lines[1]}`;
+    if (!frozenExcerpts.has(key)) frozenExcerpts.set(key, digest(Buffer.from(excerpt, 'utf8')));
+    return frozenExcerpts.get(key);
   }
 
   let repository = null;
@@ -232,9 +250,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
     let verified;
     try {
-      verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: repositorySources.map(({ entry }) => ({
-        id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }],
-      })) }, repoRoot);
+      verified = verifySources(metadata, repositorySources);
     } catch (error) {
       const original = error.archifyDiagnostics?.[0];
       const match = original?.subject?.path?.match(/^\/components\/(\d+)/);
@@ -257,9 +273,10 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     repository = Object.freeze({ ...verified.repository });
     for (const { entry, index } of repositorySources) {
       const reference = verified.nodes[entry.id][0];
+      const resolvedUrl = reference.href || entry.url;
       const result = { id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }),
         revision: repository.revision, path: reference.path, lines: Object.freeze([...entry.lines]),
-        ...(reference.href ? { url: reference.href } : {}) };
+        ...(resolvedUrl ? { url: resolvedUrl } : {}) };
       if (codeIds.has(entry.id)) {
         const object = `${repository.revision}:${entry.path}`;
         const bytes = readPinnedBytes(object, index);
@@ -270,7 +287,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
           'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source file without secrets.');
         result.text = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
-        const frozen = freezePinnedBytes(object, bytes);
+  const frozen = freezeExcerpt(object, entry.lines, result.text);
         Object.assign(result, { sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: repository.revision, ...frozen }));
       }
@@ -287,15 +304,17 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
       try {
         // Keep the plain citation if this checkout would supply another commit’s excerpt.
         if (quality === 'showcase' && entry.revision && entry.revision.toLowerCase() !== String(metadata?.revision || '').toLowerCase()) continue;
-        const verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: [{ id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }] }] }, repoRoot);
+        const verified = verifySources(metadata, [{ entry }]);
         const reference = verified.nodes[entry.id][0];
         const object = `${verified.repository.revision}:${entry.path}`;
         const bytes = readPinnedBytes(object, index);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
-        const frozen = freezePinnedBytes(object, bytes);
+      const excerpt = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
+      const frozen = freezeExcerpt(object, entry.lines, excerpt);
+        const resolvedUrl = reference.href || entry.url;
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
-          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n'), sha256: frozen.sha256, bytes: frozen.bytes });
+          lines: Object.freeze([...entry.lines]), ...(resolvedUrl ? { url: resolvedUrl } : {}), text: excerpt, sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));
         repository ||= Object.freeze({ ...verified.repository });
       } catch {}
@@ -356,9 +375,16 @@ export function validateRetainedExplainerCharts(document, {
     }
     const bytes = Buffer.from(frozen.contentBase64, 'base64');
     const relative = frozen.path || block.data.path;
-    let built;
-    try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
-    const chart = built.error ? built : compileExplainerChart(built.text);
+    let chart;
+    if (frozen.series === true) {
+      // A trimmed page binds the chart to its plotted series, not the raw
+      // data file: the frozen bytes are already the Mermaid series text.
+      chart = compileExplainerChart(bytes.toString('utf8'));
+    } else {
+      let built;
+      try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
+      chart = built.error ? built : compileExplainerChart(built.text);
+    }
     if (chart.error) {
       try {
         fail(context, pointer, 'chart', 'chart-data', chart.error, chart.fix || CHART_EXAMPLE);

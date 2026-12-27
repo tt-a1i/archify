@@ -23,9 +23,9 @@ function read(relativePath) {
 }
 
 function switcherAgents() {
-  const start = read('docs/start.html');
+  const start = read('website/src/scripts/start.js');
   const known = start.match(/KNOWN_AGENTS = new Set\(\[([^\]]+)\]\)/);
-  assert.ok(known, 'start page must name its switcher agents');
+  assert.ok(known, 'start script must name its switcher agents');
   return [...known[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
 }
 
@@ -36,8 +36,6 @@ function withoutDetails(markdown) {
 test('llms.txt states the package version and the bounded install', () => {
   const version = JSON.parse(read('archify/package.json')).version;
   const root = read('llms.txt');
-  const site = read('docs/llms.txt');
-  assert.equal(site, root);
   assert.match(root, new RegExp(`^Version: ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
   assert.match(root, /https:\/\/github\.com\/tt-a1i\/archify/);
   assert.match(root, /https:\/\/archify\.si/);
@@ -82,4 +80,12 @@ test('localized quick starts show the agent prompt and non-interactive flags', (
     assert.ok(readme.includes(graph), `${filename}: contributors graph link is missing`);
     assert.ok(readme.includes(thanks), `${filename}: thank-you line is missing`);
   }
+});
+
+test('llms.txt documents the GitHub source fallback after the primary discovery command', () => {
+  const root = read('llms.txt');
+  const fallback = 'npx -y skills add tt-a1i/archify --list --full-depth';
+  assert.ok(root.includes(fallback), 'the bounded brief must document the GitHub source fallback');
+  assert.ok(root.indexOf(fallback) > root.indexOf(discovery), 'the fallback must follow the primary discovery command');
+  assert.match(root, /times out or does not list both skills/, 'the fallback must also cover a primary listing without both skills');
 });

@@ -29,6 +29,18 @@ test('semantic relationship labels are preserved and deletion is not a geometry 
   }
 });
 
+test('Class authoring and renderer guidance agree on automatic first drafts and complete placement when pinned', () => {
+  const readme = fs.readFileSync(path.join(skillRoot, 'renderers/class/README.md'), 'utf8');
+  const contract = authoringContract.split('### Class')[1].split('### Timeline')[0];
+  for (const guidance of [contract, readme.split('## Layout')[1]]) {
+    const text = guidance.replace(/\s+/g, ' ');
+    assert.match(text, /first draft[^.]*omit[^.]*`row`[^.]*`col`[^.]*`pos`[^.]*every type/i);
+    assert.match(text, /pin[^.]*`row` and `col`[^.]*or[^.]*`pos`[^.]*every type/i);
+  }
+  assert.match(contract, /`parameters`[^.]*string/);
+  assert.match(contract, /`returns`/);
+});
+
 test('deployment ownership stays explicit, fact-backed, and cannot be removed to pass', () => {
   assert.match(authoringDefaults, /`meta\.engineering_profile` for an ordinary system overview/);
   assert.match(authoringDefaults, /engineering profile\]\(authoring-contract\.md#engineering-profile-default\)/);

@@ -1,0 +1,955 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { readingArea } from '../archify/renderers/architecture/architecture-reading.mjs';
+import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { architectureGraph, packedFrameRanks } from '../archify/renderers/architecture/component-ranks.mjs';
+import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
+import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
+import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
+import {
+  polylineSegments, rectsOverlap, segmentIntersectsRect, segmentRectClearance,
+} from '../archify/renderers/shared/geometry.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import {
+  baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth,
+} from '../archify/renderers/architecture/layered-text.mjs';
+import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { layout, assertNoCrossings, layoutInOrders, readingHeight, renderShowcase } from './helpers/architecture-layers.mjs';
+
+test('two callers enter a server above its services, with stores below and captions on their own runs', async t => {
+  const stores = ['store', 'cache', 'files', 'mail', 'push'];
+  const { cards, boundaries: [frame], components, connections } = await layout(t, [
+    ['frontend', ['client', 'author']],
+    ['backend', ['gateway', 'api', 'socket', 'handler', 'events'], 'Server process'],
+    ['database', stores],
+  ], [
+    ['client', 'gateway'], ['author', 'gateway'], ['gateway', 'api'], ['gateway', 'socket'],
+    ['gateway', 'handler'], ['gateway', 'events'], ['api', 'handler'], ['handler', 'events'],
+    ['events', 'socket'], ['handler', 'store'], ['handler', 'cache'], ['handler', 'files'],
+    ['events', 'mail'], ['events', 'push'],
+  ]);
+  for (const id of ['client', 'author']) assert.ok(cards[id].y + cards[id].height < frame.y);
+  for (const id of stores) assert.ok(cards[id].y > frame.y + frame.height);
+  assert.ok(cards.gateway.y < cards.handler.y);
+  assert.ok(new Set(frame.wraps.map(id => cards[id].x)).size >= 2);
+  assert.ok(components.every(c => c.height === cards.gateway.height && c.width === cards.gateway.width));
+  for (const { points, labelAt: [x, y], from, to } of connections) {
+    const adjacent = points.slice(1).some(([u, v], i) => {
+      const [a, b] = points[i];
+      return x >= Math.min(a, u) - 8 && x <= Math.max(a, u) + 8 && y >= Math.min(b, v) - 8 && y <= Math.max(b, v) + 8;
+    });
+    assert.ok(adjacent, from + ' to ' + to);
+  }
+});
+
+test('an external gateway stays next to its caller and forwards directly into the service group', async t => {
+  const emphasis = { variant: 'emphasis' };
+  const { cards, connections: [request, forward], boundaries: [runtime, stores] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['proxy']], ['external', ['files', 'access', 'audit', 'notify']],
+    ['backend', ['api', 'queue', 'indexer', 'jobs', 'manager'], 'Runtime'],
+    ['database', ['catalog', 'cache', 'reports', 'events'], 'Stores'],
+  ], [
+    ['client', 'proxy', emphasis], ['proxy', 'api', emphasis], ['client', 'files'], ['proxy', 'files'],
+    ['proxy', 'access'], ['access', 'events'], ['api', 'files'], ['api', 'audit'], ['api', 'catalog'],
+    ['api', 'cache'], ['api', 'queue'], ['queue', 'indexer'], ['queue', 'jobs'], ['jobs', 'reports'],
+    ['indexer', 'catalog'], ['jobs', 'catalog'], ['manager', 'api'], ['manager', 'jobs'],
+    ['jobs', 'notify'], ['jobs', 'audit'],
+  ]);
+  assert.ok(cards.client.y + cards.client.height < cards.proxy.y);
+  assert.ok(cards.proxy.x + cards.proxy.width < runtime.x);
+  assert.ok(runtime.y + runtime.height < stores.y);
+  assert.equal(request.points.length, 2);
+  assert.ok(forward.points.length <= 3);
+});
+
+function legendRowCount(svg) {
+  return new Set([...svg.matchAll(/data-legend-baseline="([^"]+)"/g)].map(m => m[1])).size;
+}
+
+test('an entry chain and several local callers fit beside a framed service tree', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox: [width, height], connections } = await layout(t, [
+    ['frontend', ['client', 'relay']],
+    ['backend', ['bridge', 'web', 'cli', 'api', 'bot', 'jobs', 'queue', 'db'], 'Runtime'],
+  ], [
+    ['client', 'relay'], ['relay', 'bridge'], ['bridge', 'api'], ['web', 'api', main], ['cli', 'api'],
+    ['bot', 'api'], ['api', 'jobs', main], ['jobs', 'queue', main], ['jobs', 'db', main],
+  ]);
+  assert.ok(width > height && height <= 740, `${width} × ${height}`);
+  assertNoCrossings(connections);
+});
+
+test('a narrow tree with independent callers fits across the screen with one legend row', async t => {
+  const { nodes, edges, viewBox: [width, height], svg } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Shared access', quality_profile: 'showcase' },
+    components: [
+      ['web', 'frontend'], ['bot', 'external'], ['http'], ['rpc'], ['access', 'security'],
+      ['search'], ['roles', 'database'], ['catalog', 'database'],
+    ].map(([id, type = 'backend']) => ({ id, type, label: id, sublabel: 'Read data' })),
+    boundaries: [
+      { kind: 'region', label: 'Application server', wraps: ['http', 'rpc', 'access', 'search'] },
+      { kind: 'region', label: 'Storage', wraps: ['roles', 'catalog'] },
+    ],
+    connections: [
+      ['web', 'http'], ['bot', 'rpc'], ['http', 'access'], ['rpc', 'access'],
+      ['access', 'roles'], ['access', 'search'], ['search', 'catalog'],
+    ].map(([from, to]) => ({ from, to, label: 'Request' })),
+  });
+  assert.ok(width > height && height <= 820 - 160, `${width} × ${height}`);
+  const x = id => nodes.find(n => n.id === id).x;
+  assert.ok(x('web') < x('http') && x('bot') < x('rpc') && x('search') < x('catalog'));
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
+test('an upstream asset, framed callers and a dense service tier fit with their shared store', async t => {
+  const callers = ['app', 'bot'];
+  const services = ['api', 'rpc', 'policy', 'write', 'query', 'export'];
+  const main = { variant: 'emphasis' };
+  const connections = [
+    ['assets', 'app'], ['app', 'api', main], ['api', 'app'], ['bot', 'rpc'], ['rpc', 'bot'],
+    ['api', 'policy'], ['rpc', 'policy'], ['api', 'write', main], ['rpc', 'write'],
+    ['write', 'store', main], ['policy', 'store'], ['api', 'query'], ['rpc', 'query'],
+    ['query', 'store'], ['export', 'query'], ['export', 'policy'], ['app', 'export'],
+  ].map(([from, to, options]) => ({ from, to, label: 'Request', ...options }));
+  const { nodes, edges, viewBox: [width, height], svg, composition } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Shared services', quality_profile: 'showcase' },
+    components: ['assets', ...callers, ...services, 'store'].map(id => ({
+      id, type: id === 'store' ? 'database' : callers.includes(id) ? 'frontend' : 'backend',
+      label: id, sublabel: 'Read data',
+    })),
+    boundaries: [
+      { kind: 'region', label: 'Clients', wraps: callers },
+      { kind: 'region', label: 'Service runtime', wraps: services },
+    ],
+    connections,
+  });
+  assert.deepEqual(edges.map(e => [e.from, e.to, e.label]), connections.map(e => [e.from, e.to, e.label]));
+  assert.ok(width > height && width <= 1440 && height <= 720, `${width} × ${height}`);
+  assert.equal(legendRowCount(svg), 1);
+  const runtime = nodes.filter(n => services.includes(n.id));
+  assert.deepEqual(['x', 'y'].map(axis => new Set(runtime.map(n => n[axis])).size).sort(), [2, 3]);
+  const badges = [...svg.matchAll(/<rect data-graph-role="structural-frame-label-mask" x="([^"]+)" y="([^"]+)"/g)];
+  for (const frame of [runtime, nodes.filter(n => callers.includes(n.id))]) {
+    const x = Math.min(...frame.map(n => n.x)), y = Math.min(...frame.map(n => n.y));
+    assert.ok(badges.some(([, left, top]) => left < x && x - left <= 30 && top < y && y - top <= 30),
+      'each frame keeps its title at the upper left');
+  }
+  // Drop the asset leaf and contract the client frame. The resulting
+  // bipartite graph has 14 distinct links on eight vertices, two over
+  // the planar limit of 2V - 4.
+  const { properCrossings, resolvedCrossovers } = composition.metrics;
+  assert.ok(properCrossings + resolvedCrossovers <= 2, 'avoid crossing the whole service tier');
+});
+
+test('a wrapped legend can justify a wider layout even for a short service tree', async t => {
+  const { svg, edges } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Lookup', quality_profile: 'showcase', legend: { mode: 'all' } },
+    components: [
+      ['cli', 'frontend'], ['api', 'backend'], ['auth', 'security'], ['file', 'database'], ['filter', 'external'],
+    ].map(([id, type]) => ({ id, type, label: id, sublabel: 'Service' })),
+    connections: [['cli', 'api'], ['api', 'auth'], ['api', 'file'], ['api', 'filter']]
+      .map(([from, to]) => ({ from, to, label: 'Read' })),
+  });
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
+test('a branch with a shared state and a reply uses the middle columns for work', async t => {
+  const main = { variant: 'emphasis' };
+  const { components, connections, viewBox: [width, height] } = await layout(t, [
+    ['frontend', ['user', 'app']], ['backend', ['read', 'parse', 'plan', 'verify', 'apply']],
+    ['external', ['cache', 'export']], ['database', ['log', 'state'], 'Stored records'],
+  ], [
+    ['user', 'app', main], ['app', 'read', main], ['read', 'parse', main], ['parse', 'state', main],
+    ['app', 'plan', main], ['plan', 'verify', main], ['verify', 'apply', main], ['apply', 'export', main],
+    ['apply', 'cache'], ['apply', 'log'], ['apply', 'state', main], ['state', 'apply'],
+  ], ['Load', 'Process', 'Save']);
+  assertNoCrossings(connections);
+  assert.ok(height <= 740 && width > height);
+  assert.ok(components.some(c => c.x > width / 4 && c.x + c.width < 3 * width / 4 && c.y > height / 4
+    && c.y + c.height < 3 * height / 4));
+  for (const { from, to, points } of connections) {
+    const hasReply = connections.some(edge => edge.from === to && edge.to === from);
+    assert.ok(points.length <= (hasReply ? 2 : 4), from + ' to ' + to);
+    for (const { start, end } of polylineSegments(points)) {
+      assert.ok(Math.abs(end[0] - start[0]) < width / 2 && Math.abs(end[1] - start[1]) < height / 2);
+    }
+  }
+});
+
+test('a return to the main caller keeps the entry on the left and the runtime path clear', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, components, connections } = await layout(t, [
+    ['frontend', ['app', 'bot']], ['backend', ['jobs', 'pool', 'join'], 'Batch service'],
+    ['backend', ['session', 'proxy', 'worker', 'report']], ['database', ['disk'], 'Storage'],
+  ], [
+    ['app', 'jobs', main], ['bot', 'jobs'], ['app', 'session'], ['session', 'proxy'],
+    ['jobs', 'pool', main], ['pool', 'proxy', main], ['proxy', 'worker', main], ['worker', 'proxy'],
+    ['proxy', 'pool'], ['pool', 'join', main], ['join', 'report', main], ['report', 'disk', main], ['join', 'app'],
+  ], ['Request', 'Process', 'Save']);
+  assert.equal(cards.app.x, Math.min(...components.map(c => c.x)));
+  assert.ok(cards.app.x < cards.jobs.x);
+  assertNoCrossings(connections);
+  for (const edge of connections.filter(c => ['pool', 'join', 'report'].includes(c.to) && c.variant === 'emphasis')) {
+    assert.ok(edge.points.length <= 3, edge.from + ' to ' + edge.to);
+  }
+});
+
+test('a store shared by callers and a service sits clear of the service feedback loop', async t => {
+  const main = { variant: 'emphasis' };
+  const { connections, viewBox } = await layout(t, [
+    ['frontend', ['web', 'cli'], 'Clients'], ['backend', ['api', 'run', 'events', 'view', 'worker'], 'Services'],
+    ['database', ['data', 'repo'], 'Storage'], ['external', ['shell']],
+  ], [
+    ['web', 'api', main], ['web', 'run'], ['cli', 'api'], ['cli', 'data'], ['api', 'repo'],
+    ['api', 'data', main], ['api', 'events', main], ['api', 'view'], ['data', 'view'],
+    ['view', 'events', main], ['events', 'web', main], ['run', 'worker'], ['run', 'shell'],
+  ], ['Request', 'Create', 'Read']);
+  assertNoCrossings(connections);
+  assert.ok(viewBox[1] <= 740);
+});
+
+test('parallel entry chains leave room for the service branches and legend on a laptop', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox: [width, height], connections } = await layout(t, [
+    ['frontend', ['app', 'proxy', 'admin', 'prefs']], ['backend', ['api', 'read', 'parse', 'fallback', 'view'], 'Service'],
+  ], [
+    ['app', 'proxy', main], ['proxy', 'api', main], ['admin', 'prefs'], ['prefs', 'api'], ['api', 'read', main],
+    ['read', 'parse', main], ['read', 'fallback'], ['parse', 'view', main], ['parse', 'fallback'], ['fallback', 'view'],
+  ], ['Read', 'Submit', 'Update']);
+  assert.ok(width > height && height <= 820 - 160, `${width} × ${height}`);
+  assertNoCrossings(connections);
+});
+
+test('a shared preference and a second handler stay clear of each other below the entry chain', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, viewBox: [width, height] } = await layout(t, [
+    ['external', ['file', 'opener']], ['frontend', ['host'], 'Host'],
+    ['database', ['prefs']], ['frontend', ['icon'], 'Icon service'],
+    ['backend', ['preview', 'read', 'lookup', 'parse', 'document', 'draw'], 'Preview service'],
+  ], [
+    ['file', 'opener', main], ['opener', 'preview', main], ['opener', 'icon'],
+    ['host', 'prefs'], ['prefs', 'icon'], ['prefs', 'preview'],
+    ['preview', 'read', main], ['read', 'lookup', main], ['lookup', 'parse', main],
+    ['lookup', 'document'], ['parse', 'document', main], ['document', 'draw', main],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(width > height && height <= 740, `${width} × ${height}`);
+  const entry = [cards.file, cards.opener, cards.preview, cards.read];
+  assert.ok(entry.every((card, i) => card.y === entry[0].y && (!i || card.x > entry[i - 1].x)));
+});
+
+test('two entry points can reach both branches of a shared store without crossing', async t => {
+  const { viewBox: [width, height], connections, labels, cards } = await layout(t, [
+    ['frontend', ['web', 'cli']], ['backend', ['api', 'rpc', 'auth', 'core'], 'Services'], ['database', ['data']],
+  ], [
+    ['web', 'api'], ['cli', 'rpc'], ['api', 'auth'], ['rpc', 'auth'],
+    ['api', 'core'], ['rpc', 'core'], ['auth', 'data'], ['core', 'data'],
+  ], ['Load data', 'Request', 'Validate', 'Read']);
+  assert.ok(width > height);
+  assertNoCrossings(connections);
+  assert.equal(cards.data.y, (cards.auth.y + cards.core.y) / 2);
+  assert.ok(labels.every((a, i) => labels.slice(i + 1).every(b => !rectsOverlap(a, b, 10))));
+});
+
+test('a service frame with more loose peers than two side columns can hold fits in four rows', async t => {
+  const main = { variant: 'emphasis' };
+  const { components, connections, viewBox: [width, height] } = await layoutInOrders(t, [
+    ['frontend', ['shell']], ['external', ['feed', 'history', 'trigger', 'worker']],
+    ['backend', ['scan', 'decode', 'merge', 'extract', 'query', 'server']],
+    ['database', ['records', 'index', 'cache'], 'Records'],
+  ], [
+    ['trigger', 'scan'], ['shell', 'scan', main], ['feed', 'decode', main], ['scan', 'decode'],
+    ['history', 'scan', main], ['scan', 'merge', main], ['decode', 'merge', main], ['merge', 'records', main],
+    ['merge', 'index'], ['shell', 'extract'], ['records', 'extract', main], ['extract', 'worker', main],
+    ['worker', 'extract'], ['extract', 'cache', main], ['cache', 'trigger'], ['shell', 'query'],
+    ['server', 'query'], ['history', 'query'], ['records', 'query'], ['index', 'query'],
+  ], { shuffle: true });
+  assert.ok(width > height && height <= readingArea.height);
+  assert.ok(new Set(components.map(c => c.y)).size <= 4);
+  assert.equal(connections.find(c => c.to === 'trigger').points.length, 2);
+  for (const { points, from, to } of connections) {
+    const length = points.slice(1).reduce((sum, [x, y], i) =>
+      sum + Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]), 0);
+    assert.ok(length < width / 2, from + ' to ' + to + ' takes a perimeter detour');
+  }
+});
+
+test('a source frame stays above its shared gateway even when one client receives updates', async t => {
+  const main = { variant: 'emphasis' };
+  const groups = [
+    ['frontend', ['shell', 'browser'], 'Clients'], ['backend', ['policy', 'runner'], 'Tasks'],
+    ['backend', ['session', 'router', 'manager', 'jobs', 'events']], ['external', ['inference', 'store']],
+  ];
+  const links = [
+    ['shell', 'session'], ['browser', 'session'], ['session', 'router', main], ['session', 'inference'],
+    ['router', 'manager', main], ['manager', 'policy'], ['jobs', 'policy'],
+    ['policy', 'runner', main], ['runner', 'inference'], ['jobs', 'store'], ['manager', 'events'],
+    ['jobs', 'events'], ['events', 'browser'],
+  ];
+  const { cards, components, boundaries: [entry, tasks], pairs } = await layoutInOrders(t, groups,
+    [...links, ['router', 'jobs']], { shuffle: true, crossings: 1 });
+  assert.equal(cards.shell.y, Math.min(...components.map(c => c.y)));
+  assert.equal(cards.browser.y, cards.shell.y);
+  assert.ok(entry.y + entry.height < cards.session.y && cards.manager.y < tasks.y);
+  assert.ok(cards.session.y === cards.router.y && cards.session.x < cards.router.x);
+  // Session, manager and jobs reach router, policy and events through
+  // disjoint paths (via inference/runner and browser), a K3,3 subdivision.
+  const [[a, b]] = pairs;
+  assert.ok([a, b].every(c => c.variant !== 'emphasis' && c.to !== 'policy' && c.to !== 'browser'));
+
+  // With an independent job source the graph is planar.
+  const separate = await layout(t, groups, links, ['Request']);
+  assertNoCrossings(separate.connections);
+  assert.equal(separate.cards.jobs.y, separate.cards.shell.y);
+  assert.ok(separate.cards.session.y <= separate.cards.router.y);
+});
+
+function localJobs() {
+  const main = { variant: 'emphasis' };
+  const frames = [
+    ['Clients', ['desk', 'sync']], ['Services', ['api', 'run', 'events', 'local']],
+    ['Storage', ['data']], ['Tools', ['repo', 'shell']],
+  ];
+  return {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Local jobs', quality_profile: 'showcase' },
+    components: frames.flatMap(([, ids]) => ids.map(id => ({ id, type: 'backend', label: id, sublabel: 'Local' }))),
+    boundaries: frames.map(([label, wraps]) => ({ kind: 'region', label, wraps })),
+    connections: [
+      ['desk', 'sync', '看板变更'], ['sync', 'api', '保存与冲突重读'], ['desk', 'run', '启动会话', main],
+      ['run', 'local', '选择原生代理', main], ['run', 'shell', '命令可用'], ['api', 'repo', '准备工作树'],
+      ['api', 'data', '校验版本并写入'], ['api', 'events', '保存成功'], ['events', 'sync', '推送快照'],
+      ['local', 'events', '会话摘要'], ['desk', 'api', '请求任务目录'],
+    ].map(([from, to, label, style]) => ({ from, to, label, ...style })),
+  };
+}
+
+test('a cheaper interleaved order cannot discard the best contiguous sibling tier', () => {
+  const ranks = packedFrameRanks(architectureGraph(localJobs()), 4);
+  assert.ok(ranks);
+  const sinks = ranks.find(row => row.some(n => n.id === 'data'));
+  const peers = sinks.filter(n => n.frame.label === 'Tools');
+  assert.equal(peers.length, 2);
+  assert.equal(sinks.indexOf(peers[1]) - sinks.indexOf(peers[0]), 1);
+});
+
+test('a shortcut past a busy service row fits above the legend without cutting through the return path', async t => {
+  const { viewBox, composition, nodes } = await renderShowcase(t, localJobs());
+  assert.ok(viewBox[1] <= 900 - 160);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  const sinks = nodes.filter(n => ['data', 'repo', 'shell'].includes(n.id));
+  assert.equal(new Set(sinks.map(n => n.y)).size, 1);
+});
+
+test('in separate tiers the service approaches clear the outside wall and bypass the unrelated storage frame', () => {
+  const arch = localJobs();
+  const [, build] = layeredPlans(arch).find(([name]) => name === 'tiers-4-2');
+  const prepared = build();
+  assert.ok(prepared);
+  const plan = compileArchitecture(arch, { prepared, discoverFixes: false });
+  plan.validateArchitecture();
+  const { boundaries: [, services, storage], connections } = plan.buildLayoutReport();
+  for (const edge of connections.filter(c => c.from === 'sync' || c.to === 'repo')) {
+    const verticals = polylineSegments(edge.points).filter(s => s.start[0] === s.end[0]);
+    assert.ok(verticals.length);
+    for (const segment of verticals) {
+      assert.ok(segment.start[0] >= services.x + services.width + 16);
+      assert.ok(segmentRectClearance(segment, storage) >= 16);
+    }
+  }
+});
+
+test('a labeled bypass between two outside cards stays outside the peer frame', () => {
+  const plan = compileArchitecture({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Bypass', quality_profile: 'showcase', viewBox: [740, 760] },
+    components: [['Client', 320, 78], ['Peer', 262, 234], ['Service', 250, 558]].map(([label, x, y]) =>
+      ({ id: label.toLowerCase(), label, type: 'backend', pos: [x, y], size: [120, 60] })),
+    boundaries: [{ kind: 'region', label: 'Peers', wraps: ['peer'] }],
+    connections: [{ from: 'client', to: 'service', label: 'Connect' }],
+  });
+  plan.validateArchitecture();
+  const { boundaries: [frame] } = plan.buildLayoutReport();
+  const { edges: [bypass] } = layoutReportFromSvg(plan.renderSvg(), 'architecture');
+  assert.ok(polylineSegments(bypass.points).every(segment => !segmentIntersectsRect(segment, frame)));
+});
+
+test('the request and reply between tiers can trade ports with a neighboring link to avoid a crossing', () => {
+  const rows = [69, 223, 377].map(y => ({ y, bottom: y + 76 }));
+  const boxes = new Map();
+  for (const [rank, row] of [['app', 'client'], ['queue', 'api'], ['worker', 'store']].entries()) {
+    for (const [col, id] of row.entries()) {
+      const x = 70 + col * 360, y = rows[rank].y;
+      boxes.set(id, { id, rank, width: 202, height: 76, x, y, cx: x + 101, cy: y + 38 });
+    }
+  }
+  const edges = [
+    ['client', 'api'], ['worker', 'api'], ['store', 'api'], ['worker', 'client'], ['api', 'worker'],
+  ].map(([from, to]) => ({ from, to, label: 'Read data' }));
+  const router = routeLayers({ boxes, rows }, edges, []);
+  const routes = edges.map(relation => ({ relation, ...router.pathFor(relation) }));
+  assert.deepEqual(measuredCrossingPairs(routes), []);
+  assert.ok(routes.every(r => r.station.parts.join('') === r.relation.label));
+});
+
+test('a framed fan-out keeps the caller above a card-sized hub and shares the load between its sides', async t => {
+  const leaves = Array.from({ length: 12 }, (_, i) => 'connector' + i);
+  const { cards, boundaries: [frame], connections: [publish, ...routes] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['server', ...leaves], 'Message service'],
+  ], [['client', 'server'], ...leaves.map(id => ['server', id])]);
+  assert.ok(cards.client.y + cards.client.height < frame.y);
+  assert.equal(publish.points.length, 2);
+  assert.equal(cards.client.x, cards.server.x);
+  assert.equal(cards.server.height, cards.connector0.height);
+  assert.equal(leaves.filter(id => cards[id].x < cards.server.x).length, 6);
+  assert.equal(leaves.filter(id => cards[id].x > cards.server.x).length, 6);
+  assert.equal(new Set(routes.map(r => String(r.points[0]))).size, routes.length);
+  for (const { points, labelAt, to } of routes) {
+    assert.ok(points.length <= 4);
+    assert.ok(Math.abs(labelAt[1] - points.at(-1)[1]) < 5, to);
+  }
+});
+
+test('parallel workers stay next to their shared sinks in a forward flow', async t => {
+  const workers = Array.from({ length: 12 }, (_, i) => 'worker' + i);
+  const stores = ['alpha', 'bravo', 'charlie', 'delta'];
+  const { cards, boundaries: [frame] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['queue', ...workers], 'Workers'], ['database', stores],
+  ], [['client', 'queue'], ...workers.flatMap((worker, i) =>
+    [['queue', worker], [worker, stores[i % stores.length]]])]);
+  assert.ok(cards.client.y + cards.client.height < frame.y);
+  assert.equal(cards.queue.height, cards.worker0.height);
+  for (const [i, store] of stores.entries()) {
+    const group = workers.filter((_, j) => j % stores.length === i).map(id => cards[id]);
+    assert.ok(group.every(w => w.x > cards.queue.x));
+    assert.ok(cards[store].x > frame.x + frame.width);
+    assert.ok(group[0].y < cards[store].y && cards[store].y < group.at(-1).y);
+    if (i) assert.ok(cards[stores[i - 1]].y < group[0].y);
+  }
+});
+
+test('long request and reply labels follow separate shafts with shared stores between their callers', async t => {
+  const stores = ['sql', 'objects', 'cache'];
+  const consumers = ['east', 'west', 'north', 'south', 'cloud'];
+  const { cards, connections: [request, reply] } = await layout(t, [
+    ['frontend', ['browser']], ['backend', ['api', 'worker']], ['database', stores], ['external', consumers],
+  ], [
+    ['browser', 'api'], ['api', 'browser'],
+    ...stores.flatMap(id => [['api', id], ['worker', id]]), ...consumers.map(id => ['worker', id]),
+  ], ['Prepare a receipt for this inventory batch', 'Notify the store manager when the inventory receipt is ready']);
+  for (const id of stores) assert.ok(cards.api.x < cards[id].x && cards[id].x < cards.worker.x);
+  assert.equal(request.points.length, 2);
+  assert.equal(reply.points.length, 2);
+  const distance = (label, edge) => Math.abs(label[0] - edge.points[0][0]);
+  for (const [own, other] of [[request, reply], [reply, request]]) {
+    assert.ok(distance(own.labelAt, own) < distance(own.labelAt, other));
+  }
+});
+
+test('relocating a two-line caption keeps both baselines within the final mask', () => {
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Reader', quality_profile: 'showcase' },
+    components: [{ id: 'a', type: 'backend', label: 'Reader' }, { id: 'b', type: 'database', label: 'Store' }],
+    connections: [{ from: 'a', to: 'b', label: 'Reads data from store' }],
+  };
+  const boxes = new Map(arch.components.map((c, i) => [c.id, {
+    ...c, width: 146, height: 70, x: 60 + i * 400, y: 100, cx: 133 + i * 400, cy: 135,
+  }]));
+  const points = [[206, 135], [460, 135]];
+  // This reservation collides with the reader, so the final label pass
+  // must move it to the clear portion of the shaft.
+  const station = { x: 126, y: 116, width: 124, height: 38, lx: 188, ly: 138, parts: ['Reads data ', 'from store'] };
+  const router = {
+    pathFor: () => ({ points, d: connectorPath(points), station }),
+    connectionEndpointSide: (_edge, end) => end === 'source' ? 'right' : 'left',
+  };
+  const plan = compileArchitecture(arch, { prepared: { boxes, router }, discoverFixes: false });
+  plan.validateArchitecture();
+  const svg = plan.renderSvg();
+  const [, x, top, height, anchor] = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="[^"]+" height="([^"]+)" [^>]*c-pill[^>]*>\s*<text x="[^"]+" y="([^"]+)"/).map(Number);
+  assert.ok(x > 206);
+  const baselines = [...svg.matchAll(/<tspan [^>]*dy="(-?\d+)">(?:Reads data |from store)<\/tspan>/g)]
+    .reduce((ys, [, dy]) => [...ys, (ys.at(-1) ?? anchor) + Number(dy)], []);
+  assert.equal(baselines.length, 2);
+  assert.ok(baselines[0] - 10 >= top && baselines[1] + 3 <= top + height);
+});
+
+test('empty gutters in a framed tier give back desktop space without narrowing cards', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox, components, connections } = await layout(t, [
+    ['backend', ['client', 'scan', 'plan', 'check', 'apply'], 'Service'],
+    ['database', ['index', 'map', 'history', 'receipt'], 'Local storage'],
+    ['external', ['target']],
+  ], [
+    ['client', 'scan', main], ['scan', 'index', main], ['index', 'plan', main], ['plan', 'check', main],
+    ['check', 'apply', main], ['apply', 'target'], ['apply', 'map'], ['apply', 'history'],
+    ['apply', 'receipt', main], ['receipt', 'apply'],
+  ], ['Request']);
+  assert.ok(viewBox[0] <= readingArea.width, `framed tiers require scaling: ${viewBox}`);
+  assert.ok(components.every(card => card.width >= baseTierWidth));
+  assertNoCrossings(connections);
+});
+
+test('five-column tiers keep short adjacent captions on direct horizontal links', () => {
+  const row = ['a', 'b', 'c', 'd', 'e'];
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Five columns', quality_profile: 'showcase' },
+    components: [...row, 'm0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3'].map(id => ({
+      id, type: 'backend', label: id.toUpperCase(),
+    })),
+    connections: [
+      { from: 'a', to: 'b', label: '发现元数据' },
+      { from: 'b', to: 'c', label: 'List items' },
+      { from: 'c', to: 'd', label: 'Hook 调用' },
+      { from: 'd', to: 'e', label: 'Listen' },
+      { from: 'm0', to: 'a', label: 'Read' }, { from: 'm0', to: 'b', label: 'Read' },
+      { from: 'm1', to: 'c', label: 'Read' }, { from: 'm2', to: 'd', label: 'Read' },
+      { from: 'm3', to: 'e', label: 'Read' },
+      { from: 'a', to: 's0', label: 'Read' }, { from: 'b', to: 's1', label: 'Read' },
+      { from: 'c', to: 's2', label: 'Read' }, { from: 'd', to: 's3', label: 'Read' },
+      { from: 'e', to: 's3', label: 'Read' },
+    ],
+  };
+  const verified = new Set();
+  for (const [, build] of layeredPlans(arch)) {
+    const plan = build();
+    if (!plan) continue;
+    const xs = [...new Set([...plan.boxes.values()].map(b => b.x))].sort((a, b) => a - b);
+    if (xs.length !== 5) continue;
+    const step = xs[1] - xs[0];
+    assert.ok(step - plan.boxes.get('a').width >= 112);
+    for (const edge of arch.connections.slice(0, 4)) {
+      const a = plan.boxes.get(edge.from), b = plan.boxes.get(edge.to);
+      if (a.cy !== b.cy || Math.abs(b.x - a.x) !== step) continue;
+      assert.equal(plan.router.pathFor(edge).points.length, 2, edge.label);
+      verified.add(edge.label);
+    }
+  }
+  assert.deepEqual([...verified].sort(), ['Hook 调用', 'List items', 'Listen', '发现元数据']);
+});
+
+test('the selected layout reads left to right along the emphasized service path', async t => {
+  const emphasis = { variant: 'emphasis' };
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'LTR mirror', quality_profile: 'showcase' },
+    components: [
+      { id: 'caller', type: 'external', label: 'Caller' },
+      { id: 'cli', type: 'frontend', label: 'CLI' },
+      { id: 'policy', type: 'security', label: 'Policy' },
+      { id: 'orch', type: 'backend', label: 'Orchestrator' },
+      { id: 'adapt', type: 'backend', label: 'Adapter' },
+      { id: 'acp', type: 'backend', label: 'ACP' },
+      { id: 'mcp', type: 'backend', label: 'MCP' },
+      { id: 'install', type: 'backend', label: 'Install' },
+      { id: 'daemon', type: 'backend', label: 'Daemon' },
+      { id: 'cfg', type: 'database', label: 'Config' },
+      { id: 'prov', type: 'external', label: 'Provider' },
+      { id: 'state', type: 'database', label: 'State' },
+      { id: 'out', type: 'database', label: 'Artifacts' },
+    ],
+    boundaries: [
+      { kind: 'region', label: 'CLI proc', wraps: ['cli', 'policy', 'orch', 'adapt', 'acp'] },
+      { kind: 'region', label: 'Aux proc', wraps: ['mcp', 'install', 'daemon'] },
+    ],
+    connections: [
+      { from: 'caller', to: 'cli', label: 'run', ...emphasis },
+      { from: 'caller', to: 'mcp', label: 'stdio' },
+      { from: 'cli', to: 'policy', label: 'load' },
+      { from: 'cli', to: 'orch', label: 'submit', ...emphasis },
+      { from: 'cli', to: 'daemon', label: 'session' },
+      { from: 'cli', to: 'mcp', label: 'serve' },
+      { from: 'cli', to: 'install', label: 'install' },
+      { from: 'policy', to: 'cfg', label: 'read' },
+      { from: 'mcp', to: 'orch', label: 'invoke' },
+      { from: 'orch', to: 'adapt', label: 'dispatch', ...emphasis },
+      { from: 'orch', to: 'out', label: 'write' },
+      { from: 'adapt', to: 'acp', label: 'acp' },
+      { from: 'adapt', to: 'prov', label: 'spawn', ...emphasis },
+      { from: 'acp', to: 'prov', label: 'rpc' },
+      { from: 'prov', to: 'acp', label: 'cb' },
+      { from: 'daemon', to: 'adapt', label: 'call' },
+      { from: 'daemon', to: 'state', label: 'rw' },
+    ],
+  };
+  const { nodes } = await renderShowcase(t, arch);
+  const x = id => nodes.find(n => n.id === id).x;
+  assert.ok(x('cli') < x('prov'));
+  assert.ok(x('orch') < x('adapt'));
+});
+
+test('small process frames share rows without squeezing a single file caption onto a second line', async t => {
+  const main = { variant: 'emphasis' };
+  const reply = '输出信息及错误';
+  const { nodes, svg, composition } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Build jobs', quality_profile: 'showcase' },
+    components: ['cli', 'rpc', 'jobs', 'session', 'pool', 'adapter', 'worker', 'writer', 'store'].map(id =>
+      ({ id, type: 'backend', label: id, sublabel: id === 'store' ? 'run.json 与 result.md' : 'Service' })),
+    boundaries: [
+      { kind: 'region', label: 'Dispatch', wraps: ['jobs', 'pool'] },
+      { kind: 'region', label: 'Process', wraps: ['worker'] },
+      { kind: 'region', label: 'Files', wraps: ['store'] },
+    ],
+    connections: [
+      ['cli', 'jobs', main], ['cli', 'rpc'], ['rpc', 'jobs'], ['cli', 'session'], ['session', 'adapter'],
+      ['jobs', 'pool', main], ['pool', 'adapter', main], ['adapter', 'worker', main], ['worker', 'adapter'],
+      ['adapter', 'pool'], ['pool', 'writer', main], ['writer', 'store', main],
+    ].map(([from, to, style]) => ({ from, to, label: from === 'worker' ? reply : 'Request', ...style })),
+  });
+  const { jobs, pool, adapter, worker } = Object.fromEntries(nodes.map(n => [n.id, n]));
+  assert.ok(jobs.x < pool.x && pool.x < adapter.x && adapter.x < worker.x);
+  // Reserve the arrow approach, the process frame inset and a clear gap to its rim.
+  assert.ok(worker.x - adapter.x - adapter.width >= labelStation({ label: reply }, 0).width + 20 + 30 + 12);
+  assert.equal(new Set(nodes.map(n => n.height)).size, 1);
+  assert.match(svg, />run\.json 与 result\.md<\/text>/);
+  assert.ok(new Set(nodes.map(n => n.y)).size <= 3);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+});
+
+test('strictly nested boundaries route through layered tiers while partial overlaps fall back', () => {
+  const base = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Nested', quality_profile: 'showcase' },
+    components: ['daemon', 'cli', 'watch', 'db', 'web', 'cfg', 'ext1', 'ext2'].map(id => ({
+      id, type: id.startsWith('ext') ? 'external' : 'backend', label: id.toUpperCase(),
+    })),
+    connections: [
+      { from: 'ext1', to: 'cli', label: 'cmd' },
+      { from: 'cli', to: 'daemon', label: 'rpc' },
+      { from: 'watch', to: 'daemon', label: 'emit' },
+      { from: 'daemon', to: 'db', label: 'write' },
+      { from: 'cli', to: 'db', label: 'read' },
+      { from: 'web', to: 'db', label: 'query' },
+      { from: 'ext2', to: 'web', label: 'http' },
+      { from: 'daemon', to: 'cfg', label: 'load' },
+    ],
+  };
+  const region = { kind: 'region', label: 'Region', wraps: ['cli', 'daemon', 'watch', 'db', 'web', 'cfg'] };
+  const vpc = { kind: 'region', label: 'VPC', wraps: ['daemon', 'watch', 'db', 'cfg'] };
+  const subnet = { kind: 'security-group', label: 'Subnet', wraps: ['daemon', 'watch'] };
+  for (const boundaries of [[region, subnet], [region, vpc, subnet], [subnet, region, vpc]]) {
+    const nested = { ...base, boundaries };
+    const prepared = layeredPlans(nested).map(([, build]) => build()).filter(Boolean);
+    assert.ok(prepared.length);
+    for (const proposal of prepared) {
+      const plan = compileArchitecture(nested, { prepared: proposal, discoverFixes: false });
+      plan.validateArchitecture();
+      const { boundaries: frames, components } = plan.buildLayoutReport();
+      for (const frame of frames) {
+        for (const card of components) {
+          if (frame.wraps.includes(card.id)) assert.ok(rectContains(frame, card));
+          else assert.ok(!rectsOverlap(frame, card), frame.label + ' encloses ' + card.id);
+        }
+        for (const child of frames) {
+          if (child.wraps.length < frame.wraps.length) assert.ok(rectContains(frame, child));
+        }
+      }
+    }
+  }
+  const partial = {
+    ...base,
+    boundaries: [
+      { kind: 'region', label: 'A', wraps: ['cli', 'daemon', 'watch'] },
+      { kind: 'region', label: 'B', wraps: ['daemon', 'watch', 'db'] },
+    ],
+  };
+  assert.deepEqual(layeredPlans(partial), []);
+});
+
+test('moving terminal branches recovers the upper inset and leaves room for bottom cards', async t => {
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Task lookup', quality_profile: 'showcase' },
+    components: ['cli', 'api', 'auth', 'file', 'filter'].map(id => ({ id, type: 'backend', label: id, sublabel: 'Service' })),
+    connections: [['cli', 'api'], ['api', 'auth'], ['api', 'file'], ['api', 'filter'], ['api', 'cli']]
+      .map(([from, to]) => ({ from, to, label: 'Read' })),
+    cards: [{ dot: 'cyan', title: 'Lookup', items: ['Read a task.'] }],
+  };
+  const { nodes, edges, svg, composition } = await renderShowcase(t, arch);
+  assert.deepEqual(nodes.map(n => n.id), arch.components.map(n => n.id));
+  assert.deepEqual(edges.map(({ from, to, label }) => ({ from, to, label })), arch.connections);
+  assert.ok(composition.leadingSpace.emptyTopRatio < 0.2, JSON.stringify(composition.leadingSpace));
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  assert.ok(composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.match(svg, /data-reader-fit-cards=/);
+
+  // A supplied size stays authoritative and keeps the original Reader policy.
+  arch.components[2].size = [128, 60];
+  const pinned = await renderShowcase(t, arch);
+  const standard = compileArchitecture({ ...arch, meta: { ...arch.meta, quality_profile: 'standard' } }).buildLayoutReport();
+  const positions = boxes => boxes.map(({ id, x, y }) => [id, x, y]);
+  assert.deepEqual(positions(pinned.nodes), positions(standard.components));
+  const auth = pinned.nodes.find(n => n.id === 'auth');
+  assert.deepEqual([auth.width, auth.height], arch.components[2].size);
+  assert.doesNotMatch(pinned.svg, /data-reader-fit-cards=/);
+});
+
+function serviceNetwork() {
+  const components = [
+    ['client', '管理控制台', 'Browser UI'], ['api', '请求入口 API', '身份验证与服务流量分发器'],
+    ['jobs', '任务调度器', 'Job scheduler'], ['media', '媒体服务', '文件与图片处理'],
+    ['users', '用户中心', 'User profiles'], ['cache', '会话缓存', 'Session cache'],
+    ['db', '任务数据库', 'SQL storage'], ['files', '对象存储', 'Object store'],
+    ['events', '事件队列', 'Message broker'], ['logs', '操作日志', 'Audit log'],
+  ].map(([id, label, sublabel]) => ({ id, type: 'backend', label, sublabel }));
+  const connections = [
+    ['client', 'api'], ['api', 'jobs'], ['api', 'media'], ['api', 'users'], ['jobs', 'cache'],
+    ['jobs', 'db'], ['media', 'files'], ['users', 'events'], ['users', 'logs'], ['db', 'events'], ['events', 'logs'],
+  ].map(([from, to]) => ({ from, to, label: 'Read' }));
+  return {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Service network', quality_profile: 'showcase' }, components, connections,
+    boundaries: [
+      { kind: 'region', label: 'Services', wraps: ['api', 'jobs', 'media', 'users'] },
+      { kind: 'region', label: 'Storage', wraps: ['cache', 'db', 'files', 'events', 'logs'] },
+    ],
+  };
+}
+
+test('tightening a tier layout keeps its columns and leaves space for both port markers', () => {
+  const arch = serviceNetwork();
+  const plans = layeredPlans(arch);
+  const [, build, retry] = plans.find(([name]) => name.startsWith('tiers-'));
+  const columns = plan => [...plan.boxes.values()].map(c => [c.id, c.x]);
+  const original = columns(build());
+  // Other proposals exchange cards on the same graph before the winner retries.
+  plans.find(([name]) => name.startsWith('folded-tiers-'))[1]();
+  const tight = retry();
+  assert.deepEqual(columns(tight), original);
+  const routes = arch.connections.map(e => tight.router.pathFor(e))
+    .filter(({ points: p }) => p.length === 2 && p[0][0] === p[1][0] && p[0][1] < p[1][1]);
+  assert.ok(routes.length);
+  for (const { points, station } of routes) {
+    assert.ok(station.y - points[0][1] >= 12);
+    assert.ok(points[1][1] - station.y - station.height >= 20);
+  }
+});
+
+test('four-line vertical captions retain the clear runs at both ports', () => {
+  const arch = serviceNetwork();
+  const edge = arch.connections[1];
+  edge.label = 'Verify the payment reference and confirm the original amount before dispatch';
+  function directCaption(proposal) {
+    if (!proposal) return false;
+    const a = proposal.boxes.get(edge.from), b = proposal.boxes.get(edge.to);
+    if (a.x !== b.x || b.rank !== a.rank + 1) return false;
+    const { station, points } = proposal.router.pathFor(edge);
+    assert.equal(station.parts.join(''), edge.label);
+    assert.ok(b.y - a.y - a.height >= station.height + 28);
+    return points.length === 2;
+  }
+  let compact;
+  for (const [, build, retry] of layeredPlans(arch)) {
+    if (directCaption(build())) compact ??= retry;
+  }
+  assert.ok(compact, 'a wrapped caption should fit on a direct vertical link');
+  assert.ok(directCaption(compact()), 'a tighter pitch must leave space for the same caption');
+});
+
+test('layers that already fit at reading size keep the original plans even when the source is taller', async t => {
+  const arch = serviceNetwork();
+  const { id } = arch.components.pop();
+  arch.connections = arch.connections.filter(edge => edge.to !== id && edge.from !== id);
+  arch.boundaries[1].wraps = arch.boundaries[1].wraps.filter(member => member !== id);
+  for (const component of arch.components) component.tag = 'Core';
+  const { svg, viewBox } = await renderShowcase(t, arch);
+  assert.ok(viewBox[1] > 740 && readingHeight(viewBox) <= 740);
+  const choice = JSON.parse(decodeURIComponent(svg.match(/data-layout-choice="([^"]+)"/)[1]));
+  assert.deepEqual(choice.candidates.map(row => row.strategy), layeredPlans(arch).map(([name]) => name));
+});
+
+test('tall cards can use tighter columns even when the original tiers have no crossings', async t => {
+  const arch = serviceNetwork();
+  for (const card of arch.components) card.tag = 'Core';
+  const { viewBox, edges, svg } = await renderShowcase(t, arch);
+  assert.ok(readingHeight(viewBox) <= 740, `service tiers overflow the desktop reading area: ${viewBox}`);
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
+test('three service columns fit their CJK and English text with at most one tighter tier trial', async t => {
+  const arch = serviceNetwork();
+  const { components, connections } = arch;
+  const { nodes, edges, svg, viewBox, composition } = await renderShowcase(t, arch);
+  const choice = JSON.parse(decodeURIComponent(svg.match(/data-layout-choice="([^"]+)"/)[1]));
+  assert.ok(choice.candidates.length <= layeredPlans(arch).length + 1);
+  assert.ok(readingHeight(viewBox) <= 740, `service tiers overflow the desktop reading area: ${viewBox}`);
+  assert.deepEqual(nodes.map(n => n.id), components.map(n => n.id));
+  assert.deepEqual(edges.map(({ from, to, label }) => ({ from, to, label })), connections);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  assert.ok(composition.metrics.minProjectedNodeTextPx >= 6);
+  const columns = [...new Set(nodes.map(card => card.x))].sort((a, b) => a - b);
+  assert.equal(columns.length, 3);
+  assert.ok(columns[2] - columns[0] <= 2 * (nodes[0].width + 160));
+  for (const [i, card] of nodes.entries()) {
+    assert.ok(card.width >= 168 && card.width <= 220 && card.height <= 70, JSON.stringify(card));
+    assert.ok(!nodes.slice(0, i).some(other => rectsOverlap(card, other)));
+  }
+  const rows = [...svg.matchAll(/<text (?:data-node-label|data-detail="context")[^>]*>([^<]+)<\/text>/g)];
+  assert.deepEqual(rows.map(([, text]) => text), components.flatMap(c => [c.label, c.sublabel]));
+  assert.ok(rows.every(([tag]) => !tag.includes('textLength')));
+});
+
+test('source metadata does not widen automatic Architecture cards or alter routes', () => {
+  const plain = serviceNetwork();
+  const sourced = {
+    ...serviceNetwork(),
+    components: serviceNetwork().components.map(c => ({ ...c, sources: [{ path: `src/${c.id}.ts`, line: 10 }] })),
+  };
+  assert.equal(tierWidth(sourced.components), tierWidth(plain.components));
+  assert.equal(compactTierWidth(sourced.components), compactTierWidth(plain.components));
+  const firstPlan = arch => {
+    for (const [, build] of layeredPlans(arch)) {
+      const result = build();
+      if (result) return result;
+    }
+  };
+  const a = firstPlan(plain), b = firstPlan(sourced);
+  assert.ok(a && b);
+  for (const c of plain.components) {
+    const ba = a.boxes.get(c.id), bb = b.boxes.get(c.id);
+    assert.deepEqual([bb.x, bb.y, bb.width, bb.height], [ba.x, ba.y, ba.width, ba.height]);
+  }
+  assert.deepEqual(
+    sourced.connections.map(edge => b.router.pathFor(edge).points),
+    plain.connections.map(edge => a.router.pathFor(edge).points),
+  );
+});
+
+test('compact tier candidate narrows cards with a few long CJK subtitles without compressing text or splitting identifiers', async t => {
+  const arch = serviceNetwork();
+  arch.components[1].sublabel = '读取工作区并协调 Agent 启动与并发复用';
+  arch.components[1].drilldowns = [{ href: 'detail.html', label: 'Detail' }];
+  const natural = tierWidth(arch.components);
+  const compact = compactTierWidth(arch.components, natural);
+  assert.ok(natural >= 220, `expected wide natural baseline, got ${natural}`);
+  assert.equal(compact, 192);
+  const { nodes, svg } = await renderShowcase(t, arch);
+  assert.ok(nodes.every(card => card.width === 192), `expected compact 192px cards, got ${nodes.map(n => n.width)}`);
+  const api = nodes.find(n => n.id === 'api');
+  assert.ok(api.height <= 76, `expected modest 2-line height, got ${api.height}`);
+  const nodeTexts = [...svg.matchAll(/<text (?:data-node-label|data-detail="context")[^>]*>([\s\S]*?)<\/text>/g)];
+  assert.ok(nodeTexts.every(([tag]) => !tag.includes('textLength')));
+  const sub = svg.match(/data-node-id="api"[\s\S]*?<text data-detail="context"[^>]*>([\s\S]*?)<\/text>/);
+  assert.equal(sub[1].replace(/<[^>]+>/g, ''), arch.components[1].sublabel);
+
+  // Unbroken or punctuation-joined identifiers reject mid-token splitting.
+  for (const token of ['RepositorySyncCoordinatorService', 'local-registry.internal:5000']) {
+    const identifierArch = serviceNetwork();
+    identifierArch.components[1].sublabel = token;
+    assert.equal(compactTierWidth(identifierArch.components, tierWidth(identifierArch.components)), null, token);
+  }
+
+  // Colon-joined tokens like HH:03 stay intact when a CJK subtitle wraps.
+  const timedArch = serviceNetwork();
+  timedArch.components[1].sublabel = '整点 HH:03 补算与日终汇总处理任务';
+  const timedCompact = compactTierWidth(timedArch.components, tierWidth(timedArch.components));
+  assert.equal(timedCompact, 192);
+  const timedLines = tierCards(timedArch.components, timedCompact).get('api').channelRows.rows.sublabel.parts;
+  assert.ok(timedLines?.some(line => line.includes('HH:03')), `expected HH:03 intact in ${JSON.stringify(timedLines)}`);
+
+  // A branded, drilldown-enabled node with a long title stays protected from forced title wrapping.
+  const brandedArch = serviceNetwork();
+  brandedArch.components[1].brand = 'openai';
+  brandedArch.components[1].label = 'Global Payment Gateway';
+  brandedArch.components[1].sublabel = '读取工作区并协调 Agent 启动与并发复用';
+  const brandedNatural = tierWidth(brandedArch.components);
+  const brandedCompact = compactTierWidth(brandedArch.components, brandedNatural);
+  if (brandedCompact !== null) {
+    const boxes = tierCards(brandedArch.components, brandedCompact);
+    assert.ok(!boxes.get('api').channelRows.rows.title.parts, 'compact width must not force a new title wrap');
+  }
+});
+
+test('two-line subtitles break between list entries before splitting a multiword name', () => {
+  for (const [sublabel, name, width] of [
+    ['Tools · Visual Studio · CI', 'Visual Studio', 192],
+    ['Tools • Visual Studio • CI', 'Visual Studio', 192],
+    ['Tools | Visual Studio | CI', 'Visual Studio', 192],
+    ['Codex、Claude Code、Pi', 'Claude Code', 172],
+    ['Codex, Claude Code, Pi', 'Claude Code', 172],
+  ]) {
+    const card = { id: 'tools', type: 'backend', label: 'Editors', sublabel };
+    const row = tierCards([card], width).get(card.id).channelRows.rows.sublabel;
+    assert.equal(row.parts.length, 2);
+    assert.equal(row.parts.join(''), sublabel);
+    assert.match(row.parts[0], /[·•|、,]\s*$/u);
+    assert.ok(row.parts.some(line => line.includes(name)), sublabel);
+    assert.equal(row.length, null);
+  }
+});
+
+test('long titles and tags use available width, then grow the card without losing text', () => {
+  const short = { id: 'a', type: 'backend', label: 'API' };
+  const tagged = { ...short, tag: 'Production read replicas' };
+  const long = { ...tagged, label: 'Regional service discovery and request scheduling' };
+  assert.ok(tierWidth([short]) < tierWidth([tagged]));
+  assert.ok(tierWidth([tagged]) < tierWidth([long]));
+  const width = tierWidth([long]);
+  assert.ok(width <= 248);
+  const box = tierCards([long], width).get('a');
+  assert.ok(box.height > tierCards([tagged], width).get('a').height);
+  const { title, tag } = box.channelRows.rows;
+  assert.equal(title.parts.join(''), long.label);
+  assert.equal(tag.text, long.tag);
+  assert.ok(!title.length && !tag.length);
+});
+
+test('a small frame can still use tall side columns when that route is clear', () => {
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Side dependencies', quality_profile: 'showcase' },
+    components: [...'abcdefghijk'].map(id => ({ id, type: 'backend', label: id.toUpperCase() })),
+    boundaries: [{ kind: 'region', label: 'Group', wraps: ['b', 'c'] }],
+    connections: ['ab', 'bc', 'bd', 'ce', 'df', 'eg', 'fh', 'gi', 'hj', 'ik', 'jk']
+      .map(([from, to]) => ({ from, to, label: 'Read' })),
+  };
+  const side = layeredPlans(arch).filter(([name]) => name.startsWith('beside-frame'));
+  const prepared = side.map(([, build]) => build()).find(Boolean);
+  assert.ok(prepared);
+  const plan = compileArchitecture(arch, { prepared, discoverFixes: false });
+  plan.validateArchitecture();
+  const report = plan.buildLayoutReport();
+  assert.equal(report.connections.length, arch.connections.length);
+  assert.ok(report.viewBox[1] > report.boundaries[0].height * 3);
+});
+
+test('entry-row layout keeps emphasized request left-to-right even when its reply is declared first', async t => {
+  const caption = 'Read the saved configuration';
+  const makeArch = replyFirst => {
+    const reply = { from: 'b', to: 'a', label: caption };
+    const main = [
+      { from: 'a', to: 'b', label: caption, variant: 'emphasis' },
+      { from: 'b', to: 'c', label: caption, variant: 'emphasis' },
+      { from: 'c', to: 'd', label: caption, variant: 'emphasis' },
+    ];
+    const rest = [
+      { from: 'a', to: 'e', label: caption },
+      { from: 'e', to: 'f', label: caption },
+      { from: 'a', to: 'g', label: caption },
+      { from: 'e', to: 'g', label: caption },
+    ];
+    return {
+      schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+      meta: { title: 'Reply-first entry row', quality_profile: 'showcase' },
+      components: [...'abcdefg'].map(id => ({ id, type: 'backend', label: `Service ${id.toUpperCase()}` })),
+      connections: replyFirst ? [reply, ...main, ...rest] : [...main, ...rest, reply],
+    };
+  };
+  for (const replyFirst of [true, false]) {
+    const { nodes } = await renderShowcase(t, makeArch(replyFirst));
+    const byId = new Map(nodes.map(n => [n.id, n]));
+    assert.ok(byId.get('a').x < byId.get('b').x, `replyFirst=${replyFirst}: expected a left of b`);
+    assert.ok(byId.get('b').x < byId.get('c').x, `replyFirst=${replyFirst}: expected b left of c`);
+    assert.ok(byId.get('c').x < byId.get('d').x, `replyFirst=${replyFirst}: expected c left of d`);
+  }
+});

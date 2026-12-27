@@ -2,17 +2,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 import { startAnalysisView } from '../archify/modules/code-analysis/bin/serve.mjs';
 import { runCheck } from '../archify/modules/code-analysis/bin/check.mjs';
 import { withAnalysisOutput } from '../archify/modules/code-analysis/lib/output.mjs';
 
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
-test('Code Analysis retries locked source reads and respects a closed reader', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+
+describe('Code Analysis review', { concurrency: 2 }, () => {
+  const options = { skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.' };
+  test('Code Analysis marks baseline findings, re-analyzes without a restart, and keeps the last good result on failure', options, baselineReview);
+  test('Code Analysis retries locked source reads and respects a closed reader', options, lockedSource);
+  test('Java root build module survives an earlier-sorting source after re-analysis', options, javaRoot);
+});
+
+async function lockedSource(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-source-browser-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -32,14 +37,7 @@ test('Code Analysis retries locked source reads and respects a closed reader', {
   const view = await startAnalysisView([root, '--ir', ir, '--map', map, '--out', out, '--language', 'ts']);
   t.after(() => new Promise(resolve => { view.server.close(resolve); view.server.closeAllConnections(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params) => browser.cdp.send(method, params, session);
   const run = async expression => {
@@ -116,11 +114,9 @@ test('Code Analysis retries locked source reads and respects a closed reader', {
     await waitFor("document.querySelector('#bauify-code .captured-source-status')?.textContent.includes('Reopen')");
     assert.deepEqual(await run('window.sourceStatuses'), [...statuses, 409], 'closing the reader stops the pending retry');
   });
-});
+}
 
-test('Java root build module survives an earlier-sorting source after re-analysis', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+async function javaRoot(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-java-root-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -135,14 +131,7 @@ test('Java root build module survives an earlier-sorting source after re-analysi
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); assert.equal(r.exceptionDetails, undefined, r.exceptionDetails?.exception?.description); return r.result?.value; };
@@ -240,10 +229,9 @@ test('Java root build module survives an earlier-sorting source after re-analysi
     await reload3d();
     assert.equal(await run('window.__archifyAtlas3d.view.saveSelection()'), null, 'an inserted identical initializer is not selected in place of the original');
   } else t.diagnostic('Java root 3D handoff requires WebGL and was not exercised');
-});
-test('Code Analysis marks baseline findings, re-analyzes without a restart, and keeps the last good result on failure', {
-  skip: chrome ? false : 'Set ARCHIFY_CHROME to run Code Analysis browser coverage.',
-}, async t => {
+}
+
+async function baselineReview(t) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-review-browser-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const root = path.join(scratch, 'repo');
@@ -274,14 +262,7 @@ test('Code Analysis marks baseline findings, re-analyzes without a restart, and 
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
   const run = async expression => {
@@ -302,7 +283,8 @@ test('Code Analysis marks baseline findings, re-analyzes without a restart, and 
   await send('Page.navigate', { url: view.url });
   await loaded;
   await run("document.getElementById('code-analysis-start').click()");
-  await wait("document.documentElement.getAttribute('data-bauify') === 'on'");
+  // The mode can be on while the opening reader still has no visible text.
+  await wait("document.documentElement.getAttribute('data-bauify') === 'on' && document.getElementById('bauify-overview').innerText.trim()");
 
   let overview = await run("document.getElementById('bauify-overview').innerText");
   assert.equal(await run("document.querySelector('.health-primary.attention i').textContent"), '4 errors', 'both open and accepted cycles remain visible');
@@ -619,4 +601,4 @@ test('Code Analysis marks baseline findings, re-analyzes without a restart, and 
   assert.match(await run("document.querySelector('#bauify-overview .reanalyze-error').textContent"), /Re-analysis failed: .*baseline.*last successful run/s);
   assert.equal(await run("document.querySelector('#bauify-overview .bauify-reanalyze').disabled"), false, 'the reader can retry');
   assert.equal(fs.readFileSync(path.join(out, 'analysis', 'findings.json'), 'utf8'), before);
-});
+}

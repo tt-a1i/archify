@@ -1,6 +1,6 @@
+import { runFast } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,6 @@ import { loadDiagram } from '../archify/renderers/shared/cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const examplePath = path.join(skillRoot, 'examples', 'production-deployment.architecture.json');
 const example = JSON.parse(fs.readFileSync(examplePath, 'utf8'));
 
@@ -27,10 +26,7 @@ function clone(value) {
 }
 
 function validateJson(input, output) {
-  return spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--json'], {
-    cwd: path.dirname(output),
-    encoding: 'utf8',
-  });
+  return runFast(['validate', 'architecture', input, '--json'], { cwd: path.dirname(output) });
 }
 
 test('malformed text diagnostics use escaped pointers and UTF-16 offsets', () => {
@@ -76,7 +72,7 @@ test('native examples reject malformed Showcase text and retain Standard compati
   }
 });
 
-test('native CLI quality overrides delivery and preserves the prior HTML on malformed Showcase text', t => {
+test('native CLI quality overrides delivery and preserves the prior HTML on malformed Showcase text', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-scalar-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const input = path.join(root, 'request.json'), output = path.join(root, 'request.html');
@@ -86,16 +82,13 @@ test('native CLI quality overrides delivery and preserves the prior HTML on malf
   const deliver = (quality, sourceQuality) => {
     document.meta.quality_profile = sourceQuality;
     fs.writeFileSync(input, JSON.stringify(document));
-    return spawnSync(process.execPath, [cli, 'deliver', 'sequence', input, output, '--quality', quality, '--json'], {
-      cwd: root, env: { ...process.env, ARCHIFY_QUALITY_PROFILE: sourceQuality, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
-      encoding: 'utf8',
-    });
+    return runFast(['deliver', 'sequence', input, output, '--quality', quality, '--json'], { cwd: root, env: { ...process.env, ARCHIFY_QUALITY_PROFILE: sourceQuality, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
   };
-  const standard = deliver('standard', 'showcase');
+  const standard = await deliver('standard', 'showcase');
   assert.equal(standard.status, 0, standard.stderr + standard.stdout);
   assert.equal(JSON.parse(standard.stdout).ok, true);
   const previous = fs.readFileSync(output);
-  const showcase = deliver('showcase', 'standard');
+  const showcase = await deliver('showcase', 'standard');
   assert.equal(showcase.status, 1, showcase.stderr + showcase.stdout);
   const issue = JSON.parse(showcase.stdout).diagnostics.find(entry => entry.code === 'source/malformed-text');
   assert.equal(issue?.subject.path, '/meta/title');
@@ -193,7 +186,7 @@ test('deployment ownership crossing math follows authored membership instead of 
     .some((diagnostic) => diagnostic.code === 'engineering/deployment-crossing-mechanism'));
 });
 
-test('other diagram modes reject the architecture-only engineering profile', () => {
+test('other diagram modes reject the architecture-only engineering profile', async () => {
   const fixtures = [
     ['workflow', 'agent-tool-call.workflow.json'],
     ['sequence', 'cache-miss-request.sequence.json'],
@@ -207,10 +200,7 @@ test('other diagram modes reject the architecture-only engineering profile', () 
       candidate.meta.engineering_profile = 'deployment-ownership';
       const input = path.join(tmp, `${mode}.json`);
       fs.writeFileSync(input, JSON.stringify(candidate));
-      const result = spawnSync(process.execPath, [cli, 'validate', mode, input, '--json'], {
-        cwd: tmp,
-        encoding: 'utf8',
-      });
+      const result = await runFast(['validate', mode, input, '--json'], { cwd: tmp });
       assert.notEqual(result.status, 0, mode);
       const receipt = JSON.parse(result.stdout);
       assert.ok(receipt.diagnostics.some((diagnostic) => diagnostic.code === 'schema/additionalProperties'), mode);
@@ -220,7 +210,7 @@ test('other diagram modes reject the architecture-only engineering profile', () 
   }
 });
 
-test('validate and deliver expose one truthful engineering-profile receipt', () => {
+test('validate and deliver expose one truthful engineering-profile receipt', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-engineering-profile-'));
   try {
     const invalidPath = path.join(tmp, 'invalid.architecture.json');
@@ -232,13 +222,12 @@ test('validate and deliver expose one truthful engineering-profile receipt', () 
     const preservedOutput = path.join(tmp, 'preserved.html');
     const preservedBytes = Buffer.from('last known good deployment');
     fs.writeFileSync(preservedOutput, preservedBytes);
-    const failedDelivery = spawnSync(process.execPath, [
-      cli, 'deliver', 'architecture', invalidPath, preservedOutput, '--json',
-    ], { cwd: tmp, encoding: 'utf8' });
+    const failedDelivery = await runFast(['deliver', 'architecture', invalidPath, preservedOutput, '--json',
+    ], { cwd: tmp });
     assert.notEqual(failedDelivery.status, 0);
     assert.equal(fs.readFileSync(preservedOutput).equals(preservedBytes), true);
 
-    const failed = validateJson(invalidPath, path.join(tmp, 'unused.html'));
+    const failed = await validateJson(invalidPath, path.join(tmp, 'unused.html'));
     assert.notEqual(failed.status, 0);
     assert.equal(failed.stderr, '');
     const failure = JSON.parse(failed.stdout);
@@ -246,36 +235,28 @@ test('validate and deliver expose one truthful engineering-profile receipt', () 
     assert.equal(failure.stage, 'render');
     assert.ok(failure.diagnostics.some((entry) => entry.code === 'engineering/deployment-crossing-mechanism'));
 
-    const validated = spawnSync(process.execPath, [cli, 'validate', 'architecture', examplePath, '--json'], {
-      cwd: tmp,
-      encoding: 'utf8',
-    });
+    const validated = await runFast(['validate', 'architecture', examplePath, '--json'], { cwd: tmp });
     assert.equal(validated.status, 0, validated.stderr);
     assert.equal(JSON.parse(validated.stdout).engineeringProfile, 'deployment-ownership');
 
     const output = path.join(tmp, 'deployment.html');
-    const delivered = spawnSync(process.execPath, [cli, 'deliver', 'architecture', examplePath, output, '--json'], {
-      cwd: tmp,
-      encoding: 'utf8',
-    });
+    const delivered = await runFast(['deliver', 'architecture', examplePath, output, '--json'], { cwd: tmp });
     assert.equal(delivered.status, 0, delivered.stderr);
     const receipt = JSON.parse(delivered.stdout);
     assert.equal(receipt.validation.engineeringProfile, 'deployment-ownership');
     assert.match(fs.readFileSync(output, 'utf8'), /data-engineering-profile="deployment-ownership"/);
 
     const secondOutput = path.join(tmp, 'deployment-second.html');
-    const repeated = spawnSync(process.execPath, [
-      cli, 'deliver', 'architecture', examplePath, secondOutput, '--json',
-    ], { cwd: tmp, encoding: 'utf8' });
+    const repeated = await runFast(['deliver', 'architecture', examplePath, secondOutput, '--json',
+    ], { cwd: tmp });
     assert.equal(repeated.status, 0, repeated.stderr);
     const digest = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
     assert.equal(digest(output), digest(secondOutput));
 
     const ordinaryInput = path.join(skillRoot, 'examples', 'web-app.architecture.json');
     const ordinaryOutput = path.join(tmp, 'ordinary.html');
-    const ordinary = spawnSync(process.execPath, [
-      cli, 'render', 'architecture', ordinaryInput, ordinaryOutput,
-    ], { cwd: tmp, encoding: 'utf8' });
+    const ordinary = await runFast(['render', 'architecture', ordinaryInput, ordinaryOutput,
+    ], { cwd: tmp });
     assert.equal(ordinary.status, 0, ordinary.stderr);
     assert.doesNotMatch(fs.readFileSync(ordinaryOutput, 'utf8'), /data-engineering-profile=/);
   } finally {

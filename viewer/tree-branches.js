@@ -14,7 +14,6 @@
       Array.prototype.forEach.call(svg.querySelectorAll('[data-tree-toggle]'), function (toggle) {
         toggles[toggle.getAttribute('data-tree-toggle')] = toggle;
       });
-      var tagged = svg.querySelectorAll('[data-tree-ancestors]');
       var expandAll = svg.querySelector('[data-tree-expand-all]');
 
       function ancestors(el) {
@@ -22,7 +21,7 @@
       }
 
       function apply() {
-        Array.prototype.forEach.call(tagged, function (el) {
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-tree-ancestors]'), function (el) {
           var hidden = ancestors(el).some(function (id) { return collapsed[id]; });
           if (hidden) el.setAttribute('data-tree-hidden', '');
           else el.removeAttribute('data-tree-hidden');

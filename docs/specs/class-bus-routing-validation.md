@@ -18,7 +18,7 @@
 
 ## 验收记录
 
-基线为 `9ef09617bd9ed2fe7bb4ad17fba7c8fce6b0ce76`，初版运行时代码的内容摘要记录在[比较证据](../evidence/class-bus-routing/comparison.json)中。空 via 跟进的代码摘要及 18 个输出复核记录见[跟进证据](../evidence/class-bus-routing/empty-via-followup.json)。
+基线为 `9ef09617bd9ed2fe7bb4ad17fba7c8fce6b0ce76`，初版运行时代码的内容摘要记录在[比较证据](https://github.com/tt-a1i/archify/blob/dev/docs/evidence/class-bus-routing/comparison.json)中。空 via 跟进的代码摘要及 18 个输出复核记录见[跟进证据](https://github.com/tt-a1i/archify/blob/dev/docs/evidence/class-bus-routing/empty-via-followup.json)。
 
 | 行为 | 检查及结果 |
 | --- | --- |
@@ -41,4 +41,4 @@
 - 自动路线允许变化；测试保护关系语义、真实冲突和作者控制，不冻结自动坐标。
 - 实现与本地验收完成；维护者审查、合并、发布和安装各自独立。
 
-详细截图、复现命令和包证据见[验收证据](../evidence/class-bus-routing/README.md)。
+详细截图、复现命令和包证据见[验收证据](https://github.com/tt-a1i/archify/blob/dev/docs/evidence/class-bus-routing/README.md)。

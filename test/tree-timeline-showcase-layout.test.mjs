@@ -5,6 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ChromeVisualBrowser, findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { polylineSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { clearTimelineStems, compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -138,6 +140,61 @@ function assertSiblingOrder(doc, { nodes, direction }) {
 }
 
 const treeCases = [['payment-operations', false], ['merchant-operations-zh', true]];
+
+test('a tall downward Tree can balance one contiguous leaf run without moving siblings across branches', () => {
+  const leaves = Array.from({ length: 9 }, (_, i) => ({
+    id: `module-${i}`, label: `Module ${i}`, sublabel: 'Payment handler', parent: 'src',
+  }));
+  const doc = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Repository', quality_profile: 'showcase' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Repository' }, { id: 'src', label: 'Source', parent: 'root' },
+      ...leaves, { id: 'test', label: 'Tests', parent: 'src' },
+      { id: 'unit', label: 'Unit tests', parent: 'test' }, { id: 'docs', label: 'Docs', parent: 'src' },
+    ],
+  };
+  const sourceEvidence = { nodes: Object.fromEntries(doc.nodes.map(({ id }) => [id, [{ path: id }]])) };
+  let measurements = 0;
+  const measureText = text => { measurements++; return textUnits(text); };
+  const original = input => compileTree(input, { sourceEvidence, measureText, qualityProfile: 'standard' }).buildLayoutReport();
+  const before = original(doc);
+  const singlePass = measurements;
+  measurements = 0;
+  const compiled = compileTree(doc, { sourceEvidence, measureText });
+  const after = compiled.buildLayoutReport();
+  assert.ok(measurements <= 2 * singlePass, 'compare at most one additional layout for the entire tree');
+  assert.ok(after.viewBox[1] < before.viewBox[1] * 0.8);
+  assert.equal(after.direction, 'down');
+  const stacked = after.nodes.filter(node => node.stacked);
+  const columns = [...new Set(stacked.map(node => node.x))];
+  assert.deepEqual(columns.map(x => stacked.filter(node => node.x === x).length), [5, 4]);
+  assert.deepEqual(stacked.map(node => node.id), leaves.map(node => node.id));
+  assert.deepEqual(after.nodes.map(({ id, parent, height }) => [id, parent, height]),
+    before.nodes.map(({ id, parent, height }) => [id, parent, height]));
+  assert.deepEqual(after.edges.map(({ from, to }) => [from, to]), doc.nodes.slice(1).map(({ parent, id }) => [parent, id]));
+  assertNoOverlaps(after.nodes);
+  assertClearRoutes(after);
+  assertSiblingOrder(doc, after);
+  const svg = compiled.renderSvg();
+  for (const { label } of doc.nodes) assert.ok(svg.includes(label));
+  const result = checkRenderOutputHtml(renderTree(doc, compiled));
+  assert.equal(result.ok, true, JSON.stringify(result.composition.issues));
+  assert.ok(result.composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.equal(result.composition.metrics.properCrossings, 0);
+  assert.deepEqual(compileTree({ ...doc, layout: undefined }, { sourceEvidence }).buildLayoutReport(), after);
+  for (const layout of [{ direction: 'right' }, { gapX: 36 }, { direction: 'down', nodeW: 180 }]) {
+    const pinned = { ...doc, layout };
+    assert.deepEqual(compileTree(pinned, { sourceEvidence }).buildLayoutReport(), original(pinned));
+  }
+
+  // A second stack would squeeze the sublabels below 6px at the normal Reader width.
+  const wide = { ...doc, nodes: [...doc.nodes, ...Array.from({ length: 6 }, (_, i) => [
+    { id: `service-${i}`, label: 'Service', parent: 'root' },
+    { id: `config-${i}`, label: 'Config', parent: `service-${i}` },
+  ]).flat()] };
+  assert.deepEqual(compileTree(wide, { sourceEvidence }).buildLayoutReport(), original(wide));
+});
 
 for (const [name, zh] of treeCases) {
   test(`${name} clears the 6 px Showcase floor with readable and unobstructed sibling order`, () => {
@@ -311,7 +368,7 @@ test('explicit downward Showcase Tree tries leaf-only pairs before mixed pairs t
 });
 
 async function assertChromeVisuals(t, cases) {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-layout-'));
   const browser = new ChromeVisualBrowser(chromePath);
@@ -390,6 +447,58 @@ test('Timeline leaves fixed widths and change-review layouts alone', () => {
   for (const doc of [fixed, marked]) {
     const layout = compileTimeline(doc).buildLayoutReport();
     assert.deepEqual(layout, compileTimeline(doc, { qualityProfile: 'standard' }).buildLayoutReport());
+  }
+});
+
+test('stacked Timeline cards leave room for a stem between wrapped titles', () => {
+  const timeline = compileTimeline({
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: '发布记录', quality_profile: 'showcase', evidence: 'illustrative', locale: 'zh-CN' },
+    layout: { breaks: 'none' },
+    events: [
+      { id: 'restore', at: '2026-07-08T12:00:00Z', title: '恢复离线工作区并校验所有历史记录与本地备份的完整性' },
+      { id: 'update', at: '2026-07-12T12:00:00Z', title: '工作区更新' },
+      { id: 'report', at: '2026-07-22T12:00:00Z', title: '补发离线记录并校验服务端同步结果' },
+      { id: 'release', at: '2026-11-14T12:00:00Z', title: '新版发布' },
+    ],
+  });
+  const { events: [inner, , outer], lanes: [lane] } = timeline.buildLayoutReport();
+  assert.ok(inner.top > lane.lineY && outer.left < inner.left + inner.width);
+  const { points } = readTimelineStems(timeline.renderSvg()).find(stem => stem.id === outer.id);
+  const turnY = points.at(-2)[1];
+  assert.ok(turnY - (inner.top + inner.height) >= 8, 'bend crowds the inner card');
+  assert.ok(outer.top - turnY >= 8, 'bend crowds the outer card');
+});
+
+test('a Timeline stem clears multiple rows when a wrapped blocker shares a row with a taller card', () => {
+  const timeline = compileTimeline({
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: 'Settlement', quality_profile: 'showcase', evidence: 'illustrative' },
+    layout: { breaks: 'none' },
+    events: [
+      ['accept', '10:00', 'Request accepted'],
+      ['queue', '10:00', 'Queue settlement'],
+      ['check', '10:00', 'Check current payment status and sync transaction history'],
+      ['review', '10:00', 'Review requested'],
+      ['delay', '10:00', 'Transfer delayed'],
+      ['sync', '10:15', 'Sync transfers with the bank'],
+      ['fetch', '10:15', 'Fetch the latest bank statement'],
+      ['compare', '10:18', 'Compare bank statement against each transaction and verify the total with the clearing service'],
+      ['restore', '11:00', 'Balance restored'],
+    ].map(([id, time, title]) => ({ id, at: `2026-10-01T${time}:00Z`, title })),
+  });
+  const { events, lanes: [lane] } = timeline.buildLayoutReport();
+  const { check: blocker, delay: outer, compare: taller } = Object.fromEntries(events.map(card => [card.id, card]));
+  assert.ok(outer.row > blocker.row && blocker.row > 0);
+  assert.ok(taller.top === blocker.top && taller.height > blocker.height);
+  const { points } = readTimelineStems(timeline.renderSvg()).find(stem => stem.id === outer.id);
+  assert.deepEqual(points[0], [outer.x, lane.lineY]);
+  assert.deepEqual(points.at(-1), [outer.x, outer.top]);
+  for (const segment of polylineSegments(points)) {
+    for (const { id, left, top, width, height } of events) {
+      if (id === outer.id) continue;
+      assert.ok(segmentRectClearance(segment, { x: left, y: top, width, height }) >= 4, `stem crosses or grazes ${id}`);
+    }
   }
 });
 

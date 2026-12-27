@@ -1,4 +1,5 @@
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { collectArrowheadCollisions, collectLabelRouteClearance } from '../shared/geometry.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, endpointReferenceSearch,
   addVerifiedSceneRepair, applyRepairChanges, canProbeSceneRepairs, referenceProbe, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
@@ -6,7 +7,7 @@ import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
 import { validateSchema } from '../shared/validator.mjs';
 import { cloneDiagramWithBrandMarks } from '../shared/brand-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
-import { hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
+import { hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute } from '../shared/route-crossings.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 import { assignMissingStageRows, layoutFailure, MAX_OWN_ROUTE_DISTANCE, stageX } from './dataflow-layout.mjs';
@@ -14,7 +15,17 @@ import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, HORIZONTAL_BOUNDS_CODE, VERTICAL_BO
 
 export function nodeEditPreservesLabels(before, after) {
   for (const pair of after.arrowheadMasks) {
-    if (!before.arrowheadMasks.has(pair)) return false;
+    if (!before?.arrowheadMasks.has(pair)) return false;
+  }
+  // Failed row assignment has no routed baseline to compare against.
+  if (!before) {
+    // Standard SVG checks allow warnings, but a suggested slot must keep
+    // every label clear of other routes and separate incoming arrowheads.
+    if (collectArrowheadCollisions(after).length || collectLabelRouteClearance({ ...after, threshold: 4 }).length) return false;
+    for (const [index, label] of after.pinnedLabels) {
+      if (!pinnedLabelFitsNewRoute(index, { ...label, paths: after.paths }, label.halfStroke, MAX_OWN_ROUTE_DISTANCE)) return false;
+    }
+    return true;
   }
   for (const [index, label] of before.pinnedLabels) {
     const next = after.pinnedLabels.get(index);

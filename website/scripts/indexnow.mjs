@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalOrigin, canonicalUrl, sitePages } from '../src/data/site-urls.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
-import { contributorPaths } from './publish-seo.mjs';
+import { sitemapContributorPaths } from './publish-seo.mjs';
 
 export const key = '0e4ac4a253b420619eb3de08ba664736';
 export const keyLocation = `${canonicalOrigin}/${key}.txt`;
@@ -13,7 +13,7 @@ const allowedUrls = new Set([
   ...sitePages.flatMap(page => ['en', 'zh'].map(lang => canonicalUrl(page, lang))),
   ...CASES.map(entry => `${canonicalOrigin}/gallery/artifacts/${entry.output.replace(/\.html$/, '')}`),
   ...PUBLISHED_CASES.map(entry => `${canonicalOrigin}/${entry.artifact.replace(/\.html$/, '')}`),
-  ...contributorPaths().map(route => `${canonicalOrigin}${route}`),
+  ...sitemapContributorPaths().map(route => `${canonicalOrigin}${route}`),
 ]);
 const requireValue = (ok, message) => { if (!ok) throw new Error(message); };
 
@@ -26,7 +26,7 @@ export function parseSitemap(xml) {
   const entries = [];
   let body = root[1];
   while (body.trim()) {
-    const item = body.match(/^\s*<url>\s*<loc>([^<]+)<\/loc>\s*<\/url>/);
+    const item = body.match(/^\s*<url>\s*<loc>([^<]+)<\/loc>(?:\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>)?\s*<\/url>/);
     requireValue(item, 'Malformed sitemap URL entry');
     const value = item[1].replace(/&(?:amp|lt|gt|quot|apos);/g, entity => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" })[entity]);
     requireValue(!/&(?:#\w+|\w+);/.test(value), 'Unsupported XML entity');
@@ -37,7 +37,7 @@ export function parseSitemap(xml) {
     entries.push(value);
     body = body.slice(item[0].length);
   }
-  requireValue(entries.length === allowedUrls.size, 'Sitemap must contain all main pages, selected gallery artifacts, published cases and contributor cards');
+  requireValue(entries.length === allowedUrls.size, 'Sitemap must contain all main pages, selected gallery artifacts, published cases and contributor directories');
   return entries;
 }
 

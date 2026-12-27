@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "rate-limiter-state",
+  "title": "API Rate Limiter State Machine",
+  "description": "Token-bucket state transitions across idle, allowing, throttled, rate-limited, cooldown, and hard-blocked states.",
+  "diagramFamily": "lifecycle",
+  "difficulty": "easy",
+  "nodes": [
+    {
+      "id": "idle",
+      "label": "Idle"
+    },
+    {
+      "id": "allowing",
+      "label": "Allowing"
+    },
+    {
+      "id": "throttled",
+      "label": "Throttled"
+    },
+    {
+      "id": "limited",
+      "label": "Rate Limited"
+    },
+    {
+      "id": "cooldown",
+      "label": "Cooldown"
+    },
+    {
+      "id": "blocked",
+      "label": "Hard Blocked"
+    }
+  ],
+  "edges": [
+    {
+      "from": "idle",
+      "to": "allowing",
+      "label": "first request"
+    },
+    {
+      "from": "allowing",
+      "to": "idle",
+      "label": "quiet window"
+    },
+    {
+      "from": "allowing",
+      "to": "throttled",
+      "label": "low tokens"
+    },
+    {
+      "from": "throttled",
+      "to": "limited",
+      "label": "bucket empty"
+    },
+    {
+      "from": "limited",
+      "to": "cooldown",
+      "label": "backoff timer"
+    },
+    {
+      "from": "cooldown",
+      "to": "allowing",
+      "label": "refilled"
+    },
+    {
+      "from": "limited",
+      "to": "blocked",
+      "label": "repeat abuse"
+    },
+    {
+      "from": "blocked",
+      "to": "cooldown",
+      "label": "manual unban"
+    }
+  ]
+}

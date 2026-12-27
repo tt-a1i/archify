@@ -96,7 +96,7 @@ test('fresh viewers use bundled fonts with local fonts disabled and identical of
     execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'compare', 'architecture', path.join(skillRoot, 'examples/checkout-platform.base.architecture.json'), path.join(skillRoot, 'examples/checkout-platform.head.architecture.json'), compare], { stdio: 'pipe' });
     const online = new Map();
     for (const blocked of [false, true]) {
-      const browser = new ChromeVisualBrowser(chrome);
+      const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
       try {
         const requests = await prepare(browser, blocked);
         for (const name of ['production', 'web', 'mixed']) for (const theme of ['light', 'dark']) {
@@ -128,7 +128,7 @@ test('fresh viewers use bundled fonts with local fonts disabled and identical of
 
 test('SVG and raster exports preserve the viewer font with local fonts and network disabled', options, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-font-export-'));
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   try {
     const requests = await prepare(browser, true);
     const artifact = path.join(tmp, 'web.html');
@@ -174,7 +174,7 @@ test('SVG and raster exports preserve the viewer font with local fonts and netwo
 
 for (const format of ['png', 'route-share-card']) test(`${format} requested at DOMContentLoaded matches a font-settled repeat`, options, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-font-early-export-'));
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   try {
     const requests = await prepare(browser, true);
     const artifact = path.join(tmp, 'early.html');

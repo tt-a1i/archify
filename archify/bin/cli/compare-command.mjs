@@ -7,6 +7,8 @@ import {
   artifactIdentity,
   checkerDiagnostics,
   checkerOutputLimitDiagnostics,
+  cliConsole,
+  cliCwd,
   extractQualityArgs,
   extractRepoRootArgs,
   formatDiagnostics,
@@ -14,7 +16,8 @@ import {
   rendererFailure,
   rendererPath,
   rejectCliArgument,
-  runNode,
+  runArtifactStage,
+  setCliExitCode,
   skillRoot,
   sourceEvidenceFromArtifact,
 } from './runtime.mjs';
@@ -48,19 +51,24 @@ function reportCompareFailure({ json, stage, error, code = 'delta/internal', det
       supportedFixes: details.supportedFixes || [],
     }],
   };
-  if (json) console.log(JSON.stringify(receipt, null, 2));
-  else console.error(formatDiagnostics(error, receipt.diagnostics));
-  process.exitCode = status;
+  if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
+  else cliConsole().error(formatDiagnostics(error, receipt.diagnostics));
+  setCliExitCode(status);
 }
 
 function extractCompareOptions(args) {
   const positional = [];
   let receipt;
   let json = false;
+  let embedSnapshots = true;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--json') {
       json = true;
+      continue;
+    }
+    if (arg === '--no-embed-snapshots') {
+      embedSnapshots = false;
       continue;
     }
     const inlineReceipt = arg.startsWith('--receipt=');
@@ -81,7 +89,7 @@ function extractCompareOptions(args) {
     });
     positional.push(arg);
   }
-  return { positional, receipt, json };
+  return { positional, receipt, json, embedSnapshots };
 }
 
 function compareCommitError(message, code, details = {}) {
@@ -460,8 +468,8 @@ function commitComparePair({
   }
 }
 
-function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, captureStagingFile) {
-  const render = runNode([rendererPath('architecture'), inputPath, outputPath], {
+async function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, captureStagingFile) {
+  const render = await runArtifactStage([rendererPath('architecture'), inputPath, outputPath], {
     stdio: 'pipe',
     env: rendererEnv(quality, repoRoot, true),
   });
@@ -479,7 +487,7 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
     captureStagingFile(outputPath, artifactIdentity(artifact));
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), outputPath], {
+  const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), outputPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
@@ -509,7 +517,7 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
   };
 }
 
-async function commandCompare(args) {
+function parseCompareArguments(args) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const options = extractCompareOptions(repoArgs.rest);
@@ -522,11 +530,20 @@ async function commandCompare(args) {
     });
   }
   if (!type || !baseInput || !headInput || options.positional.length > 4) {
-    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json]', {
+    rejectCliArgument('Use: archify compare architecture <base.json> <head.json> [output.html] [--json] [--no-embed-snapshots]', {
       code: 'cli/usage',
       supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
     });
   }
+  return { qualityArgs, repoArgs, options, type, baseInput, headInput, requestedOutput };
+}
+
+async function commandCompare(args, { prepare = false } = {}) {
+  if (prepare) {
+    parseCompareArguments(args);
+    return true;
+  }
+  const { qualityArgs, repoArgs, options, type, baseInput, headInput, requestedOutput } = parseCompareArguments(args);
   await loadSidecarPathRuntime();
   const {
     canonicalFuturePath,
@@ -574,9 +591,9 @@ async function commandCompare(args) {
     validateArchitectureDeltaHtml,
   } = deltaRuntime;
 
-  const basePath = path.resolve(baseInput);
-  const headPath = path.resolve(headInput);
-  const explicitReceiptTarget = options.receipt ? path.resolve(options.receipt) : undefined;
+  const basePath = path.resolve(cliCwd(), baseInput);
+  const headPath = path.resolve(cliCwd(), headInput);
+  const explicitReceiptTarget = options.receipt ? path.resolve(cliCwd(), options.receipt) : undefined;
   const rawOutputTarget = requestedOutput || 'architecture-delta.html';
   const rawOutputExtension = path.extname(rawOutputTarget);
   // Preserve the established alias-first diagnostic for an already-invalid
@@ -584,13 +601,14 @@ async function commandCompare(args) {
   // sidecar namespace for any valid compare output.
   const invalidOutputAliasPreflight = !explicitReceiptTarget
     && rawOutputExtension.toLowerCase() !== '.html'
-    ? path.resolve(rawOutputExtension
+    ? path.resolve(cliCwd(), rawOutputExtension
       ? `${rawOutputTarget.slice(0, -rawOutputExtension.length)}.receipt.json`
       : `${rawOutputTarget}.receipt.json`)
     : undefined;
   let outputPath;
   try {
     ({ outputPath } = resolveOutputPath({
+      cwd: cliCwd(),
       requestedOutput,
       defaultOutput: 'architecture-delta.html',
       inputPaths: [basePath, headPath],
@@ -619,6 +637,7 @@ async function commandCompare(args) {
   if (explicitReceiptTarget) {
     try {
       ({ outputPath: receiptPath } = resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput: options.receipt,
         defaultOutput: options.receipt,
         requiredExtension: '.json',
@@ -681,7 +700,7 @@ async function commandCompare(args) {
 
   for (const [side, document] of [['base', base], ['head', head]]) {
     try {
-      validateAuthoredOutputPath(document?.meta?.output);
+      validateAuthoredOutputPath(document?.meta?.output, { cwd: cliCwd() });
     } catch (error) {
       const diagnosticEntry = error.archifyDiagnostics?.[0];
       reportCompareFailure({
@@ -909,7 +928,7 @@ async function commandCompare(args) {
       { side: 'head', input: headPath, frozenInput: rawHeadInput, candidate: rawHeadCandidate },
     ]) {
       try {
-        renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
+        await renderValidatedArchitecture(frozenInput, candidate, qualityArgs.quality, repoArgs.repoRoot, captureCompareStagingFile);
       } catch (error) {
         // The frozen snapshot has the same pointers as the authored input.
         // Preserve the entire array so repair links still reach the primary diagnostic.
@@ -929,11 +948,17 @@ async function commandCompare(args) {
       }
     }
 
-    // Validation must see the exact authored inputs. Only after both sides
-    // pass do we canonicalize their collection order for deterministic SVG
-    // geometry and stable artifact bytes.
-    const canonicalBase = canonicalArchitecture(base);
-    const canonicalHead = canonicalArchitecture(head);
+    // Validate in authored order before sorting for deterministic SVG geometry.
+    let canonicalBase;
+    let canonicalHead;
+    try {
+      canonicalBase = canonicalArchitecture(base, 'base');
+      canonicalHead = canonicalArchitecture(head, 'head');
+    } catch (error) {
+      if (!(error instanceof ArchitectureDeltaError)) throw error;
+      reportCompareFailure({ json: options.json, stage: 'compare', error: error.message, code: error.code, details: error.details });
+      return;
+    }
     canonicalBase.meta.output = base.meta.output;
     canonicalHead.meta.output = head.meta.output;
     const canonicalBaseBytes = Buffer.from(JSON.stringify(canonicalBase));
@@ -942,14 +967,14 @@ async function commandCompare(args) {
     captureCompareStagingFile(canonicalBaseInput, artifactIdentity(canonicalBaseBytes));
     fs.writeFileSync(canonicalHeadInput, canonicalHeadBytes);
     captureCompareStagingFile(canonicalHeadInput, artifactIdentity(canonicalHeadBytes));
-    baseResult = renderValidatedArchitecture(
+    baseResult = await renderValidatedArchitecture(
       canonicalBaseInput,
       baseCandidate,
       qualityArgs.quality,
       repoArgs.repoRoot,
       captureCompareStagingFile,
     );
-    headResult = renderValidatedArchitecture(
+    headResult = await renderValidatedArchitecture(
       canonicalHeadInput,
       headCandidate,
       qualityArgs.quality,
@@ -994,11 +1019,14 @@ async function commandCompare(args) {
       baseSvg,
       deltaSvg,
       headSvg,
-      baseHtml: baseResult.html,
-      headHtml: headResult.html,
+      baseHtml: options.embedSnapshots ? baseResult.html : '',
+      headHtml: options.embedSnapshots ? headResult.html : '',
       artifactCss: extractArtifactCss(headResult.html),
+      embedSnapshots: options.embedSnapshots,
     });
-    const deltaValidation = validateArchitectureDeltaHtml(html, artifactIr);
+    const deltaValidation = validateArchitectureDeltaHtml(html, artifactIr, {
+      embedSnapshots: options.embedSnapshots,
+    });
     fs.writeFileSync(htmlCandidate, html);
     if (outputCapture.mode !== null) fs.chmodSync(htmlCandidate, outputCapture.mode);
     const artifact = fs.readFileSync(htmlCandidate);
@@ -1022,12 +1050,14 @@ async function commandCompare(args) {
 
     try {
       const currentOutput = resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput,
         defaultOutput: 'architecture-delta.html',
         inputPaths: [basePath, headPath],
         otherOutputPaths: [requestedReceiptPath],
       }).outputPath;
       resolveOutputPath({
+        cwd: cliCwd(),
         requestedOutput: options.receipt || compareReceiptPath(currentOutput),
         defaultOutput: compareReceiptPath(currentOutput),
         requiredExtension: '.json',
@@ -1062,11 +1092,11 @@ async function commandCompare(args) {
       fileBindingRuntime,
     });
     stagingOwnership.push(...committed.ownedBackupEntries);
-    if (options.json) console.log(JSON.stringify(finalReceipt, null, 2));
+    if (options.json) cliConsole().log(JSON.stringify(finalReceipt, null, 2));
     else {
-      console.log(`compared architecture ${requestedOutputPath}`);
-      console.log(`${finalReceipt.validation.checksPassed}/${finalReceipt.validation.checkCount} checks; completeness ${finalReceipt.completeness}; ${finalReceipt.proofLevel}; sha256 ${finalReceipt.artifact.sha256.slice(0, 12)}`);
-      console.log(`receipt ${requestedReceiptPath}`);
+      cliConsole().log(`compared architecture ${requestedOutputPath}`);
+      cliConsole().log(`${finalReceipt.validation.checksPassed}/${finalReceipt.validation.checkCount} checks; completeness ${finalReceipt.completeness}; ${finalReceipt.proofLevel}; sha256 ${finalReceipt.artifact.sha256.slice(0, 12)}`);
+      cliConsole().log(`receipt ${requestedReceiptPath}`);
     }
   } catch (error) {
     if (error instanceof ArchitectureDeltaError) {
@@ -1096,7 +1126,7 @@ async function commandCompare(args) {
         releaseOwnedStagingBindings(stagingOwnership, fileBindingRuntime);
       }
     } catch (error) {
-      console.error(`Warning: could not remove compare staging directory: ${error.message}`);
+      cliConsole().error(`Warning: could not remove compare staging directory: ${error.message}`);
     }
   }
 }

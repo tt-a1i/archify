@@ -54,10 +54,10 @@
         return count;
       }
 
-      var items = Array.prototype.map.call(svg.querySelectorAll('[data-node-id]'), function (node) {
+      function itemFor(node) {
         var id = node.getAttribute('data-node-id');
         var label = node.getAttribute('data-node-label') || (node.getAttribute('aria-label') || id).replace(/^Focus\s+/, '');
-        var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        var text = [node.textContent, node.getAttribute('data-node-detail')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
         var sublabel = node.getAttribute('data-node-sublabel') || '';
         var context = node.getAttribute('data-node-context') || '';
         var tag = node.getAttribute('data-node-tag') || '';
@@ -80,7 +80,25 @@
           search: (id + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
           node: node
         };
+      }
+
+      var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
+      var detailedEdges = new Map();
+      svg.querySelectorAll('[data-edge-key][data-edge-detail]').forEach(function (edge) {
+        var key = edge.getAttribute('data-edge-key');
+        var endpoints = edge.getAttribute('data-edge-from') + ' → ' + edge.getAttribute('data-edge-to');
+        var label = edge.getAttribute('data-edge-label') || endpoints;
+        var id = '#' + (edge.getAttribute('data-edge-id') || (Number(key) + 1));
+        var value = edge.getAttribute('data-edge-detail');
+        detailedEdges.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1,
+          sublabel: value, context: endpoints, search: [label, id, endpoints, value].join(' ').toLowerCase() });
       });
+      function refreshNode(node) {
+        var index = items.findIndex(item => item.node === node);
+        if (index < 0) return;
+        items[index] = itemFor(node);
+        if (!panel.hidden) render(input.value);
+      }
 
       function resultButtons() {
         return Array.prototype.slice.call(results.querySelectorAll('.node-finder-result'));
@@ -98,7 +116,7 @@
       }
 
       function availableItems() {
-        if (!context.allowedIds) return items.slice();
+        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(detailedEdges.values())) : items.slice();
         return items.filter(function (item) { return context.allowedIds.indexOf(item.id) !== -1; });
       }
 
@@ -111,6 +129,11 @@
       }
 
       function select(id) {
+        var edge = detailedEdges.get(id);
+        if (edge && context.kind === 'focus') {
+          close({ restoreFocus: false });
+          return Archify.focus.inspectRelationship(edge.key, { toggle: false });
+        }
         var item = items.find(function (candidate) { return candidate.id === id; });
         if (!item) return false;
         // The Node Index also calls select() while the Finder is closed.
@@ -260,6 +283,7 @@
 
       render('');
       return {
+        refreshNode: refreshNode,
         open: open,
         close: close,
         toggle: toggle,

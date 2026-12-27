@@ -48,10 +48,15 @@ function assertDiagram(output, document, collection) {
       assert.ok(elements.some((node) => attribute(node, 'id') === panel.id), `missing authored explainer panel ${panel.id}`);
     }
     const payload = elements.find((node) => attribute(node, 'id') === 'archify-explainer-prepared');
-    assert.ok(payload, 'the explainer must retain its original draft for patching');
+    assert.ok(payload, 'the explainer must retain its prepared bundle for patching');
     const bundle = JSON.parse(payload.childNodes.map((node) => node.value || '').join(''));
-    assert.equal(JSON.parse(bundle.sourceText).meta.id, document.meta.id);
-    assert.equal(bundle.source.sha256, createHash('sha256').update(bundle.sourceText).digest('hex'));
+    // The shared payload omits the full draft (privacy, #1594): patching recovers
+    // a hash-verified sibling draft, so the bundle carries only the draft digest.
+    assert.equal(bundle.draftOmitted, true, 'the explainer payload must omit its draft');
+    for (const key of ['sourceText', 'sourceMap', 'sourcePath', 'diagnostics']) {
+      assert.ok(!Object.hasOwn(bundle, key), `the shared explainer payload must not carry ${key}`);
+    }
+    assert.match(bundle.source.sha256, /^[0-9a-f]{64}$/u, 'the explainer payload must retain its draft digest');
     return;
   }
   const svg = elements.find((node) => node.tagName === 'svg' && attribute(node, 'role') === 'img');

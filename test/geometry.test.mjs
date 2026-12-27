@@ -19,6 +19,7 @@ import {
   cleanEndpointSideProblems,
   cleanFlowProblems,
   cleanCrossingProblems,
+  properSegmentIntersection,
   polylineBendContacts,
   collectAmbiguousCorridors,
   cleanAmbiguousCorridorProblems,
@@ -40,13 +41,29 @@ import {
   polylinePath,
   roundedPath,
   labelPoint,
+  measureLabelObstacleFix,
   suggestLabelObstacleFix,
   suggestComponentSeparation,
   cleanLabelCanvasContainmentProblems,
 } from '../archify/renderers/shared/geometry.mjs';
+import { checkNativeOutputHtml } from '../archify/renderers/shared/native-output-check.mjs';
 import { textUnits, applyTemplate, renderSemanticSigil } from '../archify/renderers/shared/utils.mjs';
 
 const rect = (x, y, w, h) => ({ x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 });
+
+test('native crossing checks agree with geometry at the endpoint tolerance', () => {
+  for (const [startY, expected] of [[59.9999995, null], [20, [80, 60]]]) {
+    const points = [[20, 60], [120, 60], [80, startY], [80, 120]];
+    const intersection = properSegmentIntersection(...points);
+    assert.deepEqual(intersection, expected);
+    const path = (from, to, a, b) =>
+      `<path data-edge-from="${from}" data-edge-to="${to}" d="M ${a} L ${b}" class="a-default" marker-end="url(#arrowhead)"/>`;
+    const svg = `<svg viewBox="0 0 240 154">${path('a', 'b', ...points.slice(0, 2))}${path('c', 'd', ...points.slice(2))}</svg>`;
+    const { composition } = checkNativeOutputHtml(svg);
+    const crossings = composition.issues.filter(issue => issue.code === 'composition/proper-crossing');
+    assert.deepEqual(crossings.map(issue => issue.point), intersection ? [intersection] : []);
+  }
+});
 
 test('automaticPortRhythmBridge: near parallel ports use readable outside runs', () => {
   const points = automaticPortRhythmBridge(
@@ -1007,6 +1024,14 @@ test('unknown semantic sigils fail closed to a neutral role stamp', () => {
 
 test('every authored icon has SVG geometry while keeping its node tone and placement', () => {
   const icons = JSON.parse(readFileSync(new URL('../archify/schemas/common.schema.json', import.meta.url), 'utf8')).$defs.nodeIcon.enum;
+  assert.deepEqual(new Set(icons), new Set([
+    'frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external',
+    'start', 'active', 'waiting', 'decision', 'success', 'failure', 'stop', 'neutral',
+    'calendar', 'clock', 'person', 'briefcase', 'flag', 'moon', 'none',
+    'ai', 'bot', 'terminal', 'tool', 'brain',
+    'gateway', 'cache', 'queue', 'search', 'filter', 'bucket', 'key', 'lock', 'sync', 'webhook', 'server', 'globe',
+    'star', 'bookmark', 'edit', 'doc', 'download', 'upload', 'mobile', 'mail', 'bell', 'chart', 'eye',
+  ]));
   for (const icon of icons) {
     const svg = renderSemanticSigil('frontend', { x: 12, y: 18, icon });
     if (icon === 'none') {
@@ -1196,16 +1221,48 @@ test('suggestLabelObstacleFix keeps both two-line forms clear of the obstacle it
   }
 });
 
-// Only the two vertical slots are tried, so the fallback must not claim that
-// no position exists anywhere — an open area elsewhere may still take the
-// label via labelAt.
-test('suggestLabelObstacleFix reports when neither vertical slot clears the obstacle', () => {
+test('measureLabelObstacleFix withholds rejected edits without calling open slots blocked', () => {
+  const label = rect(40, 100, 120, 14);
+  const obstacle = { id: 'store', ...rect(20, 80, 160, 50) };
+  for (const options of [{ repairFits: () => false }, { placementFits: () => false }]) {
+    const measured = measureLabelObstacleFix(label, 100, 110, obstacle, 'type', [720, 400], [obstacle], options);
+    assert.deepEqual(measured.placements, []);
+    assert.doesNotMatch(measured.message, /set label|no placement directly above or below/);
+    assert.match(measured.message, /move the label to an open area with labelAt and revalidate/);
+  }
+});
+
+test('measureLabelObstacleFix limits blocked-slot claims to unrestricted checks', () => {
   const labelRect = { x: 40, y: 30, width: 120, height: 14, label: 'commit' };
   const obstacle = { id: 'store', x: 0, y: 0, width: 720, height: 400 };
-  const hint = suggestLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400]);
-  assert.doesNotMatch(hint, /set label/);
-  assert.match(hint, /no placement directly above or below "store" stays clear inside the 720x400 viewBox/);
-  assert.match(hint, /move the label to an open area with labelAt/);
+  const blocked = suggestLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400]);
+  assert.match(blocked, /no placement directly above or below "store" stays clear inside the 720x400 viewBox/);
+  assert.match(blocked, /move the label to an open area with labelAt/);
+
+  const { message: hint, placements } = measureLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400],
+    [obstacle], { exactOnly: true, repairFits: () => assert.fail('no slot to verify') });
+  assert.deepEqual(placements, []);
+  assert.doesNotMatch(hint, /set label|no placement directly above or below/);
+  assert.match(hint, /move the label to an open area with labelAt and revalidate/);
+});
+
+test('measureLabelObstacleFix leaves tighter vertical gaps open without suggesting unverified edits', () => {
+  const label = rect(40, 100, 120, 14);
+  const neighbor = rect(20, 400, 160, 50);
+  for (const [box, blockers, strictObstacles] of [
+    [rect(20, 14, 160, 386), [neighbor], true], // Exactly enough canvas above.
+    [rect(20, 0, 160, 386), [neighbor], true], // Fits flush below.
+    [rect(20, 0, 160, 388), [neighbor], false], // The neighbor allows 2px of overlap.
+    // The label spans two boxes. Only y=385.5..399.5 clears both and the next row.
+    [rect(20, 0, 80, 384), [rect(100, 0, 80, 385.5), rect(20, 399.5, 160, 50)], true],
+  ]) {
+    const obstacle = { id: 'store', ...box };
+    const { message, placements } = measureLabelObstacleFix(label, 100, 110, obstacle, 'component', [720, 450],
+      [obstacle, ...blockers], { strictObstacles, repairFits: () => assert.fail('only padded edits may be verified') });
+    assert.deepEqual(placements, []);
+    assert.doesNotMatch(message, /set label|no placement directly above or below/);
+    assert.match(message, /move the label to an open area with labelAt and revalidate/);
+  }
 });
 
 test('suggestLabelObstacleFix offers no coordinate for a label wider than the canvas', () => {

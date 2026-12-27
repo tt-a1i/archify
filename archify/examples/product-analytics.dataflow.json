@@ -5,7 +5,6 @@
     "title": "Product Analytics Data Flow",
     "output": "examples/dataflow-product-analytics.html",
     "viewBox": [1080, 520],
-    "animation": "trace",
     "quality_profile": "showcase"
   },
   "stages": [

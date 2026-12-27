@@ -1,0 +1,65 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import { Content as English } from '../content/mermaid-editor.en.md';
+import { Content as Chinese } from '../content/mermaid-editor.zh.md';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import editorCss from '../styles/mermaid-editor.css?raw';
+import { productVersion } from '../data/product-facts';
+import { localPagePath } from '../data/site-urls.mjs';
+import { siteTarget } from '../../scripts/site-target.mjs';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const startHref = localPagePath('start', lang, siteTarget().name === 'cloudflare');
+const benchmarkCaseHref = 'cases/mermaid-migration.workflow.html';
+---
+<SiteLayout page="mermaid-editor" lang={lang} css={agentCss + '\n' + editorCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="mermaid-editor" />
+  <main class="mermaid-editor-page">
+    <header class="me-hero">
+      <div>
+        <p class="me-kicker">{lang === 'zh' ? '纯前端 · 零服务端上传 · 原生引擎 + Shift+E 在线微调' : '100% client-side · Zero upload · Editable HTML (Shift+E) + .excalidraw'}</p>
+        <h1 class="me-title">{lang === 'zh' ? 'Mermaid 转 Archify 在线编辑器' : 'Mermaid to Archify Editor'}</h1>
+        <p class="me-subtitle">
+          {lang === 'zh'
+            ? '粘贴 Mermaid 流程图、时序图、状态机、ER 图、类图或时间线，由浏览器内运行的 Archify 原生确定性引擎实时渲染。一键切换 Shift+E 在线直接编辑（拖拽吸附对齐 / 双击改字 / 撤销重做），并下载离线可编辑 HTML、独立 SVG 与 .excalidraw。'
+            : 'Paste a Mermaid flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram, or timeline to render it live with Archify’s native deterministic engine—not Mermaid.js or Dagre. Toggle live Shift+E Direct Edit right in the preview (snap-guided drag, inline labels, undo/redo) and download standalone editable HTML, SVG, or .excalidraw.'}
+        </p>
+      </div>
+      <div class="me-badges">
+        <span class="me-badge me-badge--live">{lang === 'zh' ? '支持 Shift+E 直接编辑' : 'Editable HTML (Shift+E)'}</span>
+        <span class="me-badge">Archify v{productVersion}</span>
+        <span class="me-badge">{lang === 'zh' ? '零初始膨胀 · 按需加载' : 'Lazy viewer · Zero bloat'}</span>
+      </div>
+    </header>
+
+    <div data-mermaid-editor-mount data-lang={lang} data-start-href={startHref} data-benchmark-href={benchmarkCaseHref} data-viewer-template-href="mermaid-editor/viewer-template.html">
+      <div class="me-skeleton">
+        {lang === 'zh' ? '正在加载 Archify 原生浏览器渲染引擎…' : 'Loading native Archify browser renderer…'}
+      </div>
+    </div>
+
+    <section class="me-seo-section article-body">
+      <Content />
+      <PageFaq page="mermaid-editor" lang={lang} />
+    </section>
+  </main>
+  <footer class="article-footer">
+    <a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a>
+    <a href="benchmark.html">{lang === 'zh' ? '完整基准测试 →' : 'Full replay benchmark →'}</a>
+    <a href="compare.html">{lang === 'zh' ? '工具对比 →' : 'Compare tools →'}</a>
+    <a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a>
+    <a href="drawio-alternative.html">{lang === 'zh' ? 'draw.io 替代方案 →' : 'draw.io alternative →'}</a>
+    <a href="excalidraw-alternative.html">{lang === 'zh' ? 'Excalidraw 替代方案 →' : 'Excalidraw alternative →'}</a>
+    <a href="codebase-architecture-diagram.html">{lang === 'zh' ? '本地代码库架构图 →' : 'Codebase architecture diagram →'}</a>
+    <a href="cursor-diagrams.html">{lang === 'zh' ? 'Cursor 实战指南 →' : 'Cursor diagrams guide →'}</a>
+    <a href="architecture-diagram-examples.html">{lang === 'zh' ? '21+ 架构图示例库 →' : '21+ architecture examples →'}</a>
+    <a href="ai-sequence-diagram.html">{lang === 'zh' ? 'AI 时序图对比 →' : 'AI sequence diagrams →'}</a>
+    <a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a>
+  </footer>
+</SiteLayout>
+<script>
+  import '../scripts/mermaid-editor-client.js';
+</script>

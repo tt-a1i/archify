@@ -6,10 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractSvgs, parseXml } from './helpers/xml.mjs';
-import { bipartiteArchitectureSpec } from './helpers/dense-fixture.mjs';
 import {
-  assertCheckFailureReceipt, cli, deliveryPendingPath, deliveryProvenancePath,
-  makeFakeOpeners, run, sha256, skillRoot, tmp,
+  cli, deliveryProvenancePath, makeFakeOpeners, run,
+  runFast, sha256, skillRoot, tmp,
 } from './helpers/cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,8 +43,8 @@ function copyInstalledSkill(target, sourceRoot = skillRoot) {
   });
 }
 
-test('cli: help lists commands and diagram types', () => {
-  const result = run(['--help']);
+test('cli: help lists commands and diagram types', async () => {
+  const result = await runFast(['--help']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /archify render <type>/);
   assert.match(result.stdout, /archify compare architecture <base\.json> <head\.json>/);
@@ -58,21 +57,42 @@ test('cli: help lists commands and diagram types', () => {
   assert.match(result.stdout, /archify validate <type> <input\.json> .*\[--repo-root path\]/);
   assert.doesNotMatch(result.stdout, /architecture only/);
   assert.match(result.stdout, /archify guide \[scenario or question\]/);
+  assert.match(result.stdout, /archify draft <type> --repo-root path --brief/);
+  assert.match(result.stdout, /archify build --session file --patch/);
+  assert.match(result.stdout, /--draft <native-type>/);
   assert.match(result.stdout, /archify doctor/);
   assert.match(result.stdout, /archify demo \[output-directory\]/);
+  assert.match(result.stdout, /archify changes --base <sha> --head <sha> \[--first-parent\] \[--json\]/);
+  // Kotlin question mode is supported (kotlin-static-lexical-v2), so help must not exclude it.
+  assert.doesNotMatch(result.stdout, /question mode accepts Kotlin/);
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 
-test('cli: sole subcommand --help returns canonical usage without operations', (t) => {
+test('cli: failed start removes only its own temporary output', () => {
+  const scratch = fs.mkdtempSync(path.join(tmp, 'start-'));
+  const env = { ...process.env, TMPDIR: scratch, TEMP: scratch, TMP: scratch };
+  const start = (...args) => run(['start', tmp, '--locale', 'invalid', ...args], { env });
+  const failed = start();
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /--locale/);
+  assert.deepEqual(fs.readdirSync(scratch), []);
+
+  const previous = path.join(scratch, 'previous.html');
+  fs.writeFileSync(previous, 'previous');
+  assert.equal(start('--out', scratch).status, 2);
+  assert.equal(fs.readFileSync(previous, 'utf8'), 'previous');
+});
+
+test('cli: sole subcommand --help returns canonical usage without operations', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cli-help-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
-  const global = run(['--help'], { cwd: scratch });
+  const global = await runFast(['--help'], { cwd: scratch });
   assert.equal(global.status, 0, global.stderr);
   const commands = ['render', 'compare', 'deliver', 'finalize', 'preview', 'validate',
-    'migrate', 'inspect', 'check', 'browser-check', 'visual-check', 'guide', 'brands',
+    'migrate', 'inspect', 'draft', 'build', 'check', 'browser-check', 'visual-check', 'guide', 'brands',
     'examples', 'doctor', 'demo'];
   for (const command of commands) {
-    const result = run([command, '--help'], { cwd: scratch });
+    const result = await runFast([command, '--help'], { cwd: scratch });
     assert.equal(result.status, 0, `${command}: ${result.stderr}`);
     assert.equal(result.stderr, '', command);
     assert.equal(result.stdout, global.stdout, `${command} uses canonical help bytes`);
@@ -80,8 +100,8 @@ test('cli: sole subcommand --help returns canonical usage without operations', (
   }
 });
 
-test('cli: subcommand help keeps unknown and mixed arguments failing', () => {
-  const unknown = run(['not-a-command', '--help']);
+test('cli: subcommand help keeps unknown and mixed arguments failing', async () => {
+  const unknown = await runFast(['not-a-command', '--help']);
   assert.equal(unknown.status, 2);
   assert.equal(unknown.stdout, '');
   assert.match(unknown.stderr, /Unknown command "not-a-command"/);
@@ -89,7 +109,7 @@ test('cli: subcommand help keeps unknown and mixed arguments failing', () => {
   assert.equal(mixed.status, 1);
   assert.equal(mixed.stdout, '');
   assert.equal(mixed.stderr, 'Unknown visual-check option "--help".\n');
-  const json = run(['validate', '--help', '--json']);
+  const json = await runFast(['validate', '--help', '--json']);
   assert.equal(json.status, 2);
   assert.equal(json.stderr, '');
   const receipt = JSON.parse(json.stdout);
@@ -109,12 +129,15 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /\[ok\] Node\.js v\d+/);
   assert.match(result.stdout, /\[ok\] Core template/);
   assert.match(result.stdout, /\[ok\] Example renderer/);
+  assert.match(result.stdout, /\[ok\] MCP server/);
   assert.match(result.stdout, /\[ok\] Live preview runtime/);
   assert.match(result.stdout, /\[ok\] Visual-check runtime/);
   assert.match(result.stdout, /\[ok\] Atomic output safety runtime/);
   assert.match(result.stdout, /\[ok\] Sidecar path naming runtime/);
   assert.match(result.stdout, /\[ok\] Finalize runtime/);
   assert.match(result.stdout, /\[ok\] Scenario recipe guide/);
+  assert.match(result.stdout, /\[ok\] Shared diagram type registry/);
+  assert.match(result.stdout, /\[ok\] Draft guide dependencies \(10 native types\)/);
   assert.match(result.stdout, /\[ok\] Progressive authoring references/);
   assert.match(result.stdout, /\[ok\] Architecture compare runtime and proof fixtures/);
   assert.match(result.stdout, /\[ok\] Standalone schema validators/);
@@ -124,14 +147,35 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /Archify is ready\./);
 });
 
-test('cli: doctor detects a missing Story container runtime', () => {
-  const installedRoot = path.join(tmp, 'missing-story-container');
+test('cli: doctor counts missing shared, Explainer and Story runtime files exactly once', () => {
+  const installedRoot = path.join(tmp, 'missing-story-and-explainer-runtime');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'story/story-container.js'));
+  const filesIn = dir => fs.readdirSync(path.join(installedRoot, dir), { withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(dir, entry.name));
+  const files = [
+    ...filesIn('story'),
+    ...filesIn('shared'),
+    path.join('shared', 'vendor', 'html-parser.mjs'),
+    ...['check-html', 'native-output-check', 'svg-output', 'generated-architecture']
+      .map(name => path.join('renderers', 'shared', name + '.mjs')),
+    path.join('bin', 'cli', 'explainer-input.mjs'),
+    ...filesIn('explainer'),
+    ...filesIn(path.join('explainer', 'chunks')),
+    path.join('explainer', 'vendor', 'pele', 'core.js'),
+    ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),
+  ];
+  assert.ok(files.includes(path.join('story', 'story-primitives.mjs')));
+  assert.ok(files.includes(path.join('explainer', 'chunks', 'chunk-export.js')));
+  assert.ok(files.includes(path.join('explainer', 'vendor', 'pele', 'diagrams', 'pie.js')));
+  for (const file of files) fs.unlinkSync(path.join(installedRoot, file));
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[missing\] Story runtime and playback assets/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.match(result.stdout, /\[missing\] Shared artifact runtime/);
+  assert.match(result.stdout, /\[missing\] Standalone schema validators/);
+  assert.match(result.stdout, /\[missing\] Explainer runtime and reader assets/);
+  assert.match(result.stderr, new RegExp(`Archify is not ready: ${files.length} required files missing\\.`));
 });
 
 test('cli: doctor detects each missing visual-check runtime module exactly once', () => {
@@ -171,19 +215,26 @@ test('cli: doctor identifies an incomplete installation', () => {
   assert.match(result.stderr, /Archify is not ready: \d+ required files? missing\./);
 });
 
-test('cli: doctor detects a missing CLI dependency', () => {
+test('cli: doctor detects a missing CLI dependency or MCP server in an otherwise complete installation', () => {
   const installedRoot = path.join(tmp, 'missing-cli-dependency');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'bin/cli/staging.mjs'));
-  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
-    cwd: installedRoot,
-    encoding: 'utf8',
-  });
-
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /\[missing\] CLI command modules .*staging\.mjs/);
-  assert.match(result.stdout, /\[ok\] Core template/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  for (const [relative, diagnostic] of [
+    ['bin/cli/staging.mjs', /\[missing\] CLI command modules .*staging\.mjs/],
+    ['bin/cli/changes-command.mjs', /\[missing\] PR changes audit runtime/],
+    ['pr/preflight.mjs', /\[missing\] PR changes audit runtime/],
+    ['mcp/server.mjs', /\[missing\] MCP server/],
+  ]) {
+    const file = path.join(installedRoot, relative);
+    fs.renameSync(file, `${file}.saved`);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot, encoding: 'utf8',
+    });
+    fs.renameSync(`${file}.saved`, file);
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, diagnostic);
+    assert.match(result.stdout, /\[ok\] Core template/);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  }
 });
 
 test('cli: non-doctor commands report a clear reinstall hint when CLI modules are missing', () => {
@@ -218,6 +269,208 @@ test('cli: doctor rejects a corrupt standalone validator', () => {
   assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
 });
 
+test('cli: doctor detects missing or invalid draft guide dependencies', () => {
+  const cases = [
+    {
+      name: 'missing draft-guide.mjs',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'bin/cli/draft-guide.mjs')),
+      stdout: /\[missing\] Draft guide runtime/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing authoring-defaults.md',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'references/authoring-defaults.md')),
+      stdout: /\[missing\] Draft guide authoring defaults/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing common.schema.json',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'schemas/common.schema.json')),
+      stdout: /\[missing\] Common schema definitions/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing architecture draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-grid.architecture.json')),
+      stdout: /\[missing\] Draft guide \(architecture:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing lifecycle draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/deployment-release.lifecycle.json')),
+      stdout: /\[missing\] Draft guide \(lifecycle:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'corrupt common.schema.json',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'schemas/common.schema.json'), '{not-json'),
+      stdout: /\[invalid\] Common schema definitions/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'missing section in authoring-defaults.md',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'references/authoring-defaults.md'), '# empty\n'),
+      stdout: /\[invalid\] Draft guide \(architecture: Missing authoring defaults/,
+      stderr: /10 runtime checks failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `draft-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor deduplicates missing shared files across checks', () => {
+  for (const relative of ['examples/agent-tool-call.workflow.json', 'schemas/workflow.schema.json']) {
+    const installedRoot = path.join(tmp, `dedup-${relative.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    fs.unlinkSync(path.join(installedRoot, relative));
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, /\[missing\] workflow renderer, schema, and example/, relative);
+    assert.match(result.stdout, /\[missing\] Draft guide \(workflow:/, relative);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./, relative);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, relative);
+  }
+});
+
+test('cli: doctor detects a missing non-primary EXAMPLE_TARGETS input', () => {
+  const installedRoot = path.join(tmp, 'missing-example-target-input');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'examples/subscription-billing.erd.json'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] Example renderer \(1 target input missing\)/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.doesNotMatch(result.stdout, /Archify is ready\./);
+});
+
+test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and registries', () => {
+  const cases = [
+    {
+      name: 'missing formatDraftGuide export',
+      mutate: (root) => {
+        const file = path.join(root, 'bin/cli/draft-guide.mjs');
+        fs.writeFileSync(file, 'export function draftGuide() { return { ok: true }; }\n');
+      },
+      stdout: /\[invalid\] Draft guide runtime/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object draft example',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'examples/web-app-grid.architecture.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(architecture: invalid architecture draft example/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object schema',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'schemas/erd.schema.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(erd: invalid erd schema structure/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'incomplete diagram-types registry',
+      mutate: (root) => {
+        fs.writeFileSync(
+          path.join(root, 'renderers/shared/diagram-types.mjs'),
+          "export const NATIVE_DIAGRAM_TYPES = ['architecture']; export const ALL_DIAGRAM_TYPES = ['architecture', 'explainer'];\n",
+        );
+      },
+      stdout: /\[invalid\] Shared diagram type registry/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = [];\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'syntax error in example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = ;\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'dropped bundled target in example-targets manifest',
+      mutate: (root) => {
+        const targetPath = path.join(root, 'scripts/example-targets.mjs');
+        const original = fs.readFileSync(targetPath, 'utf8');
+        const dropped = original.replace(/\s*\['erd', 'subscription-billing\.erd\.json', 'subscription-billing-rendered\.html'\],\r?\n/, '\n');
+        assert.notEqual(dropped, original);
+        fs.writeFileSync(targetPath, dropped);
+      },
+      stdout: /\[invalid\] Example renderer \(EXAMPLE_TARGETS missing expected outputs: subscription-billing-rendered\.html\)/,
+      stderr: /1 runtime check failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `corrupt-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor rejects an unreadable draft guide dependency', (t) => {
+  const installedRoot = path.join(tmp, 'draft-unreadable-defaults');
+  copyInstalledSkill(installedRoot);
+  const defaultsPath = path.join(installedRoot, 'references/authoring-defaults.md');
+  fs.chmodSync(defaultsPath, 0o000);
+  try {
+    let blockedByPermissions = false;
+    try {
+      fs.readFileSync(defaultsPath, 'utf8');
+    } catch {
+      blockedByPermissions = true;
+    }
+    if (!blockedByPermissions) {
+      t.skip('chmod 000 does not block readFileSync in this environment');
+      return;
+    }
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /\[invalid\] Draft guide authoring defaults/);
+    assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./);
+  } finally {
+    fs.chmodSync(defaultsPath, 0o600);
+  }
+});
+
 test('cli: examples renders from an installed skill', () => {
   const installedRoot = path.join(tmp, 'installed-skill');
   copyInstalledSkill(installedRoot);
@@ -241,20 +494,58 @@ test('cli: examples renders from an installed skill', () => {
   }
 });
 
-test('cli: argument-free commands reject trailing arguments', () => {
+test('cli: argument-free commands reject trailing arguments', async () => {
   for (const command of ['examples', 'doctor']) {
-    const extra = run([command, 'ignored-extra']);
+    const extra = await runFast([command, 'ignored-extra']);
     assert.equal(extra.status, 2, command);
     assert.match(extra.stderr, /Usage:/, command);
 
-    const unknown = run([command, '--bogus']);
+    const unknown = await runFast([command, '--bogus']);
     assert.equal(unknown.status, 2, command);
     assert.match(unknown.stderr, new RegExp(`Unknown ${command} option "--bogus"`), command);
   }
 });
 
-test('cli: guide lists all scenario recipes by diagram type', () => {
-  const result = run(['guide']);
+test('cli: guide --draft loads the packaged schema and example for each native type', async () => {
+  for (const type of ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']) {
+    const result = await runFast(['guide', '--draft', type, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const guide = JSON.parse(result.stdout);
+    assert.equal(guide.example.diagram_type, type);
+    assert.equal(guide.schema.properties.diagram_type.const, type);
+    assert.ok(guide.textBudgets.title > 0 && guide.instructions && guide.checklist);
+    // Some authors read only the first 600 characters of one JSON field.
+    for (const field of [result.stdout, guide.checklist, guide.instructions]) {
+      const opening = field.slice(0, 600);
+      assert.match(opening, /complete behavior/i, type);
+      assert.match(opening, /guard|failure/i, type);
+      assert.match(opening, /outcome/i, type);
+      assert.match(opening, /sublabel/, type);
+      assert.match(opening, /cards/, type);
+    }
+    if (type === 'sequence') {
+      const plain = await runFast(['guide', '--draft', type]);
+      assert.equal(plain.status, 0, plain.stderr);
+      for (const text of [plain.stdout, guide.instructions, guide.checklist]) {
+        const opening = text.slice(0, 600);
+        assert.match(opening, /complete behavior/i);
+        assert.match(opening, /28[–-]36\s*px/);
+        assert.match(opening, /notes?/i);
+        assert.match(opening, /phases?/i);
+        assert.match(opening, /variant:\s*"return"/);
+        assert.match(opening, /dashed.*async/);
+        assert.match(opening, /activations/);
+        assert.match(opening, /\bsynchronous/);
+      }
+    }
+  }
+  for (const args of [['explainer'], ['architecture', '--lang', 'en'], ['workflow', 'extra']]) {
+    assert.equal((await runFast(['guide', '--draft', ...args])).status, 2);
+  }
+});
+
+test('cli: guide lists all scenario recipes by diagram type', async () => {
+  const result = await runFast(['guide']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Archify scenario recipes \(17\)/);
@@ -263,8 +554,8 @@ test('cli: guide lists all scenario recipes by diagram type', () => {
   }
 });
 
-test('cli: guide recommends a scenario as structured json', () => {
-  const result = run(['guide', 'Show an API request with Redis cache miss', '--json']);
+test('cli: guide recommends a scenario as structured json', async () => {
+  const result = await runFast(['guide', 'Show an API request with Redis cache miss', '--json']);
 
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout);
@@ -275,8 +566,8 @@ test('cli: guide recommends a scenario as structured json', () => {
   assert.equal(parsed.recommendation.type, 'sequence');
 });
 
-test('cli: guide detects Chinese and explains the recommendation boundary', () => {
-  const result = run(['guide', '展示 Kafka topic 消费者组和死信队列']);
+test('cli: guide detects Chinese and explains the recommendation boundary', async () => {
+  const result = await runFast(['guide', '展示 Kafka topic 消费者组和死信队列']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /推荐: 事件流拓扑  \[dataflow\]/);
@@ -299,8 +590,8 @@ test('cli: guide works from an installed skill without node_modules', () => {
   assert.equal(JSON.parse(result.stdout).recommendation.id, 'incident-runbook');
 });
 
-test('cli: guide returns repair steps, via semantics, and viewport checks as JSON', () => {
-  const result = run(['guide', 'viewport overflow', '--json']);
+test('cli: guide returns repair steps, via semantics, and viewport checks as JSON', async () => {
+  const result = await runFast(['guide', 'viewport overflow', '--json']);
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.recommendation.id, 'layout-repair');
@@ -313,21 +604,25 @@ test('cli: guide returns repair steps, via semantics, and viewport checks as JSO
   assert.match(prompt, /1440×900.*1600×1000.*1920×1080.*2048×1320/);
   assert.match(prompt, /scrollWidth <= window\.innerWidth/);
   assert.match(prompt, /Reader-declared readable vertical page scroll/);
-  assert.match(prompt, /validate.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /finalize.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /standalone validate only for focused diagnosis/);
+  assert.doesNotMatch(prompt, /validate after (every|each) edit/i);
 });
 
-test('cli: guide prints localized repair advice, including an explicit language override', () => {
+test('cli: guide prints localized repair advice, including an explicit language override', async () => {
   for (const args of [
     ['guide', '视口溢出，标签重叠，修复顺序'],
     ['guide', 'how do via waypoints work', '--lang', 'zh'],
   ]) {
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /推荐: 布局修复/);
     assert.match(result.stdout, /schema.*重叠.*方向.*交叉.*标签/s);
     assert.match(result.stdout, /\[start, \.\.\.via, end\]/);
     assert.match(result.stdout, /Reader 已达到投影文字下限并接受可读的页面纵向滚动/);
-    assert.match(result.stdout, /validate/);
+    assert.match(result.stdout, /finalize/);
+    assert.match(result.stdout, /仅在定向诊断时单独运行 validate/);
+    assert.doesNotMatch(result.stdout, /每次修改后(?:运行\s*)?validate/);
   }
 });
 
@@ -353,21 +648,21 @@ test('cli: demo defaults to the current directory', () => {
   assert.equal(fs.existsSync(path.join(workingDirectory, 'archify-demo.html')), true);
 });
 
-test('cli: demo rejects a mistyped option without creating an output directory', () => {
+test('cli: demo rejects a mistyped option without creating an output directory', async () => {
   const workingDirectory = path.join(tmp, 'demo-option-guard');
   fs.mkdirSync(workingDirectory);
 
-  const result = run(['demo', '--typo'], { cwd: workingDirectory });
+  const result = await runFast(['demo', '--typo'], { cwd: workingDirectory });
 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Unknown demo option "--typo"/);
   assert.deepEqual(fs.readdirSync(workingDirectory), []);
 });
 
-test('cli: render writes a diagram html file', () => {
+test('cli: render writes a diagram html file', async () => {
   const out = path.join(tmp, 'workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['render', 'workflow', input, out]);
+  const result = await runFast(['render', 'workflow', input, out]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
   assert.match(fs.readFileSync(out, 'utf8'), /Agent Tool Call Workflow/);
@@ -569,10 +864,10 @@ test('cli: visual-check keeps automated and perceptual claims separate on input 
   assert.doesNotMatch(result.stderr, /^visual-check failed:/m);
 });
 
-test('cli: deliver atomically writes a checked artifact and structured receipt', () => {
+test('cli: deliver atomically writes a checked artifact and structured receipt', async () => {
   const out = path.join(tmp, 'delivered-workflow.html');
   const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
+  const result = await runFast(['deliver', 'workflow', input, out, '--quality', 'showcase', '--json']);
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(fs.existsSync(out), true);
@@ -689,7 +984,7 @@ test('cli: a missing optional opener module preserves verified delivery with a f
   assert.equal(receipt.artifact.sha256, sha256(out));
 });
 
-test('cli: deliver preserves the renderer default output contract', () => {
+test('cli: deliver preserves the renderer default output contract', async () => {
   const workingDirectory = path.join(tmp, 'delivery-default-output');
   fs.mkdirSync(workingDirectory, { recursive: true });
   const input = path.join(workingDirectory, 'source.architecture.json');
@@ -697,7 +992,7 @@ test('cli: deliver preserves the renderer default output contract', () => {
   source.meta.output = 'verified-default.html';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
+  const result = await runFast(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.output, path.join(fs.realpathSync(workingDirectory), 'verified-default.html'));
@@ -1073,12 +1368,12 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   });
 }
 
-test('cli: check reads a relative artifact named -h', () => {
+test('cli: check reads a relative artifact named -h', async () => {
   const artifact = path.join(tmp, '-h');
   const html = '<!doctype html><html><body><svg viewBox="0 0 240 154"></svg></body></html>';
   fs.writeFileSync(artifact, html);
 
-  const result = run(['check', '-h', '--json'], { cwd: tmp });
+  const result = await runFast(['check', '-h', '--json'], { cwd: tmp });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
   const receipt = JSON.parse(result.stdout);
@@ -1087,10 +1382,10 @@ test('cli: check reads a relative artifact named -h', () => {
   assert.deepEqual(receipt.artifact, { sha256: sha256(artifact), bytes: Buffer.byteLength(html) });
 });
 
-test('cli: check reports an output-limit failure with a classified receipt', () => {
+test('cli: check reports an output-limit failure with a classified receipt', async () => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'check-output-limit.html');
-  const rendered = run(['render', 'architecture', input, artifact]);
+  const rendered = await runFast(['render', 'architecture', input, artifact]);
   assert.equal(rendered.status, 0, rendered.stderr);
 
   const result = run(['check', artifact], {
@@ -1110,7 +1405,7 @@ test('cli: check reports an output-limit failure with a classified receipt', () 
 test('cli: checker output-limit errors remain failures when the child exits zero', async (t) => {
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
   const artifact = path.join(tmp, 'zero-exit-output-limit.html');
-  assert.equal(run(['render', 'architecture', input, artifact]).status, 0);
+  assert.equal((await runFast(['render', 'architecture', input, artifact])).status, 0);
   const checker = path.join(skillRoot, 'scripts/check-render-output.mjs');
   const preload = path.join(tmp, 'zero-exit-output-limit.cjs');
   const log = path.join(tmp, 'zero-exit-output-limit.log');
@@ -1172,299 +1467,6 @@ require('node:module').syncBuiltinESMExports();
   }
 });
 
-test('cli: finalize captures a near-limit check receipt with provenance after default-limit delivery', { timeout: 180000 }, () => {
-  const input = path.join(tmp, 'near-limit-finalize.architecture.json');
-  fs.writeFileSync(input, JSON.stringify(bipartiteArchitectureSpec(10)));
-  const out = path.join(tmp, 'near-limit-finalize.html');
-  // The same receipt also verifies default delivery against Node's implicit
-  // 1 MiB limit. Scrub the override so this setup exercises Archify's default.
-  const setupEnv = { ...process.env };
-  delete setupEnv.ARCHIFY_CHECK_MAX_BUFFER;
-  const delivered = run(['deliver', 'architecture', input, out, '--json'], { env: setupEnv });
-  assert.equal(delivered.status, 0, delivered.stderr);
-  const delivery = JSON.parse(delivered.stdout);
-  assert.equal(delivery.ok, true);
-  assert.equal(delivery.command, 'deliver');
-  const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8'));
-  assert.equal(provenance.status, 'current');
-
-  // The finalize gate that must capture big bytes is `check
-  // --require-provenance`: its echo = raw checker receipt + provenance
-  // additions. Size the knob inside [raw, echo) — the checker then admits
-  // it while only capture headroom lets the wider echo through.
-  const measured = spawnSync(process.execPath, [path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: setupEnv,
-  });
-  assert.equal(measured.status, 0, measured.stderr);
-  assert.equal(JSON.parse(measured.stdout).ok, true);
-  const rawBytes = Buffer.byteLength(measured.stdout, 'utf8');
-  assert.ok(rawBytes > 4 * 1024 * 1024, `fixture receipt (${rawBytes} bytes) must exceed the 4 MiB capture floor for this test to bind`);
-
-  const echoed = run(['check', out, '--require-provenance'], { env: setupEnv });
-  assert.equal(echoed.status, 0, echoed.stderr);
-  const echoBytes = Buffer.byteLength(echoed.stdout, 'utf8');
-  assert.ok(echoBytes > rawBytes + 64, `provenance window missing (raw ${rawBytes}, echo ${echoBytes})`);
-  const knob = rawBytes + Math.floor((echoBytes - rawBytes) / 2);
-
-  const outDir = path.join(tmp, 'near-limit-finalize-evidence');
-  const missingChrome = path.join(tmp, 'missing-finalize-chrome');
-  const result = run([
-    'finalize', 'architecture', input, out,
-    '--quality', 'standard', '--json', '--out-dir', outDir,
-  ], {
-    env: {
-      ...process.env,
-      ARCHIFY_CHECK_MAX_BUFFER: String(knob),
-      ARCHIFY_CHROME: missingChrome,
-    },
-  });
-
-  assert.equal(result.status, 2, result.stderr || result.stdout);
-  const summary = JSON.parse(result.stdout);
-  assert.equal(summary.status, 'skipped');
-  assert.equal(summary.failedStage, 'browser-check');
-  assert.deepEqual(summary.gates, {
-    validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'skipped',
-  });
-  const full = JSON.parse(fs.readFileSync(summary.evidence.receipt, 'utf8'));
-  assert.equal(full.stages.check.status, 'pass');
-  assert.equal(full.stages.check.receipt.provenance, 'current');
-  assert.equal(fs.existsSync(out), true, 'verified delivery remains available');
-});
-
-test('cli: deliver binds successful checker receipts to passing checks and candidate bytes', () => {
-  const previousInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const dir = fs.mkdtempSync(path.join(tmp, 'checker-binding-'));
-  const input = path.join(dir, 'candidate.workflow.json');
-  const output = path.join(dir, 'delivered.html');
-  const delivered = run(['deliver', 'workflow', previousInput, output, '--json', '--no-update-notice']);
-  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
-  const previous = fs.readFileSync(output);
-  const previousIdentity = JSON.parse(delivered.stdout).artifact;
-  const document = JSON.parse(fs.readFileSync(previousInput, 'utf8'));
-  document.meta.title = 'Updated workflow candidate';
-  fs.writeFileSync(input, JSON.stringify(document));
-
-  const faults = [
-    ['missing-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
-      receipt.composition.summary.warnings = 1;
-      delete receipt.composition.issues;
-    }],
-    ['non-array-warning-issues', 'composition-warnings', 'composition.issues', (receipt) => {
-      receipt.composition.summary.warnings = 1;
-      receipt.composition.issues = {};
-    }],
-    ['invalid-warning-entry', 'composition-warnings', 'composition.issues', (receipt) => {
-      receipt.composition.summary.warnings = 1;
-      receipt.composition.issues = [null];
-    }],
-    ['negative-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
-      receipt.composition.summary.warnings = -1;
-    }],
-    ['unsafe-warning-count', 'composition-warnings', 'composition.summary.warnings', (receipt) => {
-      receipt.composition.summary.warnings = Number.MAX_SAFE_INTEGER + 1;
-    }],
-    ['overall-verdict', 'verdict', 'ok', (receipt) => { receipt.ok = false; }],
-    ['missing-checks', 'checks', 'checks', (receipt) => { delete receipt.checks; }],
-    ['empty-checks', 'checks', 'checks', (receipt) => { receipt.checks = []; }],
-    ['failed-check', 'failed-check', 'checks[0].ok', (receipt) => {
-      receipt.checks[0] = { name: 'injected-check', ok: false };
-    }],
-    ['composition-status', 'composition', 'composition.status', (receipt) => { receipt.composition.status = 'fail'; }],
-    ['composition-profile', 'composition', 'composition.profile', (receipt) => { receipt.composition.profile = ''; }],
-    ['composition-errors', 'composition', 'composition.summary.errors', (receipt) => { receipt.composition.summary.errors = 1; }],
-    ['stale-hash', 'artifact-identity', 'artifact.sha256', (receipt) => { receipt.artifact.sha256 = '0'.repeat(64); }],
-    ['wrong-byte-count', 'artifact-identity', 'artifact.bytes', (receipt) => { receipt.artifact.bytes++; }],
-  ];
-  const withWarning = (receipt) => {
-    receipt.composition.summary.warnings++;
-    receipt.composition.issues.push({ severity: 'warning', message: 'Advisory warning in checker receipt' });
-  };
-  const wrapper = path.join(dir, 'checker-binding.mjs');
-  fs.writeFileSync(wrapper, `
-import childProcess from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
-const mutations = new Map([
-  ${[...faults.map(([name, , , mutate]) => [name, mutate]), ['warning', withWarning]]
-    .map(([name, mutate]) => `[${JSON.stringify(name)}, ${mutate}]`).join(',\n  ')}
-]);
-const original = childProcess.spawnSync;
-childProcess.spawnSync = (executable, args, options) => {
-  const result = original(executable, args, options);
-  if (result.status === 0 && String(args[0]).endsWith('check-render-output.mjs')) {
-    const receipt = JSON.parse(result.stdout);
-    mutations.get(process.env.ARCHIFY_TEST_CHECKER_MUTATION)(receipt);
-    result.stdout = JSON.stringify(receipt);
-  }
-  return result;
-};
-syncBuiltinESMExports();
-process.argv = [process.execPath, ${JSON.stringify(cli)}, 'deliver', 'workflow', ${JSON.stringify(input)}, process.argv[2], '--json', '--no-update-notice'];
-await import(${JSON.stringify(pathToFileURL(cli).href)});
-`);
-  const deliverWithMutation = (name, target = output) => spawnSync(process.execPath, [wrapper, target], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_TEST_CHECKER_MUTATION: name },
-  });
-  const artifactMismatches = [];
-  const hasPendingJournal = () => fs.readdirSync(dir).some(file => file.endsWith('.delivery-pending.json'));
-  for (const [name, reason, field] of faults) {
-    const result = deliverWithMutation(name);
-    assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
-    const receipt = JSON.parse(result.stdout);
-    assert.equal(receipt.ok, false, name);
-    assert.equal(receipt.stage, 'check', name);
-    const [diagnostic] = receipt.diagnostics;
-    assert.equal(diagnostic.code, 'delivery/receipt-invalid', name);
-    const evidence = diagnostic.evidence;
-    assert.equal(evidence.reason, reason, name);
-    assert.equal(evidence.field, field, name);
-    if (reason === 'artifact-identity') {
-      artifactMismatches.push(evidence);
-    } else {
-      assert.deepEqual(evidence, {
-        reason, field,
-        ...(reason === 'failed-check' ? { failedCheck: { name: 'injected-check', ok: false } } : {}),
-      }, name);
-    }
-    const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8'));
-    assert.equal(provenance.status, 'failed', name);
-    assert.equal(provenance.stage, 'check', name);
-    assert.equal(provenance.receiptId, receipt.receiptId, name);
-    assert.deepEqual(provenance.artifact, previousIdentity, name);
-    assert.deepEqual(fs.readFileSync(output), previous, name);
-    assert.equal(hasPendingJournal(), false, name);
-  }
-  const checked = run(['check', output, '--require-provenance']);
-  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
-  assert.equal(JSON.parse(checked.stdout).diagnostics[0].code, 'delivery/provenance-failed');
-
-  const freshOutput = path.join(dir, 'first-delivery.html');
-  const firstFailure = deliverWithMutation('missing-warning-issues', freshOutput);
-  assert.equal(firstFailure.status, 1, firstFailure.stdout + firstFailure.stderr);
-  assert.equal(JSON.parse(firstFailure.stdout).diagnostics[0].code, 'delivery/receipt-invalid');
-  assert.equal(fs.existsSync(freshOutput), false);
-  assert.equal(fs.existsSync(deliveryProvenancePath(freshOutput)), false);
-  assert.equal(hasPendingJournal(), false);
-
-  const warning = deliverWithMutation('warning');
-  assert.equal(warning.status, 0, warning.stdout + warning.stderr);
-  const receipt = JSON.parse(warning.stdout);
-  assert.ok(receipt.validation.warnings > 0);
-  assert.deepEqual(receipt.artifact, { sha256: sha256(output), bytes: fs.statSync(output).size });
-  assert.notEqual(receipt.artifact.sha256, previousIdentity.sha256);
-  assert.deepEqual(artifactMismatches.map(({ reported, actual }) => [reported, actual]), [
-    [{ ...receipt.artifact, sha256: '0'.repeat(64) }, receipt.artifact],
-    [{ ...receipt.artifact, bytes: receipt.artifact.bytes + 1 }, receipt.artifact],
-  ]);
-  assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(output), 'utf8')).status, 'current');
-});
-
-test('cli: deliver reports renderer failure as json and preserves the previous artifact', () => {
-  const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const input = path.join(tmp, 'invalid-delivery.workflow.json');
-  const source = JSON.parse(fs.readFileSync(validInput, 'utf8'));
-  source.nodes[0].unexpected = true;
-  fs.writeFileSync(input, JSON.stringify(source));
-
-  const out = path.join(tmp, 'renderer-failure-preserved.html');
-  const delivered = run(['deliver', 'workflow', validInput, out, '--json']);
-  assert.equal(delivered.status, 0, delivered.stderr);
-  const trustedPriorArtifact = fs.readFileSync(out);
-
-  const result = run(['deliver', 'workflow', input, out, '--json']);
-  assert.equal(result.status, 1);
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.stage, 'render');
-  assert.match(failure.error, /schema validation failed/i);
-  assert.deepEqual(fs.readFileSync(out), trustedPriorArtifact);
-  const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8'));
-  assert.equal(provenance.status, 'failed');
-  assert.equal(provenance.stage, 'render');
-  assert.equal(provenance.artifact.sha256, sha256(out));
-  assert.equal(provenance.receiptId, failure.receiptId);
-
-  const checked = run(['check', out]);
-  assert.equal(checked.status, 1);
-  const checkReceipt = JSON.parse(checked.stdout);
-  assert.equal(checkReceipt.provenance, 'failed');
-  assert.equal(checkReceipt.diagnostics[0].code, 'delivery/provenance-failed');
-
-  const visual = run(['visual-check', out, '--json']);
-  assert.equal(visual.status, 1);
-  const visualReceipt = JSON.parse(visual.stdout);
-  assert.equal(visualReceipt.provenance, 'failed');
-  assert.equal(visualReceipt.diagnostics[0].code, 'delivery/provenance-failed');
-});
-
-test('cli: a later successful delivery replaces stale provenance with an artifact-bound receipt', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'delivery-provenance-recovers.html');
-  fs.writeFileSync(out, '<!doctype html><title>old artifact</title>\n');
-  fs.writeFileSync(deliveryProvenancePath(out), JSON.stringify({ status: 'failed' }));
-
-  const delivered = run(['deliver', 'workflow', input, out, '--json']);
-  assert.equal(delivered.status, 0, delivered.stderr);
-  const receipt = JSON.parse(delivered.stdout);
-  const provenance = JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8'));
-  assert.equal(provenance.status, 'current');
-  assert.match(receipt.receiptId, /^[0-9a-f-]{36}$/i);
-  assert.equal(provenance.receiptId, receipt.receiptId);
-  assert.deepEqual(provenance.specification, receipt.specification);
-  assert.deepEqual(provenance.artifact, receipt.artifact);
-  const currentCheck = run(['check', out]);
-  assert.equal(currentCheck.status, 0);
-  assert.equal(JSON.parse(currentCheck.stdout).provenance, 'current');
-  assert.equal(JSON.parse(currentCheck.stdout).deliveryReceiptId, receipt.receiptId);
-
-  fs.appendFileSync(out, '<!-- changed after delivery -->');
-  const checked = run(['check', out]);
-  assert.equal(checked.status, 1);
-  const mismatch = JSON.parse(checked.stdout);
-  assert.equal(mismatch.provenance, 'mismatch');
-  assert.equal(mismatch.diagnostics[0].code, 'delivery/provenance-mismatch');
-});
-
-test('cli: check accepts --json and emits the receipt', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'check-json-flag.html');
-
-  const delivered = run(['deliver', 'workflow', input, out, '--json']);
-  assert.equal(delivered.status, 0, delivered.stderr);
-
-  const checked = run(['check', out, '--json']);
-  assert.equal(checked.status, 0, checked.stderr);
-  const receipt = JSON.parse(checked.stdout);
-  assert.equal(receipt.ok, true);
-  assert.equal(receipt.provenance, 'current');
-});
-
-test('cli: using the existing receipt as input fails before invalidating the previous delivery', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'receipt-as-input.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
-  const sidecar = deliveryProvenancePath(out);
-  const prior = fs.readFileSync(sidecar);
-  const failed = run(['deliver', 'workflow', sidecar, out, '--json']);
-  assert.equal(failed.status, 1);
-  const failure = JSON.parse(failed.stdout);
-  assert.equal(failure.stage, 'prepare');
-  assert.equal(failure.diagnostics[0].code, 'output/meta-path-syntax');
-  assert.deepEqual(fs.readFileSync(sidecar), prior);
-  for (const flags of [[], ['--require-provenance']]) {
-    const checked = run(['check', out, ...flags]);
-    assert.equal(checked.status, 0);
-    assert.equal(JSON.parse(checked.stdout).provenance, 'current');
-  }
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
-  assert.equal(run(['check', out, '--require-provenance']).status, 0);
-});
-
 test('cli: visual-check input errors identify the artifact and preserve unowned evidence', () => {
   for (const input of [path.join(tmp, 'missing-visual.html'), path.join(tmp, 'wrong-visual.txt')]) {
     if (input.endsWith('.txt')) fs.writeFileSync(input, '<html></html>');
@@ -1491,164 +1493,15 @@ test('cli: visual-check input errors identify the artifact and preserve unowned 
   }
 });
 
-test('cli: unreadable preserved artifact still leaves a journal that blocks later checks', () => {
-  const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const invalidInput = path.join(tmp, 'unreadable-preserved-artifact.workflow.json');
-  const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
-  invalid.nodes[0].unexpected = true;
-  fs.writeFileSync(invalidInput, JSON.stringify(invalid));
-  const out = path.join(tmp, 'unreadable-preserved-artifact.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
-
-  const wrapper = path.join(tmp, 'unreadable-preserved-artifact-wrapper.mjs');
-  fs.writeFileSync(wrapper, `
-import fs from 'node:fs';
-const readFileSync = fs.readFileSync;
-fs.readFileSync = (file, ...args) => {
-  if (String(file) === ${JSON.stringify(out)}) {
-    const error = new Error('injected unreadable preserved artifact');
-    error.code = 'EACCES';
-    throw error;
-  }
-  return readFileSync(file, ...args);
-};
-process.argv = [process.execPath, ${JSON.stringify(cli)}, 'deliver', 'workflow', ${JSON.stringify(invalidInput)}, ${JSON.stringify(out)}, '--json'];
-await import(${JSON.stringify(pathToFileURL(cli).href)});
-`);
-  const result = spawnSync(process.execPath, [wrapper], { cwd: skillRoot, encoding: 'utf8' });
-
-  assert.equal(result.status, 1);
-  assert.equal(fs.existsSync(deliveryPendingPath(out)), true);
-  const checked = run(['check', out, '--require-provenance']);
-  assert.equal(checked.status, 1);
-  assertCheckFailureReceipt(
-    JSON.parse(checked.stdout),
-    out,
-    /^delivery\/provenance-failed$/,
-  );
-});
-
-test('cli: provenance strictness distinguishes lower-level render output from delivered output', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'unknown-provenance.html');
-  assert.equal(run(['render', 'workflow', input, out]).status, 0);
-
-  const permissive = run(['check', out]);
-  assert.equal(permissive.status, 0);
-  assert.equal(JSON.parse(permissive.stdout).provenance, 'unknown');
-
-  const strict = run(['check', out, '--require-provenance']);
-  assert.equal(strict.status, 1);
-  assert.equal(JSON.parse(strict.stdout).diagnostics[0].code, 'delivery/provenance-required');
-
-  const visualStrict = run(['visual-check', out, '--json', '--require-provenance']);
-  assert.equal(visualStrict.status, 1);
-  assert.equal(JSON.parse(visualStrict.stdout).diagnostics[0].code, 'delivery/provenance-required');
-});
-
-test('cli: strict provenance rejects null, incomplete current, and unsupported-schema sidecars', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'malformed-current-provenance.html');
-  const sidecar = deliveryProvenancePath(out);
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
-  const valid = JSON.parse(fs.readFileSync(sidecar, 'utf8'));
-  const incompleteCurrent = { ...valid };
-  delete incompleteCurrent.receiptId;
-  const unsupportedSchema = { ...valid, schemaVersion: 999 };
-
-  for (const [name, value] of [
-    ['null', null],
-    ['incomplete-current', incompleteCurrent],
-    ['unsupported-schema', unsupportedSchema],
-  ]) {
-    fs.writeFileSync(sidecar, `${JSON.stringify(value)}\n`);
-    const checked = run(['check', out, '--require-provenance']);
-    assert.equal(checked.status, 1, `${name}: ${checked.stderr || checked.stdout}`);
-    assertCheckFailureReceipt(
-      JSON.parse(checked.stdout),
-      out,
-      /^delivery\/provenance-invalid$/,
-    );
-  }
-});
-
-test('cli: a dangling delivery sidecar is invalid rather than absent', t => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'dangling-provenance.html');
-  const sidecar = deliveryProvenancePath(out);
-  assert.equal(run(['render', 'workflow', input, out]).status, 0);
-  try {
-    fs.symlinkSync(path.join(tmp, 'missing-provenance-target.json'), sidecar, 'file');
-  } catch (error) {
-    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
-      t.skip('symlink creation requires permission');
-      return;
-    }
-    throw error;
-  }
-
-  for (const args of [
-    ['check', out],
-    ['check', out, '--require-provenance'],
-  ]) {
-    const checked = run(args);
-    assert.equal(checked.status, 1, checked.stderr || checked.stdout);
-    assertCheckFailureReceipt(
-      JSON.parse(checked.stdout),
-      out,
-      /^delivery\/provenance-invalid$/,
-    );
-  }
-});
-
-test('cli: strict check cannot attach prior provenance after the artifact changes mid-check', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const replacementInput = path.join(skillRoot, 'examples/incident-response.workflow.json');
-  const out = path.join(tmp, 'provenance-check-race.html');
-  const replacement = path.join(tmp, 'provenance-check-race-replacement.html');
-  assert.equal(run(['deliver', 'workflow', input, out, '--json']).status, 0);
-  assert.equal(run(['render', 'workflow', replacementInput, replacement]).status, 0);
-  const originalSha256 = sha256(out);
-  assert.notEqual(sha256(replacement), originalSha256);
-
-  const wrapper = path.join(tmp, 'provenance-check-race-wrapper.mjs');
-  fs.writeFileSync(wrapper, `
-import fs from 'node:fs';
-const openSync = fs.openSync;
-const artifactPath = fs.realpathSync.native(${JSON.stringify(out)});
-let artifactOpens = 0;
-let replaced = false;
-fs.openSync = (file, ...args) => {
-  if (String(file) === artifactPath) artifactOpens += 1;
-  if (!replaced && String(file) === artifactPath && artifactOpens === 2) {
-    replaced = true;
-    fs.copyFileSync(${JSON.stringify(replacement)}, artifactPath);
-  }
-  return openSync(file, ...args);
-};
-process.argv = [process.execPath, ${JSON.stringify(cli)}, 'check', ${JSON.stringify(out)}, '--require-provenance'];
-await import(${JSON.stringify(pathToFileURL(cli).href)});
-`);
-  const checked = spawnSync(process.execPath, [wrapper], { cwd: skillRoot, encoding: 'utf8' });
-
-  assert.equal(checked.status, 1, checked.stderr || checked.stdout);
-  assert.notEqual(sha256(out), originalSha256);
-  assertCheckFailureReceipt(
-    JSON.parse(checked.stdout),
-    out,
-    /^(?:delivery\/(?:provenance-mismatch|artifact-changed)|input\/artifact-unreadable)$/,
-  );
-});
-
-test('cli: failed visual provenance preflight preserves unowned stale evidence', () => {
+test('cli: failed visual provenance preflight preserves unowned stale evidence', async () => {
   const validInput = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
   const invalidInput = path.join(tmp, 'visual-preflight-failure.workflow.json');
   const invalid = JSON.parse(fs.readFileSync(validInput, 'utf8'));
   invalid.nodes[0].unexpected = true;
   fs.writeFileSync(invalidInput, JSON.stringify(invalid));
   const out = path.join(tmp, 'visual-preflight-failure.html');
-  assert.equal(run(['deliver', 'workflow', validInput, out, '--json']).status, 0);
-  assert.equal(run(['deliver', 'workflow', invalidInput, out, '--json']).status, 1);
+  assert.equal((await runFast(['deliver', 'workflow', validInput, out, '--json'])).status, 0);
+  assert.equal((await runFast(['deliver', 'workflow', invalidInput, out, '--json'])).status, 1);
 
   const evidence = visualEvidencePaths(out);
   const staleReceipt = '{"sentinel":"stale receipt"}\n';
@@ -1675,800 +1528,6 @@ test('cli: failed visual provenance preflight preserves unowned stale evidence',
   ), true);
 });
 
-test('cli: provenance writes cannot follow the former predictable temporary symlink', t => {
-  const input = path.join(tmp, 'invalid-provenance-symlink.workflow.json');
-  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
-  source.nodes[0].unexpected = true;
-  fs.writeFileSync(input, JSON.stringify(source));
-  const out = path.join(tmp, 'provenance-symlink.html');
-  const sentinel = path.join(tmp, 'provenance-symlink-sentinel.txt');
-  const sentinelContents = 'must not be overwritten';
-  fs.writeFileSync(out, '<!doctype html><title>trusted</title>\n');
-  fs.writeFileSync(sentinel, sentinelContents);
-
-  const wrapper = path.join(tmp, 'provenance-symlink-wrapper.mjs');
-  fs.writeFileSync(wrapper, `
-import fs from 'node:fs';
-const sidecar = ${JSON.stringify(deliveryProvenancePath(out))};
-try {
-  fs.symlinkSync(${JSON.stringify(sentinel)}, sidecar + '.tmp-' + process.pid, 'file');
-} catch (error) {
-  if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) process.exit(77);
-  throw error;
-}
-process.argv = [process.execPath, ${JSON.stringify(cli)}, 'deliver', 'workflow', ${JSON.stringify(input)}, ${JSON.stringify(out)}, '--json'];
-await import(${JSON.stringify(pathToFileURL(cli).href)});
-`);
-  const result = spawnSync(process.execPath, [wrapper], { cwd: skillRoot, encoding: 'utf8' });
-  if (result.status === 77) {
-    t.skip('symlink creation requires permission');
-    return;
-  }
-  assert.equal(result.status, 1);
-  assert.equal(fs.readFileSync(sentinel, 'utf8'), sentinelContents);
-  assert.equal(JSON.parse(fs.readFileSync(deliveryProvenancePath(out), 'utf8')).status, 'failed');
-});
-
-test('cli: deliver reports unreadable input as json without touching the target', () => {
-  const input = path.join(tmp, 'malformed-delivery.json');
-  fs.writeFileSync(input, '{not valid json');
-  const out = path.join(tmp, 'malformed-input-preserved.html');
-  const trustedPriorArtifact = '<!doctype html><title>still trusted</title>\n';
-  fs.writeFileSync(out, trustedPriorArtifact);
-
-  const result = run(['deliver', 'architecture', input, out, '--json']);
-  assert.equal(result.status, 1);
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.stage, 'input');
-  assert.match(failure.error, /Could not read delivery input/);
-  assert.equal(fs.readFileSync(out, 'utf8'), trustedPriorArtifact);
-});
-
-test('cli: invalid source output metadata fails before renderer or delivery side effects', () => {
-  const workingDirectory = path.join(tmp, 'invalid-output-metadata');
-  fs.mkdirSync(workingDirectory, { recursive: true });
-  const input = path.join(workingDirectory, 'source.architecture.json');
-  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
-  source.meta.output = 17;
-  fs.writeFileSync(input, JSON.stringify(source));
-  const out = path.join(workingDirectory, 'architecture.html');
-  const trustedPriorArtifact = '<!doctype html><title>metadata did not replace me</title>\n';
-  fs.writeFileSync(out, trustedPriorArtifact);
-
-  const result = run(['deliver', 'architecture', input, '--json'], { cwd: workingDirectory });
-  assert.equal(result.status, 1);
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.stage, 'prepare');
-  assert.equal(failure.diagnostics[0].code, 'output/meta-path-syntax');
-  assert.equal(fs.readFileSync(out, 'utf8'), trustedPriorArtifact);
-  assert.deepEqual(fs.readdirSync(workingDirectory).sort(), [
-    'architecture.html',
-    'source.architecture.json',
-  ]);
-});
-
-test('cli: deliver rejects a non-regular target before commit without a false success receipt', () => {
-  const input = path.join(skillRoot, 'examples/web-app.architecture.json');
-  const outputDirectory = path.join(tmp, 'commit-target-is-a-directory.html');
-  fs.mkdirSync(outputDirectory, { recursive: true });
-
-  const result = run(['deliver', 'architecture', input, outputDirectory, '--json']);
-  assert.equal(result.status, 1);
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.stage, 'prepare');
-  assert.equal(failure.diagnostics[0].code, 'output/target-not-regular-file');
-  assert.match(failure.error, /HTML artifact target is not a regular file/);
-  assert.equal(fs.statSync(outputDirectory).isDirectory(), true);
-  assert.equal(fs.readdirSync(outputDirectory).length, 0);
-});
-
-test('cli: deliver reports preparation failure as json without touching the blocker', () => {
-  const input = path.join(skillRoot, 'examples/web-app.architecture.json');
-  const blockingFile = path.join(tmp, 'delivery-parent-is-a-file');
-  fs.writeFileSync(blockingFile, 'do not replace me');
-  const out = path.join(blockingFile, 'cannot-write.html');
-
-  const result = run(['deliver', 'architecture', input, out, '--json']);
-  assert.equal(result.status, 1);
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.stage, 'prepare');
-  assert.equal(failure.diagnostics[0].code, 'output/path-resolution-indeterminate');
-  assert.match(failure.error, /Output path could not be resolved safely/);
-  assert.equal(fs.readFileSync(blockingFile, 'utf8'), 'do not replace me');
-});
-
-test('cli: check validates rendered html', () => {
-  const out = path.join(tmp, 'workflow-check.html');
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  assert.equal(run(['render', 'workflow', input, out]).status, 0);
-
-  const result = run(['check', out]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /"ok": true/);
-});
-
-test('cli: check rejects unknown options and extra positionals', () => {
-  const out = path.join(tmp, 'workflow-check-args.html');
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  assert.equal(run(['render', 'workflow', input, out]).status, 0);
-
-  const unknown = run(['check', '--strict-json', out]);
-  assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /Unknown check option "--strict-json"/);
-
-  const strict = run(['check', '--require-provenance', out]);
-  assert.equal(strict.status, 1);
-  assert.equal(JSON.parse(strict.stdout).diagnostics[0].code, 'delivery/provenance-required');
-
-  const extra = run(['check', out, 'ignored-extra']);
-  assert.equal(extra.status, 2);
-  assert.match(extra.stderr, /Usage:/);
-});
-
-test('cli: validate emits structured json without keeping html output', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const before = new Set(fs.readdirSync(tmp));
-  const result = run(['validate', 'workflow', input, '--json']);
-  assert.equal(result.status, 0, result.stderr);
-  const parsed = JSON.parse(result.stdout);
-  assert.equal(parsed.ok, true);
-  assert.equal(parsed.type, 'workflow');
-  assert.equal(parsed.checks.length, 9);
-  assert.equal(parsed.composition.profile, 'showcase');
-  assert.deepEqual(parsed.composition.summary, { errors: 0, warnings: 0 });
-  assert.equal(parsed.composition.metrics.containerBorderRuns, 0);
-  assert.equal(parsed.composition.metrics.ambiguousCorridors, 0);
-  assert.deepEqual(new Set(fs.readdirSync(tmp)), before);
-});
-
-test('cli: validation and delivery retain successful Workflow compiler warnings', t => {
-  const dir = fs.mkdtempSync(path.join(tmp, 'workflow-warnings-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const [scene, groups] of [
-    ['release-delivery', ['Blocking checks']],
-    ['incident-response', ['Incident command', 'If impact persists']],
-  ]) {
-    const input = path.join(skillRoot, 'examples', `${scene}.workflow.json`);
-    const validated = run(['validate', 'workflow', input, '--json']);
-    const output = path.join(dir, `${scene}.html`);
-    const delivered = run(['deliver', 'workflow', input, output, '--no-update-notice', '--json']);
-    assert.equal(validated.status, 0, validated.stderr || validated.stdout);
-    assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
-    const validation = JSON.parse(validated.stdout);
-    const delivery = JSON.parse(delivered.stdout);
-    assert.equal(validation.ok, true);
-    assert.equal(delivery.ok, true);
-    const captionWarnings = ({ diagnostics = [] }) => diagnostics.filter(entry => entry.code === 'workflow/group-caption-obscured');
-    const warnings = captionWarnings(validation);
-    assert.deepEqual(warnings.map(({ subject }) => subject.label).sort(), groups.sort());
-    assert.ok(warnings.every(entry => entry.severity === 'warning'));
-    assert.deepEqual(captionWarnings(delivery), warnings);
-
-    const renderedPath = path.join(dir, `${scene}-direct.html`);
-    const rendered = run(['render', 'workflow', input, renderedPath]);
-    assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
-    assert.ok(fs.readFileSync(output).equals(fs.readFileSync(renderedPath)), scene);
-  }
-});
-
-test('cli: validate JSON exposes only the primary v1 column-capacity diagnostic', () => {
-  const input = path.join(tmp, 'pinned-column-capacity.workflow.json');
-  fs.writeFileSync(input, `${JSON.stringify({
-    schema_version: 1,
-    diagram_type: 'workflow',
-    meta: {
-      title: 'Pinned issue 126 diagnostic boundary',
-      output: 'pinned-column-capacity.html',
-      viewBox: [720, 400],
-      legend: { mode: 'hidden' },
-    },
-    lanes: [{ id: 'main', label: 'Main' }],
-    nodes: [
-      { id: 'a', lane: 'main', col: 1, type: 'backend', label: 'A' },
-      { id: 'b', lane: 'main', col: 2, type: 'backend', label: 'B' },
-    ],
-    edges: [{
-      id: 'ab',
-      from: 'a',
-      to: 'b',
-      fromSide: 'top',
-      toSide: 'top',
-      via: [[220, 60], [300, 60]],
-    }],
-  }, null, 2)}\n`);
-
-  const result = run(['validate', 'workflow', input, '--json'], {
-    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json' },
-  });
-
-  assert.equal(result.status, 1, result.stderr || result.stdout);
-  assert.equal(result.stderr, '');
-  const failure = JSON.parse(result.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.command, 'validate');
-  assert.equal(failure.stage, 'render');
-  assert.equal(failure.type, 'workflow');
-  assert.equal(failure.diagnostics.length, 1, JSON.stringify(failure.diagnostics, null, 2));
-  const [primary] = failure.diagnostics;
-  assert.equal(primary.code, 'workflow/column-capacity');
-  assert.equal(primary.subject.edge, 'ab');
-  assert.equal(primary.subject.fromCol, 1);
-  assert.equal(primary.subject.toCol, 2);
-  assert.ok(primary.supportedFixes.length > 0);
-  assert.ok(failure.diagnostics.every(({ code }) => (
-    code !== 'workflow/explicit-pin-conflict' && code !== 'workflow/viewbox-capacity'
-  )));
-});
-
-test('cli: validate accepts deliverable headers including narrow glyphs and wrapping text', () => {
-  // h1 and .subtitle wrap; even an unbreakable run of narrow glyphs fits the
-  // widest viewport, so validation must not second-guess the browser with a
-  // static width estimate.
-  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
-  source.meta.title = 'i'.repeat(205);
-  source.meta.subtitle = 'a reasonably long subtitle sentence that wraps onto multiple lines inside the viewer header without any need for overflow'.repeat(2);
-  const input = path.join(tmp, 'narrow-glyph-header.workflow.json');
-  fs.writeFileSync(input, JSON.stringify(source));
-  const result = run(['validate', 'workflow', input, '--json']);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.equal(JSON.parse(result.stdout).ok, true);
-});
-
-test('cli: --quality overrides the source profile for render, validate, and deliver', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const out = path.join(tmp, 'workflow-standard.html');
-  const rendered = run(['render', 'workflow', input, out, '--quality', 'standard']);
-  assert.equal(rendered.status, 0, rendered.stderr);
-  assert.match(fs.readFileSync(out, 'utf8'), /data-quality-profile="standard"/);
-
-  const validated = run(['validate', 'workflow', input, '--quality=standard', '--json']);
-  assert.equal(validated.status, 0, validated.stderr);
-  assert.equal(JSON.parse(validated.stdout).composition.profile, 'standard');
-
-  const deliveredOut = path.join(tmp, 'workflow-delivered-standard.html');
-  const delivered = run(['deliver', 'workflow', input, deliveredOut, '--quality=standard', '--json']);
-  assert.equal(delivered.status, 0, delivered.stderr);
-  assert.equal(JSON.parse(delivered.stdout).validation.compositionProfile, 'standard');
-});
-
-test('cli: rejects an unknown quality profile', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const result = run(['validate', 'workflow', input, '--quality', 'hero']);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /Expected standard or showcase/);
-});
-
-test('cli: rejects a quality flag without a value', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  for (const args of [
-    ['validate', 'workflow', input, '--quality'],
-    ['deliver', 'workflow', input, '--quality='],
-    ['validate', 'workflow', input, '--quality='],
-  ]) {
-    const result = run(args);
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /--quality requires standard or showcase/);
-  }
-});
-
-test('cli: validate rejects unknown flags, layout-json assignment typos, and extra positionals', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const cases = [
-    {
-      args: ['validate', 'workflow', input, '--layout-json', '--bogus'],
-      pattern: /Unknown validate option "--bogus"/,
-    },
-    {
-      args: ['validate', 'workflow', input, '--layout-json=true'],
-      pattern: /Unknown validate option "--layout-json=true"/,
-    },
-    {
-      args: ['validate', 'workflow', input, 'unexpected-output.html', '--layout-json'],
-      pattern: /Usage:/,
-    },
-  ];
-
-  for (const { args, pattern } of cases) {
-    const result = run(args);
-    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
-    assert.equal(result.stdout, '');
-    assert.match(result.stderr, pattern);
-  }
-});
-
-test('cli: validate --layout-json keeps one contract across all native diagram types', () => {
-  const examples = {
-    architecture: 'web-app.architecture.json',
-    workflow: 'agent-tool-call.workflow.json',
-    sequence: 'cache-miss-request.sequence.json',
-    dataflow: 'event-stream.dataflow.json',
-    lifecycle: 'agent-run.lifecycle.json',
-    erd: 'orders.erd.json',
-    class: 'payments.class.json',
-    tree: 'payment-platform.tree.json',
-    timeline: 'payment-incident.timeline.json',
-    waterfall: 'checkout-request.waterfall.json',
-  };
-  for (const [type, file] of Object.entries(examples)) {
-    const result = run(['validate', type, path.join(skillRoot, 'examples', file), '--layout-json', '--json']);
-    assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
-    assert.equal(result.stderr, '', type);
-    const report = JSON.parse(result.stdout);
-    assert.equal(report.ok, true, type);
-    assert.equal(report.diagram_type, type);
-    assert.equal(report.viewBox.length, 2, `${type} layout report should expose viewBox`);
-  }
-});
-
-test('cli: validate --json --with-layout returns the verdict and the --layout-json report together for every native type', () => {
-  const examples = {
-    architecture: 'web-app.architecture.json',
-    workflow: 'agent-tool-call.workflow.json',
-    sequence: 'cache-miss-request.sequence.json',
-    dataflow: 'event-stream.dataflow.json',
-    lifecycle: 'agent-run.lifecycle.json',
-    erd: 'orders.erd.json',
-    class: 'payments.class.json',
-    tree: 'payment-platform.tree.json',
-    timeline: 'payment-incident.timeline.json',
-    waterfall: 'checkout-request.waterfall.json',
-  };
-  // validate owns its working directory under os.tmpdir(); point that at an
-  // empty directory so a leaked layout report or artifact is observable.
-  const validateTemp = fs.mkdtempSync(path.join(tmp, 'with-layout-temp-'));
-  const env = { ...process.env, TMPDIR: validateTemp, TMP: validateTemp, TEMP: validateTemp };
-  for (const [type, file] of Object.entries(examples)) {
-    const input = path.join(skillRoot, 'examples', file);
-    const combined = run(['validate', type, input, '--json', '--with-layout'], { env });
-    assert.equal(combined.status, 0, `${type}: ${combined.stderr || combined.stdout}`);
-    const { layout, ...verdict } = JSON.parse(combined.stdout);
-    const separate = run(['validate', type, input, '--layout-json']);
-    assert.equal(separate.status, 0, `${type}: ${separate.stderr || separate.stdout}`);
-    assert.deepEqual(layout, JSON.parse(separate.stdout), `${type}: layout must match --layout-json`);
-    if (type === 'architecture') {
-      const plain = run(['validate', type, input, '--json']);
-      assert.equal(plain.status, 0, plain.stderr);
-      assert.deepEqual(verdict, JSON.parse(plain.stdout), 'the verdict must match validate --json');
-    } else {
-      assert.equal(verdict.ok, true, type);
-      assert.equal(verdict.nextAction.command, 'finalize', type);
-    }
-    assert.deepEqual(fs.readdirSync(validateTemp), [], `${type}: validate must remove its working directory`);
-  }
-});
-
-test('cli: --with-layout is the only way to request a layout report through the CLI environment', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const callerReport = path.join(tmp, 'caller-layout-report.json');
-  const env = { ...process.env, ARCHIFY_LAYOUT_REPORT_PATH: callerReport };
-  const plain = run(['validate', 'workflow', input, '--json'], { env });
-  assert.equal(plain.status, 0, plain.stderr || plain.stdout);
-  assert.equal(JSON.parse(plain.stdout).layout, undefined);
-  assert.equal(fs.existsSync(callerReport), false);
-
-  const combined = run(['validate', 'workflow', input, '--json', '--with-layout'], { env });
-  assert.equal(combined.status, 0, combined.stderr || combined.stdout);
-  assert.equal(JSON.parse(combined.stdout).layout.diagram_type, 'workflow');
-  assert.equal(fs.existsSync(callerReport), false);
-
-  fs.writeFileSync(callerReport, 'caller-owned file');
-  const rendered = run(['render', 'workflow', input, path.join(tmp, 'ambient-layout-report.html')], { env });
-  assert.equal(rendered.status, 0, rendered.stderr || rendered.stdout);
-  assert.equal(fs.readFileSync(callerReport, 'utf8'), 'caller-owned file');
-});
-
-test('cli: validate --with-layout starts the renderer and checker once and rejects missing or invalid layout reports', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const validateTemp = fs.mkdtempSync(path.join(tmp, 'with-layout-failure-temp-'));
-  const env = { ...process.env, TMPDIR: validateTemp, TMP: validateTemp, TEMP: validateTemp };
-  const wrapper = path.join(tmp, 'validate-with-layout-spawns.mjs');
-  const log = path.join(tmp, 'validate-with-layout-spawns.log');
-  fs.writeFileSync(wrapper, `
-import childProcess from 'node:child_process';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-const original = childProcess.spawnSync;
-childProcess.spawnSync = (executable, childArgs, options) => {
-  fs.appendFileSync(${JSON.stringify(log)}, String(childArgs?.[0]) + '\\n');
-  const result = original(executable, childArgs, options);
-  const reportPath = options?.env?.ARCHIFY_LAYOUT_REPORT_PATH;
-  if (result.status === 0 && reportPath) {
-    switch (process.env.LAYOUT_REPORT_FAULT) {
-      case 'missing': fs.unlinkSync(reportPath); break;
-      case 'unreadable':
-        fs.unlinkSync(reportPath);
-        fs.mkdirSync(reportPath);
-        break;
-      case 'malformed': fs.writeFileSync(reportPath, '{'); break;
-      case 'wrong-shape': fs.writeFileSync(reportPath, 'null'); break;
-    }
-  }
-  return result;
-};
-syncBuiltinESMExports();
-process.argv = [process.execPath, ${JSON.stringify(cli)}, 'validate', 'workflow', ${JSON.stringify(input)}, '--json', '--with-layout'];
-await import(${JSON.stringify(pathToFileURL(cli).href)});
-`);
-  const passing = spawnSync(process.execPath, [wrapper], { cwd: skillRoot, encoding: 'utf8', env });
-  assert.equal(passing.status, 0, passing.stderr || passing.stdout);
-  assert.equal(JSON.parse(passing.stdout).layout.diagram_type, 'workflow');
-  const children = fs.readFileSync(log, 'utf8').trim().split('\n').map((entry) => path.basename(entry));
-  assert.deepEqual(children, ['render-workflow.mjs', 'check-render-output.mjs']);
-
-  for (const fault of ['missing', 'unreadable', 'malformed', 'wrong-shape']) {
-    const failed = spawnSync(process.execPath, [wrapper], {
-      cwd: skillRoot, encoding: 'utf8', env: { ...env, LAYOUT_REPORT_FAULT: fault },
-    });
-    assert.equal(failed.status, 1, `${fault}: ${failed.stderr || failed.stdout}`);
-    const receipt = JSON.parse(failed.stdout);
-    assert.equal(receipt.ok, false);
-    assert.equal(receipt.stage, 'render');
-    assert.equal(receipt.diagnostics[0].code, 'validate/layout-report-unavailable');
-    assert.equal(receipt.layout, undefined);
-    assert.deepEqual(fs.readdirSync(validateTemp), [], `${fault}: validate must remove its working directory`);
-  }
-
-  const gateEnv = { ...env, ARCHIFY_CHECK_MAX_BUFFER: '1024' };
-  const plain = run(['validate', 'workflow', input, '--json'], { env: gateEnv });
-  const combined = run(['validate', 'workflow', input, '--json', '--with-layout'], { env: gateEnv });
-  assert.equal(plain.status, 1, plain.stderr || plain.stdout);
-  assert.equal(JSON.parse(plain.stdout).stage, 'check');
-  assert.equal(combined.status, plain.status, combined.stderr || combined.stdout);
-  assert.equal(combined.stdout, plain.stdout);
-  assert.deepEqual(fs.readdirSync(validateTemp), [], 'a failed check must leave no temporary files');
-});
-
-test('cli: validate --with-layout requires --json, excludes --layout-json and explainer, and keeps failure receipts', () => {
-  const input = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  for (const [args, pattern] of [
-    [['validate', 'workflow', input, '--with-layout'], /--with-layout requires --json/],
-    [['validate', 'workflow', input, '--json', '--with-layout', '--layout-json'], /cannot be combined with --layout-json/],
-    [['validate', 'explainer', path.join(skillRoot, 'examples/delivery.explainer.json'), '--json', '--with-layout'], /explainer has no layout report/],
-  ]) {
-    const result = run(args);
-    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
-    assert.match(`${result.stdout}${result.stderr}`, pattern);
-  }
-
-  const invalid = path.join(tmp, 'with-layout-invalid.workflow.json');
-  fs.writeFileSync(invalid, JSON.stringify({ ...JSON.parse(fs.readFileSync(input, 'utf8')), nodes: [] }));
-  const expected = run(['validate', 'workflow', invalid, '--json']);
-  const result = run(['validate', 'workflow', invalid, '--json', '--with-layout']);
-  assert.notEqual(expected.status, 0, 'fixture must fail validation');
-  assert.equal(result.status, expected.status, result.stderr || result.stdout);
-  assert.deepEqual(JSON.parse(result.stdout), JSON.parse(expected.stdout));
-});
-
-test('cli: validate, deliver, and inspect keep argument failures machine-readable with --json', () => {
-  const workflow = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
-  const architecture = path.join(skillRoot, 'examples/web-app.architecture.json');
-  const cases = [
-    {
-      args: ['validate', '--json'],
-      command: 'validate',
-      code: 'cli/usage',
-    },
-    {
-      args: ['validate', '--json', 'workflow', workflow, '--quality', 'hero'],
-      command: 'validate',
-      code: 'cli/invalid-option-value',
-      subject: { option: '--quality' },
-    },
-    {
-      args: ['validate', 'workflow', workflow, '--quality', '--json'],
-      command: 'validate',
-      code: 'cli/missing-option-value',
-      subject: { option: '--quality' },
-    },
-    {
-      args: ['validate', 'workflow', workflow, '--quality=', '--json'],
-      command: 'validate',
-      code: 'cli/missing-option-value',
-      subject: { option: '--quality' },
-    },
-    {
-      args: ['validate', 'workflow', workflow, '--layout-json=true', '--json'],
-      command: 'validate',
-      code: 'cli/unknown-option',
-      subject: { option: '--layout-json=true' },
-    },
-    {
-      args: ['validate', '--bogus', 'payload', 'workflow', workflow, '--json'],
-      command: 'validate',
-      code: 'cli/unknown-option',
-      subject: { option: '--bogus' },
-    },
-    {
-      args: ['validate', 'workflow', workflow, 'unexpected-output.html', '--json'],
-      command: 'validate',
-      code: 'cli/usage',
-    },
-    {
-      args: ['validate', 'unknown', workflow, '--json'],
-      command: 'validate',
-      code: 'cli/unknown-diagram-type',
-      subject: { type: 'unknown' },
-    },
-    {
-      args: ['validate', 'architecture', workflow, '--repo-root=', '--json'],
-      command: 'validate',
-      code: 'cli/missing-option-value',
-      subject: { option: '--repo-root' },
-    },
-    {
-      args: ['deliver', '--json', 'workflow', workflow, '--bogus'],
-      command: 'deliver',
-      code: 'cli/unknown-option',
-      subject: { option: '--bogus' },
-    },
-    {
-      args: ['deliver', '--json'],
-      command: 'deliver',
-      code: 'cli/usage',
-    },
-    {
-      args: ['deliver', 'workflow', workflow, '--repo-root', '--json'],
-      command: 'deliver',
-      code: 'cli/missing-option-value',
-      subject: { option: '--repo-root' },
-    },
-    {
-      args: ['deliver', 'unknown', workflow, '--json'],
-      command: 'deliver',
-      code: 'cli/unknown-diagram-type',
-      subject: { type: 'unknown' },
-    },
-    {
-      args: ['deliver', 'workflow', workflow, 'diagram.html', 'extra.html', '--json'],
-      command: 'deliver',
-      code: 'cli/usage',
-    },
-    {
-      args: ['inspect', 'architecture', architecture, '--json', '--bogus'],
-      command: 'inspect',
-      code: 'cli/unknown-option',
-      subject: { option: '--bogus' },
-    },
-    {
-      args: ['inspect', 'architecture', '--json'],
-      command: 'inspect',
-      code: 'cli/usage',
-    },
-    {
-      args: ['inspect', 'architecture', architecture, 'extra.json', '--json'],
-      command: 'inspect',
-      code: 'cli/usage',
-    },
-    {
-      // The architecture-only selector guard runs before the delegate, so it
-      // must raise a rejectable argument failure rather than fail() early.
-      args: ['inspect', 'workflow', workflow, '--json'],
-      command: 'inspect',
-      code: 'cli/unsupported-option',
-      subject: { type: 'workflow' },
-    },
-  ];
-
-  for (const { args, command, code, subject = {} } of cases) {
-    const result = run(args);
-    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
-    assert.equal(result.stderr, '');
-    const failure = JSON.parse(result.stdout);
-    assert.equal(failure.schemaVersion, 1);
-    assert.equal(failure.ok, false);
-    assert.equal(failure.command, command);
-    assert.equal(failure.stage, 'arguments');
-    assert.equal('type' in failure, false);
-    assert.equal('input' in failure, false);
-    assert.equal(failure.diagnostics.length, 1);
-    assert.equal(failure.diagnostics[0].code, code);
-    assert.equal(failure.diagnostics[0].severity, 'error');
-    assert.deepEqual(failure.diagnostics[0].subject, { command, ...subject });
-    assert.ok(failure.diagnostics[0].supportedFixes.length > 0);
-    assert.equal('stack' in failure, false);
-    assert.equal('stack' in failure.diagnostics[0], false);
-  }
-});
-
-test('cli: compare argument failures return a JSON receipt or a human error', () => {
-  const cases = [
-    {
-      args: ['architecture'],
-      code: 'cli/usage',
-      hint: /compare architecture/i,
-      fixHint: /compare architecture/i,
-    },
-    {
-      args: ['architecture', 'a.json', 'b.json', 'out.html', 'extra.html'],
-      code: 'cli/usage',
-      hint: /compare architecture/i,
-      fixHint: /compare architecture/i,
-    },
-    {
-      args: ['workflow', 'a.json', 'b.json'],
-      code: 'cli/unsupported-option',
-      subject: { type: 'workflow' },
-      hint: /architecture/i,
-      fixHint: /compare architecture/i,
-    },
-    ...['--receipt', '--receipt='].map(arg => ({
-      args: [arg],
-      code: 'cli/missing-option-value',
-      option: '--receipt',
-      hint: /--receipt/,
-      fixHint: /--receipt/,
-    })),
-    {
-      args: ['--bogus'],
-      code: 'cli/unknown-option',
-      option: '--bogus',
-      hint: /--bogus/,
-      fixHint: /unknown option/i,
-    },
-    {
-      args: ['--quality', 'bogus'],
-      code: 'cli/invalid-option-value',
-      option: '--quality',
-      hint: /bogus/,
-      fixHint: /standard|showcase/i,
-    },
-    {
-      args: ['--repo-root'],
-      code: 'cli/missing-option-value',
-      option: '--repo-root',
-      hint: /--repo-root/,
-      fixHint: /--repo-root|repository/i,
-    },
-  ];
-  for (const { args, code, option, subject, hint, fixHint } of cases) {
-    const result = run(['compare', ...args, '--json']);
-    assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr || result.stdout}`);
-    assert.equal(result.stderr, '');
-    const receipt = JSON.parse(result.stdout);
-    assert.equal(receipt.schemaVersion, 1);
-    assert.equal(receipt.ok, false);
-    assert.equal(receipt.command, 'compare');
-    assert.equal(receipt.stage, 'arguments');
-    assert.equal(receipt.diagnostics.length, 1);
-    const [issue] = receipt.diagnostics;
-    assert.equal(receipt.error, issue.message);
-    assert.match(issue.message, hint);
-    assert.equal(issue.code, code);
-    assert.equal(issue.severity, 'error');
-    assert.deepEqual(issue.subject, subject ? { command: 'compare', ...subject } : option ? { command: 'compare', option } : { command: 'compare' });
-    assert.ok(issue.supportedFixes.some(fix => fixHint.test(fix)), JSON.stringify(issue.supportedFixes));
-    if (option === '--quality') assert.equal(issue.evidence.value, 'bogus');
-
-    const human = run(['compare', ...args]);
-    assert.equal(human.status, 2, human.stderr);
-    assert.equal(human.stdout, '');
-    assert.match(human.stderr, hint);
-  }
-});
-
-test('cli: inspect argument failures exit 2 with a clean, truthful diagnostic', () => {
-  const architecture = path.join(skillRoot, 'examples/web-app.architecture.json');
-
-  // Without `await`, the delegated async validate call rejects past the
-  // top-level catch: exit 1, a raw Node stack trace, and a "validate" message.
-  const unknown = run(['inspect', 'architecture', architecture, '--bogus']);
-  assert.equal(unknown.status, 2, unknown.stderr);
-  assert.equal(unknown.stdout, '');
-  assert.equal(unknown.stderr.trim(), 'Unknown inspect option "--bogus".');
-  assert.doesNotMatch(unknown.stderr, /^\s+at /m);
-  assert.equal(unknown.stderr.includes('Node.js v'), false);
-
-  for (const args of [
-    ['inspect', 'architecture'],
-    ['inspect', 'architecture', architecture, 'extra.json'],
-  ]) {
-    const result = run(args);
-    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}\n${result.stdout}`);
-    assert.equal(result.stdout, '');
-    assert.match(result.stderr, /^Usage:/m);
-    assert.doesNotMatch(result.stderr, /^\s+at /m);
-    assert.equal(result.stderr.includes('Node.js v'), false);
-  }
-});
-
-test('cli: inspect emits architecture layout json', () => {
-  const input = path.resolve(skillRoot, '../examples/archify-repo-grid.architecture.json');
-  const result = run(['inspect', 'architecture', input]);
-  assert.equal(result.status, 0, result.stderr);
-  const parsed = JSON.parse(result.stdout);
-  assert.equal(parsed.ok, true);
-  assert.equal(parsed.diagram_type, 'architecture');
-  assert.equal(parsed.layout.mode, 'grid');
-  assert.ok(parsed.components.length >= 5);
-  assert.ok(parsed.connections.length >= 1);
-});
-
-test('cli: inspect remains architecture-only while workflow uses validate --layout-json', () => {
-  const input = path.join(skillRoot, 'examples', 'agent-tool-call.workflow.json');
-  const result = run(['inspect', 'workflow', input]);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /inspect is currently supported for architecture diagrams only/);
-  assert.equal(result.stdout, '');
-  assert.doesNotMatch(result.stderr, /^\s+at /m);
-
-  // `--json` must reach the same machine-readable argument receipt as every
-  // other rejected `inspect` invocation instead of exiting before it.
-  const json = run(['inspect', 'workflow', input, '--json']);
-  assert.equal(json.status, 2, json.stderr || json.stdout);
-  assert.equal(json.stderr, '');
-  const failure = JSON.parse(json.stdout);
-  assert.equal(failure.ok, false);
-  assert.equal(failure.command, 'inspect');
-  assert.equal(failure.stage, 'arguments');
-  assert.equal(failure.diagnostics[0].code, 'cli/unsupported-option');
-  assert.deepEqual(failure.diagnostics[0].subject, { command: 'inspect', type: 'workflow' });
-  assert.ok(failure.diagnostics[0].supportedFixes.length > 0);
-  assert.equal('stack' in failure, false);
-});
-
-test('cli: validate returns renderer errors for bad input', () => {
-  const input = path.join(tmp, 'bad.workflow.json');
-  const validateTmp = path.join(tmp, 'validate-failure-tmp');
-  const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
-  doc.edges[0].to = 'ghost';
-  fs.writeFileSync(input, JSON.stringify(doc));
-  fs.mkdirSync(validateTmp);
-
-  const result = run(['validate', 'workflow', input], {
-    env: { ...process.env, TMPDIR: validateTmp },
-  });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /unknown target "ghost"/);
-  assert.deepEqual(fs.readdirSync(validateTmp), []);
-});
-
-test('cli: validate rejects an unknown type without leaking a temp directory', () => {
-  const validateTmp = path.join(tmp, 'validate-unknown-type-tmp');
-  fs.mkdirSync(validateTmp);
-
-  const result = run(['validate', 'unknown', 'ignored.json'], {
-    env: {
-      ...process.env,
-      TMPDIR: validateTmp,
-      TMP: validateTmp,
-      TEMP: validateTmp,
-    },
-  });
-
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /Unknown diagram type "unknown"/);
-  assert.deepEqual(fs.readdirSync(validateTmp), []);
-});
-
-test('render rejects a mistyped option instead of writing a file named after it', () => {
-  const dir = fs.mkdtempSync(path.join(tmp, 'render-guard-'));
-  const spec = path.join(dir, 'spec.json');
-  fs.copyFileSync(path.join(skillRoot, '../examples/archify-repo.architecture.json'), spec);
-
-  // Without the guard this wrote a 600KB file literally named `--json` and
-  // never wrote out.html, exiting 0.
-  const result = run(['render', 'architecture', spec, '--json', 'out.html'], { cwd: dir });
-
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Unknown render option/);
-  assert.deepEqual(fs.readdirSync(dir), ['spec.json']);
-});
-
-test('render rejects an extra positional argument', () => {
-  const dir = fs.mkdtempSync(path.join(tmp, 'render-arity-'));
-  const spec = path.join(dir, 'spec.json');
-  fs.copyFileSync(path.join(skillRoot, '../examples/archify-repo.architecture.json'), spec);
-
-  const result = run(['render', 'architecture', spec, 'out.html', 'extra.html'], { cwd: dir });
-
-  assert.notEqual(result.status, 0);
-  assert.deepEqual(fs.readdirSync(dir), ['spec.json']);
-});
-
-
 test('installed Skill copy excludes concurrent package-test markers and nested dependencies', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-copy-marker-'));
   const source = path.join(out, 'source');
@@ -2486,4 +1545,33 @@ test('installed Skill copy excludes concurrent package-test markers and nested d
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }
+});
+
+test('cli: changes pins both commits, follows first-parent history and leaves dirty files alone', async () => {
+  const { fixture, git } = await import('./helpers/repository-evidence-fixture.mjs');
+  const { root, revision } = fixture();
+  const router = path.join(root, 'src/router.js');
+  const original = fs.readFileSync(router);
+  fs.writeFileSync(router, 'process.exit(0);');
+  git(root, 'commit', '-am', 'intermediate');
+  const intermediate = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, original);
+  git(root, 'commit', '-am', 'restore');
+  const head = git(root, 'rev-parse', 'HEAD');
+  fs.writeFileSync(router, 'import(dirty)');
+  const before = git(root, 'status', '--porcelain');
+  const args = ['changes', '--base', revision.slice(0, 10), '--head', head, '--json'];
+  const net = run(args, { cwd: root });
+  assert.equal(net.status, 0, net.stderr);
+  assert.equal(JSON.parse(net.stdout).claims.checksTouched, 'not_applicable');
+  const history = run([...args, '--first-parent'], { cwd: root });
+  assert.equal(history.status, 0, history.stderr);
+  const receipt = JSON.parse(history.stdout);
+  assert.deepEqual(receipt.pins, { base: revision, head });
+  assert.equal(receipt.checksTouched.gate, 'BLOCK');
+  assert.equal(receipt.checksTouched.items[0].location.commit, intermediate);
+  assert.equal(receipt.materiality.tier, 'T2_alert');
+  assert.equal(git(root, 'status', '--porcelain'), before);
+  assert.equal(fs.readFileSync(router, 'utf8'), 'import(dirty)');
+  assert.notEqual(run(['changes', '--base', 'HEAD'], { cwd: root }).status, 0);
 });

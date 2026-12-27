@@ -1,3 +1,4 @@
+import { runFast } from './helpers/cli.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,18 +21,18 @@ function workspace(t) {
   return dir;
 }
 function run(args, cwd) {
-  return spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' });
+  return runFast(args, { cwd });
 }
 
 for (const command of ['render', 'deliver', 'compare']) {
-  test(`${command} rejects a non-HTML target without replacing existing bytes`, t => {
+  test(`${command} rejects a non-HTML target without replacing existing bytes`, async t => {
     const dir = workspace(t);
     const cwd = path.join(dir, 'working');
     fs.mkdirSync(cwd);
     const output = path.join(dir, 'marker.env');
     fs.writeFileSync(output, marker);
     const args = command === 'compare' ? ['compare', 'architecture', base, head] : [command, 'workflow', workflow];
-    const result = run([...args, '../marker.env', ...(command === 'render' ? [] : ['--json'])], cwd);
+    const result = await run([...args, '../marker.env', ...(command === 'render' ? [] : ['--json'])], cwd);
     assert.equal(result.status, 1, result.stderr);
     if (command === 'render') assert.match(result.stderr, /output\/cli-extension/);
     else assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'output/cli-extension');
@@ -55,7 +56,7 @@ test('preview rejects a non-HTML target before publishing or starting a server',
   assert.equal(fs.readFileSync(output, 'utf8'), marker);
 });
 
-test('render and deliver reject HTML symlinks resolving to non-HTML files', t => {
+test('render and deliver reject HTML symlinks resolving to non-HTML files', async t => {
   const cwd = workspace(t);
   const target = path.join(cwd, 'marker.env');
   const output = path.join(cwd, 'diagram.html');
@@ -66,7 +67,7 @@ test('render and deliver reject HTML symlinks resolving to non-HTML files', t =>
     throw error;
   }
   for (const command of ['render', 'deliver']) {
-    const result = run([command, 'workflow', workflow, output, ...(command === 'deliver' ? ['--json'] : [])], cwd);
+    const result = await run([command, 'workflow', workflow, output, ...(command === 'deliver' ? ['--json'] : [])], cwd);
     assert.equal(result.status, 1, result.stderr);
     if (command === 'deliver') assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'output/cli-resolved-extension');
     else assert.match(result.stderr, /output\/cli-resolved-extension/);
@@ -75,13 +76,13 @@ test('render and deliver reject HTML symlinks resolving to non-HTML files', t =>
   }
 });
 
-test('compare rejects a non-JSON receipt before writing either output', t => {
+test('compare rejects a non-JSON receipt before writing either output', async t => {
   const cwd = workspace(t);
   const output = path.join(cwd, 'delta.html');
   const receipt = path.join(cwd, 'marker.env');
   fs.writeFileSync(output, marker);
   fs.writeFileSync(receipt, marker);
-  const result = run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
+  const result = await run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'output/cli-extension');
   assert.equal(fs.readFileSync(output, 'utf8'), marker);
@@ -89,7 +90,7 @@ test('compare rejects a non-JSON receipt before writing either output', t => {
 });
 
 for (const aliasKind of ['same path', 'symlink alias']) {
-  test(`compare reports target alias before CLI extension for ${aliasKind}`, t => {
+  test(`compare reports target alias before CLI extension for ${aliasKind}`, async t => {
     const cwd = workspace(t);
     const output = path.join(cwd, 'same.json');
     const receipt = aliasKind === 'same path'
@@ -104,7 +105,7 @@ for (const aliasKind of ['same path', 'symlink alias']) {
       }
     }
 
-    const result = run([
+    const result = await run([
       'compare', 'architecture', base, head, output,
       '--receipt', receipt, '--json',
     ], cwd);
@@ -116,14 +117,14 @@ for (const aliasKind of ['same path', 'symlink alias']) {
   });
 }
 
-test('compare keeps CLI extension precedence for distinct invalid outputs', t => {
+test('compare keeps CLI extension precedence for distinct invalid outputs', async t => {
   const cwd = workspace(t);
   const output = path.join(cwd, 'artifact.json');
   const receipt = path.join(cwd, 'receipt.txt');
   fs.writeFileSync(output, marker);
   fs.writeFileSync(receipt, marker);
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', base, head, output,
     '--receipt', receipt, '--json',
   ], cwd);
@@ -134,7 +135,7 @@ test('compare keeps CLI extension precedence for distinct invalid outputs', t =>
   assert.equal(fs.readFileSync(receipt, 'utf8'), marker);
 });
 
-test('compare reports target alias before CLI extension for a derived receipt symlink', t => {
+test('compare reports target alias before CLI extension for a derived receipt symlink', async t => {
   const cwd = workspace(t);
   const output = path.join(cwd, 'artifact.json');
   const receipt = path.join(cwd, 'artifact.receipt.json');
@@ -145,7 +146,7 @@ test('compare reports target alias before CLI extension for a derived receipt sy
     throw error;
   }
 
-  const result = run(['compare', 'architecture', base, head, output, '--json'], cwd);
+  const result = await run(['compare', 'architecture', base, head, output, '--json'], cwd);
 
   assert.equal(result.status, 1, result.stderr);
   assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'output/target-alias');
@@ -153,36 +154,36 @@ test('compare reports target alias before CLI extension for a derived receipt sy
   assert.equal(fs.readlinkSync(receipt), output);
 });
 
-test('absolute HTML and JSON outputs outside cwd remain supported', t => {
+test('absolute HTML and JSON outputs outside cwd remain supported', async t => {
   const dir = workspace(t);
   const cwd = path.join(dir, 'working');
   fs.mkdirSync(cwd);
   const output = path.join(dir, 'diagram.HTML');
-  const delivered = run(['deliver', 'workflow', workflow, output, '--json'], cwd);
+  const delivered = await run(['deliver', 'workflow', workflow, output, '--json'], cwd);
   assert.equal(delivered.status, 0, delivered.stderr);
   assert.equal(JSON.parse(delivered.stdout).ok, true);
   assert.match(fs.readFileSync(output, 'utf8'), /<!DOCTYPE html>/i);
   const receipt = path.join(dir, 'delta.JSON');
-  const compared = run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
+  const compared = await run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
   assert.equal(compared.status, 0, compared.stderr || compared.stdout);
   assert.equal(JSON.parse(fs.readFileSync(receipt, 'utf8')).ok, true);
 });
 
-test('validate, inspect and layout JSON retain their internal no-output behavior', t => {
+test('validate, inspect and layout JSON retain their internal no-output behavior', async t => {
   const cwd = workspace(t);
   for (const args of [
     ['validate', 'architecture', architecture, '--json'],
     ['inspect', 'architecture', architecture],
     ['validate', 'workflow', workflow, '--layout-json'],
   ]) {
-    const result = run(args, cwd);
+    const result = await run(args, cwd);
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotThrow(() => JSON.parse(result.stdout));
     assert.deepEqual(fs.readdirSync(cwd), []);
   }
 });
 
-test('compare rejects a JSON receipt symlink to a non-JSON target', t => {
+test('compare rejects a JSON receipt symlink to a non-JSON target', async t => {
   const cwd = workspace(t);
   const target = path.join(cwd, 'marker.env');
   const receipt = path.join(cwd, 'receipt.json');
@@ -193,14 +194,14 @@ test('compare rejects a JSON receipt symlink to a non-JSON target', t => {
     if (error.code === 'EPERM') { t.skip('symlink creation requires permission'); return; }
     throw error;
   }
-  const result = run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
+  const result = await run(['compare', 'architecture', base, head, output, '--receipt', receipt, '--json'], cwd);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'output/cli-resolved-extension');
   assert.equal(fs.readFileSync(target, 'utf8'), marker);
   assert.equal(fs.existsSync(output), false);
 });
 
-test('compare accepts artifact and receipt parents that are aliases of the same directory', t => {
+test('compare accepts artifact and receipt parents that are aliases of the same directory', async t => {
   const cwd = workspace(t);
   const outputDirectory = path.join(cwd, 'physical-output');
   const directoryAlias = path.join(cwd, 'output-alias');
@@ -217,7 +218,7 @@ test('compare accepts artifact and receipt parents that are aliases of the same 
 
   const output = path.join(outputDirectory, 'delta.html');
   const receipt = path.join(directoryAlias, 'delta.receipt.json');
-  const result = run([
+  const result = await run([
     'compare', 'architecture', base, head, output,
     '--receipt', receipt, '--json',
   ], cwd);
@@ -266,7 +267,7 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.existsSync(receipt), false);
 });
 
-test('delivery provenance accepts an artifact reached through a directory alias', t => {
+test('delivery provenance accepts an artifact reached through a directory alias', async t => {
   const cwd = workspace(t);
   const outputDirectory = path.join(cwd, 'physical-output');
   const directoryAlias = path.join(cwd, 'output-alias');
@@ -283,18 +284,18 @@ test('delivery provenance accepts an artifact reached through a directory alias'
 
   const output = path.join(outputDirectory, 'delivered.html');
   const alias = path.join(directoryAlias, 'delivered.html');
-  const delivered = run(['deliver', 'workflow', workflow, output, '--json'], cwd);
+  const delivered = await run(['deliver', 'workflow', workflow, output, '--json'], cwd);
   assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
 
-  const checked = run(['check', alias, '--require-provenance'], cwd);
+  const checked = await run(['check', alias, '--require-provenance'], cwd);
   assert.equal(checked.status, 0, checked.stderr || checked.stdout);
   assert.equal(JSON.parse(checked.stdout).provenance, 'current');
 });
 
-test('delivery provenance fails closed when recorded output identity is indeterminate', t => {
+test('delivery provenance fails closed when recorded output identity is indeterminate', async t => {
   const cwd = workspace(t);
   const output = path.join(cwd, 'delivered.html');
-  const delivered = run(['deliver', 'workflow', workflow, output, '--json'], cwd);
+  const delivered = await run(['deliver', 'workflow', workflow, output, '--json'], cwd);
   assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
   const artifactBefore = fs.readFileSync(output);
   const provenancePath = output.replace(/\.html$/i, '.delivery.json');
@@ -302,7 +303,7 @@ test('delivery provenance fails closed when recorded output identity is indeterm
   provenance.output = path.join(cwd, 'missing-recorded-output.html');
   fs.writeFileSync(provenancePath, `${JSON.stringify(provenance, null, 2)}\n`);
 
-  const checked = run(['check', output, '--require-provenance'], cwd);
+  const checked = await run(['check', output, '--require-provenance'], cwd);
   assert.equal(checked.status, 1, checked.stderr || checked.stdout);
   const failure = JSON.parse(checked.stdout);
   assert.equal(failure.diagnostics[0].code, 'delivery/provenance-output-indeterminate');

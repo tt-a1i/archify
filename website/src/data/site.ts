@@ -1,5 +1,5 @@
 import packageJson from '../../../archify/package.json';
-import manifest from '../../../docs/gallery/manifest.json';
+import manifest from '../../.public/gallery/manifest.json';
 import { publicGuideData, SCENARIO_RECIPES, startPromptsFor } from '../../../archify/recipes/scenarios.mjs';
 import { CASES } from './gallery-presentation.mjs';
 

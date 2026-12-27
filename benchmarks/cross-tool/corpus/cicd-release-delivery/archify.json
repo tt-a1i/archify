@@ -1,0 +1,170 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "CI/CD Release Delivery",
+    "quality_profile": "standard",
+    "output": "cicd-release-delivery.html"
+  },
+  "lanes": [
+    {
+      "id": "source",
+      "label": "Source & CI"
+    },
+    {
+      "id": "staging",
+      "label": "Build & Verify"
+    },
+    {
+      "id": "prod",
+      "label": "Production Rollout"
+    }
+  ],
+  "mainPath": [
+    "pr",
+    "ci",
+    "build",
+    "scan",
+    "stage",
+    "smoke",
+    "canary",
+    "prod"
+  ],
+  "nodes": [
+    {
+      "id": "pr",
+      "lane": "source",
+      "col": 0,
+      "type": "external",
+      "label": "Pull Request",
+      "sublabel": "feature branch",
+      "width": 136
+    },
+    {
+      "id": "ci",
+      "lane": "source",
+      "col": 1,
+      "type": "backend",
+      "label": "Unit & Lint CI",
+      "sublabel": "fast checks",
+      "width": 136
+    },
+    {
+      "id": "build",
+      "lane": "staging",
+      "col": 1,
+      "type": "cloud",
+      "label": "Container Build",
+      "sublabel": "immutable image",
+      "width": 136
+    },
+    {
+      "id": "scan",
+      "lane": "staging",
+      "col": 2,
+      "type": "security",
+      "label": "Security Scan",
+      "sublabel": "SBOM & CVE",
+      "width": 136
+    },
+    {
+      "id": "stage",
+      "lane": "staging",
+      "col": 3,
+      "type": "backend",
+      "label": "Staging Deploy",
+      "sublabel": "mirror traffic",
+      "width": 136
+    },
+    {
+      "id": "smoke",
+      "lane": "prod",
+      "col": 3,
+      "type": "security",
+      "label": "Smoke Tests",
+      "sublabel": "E2E probes",
+      "width": 136
+    },
+    {
+      "id": "canary",
+      "lane": "prod",
+      "col": 4,
+      "type": "cloud",
+      "label": "Canary Rollout",
+      "sublabel": "10% traffic",
+      "width": 136
+    },
+    {
+      "id": "prod",
+      "lane": "prod",
+      "col": 5,
+      "type": "backend",
+      "label": "Production Live",
+      "sublabel": "100% traffic",
+      "width": 136
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "pr",
+      "to": "ci",
+      "label": "trigger checks",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "ci",
+      "to": "build",
+      "label": "tests pass",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e3",
+      "from": "build",
+      "to": "scan",
+      "label": "image tag"
+    },
+    {
+      "id": "e4",
+      "from": "scan",
+      "to": "stage",
+      "label": "clean scan",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e5",
+      "from": "stage",
+      "to": "smoke",
+      "label": "run probes"
+    },
+    {
+      "id": "e6",
+      "from": "smoke",
+      "to": "canary",
+      "label": "probes green",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "canary",
+      "to": "prod",
+      "label": "SLO healthy",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e8",
+      "from": "canary",
+      "to": "stage",
+      "label": "rollback",
+      "variant": "security"
+    },
+    {
+      "id": "e9",
+      "from": "scan",
+      "to": "pr",
+      "label": "block CVE",
+      "variant": "security"
+    }
+  ]
+}

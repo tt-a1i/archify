@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runFast } from './cli.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -12,23 +13,23 @@ export const cli = path.join(skillRoot, 'bin/archify.mjs');
 export const ES_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/es.json'), 'utf8'));
 
 // locales/ holds the package-owned catalogs that meta.locale selects through
-// locales/manifest.json. examples/locales/fr.partial.json is the genericity
+// locales/manifest.json. test/fixtures/fr.partial.json is the genericity
 // proof — an unbundled language, deliberately partial to also exercise the
 // coverage/fallback contract.
 export const KO_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/ko.json'), 'utf8'));
-export const FR_PARTIAL_TRANSLATIONS = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/locales/fr.partial.json'), 'utf8'));
+export const FR_PARTIAL_TRANSLATIONS = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../fixtures/fr.partial.json', import.meta.url)), 'utf8'));
 export const MANIFEST = JSON.parse(fs.readFileSync(path.join(skillRoot, 'locales/manifest.json'), 'utf8'));
 
 export const EXAMPLES = {
-  architecture: 'web-app.architecture.json',
+  architecture: 'web-app-auto.architecture.json',
   workflow: 'agent-tool-call.workflow.json',
   sequence: 'cache-miss-request.sequence.json',
   dataflow: 'product-analytics.dataflow.json',
   lifecycle: 'agent-run.lifecycle.json',
 };
 
-export function example(type) {
-  return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', EXAMPLES[type]), 'utf8'));
+export function example(type, file = EXAMPLES[type]) {
+  return JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', file), 'utf8'));
 }
 
 const AUTHORED_TEXT_KEYS = new Set([
@@ -45,7 +46,8 @@ const AUTHORED_TEXT_KEYS = new Set([
 ]);
 
 export function authoredExample(type, locale) {
-  const document = example(type);
+  // The fixed web app also exercises component tags and boundary titles.
+  const document = type === 'architecture' ? example(type, 'web-app.architecture.json') : example(type);
   const authored = [];
   let authoredIndex = 0;
   const nextAuthoredText = () => {
@@ -95,15 +97,15 @@ export function createLocaleFixture() {
   after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   let sequence = 0;
 
-  function run(type, document, command = 'render') {
+  async function run(type, document, command = 'render', directory = tmp) {
     const id = sequence++;
-    const input = path.join(tmp, `${id}-${type}.json`);
-    const output = path.join(tmp, `${id}-${type}.html`);
+    const input = path.join(directory, `${id}-${type}.json`);
+    const output = path.join(directory, `${id}-${type}.html`);
     fs.writeFileSync(input, JSON.stringify(document));
     const args = command === 'render'
-      ? [cli, 'render', type, input, output]
-      : [cli, 'validate', type, input, '--json'];
-    const result = spawnSync(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' });
+      ? ['render', type, input, output]
+      : ['validate', type, input, '--json'];
+    const result = await runFast(args, { cwd: skillRoot });
     return {
       ...result,
       output,

@@ -1,6 +1,6 @@
 import {
   normalizeRoutePoints, portHasCornerClearance, properSegmentIntersection, rectsOverlap,
-  roundedPath, routeBudgetMetrics, segmentIntersectsRect, hasAuthoredLabelPlacement,
+  routeBudgetMetrics, segmentIntersectsRect, hasAuthoredLabelPlacement,
 } from '../shared/geometry.mjs';
 import {
   AUTOMATIC_PORT_CORNER_GUTTER, LABEL_CLEARANCE, MIN_PARALLEL_DEPARTURE, READABLE_FRAME_GAP, READABLE_PORT_GAP,
@@ -18,11 +18,12 @@ export function improveReadability(resolvedRoutes, {
   options: {
     interiorSegmentPx, microSegmentPx, labelRectFor, countSharedEndpointCrossings, preferredCandidates,
     readabilityBottomMargin, repairAutomaticPorts, spreadLanes, separateRuns, acceptSimplification,
+    spaciousLabels = false,
   },
   operations: {
     routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
     connectionGeometry, routedForGeometry, cachePath, candidateSidePairs, routeIsClear, crossingPoints,
-    crossingCount, readabilityCost, endpointSlotsClear,
+    crossingCount, readabilityCost, endpointSlotsClear, roundedRoute,
   },
 }) {
   const scenePoints = resolvedRoutes.flatMap((entry) => entry.points);
@@ -92,7 +93,7 @@ export function improveReadability(resolvedRoutes, {
           const end = [...geometry.end];
           start[axis] = lane;
           end[axis] = lane;
-          return { points: [start, end], d: roundedPath([start, end], 8) };
+          return { points: [start, end], d: roundedRoute([start, end]) };
         };
         const pairSides = (relation) => (relation === conn ? firstSides
           : relation === second.conn ? secondSides : selectedSides.get(relation));
@@ -227,7 +228,7 @@ export function improveReadability(resolvedRoutes, {
         const rect = {
           relation: conn,
           label: conn.label,
-          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline]),
+          ...connectionLabelBoxAt(conn, [(start[0] + end[0]) / 2, baseline], { spacious: spaciousLabels }),
         };
         if ([...components.values()].some((component) => rectsOverlap(rect, component, 2))
             || !labelClears(rect, conn, routes, labels, labelInBounds)) return false;
@@ -239,7 +240,7 @@ export function improveReadability(resolvedRoutes, {
       for (const entry of group) {
         const { conn, points, sides, labelAt } = byConnection.get(entry.conn);
         entry.points = points;
-        cachePath(conn, { points, d: roundedPath(points, 8), ...(labelAt ? { labelAt } : {}) }, sides);
+        cachePath(conn, { points, d: roundedRoute(points), ...(labelAt ? { labelAt } : {}) }, sides);
         jointlyImproved.add(conn);
       }
       state.reservedLabels = labels;
@@ -307,14 +308,14 @@ export function improveReadability(resolvedRoutes, {
             const turn = [...point];
             turn[axis] = geometry.end[axis];
             const points = normalizeRoutePoints([...entry.points.slice(0, index + 1), turn, geometry.end]);
-            candidates.push({ points, d: roundedPath(points, 8) });
+            candidates.push({ points, d: roundedRoute(points) });
           }
         }
         for (const routed of candidates) {
           planningMetrics.readabilityCandidateCount += 1;
           if (!routed.points.every(withinScene) || !routeIsClear(conn, routed, geometry, others)) continue;
           if (onlyCrossings && crossingCount(conn, routed.points, others) >= crossingsBefore) continue;
-          const cost = readabilityCost(conn, routed, others);
+          const cost = readabilityCost(conn, routed, others, bestCost);
           if (cost < bestCost) {
             const rect = labelRectFor?.(conn, routed.points, {
               routes: [...others.map((other) => other.points), routed.points],
@@ -344,51 +345,59 @@ export function improveReadability(resolvedRoutes, {
     // them can run straight through facing sides inside that overlap.
     // Authored sides must already face. Keep the other paths and slots
     // fixed while testing whether the labels fit with the straight lane.
-    for (const entry of resolvedRoutes) {
-      const { conn } = entry;
-      if (entry.points.length < 4 || jointlyImproved.has(conn) || typeOwned.has(conn)
-          || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)) continue;
-      const from = components.get(conn.from);
-      const to = components.get(conn.to);
-      const facing = facingSides(from, to);
-      if (!facing) continue;
-      const { axis } = facing;
-      const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
-      const low = Math.max(from[origin], to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
-      const high = Math.min(from[origin] + from[size], to[origin] + to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
-      if (high < low
-          || (conn.fromSide && conn.fromSide !== 'auto' && conn.fromSide !== facing.fromSide)
-          || (conn.toSide && conn.toSide !== 'auto' && conn.toSide !== facing.toSide)) continue;
-      const sides = { fromSide: facing.fromSide, toSide: facing.toSide };
-      const geometry = connectionGeometry(conn, sides);
-      const start = geometry.start;
-      const end = geometry.end;
-      const clamp = (value) => Math.min(high, Math.max(low, value));
-      const others = resolvedRoutes.filter((other) => other !== entry);
-      const otherLabels = state.reservedLabels.filter((label) => label.conn !== conn);
-      const crossingsBefore = crossingCount(conn, entry.points, others);
-      const sidesOf = (relation) => (relation === conn ? sides : selectedSides.get(relation));
-      for (const lane of new Set([start[axis], end[axis], (start[axis] + end[axis]) / 2, (low + high) / 2].map(clamp))) {
-        const points = [[...start], [...end]];
-        points[0][axis] = lane;
-        points[1][axis] = lane;
-        const routed = { conn, points, d: roundedPath(points, 8) };
-        if (!points.every(withinScene)
-            || !endpointSlotsClear([routed], others, sidesOf)
-            || !routeIsClear(conn, routed, geometry, others)
-            || !routeClearsReservedLabels(conn, points)
-            || crossingCount(conn, points, others) > crossingsBefore) continue;
-        const rect = labelRectFor?.(conn, points, {
-          routes: [...others.map((other) => other.points), points],
-          labels: otherLabels.map((label) => label.rect),
-        });
-        if (!labelClears(rect, conn, others, otherLabels)) continue;
-        cachePath(conn, { points, d: routed.d }, sides);
-        entry.points = points;
-        planningMetrics.readabilityImprovedCount += 1;
-        state.reservedLabels = [...otherLabels, ...(rect ? [{ conn, rect }] : [])];
-        break;
+    // Repeat until a pass straightens nothing: an outer route straightened
+    // late in a pass can free the lane an inner route needs, so a single
+    // pass leaves inner routes bent when they were evaluated first.
+    for (let pass = 0; pass < resolvedRoutes.length; pass += 1) {
+      let straightened = false;
+      for (const entry of resolvedRoutes) {
+        const { conn } = entry;
+        if (entry.points.length < 4 || jointlyImproved.has(conn) || typeOwned.has(conn)
+            || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)) continue;
+        const from = components.get(conn.from);
+        const to = components.get(conn.to);
+        const facing = facingSides(from, to);
+        if (!facing) continue;
+        const { axis } = facing;
+        const [origin, size] = axis === 1 ? ['y', 'height'] : ['x', 'width'];
+        const low = Math.max(from[origin], to[origin]) + AUTOMATIC_PORT_CORNER_GUTTER;
+        const high = Math.min(from[origin] + from[size], to[origin] + to[size]) - AUTOMATIC_PORT_CORNER_GUTTER;
+        if (high < low
+            || (conn.fromSide && conn.fromSide !== 'auto' && conn.fromSide !== facing.fromSide)
+            || (conn.toSide && conn.toSide !== 'auto' && conn.toSide !== facing.toSide)) continue;
+        const sides = { fromSide: facing.fromSide, toSide: facing.toSide };
+        const geometry = connectionGeometry(conn, sides);
+        const start = geometry.start;
+        const end = geometry.end;
+        const clamp = (value) => Math.min(high, Math.max(low, value));
+        const others = resolvedRoutes.filter((other) => other !== entry);
+        const otherLabels = state.reservedLabels.filter((label) => label.conn !== conn);
+        const crossingsBefore = crossingCount(conn, entry.points, others);
+        const sidesOf = (relation) => (relation === conn ? sides : selectedSides.get(relation));
+        for (const lane of new Set([start[axis], end[axis], (start[axis] + end[axis]) / 2, (low + high) / 2].map(clamp))) {
+          const points = [[...start], [...end]];
+          points[0][axis] = lane;
+          points[1][axis] = lane;
+          const routed = { conn, points, d: roundedRoute(points) };
+          if (!points.every(withinScene)
+              || !endpointSlotsClear([routed], others, sidesOf)
+              || !routeIsClear(conn, routed, geometry, others)
+              || !routeClearsReservedLabels(conn, points)
+              || crossingCount(conn, points, others) > crossingsBefore) continue;
+          const rect = labelRectFor?.(conn, points, {
+            routes: [...others.map((other) => other.points), points],
+            labels: otherLabels.map((label) => label.rect),
+          });
+          if (!labelClears(rect, conn, others, otherLabels)) continue;
+          cachePath(conn, { points, d: routed.d }, sides);
+          entry.points = points;
+          planningMetrics.readabilityImprovedCount += 1;
+          state.reservedLabels = [...otherLabels, ...(rect ? [{ conn, rect }] : [])];
+          straightened = true;
+          break;
+        }
       }
+      if (!straightened) break;
     }
   }
   function simplifyResidualRoutes() {
@@ -563,7 +572,7 @@ export function improveReadability(resolvedRoutes, {
       }
       if (!best) continue;
       const { points, sides, rect } = best;
-      const routed = { points, d: roundedPath(points, 8), ...(rect ? { labelAt: [rect.lx, rect.ly] } : {}) };
+      const routed = { points, d: roundedRoute(points), ...(rect ? { labelAt: [rect.lx, rect.ly] } : {}) };
       if (acceptSimplification && connections.some(connection => connection.label)
           && !acceptSimplification(other => pathCache.get(other), other => other === conn ? routed : pathCache.get(other))) {
         planningMetrics.residualLabelRejectionCount += 1;
@@ -645,7 +654,7 @@ export function improveReadability(resolvedRoutes, {
           });
           if (!clear) continue;
           candidates.forEach(({ conn, points }, entryIndex) => {
-            cachePath(conn, { points, d: roundedPath(points, 8) }, selectedSides.get(conn));
+            cachePath(conn, { points, d: roundedRoute(points) }, selectedSides.get(conn));
             entries[entryIndex].points = points;
           });
           state.reservedLabels = labels;
@@ -707,7 +716,7 @@ export function improveReadability(resolvedRoutes, {
             || others.some(other => crossingPoints(next, other) > crossingPoints(points, other))) continue;
         const rect = labelRectFor?.(conn, next, { routes: [...others.map(other => other.points), next], labels: labels.map(label => label.rect) });
         if (!labelClears(rect, conn, others, labels)) continue;
-        const routed = { points: next, d: roundedPath(next, 8), ...(rect ? { labelAt: [rect.lx, rect.ly] } : {}) };
+        const routed = { points: next, d: roundedRoute(next), ...(rect ? { labelAt: [rect.lx, rect.ly] } : {}) };
         if (acceptSimplification && !acceptSimplification(other => pathCache.get(other),
           other => other === conn ? routed : pathCache.get(other))) continue;
         entry.points = next;
@@ -808,7 +817,7 @@ export function improveReadability(resolvedRoutes, {
         const gain = before.debt + before.frame - after.debt - after.frame;
         const rect = labelRectFor?.(conn, next, { routes: [...others.map(other => other.points), next], labels: labels.map(label => label.rect) });
         const hint = labelClears(rect, conn, others, labels) ? rect : null;
-        const routed = { points: next, d: roundedPath(next, 8), ...(hint ? { labelAt: [hint.lx, hint.ly] } : {}) };
+        const routed = { points: next, d: roundedRoute(next), ...(hint ? { labelAt: [hint.lx, hint.ly] } : {}) };
         feasible.push({ routed, sides, rect: hint, gain, length: routeLength(next) });
       }
       // Provisional labels can block the best lane on paper. Check the
@@ -890,7 +899,7 @@ export function improveReadability(resolvedRoutes, {
             });
             const hint = labelClears(rect, conn, routes, nextLabels) ? rect : null;
             if (hint) nextLabels.push({ conn, rect: hint });
-            return [conn, { points, d: roundedPath(points, 8), ...(hint ? { labelAt: [hint.lx, hint.ly] } : {}) }];
+            return [conn, { points, d: roundedRoute(points), ...(hint ? { labelAt: [hint.lx, hint.ly] } : {}) }];
           }));
           compositions -= 1;
           if (acceptSimplification && !acceptSimplification(conn => pathCache.get(conn),
@@ -938,9 +947,9 @@ export function improveReadability(resolvedRoutes, {
             state.honourReservedLabels = true;
           }
           planningMetrics.labelRelocationCandidateCount += 1;
-          const cost = readabilityCost(conn, routed, others);
-          if (cost >= bestCost || !clear || !routed.points.every(withinScene)
-              || crossingCount(conn, routed.points, others) > crossingCount(conn, entry.points, others)
+          if (!clear || !routed.points.every(withinScene)) continue;
+          const cost = readabilityCost(conn, routed, others, bestCost);
+          if (cost >= bestCost || crossingCount(conn, routed.points, others) > crossingCount(conn, entry.points, others)
               || !endpointSlotsClear([{ conn, points: routed.points }], others,
                 (relation) => relation === conn ? sides : selectedSides.get(relation))) continue;
           const labels = relocatedLabelsFor(conn, routed, others);
@@ -989,13 +998,13 @@ export function improveReadability(resolvedRoutes, {
           for (const end of slots(geometry.to, sides.toSide, geometry.end)) {
             const corner = horizontal(sides.fromSide) ? [end[0], start[1]] : [start[0], end[1]];
             const points = normalizeRoutePoints([start, corner, end]);
-            const routed = { points, d: roundedPath(points, 8) };
-            const cost = readabilityCost(conn, routed, others);
-            if (cost >= bestCost || points.length !== 3 || !points.every(withinScene)
+            if (points.length !== 3 || !points.every(withinScene)) continue;
+            const routed = { points };
+            if (!routeIsClear(conn, routed, { ...geometry, start, end, crowded: false }, others)
                 || !endpointSlotsClear([{ conn, points }], others,
-                  (relation) => relation === conn ? sides : selectedSides.get(relation))
-                || !routeIsClear(conn, routed, { ...geometry, start, end, crowded: false }, others)
-                || crossingCount(conn, points, others) > crossingsBefore) continue;
+                  (relation) => relation === conn ? sides : selectedSides.get(relation))) continue;
+            const cost = readabilityCost(conn, routed, others, bestCost);
+            if (cost >= bestCost || crossingCount(conn, points, others) > crossingsBefore) continue;
             const rect = labelRectFor?.(conn, points, {
               routes: [...others.map((other) => other.points), points],
               labels: labels.map((label) => label.rect),

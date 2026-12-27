@@ -1,0 +1,15 @@
+shape: sequence_diagram
+client: "Web Client"
+api: "Catalog API"
+redis: "Redis Cache"
+db: "Primary DB"
+
+client -> api: "GET /items/42"
+api -> redis: "GET item:42"
+redis -> api: "cache miss"
+api -> db: "SELECT item 42"
+db -> api: "row payload"
+api -> redis: "SETEX 300s"
+redis -> api: "OK"
+api -> client: "200 JSON"
+client -> api: "next read hit"

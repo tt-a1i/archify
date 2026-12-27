@@ -1,0 +1,22 @@
+@startuml
+title Microservice Incident Escalation
+left to right direction
+rectangle "API Gateway" as api_gw
+rectangle "Checkout Service" as checkout
+rectangle "Prometheus" as metrics
+rectangle "Alertmanager" as alertmgr
+rectangle "PagerDuty" as pager
+rectangle "Runbook Engine" as runbook
+rectangle "Incident Slack" as slack
+rectangle "Status Page" as status
+api_gw --> checkout : gRPC order
+checkout ..> metrics : export 5xx
+metrics --> alertmgr : SLO breach
+alertmgr --> pager : sev1 page
+alertmgr --> slack : open thread
+pager --> runbook : trigger checks
+runbook ..> checkout : health probe
+runbook --> slack : post diagnostics
+slack --> status : update incident
+pager ..> slack : ack status
+@enduml

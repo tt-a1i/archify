@@ -1,14 +1,16 @@
 import path from 'node:path';
 import {
   extractExplainerWritingArgs,
+  cliConsole,
+  cliCwd,
   extractOutDirArgs,
   extractQualityArgs,
   extractRepoRootArgs,
   fail,
   formatDiagnostics,
-  prepareExplainerInput,
   rendererPath,
   rejectCliArgument,
+  setCliExitCode,
   usage,
 } from './runtime.mjs';
 import {
@@ -124,11 +126,11 @@ async function commandFinalize(rawArgs, cliPath) {
   let explainerTemporary;
   try {
     const prepareCandidate = type === 'explainer' ? async (bytes, inputPath) => {
+      const { prepareExplainerInput, writePreparedBundle } = await import('./explainer-input.mjs');
       const preparedExplainer = await prepareExplainerInput(bytes, inputPath, {
         repoRoot: repoArgs.repoRoot, quality: qualityArgs.quality || 'showcase', writingMode: writingArgs.writingMode,
       });
       const { createOwnedTempDirectory } = await import('../../renderers/shared/owned-temp-directory.mjs');
-      const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
       explainerTemporary = createOwnedTempDirectory('archify-explainer-finalize-');
       const preparedBundlePath = writePreparedBundle(explainerTemporary.path, preparedExplainer);
       return { preparedExplainer, env: { ARCHIFY_EXPLAINER_PREPARED: preparedBundlePath } };
@@ -167,8 +169,8 @@ async function commandFinalize(rawArgs, cliPath) {
       status: 'fail',
       type,
       quality: qualityArgs.quality || 'showcase',
-      specification: { path: path.resolve(input) },
-      artifact: { path: path.resolve(output) },
+      specification: { path: path.resolve(cliCwd(), input) },
+      artifact: { path: path.resolve(cliCwd(), output) },
       gates: Object.fromEntries(['validate', 'deliver', 'check', 'browser-check'].map((stage) => [stage, 'not-run'])),
       browserCheck: {requested:type !== 'explainer' || candidateArgs.rest.includes('--browser-check'),ran:false},
       diagnostics: error.archifyDiagnostics || [{
@@ -179,37 +181,37 @@ async function commandFinalize(rawArgs, cliPath) {
       }],
       visualReview: 'not-requested',
     };
-    if (json) console.log(JSON.stringify(failure));
-    else console.error(formatDiagnostics('finalize could not start', failure.diagnostics));
-    process.exitCode = 1;
+    if (json) cliConsole().log(JSON.stringify(failure));
+    else cliConsole().error(formatDiagnostics('finalize could not start', failure.diagnostics));
+    setCliExitCode(1);
     return;
   } finally {
     if (explainerTemporary) await explainerTemporary.cleanup();
   }
 
   if (json) {
-    console.log(JSON.stringify(result.summary));
+    cliConsole().log(JSON.stringify(result.summary));
   } else {
-    console.log(`finalize ${result.summary.status}: ${result.summary.artifact.path}`);
-    console.log(`gates ${Object.entries(result.summary.gates).map(([stage, status]) => `${stage}:${status}`).join(' ')}`);
-    console.log(`receipt ${result.summary.evidence.receipt}`);
-    console.log(`perceptual visual review ${result.summary.visualReview}`);
+    cliConsole().log(`finalize ${result.summary.status}: ${result.summary.artifact.path}`);
+    cliConsole().log(`gates ${Object.entries(result.summary.gates).map(([stage, status]) => `${stage}:${status}`).join(' ')}`);
+    cliConsole().log(`receipt ${result.summary.evidence.receipt}`);
+    cliConsole().log(`perceptual visual review ${result.summary.visualReview}`);
     const errors = (result.summary.diagnostics || []).filter((entry) => entry.severity !== 'warning');
     if (errors.length) {
-      console.error(formatDiagnostics('finalize failed', errors));
+      cliConsole().error(formatDiagnostics('finalize failed', errors));
     }
     for (const entry of result.summary.diagnostics || []) {
-      if (entry.severity === 'warning') console.error(`warning [${entry.code}] ${entry.message}`);
+      if (entry.severity === 'warning') cliConsole().error(`warning [${entry.code}] ${entry.message}`);
     }
     const offer = result.summary.codeAnalysisOffer;
     if (offer) {
       const { nodeCommand } = await import('../../modules/code-analysis/lib/task-command.mjs');
       const installNotice = offer.dependencies === 'missing' ? ' (analysis components are missing; reinstall Archify first)' : '';
-      console.log(`Architecture Diagnosis available (not run)${installNotice}: ${nodeCommand(offer.start.argv.slice(1))}`);
+      cliConsole().log(`Architecture Diagnosis available (not run)${installNotice}: ${nodeCommand(offer.start.argv.slice(1))}`);
     }
-    if (result.summary.update?.noticeRequired) console.log(result.summary.update.noticeText);
+    if (result.summary.update?.noticeRequired) cliConsole().log(result.summary.update.noticeText);
   }
-  process.exitCode = result.exitCode;
+  setCliExitCode(result.exitCode);
 }
 
 export { extractCandidateSha256Args, commandFinalize };

@@ -10,7 +10,8 @@ export async function observeArtifact({ artifactPath, graph, chromePath, screens
   if (!fs.statSync(artifact).isFile()) throw new Error('artifact must be a regular file');
   const chrome = chromePath || findChrome();
   if (!chrome) throw new Error('Chrome is required for independent rendered observations');
-  const browser = new ChromeVisualBrowser(chrome);
+  // The grader attests that this observation's on-disk profile was removed.
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   try {
     const session = await browser.sessionPromise;
     const send = (method, params = {}) => browser.cdp.send(method, params, session);
@@ -140,11 +141,15 @@ async function inspect(graph) {
     if (!bound) unknownReasons.push('Route endpoint binding requires review: ' + from + '->' + to);
     const style = getComputedStyle(e);
     const routePainted = colorPainted(style.stroke) && Number(style.strokeOpacity) > 0 && parseFloat(style.strokeWidth) > 0;
-    const markerUrl = style.markerEnd.match(/^url\(["']?([^"')]+)["']?\)$/)?.[1];
-    const resolvedMarker = markerUrl ? new URL(markerUrl, location.href) : null;
-    const localMarker = resolvedMarker && resolvedMarker.href.split('#')[0] === location.href.split('#')[0];
-    const markerId = localMarker ? decodeURIComponent(resolvedMarker.hash.slice(1)) : null;
-    const marker = markerId && document.getElementById(markerId);
+    const resolveMarker = prop => {
+      const url = prop.match(/^url\(["']?([^"')]+)["']?\)$/)?.[1];
+      const resolved = url ? new URL(url, location.href) : null;
+      const local = resolved && resolved.href.split('#')[0] === location.href.split('#')[0];
+      const id = local ? decodeURIComponent(resolved.hash.slice(1)) : null;
+      return id ? document.getElementById(id) : null;
+    };
+    const marker = resolveMarker(style.markerEnd);
+    const startMarker = style.markerStart === 'none' ? null : resolveMarker(style.markerStart);
     const markerVisible = element => {
       for (let p = element; p && p !== svg; p = p.parentElement) {
         const s = getComputedStyle(p);
@@ -152,12 +157,21 @@ async function inspect(graph) {
       }
       return true;
     };
-    // Current adapter verifies the native right-pointing triangular polygon marker only.
+    // Adapter verifies the native right-pointing triangular or open-chevron polygon marker only,
+    // and allows a symmetric departure port dot (<circle>) on marker-start without treating it as a reverse arrow.
+    const chevronPolygon = '[[9,3.5],[4.06,0.17],[3.55,0.06],[3.11,0.35],[3.01,0.86],[3.3,1.29],[6.57,3.5],[3.3,5.71],[3.01,6.14],[3.11,6.65],[3.55,6.94],[4.06,6.83]]';
+    const trianglePolygon = '[[0,0],[10,3.5],[0,7]]';
+    const markerWidth = marker?.markerWidth?.baseVal?.value ?? 0;
+    const markerHeight = marker?.markerHeight?.baseVal?.value ?? 0;
+    const chevronViewportValid = markerWidth >= 10 && markerHeight >= 7 && !marker?.hasAttribute('viewBox');
     const triangles = marker ? [...marker.querySelectorAll('polygon')].filter(p => {
-      const points = [...p.points].map(q => [q.x, q.y]);
-      return p.parentElement === marker && JSON.stringify(points) === '[[0,0],[10,3.5],[0,7]]' && painted(p) && markerVisible(p);
+      const points = JSON.stringify([...p.points].map(q => [Number(q.x.toFixed(2)), Number(q.y.toFixed(2))]));
+      const shapeValid = points === trianglePolygon || (points === chevronPolygon && chevronViewportValid);
+      return p.parentElement === marker && shapeValid && painted(p) && markerVisible(p);
     }) : [];
-    const directed = style.markerStart === 'none' && marker?.tagName.toLowerCase() === 'marker' && marker.getAttribute('orient') === 'auto' && marker.markerWidth.baseVal.value > 0 && marker.markerHeight.baseVal.value > 0 && markerVisible(marker) && marker.children.length === 1 && triangles.length === 1;
+    const startIsNonDirectional = style.markerStart === 'none'
+      || (startMarker?.tagName.toLowerCase() === 'marker' && startMarker.children.length === 1 && startMarker.children[0].tagName.toLowerCase() === 'circle');
+    const directed = startIsNonDirectional && marker?.tagName.toLowerCase() === 'marker' && marker.getAttribute('orient') === 'auto' && markerWidth > 0 && markerHeight > 0 && markerVisible(marker) && marker.children.length === 1 && triangles.length === 1;
     if (!directed) unknownReasons.push('Directed arrowhead cannot be verified: ' + from + '->' + to);
     return { from, to, label, visible: visible(e, true, true) && routePainted && directed && a?.visible === true && b?.visible === true && bound, points };
   });

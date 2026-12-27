@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import * as generatedValidators from '../archify/renderers/shared/generated-validators.mjs';
+import { validateSchema } from '../archify/renderers/shared/validator.mjs';
+import { renderCards } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -26,6 +28,26 @@ function workflowDocument(schemaVersion) {
     edges: [],
   };
 }
+
+test('shared card aliases normalize for validation and HTML without widening the schema', () => {
+  const workflow = workflowDocument(2);
+  const rawDots = ['blue', 'green', 'red', 'yellow', 'purple', 'gray', 'grey', 'orange'];
+  workflow.cards = rawDots.map(dot => ({ dot, title: 'Scope', items: ['Storage'] }));
+  validateSchema('workflow', workflow);
+  validateSchema('workflow', workflow);
+  assert.deepEqual(workflow.cards.map(card => card.dot), rawDots, 'validateSchema must not mutate caller cards');
+  assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
+  assert.match(renderCards(workflow.cards), /class="card-dot emerald"/);
+  workflow.cards = [Object.freeze({ ...workflow.cards[0], dot: 'blue' })];
+  validateSchema('workflow', workflow);
+  assert.match(renderCards(workflow.cards), /class="card-dot cyan"/);
+  workflow.cards = [{ ...workflow.cards[0], dot: 'green' }];
+  validateSchema('architecture', workflow, { sourceReferencesOnly: true });
+  assert.equal(workflow.cards[0].dot, 'green');
+  workflow.cards[0].dot = 'pink';
+  assert.throws(() => validateSchema('workflow', workflow), /\/cards\/0\/dot/);
+  assert.equal(workflow.cards[0].dot, 'pink');
+});
 
 test('generated workflow validator accepts schema versions 1 and 2 only', () => {
   assert.equal(validateWorkflow.length, 1, 'the generated wrapper preserves the AJV call arity');
@@ -136,21 +158,25 @@ test('validator freshness check accepts CRLF checkouts', () => {
       path.join(scratch, 'scripts', 'generate-validators.mjs'),
     );
 
-    const validator = fs.readFileSync(
-      path.join(skillRoot, 'renderers', 'shared', 'generated-validators.mjs'),
-      'utf8',
-    );
-    fs.writeFileSync(
-      path.join(scratch, 'renderers', 'shared', 'generated-validators.mjs'),
-      validator.replace(/\r\n?|\n/g, '\r\n'),
-    );
+    for (const name of ['generated-architecture.mjs', 'generated-validators.mjs']) {
+      const validator = fs.readFileSync(path.join(skillRoot, 'renderers', 'shared', name), 'utf8');
+      fs.writeFileSync(
+        path.join(scratch, 'renderers', 'shared', name),
+        validator.replace(/\r\n?|\n/g, '\r\n'),
+      );
+    }
 
-    const result = spawnSync(process.execPath, [
+    const check = () => spawnSync(process.execPath, [
       path.join(scratch, 'scripts', 'generate-validators.mjs'),
       '--check',
     ], { encoding: 'utf8' });
-
+    const result = check();
     assert.equal(result.status, 0, result.stderr);
+
+    fs.appendFileSync(path.join(scratch, 'renderers', 'shared', 'generated-architecture.mjs'), '// stale');
+    const stale = check();
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /generated-architecture\.mjs is stale/);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

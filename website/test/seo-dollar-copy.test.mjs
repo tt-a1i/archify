@@ -16,7 +16,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 test('SEO insertion preserves replacement tokens in authored gallery copy', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-seo-dollar-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.cpSync(new URL('../../docs/cases/', import.meta.url), path.join(root, 'cases'), { recursive: true });
+  fs.cpSync(new URL('../.public/cases/', import.meta.url), path.join(root, 'cases'), { recursive: true });
   for (const page of sitePages) for (const lang of ['en', 'zh']) {
     const route = canonicalPath(page, lang).slice(1);
     const file = path.join(root, route === '' ? 'index.html' : `${route}.html`);
@@ -32,8 +32,8 @@ test('SEO insertion preserves replacement tokens in authored gallery copy', t =>
   const entries = CASES.map(item => {
     const artifact = `gallery/artifacts/${item.output}`, input = `gallery/sources/${item.input}`;
     const bound = boundIds.has(item.id);
-    const artifactBytes = bound ? fs.readFileSync(new URL(`../../docs/${artifact}`, import.meta.url)) : html;
-    const sourceBytes = bound ? fs.readFileSync(new URL(`../../docs/${input}`, import.meta.url)) : '{}';
+    const artifactBytes = bound ? fs.readFileSync(new URL(`../.public/${artifact}`, import.meta.url)) : html;
+    const sourceBytes = bound ? fs.readFileSync(new URL(`../.public/${input}`, import.meta.url)) : '{}';
     for (const [name, content] of [[artifact, artifactBytes], [input, sourceBytes]]) {
       const file = path.join(root, name);
       fs.mkdirSync(path.dirname(file), { recursive: true });

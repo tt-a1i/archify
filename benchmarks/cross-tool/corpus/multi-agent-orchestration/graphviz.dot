@@ -1,0 +1,34 @@
+digraph multi_agent_orchestration {
+  rankdir=LR;
+  node [shape=box, style=rounded, fontname="Helvetica"];
+  edge [fontname="Helvetica", fontsize=10];
+  subgraph cluster_control {
+    label="Orchestrator";
+    task_in [label="Task Intake"];
+    planner [label="Planner Agent"];
+    synthesizer [label="Synthesizer"];
+  }
+  subgraph cluster_workers {
+    label="Specialist Agents";
+    researcher [label="Research Agent"];
+    coder [label="Coding Agent"];
+    reviewer [label="Review Agent"];
+  }
+  subgraph cluster_safety {
+    label="Verification & Gate";
+    policy [label="Policy Gate"];
+    sandbox [label="Test Sandbox"];
+    final_out [label="Final Report"];
+  }
+  task_in -> planner [label="parse goal"];
+  planner -> researcher [label="gather facts"];
+  planner -> coder [label="draft code"];
+  researcher -> coder [label="citations", style=dashed];
+  coder -> policy [label="check scope"];
+  policy -> sandbox [label="allow exec"];
+  sandbox -> reviewer [label="test logs"];
+  reviewer -> coder [label="fix issues"];
+  reviewer -> synthesizer [label="approved"];
+  researcher -> synthesizer [label="summary", style=dashed];
+  synthesizer -> final_out [label="publish"];
+}

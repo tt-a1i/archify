@@ -1,26 +1,22 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runFast } from './cli.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../archify/scripts/check-render-output.mjs';
 import { applyRepairChanges } from '../../archify/renderers/shared/reference-repair.mjs';
-
-const cli = fileURLToPath(new URL('../../archify/bin/archify.mjs', import.meta.url));
 
 export function diagramCheck(t, type) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-scene-repairs-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const input = path.join(dir, 'diagram.json');
   const output = path.join(dir, 'diagram.html');
-  return (diagram, { viewportHeightIssues = 0, legend } = {}) => {
+  return async (diagram, { viewportHeightIssues = 0, legend } = {}) => {
     fs.writeFileSync(input, JSON.stringify({
       schema_version: 1, diagram_type: type, ...diagram,
       meta: { title: 'Scene repair', output: 'diagram.html', ...diagram.meta },
     }));
-    const result = spawnSync(process.execPath, [cli, 'render', type, input, output, '--quality', 'showcase'],
-      { cwd: dir, encoding: 'utf8' });
+    const result = await runFast(['render', type, input, output, '--quality', 'showcase'], { cwd: dir });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const html = fs.readFileSync(output, 'utf8');

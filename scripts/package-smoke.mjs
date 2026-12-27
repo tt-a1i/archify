@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +23,17 @@ const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const updateChecker = path.join(skillRoot, 'scripts', 'check-update.mjs');
 const updateContract = path.join(skillRoot, 'scripts', 'update-contract.mjs');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-smoke-'));
+const compileCache = !process.env.NODE_COMPILE_CACHE && !process.env.NODE_V8_COVERAGE
+  && !process.env.NODE_OPTIONS?.includes('--experimental-test-coverage')
+  ? path.join(scratch, 'compile-cache') : null;
+if (compileCache) fs.mkdirSync(compileCache);
+
+function spawnEnv(options) {
+  const base = options.env ?? process.env;
+  return compileCache && !base.NODE_COMPILE_CACHE
+    ? { ...base, NODE_COMPILE_CACHE: compileCache }
+    : base;
+}
 
 function requireAbsent(relative) {
   if (fs.existsSync(path.join(skillRoot, relative))) {
@@ -34,6 +46,7 @@ function run(args, options = {}) {
     cwd: skillRoot,
     encoding: 'utf8',
     ...options,
+    env: spawnEnv(options),
   });
   if (result.status !== 0) {
     throw new Error([
@@ -50,6 +63,7 @@ function runExpectFailure(args, options = {}) {
     cwd: skillRoot,
     encoding: 'utf8',
     ...options,
+    env: spawnEnv(options),
   });
   if (result.status === 0) throw new Error(`archify ${args.join(' ')} unexpectedly passed`);
   return result.stdout;
@@ -82,7 +96,7 @@ async function verifyPackagedExplainer() {
   };
   const originalExplainer = preparedExplainer(explainerOutput);
   const requestDiagram = originalExplainer?.preparedDiagrams?.diagrams?.request;
-  if (originalExplainer?.sourceText !== explainerText || requestDiagram?.checks?.check?.ok !== true
+  if (originalExplainer?.source?.sha256 !== createHash('sha256').update(explainerText).digest('hex') || requestDiagram?.checks?.check?.ok !== true
       || !requestDiagram.semantic.nodes.some(node => node.id === 'api')
       || !requestDiagram.semantic.nodes.some(node => node.id === 'redis')
       || !requestDiagram.semantic.edges.some(edge => edge.from === 'api' && edge.to === 'redis')) {
@@ -214,6 +228,9 @@ async function verifyPackage() {
     throw new Error('packaged THIRD_PARTY_NOTICES.md must byte-match the repository notice');
   }
 
+  if (!fs.lstatSync(path.join(skillRoot, 'mcp/server.mjs'), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('packaged skill is missing mcp/server.mjs');
+  }
   if (!fs.existsSync(updateChecker)) {
     throw new Error(`packaged update checker not found at ${updateChecker}`);
   }
@@ -268,6 +285,16 @@ async function verifyPackage() {
 
   run(['--help']);
   run(['doctor']);
+  const initialize = {
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'package-smoke', version: '1.0.0' } },
+  };
+  const init = JSON.parse(run(['mcp'], {
+    cwd: scratch, input: `${JSON.stringify(initialize)}\n`, timeout: 10_000,
+  }));
+  if (init.jsonrpc !== '2.0' || init.id !== initialize.id || init.result?.serverInfo?.version !== packageJson.version) {
+    throw new Error('packaged MCP server did not initialize with the package version');
+  }
   const brands = JSON.parse(run(['brands', 'openai', '--json']));
   if (!brands.marks.some((mark) => mark.id === 'openai')) {
     throw new Error('packaged brand catalogue did not resolve openai');

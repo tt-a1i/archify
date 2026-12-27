@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { importExternal } from '../lib/external.mjs';
+import { findingModules } from '../overlay/inject.mjs';
+import { acceptFinding, reviewFindings } from '../lib/review.mjs';
 import { lineFingerprints } from '../import/fingerprints.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { DiagnosticError } from '../core/index.mjs';
@@ -233,6 +235,90 @@ test('SARIF resolves runs, ruleIndex, message templates, URI bases and source su
   assert.equal(reordered.diagnostics[0].id, d.id);
 });
 
+test('SARIF relatedLocations reference marks ownership without changing identity or review state', t => {
+  const caller = 'class OrderController { void get() { repository.findById(); } }\n';
+  const callee = 'class OrderRepository { void findById() {} }\n';
+  const w = workspace(t, { 'src/OrderController.java': caller, 'src/OrderRepository.java': callee });
+  const report = { version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }] } },
+    results: [{ ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Method OrderController.get() calls method OrderRepository.findById()' },
+      locations: [{ physicalLocation: { artifactLocation: { uri: 'src/OrderController.java' }, region: { startLine: 1 } } }],
+      relatedLocations: [{ id: 1, physicalLocation: { artifactLocation: { uri: 'src/OrderRepository.java' }, region: { startLine: 1 } } }] }],
+  }] };
+  const owner = w.load('sarif', report).diagnostics[0];
+  assert.equal(owner.external.relatedLocations, undefined, 'owner is the default and adds no field');
+  const explicitOwner = w.load('sarif', report, { source: { relatedLocations: 'owner' } }).diagnostics[0];
+  assert.deepEqual(explicitOwner, owner);
+  const reference = w.load('sarif', report, { source: { relatedLocations: 'reference' } }).diagnostics[0];
+  assert.equal(reference.external.relatedLocations, 'reference');
+  assert.equal(reference.id, owner.id);
+  assert.equal(reference.external.reviewDigest, owner.external.reviewDigest);
+  assert.deepEqual(reference.external.locations.map(l => [l.file, l.role]), [['src/OrderController.java', 'primary'], ['src/OrderRepository.java', 'related']]);
+  assert.throws(() => w.load('sarif', report, { source: { relatedLocations: 'primary' } }),
+    e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid');
+});
+
+test('SARIF reference ownership: an unresolved primary is not replaced by a related file, and is not merged with a related-only result', t => {
+  const w = workspace(t, { 'lib/b.py': 'pass\n' });
+  const fileModule = new Map([['lib/b.py', 'lib']]);
+  const related = { physicalLocation: { artifactLocation: { uri: 'lib/b.py' }, region: { startLine: 1 } } };
+  const report = results => ({ version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'R' }] } }, results }] });
+  const result = extra => ({ ruleId: 'R', level: 'warning', message: { text: 'calls lib' }, relatedLocations: [related], ...extra });
+  const modules = (results, relatedLocations) => w.load('sarif', report(results), { source: { relatedLocations } }).diagnostics.map(d => findingModules(d, fileModule));
+
+  const logical = [result({ locations: [{ logicalLocations: [{ fullyQualifiedName: 'app.Controller.call' }] }] })];
+  assert.deepEqual(modules(logical, 'owner'), [['lib']]);
+  assert.deepEqual(modules(logical, 'reference'), [[]], 'the finding stays in the global results');
+
+  // Same rule and message, no fingerprints: one result reports no primary, the other a primary without a path mapping.
+  const pair = [result(), result({ locations: [{ physicalLocation: { artifactLocation: { uri: 'file:///build-source/Caller.java' }, region: { startLine: 1 } } }] })];
+  assert.deepEqual(modules(pair, 'owner'), [['lib']], 'owner keeps today\'s duplicate merge');
+  const reference = w.load('sarif', report(pair), { source: { relatedLocations: 'reference' } }).diagnostics;
+  assert.deepEqual(reference.map(d => findingModules(d, fileModule)).sort(), [[], ['lib']]);
+  assert.equal(new Set(reference.map(d => d.id)).size, 2);
+
+  // A finding sharing the rule and line fingerprint keeps its id and acceptance when the mode changes.
+  const withPrimary = [...pair, result({ message: { text: 'uses lib' }, locations: [related], relatedLocations: undefined })];
+  const ownerRun = w.load('sarif', report(withPrimary), { source: { relatedLocations: 'owner' } }).diagnostics;
+  const uses = ownerRun.find(d => d.message === 'uses lib');
+  const baseline = acceptFinding(uses, { reason: 'Reviewed: lib may use itself.' });
+  const referenceRun = w.load('sarif', report(withPrimary), { source: { relatedLocations: 'reference' } }).diagnostics;
+  assert.equal(referenceRun.length, ownerRun.length + 1);
+  for (const d of ownerRun) assert.ok(referenceRun.some(r => r.id === d.id && r.message === d.message), `${d.message} keeps its id`);
+  const statuses = reviewFindings(referenceRun, { baseline }).findings;
+  assert.equal(statuses[uses.id].status, 'accepted');
+  assert.ok(Object.entries(statuses).every(([id, review]) => id === uses.id || review.status !== 'accepted-changed'));
+});
+
+test('SARIF categories map chosen rules to the boundary category without changing identity, severity or review state', t => {
+  const w = workspace(t, { 'src/OrderController.java': 'class OrderController {}\n', 'src/Naming.java': 'class naming {}\n' });
+  const at = file => [{ physicalLocation: { artifactLocation: { uri: file }, region: { startLine: 1 } } }];
+  const report = { version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }, { id: 'NAMING-01' }] } }, results: [
+    { ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Controller calls Repository' }, locations: at('src/OrderController.java') },
+    { ruleId: 'NAMING-01', level: 'warning', message: { text: 'NAMING-01: class name' }, locations: at('src/Naming.java') },
+  ] }] };
+  const plain = w.load('sarif', report);
+  const mapped = w.load('sarif', report, { source: { categories: { 'architecture/boundary': ['LAYER-01'] } } });
+  const byRule = result => Object.fromEntries(result.diagnostics.map(d => [d.external.ruleId, d]));
+  const before = byRule(plain), after = byRule(mapped);
+  assert.equal(after['LAYER-01'].dimension, 'architecture');
+  assert.equal(after['LAYER-01'].external.category, 'architecture/boundary');
+  assert.equal(after['LAYER-01'].code, 'conventions/archunit', 'the code still names the source tool');
+  assert.deepEqual(after['NAMING-01'], before['NAMING-01'], 'unmapped rules are unchanged');
+  for (const field of ['id', 'severity', 'evidenceDigest']) assert.deepEqual(after['LAYER-01'][field], before['LAYER-01'][field], field);
+  assert.equal(after['LAYER-01'].external.reviewDigest, before['LAYER-01'].external.reviewDigest);
+  assert.equal(plain.sources[0].importSettingsDigest, mapped.sources[0].importSettingsDigest);
+  assert.deepEqual(mapped.sources[0].categories, { 'architecture/boundary': ['LAYER-01'] });
+  assert.equal(plain.sources[0].categories, undefined);
+  const baseline = acceptFinding(before['LAYER-01'], { reason: 'Reviewed layer exception.' });
+  assert.equal(reviewFindings(mapped.diagnostics, { baseline }).findings[before['LAYER-01'].id].status, 'accepted', 'adding a mapping does not reopen an accepted finding');
+
+  for (const categories of [[], { 'architecture/cycle': ['LAYER-01'] }, { 'architecture/boundary': [] }, { 'architecture/boundary': 'LAYER-01' }, { 'architecture/boundary': ['LAYER-01', 'LAYER-01'] }, { 'architecture/boundary': [''] }]) {
+    assert.throws(() => w.load('sarif', report, { source: { categories } }),
+      e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid', JSON.stringify(categories));
+  }
+});
+
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
   const w = workspace(t, { 'app.py': 'pass\n' });
   const head = 'a'.repeat(40);
@@ -251,6 +337,39 @@ test('GitHub review imports preserve old diff coordinates and replies without cl
   const updated = w.load('github-review', { ...report, comments: [{ ...comment, body: 'Updated review claim' }] }, { source: { tool: 'CodeRabbit' }, facts }).diagnostics[0];
   assert.equal(updated.id, d.id);
   assert.notEqual(updated.external.reviewDigest, d.external.reviewDigest);
+});
+
+test('GitHub review indexes roots by original position and keeps empty and out-of-order replies as context', t => {
+  const w = workspace(t);
+  const comments = [
+    { id: 1, in_reply_to_id: 3, body: '', user: { login: 'reviewer' } },
+    { id: 2, body: 'Other thread', user: { login: 'another' } },
+    { id: 3, body: 'Check the return value', user: { login: 'reviewer' } },
+    { id: 4, in_reply_to_id: 3, body: 'Checked', user: { login: 'author' } },
+    { id: 5, in_reply_to_id: 2, body: 'Unrelated' },
+  ];
+  const result = w.load('github-review', { author: 'reviewer', comments });
+  assert.equal(result.diagnostics.length, 1);
+  const { external } = result.diagnostics[0];
+  assert.equal(external.reportPointer, '/comments/2');
+  assert.deepEqual(external.origin.replies.map(reply => [reply.id, reply.body]), [[1, ''], [4, 'Checked']]);
+  assert.throws(() => w.load('github-review', [{ id: 1, body: '' }]), e => e.diagnostics[0].code === 'external/report-invalid');
+});
+
+test('GitHub review uses only ordered positive integer start lines for current ranges', t => {
+  const w = workspace(t, { 'app.py': 'one\ntwo\nthree\n' });
+  const head = 'a'.repeat(40);
+  const facts = { repository: { revision: head }, files: [] };
+  const comments = [1, 3, 0, -1, 4, 1.5, '2', null].map((start_line, id) => ({
+    id, body: 'Check the range', path: 'app.py', commit_id: head, side: 'RIGHT', line: 3, start_line,
+  }));
+  const { diagnostics } = w.load('github-review', { headCommit: head, comments }, { facts });
+  assert.equal(diagnostics.length, comments.length);
+  for (const { subject, external } of diagnostics) {
+    const { commentId, startLine } = external.origin;
+    assert.equal(startLine, comments[commentId].start_line);
+    assert.deepEqual(subject, { file: 'app.py', line: commentId === 0 ? 1 : 3, endLine: 3 });
+  }
 });
 
 test('CodeQL line-hash adaptation retains upstream reference vectors and newline equivalence', () => {

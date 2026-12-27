@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "FastAPI: Dependency Injection, Exit Stacks & Request Pipeline",
+    "subtitle": "fastapi/fastapi @ 48f3584 · fixed-commit ASGI request lifecycle, Depends() tree, yield cleanup & validation",
+    "output": "docs/cases/fastapi-dependency-injection.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/fastapi/fastapi",
+      "revision": "48f3584d8bf2326e26b5ccd4fc26156a49e6937b"
+    }
+  },
+  "components": [
+    {
+      "id": "middleware_stack",
+      "type": "frontend",
+      "label": "ASGI Middleware & File Stack",
+      "sublabel": "AppBodyLimit · ExceptionMiddleware · fastapi_middleware_astack",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "outer scope",
+      "sources": [
+        { "path": "fastapi/applications.py", "line": 1059, "label": "build_middleware_stack wraps router" },
+        { "path": "fastapi/applications.py", "line": 1104, "label": "Mount AsyncExitStackMiddleware inside user stack" },
+        { "path": "fastapi/middleware/asyncexitstack.py", "line": 8, "label": "Create fastapi_middleware_astack per request" }
+      ]
+    },
+    {
+      "id": "route_exit_stacks",
+      "type": "security",
+      "label": "Nested Request & Function Stacks",
+      "sublabel": "inner_astack · function_astack · response_awaited",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "exit scopes",
+      "sources": [
+        { "path": "fastapi/routing.py", "line": 142, "label": "request_response wraps endpoint as ASGI app" },
+        { "path": "fastapi/routing.py", "line": 161, "label": "Nest request_stack and function_stack" },
+        { "path": "fastapi/routing.py", "line": 169, "label": "Raise FastAPIError if yield swallows exception" }
+      ]
+    },
+    {
+      "id": "body_ingress",
+      "type": "backend",
+      "label": "Body Parser & Strict JSON Gate",
+      "sublabel": "Form limits + close callback · application/json or +json",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "request body",
+      "sources": [
+        { "path": "fastapi/routing.py", "line": 413, "label": "get_request_handler builds async app()" },
+        { "path": "fastapi/routing.py", "line": 471, "label": "Parse form with limits and register body.close" },
+        { "path": "fastapi/routing.py", "line": 481, "label": "Enforce strict_content_type for JSON body" }
+      ]
+    },
+    {
+      "id": "dependant_graph",
+      "type": "backend",
+      "label": "Dependant Tree & Cache Key",
+      "sublabel": "get_dependant() · scopes & OAuth · request/function/lifespan",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "route compile",
+      "sources": [
+        { "path": "fastapi/dependencies/models.py", "line": 36, "label": "Dependant dataclass holds fields & sub-deps" },
+        { "path": "fastapi/dependencies/models.py", "line": 87, "label": "_get_cache_key combines call, scopes & scope" },
+        { "path": "fastapi/dependencies/utils.py", "line": 389, "label": "get_dependant rejects request->function yield" }
+      ]
+    },
+    {
+      "id": "dep_solver",
+      "type": "backend",
+      "label": "Recursive Dependency Solver",
+      "sublabel": "overrides · lifespan cache · semaphore · param validation",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "solve tree",
+      "sources": [
+        { "path": "fastapi/dependencies/utils.py", "line": 742, "label": "solve_dependencies walks dependant.dependencies" },
+        { "path": "fastapi/dependencies/utils.py", "line": 780, "label": "Lifespan cache or DependencyScopeError" },
+        { "path": "fastapi/dependencies/utils.py", "line": 869, "label": "Validate path, query, header, cookie & body" }
+      ]
+    },
+    {
+      "id": "yield_cleanup",
+      "type": "security",
+      "label": "Yield Exit & Fast Response Path",
+      "sublabel": "Shielded CancelScope · threadpool ctx · Pydantic dump_json",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "cleanup & send",
+      "sources": [
+        { "path": "fastapi/dependencies/utils.py", "line": 693, "label": "_solve_generator enters async or sync ctx mgr" },
+        { "path": "fastapi/concurrency.py", "line": 33, "label": "contextmanager_in_threadpool for sync yield" },
+        { "path": "fastapi/concurrency.py", "line": 65, "label": "_asynccontextmanager_with_shielded_exit" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "ASGI middleware & nested AsyncExitStack scopes",
+      "wraps": ["middleware_stack", "route_exit_stacks"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Strict body ingress & compiled Dependant graph",
+      "wraps": ["body_ingress", "dependant_graph"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Dependency resolution, yield teardown & validation",
+      "wraps": ["dep_solver", "yield_cleanup"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "stacks-to-body",
+      "from": "route_exit_stacks",
+      "to": "body_ingress",
+      "label": "run handler inside stacks",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "mw-to-stacks",
+      "from": "middleware_stack",
+      "to": "route_exit_stacks",
+      "label": "enter route exit stacks",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "stacks-to-graph",
+      "from": "route_exit_stacks",
+      "to": "dependant_graph",
+      "label": "bind request & function stacks",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "body-to-solver",
+      "from": "body_ingress",
+      "to": "dep_solver",
+      "label": "parsed body + request",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "graph-to-solver",
+      "from": "dependant_graph",
+      "to": "dep_solver",
+      "label": "Dependant tree & cache key",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "solver-to-cleanup",
+      "from": "dep_solver",
+      "to": "yield_cleanup",
+      "label": "enter yield ctx / serialize",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Three separate AsyncExitStacks govern cleanup timing",
+      "items": [
+        "fastapi/applications.py:1104 & middleware/asyncexitstack.py:8: fastapi_middleware_astack closes uploaded form files outside route dispatch",
+        "fastapi/routing.py:161-166: function_stack exits before awaiting response(scope, receive, send), while request_stack stays open for streaming responses"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Yield cleanup is shielded against cancellation & swallowed exceptions",
+      "items": [
+        "fastapi/dependencies/utils.py:710-727 & concurrency.py:65: async yield teardown runs inside a CancelScope on request_stack so client disconnects cannot abort cleanup",
+        "fastapi/routing.py:169-176: if a request-scoped yield dependency swallows an exception before response completion finishes, response_awaited stays False and FastAPI raises FastAPIError (function-stack suppression before response assignment raises UnboundLocalError instead)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Scope invariants, overrides & Pydantic Rust fast path",
+      "items": [
+        "fastapi/dependencies/utils.py:431-444 & 780-794: request-scoped generators cannot depend on function-scoped deps, and lifespan deps require startup cache registration",
+        "fastapi/routing.py:787-809: default response_class with a response_field skips intermediate dict/json.dumps via Pydantic dump_json bytes"
+      ]
+    }
+  ]
+}

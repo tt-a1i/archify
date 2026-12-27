@@ -1,28 +1,27 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
-const cli = path.join(skillRoot, 'bin/archify.mjs');
 const fixtures = path.join(skillRoot, '..', 'test', 'fixtures/architecture-first-draft');
 
-function validate(type, input, ...extra) {
-  const result = spawnSync(process.execPath, [cli, 'validate', type, input, '--quality', 'showcase', '--json', ...extra], { encoding: 'utf8' });
+async function validate(type, input, ...extra) {
+  const result = await runCliInProcess(['validate', type, input, '--quality', 'showcase', '--json', ...extra]);
   return { status: result.status, receipt: JSON.parse(result.stdout) };
 }
 
-function layout(input) {
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--quality', 'showcase', '--layout-json'], { encoding: 'utf8' });
+async function layout(input) {
+  const result = await runCliInProcess(['validate', 'architecture', input, '--quality', 'showcase', '--layout-json']);
   return JSON.parse(result.stdout);
 }
 
-test('architecture: automatic routes avoid the final minimum title rail while keeping authored sides', t => {
+test('architecture: automatic routes avoid the final minimum title rail while keeping authored sides', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-title-rail-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'diagram.json');
@@ -39,7 +38,7 @@ test('architecture: automatic routes avoid the final minimum title rail while ke
     boundaries: [{ kind: 'region', label: 'Storage backend', wraps: ['backend'], pad: 16 }],
   };
   fs.writeFileSync(input, JSON.stringify(spec));
-  const result = layout(input);
+  const result = await layout(input);
   // The old route followed the final top border even though it cleared the
   // pre-title frame. Validation must see a clear route without changing intent.
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
@@ -56,7 +55,7 @@ test('architecture: automatic routes avoid the final minimum title rail while ke
   assert.ok(points.length <= 4, 'the clear corridor needs at most two bends');
 });
 
-test('architecture: adjacent request and callback stay straight when their complete labels fit outside the pair', () => {
+test('architecture: adjacent request and callback stay straight when their complete labels fit outside the pair', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-reciprocal-label-'));
   try {
     const input = path.join(tmp, 'pair.json');
@@ -74,7 +73,7 @@ test('architecture: adjacent request and callback stay straight when their compl
     };
     for (const connections of [spec.connections, [...spec.connections].reverse()]) {
       fs.writeFileSync(input, JSON.stringify({ ...spec, connections }));
-      const result = layout(input);
+      const result = await layout(input);
       assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
       assert.deepEqual(result.components.map(c => c.pos), spec.components.map(c => c.pos));
       assert.deepEqual(result.components.map(c => [c.width, c.height]), spec.components.map(c => c.size));
@@ -89,7 +88,7 @@ test('architecture: adjacent request and callback stay straight when their compl
   }
 });
 
-test('architecture: pinned sides clear a boundary without changing authored geometry', () => {
+test('architecture: pinned sides clear a boundary without changing authored geometry', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-border-corridor-'));
   try {
     const input = path.join(tmp, 'border.json');
@@ -103,7 +102,7 @@ test('architecture: pinned sides clear a boundary without changing authored geom
       boundaries: [{ kind: 'region', label: 'Stored data', wraps: ['store'], pad: 24 }],
     };
     fs.writeFileSync(input, JSON.stringify(spec));
-    const result = layout(input);
+    const result = await layout(input);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.deepEqual(result.components.map(c => c.pos), spec.components.map(c => c.pos));
     assert.deepEqual(result.boundaries[0].wraps, ['store']);
@@ -117,7 +116,7 @@ test('architecture: pinned sides clear a boundary without changing authored geom
     // An explicit path remains authoritative even when it follows the border.
     spec.connections[0].via = [[304, 116], [304, 316]];
     fs.writeFileSync(input, JSON.stringify(spec));
-    const pinned = layout(input);
+    const pinned = await layout(input);
     assert.equal(pinned.ok, false);
     assert.match(JSON.stringify(pinned.diagnostics), /container-border-run/);
     assert.deepEqual(pinned.connections[0].points.slice(1, -1), spec.connections[0].via);
@@ -126,7 +125,7 @@ test('architecture: pinned sides clear a boundary without changing authored geom
   }
 });
 
-test('architecture: automatic side changes keep incoming arrowheads distinct', () => {
+test('architecture: automatic side changes keep incoming arrowheads distinct', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-final-ports-'));
   try {
     const input = path.join(tmp, 'ports.json');
@@ -140,7 +139,7 @@ test('architecture: automatic side changes keep incoming arrowheads distinct', (
       ].map(([id, x, y]) => ({ id, type: 'backend', label: id, pos: [x, y], size: [180, 68] })),
       connections: ['a', 'b', 'c'].map((from) => ({ id: from, from, to: 'hub' })),
     }));
-    const result = layout(input);
+    const result = await layout(input);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const endpoints = result.connections.map((conn) => conn.points.at(-1));
     for (let left = 0; left < endpoints.length; left += 1) {
@@ -154,7 +153,7 @@ test('architecture: automatic side changes keep incoming arrowheads distinct', (
   }
 });
 
-test('architecture: wide incoming arrows reserve a whole side before routing', () => {
+test('architecture: wide incoming arrows reserve a whole side before routing', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-wide-ports-'));
   try {
     for (const { widths, height } of [
@@ -176,7 +175,7 @@ test('architecture: wide incoming arrows reserve a whole side before routing', (
           meta: { title: 'Wide incoming arrows', output: 'wide.html', quality_profile: 'showcase' },
           components, connections: ordered,
         }));
-        const result = layout(input);
+        const result = await layout(input);
         assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
         const tips = new Map(result.connections.map((conn) => [conn.from, conn.points.at(-1)]));
         for (let index = 1; index < connections.length; index += 1) {
@@ -202,7 +201,7 @@ function assertOnlyLabelDefects(receipt) {
       || /^Label ".*" overlaps component /.test(issue.message), JSON.stringify(issue));
   }
 }
-function assertVerifiedBoundaryRepair(t, input, receipt) {
+async function assertVerifiedBoundaryRepair(t, input, receipt) {
   const enclosure = receipt.diagnostics.find(({ evidence }) =>
     evidence.verifiedRepair?.kind === 'optional-boundary-component-placement');
   assert.ok(enclosure, JSON.stringify(receipt.diagnostics));
@@ -240,8 +239,7 @@ function assertVerifiedBoundaryRepair(t, input, receipt) {
   const patched = path.join(directory, 'repaired.json');
   const output = path.join(directory, 'repaired.html');
   fs.writeFileSync(patched, JSON.stringify(repaired));
-  const render = spawnSync(process.execPath, [cli, 'render', 'architecture', patched, output, '--quality', 'showcase'],
-    { cwd: directory, encoding: 'utf8' });
+  const render = await runCliInProcess(['render', 'architecture', patched, output, '--quality', 'showcase'], { cwd: directory });
   assert.ifError(render.error);
   assert.equal(render.status, 0, render.stdout + render.stderr);
   const html = fs.readFileSync(output, 'utf8');
@@ -254,33 +252,33 @@ function assertVerifiedBoundaryRepair(t, input, receipt) {
 }
 
 for (const name of ['audit-luna', 'audit-terra', 'queue-sol']) {
-  test(`architecture: first draft ${name} fails until its verified boundary repair is applied`, t => {
+  test(`architecture: first draft ${name} fails until its verified boundary repair is applied`, async t => {
     const input = path.join(fixtures, `${name}.architecture.json`);
-    const { status, receipt } = validate('architecture', input);
+    const { status, receipt } = await validate('architecture', input);
     assert.equal(status, 1);
     assertOnlyLabelDefects(receipt);
-    assertVerifiedBoundaryRepair(t, input, receipt);
+    await assertVerifiedBoundaryRepair(t, input, receipt);
   });
 }
 
-test('architecture: the planner keeps a long automatic route to a few strokes instead of an obstacle-hugging staircase', () => {
-  const { connections } = layout(path.join(fixtures, 'audit-luna.architecture.json'));
+test('architecture: the planner keeps a long automatic route to a few strokes instead of an obstacle-hugging staircase', async () => {
+  const { connections } = await layout(path.join(fixtures, 'audit-luna.architecture.json'));
   const route = connections.find((conn) => conn.from === 'policy' && conn.to === 'review');
   assert.ok(route, 'policy -> review is routed');
   assert.ok(route.points.length <= 5, `expected at most 4 bends, got ${JSON.stringify(route.points)}`);
 });
 
-test('architecture: an automatic route beside a boundary keeps off the frame border', () => {
-  const { connections, boundaries } = layout(path.join(fixtures, 'queue-sol.architecture.json'));
+test('architecture: an automatic route beside a boundary keeps off the frame border', async () => {
+  const { connections, boundaries } = await layout(path.join(fixtures, 'queue-sol.architecture.json'));
   const route = connections.find((conn) => conn.from === 'worker' && conn.to === 'dead-letter');
   const frame = boundaries.find((boundary) => boundary.wraps.includes('worker'));
   const right = frame.x + frame.width;
   for (const [x] of route.points.slice(1, -1)) assert.notEqual(Math.round(x), Math.round(right));
 });
 
-test('architecture: the queue first draft gives a complete boundary repair and names its cramped self-loop', t => {
+test('architecture: the queue first draft gives a complete boundary repair and names its cramped self-loop', async t => {
   const input = path.join(fixtures, 'queue-luna.architecture.json');
-  const { status, receipt } = validate('architecture', input);
+  const { status, receipt } = await validate('architecture', input);
   assert.equal(status, 1);
   const issue = receipt.diagnostics.find((entry) => entry.code === 'layout/self-loop-ports');
   assert.ok(issue, JSON.stringify(receipt.diagnostics, null, 2));
@@ -294,7 +292,7 @@ test('architecture: the queue first draft gives a complete boundary repair and n
     receipt.diagnostics.flatMap(({ evidence }) => evidence.verifiedRepair ? [evidence.verifiedRepair.kind] : []),
     ['optional-boundary-component-placement'],
   );
-  assertVerifiedBoundaryRepair(t, input, receipt);
+  await assertVerifiedBoundaryRepair(t, input, receipt);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-self-loop-'));
   try {
@@ -307,7 +305,7 @@ test('architecture: the queue first draft gives a complete boundary repair and n
     }
     const repaired = path.join(tmp, 'queue-luna.architecture.json');
     fs.writeFileSync(repaired, JSON.stringify(candidate));
-    const result = validate('architecture', repaired);
+    const result = await validate('architecture', repaired);
     assert.equal(result.status, 1);
     assertOnlyLabelDefects(result.receipt);
     assert.ok(!result.receipt.diagnostics.some(issue => issue.code === 'layout/self-loop-ports'));
@@ -319,8 +317,8 @@ test('architecture: the queue first draft gives a complete boundary repair and n
 // The workflow draft from the same study stacked two separate groups of nodes
 // in one lane. Failing on the first pair cost the author a full round before
 // the second group was even reported.
-test('workflow: Luna reports every overlapping pair and its structural conflicts in one round', () => {
-  const { status, receipt } = validate('workflow', path.join(skillRoot, '..', 'test', 'fixtures/workflow-first-draft/release-luna.workflow.json'));
+test('workflow: Luna reports every overlapping pair and its structural conflicts in one round', async () => {
+  const { status, receipt } = await validate('workflow', path.join(skillRoot, '..', 'test', 'fixtures/workflow-first-draft/release-luna.workflow.json'));
   assert.equal(status, 1);
   const overlaps = receipt.diagnostics.filter((entry) => entry.code === 'workflow/node-overlap');
   assert.equal(overlaps.length, 7, JSON.stringify(receipt.diagnostics, null, 2));
@@ -344,20 +342,20 @@ test('workflow: Luna reports every overlapping pair and its structural conflicts
 // The same study's queue draft placed the tenant auth component, which only the
 // integration boundary wraps, inside the gateway-process frame as well. The
 // picture claimed a membership the source never stated.
-test('architecture: a component inside a boundary frame it is not wrapped by is reported', () => {
-  const { status, receipt } = validate('architecture', path.join(fixtures, 'queue-sol.architecture.json'));
+test('architecture: a component inside a boundary frame it is not wrapped by is reported', async () => {
+  const { status, receipt } = await validate('architecture', path.join(fixtures, 'queue-sol.architecture.json'));
   assert.equal(status, 1);
   const issue = receipt.diagnostics.find((entry) => entry.code === 'layout/boundary-encloses-non-member');
   assert.ok(issue, JSON.stringify(receipt.diagnostics, null, 2));
   assert.equal(issue.subject.component, 'auth');
   assert.equal(issue.subject.boundary.label, 'Queue gateway process');
-  const example = validate('architecture', path.join(skillRoot, 'examples', 'production-deployment.architecture.json'));
+  const example = await validate('architecture', path.join(skillRoot, 'examples', 'production-deployment.architecture.json'));
   assert.equal(example.status, 0, JSON.stringify(example.receipt?.diagnostics));
 });
 
-test('architecture: repeated boundary members preserve the showcase enclosure diagnostic', t => {
-  const validate = showcase(t, 'architecture');
-  const receipt = validate({
+test('architecture: repeated boundary members preserve the showcase enclosure diagnostic', async t => {
+  const validate = fastShowcase(t, 'architecture');
+  const receipt = await validate({
     meta: { quality_profile: 'showcase' },
     components: [
       { id: 'a', label: 'Member', type: 'backend', pos: [200, 200], size: [120, 60] },
@@ -375,7 +373,7 @@ test('architecture: repeated boundary members preserve the showcase enclosure di
   assert.ok(receipt.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 });
 
-test('architecture: the CLI showcase override diagnoses an enclosure and offers a verified repair', t => {
+test('architecture: the CLI showcase override diagnoses an enclosure and offers a verified repair', async t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-enclosure-override-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'enclosure.json');
@@ -391,14 +389,14 @@ test('architecture: the CLI showcase override diagnoses an enclosure and offers 
     boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 170 }],
     connections: [{ id: 'call', from: 'member', to: 'outsider', label: 'calls', labelDy: -8 }],
   }));
-  const { status, receipt } = validate('architecture', input);
+  const { status, receipt } = await validate('architecture', input);
   assert.equal(status, 1);
   const enclosure = failedDiagnostic(receipt, 'layout/boundary-encloses-non-member');
   assert.equal(enclosure.subject.component, 'outsider');
-  assertVerifiedBoundaryRepair(t, input, receipt);
+  await assertVerifiedBoundaryRepair(t, input, receipt);
 });
 
-test('architecture: route-relative label offsets follow a verified boundary repair', t => {
+test('architecture: route-relative label offsets follow a verified boundary repair', async t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-boundary-relative-label-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'relative-label.json');
@@ -413,9 +411,9 @@ test('architecture: route-relative label offsets follow a verified boundary repa
     boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 170 }],
     connections: [{ id: 'call', from: 'member', to: 'outsider', label: 'calls', labelDy: -8 }],
   }));
-  const result = validate('architecture', input);
+  const result = await validate('architecture', input);
   assert.equal(result.status, 1);
-  assertVerifiedBoundaryRepair(t, input, result.receipt);
+  await assertVerifiedBoundaryRepair(t, input, result.receipt);
 
   const detached = path.join(tmp, 'detached-anchor.json');
   fs.writeFileSync(detached, JSON.stringify({
@@ -430,7 +428,7 @@ test('architecture: route-relative label offsets follow a verified boundary repa
     boundaries: [{ kind: 'region', label: 'Service boundary', wraps: ['member'], pad: 190 }],
     connections: [{ id: 'call', from: 'outsider', to: 'sink', label: 'writes', labelAt: [528, 350] }],
   }));
-  const detachedResult = validate('architecture', detached);
+  const detachedResult = await validate('architecture', detached);
   assert.equal(detachedResult.status, 1);
   const issue = detachedResult.receipt.diagnostics.find(({ code }) => code === 'layout/boundary-encloses-non-member');
   assert.ok(issue);
@@ -442,7 +440,7 @@ test('architecture: route-relative label offsets follow a verified boundary repa
   }
 });
 
-test('architecture: non-member enclosure keeps standard compatibility and rejects misleading showcase membership', (t) => {
+test('architecture: non-member enclosure keeps standard compatibility and rejects misleading showcase membership', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-boundary-profile-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const candidate = JSON.parse(fs.readFileSync(path.join(fixtures, 'queue-sol.architecture.json'), 'utf8'));
@@ -452,7 +450,7 @@ test('architecture: non-member enclosure keeps standard compatibility and reject
   for (const quality of ['standard', 'showcase']) {
     candidate.meta.quality_profile = quality;
     fs.writeFileSync(input, JSON.stringify(candidate));
-    const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--quality', quality, '--json'], { encoding: 'utf8' });
+    const result = await runCliInProcess(['validate', 'architecture', input, '--quality', quality, '--json']);
     const receipt = JSON.parse(result.stdout);
     assert.equal(result.status, quality === 'standard' ? 0 : 1, result.stdout + result.stderr);
     const enclosure = receipt.diagnostics?.filter(issue => issue.code === 'layout/boundary-encloses-non-member') || [];

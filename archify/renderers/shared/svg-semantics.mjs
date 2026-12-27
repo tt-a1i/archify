@@ -1,7 +1,8 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { escapeHtml as esc, resolveLocale, translateMessage } from './i18n.mjs';
 
 // Accessible name for the generated diagram SVG.
-export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = process.env.ARCHIFY_QUALITY_PROFILE) {
+export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
   // Motion is a Viewer capability for every diagram; Live/Still controls playback.
   const animation = ' data-animation="trace"';
   const preset = ` data-preset="${esc(meta.visual_preset || 'classic')}"`;
@@ -151,6 +152,24 @@ export function focusNodeTitle(label, metadata = {}) {
   const parts = [label, metadata.sublabel, metadata.context, metadata.tag, metadata.brand]
     .filter((value) => value !== undefined && value !== null && String(value).trim() !== '');
   return `<title>${esc(parts.join(' · '))}</title>`;
+}
+
+// Keep one full-size mask for layout and export. Read hides the bottom row
+// and centers the remaining plate on the same text anchor.
+export function readLabelClipAttr({ width, height }, read, offset) {
+  // Move the complete label with the same read/focus switch as its pill.
+  const shift = offset && (offset.x || offset.y)
+    ? `;translate:calc(${offset.x}px * var(--archify-read-pill, 0)) calc(${offset.y}px * var(--archify-read-pill, 0))` : '';
+  const side = Number(((width - read.width) / 2).toFixed(2));
+  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round ${read.height / 2}px) fill-box${shift}"`;
+}
+
+// A connector pill redraws at the read size instead of being clipped, so its
+// outline stays a complete pill. The clip above remains the fallback.
+export function readLabelPillAttr({ x, y, width, height }, read) {
+  const round = (value) => Number(value.toFixed(2));
+  const side = round((width - read.width) / 2);
+  return ` data-read-pill="" style="--archify-pill-x:${x}px;--archify-pill-y:${y}px;--archify-pill-w:${width}px;--archify-pill-h:${height}px;--archify-read-dx:${side}px;--archify-read-dh:${round(height - read.height)}px"`;
 }
 
 export function focusEdgeAttrs(from, to, label, key, id) {

@@ -1,0 +1,18 @@
+direction: right
+docs: "Source Docs"
+chunker: "Text Chunker"
+embedder: "Embedding Model"
+vectordb: "Vector Store"
+query_api: "Query API"
+retriever: "Top-K Retriever"
+llm: "LLM Generator"
+answer: "Cited Answer"
+
+docs -> chunker: "raw text"
+chunker -> embedder: "chunks"
+embedder -> vectordb: "vectors"
+query_api -> embedder: "query text"
+query_api -> retriever: "query vector"
+vectordb -> retriever: "top-k matches"
+retriever -> llm: "context pack"
+llm -> answer: "cited answer"

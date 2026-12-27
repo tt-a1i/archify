@@ -1,5 +1,5 @@
     /* ============================================================
-       Export — Share Card / PNG / JPEG / WebP / SVG / WebM and clipboard
+       Export — Share Card / PNG / JPEG / WebP / SVG / Excalidraw / WebM and clipboard
 
        Raster exports are always rendered at 4x source resolution for
        maximum sharpness. The trick: we set the serialized SVG's
@@ -233,6 +233,56 @@
             edgeMatches.reduce(function (count, match) { return count + match.elements.length; }, 0);
       }
 
+      // Only the export grows. Keep the reader's viewBox and all diagram
+      // coordinates intact, including the origin of auto-cropped diagrams.
+      function exportBounds(svg, clone) {
+        var vb = svg.viewBox.baseVal;
+        var seen = new Set();
+        var y = vb.y + vb.height;
+        var width = Math.max(vb.width, 320);
+        var measure;
+        svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
+          var node = item.hasAttribute('data-node-id');
+          var prefix = node ? 'data-node-' : 'data-edge-';
+          var key = item.getAttribute(prefix + (node ? 'id' : 'key'));
+          if (seen.has(prefix + key)) return;
+          seen.add(prefix + key);
+          if (!measure) {
+            measure = document.createElement('canvas').getContext('2d');
+            measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+          }
+          var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
+            ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
+          var claim = [identity, item.getAttribute(prefix + 'label'), item.getAttribute(prefix + 'detail')].filter(Boolean).join(' — ');
+          y += 8;
+          function addLine(line) {
+            y += 19;
+            if (!clone) return;
+            var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', vb.x + 16);
+            text.setAttribute('y', y);
+            text.style.cssText = 'white-space:pre;font-size:13px;fill:var(--text)';
+            text.textContent = line;
+            clone.appendChild(text);
+          }
+          (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
+            var line = '';
+            Array.from(paragraph).forEach(function (glyph) {
+              if (line && measure.measureText(line + glyph).width > width - 40) {
+                addLine(line);
+                line = '';
+              }
+              line += glyph;
+            });
+            addLine(line);
+          });
+        });
+        if (!seen.size) return vb;
+        var height = y + 16 - vb.y;
+        if (clone) clone.setAttribute('viewBox', [vb.x, vb.y, width, height].join(' '));
+        return { x: vb.x, y: vb.y, width: width, height: height };
+      }
+
       function serializeSvg(scale, opts) {
         // scale: multiplier (integer unless the figure is oversized) for intrinsic SVG pixel dimensions used by
         // the raster path. Defaults to 1 (natural size) for SVG download.
@@ -255,7 +305,7 @@
 
         var canonicalStateClean = cleanExportClone(clone);
 
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
         var routeStateClean = opts.routeSnapshot
@@ -292,17 +342,17 @@
               }
               if (rule.type !== 1) return; // plain style rules only
               var sel = rule.selectorText || '';
-              if (/(^|,)\s*(svg|:root|\[data-theme|\[data-preset|\.c-|\.t-|\.a-|\.m-)/.test(sel)) {
+              if (/(^|,)\s*(svg|:root|\[data-theme|\[data-preset|\.c-|\.t-|\.a-|\.m-|\.sk-)/.test(sel)) {
                 out.push(rule.cssText);
-              } else if (opts.figure && sel.indexOf('.diagram-container > svg') !== -1) {
+              } else if (opts.figure && /\.diagram-container\s*>\s*svg/.test(sel)) {
                 // Figures look like the Viewer canvas: keep its preset/theme paint
                 // (quiet grid, lifted nodes) by rescoping matching rules to svg.
                 var scoped = sel.split(',').map(function (part) {
-                  var at = part.indexOf('.diagram-container > svg');
-                  if (at === -1) return null;
-                  var prefix = part.slice(0, at).trim();
+                  var match = /\.diagram-container\s*>\s*svg/.exec(part);
+                  if (!match) return null;
+                  var prefix = part.slice(0, match.index).trim();
                   try { if (prefix && !document.documentElement.matches(prefix)) return null; } catch (_) { return null; }
-                  return 'svg' + part.slice(at + '.diagram-container > svg'.length);
+                  return 'svg' + part.slice(match.index + match[0].length);
                 }).filter(Boolean);
                 if (scoped.length) out.push(scoped.join(', ') + ' { ' + rule.style.cssText + ' }');
               }
@@ -400,23 +450,29 @@
             hostStyle + "\n" +
             ":root, svg { " + vars + " }\n";
 
-          if (requestedTheme) clone.setAttribute('data-theme', lockedTheme);
+          if (requestedTheme) {
+            clone.setAttribute('data-theme', lockedTheme);
+            var activePreset = document.documentElement.getAttribute('data-preset') || 'classic';
+            if (Archify.sketchSurface && Archify.sketchSurface.isHandDrawn(activePreset)) {
+              Archify.sketchSurface.applyToSvg(clone, activePreset, lockedTheme);
+            }
+          }
           bgRect.setAttribute('fill', (resolvedTheme ? resolvedTheme.background : computed.getPropertyValue('--bg').trim()) || '#ffffff');
         }
 
         if (opts.routeSnapshot) {
           style.textContent += "\nsvg[data-share-route] [data-node-id], svg[data-share-route] [data-edge-from], svg[data-share-route] [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 0.18; }\n" +
             "svg[data-share-route] [data-share-route-match], svg[data-share-route] [data-graph-role=\"automatic-crossover\"]:has(> [data-share-route-match]) > [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 1; }\n" +
-            "svg[data-share-route] [data-share-route-start] > :is(rect, circle, polygon):not(.c-mask) { stroke-width: 3; stroke-dasharray: 5 3; }\n" +
-            "svg[data-share-route] [data-share-route-middle] > :is(rect, circle, polygon):not(.c-mask) { stroke-width: 2.2; }\n" +
-            "svg[data-share-route] [data-share-route-end] > :is(rect, circle, polygon):not(.c-mask) { stroke-width: 3.4; stroke-dasharray: 1 0; }\n";
+            "svg[data-share-route] [data-share-route-start] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-start] > [data-sketch-art] > path.sk-outline { stroke-width: 3; stroke-dasharray: 5 3; }\n" +
+            "svg[data-share-route] [data-share-route-middle] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-middle] > [data-sketch-art] > path.sk-outline { stroke-width: 2.2; }\n" +
+            "svg[data-share-route] [data-share-route-end] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-end] > [data-sketch-art] > path.sk-outline { stroke-width: 3.4; stroke-dasharray: 1 0; }\n";
         }
         if (opts.reachSnapshot) {
           style.textContent += "\nsvg[data-share-reach] [data-node-id], svg[data-share-reach] [data-edge-from], svg[data-share-reach] [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 0.14; }\n" +
             "svg[data-share-reach] [data-share-reach-match], svg[data-share-reach] [data-graph-role=\"automatic-crossover\"]:has(> [data-share-reach-match]) > [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 1; }\n" +
             "svg[data-share-reach] [data-edge-from][data-share-reach-match] { stroke-width: 1.55; }\n" +
-            "svg[data-share-reach=\"upstream\"] [data-share-reach-origin] > :is(rect, circle, polygon):not(.c-mask) { stroke: var(--database-stroke); stroke-width: 3.4; stroke-dasharray: 5 3; }\n" +
-            "svg[data-share-reach=\"downstream\"] [data-share-reach-origin] > :is(rect, circle, polygon):not(.c-mask) { stroke: var(--backend-stroke); stroke-width: 3.4; stroke-dasharray: 1 0; }\n" +
+            "svg[data-share-reach=\"upstream\"] [data-share-reach-origin] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-reach=\"upstream\"] [data-share-reach-origin] > [data-sketch-art] > path.sk-outline { stroke: var(--database-stroke); stroke-width: 3.4; stroke-dasharray: 5 3; }\n" +
+            "svg[data-share-reach=\"downstream\"] [data-share-reach-origin] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-reach=\"downstream\"] [data-share-reach-origin] > [data-sketch-art] > path.sk-outline { stroke: var(--backend-stroke); stroke-width: 3.4; stroke-dasharray: 1 0; }\n" +
             "svg[data-preset=\"blueprint\"][data-share-reach] [data-share-reach-origin], svg[data-preset=\"blueprint\"][data-share-reach] [data-edge-from][data-share-reach-match] { filter: none; }\n";
         }
 
@@ -450,6 +506,65 @@
         a.click();
         a.remove();
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      // BEGIN bundled excalidrawScene from archify/renderers/shared/excalidraw-export.mjs
+/* ARCHIFY:EXCALIDRAW_SCENE */
+      // END bundled excalidrawScene
+
+      // The shared converter consumes absolute SVG geometry and semantic
+      // labels. Flatten session edits only on its detached input.
+      function prepareEditedScene(clone, edits) {
+        if (Object.keys(edits.nodes).length) clone.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var offset = edits.nodes[node.dataset.nodeId];
+          if (!offset || (!offset.dx && !offset.dy)) return;
+          node.querySelectorAll(':scope > rect, :scope > text').forEach(function (part) {
+            if (part.hasAttribute('x')) part.setAttribute('x', Number(part.getAttribute('x')) + offset.dx);
+            if (part.hasAttribute('y')) part.setAttribute('y', Number(part.getAttribute('y')) + offset.dy);
+          });
+        });
+        if (Object.keys(edits.nodes).length || Object.keys(edits.edges).length) clone.querySelectorAll('[data-edge-from]').forEach(function (part) {
+          // Plates are translated as a unit, including wrapped text runs.
+          // The converter reads absolute label anchors, ignoring transforms.
+          if (part.matches('g[transform]') && !part.querySelector('path')) {
+            var shift = part.transform?.baseVal?.consolidate()?.matrix;
+            if (shift) part.querySelectorAll('text, tspan').forEach(function (el) {
+              if (el.hasAttribute('x')) el.setAttribute('x', Number(el.getAttribute('x')) + shift.e);
+              if (el.hasAttribute('y')) el.setAttribute('y', Number(el.getAttribute('y')) + shift.f);
+            });
+          }
+          var edit = edits.edges[part.dataset.edgeId || part.dataset.edgeKey];
+          if (!edit || (!edit.hidden && edit.label !== '')) return;
+          part.removeAttribute('data-edge-label');
+          part.removeAttribute('data-change');
+          // Keep the empty first label slot so a sequence note stays a caption.
+          part.querySelectorAll('text').forEach(function (text) {
+            if (text.style.opacity === '0') text.textContent = '';
+          });
+        });
+      }
+
+      function downloadExcalidraw(base) {
+        var clone = document.querySelector('.diagram-container svg').cloneNode(true);
+        var canonical = cleanExportClone(clone);
+        var edits = Archify.directEdit && Archify.directEdit.patch();
+        if (edits) prepareEditedScene(clone, edits);
+        var root = document.documentElement;
+        var colors = getComputedStyle(root);
+        var scene = excalidrawScene(clone, {
+          preset: root.getAttribute('data-preset') || 'classic',
+          variable: function (name) { return colors.getPropertyValue(name); }
+        });
+        // An explicit solid override must also win over semantic defaults
+        // (e.g. security links and returns) without changing their color.
+        if (edits && Object.keys(edits.edges).length) scene.elements.forEach(function (element) {
+          if (element.type !== 'arrow') return;
+          var edit = edits.edges[element.id.replace(/^(edge|route)-/, '')];
+          if (edit && typeof edit.dashed === 'boolean') element.strokeStyle = edit.dashed ? 'dashed' : 'solid';
+        });
+        var blob = new Blob([JSON.stringify(scene, null, 2) + '\n'], { type: 'application/vnd.excalidraw+json' });
+        recordExportReceipt('excalidraw', blob, canonical);
+        download(blob, base + '.excalidraw');
       }
 
       // Conservative upper bound on total canvas pixels. Older Safari on iOS
@@ -572,7 +687,7 @@
         // rasterized at target resolution natively; drawImage draws at natural
         // size — no upsampling blur.
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var layout = figureLayout(vb);
         var scale = pickSafeScale(layout.width, layout.height);
         var data = serializeSvg(scale, { figure: true });
@@ -647,7 +762,7 @@
         var reachSnapshot = options.reachSnapshot || null;
         if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
         var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
@@ -811,17 +926,22 @@
         if (!canRecordMotion()) {
           return Promise.reject(exportError('viewer.export.error.webmRequirements'));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
-        var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
-          ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var governor = Archify.motionGovernor;
+        var plan = governor && governor.recordingPlan ? governor.recordingPlan()
+          : (governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null);
+        var timeScale = (governor && governor.timeScale) || 1;
+        // Without a caller duration, capture the scaled choreography cycle
+        // (Sequence or Lifecycle walk) or the scaled default length. A caller
+        // duration stays exact; a planned cycle is fitted into it so handoffs
+        // and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (plan ? plan.cycle * 1000 : MOTION_DURATION) * timeScale);
+        var secondsPerPlanSecond = plan ? duration / (1000 * plan.cycle) : 1;
+        var clockScale = plan ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -863,8 +983,8 @@
           }
 
           var edges = Array.prototype.slice.call(root.querySelectorAll('[data-animate="edge"]')).map(function (element, index) {
-            var cue = sequence && sequence.edges.get(element);
-            if (sequence && !cue) return null;
+            var cue = plan && plan.edges.get(element);
+            if (plan && !cue) return null;
             var computed = getComputedStyle(element);
             return {
               points: samplesFor(element),
@@ -875,23 +995,25 @@
             };
           }).filter(function (edge) { return edge && edge.points.length > 1; });
 
-          var nodeSelector = sequence ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
+          var nodeSelector = plan ? '[data-animate="node"]' : '[data-node-id][data-animate="node"]';
           var nodes = Array.prototype.slice.call(root.querySelectorAll(nodeSelector)).map(function (element, index) {
-            var wrapper = sequence ? element.closest('[data-node-id]') : element;
+            var wrapper = plan ? element.closest('[data-node-id]') : element;
             if (!wrapper) return null;
+            var windows = plan && plan.nodes[wrapper.getAttribute('data-node-id')];
+            if (plan && !(windows && windows.length)) return null;
             var box;
             try { box = element.getBBox(); } catch (_) { return null; }
             var painted = element.querySelector('[class*="c-"]') || element;
             var computed = getComputedStyle(painted);
-            var windows = sequence && sequence.nodes[wrapper.getAttribute('data-node-id')];
             return {
               x: box.x,
               y: box.y,
               width: box.width,
               height: box.height,
               color: computed.stroke && computed.stroke !== 'none' ? computed.stroke : '#22d3ee',
-              pulses: sequence ? (windows || []).map(function (window) {
-                return { delay: window.start * secondsPerPlanSecond, duration: 0.35 * secondsPerPlanSecond };
+              pulses: plan ? windows.map(function (window) {
+                var span = Math.max(0.35, Number.isFinite(window.end) ? window.end - window.start : 0);
+                return { delay: window.start * secondsPerPlanSecond, duration: span * secondsPerPlanSecond };
               }) : [{ delay: Math.min(12, authoredStep(element, index)) * 0.16, duration: 2.6 }]
             };
           }).filter(Boolean);
@@ -1035,16 +1157,38 @@
                 recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
                 var chunks = [];
                 var startedAt = performance.now();
+                var capturing = true;
+                var awaitingChunk = false;
+                var flushDelayMs = 120;
+                var emptyChunkGraceMs = 1200;
+                function stopRecorder() {
+                  if (settled || !recorder || recorder.state === 'inactive') return;
+                  awaitingChunk = false;
+                  try { recorder.stop(); }
+                  catch (error) { finish(error); }
+                }
+                function requestCanvasFrame() {
+                  if (!stream || typeof stream.getVideoTracks !== 'function') return;
+                  stream.getVideoTracks().forEach(function (track) {
+                    try { if (track && typeof track.requestFrame === 'function') track.requestFrame(); } catch (_) {}
+                  });
+                }
                 function draw(now) {
-                  if (settled) return;
+                  if (settled || !capturing) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
                 recorder.ondataavailable = function (event) {
-                  if (!settled && event.data && event.data.size) chunks.push(event.data);
+                  if (settled || !event.data || !event.data.size) return;
+                  chunks.push(event.data);
+                  if (awaitingChunk) {
+                    awaitingChunk = false;
+                    clearTimeout(flushTimer);
+                    flushTimer = setTimeout(stopRecorder, 0);
+                  }
                 };
                 recorder.onerror = function (event) {
                   finish(event.error || exportError('viewer.export.error.mediaRecorder'));
@@ -1064,14 +1208,20 @@
                 raf = requestAnimationFrame(draw);
                 durationTimer = setTimeout(function () {
                   if (settled || recorder.state === 'inactive') return;
+                  // Stop drawing once duration elapses so encoder drain never
+                  // paints extra frames past the requested timeline.
+                  capturing = false;
+                  cancelAnimationFrame(raf);
+                  raf = 0;
                   // 保留最佳努力的编码器 flush；失败后仍通过 stop 收集最后的片段。
+                  requestCanvasFrame();
                   try { recorder.requestData(); } catch (_) {}
                   if (settled) return;
-                  flushTimer = setTimeout(function () {
-                    if (settled) return;
-                    try { if (recorder.state !== 'inactive') recorder.stop(); }
-                    catch (error) { finish(error); }
-                  }, 120);
+                  // If software encoding has not emitted any chunk yet at the end
+                  // of duration, wait up to a bounded grace window and stop as soon
+                  // as the first non-empty chunk arrives.
+                  awaitingChunk = chunks.length === 0;
+                  flushTimer = setTimeout(stopRecorder, awaitingChunk ? emptyChunkGraceMs : flushDelayMs);
                 }, duration);
               } catch (error) { finish(error); }
             };
@@ -1085,6 +1235,7 @@
 
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
+      var shortcutOrigin = null;
       var routeShareItem = menu.querySelector('button[data-action="route-share-card"]');
       var reachShareItem = menu.querySelector('button[data-action="reach-share-card"]');
       var items = function () {
@@ -1120,7 +1271,7 @@
       // canvas.toBlob('image/webp') silently returns a PNG on browsers without
       // WebP encoding (older Safari), so detect explicitly.
       function supports(format) {
-        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png') return true;
+        if (format === 'svg' || format === 'svg-light' || format === 'svg-dark' || format === 'png' || format === 'excalidraw') return true;
         if (format === 'webm') return canRecordMotion();
         var mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
         try {
@@ -1150,35 +1301,90 @@
       toastEl.setAttribute('role', 'status');
       document.body.appendChild(toastEl);
       var toastTimer = null;
+      var toastFrame = null;
 
-      function toast(msg) {
+      function toast(msg, isError) {
+        if (toastFrame !== null) {
+          cancelAnimationFrame(toastFrame);
+          toastFrame = null;
+        }
+        clearTimeout(toastTimer);
+        toastTimer = null;
+        toastEl.setAttribute('role', isError ? 'alert' : 'status');
+        if (isError) {
+          toastEl.setAttribute('data-tone', 'error');
+          toastEl.style.maxWidth = 'min(32rem, calc(100vw - 2rem))';
+          toastEl.style.whiteSpace = 'normal';
+          toastEl.style.borderColor = 'var(--security-stroke, #fb7185)';
+        } else {
+          toastEl.removeAttribute('data-tone');
+          toastEl.style.maxWidth = '';
+          toastEl.style.whiteSpace = '';
+          toastEl.style.borderColor = '';
+        }
         toastEl.textContent = '';
-        requestAnimationFrame(function () {
+        toastEl.classList.remove('show');
+        toastFrame = requestAnimationFrame(function () {
+          toastFrame = null;
           toastEl.textContent = msg;
           toastEl.classList.add('show');
+          toastTimer = setTimeout(function () {
+            toastTimer = null;
+            toastEl.classList.remove('show');
+          }, isError ? 4500 : 1500);
         });
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1500);
       }
 
-      function open(focusLast) {
+      function toastError(msg) {
+        toast(msg, true);
+      }
+
+      function syncToolbarBottom() {
+        var bottom = btn.closest('.toolbar').getBoundingClientRect().bottom;
+        menu.style.setProperty('--toolbar-bottom', bottom + 'px');
+      }
+
+      function open(focusLast, origin) {
+        shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
         if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
         if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
         syncRouteShareItem();
         syncReachShareItem();
+        syncToolbarBottom();
+        window.addEventListener('scroll', syncToolbarBottom, { passive: true });
+        window.addEventListener('resize', syncToolbarBottom);
         menu.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
         var available = items().filter(function (i) { return !i.hidden && !i.disabled; });
         var target = focusLast ? available[available.length - 1] : available[0];
         if (target) target.focus();
       }
-      function close(focusTrigger) {
+      function close(restoreFocus) {
+        window.removeEventListener('scroll', syncToolbarBottom);
+        window.removeEventListener('resize', syncToolbarBottom);
         menu.classList.remove('open');
         btn.setAttribute('aria-expanded', 'false');
-        if (focusTrigger) btn.focus();
+        var origin = shortcutOrigin;
+        shortcutOrigin = null;
+        if (!restoreFocus) return;
+        // The E shortcut can be used while the toolbar is offscreen.
+        if (origin && origin !== document.body && origin.isConnected && !origin.disabled) {
+          var rect = origin.getBoundingClientRect();
+          if (rect.width && rect.height && rect.bottom > 0 && rect.top < innerHeight &&
+              rect.right > 0 && rect.left < innerWidth && getComputedStyle(origin).visibility === 'visible') {
+            origin.focus({ preventScroll: true });
+            if (document.activeElement === origin) return;
+          }
+        }
+        btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
+
+      document.getElementById('edit-patch').addEventListener('click', function () {
+        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
+        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
+      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -1199,7 +1405,7 @@
 
       // Keyboard navigation inside the menu.
       //   Menu items: Up/Down, Home/End.
-      //   Esc closes + returns focus to trigger; Tab closes.
+      //   Esc closes + restores focus to the opener; Tab closes.
       menu.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
         if (e.key === 'Tab')    { close(false); return; }
@@ -1228,7 +1434,7 @@
       });
 
       function runExport(format) {
-        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'webm'].indexOf(format) === -1) {
+        if (['svg', 'svg-light', 'svg-dark', 'png', 'jpeg', 'webp', 'excalidraw', 'webm'].indexOf(format) === -1) {
           return Promise.reject(exportError('viewer.export.unsupported'));
         }
         var base = diagramFilename();
@@ -1244,6 +1450,8 @@
               recordExportReceipt('svg', blob, d.canonicalStateClean);
               download(blob, base + (svgTheme === 'auto' ? '' : '-' + svgTheme) + '.svg');
             })
+          : format === 'excalidraw'
+            ? Promise.resolve().then(function () { downloadExcalidraw(base); })
           : format === 'webm'
             ? recordWebm().then(function (blob) {
                 document.documentElement.setAttribute('data-last-motion-bytes', String(blob.size));
@@ -1271,7 +1479,7 @@
             toast(viewerText('viewer.export.webmUnavailable'));
             return;
           }
-          alert(viewerText('viewer.export.failed', { message: message }));
+          toastError(viewerText('viewer.export.failed', { message: message }));
         });
       }
 
@@ -1293,7 +1501,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.routeFailed', { message: message }));
+          toastError(viewerText('viewer.export.routeFailed', { message: message }));
         });
       }
 
@@ -1317,7 +1525,7 @@
           var message = exportMessage(err);
           document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
           document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          alert(viewerText('viewer.export.reachFailed', { message: message }));
+          toastError(viewerText('viewer.export.reachFailed', { message: message }));
         });
       }
 
@@ -1382,7 +1590,7 @@
         close(true);
         clearExportReceipt();
         if (!canCopyImage()) {
-          alert(viewerText('viewer.export.clipboardUnsupported.short'));
+          toastError(viewerText('viewer.export.clipboardUnsupported.short'));
           return;
         }
         var blobPromise = rasterize('png');
@@ -1390,7 +1598,7 @@
           toast(viewerText('viewer.export.copiedPng'));
         }).catch(function (err) {
           console.error(err);
-          alert(viewerText('viewer.export.copyFailed', {
+          toastError(viewerText('viewer.export.copyFailed', {
             message: exportMessage(err)
           }));
         });

@@ -1,0 +1,318 @@
+/* Viewer-only controls. Keep selection, hover and input paint out of the
+   stylesheet collected for standalone SVGs and raster images. */
+@media screen {
+  .diagram-nav #btn-direct-edit:not([hidden]),
+  #direct-edit-bar:not([hidden]),
+  #direct-edit-bar button:not([hidden]),
+  .edit-panel:not([hidden]),
+  .edit-panel button:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+  }
+  #btn-direct-edit, #direct-edit-bar button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  :is(#btn-direct-edit, #direct-edit-bar) .diagram-nav-icon + span { display: none; }
+  #btn-direct-edit .diagram-nav-icon, #direct-edit-bar .diagram-nav-icon, .edit-panel .diagram-nav-icon {
+    flex: none;
+    margin: 0;
+    mask-image: var(--edit-icon);
+  }
+  #btn-direct-edit {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m3 17 1-4L14 3a2.12 2.12 0 0 1 3 3L7 16zM12 5l3 3' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  #edit-undo, #edit-redo {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m7 3-4 4 4 4M3 7h9a5 5 0 0 1 0 10H8' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  #edit-redo .diagram-nav-icon { transform: scaleX(-1); }
+  #edit-reset, #edit-reset-node, #edit-reset-edge {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 3v5h5M3 8a7 7 0 1 1 0 4' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  #edit-patch, #edit-import {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
+  #edit-import .diagram-nav-icon { transform: scaleY(-1); }
+  #edit-copy {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='7' y='7' width='10' height='11' rx='2'/%3E%3Cpath d='M4 14H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E");
+  }
+  #edit-files {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 17V3h6l2 3h6v11zm4-7h6m-6 3h4' stroke='black' fill='none' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  [data-align="left"] {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 2h1.6v16H2zM6 4h12v4H6zm0 8h8v4H6z'/%3E%3C/svg%3E");
+  }
+  [data-align^="center"] {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M9.2 1h1.6v18H9.2zM2 4h16v4H2zm3 8h10v4H5z'/%3E%3C/svg%3E");
+  }
+  [data-align^="distribute"] {
+    --edit-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M1 2h1.5v16H1zm16.5 0H19v16h-1.5zM5 4h4v12H5zm6.5 2h3v8h-3z'/%3E%3C/svg%3E");
+  }
+  [data-align$="-y"] .diagram-nav-icon { transform: rotate(90deg); }
+
+  html[data-direct-edit] .diagram-nav > button:not([data-view]) { display: none !important; }
+  html[data-direct-edit] .diagram-nav {
+    border-color: color-mix(in srgb, var(--frontend-stroke) 45%, var(--toolbar-border));
+    background: var(--toolbar-menu-bg);
+  }
+  #direct-edit-bar:not([hidden]) { gap: 0.0625rem; }
+  #direct-edit-bar #edit-done, #direct-edit-draft #edit-restore {
+    padding-inline: 0.85rem;
+    color: var(--bg);
+    background: var(--text);
+    font-weight: 600;
+  }
+  #edit-done:hover, #edit-restore:hover { opacity: 0.86; }
+  #direct-edit-bar #edit-reset:enabled:hover, .edit-panel [id^="edit-reset-"]:enabled:hover { color: var(--security-stroke); }
+  #edit-help { font-size: 0.9rem; font-weight: 650; }
+  #edit-help[aria-expanded="true"], #edit-files[aria-expanded="true"], #edit-tone[aria-expanded="true"] {
+    color: var(--frontend-stroke);
+    background: var(--toolbar-hover);
+  }
+  #edit-locked {
+    padding-inline: 0.5rem 0.75rem;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  #edit-locked::before {
+    display: inline-block;
+    content: "";
+    width: 0.9rem;
+    height: 0.9rem;
+    background: currentColor;
+    margin-right: 0.3rem;
+    vertical-align: -0.14rem;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3.5' y='8' width='13' height='10' rx='2'/%3E%3Cpath d='M6 8V6a4 4 0 0 1 8 0v2m-4 4v2'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  html[data-direct-edit="labels"] #direct-edit-help dl:first-of-type { display: none; }
+
+  html[data-direct-edit] .diagram-container svg { user-select: none; }
+  html[data-direct-edit] .diagram-container svg g[data-node-id] {
+    cursor: grab;
+    transition: none;
+  }
+  html[data-direct-edit="labels"] .diagram-container svg g[data-node-id] { cursor: pointer; }
+  /* Chrome checks the painted SVG child when deciding to start a scroll. */
+  html:is([data-direct-edit="movable"], [data-direct-edit="dragging"]) .diagram-container svg g[data-node-id] * { touch-action: none; }
+  html[data-direct-edit] svg g[data-node-id]:hover,
+  .diagram-container svg g[data-node-id][transform]:hover { transform: revert-layer !important; }
+  html[data-direct-edit] .diagram-container svg g[data-node-id]:is(:hover, :focus) {
+    filter: none;
+    outline: none;
+  }
+  html[data-direct-edit="movable"] .diagram-container svg g[data-node-id]:hover > rect[data-animate="node"] {
+    stroke-width: 1.9px;
+  }
+  html[data-direct-edit] .diagram-container svg [data-detail="context"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  html[data-direct-edit] .diagram-container svg [data-detail-anchor] { transform: none; }
+  html[data-direct-edit] svg g[data-node-id] > :is(text[data-node-label], text.t-muted[data-detail="context"]),
+  html[data-direct-edit] svg g[data-edge-from] rect.c-mask,
+  html[data-direct-edit] svg g[data-edge-from] text:first-of-type:not([data-detail="context"]),
+  html[data-direct-edit] svg :is([data-group-id], [data-composition-frame-id], [data-domain-band], [data-segment-id], [data-timeline-lane]) > text,
+  html[data-direct-edit] svg :is(.phase-chip, [data-composition-frame-id], [data-composition-frame-id] + [data-sketch-art]) + text {
+    cursor: text;
+    pointer-events: all;
+  }
+  html[data-direct-edit] svg :is(g[data-edge-from][data-detail], g[data-edge-from] > g[data-detail]):hover {
+    outline: 1px dashed var(--frontend-stroke);
+    outline-offset: 2px;
+  }
+  html[data-direct-edit] .relationship-hit-rail { stroke-width: 16; }
+  html[data-direct-edit] .relationship-hit-target:hover .relationship-focus-rail { opacity: 0.55; }
+  html[data-direct-edit] svg path[data-edge-from] { pointer-events: stroke; cursor: pointer; }
+  html[data-direct-edit="marquee"] .diagram-container svg * { cursor: crosshair !important; }
+  html[data-edit-pan] .diagram-container svg * { cursor: grab !important; }
+  html[data-direct-edit="dragging"] .diagram-container svg *,
+  html[data-direct-edit] .diagram-container.is-panning svg * { cursor: grabbing !important; }
+
+  [data-edit-overlay] * {
+    pointer-events: none;
+    vector-effect: non-scaling-stroke;
+    fill: none;
+    stroke: var(--frontend-stroke);
+    stroke-width: 1.6px;
+  }
+  [data-edit-selection] path {
+    stroke-width: 7px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    opacity: 0.3;
+  }
+  [data-edit-marquee] rect {
+    stroke-width: 1px;
+    fill: color-mix(in srgb, var(--frontend-stroke) 10%, transparent);
+  }
+  [data-edit-overlay] [data-edit-guide] {
+    stroke: #dd318a;
+    stroke-width: 1px;
+    shape-rendering: crispEdges;
+  }
+  html[data-theme="dark"] [data-edit-overlay] [data-edit-guide] { stroke: #ff7ac5; }
+
+  #direct-edit-input, .edit-panel {
+    position: fixed;
+    z-index: 60;
+    max-width: calc(100vw - 1rem);
+    border: 1px solid var(--toolbar-border);
+    border-radius: 0.8rem;
+    background: var(--toolbar-menu-bg);
+    color: var(--toolbar-text);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 10px 30px -8px rgba(15, 23, 42, 0.24);
+  }
+  #direct-edit-input {
+    padding: 0.12rem 0.4rem;
+    border: none;
+    border-radius: 0.35rem;
+    line-height: 1.12;
+    text-align: center;
+    outline: 1.5px solid var(--frontend-stroke);
+    caret-color: var(--frontend-stroke);
+  }
+  .edit-panel:not([hidden]) {
+    width: max-content;
+    padding: 0.25rem;
+    gap: 0.125rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+  .edit-panel button {
+    justify-content: center;
+    min-width: 2.125rem;
+    min-height: 2.125rem;
+    padding: 0.4rem 0.6rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    max-width: 100%;
+  }
+  .edit-panel button:enabled:hover, .edit-panel button:focus-visible { background: var(--toolbar-hover); }
+  .edit-panel button:disabled { cursor: default; opacity: 0.35; }
+  .edit-panel button:focus-visible { outline: 2px solid var(--frontend-stroke); outline-offset: -1px; }
+  .edit-panel .diagram-nav-icon { width: 1.05rem; height: 1.05rem; }
+  #edit-count {
+    padding: 0.1rem 0.42rem;
+    margin: 0 0.25rem;
+    color: var(--text);
+    background: color-mix(in srgb, var(--frontend-stroke) 13%, transparent);
+    border-radius: 0.35rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+  .edit-line { width: 1.05rem; border-top: 2px solid currentColor; }
+  #edit-style[aria-pressed="true"] .edit-line { border-top-style: dashed; }
+  .edit-dot {
+    display: block;
+    border-radius: 50%;
+    width: 1rem;
+    height: 1rem;
+    background: var(--tone);
+    border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  #edit-tone::after {
+    content: "";
+    width: 0.32rem;
+    height: 0.32rem;
+    margin: -0.15rem 0.125rem 0 0.125rem;
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(45deg);
+  }
+  /* Keep the palette on the same row as its trigger, even on a phone. */
+  #direct-edit-node:has(#edit-swatches:not([hidden])) > button { display: none; }
+  #edit-swatches:not([hidden]) { display: flex; }
+  #edit-swatches button { padding-inline: 0; min-width: 0; width: 2rem; }
+  #edit-swatches [aria-pressed="true"] .edit-dot { outline: 2px solid var(--tone); outline-offset: 2px; }
+  #direct-edit-files:not([hidden]) { flex-direction: column; align-items: stretch; }
+  #direct-edit-files button { justify-content: start; gap: 0.65rem; }
+  #direct-edit-help:not([hidden]) {
+    display: block;
+    max-height: calc(100dvh - 5rem);
+    overflow: auto;
+    padding: 0.9rem 1rem;
+    white-space: normal;
+    overscroll-behavior: contain;
+  }
+  #direct-edit-help:focus-visible { outline: 2px solid var(--frontend-stroke); }
+  #edit-shortcuts { font-size: 0.85rem; color: var(--text); }
+  #direct-edit-help dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1.25rem;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  #direct-edit-help dl + dl { border-top: 1px solid var(--toolbar-border); padding-top: 0.75rem; }
+  #direct-edit-help dd { text-align: right; color: var(--text-muted); }
+  #direct-edit-help kbd {
+    display: inline-block;
+    border-radius: 0.35rem;
+    border: 1px solid var(--toolbar-border);
+    padding: 0.08rem 0.35rem;
+    color: var(--text);
+    background: var(--toolbar-hover);
+    font-size: 0.72rem;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  #direct-edit-status:not([hidden]) { pointer-events: none; white-space: normal; padding: 0.65rem 0.9rem; }
+}
+@media screen and (min-width: 1201px) and (min-height: 641px) {
+  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) :is(#btn-direct-edit, #direct-edit-bar button:not(#edit-help)) {
+    padding-inline: 0.6rem;
+  }
+  html[data-reader-layout="adaptive"]:not([data-reader-overflow]) :is(#btn-direct-edit, #edit-copy, #edit-patch, #edit-import) .diagram-nav-icon + span {
+    display: inline;
+  }
+}
+@media screen and (max-width: 720px) {
+  html[data-direct-edit] .diagram-nav > button[data-view] { display: none; }
+  html[data-direct-edit] .diagram-nav { max-width: calc(100% - 1rem); }
+  #direct-edit-bar { flex-wrap: wrap; justify-content: center; }
+  #edit-locked { flex: 1 0 100%; padding: 0.25rem; }
+  #direct-edit-bar > button { min-width: min(2.75rem, 11vw); }
+  #direct-edit-bar #edit-done { padding-inline: 0.6rem; }
+  #direct-edit-input { padding-block: 0.35rem; }
+  .edit-panel button { min-height: 2.75rem; min-width: 2.6rem; white-space: normal; }
+  #edit-swatches button { width: min(2.75rem, 12vw); }
+  #direct-edit-edge button { padding-inline: 0.45rem; }
+}
+@media screen and (max-width: 720px) and (max-height: 680px) {
+  html[data-direct-edit] body { --archify-page-top: 0.5rem; }
+  html[data-direct-edit] .toolbar, html[data-direct-edit] .header { margin-bottom: 0.5rem; }
+  html[data-direct-edit] .header-row { min-height: 0; align-items: center; }
+  #direct-edit-help:not([hidden]) { padding: 0.6rem 0.75rem; }
+  #direct-edit-help dl { gap: 0.3rem 0.75rem; margin-top: 0.5rem; }
+  #direct-edit-help dl + dl { padding-top: 0.5rem; }
+  html[data-direct-edit] .diagram-nav {
+    position: fixed;
+    width: max-content;
+    right: 50%;
+    bottom: 0.5rem;
+    translate: 50% 0;
+    transform: none !important;
+  }
+}
+@media screen and (max-width: 390px) {
+  html[data-direct-edit] #preset-label, html[data-direct-edit] #motion-label { display: none; }
+  html[data-direct-edit] .toolbar :is(#btn-motion, #btn-preset) { min-width: 2.25rem; }
+}
+@media screen and (max-width: 360px) {
+  html[data-direct-edit] .toolbar :is(#btn-preset, #btn-present, #btn-export) { padding-inline: 0.35rem; }
+}

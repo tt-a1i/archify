@@ -52,7 +52,8 @@
           },
           "diagram": { "type": "object" },
           "preset": { "$ref": "common.schema.json#/$defs/visualPreset" },
-          "callouts": { "$ref": "#/$defs/calloutMap" }
+          "callouts": { "$ref": "#/$defs/calloutMap" },
+          "pinHeaders": { "type": "boolean" }
         }
       }
     },

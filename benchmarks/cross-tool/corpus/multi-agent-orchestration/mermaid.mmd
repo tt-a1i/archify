@@ -1,0 +1,27 @@
+flowchart LR
+  subgraph control["Orchestrator"]
+    task_in["Task Intake"]
+    planner["Planner Agent"]
+    synthesizer["Synthesizer"]
+  end
+  subgraph workers["Specialist Agents"]
+    researcher["Research Agent"]
+    coder["Coding Agent"]
+    reviewer["Review Agent"]
+  end
+  subgraph safety["Verification & Gate"]
+    policy["Policy Gate"]
+    sandbox["Test Sandbox"]
+    final_out["Final Report"]
+  end
+  task_in -->|parse goal| planner
+  planner -->|gather facts| researcher
+  planner -->|draft code| coder
+  researcher -.->|citations| coder
+  coder -->|check scope| policy
+  policy -->|allow exec| sandbox
+  sandbox -->|test logs| reviewer
+  reviewer -->|fix issues| coder
+  reviewer -->|approved| synthesizer
+  researcher -.->|summary| synthesizer
+  synthesizer -->|publish| final_out

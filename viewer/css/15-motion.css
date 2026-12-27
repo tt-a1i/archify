@@ -53,7 +53,7 @@ svg[data-preset="blueprint"][data-relationship-preview-active] [data-relationshi
    Original line language and markers remain static. Node entry is bounded to
    one pass per document. */
 svg[data-animation="trace"] {
-  --flow-cycle: 6.4s;
+  --flow-cycle: 11.64s;
   --flow-halo-peak: 0.17;
   --flow-glow-peak: 0.5;
   --flow-tail-peak: 0.42;
@@ -105,7 +105,7 @@ svg[data-animation="trace"] {
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) .ambient-edge-flow {
   display: inline;
   animation-name: var(--flow-name, none);
-  animation-duration: var(--flow-cycle, 6.4s);
+  animation-duration: var(--flow-cycle, 11.64s);
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   animation-delay: var(--flow-delay, 0s);
@@ -185,25 +185,25 @@ html[data-ambient-entry="running"] svg[data-preset="editorial"][data-animation="
    During the bounded entrance all three animations run; the entrance pulse is
    listed after the repeating glow and wins on filter until it completes. */
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) svg[data-animation="trace"] [data-animate="node"] {
-  animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite;
+  animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite;
 }
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-animation="trace"] [data-animate="node"] {
-  animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+  animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
     archify-node-pulse 3.6s ease-in-out 1 calc(var(--step, 0) * 160ms),
     archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
 }
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="signal-flow"][data-animation="trace"] [data-animate="node"] {
-  animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+  animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
     archify-node-pulse 3.1s ease-in-out 1 calc(var(--step, 0) * 160ms),
     archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
 }
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="blueprint"][data-animation="trace"] [data-animate="node"] {
-  animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+  animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
     archify-blueprint-node-pulse 3.8s ease-in-out 1 calc(var(--step, 0) * 160ms),
     archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
 }
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="editorial"][data-animation="trace"] [data-animate="node"] {
-  animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+  animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
     archify-editorial-node-pulse 3.5s ease-in-out 1 calc(var(--step, 0) * 160ms),
     archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
 }

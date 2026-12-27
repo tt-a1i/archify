@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Gemini CLI: Workspace Trust, Policy Engine & OS Sandbox",
+    "subtitle": "google-gemini/gemini-cli @ 35ffa2f · fixed-commit static trust, RE2 TOML policy, hook & bwrap/Seatbelt map",
+    "output": "docs/cases/gemini-cli-policy-trust-sandbox.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/google-gemini/gemini-cli",
+      "revision": "35ffa2f5c33482848418bda71b8e3585b93d2d6b"
+    }
+  },
+  "components": [
+    {
+      "id": "env_trust",
+      "type": "frontend",
+      "label": "Workspace Trust & .env Guard",
+      "sublabel": "Untrusted=5-key whitelist · blocks proxy/TLS vars in repo .env",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "trust + env",
+      "sources": [
+        { "path": "packages/cli/src/config/trustedFolders.ts", "line": 32, "label": "Folder trust defaults true & checks path" },
+        { "path": "packages/cli/src/config/settings.ts", "line": 87, "label": "Block proxy, TLS & IDE env in workspace .env" },
+        { "path": "packages/cli/src/config/settings.ts", "line": 816, "label": "Untrusted .env whitelist & sanitizeEnvVar" }
+      ]
+    },
+    {
+      "id": "policy_integrity",
+      "type": "security",
+      "label": "TOML Loader, RE2 & SHA-256",
+      "sublabel": "Priority 0..999 tier lock · RE2 anti-ReDoS · path+body hash",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "integrity hash",
+      "sources": [
+        { "path": "packages/core/src/policy/toml-loader.ts", "line": 45, "label": "Linear-time RE2 regex blocks lookaround/ReDoS" },
+        { "path": "packages/core/src/policy/toml-loader.ts", "line": 72, "label": "Priority 0..999 prevents policy tier overflow" },
+        { "path": "packages/core/src/policy/integrity.ts", "line": 87, "label": "SHA-256 hash over relativePath + file content" }
+      ]
+    },
+    {
+      "id": "policy_engine",
+      "type": "security",
+      "label": "PolicyEngine & Shell Heuristics",
+      "sublabel": "Headless->DENY · blocks redir/subst/git/cwd/shell expansion",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "rule evaluator",
+      "sources": [
+        { "path": "packages/core/src/policy/policy-engine.ts", "line": 332, "label": "nonInteractive flips default ASK_USER to DENY" },
+        { "path": "packages/core/src/policy/policy-engine.ts", "line": 371, "label": "Redirection & cmd substitution force ASK_USER" },
+        { "path": "packages/core/src/policy/policy-engine.ts", "line": 427, "label": "Shell heuristics: git, cwd & expansion guards" }
+      ]
+    },
+    {
+      "id": "hook_trust",
+      "type": "security",
+      "label": "Trusted Hooks & Runner Gate",
+      "sublabel": "Global trusted_hooks.json keys · blocks untrusted project hooks",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "hook defense",
+      "sources": [
+        { "path": "packages/core/src/hooks/trustedHooks.ts", "line": 27, "label": "Persist project hook keys in trusted_hooks.json" },
+        { "path": "packages/core/src/hooks/trustedHooks.ts", "line": 68, "label": "Detect untrusted project hooks by name:command" },
+        { "path": "packages/core/src/hooks/hookRunner.ts", "line": 65, "label": "Block Project hook execution in untrusted dirs" }
+      ]
+    },
+    {
+      "id": "scheduler_gate",
+      "type": "backend",
+      "label": "Scheduler Policy & Persistence",
+      "sublabel": "Slash-cmd bypass drops on extra perms · mode-scoped save",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "confirm bus",
+      "sources": [
+        { "path": "packages/core/src/scheduler/policy.ts", "line": 53, "label": "checkPolicy() queries engine & throws headless" },
+        { "path": "packages/core/src/scheduler/policy.ts", "line": 79, "label": "Client slash-cmd bypass needs no extra perms" },
+        { "path": "packages/core/src/scheduler/policy.ts", "line": 135, "label": "ProceedAlways* scopes modes & trusted workspace" }
+      ]
+    },
+    {
+      "id": "os_sandbox",
+      "type": "security",
+      "label": "Linux bwrap & macOS Seatbelt",
+      "sublabel": "RO / & .git · masks .env* secrets · parent-first mount order",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "OS isolation",
+      "sources": [
+        { "path": "packages/core/src/sandbox/linux/bwrapArgsBuilder.ts", "line": 55, "label": "Linux bwrap: ro root, .git ro-bind & /dev/null" },
+        { "path": "packages/core/src/sandbox/linux/bwrapArgsBuilder.ts", "line": 186, "label": "Mask .env* secrets & sort mounts parent-first" },
+        { "path": "packages/core/src/sandbox/macos/seatbeltArgsBuilder.ts", "line": 173, "label": "Seatbelt: deny .git writes & regex-block .env*" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Workspace trust, .env isolation & TOML SHA-256 integrity",
+      "wraps": ["env_trust", "policy_integrity"]
+    },
+    {
+      "kind": "security-group",
+      "label": "PolicyEngine shell heuristics & trusted project hook gate",
+      "wraps": ["policy_engine", "hook_trust"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Scheduler confirmation & Linux bwrap / macOS Seatbelt sandbox",
+      "wraps": ["scheduler_gate", "os_sandbox"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "trust-to-integrity",
+      "from": "env_trust",
+      "to": "policy_integrity",
+      "label": "workspace trust & policy dir",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "trust-to-engine",
+      "from": "env_trust",
+      "to": "policy_engine",
+      "label": "isTrustedFolder() check",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "integrity-to-hooks",
+      "from": "policy_integrity",
+      "to": "hook_trust",
+      "label": "verified workspace policies",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "engine-to-scheduler",
+      "from": "policy_engine",
+      "to": "scheduler_gate",
+      "label": "ALLOW / ASK_USER / DENY",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "hooks-to-sandbox",
+      "from": "hook_trust",
+      "to": "os_sandbox",
+      "label": "trusted hook / shell run",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "scheduler-to-sandbox",
+      "from": "scheduler_gate",
+      "to": "os_sandbox",
+      "label": "approved tool & mount paths",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Workspace .env strips proxy/TLS vars even in trusted repos",
+      "items": [
+        "settings.ts:87-96, 824-830: blocks HTTP(S)_PROXY, ALL_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS & NODE_TLS_REJECT_UNAUTHORIZED in non-home .env",
+        "settings.ts:816-822: untrusted workspaces permit only 5 auth keys through sanitizeEnvVar() and never override shell process.env"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "RE2 TOML tiers, SHA-256 policy hash & shell heuristic downgrades",
+      "items": [
+        "toml-loader.ts:45-82 & integrity.ts:87-107: priority 0..999 prevents tier jump, RE2 blocks ReDoS, SHA-256 hashes relativePath + content",
+        "policy-engine.ts:371-511: redirection, cmd substitution, out-of-workspace cwd, untrusted git & shell expansion force ASK_USER (DENY headless)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "bwrap & Seatbelt keep .git read-only and mask .env* secrets",
+      "items": [
+        "bwrapArgsBuilder.ts:136-246: .git stays --ro-bind even when workspaceWrite is true; forbidden dirs use --tmpfs-ro and .env* are bind-masked",
+        "seatbeltArgsBuilder.ts:173-228: later-winning Seatbelt rules deny .git/worktree writes and block both read & write on .env / .env.* via regex"
+      ]
+    }
+  ]
+}

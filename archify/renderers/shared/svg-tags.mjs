@@ -856,6 +856,37 @@ export function walkHtmlTags(source, { onOpen, onClose, onIgnore, onDetachBody, 
   }
 }
 
+const NUMERIC_ATTRS = new Set([
+  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
+  'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
+  'opacity', 'fill-opacity', 'flood-opacity', 'stop-opacity', 'stroke-opacity', 'font-size',
+  'font-size-adjust', 'font-weight', 'letter-spacing', 'word-spacing', 'kerning', 'stroke-width',
+  'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit', 'textlength', 'startoffset',
+  'rotate', 'markerwidth', 'markerheight', 'refx', 'refy', 'orient', 'patterntransform',
+  'gradienttransform', 'filterres', 'stddeviation', 'basefrequency', 'numoctaves', 'seed',
+  'surfacescale', 'diffuseconstant', 'specularconstant', 'specularexponent',
+  'limitingconeangle', 'azimuth', 'elevation', 'pointsatx', 'pointsaty', 'pointsatz',
+  'kernelmatrix', 'order', 'divisor', 'bias', 'targetx', 'targety', 'kernelunitlength',
+  'scale', 'radius', 'k1', 'k2', 'k3', 'k4', 'tablevalues', 'slope', 'intercept',
+  'amplitude', 'exponent',
+]);
+const ELEMENT_NUMERIC_ATTRS = new Map([
+  ['fecolormatrix', new Set(['values'])],
+  ['fepointlight', new Set(['z'])],
+  ['fespotlight', new Set(['z'])],
+]);
+
+const SVG_NUMBERS = new RegExp(SVG_NUMBER.source, 'gi');
+export function hasNonFiniteSvgNumber(value) {
+  // A path command can touch its operand (e.g. MNaN). Also reject numeric overflow.
+  return /NaN|Infinity|undefined/.test(value)
+    || value.match(SVG_NUMBERS)?.some(token => !Number.isFinite(Number(token))) === true;
+}
+
+export function isNumericSvgAttribute(element, name) {
+  return NUMERIC_ATTRS.has(name) || ELEMENT_NUMERIC_ATTRS.get(element)?.has(name) === true;
+}
+
 export function parseSvgNumberList(value) {
   if (value === undefined) return null;
   const tokens = decodeNumericReferences(value).replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '')

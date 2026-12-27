@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture } from './helpers/cli.mjs';
 import { findChrome } from '../archify/bin/visual-check.mjs';
 import { desktopBrowser, desktopPointerCheck } from './helpers/desktop-browser.mjs';
 
@@ -24,7 +24,7 @@ test('Focus preserves semantic selection, relationships, reachability and shared
   const files = {};
   for (const [mode, example] of Object.entries(cases)) {
     files[mode] = path.join(scratch, mode + '.html');
-    execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), path.join(skillRoot, 'examples', example), files[mode]]);
+    await renderFixture(mode, path.join(skillRoot, 'examples', example), files[mode]);
   }
   // The graph fixture deliberately exercises DOM fragment contracts outside IR validation.
   const graph = `<g data-edge-key="a" data-edge-id="edge-a" data-edge-from="users" data-edge-to="cdn"></g>
@@ -42,8 +42,9 @@ test('Focus preserves semantic selection, relationships, reachability and shared
   function variant(name, setup) {
     files[name] = path.join(scratch, name + '.html');
     const original = fs.readFileSync(files.architecture, 'utf8');
-    assert.ok(original.includes('    var Archify = {};'), 'Focus fixture anchor');
-    fs.writeFileSync(files[name], original.replace('    var Archify = {};', setup + '\n    var Archify = {};'));
+    const focusAnchor = /var Archify\s*=\s*\{\};/;
+    assert.match(original, focusAnchor, 'Focus fixture anchor');
+    fs.writeFileSync(files[name], original.replace(focusAnchor, (match) => setup + '\n' + match));
   }
   variant('graph', graphSetup);
   variant('no-geometry', graphSetup + `document.querySelector('[data-edge-key="f"] path').remove();`);

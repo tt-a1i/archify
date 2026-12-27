@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Redis Cache-Aside Read Path",
+    "quality_profile": "standard",
+    "viewBox": [
+      1080,
+      620
+    ],
+    "output": "redis-cache-aside.html"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Web Client",
+      "sublabel": "browser app"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Catalog API",
+      "sublabel": "Node service"
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis Cache",
+      "sublabel": "in-memory TTL"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Primary DB",
+      "sublabel": "PostgreSQL"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "from": "client",
+      "to": "api",
+      "y": 165,
+      "label": "GET /items/42",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m2",
+      "from": "api",
+      "to": "redis",
+      "y": 197,
+      "label": "GET item:42",
+      "variant": "default"
+    },
+    {
+      "id": "m3",
+      "from": "redis",
+      "to": "api",
+      "y": 229,
+      "label": "cache miss",
+      "variant": "return"
+    },
+    {
+      "id": "m4",
+      "from": "api",
+      "to": "db",
+      "y": 261,
+      "label": "SELECT item 42",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m5",
+      "from": "db",
+      "to": "api",
+      "y": 293,
+      "label": "row payload",
+      "variant": "return"
+    },
+    {
+      "id": "m6",
+      "from": "api",
+      "to": "redis",
+      "y": 325,
+      "label": "SETEX 300s",
+      "variant": "dashed"
+    },
+    {
+      "id": "m7",
+      "from": "redis",
+      "to": "api",
+      "y": 357,
+      "label": "OK",
+      "variant": "return"
+    },
+    {
+      "id": "m8",
+      "from": "api",
+      "to": "client",
+      "y": 389,
+      "label": "200 JSON",
+      "variant": "return"
+    },
+    {
+      "id": "m9",
+      "from": "client",
+      "to": "api",
+      "y": 421,
+      "label": "next read hit",
+      "variant": "default"
+    }
+  ]
+}

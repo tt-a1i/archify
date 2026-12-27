@@ -1,0 +1,30 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "会话授权",
+    "locale": "zh-CN",
+    "output": "access.html",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["start", "session", "token", "active"],
+  "states": [
+    { "id": "start", "type": "start", "label": "发起请求" },
+    { "id": "session", "type": "active", "label": "已登录" },
+    { "id": "token", "type": "active", "label": "已签发" },
+    { "id": "active", "type": "success", "label": "授权生效" },
+    { "id": "closed", "type": "neutral", "label": "已退出" },
+    { "id": "revoked", "type": "failure", "label": "已撤销" },
+    { "id": "expired", "type": "failure", "label": "已过期" }
+  ],
+  "transitions": [
+    { "id": "login", "from": "start", "to": "session", "label": "Confirm sign in and start a new session", "note": "验证完成后记录 session_created_at，并在响应中写入新的会话标识。" },
+    { "id": "issue", "from": "session", "to": "token", "label": "签发令牌", "note": "用户必须有有效会话，签发令牌前必须核对 auth_session_key 所属账号。" },
+    { "id": "grant", "from": "token", "to": "active", "label": "核对授权范围", "note": "Check the requested permissions against the scopes listed in the token." },
+    { "id": "close", "from": "session", "to": "closed", "label": "退出" },
+    { "id": "role", "from": "token", "to": "revoked", "label": "修改角色", "note": "管理员变更成员角色时，撤销应用登录权限和全部 API 访问授权。" },
+    { "id": "remove", "from": "token", "to": "revoked", "label": "删除成员", "note": "删除成员时会话记录和全部 API 授权也会被移除。" },
+    { "id": "reset", "from": "token", "to": "revoked", "label": "重置访问码", "note": "管理员或成员重置访问码时保留所有活动会话的审计信息。" },
+    { "id": "timeout", "from": "session", "to": "expired", "label": "会话超时" }
+  ]
+}

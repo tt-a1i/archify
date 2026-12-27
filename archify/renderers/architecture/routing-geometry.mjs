@@ -1,6 +1,5 @@
-import { polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
-import { textUnits } from '../shared/utils.mjs';
-import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
+import { NUMERIC_CLEARANCE_PX, polylineSegments, segmentRectClearanceWithin, segmentsContinueForward } from '../shared/geometry.mjs';
+import { edgeCaptionBox as connectionLabelBoxAt } from '../shared/wrapped-lines.mjs';
 
 export function withCoordinate(point, axis, value) {
   return axis ? [point[0], value] : [value, point[1]];
@@ -19,10 +18,7 @@ export function labelFollowsRoute(rect, points, others) {
   return distance <= 20 && others.every(other => routeLabelDistance(other.points, rect, distance) > distance);
 }
 
-export function connectionLabelBoxAt(conn, [lx, ly]) {
-  const width = Math.max(30, textUnits(conn.label) * 4.8 + 10) + changeEdgeLabelExtraWidth(conn);
-  return { x: lx - width / 2, y: ly - 10, width, height: 14, lx, ly };
-}
+export { connectionLabelBoxAt };
 
 export function horizontalLabelClearance(conn) {
   return conn.label ? connectionLabelBoxAt(conn, [0, 0]).width + 28 : 0;
@@ -41,7 +37,17 @@ export const SIDE_ORDER = ['right', 'bottom', 'left', 'top'];
 export const READABLE_PORT_GAP = 22;
 export const MIN_PARALLEL_DEPARTURE = 48;
 export const READABLE_FRAME_GAP = 12;
+export const OUTLINE_RUN_GAP = 24;
+export const OUTLINE_RUN_LENGTH = 12;
+export const BYPASS_CLEARANCE = 16;
 export const AUTOMATIC_PORT_CORNER_GUTTER = 16;
+
+export function clearsBypass(boxes, { from, to }, points) {
+  for (const box of boxes.values()) {
+    if (box.id !== from && box.id !== to && routeLabelDistance(points, box, BYPASS_CLEARANCE) < BYPASS_CLEARANCE) return false;
+  }
+  return true;
+}
 
 export function portLaneLimits(box, axis) {
   const [start, size] = axis ? [box.y, box.height] : [box.x, box.width];
@@ -93,8 +99,6 @@ export function* pinnedLabelLaneObstacles(conn, points, pins) {
   }
 }
 
-const PARALLEL_RUN_TOLERANCE_PX = 0.0001;
-
 function* parallelSegmentRuns(points, peerSegments, gap) {
   for (let index = 0; index + 1 < points.length; index += 1) {
     const start = points[index];
@@ -102,18 +106,54 @@ function* parallelSegmentRuns(points, peerSegments, gap) {
     const axis = start[1] === end[1] ? 0 : 1;
     const across = 1 - axis;
     if (start[across] !== end[across]) continue;
-    for (const { start: peerStart, end: peerEnd } of peerSegments) {
+    for (const peer of peerSegments) {
+      const { start: peerStart, end: peerEnd } = peer;
       const separation = start[across] - peerStart[across];
       if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= gap) continue;
       const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
         - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
-      if (overlap > PARALLEL_RUN_TOLERANCE_PX) yield { index, across, separation, overlap };
+      if (overlap > NUMERIC_CLEARANCE_PX) yield { index, across, separation, overlap, peer };
+    }
+  }
+}
+
+// The drawing may split a straight run across authored waypoints. Join only
+// forward continuations, keeping the original segment indices for the ports.
+export function* parallelOutlineRuns({ segments }, points, outlines, gap, minOverlap) {
+  const reach = gap + NUMERIC_CLEARANCE_PX;
+  for (let i = 0; i < segments.length; i++) {
+    const first = segments[i];
+    if (first.control) continue;
+    let last = first;
+    while (i + 1 < segments.length && !segments[i + 1].control
+        && segmentsContinueForward(first.start, last.end, segments[i + 1].start, segments[i + 1].end)) {
+      last = segments[++i];
+    }
+    const [x1, y1] = first.start, [x2, y2] = last.end;
+    if (x1 !== x2 && y1 !== y2) continue;
+    const nearby = outlines.query({
+      minX: Math.min(x1, x2) - reach, maxX: Math.max(x1, x2) + reach,
+      minY: Math.min(y1, y2) - reach, maxY: Math.max(y1, y2) + reach,
+    });
+    const runs = parallelSegmentRuns([first.start, last.end], nearby, reach);
+    for (const { peer, across, separation, overlap } of runs) {
+      if (Math.abs(separation) <= NUMERIC_CLEARANCE_PX || overlap <= minOverlap + NUMERIC_CLEARANCE_PX) continue;
+      // Report the first original leg with positive overlap in the direction of travel.
+      const axis = 1 - across;
+      const direction = Math.sign(last.end[axis] - first.start[axis]);
+      const entry = Math.min(direction * peer.start[axis], direction * peer.end[axis]);
+      let segmentIndex = first.sourceSegment;
+      while (segmentIndex < last.sourceSegment && direction * points[segmentIndex + 1][axis] <= entry) segmentIndex++;
+      yield {
+        peer, separation, overlap, segmentIndex,
+        departure: first.sourceSegment === 0, arrival: last.sourceSegment === points.length - 2,
+      };
     }
   }
 }
 
 export function* closeParallelRuns(points, otherPoints, gap) {
-  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - PARALLEL_RUN_TOLERANCE_PX)) {
+  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - NUMERIC_CLEARANCE_PX)) {
     yield { ...run, gap };
   }
 }
@@ -173,6 +213,10 @@ export function hasAuthoredRouteGeometry(conn) {
 }
 
 export function routeLength(points) {
-  return points.slice(1).reduce((total, point, index) => total
-    + Math.abs(point[0] - points[index][0]) + Math.abs(point[1] - points[index][1]), 0);
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.abs(points[i][0] - points[i - 1][0]);
+    total += Math.abs(points[i][1] - points[i - 1][1]);
+  }
+  return total;
 }

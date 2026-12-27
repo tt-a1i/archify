@@ -1,6 +1,6 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(root, 'archify/bin/archify.mjs');
 const renderer = path.join(root, 'archify/renderers/erd/render-erd.mjs');
 const rows = count => Array.from({ length: count }, (_, index) => ({ name: `field_${index}`, type: 'TEXT' }));
 
@@ -40,15 +39,13 @@ function verticalFixture(quality = 'standard') {
   return document;
 }
 
-function invoke(t, document, command = 'render') {
+async function invoke(t, document, command = 'render') {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-erd-label-capacity-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const input = path.join(folder, 'input.json');
   const output = path.join(folder, 'output.html');
   fs.writeFileSync(input, JSON.stringify(document));
-  const result = spawnSync(process.execPath, [cli, command, 'erd', input, ...(command === 'render' ? [output] : ['--json'])], {
-    encoding: 'utf8', env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
-  });
+  const result = await runCliInProcess([command, 'erd', input, ...(command === 'render' ? [output] : ['--json'])], { env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
   return { ...result, input, output, html: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -64,9 +61,9 @@ function routes(html) {
     .map(match => ({ label: match[1], points: match[2].split(';').map(pair => pair.split(',').map(Number)) }));
 }
 
-test('ERD automatic vertical labels clear authored table geometry in both profiles', t => {
+test('ERD automatic vertical labels clear authored table geometry in both profiles', async t => {
   for (const quality of ['standard', 'showcase']) {
-    const result = invoke(t, verticalFixture(quality));
+    const result = await invoke(t, verticalFixture(quality));
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.match(result.html, /parentId/);
     assert.match(result.html, /categoryId/);
@@ -88,18 +85,18 @@ test('ERD automatic vertical labels clear authored table geometry in both profil
   }
 });
 
-test('ERD zero-valued label controls keep the authored failure', t => {
+test('ERD zero-valued label controls keep the authored failure', async t => {
   for (const key of ['labelDx', 'labelDy', 'labelSegment']) {
     const document = verticalFixture();
     document.relationships.forEach(relationship => { relationship[key] = 0; });
-    const result = invoke(t, document, 'validate');
+    const result = await invoke(t, document, 'validate');
     assert.equal(result.status, 1, `${key}: ${result.stdout}`);
     assert.match(result.stdout, /Label.*overlaps entity/);
   }
 });
 
-test('ERD bundled labels stay beside unique branches and clear the shared trunk', t => {
-  const result = invoke(t, fixture());
+test('ERD bundled labels stay beside unique branches and clear the shared trunk', async t => {
+  const result = await invoke(t, fixture());
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const shared = [...result.html.matchAll(/<path data-er-trunk="" data-composition-points="([^"]+)"/g)]
     .map(match => match[1].split(';').map(pair => pair.split(',').map(Number)));
@@ -119,18 +116,18 @@ test('ERD bundled labels stay beside unique branches and clear the shared trunk'
   }
 });
 
-test('ERD explicit label points stay exactly where authored', t => {
+test('ERD explicit label points stay exactly where authored', async t => {
   const document = fixture();
   document.relationships[0].labelAt = [200, 600];
   document.relationships[1].labelAt = [200, 900];
-  const result = invoke(t, document);
+  const result = await invoke(t, document);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.html, /<text x="200" y="600"[^>]*>parentId<\/text>/);
   assert.match(result.html, /<text x="200" y="900"[^>]*>categoryId<\/text>/);
-  assert.deepEqual(labelReport(result).relationships.map(relationship => relationship.labelAt), [[200, 600], [200, 900]]);
+  assert.deepEqual((await labelReport(result)).relationships.map(relationship => relationship.labelAt), [[200, 600], [200, 900]]);
 });
 
-test('ERD authored waypoints and canvas stay authoritative', t => {
+test('ERD authored waypoints and canvas stay authoritative', async t => {
   const document = fixture();
   document.meta.viewBox = [720, 340];
   document.entities = [
@@ -140,14 +137,14 @@ test('ERD authored waypoints and canvas stay authoritative', t => {
   document.relationships = [{ id: 'link', from: 'parent', to: 'item', label: 'reference',
     fromSide: 'right', toSide: 'left', via: [[336, 88], [336, 188]],
     fromCardinality: 'one', toCardinality: 'many' }];
-  const result = invoke(t, document);
+  const result = await invoke(t, document);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.html, /viewBox="0 0 720 340"/);
   assert.deepEqual(boxes(result.html), [{ x: 32, y: 40, width: 240, height: 96 }, { x: 400, y: 140, width: 240, height: 96 }]);
   assert.deepEqual(routes(result.html)[0].points, [[272, 88], [336, 88], [336, 188], [400, 188]]);
 });
 
-test('ERD grid-owned gaps grow to fit labels without changing fields or table dimensions', t => {
+test('ERD grid-owned gaps grow to fit labels without changing fields or table dimensions', async t => {
   const document = fixture();
   document.layout = { mode: 'grid' };
   document.entities = [
@@ -155,7 +152,7 @@ test('ERD grid-owned gaps grow to fit labels without changing fields or table di
     { id: 'item', label: 'Item', row: 0, col: 1, attributes: rows(9) },
   ];
   document.relationships = [{ id: 'link', from: 'parent', to: 'item', label: 'foreign_reference', fromCardinality: 'one', toCardinality: 'many' }];
-  const result = invoke(t, document);
+  const result = await invoke(t, document);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const entities = boxes(result.html);
   assert.deepEqual(entities.map(entity => [entity.width, entity.height]), [[240, 216], [240, 216]]);
@@ -166,11 +163,11 @@ test('ERD grid-owned gaps grow to fit labels without changing fields or table di
   for (const attribute of document.entities[0].attributes) assert.match(result.html, new RegExp(attribute.name));
 });
 
-test('ERD automatic labels stay clear of domain captions and the legend', t => {
+test('ERD automatic labels stay clear of domain captions and the legend', async t => {
   const document = verticalFixture();
   document.entities.forEach(entity => { entity.tag = `${entity.label} domain`; });
   document.meta.legend = { entries: { one: { label: 'One referenced entity' } } };
-  const result = invoke(t, document);
+  const result = await invoke(t, document);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const viewBox = result.html.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   assert.ok(viewBox);
@@ -185,12 +182,12 @@ test('ERD automatic labels stay clear of domain captions and the legend', t => {
   }
 });
 
-test('ERD capacity diagnostics give an executable full width without deleting text', t => {
+test('ERD capacity diagnostics give an executable full width without deleting text', async t => {
   const document = fixture();
   document.entities = [{ id: 'parent', label: 'Parent', row: 0, col: 0, width: 240,
     attributes: [{ name: 'external_reference_code', type: 'varchar(128)', key: ['pk', 'uk'] }] }];
   document.relationships = [];
-  const result = invoke(t, document, 'validate');
+  const result = await invoke(t, document, 'validate');
   assert.equal(result.status, 1);
   const diagnostic = JSON.parse(result.stdout).diagnostics.find(entry => entry.code === 'erd/attribute-text-capacity');
   assert.ok(diagnostic, result.stdout);
@@ -209,11 +206,11 @@ test('ERD capacity diagnostics give an executable full width without deleting te
   assert.ok(diagnostic.supportedFixes.some(fix => /For this attribute row's text capacity/.test(fix) && /entities\[0\]\.width/.test(fix)));
   assert.doesNotMatch(diagnostic.message + diagnostic.supportedFixes.join(' '), /drop|shorten/);
   document.entities[0].width = diagnostic.evidence.requiredEntityWidth - 1;
-  const tooNarrow = invoke(t, document, 'validate');
+  const tooNarrow = await invoke(t, document, 'validate');
   assert.equal(tooNarrow.status, 1);
   assert.ok(JSON.parse(tooNarrow.stdout).diagnostics.some(entry => entry.code === 'erd/attribute-text-capacity'));
   document.entities[0].width = diagnostic.evidence.requiredEntityWidth;
-  const repaired = invoke(t, document);
+  const repaired = await invoke(t, document);
   assert.equal(repaired.status, 0, repaired.stderr + repaired.stdout);
   assert.match(repaired.html, /external_reference_code/);
   assert.match(repaired.html, /varchar\(128\)/);
@@ -222,8 +219,8 @@ test('ERD capacity diagnostics give an executable full width without deleting te
   for (const key of ['pk', 'uk']) assert.match(repaired.html, new RegExp(`data-er-badge="${key}"`));
 });
 
-function labelReport(result) {
-  const reported = spawnSync(process.execPath, [renderer, result.input, result.output, '--layout-json'], { encoding: 'utf8' });
+async function labelReport(result) {
+  const reported = await runRendererInProcess([renderer, result.input, result.output, '--layout-json']);
   assert.equal(reported.status, 0, reported.stdout + reported.stderr);
   return JSON.parse(reported.stdout);
 }
@@ -234,29 +231,29 @@ function labelPoint(html, label) {
   return [Number(text[1]), Number(text[2])];
 }
 
-test('ERD layout report exposes each resolved automatic label at its rendered point', t => {
+test('ERD layout report exposes each resolved automatic label at its rendered point', async t => {
   for (const document of [verticalFixture(), fixture()]) {
-    const result = invoke(t, document);
+    const result = await invoke(t, document);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    const report = labelReport(result);
+    const report = await labelReport(result);
     for (const relationship of report.relationships) {
       assert.deepEqual(relationship.labelAt, labelPoint(result.html, relationship.label).map(Math.round), 'the report uses the shared serializer rounding of the rendered point');
     }
   }
 });
 
-test('ERD origin labelAt remains authored in SVG and report while public validation rejects its overflow', t => {
+test('ERD origin labelAt remains authored in SVG and report while public validation rejects its overflow', async t => {
   const document = verticalFixture('showcase');
   document.relationships[0].labelAt = [0, 0];
-  const result = invoke(t, document, 'validate');
+  const result = await invoke(t, document, 'validate');
   assert.equal(result.status, 1, result.stdout);
-  const raw = spawnSync(process.execPath, [renderer, result.input, result.output], { encoding: 'utf8' });
+  const raw = await runRendererInProcess([renderer, result.input, result.output]);
   assert.equal(raw.status, 0, raw.stdout + raw.stderr);
   assert.deepEqual(labelPoint(fs.readFileSync(result.output, 'utf8'), 'parentId'), [0, 0]);
-  assert.deepEqual(labelReport(result).relationships.find(relationship => relationship.label === 'parentId').labelAt, [0, 0]);
+  assert.deepEqual((await labelReport(result)).relationships.find(relationship => relationship.label === 'parentId').labelAt, [0, 0]);
 });
 
-test('ERD capacity uses inherited widths, the entity index and no type gap when type is omitted', t => {
+test('ERD capacity uses inherited widths, the entity index and no type gap when type is omitted', async t => {
   const document = fixture();
   document.layout.entityW = 180;
   document.entities = [
@@ -264,7 +261,7 @@ test('ERD capacity uses inherited widths, the entity index and no type gap when 
     { id: 'second', label: 'Second', row: 0, col: 1, attributes: [{ name: 'a'.repeat(48) }] },
   ];
   document.relationships = [];
-  const result = invoke(t, document, 'validate');
+  const result = await invoke(t, document, 'validate');
   assert.equal(result.status, 1, result.stdout);
   const diagnostic = JSON.parse(result.stdout).diagnostics.find(entry => entry.code === 'erd/attribute-text-capacity');
   assert.equal(diagnostic.subject.entityId, 'second');
@@ -274,12 +271,12 @@ test('ERD capacity uses inherited widths, the entity index and no type gap when 
   assert.ok(diagnostic.supportedFixes.some(fix => /entities\[1\]\.width/.test(fix)));
   assert.ok(diagnostic.supportedFixes.some(fix => /Remove layout\.entityW/.test(fix)));
   document.entities[1].width = diagnostic.evidence.requiredEntityWidth;
-  const repaired = invoke(t, document);
+  const repaired = await invoke(t, document);
   assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
   assert.match(repaired.html, new RegExp(document.entities[1].attributes[0].name));
 });
 
-test('ERD automatic grid widens a table for a complete row and moves the next column', t => {
+test('ERD automatic grid widens a table for a complete row and moves the next column', async t => {
   const document = fixture();
   delete document.layout.entityW;
   document.entities = [
@@ -289,7 +286,7 @@ test('ERD automatic grid widens a table for a complete row and moves the next co
     { id: 'second', label: 'Second', row: 0, col: 1, width: 230, attributes: rows(1) },
   ];
   document.relationships = [];
-  const result = invoke(t, document);
+  const result = await invoke(t, document);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const [first, second] = boxes(result.html);
   assert.equal(first.width, 310);
@@ -300,7 +297,7 @@ test('ERD automatic grid widens a table for a complete row and moves the next co
   for (const key of ['pk', 'uk']) assert.match(result.html, new RegExp(`data-er-badge="${key}"`));
 
   document.meta.viewBox = [900, 400];
-  const pinned = invoke(t, document, 'validate');
+  const pinned = await invoke(t, document, 'validate');
   assert.equal(pinned.status, 1, pinned.stdout);
   const diagnostic = JSON.parse(pinned.stdout).diagnostics.find(entry => entry.code === 'erd/attribute-text-capacity');
   assert.equal(diagnostic.evidence.entityWidth, 240);

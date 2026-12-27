@@ -296,3 +296,44 @@ test('answer accepts four reasons and local qualifications remain valid in stric
 
  d.answer.reasons=Array(5).fill('Reason');check(d,'schema-maxItems');
 });
+
+test('a chart series length mismatch points at data/series',()=>{
+  const d=base();
+  blocks(d).push({id:'latency',type:'chart',data:{path:'latency.csv',kind:'bar',x:'day',y:['p50','p99'],series:['bar']}});
+  const issue=check(d,'chart-series');
+  assert.equal(issue.subject.path,'/panels/0/blocks/1/data/series');
+  assert.equal(issue.code,'explainer/chart-series');
+});
+
+test('allow_relative_links is opt-in, validates boolean type, and blocks traversal and protocol injection',()=>{
+  const d=base();
+  blocks(d)[0].text='See [State](./resources/state.html#s1).';
+  d.sources[0].url='./resources/state.html';
+  const defaultResult=validateExplainer(d);
+  assert.equal(defaultResult.ok,false);
+  assert.ok(defaultResult.diagnostics.some(issue=>issue.code==='explainer/inline-target'));
+  assert.ok(defaultResult.diagnostics.some(issue=>issue.code==='explainer/source-url'));
+
+  d.meta.allow_relative_links=true;
+  assert.equal(validateExplainer(d).ok,true);
+
+  blocks(d)[0].text='See [Escape](../secret.html).';
+  d.sources[0].url='javascript:alert(1)';
+  const bad=validateExplainer(d);
+  assert.equal(bad.ok,false);
+  assert.ok(bad.diagnostics.some(issue=>issue.code==='explainer/inline-target'));
+  assert.ok(bad.diagnostics.some(issue=>issue.code==='explainer/source-url'));
+
+  d.meta.allow_relative_links='yes';
+  const badType=validateExplainer(d);
+  assert.equal(badType.ok,false);
+  assert.ok(badType.diagnostics.some(issue=>issue.code==='explainer/schema-type'&&issue.subject.path==='/meta/allow_relative_links'));
+
+  const parsed=parseExplainer('# Bundle\n\nOverview.\n\n@meta locale=en allow_relative_links=true\n@source sub title="Sub" url=./sub.html\n\n## More {#more}\n\nOpen [Sub](./sub.html#top).\n');
+  assert.equal(parsed.diagnostics.length,0,JSON.stringify(parsed.diagnostics));
+  assert.equal(parsed.document.meta.allow_relative_links,true);
+  assert.equal(validateExplainer(parsed.document).ok,true);
+
+  const badParsed=parseExplainer('# Bundle\n\nOverview.\n\n@meta allow_relative_links=maybe\n\n## More {#more}\n\nText.\n');
+  assert.ok(badParsed.diagnostics.length>0);
+});

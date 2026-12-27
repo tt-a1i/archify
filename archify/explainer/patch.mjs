@@ -41,6 +41,64 @@ function matchesLiveDraft(sourcePath, sourceText) {
   } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
+// A trimmed page omits the draft text. The draft file next to the page is the
+// only place to recover it from: a candidate counts only when its bytes hash
+// to the retained draft identity.
+function recoverSiblingDraft(artifactPath, previous) {
+  const directory = path.dirname(artifactPath);
+  const artifactStem = path.basename(artifactPath, path.extname(artifactPath));
+  const stems = [previous.document?.meta?.id, artifactStem].filter((stem, index, list) => typeof stem === 'string' && stem && list.indexOf(stem) === index);
+  const extensions = ['.archify.md', '.archify.json', '.md', '.json'];
+  const searched = [];
+  // The draft may live in the retained base directory rather than next to
+  // the page (a page can be delivered and patched across directories), so
+  // search the artifact directory first, then the base directory.
+  const baseDirectory = typeof previous.baseDir === 'string' && previous.baseDir ? path.resolve(directory, previous.baseDir) : null;
+  const directories = baseDirectory && baseDirectory !== directory ? [directory, baseDirectory] : [directory];
+  for (const searchDirectory of directories) {
+    const tried = new Set();
+    for (const stem of stems) {
+      for (const extension of extensions) {
+        const candidate = path.join(searchDirectory, `${stem}${extension}`);
+        searched.push(path.basename(candidate));
+        tried.add(path.basename(candidate));
+        let bytes;
+        try {
+          const stat = fs.lstatSync(candidate);
+          if (!stat.isFile() || stat.size > 16 * 1024 * 1024) continue;
+          bytes = fs.readFileSync(candidate);
+        } catch { continue; }
+        if (createHash('sha256').update(bytes).digest('hex') !== previous.source?.sha256) continue;
+        return {sourceText: bytes.toString('utf8'), sourcePath: candidate};
+      }
+    }
+    // Fall back to a content-addressed scan: the draft may live under any
+    // name next to the page, so match it by its immutable source hash.
+    const draftExtensions = new Set(extensions);
+    let entries;
+    try {
+      entries = fs.readdirSync(searchDirectory);
+    } catch {
+      entries = [];
+    }
+    for (const entry of entries) {
+      if (tried.has(entry)) continue;
+      if (![...draftExtensions].some((extension) => entry.toLowerCase().endsWith(extension))) continue;
+      const candidate = path.join(searchDirectory, entry);
+      searched.push(entry);
+      let bytes;
+      try {
+        const stat = fs.lstatSync(candidate);
+        if (!stat.isFile() || stat.size > 16 * 1024 * 1024) continue;
+        bytes = fs.readFileSync(candidate);
+      } catch { continue; }
+      if (createHash('sha256').update(bytes).digest('hex') !== previous.source?.sha256) continue;
+      return {sourceText: bytes.toString('utf8'), sourcePath: candidate};
+    }
+  }
+  return {searched};
+}
+
 /** Replace an authored stable panel while retaining immutable resources outside that panel. */
 export async function preparePanelPatch(options) {
   return preparePanelPatchCandidate(options);
@@ -56,7 +114,28 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   // The page names local files relative to itself; resolve them before reading or re-preparing.
   const near = value => typeof value === 'string' ? path.resolve(path.dirname(artifactPath), value) : value;
   const draft = {...previous,sourcePath:near(previous.sourcePath)};
-  if(typeof draft.sourceText !== 'string' || draft.sourceText !== previous.sourceText
+  if (typeof draft.sourceText !== 'string' && previous.draftOmitted === true) {
+    // A trimmed page omits the draft text. Re-read it from the draft file
+    // next to the page; only a file whose bytes hash to the retained draft
+    // identity is accepted.
+    const recovered = recoverSiblingDraft(artifactPath, previous);
+    if (typeof recovered.sourceText === 'string') {
+      draft.sourceText = recovered.sourceText;
+      draft.sourcePath = recovered.sourcePath;
+    } else {
+      fail('payload', 'The trimmed page omits the draft text and no matching draft file was found next to it.', artifactPath, panelId, `Keep one of these draft files next to the page and retry: ${recovered.searched.join(', ')}.`);
+    }
+  }
+  if (previous.draftOmitted === true) {
+    // A trimmed page omits the draft text, so there is no embedded sourceText
+    // to compare against. Bind the recovered draft by its hash to the retained
+    // draft identity and check the trimmed bundle digest instead.
+    if (typeof draft.sourceText !== 'string'
+      || createHash('sha256').update(draft.sourceText).digest('hex') !== previous.source?.sha256
+      || createHash('sha256').update(JSON.stringify({...previous,digest:undefined})).digest('hex') !== previous.digest) {
+      fail('payload','The embedded original draft is not bound to the prepared resources.',artifactPath,panelId,'Rebuild the original artifact before patching.');
+    }
+  } else if(typeof draft.sourceText !== 'string' || draft.sourceText !== previous.sourceText
     || createHash('sha256').update(draft.sourceText).digest('hex') !== previous.source?.sha256
     || createHash('sha256').update(JSON.stringify({...previous,digest:undefined})).digest('hex') !== previous.digest) {
     fail('payload','The embedded original draft is not bound to the prepared resources.',artifactPath,panelId,'Rebuild the original artifact before patching.');

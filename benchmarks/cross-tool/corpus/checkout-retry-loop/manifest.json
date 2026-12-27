@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "id": "checkout-retry-loop",
+  "title": "Checkout Retry Loop",
+  "description": "Order checkout workflow with idempotency, fraud screening, payment gateway retry backoff, manual review, and DLQ fallback.",
+  "diagramFamily": "workflow",
+  "difficulty": "hard",
+  "lanes": [
+    {
+      "id": "client",
+      "label": "Storefront & API"
+    },
+    {
+      "id": "payments",
+      "label": "Payment & Risk"
+    },
+    {
+      "id": "recovery",
+      "label": "Retry & Recovery"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cart",
+      "label": "Cart Submit"
+    },
+    {
+      "id": "order_api",
+      "label": "Order API"
+    },
+    {
+      "id": "confirm",
+      "label": "Order Confirmed"
+    },
+    {
+      "id": "cancel",
+      "label": "Order Cancelled"
+    },
+    {
+      "id": "idemp",
+      "label": "Idempotency Check"
+    },
+    {
+      "id": "fraud",
+      "label": "Fraud Screen"
+    },
+    {
+      "id": "gateway",
+      "label": "Payment Gateway"
+    },
+    {
+      "id": "ledger",
+      "label": "Order Ledger"
+    },
+    {
+      "id": "retry_q",
+      "label": "Retry Queue"
+    },
+    {
+      "id": "backoff",
+      "label": "Backoff Worker"
+    },
+    {
+      "id": "manual",
+      "label": "Manual Review"
+    },
+    {
+      "id": "dlq",
+      "label": "Dead Letter Queue"
+    }
+  ],
+  "edges": [
+    {
+      "from": "cart",
+      "to": "order_api",
+      "label": "submit order"
+    },
+    {
+      "from": "order_api",
+      "to": "idemp",
+      "label": "check key"
+    },
+    {
+      "from": "idemp",
+      "to": "fraud",
+      "label": "new key"
+    },
+    {
+      "from": "idemp",
+      "to": "confirm",
+      "label": "duplicate ok"
+    },
+    {
+      "from": "fraud",
+      "to": "gateway",
+      "label": "low risk"
+    },
+    {
+      "from": "fraud",
+      "to": "manual",
+      "label": "high risk"
+    },
+    {
+      "from": "gateway",
+      "to": "ledger",
+      "label": "captured"
+    },
+    {
+      "from": "ledger",
+      "to": "confirm",
+      "label": "paid"
+    },
+    {
+      "from": "gateway",
+      "to": "retry_q",
+      "label": "timeout"
+    },
+    {
+      "from": "retry_q",
+      "to": "backoff",
+      "label": "schedule"
+    },
+    {
+      "from": "backoff",
+      "to": "gateway",
+      "label": "retry charge"
+    },
+    {
+      "from": "backoff",
+      "to": "dlq",
+      "label": "exhausted"
+    },
+    {
+      "from": "manual",
+      "to": "gateway",
+      "label": "approved"
+    },
+    {
+      "from": "manual",
+      "to": "cancel",
+      "label": "rejected"
+    },
+    {
+      "from": "dlq",
+      "to": "cancel",
+      "label": "abort order"
+    }
+  ]
+}

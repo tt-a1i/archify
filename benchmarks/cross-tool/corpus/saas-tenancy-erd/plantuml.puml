@@ -1,0 +1,40 @@
+@startuml
+title SaaS Multi-Tenancy Schema
+hide circle
+entity "tenant" as tenant {
+  * id : uuid
+  slug : varchar(64)
+  name : varchar(120)
+}
+entity "workspace" as workspace {
+  * id : uuid
+  tenant_id : uuid
+  title : varchar(120)
+}
+entity "subscription" as subscription {
+  * id : uuid
+  tenant_id : uuid
+  plan : varchar(32)
+}
+entity "user_account" as user_account {
+  * id : uuid
+  email : varchar(255)
+}
+entity "membership" as membership {
+  * id : uuid
+  workspace_id : uuid
+  user_id : uuid
+  role : varchar(32)
+}
+entity "audit_event" as audit_event {
+  * id : uuid
+  workspace_id : uuid
+  action : varchar(64)
+}
+tenant ||--o{ workspace : owns
+tenant ||--o{ subscription : billed by
+workspace ||--o{ membership : grants
+user_account ||--o{ membership : joins
+workspace ||--o{ audit_event : records
+user_account ||--o{ audit_event : triggers
+@enduml

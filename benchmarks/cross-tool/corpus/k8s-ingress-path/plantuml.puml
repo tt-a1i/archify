@@ -1,0 +1,18 @@
+@startuml
+title Kubernetes Ingress Request Path
+left to right direction
+rectangle "Browser Client" as browser
+rectangle "Cloud DNS" as dns
+rectangle "Load Balancer" as lb
+rectangle "NGINX Ingress" as ingress
+rectangle "ClusterIP Service" as svc
+rectangle "App Pod" as pod
+rectangle "PostgreSQL" as pg
+browser --> dns : resolve host
+browser --> lb : HTTPS 443
+lb --> ingress : forward TLS
+ingress --> svc : route /api
+svc --> pod : kube-proxy
+pod --> pg : SQL query
+pg ..> pod : result rows
+@enduml

@@ -72,6 +72,22 @@ for (const name of ["tool's home & (space)", 'tool %ARCHIFY_COMMAND_EXPANSION% !
   });
 }
 
+test('task command: Windows protects finding IDs even when every path is ordinary', t => {
+  const cli = path.join(fixture(t), 'argv.cjs');
+  fs.writeFileSync(cli, 'console.log(JSON.stringify(process.argv.slice(2)));');
+  for (const id of ['%PATH%', 'quoted"id', 'two\nlines', '!ARCHIFY_COMMAND_EXPANSION!']) {
+    const command = taskCommand(cli, id, 'repo', 'out', 'win32');
+    assert.ok(!command.includes(id), 'the shell must never parse this ID');
+    const result = execute(command);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), ['code-analysis', 'task', 'out', '--root', 'repo', '--format', 'json', '--finding', id]);
+  }
+  const template = taskCommand(cli, '<id>', 'repo%PATH%', 'out', 'win32');
+  const result = execute(template.replace('<id>', 'COMP-123456abcdef'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).at(-1), 'COMP-123456abcdef');
+});
+
 function checkWithFindings(t, repoName) {
   const dir = fixture(t);
   const root = path.join(dir, repoName);

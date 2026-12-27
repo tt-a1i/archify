@@ -112,16 +112,31 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
     }
   });
 
-  await t.test('explicit light and dark SVG exports stay fixed under the opposite OS theme', async () => {
+  await t.test('auto SVG follows the host theme, fixed exports retain theirs and print uses light cards', async () => {
+    const cardPaint = root => [...root.querySelectorAll('[data-node-card] > rect[data-animate="node"]')].map(face => {
+      const style = face.ownerDocument.defaultView.getComputedStyle(face);
+      return [style.fill, style.stroke];
+    });
+    await load(files.architecture, 'light', true);
+    const lightCards = await evaluate(`(${cardPaint})(document)`);
+    assert.ok(lightCards.length && lightCards.every(([fill]) => fill !== 'rgb(255, 255, 255)'));
+    await load(files.architecture, 'dark', true);
+    await send('Emulation.setEmulatedMedia', { media: 'print' });
+    assert.deepEqual(await evaluate(`(${cardPaint})(document)`), lightCards, 'print from a dark viewer');
+    await send('Emulation.setEmulatedMedia', { media: 'screen' });
     const cases = [
       { authorTheme: 'dark', hostTheme: 'dark', format: 'svg-light', theme: 'light', background: 'rgb(244, 245, 247)' },
       { authorTheme: 'light', hostTheme: 'light', format: 'svg-dark', theme: 'dark', background: 'rgb(2, 6, 23)' },
+      { authorTheme: 'dark', hostTheme: 'light', format: 'svg', theme: null, background: 'rgb(244, 245, 247)' },
+      { authorTheme: 'light', hostTheme: 'dark', format: 'svg', theme: null, background: 'rgb(2, 6, 23)' },
     ];
     for (const item of cases) {
       await load(files.architecture, item.authorTheme);
-      const text = await exported(`fixed-${item.theme}`, '', item.format);
-      assert.match(text, new RegExp(`<svg[^>]*data-theme="${item.theme}"`));
-      assert.doesNotMatch(text, /@media \(prefers-color-scheme: light\)/);
+      const text = await exported(item.theme ? `fixed-${item.theme}` : `auto-${item.hostTheme}`, '', item.format);
+      if (item.theme) {
+        assert.match(text, new RegExp(`<svg[^>]*data-theme="${item.theme}"`));
+        assert.doesNotMatch(text, /@media \(prefers-color-scheme: light\)/);
+      }
 
       await send('Emulation.setEmulatedMedia', { features: [
         { name: 'prefers-color-scheme', value: item.hostTheme },
@@ -144,12 +159,16 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
           return {
             theme: root.querySelector('svg').getAttribute('data-theme'),
             background: frame.contentWindow.getComputedStyle(background).fill,
+            cards: (${cardPaint})(root),
           };
         } finally {
           frame.remove();
         }
       })()`, true);
-      assert.deepEqual(rendered, { theme: item.theme, background: item.background }, item.format);
+      assert.equal(rendered.theme, item.theme, item.format);
+      assert.equal(rendered.background, item.background, item.format);
+      if ((item.theme ?? item.hostTheme) === 'light') assert.deepEqual(rendered.cards, lightCards, item.format);
+      else assert.notDeepEqual(rendered.cards, lightCards, item.format);
     }
   });
 
@@ -241,7 +260,7 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
   // Private checks supplement the real public exports. The hook exists only in
   // this disposable test artifact; production receives no testing interface.
   const html = fs.readFileSync(files.architecture, 'utf8');
-  let cleanup = html.match(/function cleanExportClone\(clone\) \{[\s\S]*?\n      \}/)?.[0];
+  let cleanup = html.match(/function cleanExportClone\(clone\)\s*\{[\s\S]*?\n\}/)?.[0];
   if (!cleanup && process.env.ARCHIFY_EXPORT_BASELINE_DIR) {
     const start = html.indexOf('        // View transforms and neighborhood focus');
     const end = html.indexOf('        var vb = svg.viewBox.baseVal;', start);
@@ -250,8 +269,10 @@ test('Export cleanup preserves canonical artifacts and live interaction state', 
   }
   assert.ok(cleanup, 'the extracted cleanup implementation is present');
   const cleanupReference = html.includes('function cleanExportClone(clone)') ? 'cleanExportClone' : cleanup;
-  const hooked = html.replace('      function download(blob, filename) {',
-    `      window.exportCleanupTest = { serialize: serializeSvg, clean: ${cleanupReference} };\n      function download(blob, filename) {`);
+  const downloadAnchor = /function download\(blob,\s*filename\)\s*\{/;
+  assert.match(html, downloadAnchor);
+  const hooked = html.replace(downloadAnchor,
+    (match) => `window.exportCleanupTest = { serialize: serializeSvg, clean: ${cleanupReference} };\n${match}`);
   assert.notEqual(hooked, html);
   const privateFile = path.join(scratch, 'private.html');
   fs.writeFileSync(privateFile, hooked);

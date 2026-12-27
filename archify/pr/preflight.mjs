@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FULL_SHA_RE, runGit } from '../renderers/shared/repository-evidence.mjs';
 import { failPrPack as fail } from './errors.mjs';
+import { isTestPath, policyLines, scanChecksTouched } from './checks-touched.mjs';
 
 const MODES = ['ask', 'on-demand', 'proactive'];
 const TARGETS = ['body', 'comment'];
@@ -35,15 +36,23 @@ export function classifyPrFile(file) {
   const lower = file.toLowerCase();
   const name = path.posix.basename(lower);
   if (/^(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|cargo\.lock|poetry\.lock|uv\.lock|pipfile\.lock|composer\.lock|gemfile\.lock|go\.sum)$/.test(name)) return 'lockfile';
-  if (/(^|\/)(?:test|tests|__tests__|spec|specs)(\/|$)/.test(lower) || /(?:[._-](?:test|spec))\.[^/]+$/.test(name)) return 'test';
+  if (/^docs\/skill-updates\/[^/]+\/stable\.json$/.test(lower)) return 'release-identity';
+  if (/^docs\/gallery\/artifacts\/.*\.html?$/.test(lower)) return 'generated';
+  if (/(^|\/)(?:docs?|documentation)\/|\.(?:md|mdx|rst|txt|adoc)$/.test(lower) || /^(?:license|notice|copying)(?:\.|$)/.test(name)) return 'docs';
+  if (/^(?:\.github\/workflows\/|\.gitlab-ci\.ya?ml$|scripts\/(?:ci-scope|run-affected-tests|browser-test-inventory)\.mjs$)/.test(lower) ||
+    /^(?:\.eslintrc.*|eslint\.config\..*|tsconfig.*\.json|analysis\.config\.json|baseline\.json)$/.test(name)) return 'ci-gate';
   if (/(^|\/)(?:schemas?)(\/|$)/.test(lower) || /\.schema\.(?:json|sql)$/.test(name) || name === 'schema.sql' || (/(^|\/)migrations?(\/|$)/.test(lower) && /\.sql$/.test(name)) || /\.(?:proto|graphql|gql)$/.test(name)) return 'schema';
-  if (/(^|\/)(?:docs?|documentation)(\/|$)/.test(lower) || /\.(?:md|mdx|rst|txt|adoc)$/.test(name) || /^(?:license|notice|copying)(?:\.|$)/.test(name)) return 'docs';
+  if (isTestPath(lower)) return 'test';
+  if (lower.startsWith('website/src/lib/archify-shims/')) return 'site-core-coupling';
+  if (/^(?:archify\/assets|(?:archify\/)?examples)\/|(?:^|\/)(?:dist|vendor)\/|\.generated\./.test(lower)) return 'generated';
+  if (lower.startsWith('website/')) return 'site-content';
+  if (lower.startsWith('experiments/')) return 'experimental';
   if (/(^|\/)(?:\.github|\.gitlab|config)(\/|$)/.test(lower) || /\.(?:json|ya?ml|toml|ini|conf|config|properties)$/.test(name) || /^\.(?:gitignore|gitattributes|editorconfig|npmrc|nvmrc)$/.test(name) || /(?:^|\.)(?:config|rc)\.[^/]+$/.test(name) || /^(?:dockerfile|makefile)$/.test(name)) return 'config';
   return 'code';
 }
 
 function changedFiles(root, baseSha, headSha) {
-  const result = runGit(root, ['diff', '--numstat', '-z', '--find-renames', baseSha, headSha, '--']);
+  const result = runGit(root, ['diff', '--no-ext-diff', '--no-textconv', '--numstat', '-z', '--find-renames', baseSha, headSha, '--']);
   if (result.status !== 0) {
     fail('pr-preflight/diff-failed', 'preflight', 'Could not read the Git diff statistics.', {
       subject: { repoRoot: root }, supportedFixes: ['check that both revision objects are available locally'],
@@ -69,18 +78,64 @@ function changedFiles(root, baseSha, headSha) {
   return files;
 }
 
-export function assessPrMateriality(files, stats) {
-  const isPureRename = (file) => Boolean(file.basePath) && !file.binary && file.additions === 0 && file.deletions === 0;
+function isPureRename(file) {
+  return Boolean(file.basePath) && !file.binary && (file.unchanged || (file.additions === 0 && file.deletions === 0));
+}
+
+function legacyOffer(files, stats) {
   if (files.some((file) => file.category === 'schema' && !isPureRename(file))) return { shouldOffer: true, reasons: ['schema-change'] };
   const reasons = [];
   if (!files.length) reasons.push('no-changes');
   else if (files.every((file) => ['docs', 'lockfile'].includes(file.category))) reasons.push('only-docs-and-lockfiles');
   else if (files.every((file) => ['docs', 'lockfile', 'test'].includes(file.category))) reasons.push('only-tests-and-supporting-files');
-  if (files.length && files.every((file) => ['docs', 'lockfile', 'config'].includes(file.category))) reasons.push('only-configuration-and-supporting-files');
+  if (files.length && files.every((file) => ['docs', 'lockfile', 'config', 'ci-gate'].includes(file.category))) reasons.push('only-configuration-and-supporting-files');
   if (files.length && files.every(isPureRename)) reasons.push('rename-only');
   // Binary changes have unknown line counts and must not silently look small.
-  if (files.length && files.length <= 2 && stats.additions + stats.deletions < 40 && !files.some((file) => file.binary)) reasons.push('small-change');
+  if (files.length && files.length <= 2 && stats && stats.additions + stats.deletions < 40 && !files.some((file) => file.binary)) reasons.push('small-change');
   return { shouldOffer: reasons.length === 0, reasons: reasons.length ? reasons : ['material-change'] };
+}
+
+// Keep the original size-based offer for callers which have not adopted tiers.
+export function assessPrMateriality(files, stats, { checksTouched, exempt = { applied: false } } = {}) {
+  const checksGate = checksTouched?.gate || 'SILENT';
+  const noise = checksTouched?.suppressedNoise || {};
+  const offer = legacyOffer(files, stats);
+  const result = (tier, reasons, shouldOffer = offer.shouldOffer) => ({ tier, reasons, shouldOffer, checksGate, exempt });
+  const coupling = files.some(f => f.category === 'site-core-coupling');
+  if (['BLOCK', 'REVIEW'].includes(checksGate)) {
+    return result('T2_alert', ['checks-touched-' + checksGate.toLowerCase(), ...(coupling ? ['site-core-coupling'] : [])], true);
+  }
+  if (exempt.applied) return result('T0_silent', ['diagram-exempt'], false);
+  const active = files.filter(f => !isPureRename(f));
+  const core = active.filter(f => f.category === 'code');
+  const modules = new Set(core.map(f => (f.path || '').replace(/^archify\//, '').split('/')[0]));
+  const reasons = [];
+  if (active.some(f => f.category === 'schema')) reasons.push('schema-change');
+  if (active.some(f => f.category === 'release-identity')) reasons.push('release-identity');
+  if (core.some(f => f.binary)) reasons.push('binary-change');
+  if (modules.size >= 2) reasons.push('cross-module');
+  if (core.some(f => /(^|\/)(mcp|plugins?|github-action)\//.test(f.path))) reasons.push('distribution-surface');
+  if (reasons.length) return result('T2_alert', reasons);
+  if (active.some(f => f.category === 'site-core-coupling')) return result('T1_folded', ['site-core-coupling']);
+  if (active.every(f => ['docs', 'lockfile', 'generated', 'site-content', 'experimental'].includes(f.category) ||
+    f.path?.startsWith('website/') || f.path === '.coderabbit.yaml' || f.path?.startsWith('.github/ISSUE_TEMPLATE/') ||
+    (noise.usageOnly && f.path === 'archify/bin/cli/runtime.mjs') ||
+    (noise.policyOnly && ['scripts/ci-scope.mjs', 'test/ci-scope.test.mjs'].includes(f.path)))) {
+    return result('T0_silent', noise.policyOnly ? ['ci-gate-policy-only'] : offer.reasons);
+  }
+  return result('T1_folded', offer.reasons);
+}
+
+export function assessPinnedChanges({ repoRoot, baseSha, headSha, prBody, firstParent }) {
+  const { history, ...receipt } = scanChecksTouched({ repoRoot, baseSha, headSha, firstParent, prBody });
+  if (firstParent) {
+    // A net numstat cannot describe transient changes between first parents.
+    const files = (history || []).map(file => ({ ...file, category: classifyPrFile(file.path) }));
+    return { ...receipt, files, materiality: assessPrMateriality(files, null, receipt) };
+  }
+  const files = changedFiles(repoRoot, baseSha, headSha);
+  const stats = { filesChanged: files.length, additions: files.reduce((sum, file) => sum + file.additions, 0), deletions: files.reduce((sum, file) => sum + file.deletions, 0) };
+  return { ...receipt, stats, files, materiality: assessPrMateriality(files, stats, receipt) };
 }
 
 function readPolicy(file, repository) {
@@ -92,38 +147,20 @@ function readPolicy(file, repository) {
       subject: { path: file }, supportedFixes: ['make the policy file readable and retry'],
     });
   }
-  let fence = null;
-  let comment = false;
   let match = null;
-  for (const line of text.split(/\r?\n/)) {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && /^ {0,3}(`{3,}|~{3,})\s*$/.test(line)) fence = null;
-      continue;
-    }
-    // Indented code cannot introduce either a rule or a Markdown comment/fence.
-    if (!comment && /^(?: {4}| {0,3}\t)/.test(line)) continue;
-    if (!comment && marker) {
-      fence = marker[1];
-      continue;
-    }
-    // HTML comments may span lines; fence markers inside them are inert.
-    let hadComment = comment;
-    let cursor = 0;
-    while (cursor < line.length) {
-      const boundary = line.indexOf(comment ? '-->' : '<!--', cursor);
-      if (boundary < 0) break;
-      hadComment = true;
-      cursor = boundary + (comment ? 3 : 4);
-      comment = !comment;
-    }
-    if (hadComment) continue;
+  for (const line of policyLines(text)) {
     const directive = line.match(/^ {0,3}\[archify pr:[ \t]*(ask|on-demand|proactive)[ \t]*(?:,[ \t]*target[ \t]*=[ \t]*(body|comment)[ \t]*)?\][ \t]*$/);
     if (directive) match = directive;
   }
   if (!match) return null;
   return { mode: repository && match[1] === 'proactive' ? 'ask' : match[1], ...(match[2] ? { target: match[2] } : {}), source: file };
 }
+
+const isTruthyEnv = (value) => {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized !== '' && normalized !== '0' && normalized !== 'false' && normalized !== 'no' && normalized !== 'off';
+};
 
 function personalPolicy(root, { globalRulesFile, env }) {
   if (globalRulesFile === false) return null;
@@ -143,6 +180,9 @@ function personalPolicy(root, { globalRulesFile, env }) {
     claude: path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'CLAUDE.md'),
     cursor: path.join(home, '.cursor', 'AGENTS.md'),
     devin: path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'devin', 'AGENTS.md'),
+    // GEMINI_CLI_HOME only locates configuration; never treat it as an active session marker.
+    gemini: path.join(env.GEMINI_CLI_HOME ? path.join(env.GEMINI_CLI_HOME, '.gemini') : path.join(home, '.gemini'), 'GEMINI.md'),
+    antigravity: path.join(home, '.gemini', 'GEMINI.md'),
   };
   const explicitHost = env.ARCHIFY_AGENT?.toLowerCase();
   const detected = [
@@ -150,6 +190,8 @@ function personalPolicy(root, { globalRulesFile, env }) {
     ...(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT ? ['claude'] : []),
     ...(env.CURSOR_AGENT || env.CURSOR_TRACE_ID || env.TERM_PROGRAM?.toLowerCase() === 'cursor' ? ['cursor'] : []),
     ...(env.DEVIN_SESSION_ID || env.DEVIN_AGENT || env.DEVIN ? ['devin'] : []),
+    ...(isTruthyEnv(env.GEMINI_CLI) ? ['gemini'] : []),
+    ...(isTruthyEnv(env.ANTIGRAVITY_AGENT) || Boolean(env.ANTIGRAVITY_CONVERSATION_ID?.trim()) || env.TERM_PROGRAM?.toLowerCase() === 'antigravity' ? ['antigravity'] : []),
   ];
   const host = Object.hasOwn(files, explicitHost) ? explicitHost : detected.length === 1 ? detected[0] : null;
   const own = host ? read(files[host]) : null;
@@ -197,7 +239,7 @@ function initialize(directory, result) {
 }
 
 // Read committed three-dot changes only; never fetch or mutate the checkout.
-export function preflightPrPack({ repoRoot = process.cwd(), base, head = 'HEAD', init, mode, target, globalRulesFile } = {}) {
+export function preflightPrPack({ repoRoot = process.cwd(), base, head = 'HEAD', prBody, init, mode, target, globalRulesFile } = {}) {
   const root = path.resolve(repoRoot);
   const check = runGit(root, ['rev-parse', '--show-toplevel']);
   if (check.status !== 0) fail('pr-preflight/repository-required', 'preflight', `${root} is not a readable Git worktree.`, { subject: { repoRoot: root }, supportedFixes: ['pass --repo-root with a Git checkout'] });
@@ -209,9 +251,8 @@ export function preflightPrPack({ repoRoot = process.cwd(), base, head = 'HEAD',
   const merge = runGit(actualRoot, ['merge-base', baseTip, headSha]);
   const baseSha = merge.stdout.trim();
   if (merge.status !== 0 || !FULL_SHA_RE.test(baseSha)) fail('pr-preflight/merge-base-unavailable', 'preflight', `No merge-base between "${baseRef}" and "${headRef}".`, { supportedFixes: ['fetch enough history for both refs to share an ancestor'] });
-  const files = changedFiles(actualRoot, baseSha, headSha);
-  const stats = { filesChanged: files.length, additions: files.reduce((sum, file) => sum + file.additions, 0), deletions: files.reduce((sum, file) => sum + file.deletions, 0) };
-  const result = { schemaVersion: 1, ok: true, command: 'pr preflight', repoRoot: actualRoot, baseRef, headRef, baseSha, headSha, stats, files, materiality: assessPrMateriality(files, stats), policy: resolvePrPolicy({ repoRoot: actualRoot, mode, target, globalRulesFile }) };
+  const changes = assessPinnedChanges({ repoRoot: actualRoot, baseSha, headSha, prBody });
+  const result = { schemaVersion: 1, ok: true, command: 'pr preflight', repoRoot: actualRoot, baseRef, headRef, baseSha, headSha, ...changes, policy: resolvePrPolicy({ repoRoot: actualRoot, mode, target, globalRulesFile }) };
   if (init) result.initialized = initialize(init, result);
   return result;
 }

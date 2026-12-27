@@ -103,8 +103,11 @@ test('real Chrome: community metadata remains text through language, filter and 
     }
   } finally {
     if (browser) await browser.close();
-    if (server) await new Promise(resolve => server.close(resolve));
-    if (fixtureServer) await new Promise(resolve => fixtureServer.close(resolve));
+    for (const s of [server, fixtureServer]) {
+      if (!s) continue;
+      s.closeAllConnections?.();
+      if (s.listening) await new Promise(resolve => s.close(resolve));
+    }
     fixture.close();
   }
 });

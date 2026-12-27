@@ -1,0 +1,34 @@
+flowchart LR
+  subgraph client["Storefront & API"]
+    cart["Cart Submit"]
+    order_api["Order API"]
+    confirm["Order Confirmed"]
+    cancel["Order Cancelled"]
+  end
+  subgraph payments["Payment & Risk"]
+    idemp["Idempotency Check"]
+    fraud["Fraud Screen"]
+    gateway["Payment Gateway"]
+    ledger["Order Ledger"]
+  end
+  subgraph recovery["Retry & Recovery"]
+    retry_q["Retry Queue"]
+    backoff["Backoff Worker"]
+    manual["Manual Review"]
+    dlq["Dead Letter Queue"]
+  end
+  cart -->|submit order| order_api
+  order_api -->|check key| idemp
+  idemp -->|new key| fraud
+  idemp -.->|duplicate ok| confirm
+  fraud -->|low risk| gateway
+  fraud -->|high risk| manual
+  gateway -->|captured| ledger
+  ledger -->|paid| confirm
+  gateway -->|timeout| retry_q
+  retry_q -->|schedule| backoff
+  backoff -.->|retry charge| gateway
+  backoff -->|exhausted| dlq
+  manual -.->|approved| gateway
+  manual -->|rejected| cancel
+  dlq -->|abort order| cancel

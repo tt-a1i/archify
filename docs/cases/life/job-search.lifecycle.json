@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "diagram_type": "lifecycle",
   "meta": {
     "title": "Where Each Job Application Stands",
@@ -7,7 +7,16 @@
     "quality_profile": "showcase",
     "output": "job-search.lifecycle.html"
   },
-  "lanes": [
+  "mainPath": [
+    "saved",
+    "applied",
+    "screen",
+    "interviews",
+    "deciding",
+    "offer",
+    "accepted"
+  ],
+  "groups": [
     {
       "id": "main",
       "label": "Application path"
@@ -27,9 +36,7 @@
       "type": "start",
       "label": "Saved",
       "sublabel": "role bookmarked",
-      "lane": "main",
-      "col": 0,
-      "step": "01",
+      "group": "main",
       "icon": "flag"
     },
     {
@@ -37,19 +44,15 @@
       "type": "active",
       "label": "Applied",
       "sublabel": "r\u00e9sum\u00e9 sent",
-      "lane": "main",
-      "col": 1,
-      "step": "02",
+      "group": "main",
       "icon": "briefcase"
     },
     {
       "id": "screen",
       "type": "decision",
-      "label": "Screen Call",
-      "sublabel": "30 min recruiter",
-      "lane": "main",
-      "col": 2,
-      "step": "03",
+      "label": "Recruiter Call",
+      "sublabel": "30 minutes",
+      "group": "main",
       "icon": "person"
     },
     {
@@ -57,9 +60,7 @@
       "type": "active",
       "label": "Interviews",
       "sublabel": "3 rounds",
-      "lane": "main",
-      "col": 3,
-      "step": "04",
+      "group": "main",
       "icon": "calendar"
     },
     {
@@ -67,17 +68,14 @@
       "type": "success",
       "label": "Offer",
       "sublabel": "negotiate terms",
-      "lane": "main",
-      "col": 4,
-      "step": "05"
+      "group": "main"
     },
     {
       "id": "silent",
       "type": "waiting",
       "label": "No Reply",
       "sublabel": "2 weeks quiet",
-      "lane": "waiting",
-      "col": 1,
+      "group": "waiting",
       "icon": "clock"
     },
     {
@@ -85,8 +83,7 @@
       "type": "waiting",
       "label": "Deciding",
       "sublabel": "after final round",
-      "lane": "waiting",
-      "col": 3,
+      "group": "waiting",
       "icon": "clock"
     },
     {
@@ -94,16 +91,14 @@
       "type": "failure",
       "label": "Rejected",
       "sublabel": "keep the notes",
-      "lane": "terminal",
-      "col": 2
+      "group": "terminal"
     },
     {
       "id": "accepted",
       "type": "success",
       "label": "Accepted",
       "sublabel": "start date set",
-      "lane": "terminal",
-      "col": 4
+      "group": "terminal"
     }
   ],
   "transitions": [
@@ -165,7 +160,7 @@
       "dot": "emerald",
       "title": "The Path",
       "items": [
-        "Five steps from a saved posting to an offer",
+        "Track the application from a saved posting to a signed offer",
         "Each application sits in exactly one state"
       ]
     },
@@ -173,8 +168,8 @@
       "dot": "amber",
       "title": "Waiting Is a State",
       "items": [
-        "Two quiet weeks after applying means follow up, not give up",
-        "After the final round the decision is theirs; track it, don't refresh"
+        "Follow up after two weeks without a reply",
+        "After the final round, track when the employer expects to decide"
       ]
     },
     {

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { runFast } from './helpers/cli.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const architectureExample = path.join(skillRoot, 'examples', 'web-app.architecture.json');
 const workflowFixture = path.join(
   __dirname,
@@ -40,7 +39,7 @@ function writeDocumentWithoutValidOutput(directory, name, source, output = undef
 }
 
 function run(args, cwd, { env = process.env } = {}) {
-  return spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', env });
+  return runFast(args, { cwd, env });
 }
 
 function jsonOutput(result) {
@@ -51,7 +50,7 @@ function jsonOutput(result) {
   return JSON.parse(result.stdout);
 }
 
-test('validate checks authored output even though its verification artifact uses a staging path', t => {
+test('validate checks authored output even though its verification artifact uses a staging path', async t => {
   const directory = workspace(t);
   const invalidOutputs = [
     { output: '', code: 'output/meta-path-syntax' },
@@ -63,7 +62,7 @@ test('validate checks authored output even though its verification artifact uses
 
   for (const [index, { output, code }] of invalidOutputs.entries()) {
     const input = writeDocument(directory, `invalid-${index}.architecture.json`, architectureExample, output);
-    const result = run(['validate', 'architecture', input, '--json'], directory);
+    const result = await run(['validate', 'architecture', input, '--json'], directory);
     assert.equal(result.status, 1, result.stderr || result.stdout);
     const failure = jsonOutput(result);
     assert.equal(failure.ok, false);
@@ -79,13 +78,13 @@ test('validate checks authored output even though its verification artifact uses
     architectureExample,
     'reports/diagram.html',
   );
-  const result = run(['validate', 'architecture', valid, '--json'], directory);
+  const result = await run(['validate', 'architecture', valid, '--json'], directory);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(jsonOutput(result).ok, true);
   assert.equal(fs.existsSync(path.join(directory, 'reports')), false);
 });
 
-test('an explicit CLI output does not hide an invalid durable authored output', t => {
+test('an explicit CLI output does not hide an invalid durable authored output', async t => {
   const directory = workspace(t);
   const input = writeDocument(
     directory,
@@ -95,14 +94,14 @@ test('an explicit CLI output does not hide an invalid durable authored output', 
   );
   const override = path.join(directory, 'override.html');
 
-  const result = run(['render', 'architecture', input, override], directory);
+  const result = await run(['render', 'architecture', input, override], directory);
 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.match(result.stderr, /output\/meta-path-syntax/);
   assert.equal(fs.existsSync(override), false);
 });
 
-test('validate rejects an invalid durable output before allocating temporary staging', t => {
+test('validate rejects an invalid durable output before allocating temporary staging', async t => {
   const directory = workspace(t);
   const input = writeDocument(
     directory,
@@ -111,7 +110,7 @@ test('validate rejects an invalid durable output before allocating temporary sta
     'reports\\diagram.html',
   );
   const unavailableTemp = path.join(directory, 'missing-temporary-root');
-  const result = run(['validate', 'architecture', input, '--json'], directory, {
+  const result = await run(['validate', 'architecture', input, '--json'], directory, {
     env: {
       ...process.env,
       TMPDIR: unavailableTemp,
@@ -146,7 +145,7 @@ for (const boundary of [
     },
   },
 ]) {
-  test(`every command rejects durable meta.output that ${boundary.label}, even with a CLI target`, t => {
+  test(`every command rejects durable meta.output that ${boundary.label}, even with a CLI target`, async t => {
     const directory = workspace(t);
     const outside = path.join(directory, '..', `${path.basename(directory)}-outside`);
     fs.mkdirSync(outside);
@@ -181,7 +180,7 @@ for (const boundary of [
     ];
 
     for (const [command, args] of commands) {
-      const result = run(args, directory);
+      const result = await run(args, directory);
       assert.equal(result.status, 1, `${command}: ${result.stderr || result.stdout}`);
       assert.match(`${result.stdout}\n${result.stderr}`, boundary.expected, command);
       assert.equal(fs.existsSync(explicitDirectory), false, `${command} created its CLI target directory`);
@@ -191,7 +190,7 @@ for (const boundary of [
 }
 
 for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
-  test(`all artifact commands reject ${label} durable meta.output before creating outputs`, t => {
+  test(`all artifact commands reject ${label} durable meta.output before creating outputs`, async t => {
     const directory = workspace(t);
     const input = writeDocumentWithoutValidOutput(
       directory,
@@ -208,7 +207,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
         : command === 'deliver'
           ? [command, 'architecture', input, artifact, '--json']
           : [command, 'architecture', input, artifact];
-      const result = run(args, directory);
+      const result = await run(args, directory);
       assert.equal(result.status, 1, `${command}: ${result.stderr || result.stdout}`);
       assert.equal(fs.existsSync(commandDirectory), false, `${command} created its output directory`);
       assert.equal(
@@ -219,7 +218,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
     }
   });
 
-  test(`compare and preview reject ${label} durable meta.output before creating outputs`, t => {
+  test(`compare and preview reject ${label} durable meta.output before creating outputs`, async t => {
     const directory = workspace(t);
     const input = writeDocumentWithoutValidOutput(
       directory,
@@ -235,7 +234,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
     );
 
     const compareDirectory = path.join(directory, 'compare');
-    const compare = run([
+    const compare = await run([
       'compare', 'architecture', input, peer, path.join(compareDirectory, 'delta.html'), '--json',
     ], directory);
     assert.equal(compare.status, 1, compare.stderr || compare.stdout);
@@ -243,7 +242,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
     assert.equal(fs.existsSync(compareDirectory), false, 'compare created its output directory');
 
     const previewDirectory = path.join(directory, 'preview');
-    const preview = run([
+    const preview = await run([
       'preview', 'architecture', input, path.join(previewDirectory, 'diagram.html'), '--no-open',
     ], directory);
     assert.equal(preview.status, 1, preview.stderr || preview.stdout);
@@ -251,7 +250,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
     assert.equal(fs.existsSync(previewDirectory), false, 'preview created its output directory');
   });
 
-  test(`migration rejects ${label} durable meta.output before creating its destination`, t => {
+  test(`migration rejects ${label} durable meta.output before creating its destination`, async t => {
     const directory = workspace(t);
     const source = writeDocumentWithoutValidOutput(
       directory,
@@ -261,7 +260,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
     );
     const destinationDirectory = path.join(directory, 'migration');
     const destination = path.join(destinationDirectory, 'migrated.workflow.json');
-    const result = run([
+    const result = await run([
       'migrate', 'workflow', source, destination, '--to-schema', '2', '--json',
     ], directory);
     assert.equal(result.status, 1, result.stderr || result.stdout);
@@ -273,7 +272,7 @@ for (const [label, output] of [['missing', undefined], ['non-string', 42]]) {
   });
 }
 
-test('migration rejects a non-portable authored output without mutating its destination', t => {
+test('migration rejects a non-portable authored output without mutating its destination', async t => {
   const directory = workspace(t);
   const source = writeDocument(
     directory,
@@ -286,7 +285,7 @@ test('migration rejects a non-portable authored output without mutating its dest
   const sentinel = Buffer.from('destination sentinel\n');
   fs.writeFileSync(destination, sentinel);
 
-  const result = run([
+  const result = await run([
     'migrate', 'workflow', source, destination, '--to-schema', '2', '--json',
   ], directory);
 
@@ -301,7 +300,7 @@ test('migration rejects a non-portable authored output without mutating its dest
   assert.equal(failure.diagnostics[0].subject.path, '/meta/output');
 });
 
-test('migration preserves a portable authored output and remains byte-idempotent', t => {
+test('migration preserves a portable authored output and remains byte-idempotent', async t => {
   const directory = workspace(t);
   const source = writeDocument(
     directory,
@@ -312,13 +311,13 @@ test('migration preserves a portable authored output and remains byte-idempotent
   const firstDestination = path.join(directory, 'first.workflow.json');
   const secondDestination = path.join(directory, 'second.workflow.json');
 
-  const first = run([
+  const first = await run([
     'migrate', 'workflow', source, firstDestination, '--to-schema', '2', '--json',
   ], directory);
   assert.equal(first.status, 0, first.stderr || first.stdout);
   assert.equal(JSON.parse(fs.readFileSync(firstDestination, 'utf8')).meta.output, 'reports/diagram.html');
 
-  const second = run([
+  const second = await run([
     'migrate', 'workflow', firstDestination, secondDestination, '--to-schema', '2', '--json',
   ], directory);
   assert.equal(second.status, 0, second.stderr || second.stdout);

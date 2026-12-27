@@ -1,0 +1,30 @@
+{
+  "name": "archify-clickup",
+  "type": "wrapper",
+  "summary": {
+    "en": "Turns saved ClickUp status snapshots into an offline dashboard, a process map and an Archify Explainer briefing.",
+    "zh": "将保存的 ClickUp 状态快照转换为离线仪表板、流程图和 Archify Explainer 简报。"
+  },
+  "author": {
+    "name": "Escalle 3D",
+    "url": "https://www.escalle3d.com/"
+  },
+  "repository": "https://github.com/escalle3d/archify-clickup",
+  "archify": "3.3.5",
+  "schemaVersions": [1],
+  "tags": ["clickup", "project-review", "process-mining", "explainer", "offline"],
+  "evidence": [
+    {
+      "label": "30-second demo on synthetic data",
+      "url": "https://youtu.be/m2rVSXNbFk4"
+    },
+    {
+      "label": "Synthetic example: dashboard, process map and briefing",
+      "url": "https://github.com/escalle3d/archify-clickup/tree/main/evidence"
+    },
+    {
+      "label": "Verification receipt (checks.json with SHA-256 digests)",
+      "url": "https://github.com/escalle3d/archify-clickup/blob/main/evidence/checks.json"
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "id": "oauth2-pkce-sequence",
+  "title": "OAuth 2.0 PKCE Flow",
+  "description": "Authorization code flow with PKCE challenge verification for a public single-page application.",
+  "diagramFamily": "sequence",
+  "difficulty": "medium",
+  "nodes": [
+    {
+      "id": "user",
+      "label": "User Browser"
+    },
+    {
+      "id": "spa",
+      "label": "Web SPA"
+    },
+    {
+      "id": "auth",
+      "label": "Auth Server"
+    },
+    {
+      "id": "token",
+      "label": "Token Endpoint"
+    },
+    {
+      "id": "api",
+      "label": "Resource API"
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "spa",
+      "label": "click sign in"
+    },
+    {
+      "from": "spa",
+      "to": "auth",
+      "label": "authorize + challenge"
+    },
+    {
+      "from": "auth",
+      "to": "user",
+      "label": "login consent"
+    },
+    {
+      "from": "user",
+      "to": "auth",
+      "label": "approve scopes"
+    },
+    {
+      "from": "auth",
+      "to": "spa",
+      "label": "auth code"
+    },
+    {
+      "from": "spa",
+      "to": "token",
+      "label": "code + verifier"
+    },
+    {
+      "from": "token",
+      "to": "spa",
+      "label": "access + id JWT"
+    },
+    {
+      "from": "spa",
+      "to": "api",
+      "label": "Bearer JWT"
+    },
+    {
+      "from": "api",
+      "to": "spa",
+      "label": "200 profile JSON"
+    },
+    {
+      "from": "spa",
+      "to": "user",
+      "label": "render session"
+    }
+  ]
+}

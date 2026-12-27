@@ -101,6 +101,9 @@
     .hero-stars:hover { color:var(--text); }
     .stars-count { font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); }
     .hero-stars .stars-count::before { display:none; }
+    .hero-edit-pill { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.55rem; margin-top:1.15rem; padding:.38rem .85rem; border:1px solid var(--line-hi); border-radius:999px; background:rgba(var(--fg-rgb),.035); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); color:var(--text-2); font-size:.8125rem; line-height:1.35; text-decoration:none; transition:border-color .2s var(--ease-out),color .2s var(--ease-out),background .2s var(--ease-out); }
+    .hero-edit-pill kbd { min-width:auto; padding:1px 6px; font-size:.6875rem; border-bottom-width:1px; color:var(--accent-text); }
+    .hero-edit-pill:hover { border-color:rgba(var(--accent-rgb),.55); background:var(--accent-soft); color:var(--text); }
 
     /* ══════════════════════════════════════
        STAGE — pinned live artifact window; scroll drives the camera beats.
@@ -470,6 +473,7 @@
       .hero-actions .btn { width:100%; }
       .hero-copy { width:100%; min-width:0; }
       .hero-eyebrow { white-space:normal; flex-wrap:wrap; justify-content:center; max-width:100%; }
+      .hero-edit-pill { max-width:100%; border-radius:12px; padding:.45rem .75rem; font-size:.75rem; }
       .cmd-chip { justify-content:center; flex-wrap:wrap; padding:.5rem .4rem; font-size:.75rem; }
       .stage { height:320svh; margin-top:0; }
       .stage-pin { padding:calc(var(--nav-h) + .5rem) .75rem .75rem; align-items:flex-start; }

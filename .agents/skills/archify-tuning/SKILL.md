@@ -7,65 +7,49 @@ metadata:
 
 # Archify Tuning
 
-Users describe a system and an agent authors the diagram. Optimize that complete journey, from understanding the source to delivering a usable artifact. Keep this priority:
+Users describe a system and an agent authors the diagram. Optimize that complete journey in strict priority order:
 
-1. **Accurate**: facts, relationships, directions, conditions, ownership and sources match the system.
-2. **Readable and attractive**: a clear reading path, distinguishable connections, legible text and balanced composition.
+1. **Accurate**: relationships, directions, conditions, ownership and failure outcomes match executable source paths.
+2. **Readable and attractive**: a clear entry and reading path, distinguishable connections, legible text and balanced composition.
 3. **Efficient**: short complete delivery time, few failed repairs and little repeated work.
 
-**Tests and validators serve these outcomes and are themselves candidates for improvement.** A passing check does not establish a good diagram; a failing check can expose an unsuitable rule. Judge the artifact and authoring experience before choosing what to change.
+> **Challenge this skill, its tests and its rules.** Treat tests, validators, scripts, prior lessons and this Skill itself as **challengeable working baselines, not dogma**. If source code or measured evidence convinces you that any rule, gate, step or assumption here is unreasonable, outdated for a newer model, or more complex than the value it delivers, **do not follow it blindly**: tell the user directly what looks wrong, present the concrete evidence and propose a simpler or better alternative.
 
-## Product requirements and adjustable rules
+## Product invariants and adjustable rules
 
-- Protect source facts and supported user behavior. First drafts can be wrong: retain originals and record source-backed corrections or additions. Counts of deleted elements flag a semantic review; they do not decide whether an edit is correct.
-- Treat spacing, preferred direction, bend counts and single-screen fit as design strategies to assess in context. An extra bend or readable scrolling can improve the whole diagram. Preserve explicit geometry and supported contracts unless an agreed change covers them.
-- Before repairing a failed check, identify the user harm it is meant to prevent and whether that harm is present. For an unsuitable rule, revise its scope, threshold or severity; update or retire obsolete tests with the rationale and actual before/after evidence. Keep the original failure visible. Changing an expected value alone proves no benefit.
-- Early diagnostics and browser checks should agree where they measure the same requirement and state their different scopes elsewhere. Neither is an unquestionable oracle. Taste that cannot be judged reliably can remain advice or visual review instead of a hard failure.
-
-## Measures
-
-| Role | Measure | Evidence |
-|---|---|---|
-| Outcome | Accurate, visually acceptable final delivery | Source audit and actual screenshots; separate machine pass from visual acceptance |
-| Outcome | Complete elapsed time, failed repairs and repeated work | Timed trace from task start through reading, first draft, repairs, viewing and delivery |
-| Process | First-draft quality and time to first usable result | Preserve the first attempt, every failure and the last verified usable artifact |
-| Regression | Fixed-input pass/fail and changed output | `replay.mjs`, affected tests and visual comparisons; render pass excludes finalize/browser acceptance |
-| Diagnostic | Bends, crossings, route length, text size and CLI time | Explain an observed benefit or tradeoff; none is a substitute for whole-diagram quality |
-
-Report delivered outcomes and failed/unfinished tasks separately. A failed run ending sooner is not a speed gain. Keep synthetic regressions separate from the frozen first-draft denominator; additions to the corpus form a versioned cohort. Repaired drafts never replace their original benchmark entries.
+- **Protect source facts and explicit user geometry.** Never shrink text below legibility, drop elements or rewrite authored pins/contracts to pass a check. First drafts can still be factually wrong: keep originals and record source-backed corrections separately.
+- **Separate mechanical pass from factual and visual quality.** Passing `finalize` or citation checks only proves syntax and line existence, not that an arrow's condition or direction matches the code, nor that a desktop reader can follow the chart.
+- **Optimize for reading, not proxy metrics.** Avoid viewport clipping, exterior wall escapes, full-perimeter lassos, false junctions and meaningless card-width jitter. Allow reachable scrolling, necessary wrapping or an occasional harmless local crossing when avoiding it worsens the whole graph.
+- **Stop after green when no concrete harm remains.** Preserve the first draft, every failure and the last verified usable artifact. Keep editing only for a specific factual or visual harm; if a revision regresses, revert to the last usable output.
 
 ## Setup
 
-- **Tuning home**: `$ARCHIFY_TUNING_HOME`, default `~/.local/share/archify-tuning`. It holds `journal.md`, `bench/`, `rounds/` and `replays/`. It stays outside the repository because drafts carry content from source projects, which may be private: never commit it.
-- **Resume**: read the journal, available checkpoint and current goal state. Respect pauses and prior product decisions; continue an active round instead of duplicating it. Use the user's chosen diagram types; cover others when shared changes affect them.
-- **Versions**: refresh the target remote revision and record source, base and candidate identities. Use separate durable worktrees or frozen snapshots. Record remote movement without overwriting a comparison baseline or a running author's runtime.
-- **Evidence selection**: follow [Choose evidence by impact](../../../CONTRIBUTING.md#choose-evidence-by-impact). Reuse unchanged evidence with its original revision and scope.
-- **Tools**: Node 22.13 or later and Chrome or Chromium for `shots.mjs` (`ARCHIFY_CHROME` overrides discovery). The collector accepts Devin CLI history or a [normalized trace export](references/trace-export.md) from another agent. It does not read other agents' private history databases.
+- **Tuning home**: `$ARCHIFY_TUNING_HOME`, default `~/.local/share/archify-tuning`. It holds `HANDOVER.md`, `FAILURE-INDEX.md`, `bench/`, `rounds/` and `replays/` outside the repository (drafts carry source-project content and must never be committed).
+- **Resume lightly**: read the latest concise handover (`HANDOVER.md` or active round checkpoint) and relevant open counterexamples (`FAILURE-INDEX.md`). Do not read an entire multi-month `journal.md` into context unless investigating a specific historical event.
+- **Freeze revisions**: record exact source, base and candidate revisions. Use separate durable worktrees or frozen snapshots; refresh remotes only when comparing against latest or verifying integration.
 
-## Loop
+## Four-step tuning loop
 
-1. **Bound the question.** Record one user-visible problem, the hypothesis, evidence that would support or refute it, and a time/attempt budget in the journal. Rank it by frequency, harm, likely benefit and ongoing complexity. Prefer existing evidence before starting another generation.
-2. **Choose the experiment.** Use fixed JSON for renderer/rule changes, independent comparable authors for instruction or complete-flow claims, and a new project to discover problems or check transfer. For author runs, timing or screenshot comparisons, read [Experiment design](references/experiment-design.md). Discovery is not proof of improvement.
-3. **Attribute.** Read the trace and inspect the complete diagram using [Trace signals](references/trace-signals.md). Record the primary cause, contributing factors and uncertainty. Distinguish source misunderstanding, placement, routing, diagnostics, instruction usability and unsuitable acceptance rules. Reproduce with valid placement before blaming the router; a rule being documented does not establish that it is useful or easy to apply.
-4. **Change the smallest responsible scope.** Prefer a minimal reproduction before a runtime fix. Trace other callers before changing a shared path. Evaluate main-path arrangement, interacting modules, branch/merge space and return paths together with routing. Keep experimental placements on copies; an automatic route fix must honor authored pins. Add guidance only for a demonstrated information gap, then evaluate whether authors benefit.
-5. **Verify the claim.** Select affected public-behavior tests and fixed inputs; add a regression for a demonstrated runtime defect when existing coverage does not capture it. Inspect changed outputs with the same viewport and state. Investigate each changed pass/fail result: distinguish real regressions, corrected false failures and intended rule changes with evidence. Unexplained failures remain open. A local improvement must survive the complete diagram and relevant contrasting cases before adoption. Rebuild generated outputs only when their authoritative inputs changed.
-6. **Conclude and consolidate.** Record confirmed facts, rejected approaches, remaining problems and one disposition: confirmed problem, verified local fix, experimental candidate, rejected approach or candidate ready for independent review. State limits on visual, speed and generalization claims. Prepare small reviewable changes once benefits are established; separate unrelated fixes and prototypes. Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) for integration; this skill grants no push, PR, merge, release or live-install authority.
+1. **Bound one reader question.** Pick one familiar real task and one known-adversarial or contrasting case (include historical slow/failing inputs, not only passing finals). Freeze source revision, prompt, runtime, model settings, viewport (`1440×900` desktop baseline) and a stop budget. Write down 2–3 falsifiable facts that must not flip. Hold one variable fixed at a time: fix Archify when evaluating a new model; fix author conditions when evaluating Archify.
+2. **Separate fixed-input replay from fresh draws.** Use unchanged JSON across engines to isolate renderer changes; use fresh isolated draws to test guidance or a new model. First verify the 2–3 highest-risk edges (allow/deny, fallback, write conditions, qualifiers like `only`/`all`/`always`) against executable call sites, then trace main and exception paths on actual screenshots. For timing or visual protocols, read [Experiment design](references/experiment-design.md).
+3. **Subtract one thing before adding one fix.** On a copy, test turning off or deferring one legacy micro-procedure, soft gate or expensive candidate first. If accuracy, readability and unique rescue cases hold, remove or simplify it instead of layering more rules. When a real regression or gap remains, attribute it to one responsible layer using [Trace signals](references/trace-signals.md) (author understanding, evidence, placement, routing, gate or delivery), preserve previously legal layouts, and make the smallest structural fix. Stop when there is no new causal evidence.
+4. **Verify transfer and hand over in one line.** Add an unseen project or topology only when claiming generalization, or a different model tier when claiming broad model support; once inspected and tuned against, move a case into the dev set. Record one concise handover line: *revision, input class, verified gain, tradeoff and what evidence would refute it*. Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) for integration; this skill grants no push, PR, merge, release or live-install authority.
 
-### When to stop an experiment
+### When to stop
 
-- At the budget limit, record the result and remaining uncertainty. Extend only for a concrete new hypothesis and a fresh bounded test.
-- Stop or change focus when attempts repeat without new causal evidence, depend on project-specific coordinate search, improve selected lines while worsening the whole graph, or add complexity disproportionate to the benefit.
-- Preserve the last verified artifact separately from an unsuccessful experiment. Ending an experiment does not complete the overall goal. Consolidate useful fixes before accumulating another batch.
+- Stop at the budget limit and record remaining uncertainty; extend only for a concrete new hypothesis and bounded test.
+- Stop or pivot when fixes repeat without new causal evidence, rely on case-specific geometry tweaks, improve one edge while harming the whole diagram, or add complexity disproportionate to the gain.
 
-## Tools and reporting
+## Tools
 
-Run from the repository root; these tools supply evidence for the selected experiment, not a mandatory sequence every round. `round`, `collect` and `replay` print usage with no arguments.
+Use only the tools needed for the current claim (run with no arguments for usage; Node 22.13+ and Chrome/Chromium via `ARCHIFY_CHROME` for screenshots):
 
 | Need | Command |
 |---|---|
-| Fixed-input comparison | `node .agents/skills/archify-tuning/scripts/replay.mjs --base <base>/archify` |
-| Prepare author tasks | `node .agents/skills/archify-tuning/scripts/round.mjs <project-path> --types <selected-types> --archify <frozen-runtime>/archify` |
-| Collect traces and content-change signals | `node .agents/skills/archify-tuning/scripts/collect.mjs <round> --dump` (add `--trace-export <file.json>` outside Devin) |
-| Initial light-theme image comparison | `node .agents/skills/archify-tuning/scripts/shots.mjs <replay-dir> --height 900` |
+| Offline fixed-input diff (layout-only when `--strip-evidence`) | `node .agents/skills/archify-tuning/scripts/replay.mjs --base <base>/archify [--bench <dir>] [--strip-evidence]` |
+| Full cross-version corpus replay (optional `--repo-root` & browser) | `node scripts/replay-corpus.mjs` |
+| Prepare explicit author prompts (`--types` required) | `node .agents/skills/archify-tuning/scripts/round.mjs <project-path> --types <t1,t2> [--question "<question>"]` |
+| Collect traces & first drafts (`--trace-export` optional) | `node .agents/skills/archify-tuning/scripts/collect.mjs <round> [--trace-export <file.json>] --dump` |
+| Side-by-side desktop PNGs for changed/flipped renders | `node .agents/skills/archify-tuning/scripts/shots.mjs <replay-dir> --height 900` |
 
-The collector does not establish semantic correctness or complete elapsed time; supplement it with source review and timing records. Preserve failure logs and unknown outcomes. Diagnostics should name the affected element and a verified repair, or explain why no repair was found. Keep authoring guidance concise and reachable in required reads; avoid accumulating advice that has no observed benefit.
+Always report delivered outcomes, failed/unfinished tasks and stripped checks separately. A failing run ending faster is not a speed gain.

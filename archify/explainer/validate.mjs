@@ -2,10 +2,11 @@ import { explainer as validateGenerated } from '../renderers/shared/generated-va
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
 import { NODE_COLLECTIONS } from '../renderers/shared/node-collections.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
-import { parseInline } from './inline.mjs';
+import { isSafeRelativeLink, parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { compileExplainerChart } from './charts.mjs';
+import { chartSeriesPlan } from './chart-series.mjs';
 import { inlineDiagramDiagnostic, shorthandLineFor } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -45,6 +46,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     });
     if (malformed.length) return { ok: false, diagnostics: malformed };
   }
+  const allowRelativeLinks = document?.meta?.allow_relative_links === true;
   if(!validateGenerated(document)) {
     const seen=new Set();
     for(const error of validateGenerated.errors||[]) {
@@ -137,7 +139,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
   function text(value,pointer,component,panelId) {
     if(typeof value!=='string')return;
     const where=location(pointer,component,panelId);
-    const parsed=parseInline(value,{...where,input:inputPath});diagnostics.push(...parsed.diagnostics.map(entry=>({...entry,subject:{...entry.subject,path:pointer}})));
+    const parsed=parseInline(value,{...where,input:inputPath,allowRelativeLinks});diagnostics.push(...parsed.diagnostics.map(entry=>({...entry,subject:{...entry.subject,path:pointer}})));
     const prose=tokens=>tokens.map(token=>token.type==='code'?'':token.children?prose(token.children):token.type==='link'?token.label:token.value||'').join('');
     if(component!=='source')entries.push({text:prose(parsed.tokens),raw:value,pointer,line:where.line,component,...(panelId?{panelId}:{})});
     for(const ref of parsed.references) {
@@ -153,7 +155,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
   for(const [si,source]of document.sources.entries()) {
     const pointer=`/sources/${si}`;text(source.title,`${pointer}/title`,'source');
     if(source.lines&&source.lines[1]<source.lines[0])fail('source-lines',`${pointer}/lines`,'source','The repository line range must be ordered.','lines=10:20');
-    if(source.url) {let url;try{url=new URL(source.url);}catch{}if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||/[\u0000-\u0020\u007f]/u.test(source.url))fail('source-url',`${pointer}/url`,'source','Source URLs must be credential-free HTTP(S) links.','url=https://example.com/docs');}
+    if(source.url) {let url;try{url=new URL(source.url);}catch{}const safeWeb=url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&!/[\u0000-\u0020\u007f]/u.test(source.url);const safeLocal=allowRelativeLinks&&isSafeRelativeLink(source.url);if(!safeWeb&&!safeLocal)fail('source-url',`${pointer}/url`,'source',allowRelativeLinks?'Source URLs must be credential-free HTTP(S) links or safe relative .html/.md/.svg paths.':'Source URLs must be credential-free HTTP(S) links.',allowRelativeLinks?'url=./subpage.html':'url=https://example.com/docs');}
   }
   for(const [pi,panel]of document.panels.entries()) {
     const pp=`/panels/${pi}`;text(panel.title,`${pp}/title`,'panel',panel.id);
@@ -162,6 +164,10 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
       if(component==='diff')diagnostics.push(...parseExplainerDiff(block.text,{...location(`${bp}/text`,component,panel.id),input:inputPath}).diagnostics);
       if(component==='chart'&&(block.text===undefined)===(block.data===undefined))fail('chart',`${bp}`,component,'A chart has either fence text or a data file, not both or neither.','@chart type=bar data=latency.csv x=day y=p99',panel.id);
       if(component==='chart'&&block.text!==undefined){const chart=compileExplainerChart(block.text);if(chart.error){const before=diagnostics.length;fail('chart',`${bp}/text`,component,chart.error,chart.example,panel.id);if(chart.line>0)diagnostics[before].subject.line+=chart.line-1;}}
+      if(component==='chart'&&block.data){
+        const plan=chartSeriesPlan({kind:block.data.kind,y:block.data.y,orientation:block.data.orientation,series:block.data.series});
+        if(!plan.ok)fail(plan.code,`${bp}/data/${plan.code==='chart-orientation'?'orientation':'series'}`,component,plan.message,plan.example,panel.id);
+      }
       for(const key of ['text','title','label','note','caption','alt'])if(!['diff','snippet','chart'].includes(component)||key!=='text')text(block[key],`${bp}/${key}`,component,panel.id);
       if(component==='list')block.items.forEach((item,i)=>text(item,`${bp}/items/${i}`,component,panel.id));
       if(component==='facts')block.entries.forEach((item,i)=>{text(item.key,`${bp}/entries/${i}/key`,component,panel.id);text(item.value,`${bp}/entries/${i}/value`,component,panel.id);});

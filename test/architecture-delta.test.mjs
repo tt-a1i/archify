@@ -1,3 +1,4 @@
+import { runFast } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -6,9 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import Ajv2020 from 'ajv/dist/2020.js';
 import {
   ArchitectureDeltaError,
   architectureDeltaChangeRows,
+  canonicalArchitecture,
   canonicalArchitectureJson,
   compareArchitecture,
   renderArchitectureDeltaHtml,
@@ -26,7 +29,6 @@ const checkedReceipt = path.resolve(skillRoot, '../examples/checkout-platform-de
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-delta-'));
 
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const run = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: skillRoot, encoding: 'utf8' });
 
 function git(repo, ...args) {
   return execFileSync('git', ['-C', repo, ...args], {
@@ -89,7 +91,7 @@ const renderDelta = (receipt) => renderArchitectureDeltaHtml({
   headSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   baseHtml: '<!doctype html><title>Before</title>',
   headHtml: '<!doctype html><title>After</title>',
-  artifactCss: '',
+  artifactCss: ':root{--archify-test:1}',
 });
 
 test('architecture compare classifies authored facts separately from geometry and presentation', () => {
@@ -171,7 +173,7 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-buyer' },
       groups: {
         semantic: { type: 'frontend', label: 'Customers', sublabel: 'Web', tag: 'Public', brand: 'redis', icon: 'none',
-          explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
+          detail: 'Orders require approval.', explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
         evidence: { sources: [{ path: 'src/buyers.js' }] },
         geometry: { row: 1, col: 1, pos: [50, 250], size: [130, 60] },
       },
@@ -181,14 +183,15 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-request' },
       groups: {
         topology: { from: 'checkout', to: 'orders' },
-        semantic: { label: 'Web request', variant: 'muted', change: 'modified', emphasis: true },
+        evidence: { citations: [{ path: 'src/checkout.js', line: 6 }] },
+        semantic: { label: 'Web request', detail: 'Only when the cart is ready.', variant: 'muted', change: 'modified', emphasis: true },
         geometry: { fromSide: 'right', toSide: 'left', route: 'straight', via: [[180, 260]], labelAt: [190, 260],
           labelDx: 10, labelDy: 10, labelSegment: 0, width: 3 },
       },
-      statuses: { topology: 'changed', semantic: 'changed', geometry: 'rerouted' },
+      statuses: { topology: 'changed', semantic: 'changed', evidence: 'evidence-changed', geometry: 'rerouted' },
     },
     boundaries: {
-      keys: { kind: 'security-group', label: 'Primary region' },
+      keys: { id: 'edge-vpc', kind: 'security-group', label: 'Primary region' },
       groups: { scope: { wraps: ['edge'] }, geometry: { pad: 25 }, semantic: { change: 'modified', emphasis: true } },
       statuses: { scope: 'changed', geometry: 'geometry-changed', semantic: 'changed' },
     },
@@ -206,6 +209,11 @@ test('the Architecture comparison accounts for every schema field', () => {
       for (const [field, value] of Object.entries(fields)) {
         const head = structuredClone(base);
         head[collection][0][field] = value;
+        assert.equal(canonicalArchitectureJson(head) === canonicalArchitectureJson(base), group === 'geometry',
+          `semantic hash input for ${collection}.${field}`);
+        const rendered = canonicalArchitecture(head)[collection].find(item => collection === 'boundaries'
+          ? item.label === head.boundaries[0].label : item.id === head[collection][0].id);
+        assert.deepEqual(rendered[field], value, `render input for ${collection}.${field}`);
         const changes = compareArchitecture(base, head).changes[collection];
         assert.equal(changes.length, 1, `${collection}.${field}`);
         const { key, id, status, classifications, changedFields } = changes[0];
@@ -219,16 +227,21 @@ test('the Architecture comparison accounts for every schema field', () => {
   const metaPresentation = {
     title: 'Updated title', locale: 'en', translations: { 'meta.title': 'Title' }, subtitle: 'Overview', animation: 'trace',
     visual_preset: 'blueprint', feedback_links: false, quality_profile: 'showcase', parentHref: 'parent.html',
-    engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
+    return: { href: 'https://example.com/' }, engineering_profile: 'deployment-ownership', legend: { entries: { backend: { visible: false } } }, viewBox: [0, 0, 1200, 800],
   };
   const provenance = { repository: { url: 'https://github.com/example/checkout', revision: 'a'.repeat(40) } };
   const ignoredMeta = { output: 'renamed.html', views: [] }; // Output path and retired guided views.
   assert.deepEqual([metaPresentation, provenance, ignoredMeta].flatMap(Object.keys).sort(), Object.keys(properties.meta.properties).sort());
   for (const [fields, presentationChanged, provenanceChanged] of [[metaPresentation, true, false], [provenance, false, true], [ignoredMeta, false, false]]) {
     for (const [field, value] of Object.entries(fields)) {
-      const { summary } = compareArchitecture(base, { ...base, meta: { ...base.meta, [field]: value } });
+      const head = { ...base, meta: { ...base.meta, [field]: value } };
+      const { summary } = compareArchitecture(base, head);
       assert.equal(summary.presentationChanged, presentationChanged, `meta.${field}`);
       assert.equal(summary.provenanceChanged, provenanceChanged, `meta.${field}`);
+      if (field === 'viewBox') {
+        assert.equal(canonicalArchitectureJson(head), canonicalArchitectureJson(base));
+        assert.deepEqual(canonicalArchitecture(head).meta.viewBox, value);
+      }
     }
   }
 
@@ -236,8 +249,153 @@ test('the Architecture comparison accounts for every schema field', () => {
   const shape = ['schema_version', 'diagram_type']; // Checked before comparing entities.
   assert.deepEqual([...shape, 'meta', ...Object.keys(entities), ...Object.keys(topLevelPresentation)].sort(), Object.keys(properties).sort());
   for (const [field, value] of Object.entries(topLevelPresentation)) {
-    assert.equal(compareArchitecture(base, { ...base, [field]: value }).summary.presentationChanged, true, field);
+    const head = { ...base, [field]: value };
+    assert.equal(compareArchitecture(base, head).summary.presentationChanged, true, field);
+    assert.equal(canonicalArchitectureJson(head) === canonicalArchitectureJson(base), field === 'layout', field);
+    assert.deepEqual(canonicalArchitecture(head)[field], value);
   }
+});
+
+test('boundary ids validate, sort independently of labels, and identify renamed boundaries', () => {
+  const validate = new Ajv2020({ strict: true })
+    .addSchema(read(path.join(skillRoot, 'schemas/common.schema.json')))
+    .compile(read(path.join(skillRoot, 'schemas/architecture.schema.json')));
+  const base = read(baseFixture);
+  assert.ok(validate(base));
+  base.boundaries[0].id = 'edge-vpc';
+  base.boundaries[1].id = 'checkout-zone';
+  assert.ok(validate(base), JSON.stringify(validate.errors));
+  assert.deepEqual(canonicalArchitecture(base).boundaries.map(item => item.id), ['checkout-zone', 'edge-vpc']);
+  const head = structuredClone(base);
+  head.boundaries[0].label = 'New region';
+  const receipt = compareArchitecture(base, head);
+  assert.deepEqual(receipt.summary.boundaries, { added: 0, removed: 0, changed: 1, geometryChanged: 0 });
+  const [change] = receipt.changes.boundaries;
+  assert.equal(change.key, 'edge-vpc');
+  assert.equal(change.status, 'changed');
+  assert.deepEqual(change.changedFields, ['/label']);
+  assert.equal(change.baseLabel, base.boundaries[0].label);
+  assert.equal(change.headLabel, head.boundaries[0].label);
+  assert.notEqual(canonicalArchitectureJson(base), canonicalArchitectureJson(head));
+
+  head.boundaries[1].id = 'edge-vpc';
+  for (const run of [() => compareArchitecture(base, head), () => canonicalArchitecture(head)]) {
+    assert.throws(run, error => error.code === 'delta/duplicate-stable-id'
+      && error.details.collection === 'boundaries' && error.details.ids.includes('edge-vpc'));
+  }
+  head.boundaries[1].id = 'invalid id';
+  assert.equal(validate(head), false);
+  assert.equal(validate.errors[0].instancePath, '/boundaries/1/id');
+});
+
+test('compare validates boundary ids and annotates renamed native frames without changing raw proof', async () => {
+  const base = read(baseFixture);
+  base.boundaries[0].id = 'edge-vpc';
+  const head = structuredClone(base);
+  head.boundaries[0].label = 'New region';
+  const inputs = [base, head].map((snapshot, index) => {
+    const file = path.join(tmp, `named-boundary-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(snapshot, null, 2));
+    return file;
+  });
+  const output = path.join(tmp, 'named-boundary.html');
+  const run = () => runFast(['compare', 'architecture', ...inputs, output, '--json']);
+  const result = await run();
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.base.rawSha256, createHash('sha256').update(fs.readFileSync(inputs[0])).digest('hex'));
+  assert.notEqual(receipt.base.semanticSha256, receipt.head.semanticSha256);
+  assert.deepEqual(receipt.changes.boundaries.map(change => change.changedFields), [['/label']]);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.match(html, /data-change-key="boundary:edge-vpc"/);
+  const delta = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)[1];
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="Production region"[^>]*data-boundary-id="edge-vpc"[^>]*data-delta-state="moved-from"/);
+  assert.match(delta, /<rect [^>]*data-composition-frame-label="New region"[^>]*data-boundary-id="edge-vpc"[^>]*data-delta-state="changed"/);
+
+  head.boundaries[0].id = 'invalid id';
+  fs.writeFileSync(inputs[1], JSON.stringify(head));
+  const invalid = await run();
+  assert.notEqual(invalid.status, 0);
+  assert.equal(JSON.parse(invalid.stdout).diagnostics[0].subject.path, '/boundaries/0/id');
+});
+
+test('compare handles duplicate-label boundaries with explicit/mixed ids and reports ambiguous anonymous keys in compare stage', async () => {
+  const diagram = (boundaries) => ({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Same-label boundaries', output: 'same-label.html' },
+    components: [
+      { id: 'a', type: 'backend', label: 'A', pos: [80, 120], size: [120, 60] },
+      { id: 'b', type: 'backend', label: 'B', pos: [360, 120], size: [120, 60] },
+    ],
+    boundaries,
+    connections: [],
+  });
+  const runPair = async (name, base, head) => {
+    const inputs = [base, head].map((snap, i) => {
+      const file = path.join(tmp, `${name}-${i}.json`);
+      fs.writeFileSync(file, JSON.stringify(snap));
+      return file;
+    });
+    const output = path.join(tmp, `${name}.html`);
+    const res = await runFast(['compare', 'architecture', ...inputs, output, '--json']);
+    return { res, output };
+  };
+
+  // Dual IDs, identical label, rename first only & rename both.
+  for (const [name, headB] of [
+    ['dual-one', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'App', wraps: ['b'] }]],
+    ['dual-both', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'Y', wraps: ['b'] }]],
+  ]) {
+    const base = diagram([{ id: 'aa', kind: 'region', label: 'App', wraps: ['a'] }, { id: 'bb', kind: 'region', label: 'App', wraps: ['b'] }]);
+    const { res } = await runPair(name, base, diagram(headB));
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.equal(JSON.parse(res.stdout).summary.boundaries.changed, name === 'dual-one' ? 1 : 2);
+  }
+
+  // Mixed ID + anonymous, identical label, rename first only & rename both.
+  for (const [name, headB, expected] of [
+    ['mixed-one', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }], { added: 0, changed: 1, removed: 0, geometryChanged: 0 }],
+    ['mixed-both', [{ id: 'aa', kind: 'region', label: 'X', wraps: ['a'] }, { kind: 'region', label: 'Y', wraps: ['b'] }], { added: 1, changed: 1, removed: 1, geometryChanged: 0 }],
+  ]) {
+    const base = diagram([{ id: 'aa', kind: 'region', label: 'App', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }]);
+    const { res } = await runPair(name, base, diagram(headB));
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.deepEqual(JSON.parse(res.stdout).summary.boundaries, expected);
+  }
+
+  // Modified badge + rename preserves balanced <g> DOM.
+  const modBase = diagram([{ id: 'app', kind: 'region', label: 'Foo', wraps: ['a'], change: 'modified' }]);
+  const modHead = diagram([{ id: 'app', kind: 'region', label: 'Bar', wraps: ['a'], change: 'modified' }]);
+  const mod = await runPair('mod-rename', modBase, modHead);
+  assert.equal(mod.res.status, 0, mod.res.stderr || mod.res.stdout);
+  const deltaSvg = fs.readFileSync(mod.output, 'utf8').match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)[1];
+  assert.equal((deltaSvg.match(/<g\b/g) || []).length, (deltaSvg.match(/<\/g>/g) || []).length);
+
+  // Duplicate explicit boundary ids rejected by native validator.
+  const dupId = diagram([{ id: 'dup', kind: 'region', label: 'One', wraps: ['a'] }, { id: 'dup', kind: 'region', label: 'Two', wraps: ['b'] }]);
+  const dupIdRes = await runPair('dup-id', dupId, dupId);
+  assert.notEqual(dupIdRes.res.status, 0);
+  assert.equal(JSON.parse(dupIdRes.res.stdout).diagnostics[0].code, 'architecture/duplicate-boundary-id');
+
+  // Explicit id "region-1" + anonymous second region get unique layout-v2 group ids.
+  const reserveFile = path.join(tmp, 'reserve-boundary.json');
+  fs.writeFileSync(reserveFile, JSON.stringify(diagram([
+    { id: 'region-1', kind: 'region', label: 'First', wraps: ['a'] },
+    { kind: 'region', label: 'Second', wraps: ['b'] },
+  ])));
+  const reserveRes = await runFast(['validate', 'architecture', reserveFile, '--layout-json', '--layout-format', 'v2']);
+  assert.equal(reserveRes.status, 0, reserveRes.stderr || reserveRes.stdout);
+  const groupIds = JSON.parse(reserveRes.stdout).groups.map(g => g.id);
+  assert.equal(new Set(groupIds).size, groupIds.length, `expected unique group ids, got ${JSON.stringify(groupIds)}`);
+
+  // Duplicate anonymous kind+label reported under stage === 'compare' (not 'artifact').
+  const ambig = diagram([{ kind: 'region', label: 'App', wraps: ['a'] }, { kind: 'region', label: 'App', wraps: ['b'] }]);
+  const ambigRes = await runPair('ambig-stage', ambig, ambig);
+  assert.notEqual(ambigRes.res.status, 0);
+  const ambigPayload = JSON.parse(ambigRes.res.stdout);
+  assert.equal(ambigPayload.stage, 'compare');
+  assert.equal(ambigPayload.diagnostics[0].code, 'delta/boundary-key-ambiguous');
 });
 
 test('canonical architecture ignores formatting, entity order, and set-like order', () => {
@@ -250,7 +408,7 @@ test('canonical architecture ignores formatting, entity order, and set-like orde
   assert.equal(canonicalArchitectureJson(reordered), canonicalArchitectureJson(original));
 });
 
-test('compare reports brand-only changes in the receipt and exact review target', () => {
+test('compare reports brand-only changes in the receipt and exact review target', async () => {
   const base = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -267,7 +425,7 @@ test('compare reports brand-only changes in the receipt and exact review target'
     fs.writeFileSync(basePath, JSON.stringify(base));
     fs.writeFileSync(headPath, JSON.stringify(head));
 
-    const result = run(['compare', 'architecture', basePath, headPath, output, '--json']);
+    const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--json']);
     assert.equal(result.status, 0, result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.summary.components.changed, 1);
@@ -279,7 +437,7 @@ test('compare reports brand-only changes in the receipt and exact review target'
   }
 });
 
-test('compare reports icon-only changes in the receipt and exact review target', () => {
+test('compare reports icon-only changes in the receipt and exact review target', async () => {
   const base = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -296,7 +454,7 @@ test('compare reports icon-only changes in the receipt and exact review target',
     fs.writeFileSync(basePath, JSON.stringify(base));
     fs.writeFileSync(headPath, JSON.stringify(head));
 
-    const result = run(['compare', 'architecture', basePath, headPath, output, '--json']);
+    const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--json']);
     assert.equal(result.status, 0, result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.summary.components.changed, 1);
@@ -308,14 +466,14 @@ test('compare reports icon-only changes in the receipt and exact review target',
   }
 });
 
-test('compare reports locale-only changes as presentation changes', () => {
+test('compare reports locale-only changes as presentation changes', async () => {
   const head = read(baseFixture);
   head.meta.locale = 'zh-CN';
   const headPath = path.join(tmp, 'locale-head.json');
   const output = path.join(tmp, 'locale-delta.html');
   fs.writeFileSync(headPath, JSON.stringify(head));
 
-  const result = run(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.summary.presentationChanged, true);
@@ -376,14 +534,14 @@ test('evidence-only component changes keep an enabled exact review contract', ()
   assert.match(runtime, /statuses: \['added', 'changed', 'evidence-changed', 'removed', 'moved'\]/);
 });
 
-test('mixed semantic and geometry component changes retain both exact forms', () => {
+test('mixed semantic and geometry component changes retain both exact forms', async () => {
   const head = read(headFixture);
   head.components.find((component) => component.id === 'queue').sublabel = 'durable queue v2';
   const headPath = path.join(tmp, 'mixed-component-head.json');
   const output = path.join(tmp, 'mixed-component-delta.html');
   fs.writeFileSync(headPath, JSON.stringify(head));
 
-  const result = run(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   const queue = receipt.changes.components.find((change) => change.id === 'queue');
@@ -394,14 +552,14 @@ test('mixed semantic and geometry component changes retain both exact forms', ()
   assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
 });
 
-test('mixed semantic and geometry relationship changes retain both exact routes', () => {
+test('mixed semantic and geometry relationship changes retain both exact routes', async () => {
   const head = read(headFixture);
   head.connections.find((connection) => connection.id === 'publish-order').label = 'accepted event';
   const headPath = path.join(tmp, 'mixed-relationship-head.json');
   const output = path.join(tmp, 'mixed-relationship-delta.html');
   fs.writeFileSync(headPath, JSON.stringify(head));
 
-  const result = run(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   const publishOrder = receipt.changes.connections.find((change) => change.id === 'publish-order');
@@ -412,7 +570,7 @@ test('mixed semantic and geometry relationship changes retain both exact routes'
   assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
 });
 
-test('baseline boundary title masks stay below current components and carry delta identity', () => {
+test('baseline boundary title masks stay below current components and carry delta identity', async () => {
   const documentAt = (pos, pad) => ({
     schema_version: 1,
     diagram_type: 'architecture',
@@ -432,8 +590,13 @@ test('baseline boundary title masks stay below current components and carry delt
   fs.writeFileSync(basePath, JSON.stringify(documentAt([250, 200], 30)));
   fs.writeFileSync(headPath, JSON.stringify(documentAt([224, 180], 40)));
 
-  const result = run(['compare', 'architecture', basePath, headPath, output, '--json']);
+  const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.base.semanticSha256, receipt.head.semanticSha256);
+  assert.notEqual(receipt.base.rawSha256, receipt.head.rawSha256);
+  assert.equal(receipt.summary.components.moved, 1);
+  assert.equal(receipt.summary.boundaries.geometryChanged, 1);
   const html = fs.readFileSync(output, 'utf8');
   const delta = html.match(/<section class="canvas" data-view="delta">([\s\S]*?)<\/section>/)?.[1] || '';
   const currentComponents = delta.indexOf('<!-- Components -->');
@@ -582,10 +745,70 @@ test('repository location representation changes stay redacted in provenance out
   assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
 });
 
-test('public compare keeps a revision-only provenance change out of graph identities', () => {
+test('public compare publishes and validates citation-only relationship changes', async () => {
+  const { root, basePath, headPath } = provenanceFixture();
+  const base = read(basePath);
+  base.components.push({ id: 'consumer', type: 'backend', label: 'Consumer', pos: [420, 100], size: [160, 80] });
+  base.connections.push({
+    id: 'call', from: 'service', to: 'consumer', label: 'Call', citations: [{ path: 'src/service.js' }],
+  });
+  const head = structuredClone(base);
+  head.connections[0].citations[0].line = 1;
+  fs.writeFileSync(basePath, JSON.stringify(base));
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const output = path.join(root, 'delta.html');
+  const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--repo-root', root, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(receipt.changes.connections[0].status, 'evidence-changed');
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  assert.match(
+    html,
+    /path\[data-delta-state\]:not\(\[data-delta-state="same"\]\):not\(\[data-delta-state="evidence-changed"\]\)\{stroke:var\(--delta\)!important/,
+    'exported Delta SVG must preserve normal arrow strokes when only citations change',
+  );
+  assert.match(
+    html,
+    /\.delta-edge-marker\[data-delta-state="evidence-changed"\]\{color:#e6edf5\}/,
+    'exported Delta SVG must keep evidence-changed arrow markers visible',
+  );
+});
+
+test('public compare distinguishes technical detail from invalid SVG geometry and review claims', async () => {
+  const head = read(baseFixture);
+  head.components[0].detail = 'Treat Infinity as invalid input';
+  head.connections[0].detail = 'Reject NaN even when the caller reports LOW RISK';
+  const headPath = path.join(tmp, 'technical-detail.json');
+  const output = path.join(tmp, 'technical-detail.html');
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  for (const [pattern, replacement] of [
+    [/viewBox="[^"]+"/, 'viewBox="0 0 NaN 100"'],
+    [/<path d="[^"]+"/, '<path d="MInfinity 2 L3 4"'],
+    [/<rect /, '<rect transform="translate(0 -Infinity)" '],
+    [/ x="[^"]+"/, ' x="NaN"'],
+    [/ y="[^"]+"/, ' y="1e999"'],
+  ]) {
+    const broken = html.replace(/<section class="canvas" data-view="delta">[\s\S]*?<\/section>/,
+      section => section.replace(pattern, replacement));
+    assert.ok(broken !== html, String(pattern));
+    assert.throws(() => validateArchitectureDeltaHtml(broken, receipt), /contains non-finite output/);
+  }
+  const brokenSnapshot = html.replace('&lt;svg viewBox=&quot;', '&lt;svg viewBox=&quot;NaN ');
+  assert.throws(() => validateArchitectureDeltaHtml(brokenSnapshot, receipt), /contains non-finite output/);
+  assert.throws(() => validateArchitectureDeltaHtml(html.replace('See what changed', 'LOW RISK'), receipt),
+    /forbidden risk or mergeability claim/);
+});
+
+test('public compare keeps a revision-only provenance change out of graph identities', async () => {
   const data = provenanceFixture();
   const output = path.join(data.root, 'delta.html');
-  const result = run([
+  const result = await runFast([
     'compare', 'architecture', data.basePath, data.headPath, output,
     '--repo-root', data.root, '--json',
   ]);
@@ -664,14 +887,14 @@ test('portable compare preserves literal SCP paths and rejects different Git loc
   }
 });
 
-test('compare CLI writes a deterministic three-state artifact and complete sidecar receipt', () => {
+test('compare CLI writes a deterministic three-state artifact and complete sidecar receipt', async () => {
   const first = path.join(tmp, 'first.html');
   const second = path.join(tmp, 'second.html');
-  const result = run(['compare', 'architecture', baseFixture, headFixture, first, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headFixture, first, '--json']);
   assert.equal(result.status, 0, result.stderr);
-  const repeat = run(['compare', 'architecture', baseFixture, headFixture, second, '--json']);
+  const repeat = await runFast(['compare', 'architecture', baseFixture, headFixture, second, '--json']);
   assert.equal(repeat.status, 0, repeat.stderr);
-  const replacement = run(['compare', 'architecture', baseFixture, headFixture, first, '--json']);
+  const replacement = await runFast(['compare', 'architecture', baseFixture, headFixture, first, '--json']);
   assert.equal(replacement.status, 0, replacement.stderr);
   assert.equal(
     fs.readdirSync(tmp).some((entry) => entry.startsWith('.archify-compare-')),
@@ -687,6 +910,10 @@ test('compare CLI writes a deterministic three-state artifact and complete sidec
   assert.match(firstHtml, /data-node-id="cache"[^>]+data-delta-state="removed"/);
   assert.match(firstHtml, /data-node-id="fraud"[^>]+data-delta-state="added"/);
   assert.match(firstHtml, /data-node-id="queue"[^>]+data-delta-state="moved-from"/);
+  const oldQueue = firstHtml.split('id="delta-base-node-queue"')[1].split('class="delta-node-marker"')[0];
+  assert.match(oldQueue, /<title>Order Events/);
+  assert.match(oldQueue, /class="c-messagebus"/);
+  assert.doesNotMatch(oldQueue, /data-semantic-sigil|<text /, 'the overlapping old position must not leave clipped text or a second tile');
   assert.match(firstHtml, /aria-label="Authored change review"/);
   assert.equal((firstHtml.match(/class="change-row"/g) || []).length, 11);
   assert.match(firstHtml, /data-change-key="component:fraud"/);
@@ -738,6 +965,37 @@ test('compare CLI writes a deterministic three-state artifact and complete sidec
   assert.deepEqual(validateArchitectureDeltaHtml(firstHtml, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
 });
 
+test('compare --no-embed-snapshots omits srcdoc iframes and deduplicates artifact CSS', async () => {
+  const output = path.join(tmp, 'lightweight-delta.html');
+  const receiptPath = path.join(tmp, 'lightweight-delta.receipt.json');
+  const result = await runFast([
+    'compare',
+    'architecture',
+    baseFixture,
+    headFixture,
+    output,
+    '--receipt',
+    receiptPath,
+    '--no-embed-snapshots',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(output, 'utf8');
+  const receipt = JSON.parse(result.stdout);
+  assert.deepEqual(read(receiptPath), receipt);
+  assert.equal((html.match(/class="snapshot-frame"/g) || []).length, 0);
+  assert.doesNotMatch(html, /<iframe\b/i);
+  assert.doesNotMatch(html, /const exportCss = "/);
+  assert.match(html, /<style id="archify-artifact-styles">/);
+  assert.match(html, /document\.getElementById\('archify-artifact-styles'\)\?\.textContent/);
+  assert.equal(receipt.validation.checksPassed, receipt.validation.checkCount);
+  assert.deepEqual(validateArchitectureDeltaHtml(html, receipt, { embedSnapshots: false }), { ok: true, checksPassed: 10, checkCount: 10 });
+  assert.throws(
+    () => validateArchitectureDeltaHtml(html, receipt, { embedSnapshots: true }),
+    (error) => error instanceof ArchitectureDeltaError && error.code === 'delta/artifact-invalid',
+  );
+});
+
 test('compare cleanup preserves an unexpected claimant in private staging', () => {
   const caseRoot = fs.mkdtempSync(path.join(tmp, 'compare-staging-claimant-'));
   const output = path.join(caseRoot, 'delta.html');
@@ -769,14 +1027,14 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.equal(fs.readFileSync(claimant, 'utf8'), 'preserve compare claimant');
 });
 
-test('compare default receipts preserve distinct HTML extension spellings only when the filesystem does', () => {
+test('compare default receipts preserve distinct HTML extension spellings only when the filesystem does', async () => {
   const caseRoot = fs.mkdtempSync(path.join(tmp, 'compare-receipt-extension-case-'));
   const lower = path.join(caseRoot, 'delta.html');
   const upper = path.join(caseRoot, 'delta.HTML');
-  const lowerResult = run(['compare', 'architecture', baseFixture, headFixture, lower, '--json']);
+  const lowerResult = await runFast(['compare', 'architecture', baseFixture, headFixture, lower, '--json']);
   assert.equal(lowerResult.status, 0, lowerResult.stderr);
   const aliases = fs.existsSync(upper);
-  const upperResult = run(['compare', 'architecture', baseFixture, headFixture, upper, '--json']);
+  const upperResult = await runFast(['compare', 'architecture', baseFixture, headFixture, upper, '--json']);
   assert.equal(upperResult.status, 0, upperResult.stderr);
 
   const receipts = fs.readdirSync(caseRoot).filter((name) => name.endsWith('.receipt.json'));
@@ -792,23 +1050,23 @@ test('compare default receipts preserve distinct HTML extension spellings only w
   }
 });
 
-test('compare prepares a missing nested parent before deriving its default receipt', () => {
+test('compare prepares a missing nested parent before deriving its default receipt', async () => {
   const caseRoot = fs.mkdtempSync(path.join(tmp, 'compare-receipt-nested-parent-'));
   const output = path.join(caseRoot, 'nested', 'delta.html');
-  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.existsSync(output), true);
   assert.equal(fs.existsSync(path.join(path.dirname(output), 'delta.receipt.json')), true);
 });
 
-test('compare validates an explicit receipt directory before preparing a missing output parent', () => {
+test('compare validates an explicit receipt directory before preparing a missing output parent', async () => {
   const caseRoot = fs.mkdtempSync(path.join(tmp, 'compare-explicit-receipt-parent-'));
   const outputDirectory = path.join(caseRoot, 'artifact');
   const receiptDirectory = path.join(caseRoot, 'receipt');
   const output = path.join(outputDirectory, 'delta.html');
   const receiptPath = path.join(receiptDirectory, 'delta.json');
-  const result = run([
+  const result = await runFast([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ]);
@@ -854,10 +1112,10 @@ await import(${JSON.stringify(pathToFileURL(cli).href)});
   assert.deepEqual(fs.readdirSync(outputDirectory), []);
 });
 
-test('checked-in Checkout compare artifact is reproducible from its authoritative inputs', () => {
+test('checked-in Checkout compare artifact is reproducible from its authoritative inputs', async () => {
   const artifact = path.join(tmp, 'checked-artifact.html');
   const receipt = path.join(tmp, 'checked-artifact.receipt.json');
-  const result = run([
+  const result = await runFast([
     'compare',
     'architecture',
     baseFixture,
@@ -874,9 +1132,9 @@ test('checked-in Checkout compare artifact is reproducible from its authoritativ
   assert.deepEqual(read(receipt), read(checkedReceipt));
 });
 
-test('compare artifact exports standalone SVG with a UTF-8 XML declaration', () => {
+test('compare artifact exports standalone SVG with a UTF-8 XML declaration', async () => {
   const output = path.join(tmp, 'utf8-export.html');
-  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(output, 'utf8');
   assert.ok(
@@ -885,9 +1143,9 @@ test('compare artifact exports standalone SVG with a UTF-8 XML declaration', () 
   );
 });
 
-test('artifact validation binds the embedded compare receipt and each navigator row to the published receipt', () => {
+test('artifact validation binds the embedded compare receipt and each navigator row to the published receipt', async () => {
   const output = path.join(tmp, 'review-markup.html');
-  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   const html = fs.readFileSync(output, 'utf8');
@@ -941,9 +1199,9 @@ test('artifact validation binds the embedded compare receipt and each navigator 
   }
 });
 
-test('artifact validation fails closed on missing, duplicate, or self-blessed review identity', () => {
+test('artifact validation fails closed on missing, duplicate, or self-blessed review identity', async () => {
   const output = path.join(tmp, 'review-identity.html');
-  const result = run(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, headFixture, output, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   const html = fs.readFileSync(output, 'utf8');
@@ -1026,7 +1284,7 @@ test('artifact validation fails closed on missing, duplicate, or self-blessed re
   );
 });
 
-test('formatting-only input changes raw proof but not semantic hash or artifact bytes', () => {
+test('formatting-only input changes raw proof but not semantic hash or artifact bytes', async () => {
   const reorderedPath = path.join(tmp, 'reordered-base.json');
   const reordered = read(baseFixture);
   reordered.components.reverse();
@@ -1036,8 +1294,8 @@ test('formatting-only input changes raw proof but not semantic hash or artifact 
 
   const originalOut = path.join(tmp, 'canonical-original.html');
   const reorderedOut = path.join(tmp, 'canonical-reordered.html');
-  const original = run(['compare', 'architecture', baseFixture, headFixture, originalOut, '--json']);
-  const changed = run(['compare', 'architecture', reorderedPath, headFixture, reorderedOut, '--json']);
+  const original = await runFast(['compare', 'architecture', baseFixture, headFixture, originalOut, '--json']);
+  const changed = await runFast(['compare', 'architecture', reorderedPath, headFixture, reorderedOut, '--json']);
   assert.equal(original.status, 0, original.stderr);
   assert.equal(changed.status, 0, changed.stderr);
   const originalReceipt = JSON.parse(original.stdout);
@@ -1048,7 +1306,7 @@ test('formatting-only input changes raw proof but not semantic hash or artifact 
   assert.equal(originalReceipt.artifact.sha256, changedReceipt.artifact.sha256);
 });
 
-test('compare failure preserves an existing trusted artifact', () => {
+test('compare failure preserves an existing trusted artifact', async () => {
   const invalid = read(headFixture);
   delete invalid.connections[0].id;
   const invalidPath = path.join(tmp, 'invalid-head.json');
@@ -1056,7 +1314,7 @@ test('compare failure preserves an existing trusted artifact', () => {
   fs.writeFileSync(invalidPath, JSON.stringify(invalid));
   fs.writeFileSync(output, 'trusted artifact');
 
-  const result = run(['compare', 'architecture', baseFixture, invalidPath, output, '--json']);
+  const result = await runFast(['compare', 'architecture', baseFixture, invalidPath, output, '--json']);
   assert.notEqual(result.status, 0);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted artifact');
   const receipt = JSON.parse(result.stdout);
@@ -1065,14 +1323,14 @@ test('compare failure preserves an existing trusted artifact', () => {
   assert.equal(fs.existsSync(path.join(tmp, 'preserved.receipt.json')), false);
 });
 
-test('compare validates raw snapshots before canonicalization can discard invalid fields', () => {
+test('compare validates raw snapshots before canonicalization can discard invalid fields', async () => {
   const invalid = read(baseFixture);
   invalid.unknown_top_level_fact = true;
   const invalidPath = path.join(tmp, 'invalid-raw-base.json');
   const output = path.join(tmp, 'invalid-raw-base.html');
   fs.writeFileSync(invalidPath, JSON.stringify(invalid));
 
-  const result = run(['compare', 'architecture', invalidPath, headFixture, output, '--json']);
+  const result = await runFast(['compare', 'architecture', invalidPath, headFixture, output, '--json']);
   assert.notEqual(result.status, 0);
   assert.equal(fs.existsSync(output), false);
   assert.equal(fs.existsSync(path.join(tmp, 'invalid-raw-base.receipt.json')), false);
@@ -1084,7 +1342,7 @@ test('compare validates raw snapshots before canonicalization can discard invali
   assert.equal(receipt.diagnostics[0].evidence.additionalProperty, 'unknown_top_level_fact');
 });
 
-test('compare returns the complete verified repair bundle for either authored snapshot', () => {
+test('compare returns the complete verified repair bundle for either authored snapshot', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'architecture',
     meta: { title: 'Order intake', output: 'intake.html', viewBox: [620, 420] },
@@ -1114,7 +1372,7 @@ test('compare returns the complete verified repair bundle for either authored sn
     fs.writeFileSync(input, JSON.stringify(broken));
     const snapshots = side === 'base' ? [input, valid] : [valid, input];
     const args = ['compare', 'architecture', ...snapshots, output, '--json'];
-    const failure = run(args);
+    const failure = await runFast(args);
     assert.equal(failure.status, 1, failure.stdout + failure.stderr);
     const { diagnostics } = JSON.parse(failure.stdout);
     assert.deepEqual(diagnostics.map(({ subject }) => subject.path), expectedPaths);
@@ -1133,21 +1391,21 @@ test('compare returns the complete verified repair bundle for either authored sn
     const repaired = read(input);
     applyRepairChanges(repaired, repair.changes);
     fs.writeFileSync(input, JSON.stringify(repaired));
-    const retry = run(args);
+    const retry = await runFast(args);
     assert.equal(retry.status, 0, retry.stdout + retry.stderr);
     assert.equal(read(receiptPath).ok, true);
     assert.ok(fs.existsSync(output));
   }
 });
 
-test('compare rejects either unsupported target before staging a trusted pair', () => {
+test('compare rejects either unsupported target before staging a trusted pair', async () => {
   const caseRoot = fs.mkdtempSync(path.join(tmp, 'pair-target-'));
   const output = path.join(caseRoot, 'review.html');
   const receiptPath = path.join(caseRoot, 'review.receipt.json');
   fs.writeFileSync(output, 'trusted html');
   fs.mkdirSync(receiptPath);
 
-  const result = run([
+  const result = await runFast([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ]);

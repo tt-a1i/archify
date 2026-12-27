@@ -92,10 +92,11 @@ test('a wrapped heading retains whole English words and escaped punctuation', ()
   workflow.lanes[1].labelMaxWidth = 100;
   const result = compile(workflow);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-  const heading = result.svg.match(/<text aria-label="02 \/ [^"]+"[^>]*>(.*?)<\/text>/u);
+  const heading = result.svg.match(/<text aria-label="(02 \/ [^"]+)"[^>]*>(.*?)<\/text>/u);
   assert.ok(heading);
-  assert.match(heading[0], /aria-label="02 \/ 审批（Readiness &amp; accessibility review）"/u);
-  const spans = [...heading[1].matchAll(/<tspan[^>]*>([^<]+)<\/tspan>/gu)].map(([, line]) => line);
+  assert.equal(heading[1], '02 / 审批（Readiness &amp; accessibility review）');
+  assert.equal(heading[2].replace(/<[^>]+>/gu, ''), heading[1], 'copying the heading retains word separators');
+  const spans = [...heading[2].matchAll(/<tspan[^>]*>([^<]+)<\/tspan>/gu)].map(([, line]) => line);
   assert.ok(spans.some((line) => line.includes('accessibility')));
   assert.ok(spans.every((line) => !line.startsWith('）')));
   assert.ok(spans.every((line) => !line.endsWith('（')));
@@ -175,6 +176,27 @@ const releaseFlow = {
     { id: 'e4', from: 's4', to: 's5', label: 'next step' },
   ],
 };
+
+test('adjacent handoffs clear the first-column headers in both directions', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },
+    lanes: ['Web', 'Library', 'Tooling'].map(id => ({ id, label: id })),
+    nodes: [
+      { id: 'edit', label: 'Edit', type: 'backend', lane: 'Web', col: 0 },
+      { id: 'login', label: 'Login', type: 'backend', lane: 'Library', col: 0 },
+      { id: 'key', label: 'Get a key', type: 'backend', lane: 'Tooling', col: 0 },
+    ],
+    edges: [{ from: 'login', to: 'edit', label: 'Editors' }, { from: 'login', to: 'key', label: 'Members' }],
+  };
+  const result = compile(workflow);
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  assert.equal(result.receipt.labels.length, 2);
+  for (const edge of result.receipt.edges) {
+    assert.equal(edge.points.length, 2);
+    assert.equal(edge.points[0][0], edge.points[1][0]);
+  }
+  assert.ok(result.receipt.viewBox[0] <= 820);
+});
 
 test('same-column inward bottom-to-top pins do not widen the canvas', () => {
   const pinned = compile(releaseFlow);

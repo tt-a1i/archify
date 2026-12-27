@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "LangGraph 1.3: Pregel Durability, Interrupt & Checkpoint Map",
+    "subtitle": "langchain-ai/langgraph @ 07eb85e · fixed-commit static superstep, interrupt & persistence boundaries",
+    "output": "docs/cases/langgraph-pregel-interrupt-checkpoint.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/langchain-ai/langgraph",
+      "revision": "07eb85e580a8cb5611dd9a87672a84a9bb6cb39d"
+    }
+  },
+  "components": [
+    {
+      "id": "pregel_entry",
+      "type": "frontend",
+      "label": "Pregel Stream & Durability",
+      "sublabel": "Defaults to durability='async' · only 'sync' blocks per step",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "async default",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/pregel/main.py", "line": 2715, "label": "Default durability='async' resolution" },
+        { "path": "libs/langgraph/langgraph/pregel/main.py", "line": 2819, "label": "sync vs async vs exit durability contract" },
+        { "path": "libs/langgraph/langgraph/pregel/main.py", "line": 3100, "label": "Only 'sync' awaits _put_checkpoint_fut" }
+      ]
+    },
+    {
+      "id": "node_interrupt",
+      "type": "security",
+      "label": "Node interrupt() & Scratchpad",
+      "sublabel": "Order-matched resume[idx] · resume re-executes whole node",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "re-executes node",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/types.py", "line": 991, "label": "Resuming re-executes node from start" },
+        { "path": "libs/langgraph/langgraph/types.py", "line": 1093, "label": "scratchpad.interrupt_counter() index match" },
+        { "path": "libs/langgraph/langgraph/types.py", "line": 1111, "label": "Raises GraphInterrupt when resume absent" }
+      ]
+    },
+    {
+      "id": "pregel_loop",
+      "type": "backend",
+      "label": "PregelLoop Superstep Engine",
+      "sublabel": "tick() -> after_tick() · skips step writes in 'exit' mode",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "ordered bg saves",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 535, "label": "put_writes skips saver when durability=='exit'" },
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 671, "label": "tick() & after_tick() superstep cycle" },
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 1423, "label": "Ordered _checkpointer_put_after_previous" }
+      ]
+    },
+    {
+      "id": "pregel_runner",
+      "type": "backend",
+      "label": "PregelRunner & commit()",
+      "sublabel": "Saves only INTERRUPT+RESUME · siblings finish on interrupt",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "selective commit",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/pregel/_runner.py", "line": 583, "label": "commit() branches on Cancelled/Interrupt/Error" },
+        { "path": "libs/langgraph/langgraph/pregel/_runner.py", "line": 594, "label": "GraphInterrupt persists only INTERRUPT+RESUME" },
+        { "path": "libs/langgraph/langgraph/pregel/_runner.py", "line": 626, "label": "_should_stop_others ignores interrupt/bad resume" }
+      ]
+    },
+    {
+      "id": "exit_suppressor",
+      "type": "security",
+      "label": "Exit Flush & Suppressor",
+      "sublabel": "Flushes 'exit' mode · suppresses top-level GraphInterrupt",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "nested bubbles up",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 1557, "label": "_suppress_interrupt() exit context hook" },
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 1564, "label": "durability=='exit' flushes delta+checkpoint" },
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 1576, "label": "Suppresses only non-nested GraphInterrupt" }
+      ]
+    },
+    {
+      "id": "checkpoint_saver",
+      "type": "messagebus",
+      "label": "Checkpointer & apply_writes",
+      "sublabel": "Persists snapshots & pending writes · advances versions",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "ordered durability",
+      "sources": [
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 580, "label": "_put_pending_writes() flushes buffered writes" },
+        { "path": "libs/langgraph/langgraph/pregel/_loop.py", "line": 1346, "label": "do_checkpoint gate (exiting or != 'exit')" },
+        { "path": "libs/langgraph/langgraph/pregel/_algo.py", "line": 233, "label": "apply_writes() updates channels & versions" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Caller entry & node interrupt() primitive",
+      "wraps": ["pregel_entry", "node_interrupt"]
+    },
+    {
+      "kind": "region",
+      "label": "Pregel superstep loop & task execution",
+      "wraps": ["pregel_loop", "pregel_runner"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Exit flush, interrupt suppression & checkpoint durability",
+      "wraps": ["exit_suppressor", "checkpoint_saver"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "entry-to-loop",
+      "from": "pregel_entry",
+      "to": "pregel_loop",
+      "label": "durability ('async' default)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "loop-to-runner",
+      "from": "pregel_loop",
+      "to": "pregel_runner",
+      "label": "tick() -> superstep tasks",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "interrupt-to-runner",
+      "from": "node_interrupt",
+      "to": "pregel_runner",
+      "label": "GraphInterrupt / resume[idx]",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "runner-to-saver",
+      "from": "pregel_runner",
+      "to": "checkpoint_saver",
+      "label": "commit() -> put_writes()",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "loop-to-exit",
+      "from": "pregel_loop",
+      "to": "exit_suppressor",
+      "label": "exit / GraphInterrupt hook",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "exit-to-saver",
+      "from": "exit_suppressor",
+      "to": "checkpoint_saver",
+      "label": "flush exit & apply_writes()",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "interrupt() replays nodes & drops non-resume writes",
+      "items": [
+        "types.py:991, 1093: Command(resume=...) re-executes the node from line 1 and matches interrupts by call order",
+        "_runner.py:594-600: commit() saves only INTERRUPT + RESUME writes on GraphInterrupt, while sibling tasks finish"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Default durability='async' runs ahead of persistence",
+      "items": [
+        "main.py:2715, 3100: only durability='sync' awaits _put_checkpoint_fut before the next superstep starts",
+        "_loop.py:536, 1346, 1564: durability='exit' skips all intermediate writes/checkpoints until graph exit"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Top-level vs nested GraphInterrupt handling",
+      "items": [
+        "_loop.py:1576-1615: _suppress_interrupt() applies pending sibling writes and suppresses GraphInterrupt only at top level",
+        "Nested subgraphs let GraphInterrupt bubble up so the parent graph coordinates resumption"
+      ]
+    }
+  ]
+}

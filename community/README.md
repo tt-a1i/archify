@@ -86,7 +86,7 @@ The check validates metadata and URL syntax; it does not fetch links, verify tha
 
 </details>
 
-Review follows the tiers in [REVIEWING.md](../REVIEWING.md). Approval criteria:
+Reviewers [match evidence to the impact of the change](../REVIEWING.md#match-investigation-to-impact). They check that the listing meets these criteria.
 
 - Metadata passes `scripts/check-community-packages.mjs`. Links must be parseable HTTPS URLs with a host, no credentials, whitespace, control characters, or backslashes (the validator checks these URL semantics in addition to the schema). Website builds use the same validator and reject invalid entries.
 - The declared `archify` compatibility range exists and the supported `schemaVersions` are real.

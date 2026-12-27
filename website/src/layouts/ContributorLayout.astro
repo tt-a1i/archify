@@ -4,6 +4,7 @@
 // instead of extending SiteLayout's fixed page inventory.
 import { jsonScript } from '../data/site';
 import { canonicalOrigin } from '../data/site-urls.mjs';
+import { siteTarget } from '../../scripts/site-target.mjs';
 import fontsCss from '../styles/contributor-fonts.css?raw';
 interface Props {
   lang: 'en' | 'zh';
@@ -22,6 +23,7 @@ interface Props {
 const { lang, title, description, path, alternates, image, imageAlt, schema, css, ogType = 'profile', themed = false } = Astro.props;
 const depth = path.split('/').length - 2;
 const rootBase = depth ? '../'.repeat(depth) : './';
+const githubMirror = Astro.site?.origin === siteTarget('github').site;
 const absolute = (value: string) => new URL(value, canonicalOrigin).href;
 ---
 <!DOCTYPE html>
@@ -34,6 +36,7 @@ const absolute = (value: string) => new URL(value, canonicalOrigin).href;
   <meta name="description" content={description} />
   <meta name="theme-color" content={themed ? '#f5f6f3' : '#020617'} />
   {themed && <script is:inline>(function () { var t = 'light'; try { t = localStorage.getItem('archify-site-theme') || 'light'; } catch (_) {} t = t === 'dark' ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', t); var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#07080a' : '#f5f6f3'); document.documentElement.classList.add('cw-js'); })();</script>}
+  {githubMirror && <meta name="robots" content="noindex, follow" />}
   <link rel="canonical" href={absolute(path)} />
   <link rel="alternate" hreflang="en" href={absolute(alternates.en)} />
   <link rel="alternate" hreflang="zh-Hans" href={absolute(alternates.zh)} />

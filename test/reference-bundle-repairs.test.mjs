@@ -15,7 +15,7 @@ import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/dia
 import { addReferenceBundles, applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { validateSchema } from '../archify/renderers/shared/validator.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
-import { validateWithCli } from './helpers/showcase-validation.mjs';
+import { validateWithCliInProcess } from './helpers/showcase-validation.mjs';
 
 const bundle = 'optional-reference-bundle';
 const qualityProfile = 'showcase';
@@ -57,9 +57,9 @@ const compilers = {
 function cliValidator() {
   const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-reference-bundles-'));
   const input = path.join(dir, 'scene.json');
-  return doc => {
+  return async doc => {
     fs.writeFileSync(input, JSON.stringify(doc));
-    const receipt = validateWithCli(doc.diagram_type, input, dir, qualityProfile);
+    const receipt = await validateWithCliInProcess(doc.diagram_type, input, dir, qualityProfile);
     return { ...receipt, diagnostics: receipt.diagnostics ?? [] };
   };
 }
@@ -128,31 +128,31 @@ function draftFrom(original, typos) {
 
 for (const [name, typos] of Object.entries(cases)) {
   const type = name.split('.').at(-1);
-  test(`${type} verifies and links one repair across distinct missing IDs`, () => {
+  test(`${type} verifies and links one repair across distinct missing IDs`, async () => {
     const original = fixture(name);
     const draft = draftFrom(original, typos);
-    const changes = assertBundle(validate(draft), type, Object.keys(typos));
+    const changes = assertBundle(await validate(draft), type, Object.keys(typos));
     applyRepairChanges(draft, changes);
     assert.deepEqual(draft, original);
-    assert.equal(validate(draft).ok, true);
+    assert.equal((await validate(draft)).ok, true);
   });
 }
 
-test('Workflow CLI validates after applying its joint edge and mainPath repair', () => {
+test('Workflow CLI validates after applying its joint edge and mainPath repair', async () => {
   const name = 'agent-tool-call.workflow';
   const original = fixture(name);
   const draft = draftFrom(original, cases[name]);
   const run = cliValidator();
-  applyRepairChanges(draft, assertBundle(run(draft), 'workflow', Object.keys(cases[name])));
+  applyRepairChanges(draft, assertBundle(await run(draft), 'workflow', Object.keys(cases[name])));
   assert.deepEqual(draft, original);
-  assert.equal(run(draft).ok, true);
+  assert.equal((await run(draft)).ok, true);
 });
 
-test('Workflow lists the complete replacements for a repeated typo once', () => {
+test('Workflow lists the complete replacements for a repeated typo once', async () => {
   const original = fixture('agent-tool-call.workflow');
   const paths = ['/edges/7/to', '/edges/8/from', '/edges/9/from', '/mainPath/6'];
   const draft = draftFrom(original, Object.fromEntries(paths.map(pointer => [pointer, 'extenral'])));
-  const { ok, diagnostics } = validate(draft);
+  const { ok, diagnostics } = await validate(draft);
   assert.equal(ok, false);
   assert.deepEqual(diagnostics.map(({ subject }) => subject.path), paths);
   const [primary, ...siblings] = diagnostics;
@@ -166,12 +166,12 @@ test('Workflow lists the complete replacements for a repeated typo once', () => 
   });
   applyRepairChanges(draft, changes);
   assert.deepEqual(draft, original);
-  assert.equal(validate(draft).ok, true);
+  assert.equal((await validate(draft)).ok, true);
 });
 
-test('Workflow keeps the native diagnostic for a mainPath-only typo', () => {
+test('Workflow keeps the native diagnostic for a mainPath-only typo', async () => {
   const original = fixture('agent-tool-call.workflow');
-  const { ok, diagnostics } = validate(draftFrom(original, { '/mainPath/1': 'caht' }));
+  const { ok, diagnostics } = await validate(draftFrom(original, { '/mainPath/1': 'caht' }));
   assert.equal(ok, false);
   const [entry] = diagnostics;
   assert.equal(entry.code, 'workflow/unknown-endpoint');
@@ -180,15 +180,15 @@ test('Workflow keeps the native diagnostic for a mainPath-only typo', () => {
   assert.ok(entry.supportedFixes.includes('set /mainPath/1 to verified node id "chat"'));
 });
 
-test('Workflow verifies a joint repair for two IDs missing only from mainPath', () => {
+test('Workflow verifies a joint repair for two IDs missing only from mainPath', async () => {
   const original = fixture('agent-tool-call.workflow');
   const typos = { '/mainPath/1': 'caht', '/mainPath/6': 'extenral' };
   const draft = draftFrom(original, typos);
-  const receipt = validate(draft);
+  const receipt = await validate(draft);
   assert.ok(receipt.diagnostics.every(({ code }) => code === 'workflow/unknown-endpoint'));
   applyRepairChanges(draft, assertBundle(receipt, 'workflow', Object.keys(typos)));
   assert.deepEqual(draft, original);
-  assert.equal(validate(draft).ok, true);
+  assert.equal((await validate(draft)).ok, true);
 });
 
 const invalidTree = () => draftFrom(fixture('payment-platform.tree'), cases['payment-platform.tree']);
@@ -229,8 +229,8 @@ const controls = {
 };
 
 for (const [name, makeDraft] of Object.entries(controls)) {
-  test(`no bundle or unclassified diagnostic for ${name}`, () => {
-    const { ok, diagnostics } = validate(makeDraft());
+  test(`no bundle or unclassified diagnostic for ${name}`, async () => {
+    const { ok, diagnostics } = await validate(makeDraft());
     assert.equal(ok, false);
     assert.ok(diagnostics.some(({ severity }) => severity === 'error'));
     for (const { code, evidence } of diagnostics) {
@@ -261,7 +261,7 @@ test('a failed joint probe preserves repeated-site advice and skips the partial 
   }
 });
 
-test('Class keeps the paired endpoint repair and leaves compound member types intact', () => {
+test('Class keeps the paired endpoint repair and leaves compound member types intact', async () => {
   const doc = {
     schema_version: 1, diagram_type: 'class',
     meta: { title: 'Order lookups', quality_profile: qualityProfile },
@@ -273,7 +273,7 @@ test('Class keeps the paired endpoint repair and leaves compound member types in
     relationships: [{ from: 'invoic', to: 'strore', kind: 'dependency', label: 'stores' }],
   };
   const run = cliValidator();
-  const receipt = run(doc);
+  const receipt = await run(doc);
   assert.equal(receipt.ok, false);
   const [primary, sibling] = receipt.diagnostics.filter(({ code }) => code === 'class/unknown-endpoint');
   assert.equal(primary.evidence.verifiedRepair.kind, 'source-confirmed-reference');
@@ -281,16 +281,16 @@ test('Class keeps the paired endpoint repair and leaves compound member types in
   assert.deepEqual(primary.evidence.verifiedPairs, [{ from: 'invoice', to: 'store' }]);
   applyRepairChanges(doc, primary.evidence.verifiedRepair.changes);
   assert.equal(doc.types[0].methods[0].returns, 'Map<Payemnt, Odrer>');
-  assert.equal(run(doc).ok, true);
+  assert.equal((await run(doc)).ok, true);
 });
 
-test('Workflow deduplicates availableNodeIds across many missing endpoints so receipts stay compact', () => {
+test('Workflow deduplicates availableNodeIds across many missing endpoints so receipts stay compact', async () => {
   const base = fixture('agent-tool-call.workflow');
   const nodes = Array.from({ length: 200 }, (_, i) => ({
     id: `node_${String(i).padStart(3, '0')}`, label: `Node ${i}`, type: 'external', lane: base.lanes[0].id, col: i % 4,
   }));
   const edges = Array.from({ length: 200 }, (_, i) => ({ id: `e${i}`, from: `missing_from_${i}`, to: `missing_to_${i}` }));
-  const receipt = validate({
+  const receipt = await validate({
     ...base, mainPath: undefined, nodes, edges,
   });
   assert.equal(receipt.ok, false);

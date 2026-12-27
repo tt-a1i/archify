@@ -18,14 +18,16 @@ export interface FeaturedPartner {
 }
 
 export interface SponsorItem {
-  id: 'openlux' | 'packycode' | 'infistar';
+  id: 'openlux' | 'yuzuapi' | 'modelflare';
   index: string;
   name: LocalizedText;
   category: LocalizedText;
+  headline?: LocalizedText;
   summary: LocalizedText;
   highlight: LocalizedText;
   cta: LocalizedText;
   href: string;
+  domain?: string;
 }
 
 /**
@@ -66,14 +68,44 @@ export const featuredPartner: FeaturedPartner = {
 
 /**
  * Strictly ordered to match the README.md / README_ZH.md sponsors table:
- * 1. OpenLux
- * 2. PackyCode
- * 3. Infistar.cc
+ * 1. Modelflare
+ * 2. OpenLux
+ * 3. Yuzuapi
  */
 export const sponsorsList: SponsorItem[] = [
   {
-    id: 'openlux',
+    id: 'modelflare',
     index: '01',
+    name: {
+      en: 'Modelflare',
+      zh: 'Modelflare',
+    },
+    category: {
+      en: 'RELIABLE AI GATEWAY',
+      zh: '满血稳定 AI 模型网关',
+    },
+    headline: {
+      en: 'Leading AI models at lower cost, without compromising performance.',
+      zh: '满血稳定不掺水，低成本享受全球 SOTA 模型。',
+    },
+    summary: {
+      en: 'Operated by Havenbyte LLC (U.S.). Access 80+ models (GPT, Claude, Gemini, Grok, image & video) with 65%–85% daily cache hit-rate guarantees on select OpenAI groups and shortfall credits.',
+      zh: '美国 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 及图/视频等 80+ 模型；部分 OpenAI 分组享 65%–85% 缓存命中率保障，未达标自动补偿差额。',
+    },
+    highlight: {
+      en: 'US$0.25 sign-up credit · 0.015× GPT / 0.1× Claude special groups',
+      zh: '专属注册领 $0.25 · 充 $20 解锁 0.015× GPT / 充 $50 解锁 0.1× Claude',
+    },
+    cta: {
+      en: 'Get started with Modelflare',
+      zh: '立即体验 Modelflare',
+    },
+    href: 'https://modelflare.dev/sign-up?utm_source=github&utm_campaign=archify',
+    domain: 'modelflare.dev',
+  },
+  {
+    id: 'openlux',
+    index: '02',
     name: {
       en: 'OpenLux',
       zh: 'OpenLux',
@@ -97,60 +129,35 @@ export const sponsorsList: SponsorItem[] = [
     href: 'https://www.openlux.ai/register?channel=c_qdvanbpc',
   },
   {
-    id: 'packycode',
-    index: '02',
-    name: {
-      en: 'PackyCode',
-      zh: 'PackyCode',
-    },
-    category: {
-      en: 'UNIFIED API & HIGH-SPEED ROUTES',
-      zh: '统一密钥与智能容灾通道',
-    },
-    summary: {
-      en: 'Access leading AI models through PackyCode with one API endpoint, one key, automatic failover, and dedicated high-speed routes for Codex and Claude Code.',
-      zh: '提供统一域名、统一密钥和智能容灾切换，一句话接入主流大模型，配备专属 Codex / Claude Code 高速通道。',
-    },
-    highlight: {
-      en: '$1 free credits · 1st top-up discount',
-      zh: '新用户获 $1 体验额度 · 首充享折扣',
-    },
-    cta: {
-      en: 'Get started with PackyCode',
-      zh: '立即体验 PackyCode',
-    },
-    href: 'https://www.packyapi.ai/register?aff=bN97',
-  },
-  {
-    id: 'infistar',
+    id: 'yuzuapi',
     index: '03',
     name: {
-      en: 'Infistar.cc',
-      zh: 'Infistar.cc 无限星河',
+      en: 'Yuzuapi',
+      zh: '柚子API（Yuzuapi）',
     },
     category: {
-      en: 'MULTIMODAL CREATION API',
-      zh: '全模态创作与大模型 API',
+      en: 'API RELAY FOR DEVELOPERS',
+      zh: '为开发而生的 API 中转服务',
     },
     summary: {
-      en: 'Infistar provides access to Claude, GPT, Gemini and DeepSeek with one API key for text, image and video creation. Model API pricing starts at 1% of official rates.',
-      zh: 'Infistar 用一个 API Key 接入 Claude、GPT、Gemini 和 DeepSeek，支持文本、图像和视频创作。模型 API 价格低至官方的 1%。',
+      en: 'Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x.',
+      zh: '柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x。',
     },
     highlight: {
-      en: 'CNY 5 in trial credit when signing up through this link',
-      zh: '通过此链接注册可获得 5 元人民币试用额度',
+      en: 'Sign up through Archify to get an exclusive $0.5 trial credit',
+      zh: '由Archify 点击进入独享0.5$体验赠金',
     },
     cta: {
-      en: 'Try Infistar',
-      zh: '试用 Infistar',
+      en: 'Get started with Yuzuapi',
+      zh: '立即体验 Yuzuapi',
     },
-    href: 'https://www.infistar.cc/register?aff=9N89LEMV&ref_source=link',
+    href: 'https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF',
   },
 ];
 
 /**
  * Unpaid Devin Ambassador mark. Shown in the sponsors section, but not a
- * paid sponsor — keep it out of sponsorsList so the paid 01–03 list stays intact
+ * paid sponsor — keep it out of sponsorsList so the paid 01–02 list stays intact
  * and paid cards can keep rel="sponsored".
  */
 export const devinAmbassador = {
@@ -160,16 +167,16 @@ export const devinAmbassador = {
     zh: 'Devin',
   },
   category: {
-    en: 'DEVIN AMBASSADOR',
-    zh: 'DEVIN AMBASSADOR',
+    en: 'DEVIN',
+    zh: 'DEVIN',
   },
   headline: {
     en: 'Meet Devin, the AI software engineer.',
     zh: '认识 Devin，AI 软件工程师。',
   },
   summary: {
-    en: "Archify’s author is a Devin Ambassador. We feature Devin here on our own initiative, unpaid, to show our support and help more developers discover it.",
-    zh: 'Archify 作者是 Devin Ambassador。我们自发在这里展示 Devin，不收取任何费用，以表示支持，并帮助更多开发者了解它。',
+    en: "Much of Archify’s development and automated PR review runs on Devin, so we feature it here on our own initiative to help more developers discover it.",
+    zh: 'Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。',
   },
   highlight: {
     en: 'Added on our own initiative',

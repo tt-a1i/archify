@@ -1,6 +1,7 @@
 import { normalizeRoutePoints, properSegmentIntersection, rectsOverlap, segmentIntersectsRect } from '../shared/geometry.mjs';
 import { cardsHaveClearance } from './automatic-placement-candidates.mjs';
 import { horizontalLabelClearance } from './routing.mjs';
+import { AUTOMATIC_PORT_CORNER_GUTTER, BYPASS_CLEARANCE } from './routing-geometry.mjs';
 
 // The score combines route cost, crossings, neighbor distance, and port room.
 const longLinkThreshold = 180;
@@ -88,8 +89,12 @@ export function junctionCandidates({ boxes, routes, titles, viewBox }, limit) {
         const coordinates = new Set([hub[center], neighbors.reduce((sum, box) => sum + box[center], 0) / neighbors.length]);
         for (const box of neighbors) {
           coordinates.add(box[center]);
-          coordinates.add(box[center] + 20);
-          coordinates.add(box[center] - 20);
+          // To run a vertical shaft past a neighbor, the hub's outermost
+          // usable port must reach beyond the neighbor's edge.
+          const offset = axis ? 20 : Math.max(20,
+            (box.width - hub.width) / 2 + AUTOMATIC_PORT_CORNER_GUTTER + BYPASS_CLEARANCE);
+          coordinates.add(box[center] + offset);
+          coordinates.add(box[center] - offset);
           for (const gap of axis ? [40, 68] : [92, labelGap]) {
             coordinates.add(box[pos] - gap - hub[size] / 2);
             coordinates.add(box[pos] + box[size] + gap + hub[size] / 2);

@@ -5,6 +5,14 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
 var __commonJS = (cb, mod) => function __require() {
   try {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
@@ -33,707 +41,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-// node_modules/lodash/_freeGlobal.js
-var require_freeGlobal = __commonJS({
-  "node_modules/lodash/_freeGlobal.js"(exports2, module2) {
-    var freeGlobal2 = typeof global == "object" && global && global.Object === Object && global;
-    module2.exports = freeGlobal2;
-  }
-});
-
-// node_modules/lodash/_root.js
-var require_root = __commonJS({
-  "node_modules/lodash/_root.js"(exports2, module2) {
-    var freeGlobal2 = require_freeGlobal();
-    var freeSelf2 = typeof self == "object" && self && self.Object === Object && self;
-    var root2 = freeGlobal2 || freeSelf2 || Function("return this")();
-    module2.exports = root2;
-  }
-});
-
-// node_modules/lodash/_Symbol.js
-var require_Symbol = __commonJS({
-  "node_modules/lodash/_Symbol.js"(exports2, module2) {
-    var root2 = require_root();
-    var Symbol3 = root2.Symbol;
-    module2.exports = Symbol3;
-  }
-});
-
-// node_modules/lodash/_arrayMap.js
-var require_arrayMap = __commonJS({
-  "node_modules/lodash/_arrayMap.js"(exports2, module2) {
-    function arrayMap2(array, iteratee) {
-      var index = -1, length = array == null ? 0 : array.length, result = Array(length);
-      while (++index < length) {
-        result[index] = iteratee(array[index], index, array);
-      }
-      return result;
-    }
-    module2.exports = arrayMap2;
-  }
-});
-
-// node_modules/lodash/isArray.js
-var require_isArray = __commonJS({
-  "node_modules/lodash/isArray.js"(exports2, module2) {
-    var isArray2 = Array.isArray;
-    module2.exports = isArray2;
-  }
-});
-
-// node_modules/lodash/_getRawTag.js
-var require_getRawTag = __commonJS({
-  "node_modules/lodash/_getRawTag.js"(exports2, module2) {
-    var Symbol3 = require_Symbol();
-    var objectProto21 = Object.prototype;
-    var hasOwnProperty18 = objectProto21.hasOwnProperty;
-    var nativeObjectToString3 = objectProto21.toString;
-    var symToStringTag3 = Symbol3 ? Symbol3.toStringTag : void 0;
-    function getRawTag2(value) {
-      var isOwn = hasOwnProperty18.call(value, symToStringTag3), tag = value[symToStringTag3];
-      try {
-        value[symToStringTag3] = void 0;
-        var unmasked = true;
-      } catch (e) {
-      }
-      var result = nativeObjectToString3.call(value);
-      if (unmasked) {
-        if (isOwn) {
-          value[symToStringTag3] = tag;
-        } else {
-          delete value[symToStringTag3];
-        }
-      }
-      return result;
-    }
-    module2.exports = getRawTag2;
-  }
-});
-
-// node_modules/lodash/_objectToString.js
-var require_objectToString = __commonJS({
-  "node_modules/lodash/_objectToString.js"(exports2, module2) {
-    var objectProto21 = Object.prototype;
-    var nativeObjectToString3 = objectProto21.toString;
-    function objectToString2(value) {
-      return nativeObjectToString3.call(value);
-    }
-    module2.exports = objectToString2;
-  }
-});
-
-// node_modules/lodash/_baseGetTag.js
-var require_baseGetTag = __commonJS({
-  "node_modules/lodash/_baseGetTag.js"(exports2, module2) {
-    var Symbol3 = require_Symbol();
-    var getRawTag2 = require_getRawTag();
-    var objectToString2 = require_objectToString();
-    var nullTag2 = "[object Null]";
-    var undefinedTag2 = "[object Undefined]";
-    var symToStringTag3 = Symbol3 ? Symbol3.toStringTag : void 0;
-    function baseGetTag2(value) {
-      if (value == null) {
-        return value === void 0 ? undefinedTag2 : nullTag2;
-      }
-      return symToStringTag3 && symToStringTag3 in Object(value) ? getRawTag2(value) : objectToString2(value);
-    }
-    module2.exports = baseGetTag2;
-  }
-});
-
-// node_modules/lodash/isObjectLike.js
-var require_isObjectLike = __commonJS({
-  "node_modules/lodash/isObjectLike.js"(exports2, module2) {
-    function isObjectLike2(value) {
-      return value != null && typeof value == "object";
-    }
-    module2.exports = isObjectLike2;
-  }
-});
-
-// node_modules/lodash/isSymbol.js
-var require_isSymbol = __commonJS({
-  "node_modules/lodash/isSymbol.js"(exports2, module2) {
-    var baseGetTag2 = require_baseGetTag();
-    var isObjectLike2 = require_isObjectLike();
-    var symbolTag5 = "[object Symbol]";
-    function isSymbol2(value) {
-      return typeof value == "symbol" || isObjectLike2(value) && baseGetTag2(value) == symbolTag5;
-    }
-    module2.exports = isSymbol2;
-  }
-});
-
-// node_modules/lodash/_baseToString.js
-var require_baseToString = __commonJS({
-  "node_modules/lodash/_baseToString.js"(exports2, module2) {
-    var Symbol3 = require_Symbol();
-    var arrayMap2 = require_arrayMap();
-    var isArray2 = require_isArray();
-    var isSymbol2 = require_isSymbol();
-    var INFINITY5 = 1 / 0;
-    var symbolProto4 = Symbol3 ? Symbol3.prototype : void 0;
-    var symbolToString2 = symbolProto4 ? symbolProto4.toString : void 0;
-    function baseToString2(value) {
-      if (typeof value == "string") {
-        return value;
-      }
-      if (isArray2(value)) {
-        return arrayMap2(value, baseToString2) + "";
-      }
-      if (isSymbol2(value)) {
-        return symbolToString2 ? symbolToString2.call(value) : "";
-      }
-      var result = value + "";
-      return result == "0" && 1 / value == -INFINITY5 ? "-0" : result;
-    }
-    module2.exports = baseToString2;
-  }
-});
-
-// node_modules/lodash/toString.js
-var require_toString = __commonJS({
-  "node_modules/lodash/toString.js"(exports2, module2) {
-    var baseToString2 = require_baseToString();
-    function toString2(value) {
-      return value == null ? "" : baseToString2(value);
-    }
-    module2.exports = toString2;
-  }
-});
-
-// node_modules/lodash/_baseSlice.js
-var require_baseSlice = __commonJS({
-  "node_modules/lodash/_baseSlice.js"(exports2, module2) {
-    function baseSlice2(array, start, end) {
-      var index = -1, length = array.length;
-      if (start < 0) {
-        start = -start > length ? 0 : length + start;
-      }
-      end = end > length ? length : end;
-      if (end < 0) {
-        end += length;
-      }
-      length = start > end ? 0 : end - start >>> 0;
-      start >>>= 0;
-      var result = Array(length);
-      while (++index < length) {
-        result[index] = array[index + start];
-      }
-      return result;
-    }
-    module2.exports = baseSlice2;
-  }
-});
-
-// node_modules/lodash/_castSlice.js
-var require_castSlice = __commonJS({
-  "node_modules/lodash/_castSlice.js"(exports2, module2) {
-    var baseSlice2 = require_baseSlice();
-    function castSlice(array, start, end) {
-      var length = array.length;
-      end = end === void 0 ? length : end;
-      return !start && end >= length ? array : baseSlice2(array, start, end);
-    }
-    module2.exports = castSlice;
-  }
-});
-
-// node_modules/lodash/_hasUnicode.js
-var require_hasUnicode = __commonJS({
-  "node_modules/lodash/_hasUnicode.js"(exports2, module2) {
-    var rsAstralRange = "\\ud800-\\udfff";
-    var rsComboMarksRange = "\\u0300-\\u036f";
-    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
-    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
-    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
-    var rsVarRange = "\\ufe0e\\ufe0f";
-    var rsZWJ = "\\u200d";
-    var reHasUnicode = RegExp("[" + rsZWJ + rsAstralRange + rsComboRange + rsVarRange + "]");
-    function hasUnicode(string) {
-      return reHasUnicode.test(string);
-    }
-    module2.exports = hasUnicode;
-  }
-});
-
-// node_modules/lodash/_asciiToArray.js
-var require_asciiToArray = __commonJS({
-  "node_modules/lodash/_asciiToArray.js"(exports2, module2) {
-    function asciiToArray(string) {
-      return string.split("");
-    }
-    module2.exports = asciiToArray;
-  }
-});
-
-// node_modules/lodash/_unicodeToArray.js
-var require_unicodeToArray = __commonJS({
-  "node_modules/lodash/_unicodeToArray.js"(exports2, module2) {
-    var rsAstralRange = "\\ud800-\\udfff";
-    var rsComboMarksRange = "\\u0300-\\u036f";
-    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
-    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
-    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
-    var rsVarRange = "\\ufe0e\\ufe0f";
-    var rsAstral = "[" + rsAstralRange + "]";
-    var rsCombo = "[" + rsComboRange + "]";
-    var rsFitz = "\\ud83c[\\udffb-\\udfff]";
-    var rsModifier = "(?:" + rsCombo + "|" + rsFitz + ")";
-    var rsNonAstral = "[^" + rsAstralRange + "]";
-    var rsRegional = "(?:\\ud83c[\\udde6-\\uddff]){2}";
-    var rsSurrPair = "[\\ud800-\\udbff][\\udc00-\\udfff]";
-    var rsZWJ = "\\u200d";
-    var reOptMod = rsModifier + "?";
-    var rsOptVar = "[" + rsVarRange + "]?";
-    var rsOptJoin = "(?:" + rsZWJ + "(?:" + [rsNonAstral, rsRegional, rsSurrPair].join("|") + ")" + rsOptVar + reOptMod + ")*";
-    var rsSeq = rsOptVar + reOptMod + rsOptJoin;
-    var rsSymbol = "(?:" + [rsNonAstral + rsCombo + "?", rsCombo, rsRegional, rsSurrPair, rsAstral].join("|") + ")";
-    var reUnicode = RegExp(rsFitz + "(?=" + rsFitz + ")|" + rsSymbol + rsSeq, "g");
-    function unicodeToArray(string) {
-      return string.match(reUnicode) || [];
-    }
-    module2.exports = unicodeToArray;
-  }
-});
-
-// node_modules/lodash/_stringToArray.js
-var require_stringToArray = __commonJS({
-  "node_modules/lodash/_stringToArray.js"(exports2, module2) {
-    var asciiToArray = require_asciiToArray();
-    var hasUnicode = require_hasUnicode();
-    var unicodeToArray = require_unicodeToArray();
-    function stringToArray(string) {
-      return hasUnicode(string) ? unicodeToArray(string) : asciiToArray(string);
-    }
-    module2.exports = stringToArray;
-  }
-});
-
-// node_modules/lodash/_createCaseFirst.js
-var require_createCaseFirst = __commonJS({
-  "node_modules/lodash/_createCaseFirst.js"(exports2, module2) {
-    var castSlice = require_castSlice();
-    var hasUnicode = require_hasUnicode();
-    var stringToArray = require_stringToArray();
-    var toString2 = require_toString();
-    function createCaseFirst(methodName) {
-      return function(string) {
-        string = toString2(string);
-        var strSymbols = hasUnicode(string) ? stringToArray(string) : void 0;
-        var chr = strSymbols ? strSymbols[0] : string.charAt(0);
-        var trailing = strSymbols ? castSlice(strSymbols, 1).join("") : string.slice(1);
-        return chr[methodName]() + trailing;
-      };
-    }
-    module2.exports = createCaseFirst;
-  }
-});
-
-// node_modules/lodash/upperFirst.js
-var require_upperFirst = __commonJS({
-  "node_modules/lodash/upperFirst.js"(exports2, module2) {
-    var createCaseFirst = require_createCaseFirst();
-    var upperFirst = createCaseFirst("toUpperCase");
-    module2.exports = upperFirst;
-  }
-});
-
-// node_modules/lodash/capitalize.js
-var require_capitalize = __commonJS({
-  "node_modules/lodash/capitalize.js"(exports2, module2) {
-    var toString2 = require_toString();
-    var upperFirst = require_upperFirst();
-    function capitalize(string) {
-      return upperFirst(toString2(string).toLowerCase());
-    }
-    module2.exports = capitalize;
-  }
-});
-
-// node_modules/lodash/_arrayReduce.js
-var require_arrayReduce = __commonJS({
-  "node_modules/lodash/_arrayReduce.js"(exports2, module2) {
-    function arrayReduce2(array, iteratee, accumulator, initAccum) {
-      var index = -1, length = array == null ? 0 : array.length;
-      if (initAccum && length) {
-        accumulator = array[++index];
-      }
-      while (++index < length) {
-        accumulator = iteratee(accumulator, array[index], index, array);
-      }
-      return accumulator;
-    }
-    module2.exports = arrayReduce2;
-  }
-});
-
-// node_modules/lodash/_basePropertyOf.js
-var require_basePropertyOf = __commonJS({
-  "node_modules/lodash/_basePropertyOf.js"(exports2, module2) {
-    function basePropertyOf(object) {
-      return function(key) {
-        return object == null ? void 0 : object[key];
-      };
-    }
-    module2.exports = basePropertyOf;
-  }
-});
-
-// node_modules/lodash/_deburrLetter.js
-var require_deburrLetter = __commonJS({
-  "node_modules/lodash/_deburrLetter.js"(exports2, module2) {
-    var basePropertyOf = require_basePropertyOf();
-    var deburredLetters = {
-      // Latin-1 Supplement block.
-      "À": "A",
-      "Á": "A",
-      "Â": "A",
-      "Ã": "A",
-      "Ä": "A",
-      "Å": "A",
-      "à": "a",
-      "á": "a",
-      "â": "a",
-      "ã": "a",
-      "ä": "a",
-      "å": "a",
-      "Ç": "C",
-      "ç": "c",
-      "Ð": "D",
-      "ð": "d",
-      "È": "E",
-      "É": "E",
-      "Ê": "E",
-      "Ë": "E",
-      "è": "e",
-      "é": "e",
-      "ê": "e",
-      "ë": "e",
-      "Ì": "I",
-      "Í": "I",
-      "Î": "I",
-      "Ï": "I",
-      "ì": "i",
-      "í": "i",
-      "î": "i",
-      "ï": "i",
-      "Ñ": "N",
-      "ñ": "n",
-      "Ò": "O",
-      "Ó": "O",
-      "Ô": "O",
-      "Õ": "O",
-      "Ö": "O",
-      "Ø": "O",
-      "ò": "o",
-      "ó": "o",
-      "ô": "o",
-      "õ": "o",
-      "ö": "o",
-      "ø": "o",
-      "Ù": "U",
-      "Ú": "U",
-      "Û": "U",
-      "Ü": "U",
-      "ù": "u",
-      "ú": "u",
-      "û": "u",
-      "ü": "u",
-      "Ý": "Y",
-      "ý": "y",
-      "ÿ": "y",
-      "Æ": "Ae",
-      "æ": "ae",
-      "Þ": "Th",
-      "þ": "th",
-      "ß": "ss",
-      // Latin Extended-A block.
-      "Ā": "A",
-      "Ă": "A",
-      "Ą": "A",
-      "ā": "a",
-      "ă": "a",
-      "ą": "a",
-      "Ć": "C",
-      "Ĉ": "C",
-      "Ċ": "C",
-      "Č": "C",
-      "ć": "c",
-      "ĉ": "c",
-      "ċ": "c",
-      "č": "c",
-      "Ď": "D",
-      "Đ": "D",
-      "ď": "d",
-      "đ": "d",
-      "Ē": "E",
-      "Ĕ": "E",
-      "Ė": "E",
-      "Ę": "E",
-      "Ě": "E",
-      "ē": "e",
-      "ĕ": "e",
-      "ė": "e",
-      "ę": "e",
-      "ě": "e",
-      "Ĝ": "G",
-      "Ğ": "G",
-      "Ġ": "G",
-      "Ģ": "G",
-      "ĝ": "g",
-      "ğ": "g",
-      "ġ": "g",
-      "ģ": "g",
-      "Ĥ": "H",
-      "Ħ": "H",
-      "ĥ": "h",
-      "ħ": "h",
-      "Ĩ": "I",
-      "Ī": "I",
-      "Ĭ": "I",
-      "Į": "I",
-      "İ": "I",
-      "ĩ": "i",
-      "ī": "i",
-      "ĭ": "i",
-      "į": "i",
-      "ı": "i",
-      "Ĵ": "J",
-      "ĵ": "j",
-      "Ķ": "K",
-      "ķ": "k",
-      "ĸ": "k",
-      "Ĺ": "L",
-      "Ļ": "L",
-      "Ľ": "L",
-      "Ŀ": "L",
-      "Ł": "L",
-      "ĺ": "l",
-      "ļ": "l",
-      "ľ": "l",
-      "ŀ": "l",
-      "ł": "l",
-      "Ń": "N",
-      "Ņ": "N",
-      "Ň": "N",
-      "Ŋ": "N",
-      "ń": "n",
-      "ņ": "n",
-      "ň": "n",
-      "ŋ": "n",
-      "Ō": "O",
-      "Ŏ": "O",
-      "Ő": "O",
-      "ō": "o",
-      "ŏ": "o",
-      "ő": "o",
-      "Ŕ": "R",
-      "Ŗ": "R",
-      "Ř": "R",
-      "ŕ": "r",
-      "ŗ": "r",
-      "ř": "r",
-      "Ś": "S",
-      "Ŝ": "S",
-      "Ş": "S",
-      "Š": "S",
-      "ś": "s",
-      "ŝ": "s",
-      "ş": "s",
-      "š": "s",
-      "Ţ": "T",
-      "Ť": "T",
-      "Ŧ": "T",
-      "ţ": "t",
-      "ť": "t",
-      "ŧ": "t",
-      "Ũ": "U",
-      "Ū": "U",
-      "Ŭ": "U",
-      "Ů": "U",
-      "Ű": "U",
-      "Ų": "U",
-      "ũ": "u",
-      "ū": "u",
-      "ŭ": "u",
-      "ů": "u",
-      "ű": "u",
-      "ų": "u",
-      "Ŵ": "W",
-      "ŵ": "w",
-      "Ŷ": "Y",
-      "ŷ": "y",
-      "Ÿ": "Y",
-      "Ź": "Z",
-      "Ż": "Z",
-      "Ž": "Z",
-      "ź": "z",
-      "ż": "z",
-      "ž": "z",
-      "Ĳ": "IJ",
-      "ĳ": "ij",
-      "Œ": "Oe",
-      "œ": "oe",
-      "ŉ": "'n",
-      "ſ": "s"
-    };
-    var deburrLetter = basePropertyOf(deburredLetters);
-    module2.exports = deburrLetter;
-  }
-});
-
-// node_modules/lodash/deburr.js
-var require_deburr = __commonJS({
-  "node_modules/lodash/deburr.js"(exports2, module2) {
-    var deburrLetter = require_deburrLetter();
-    var toString2 = require_toString();
-    var reLatin = /[\xc0-\xd6\xd8-\xf6\xf8-\xff\u0100-\u017f]/g;
-    var rsComboMarksRange = "\\u0300-\\u036f";
-    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
-    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
-    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
-    var rsCombo = "[" + rsComboRange + "]";
-    var reComboMark = RegExp(rsCombo, "g");
-    function deburr(string) {
-      string = toString2(string);
-      return string && string.replace(reLatin, deburrLetter).replace(reComboMark, "");
-    }
-    module2.exports = deburr;
-  }
-});
-
-// node_modules/lodash/_asciiWords.js
-var require_asciiWords = __commonJS({
-  "node_modules/lodash/_asciiWords.js"(exports2, module2) {
-    var reAsciiWord = /[^\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g;
-    function asciiWords(string) {
-      return string.match(reAsciiWord) || [];
-    }
-    module2.exports = asciiWords;
-  }
-});
-
-// node_modules/lodash/_hasUnicodeWord.js
-var require_hasUnicodeWord = __commonJS({
-  "node_modules/lodash/_hasUnicodeWord.js"(exports2, module2) {
-    var reHasUnicodeWord = /[a-z][A-Z]|[A-Z]{2}[a-z]|[0-9][a-zA-Z]|[a-zA-Z][0-9]|[^a-zA-Z0-9 ]/;
-    function hasUnicodeWord(string) {
-      return reHasUnicodeWord.test(string);
-    }
-    module2.exports = hasUnicodeWord;
-  }
-});
-
-// node_modules/lodash/_unicodeWords.js
-var require_unicodeWords = __commonJS({
-  "node_modules/lodash/_unicodeWords.js"(exports2, module2) {
-    var rsAstralRange = "\\ud800-\\udfff";
-    var rsComboMarksRange = "\\u0300-\\u036f";
-    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
-    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
-    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
-    var rsDingbatRange = "\\u2700-\\u27bf";
-    var rsLowerRange = "a-z\\xdf-\\xf6\\xf8-\\xff";
-    var rsMathOpRange = "\\xac\\xb1\\xd7\\xf7";
-    var rsNonCharRange = "\\x00-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\xbf";
-    var rsPunctuationRange = "\\u2000-\\u206f";
-    var rsSpaceRange = " \\t\\x0b\\f\\xa0\\ufeff\\n\\r\\u2028\\u2029\\u1680\\u180e\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006\\u2007\\u2008\\u2009\\u200a\\u202f\\u205f\\u3000";
-    var rsUpperRange = "A-Z\\xc0-\\xd6\\xd8-\\xde";
-    var rsVarRange = "\\ufe0e\\ufe0f";
-    var rsBreakRange = rsMathOpRange + rsNonCharRange + rsPunctuationRange + rsSpaceRange;
-    var rsApos = "['’]";
-    var rsBreak = "[" + rsBreakRange + "]";
-    var rsCombo = "[" + rsComboRange + "]";
-    var rsDigits = "\\d+";
-    var rsDingbat = "[" + rsDingbatRange + "]";
-    var rsLower = "[" + rsLowerRange + "]";
-    var rsMisc = "[^" + rsAstralRange + rsBreakRange + rsDigits + rsDingbatRange + rsLowerRange + rsUpperRange + "]";
-    var rsFitz = "\\ud83c[\\udffb-\\udfff]";
-    var rsModifier = "(?:" + rsCombo + "|" + rsFitz + ")";
-    var rsNonAstral = "[^" + rsAstralRange + "]";
-    var rsRegional = "(?:\\ud83c[\\udde6-\\uddff]){2}";
-    var rsSurrPair = "[\\ud800-\\udbff][\\udc00-\\udfff]";
-    var rsUpper = "[" + rsUpperRange + "]";
-    var rsZWJ = "\\u200d";
-    var rsMiscLower = "(?:" + rsLower + "|" + rsMisc + ")";
-    var rsMiscUpper = "(?:" + rsUpper + "|" + rsMisc + ")";
-    var rsOptContrLower = "(?:" + rsApos + "(?:d|ll|m|re|s|t|ve))?";
-    var rsOptContrUpper = "(?:" + rsApos + "(?:D|LL|M|RE|S|T|VE))?";
-    var reOptMod = rsModifier + "?";
-    var rsOptVar = "[" + rsVarRange + "]?";
-    var rsOptJoin = "(?:" + rsZWJ + "(?:" + [rsNonAstral, rsRegional, rsSurrPair].join("|") + ")" + rsOptVar + reOptMod + ")*";
-    var rsOrdLower = "\\d*(?:1st|2nd|3rd|(?![123])\\dth)(?=\\b|[A-Z_])";
-    var rsOrdUpper = "\\d*(?:1ST|2ND|3RD|(?![123])\\dTH)(?=\\b|[a-z_])";
-    var rsSeq = rsOptVar + reOptMod + rsOptJoin;
-    var rsEmoji = "(?:" + [rsDingbat, rsRegional, rsSurrPair].join("|") + ")" + rsSeq;
-    var reUnicodeWord = RegExp([
-      rsUpper + "?" + rsLower + "+" + rsOptContrLower + "(?=" + [rsBreak, rsUpper, "$"].join("|") + ")",
-      rsMiscUpper + "+" + rsOptContrUpper + "(?=" + [rsBreak, rsUpper + rsMiscLower, "$"].join("|") + ")",
-      rsUpper + "?" + rsMiscLower + "+" + rsOptContrLower,
-      rsUpper + "+" + rsOptContrUpper,
-      rsOrdUpper,
-      rsOrdLower,
-      rsDigits,
-      rsEmoji
-    ].join("|"), "g");
-    function unicodeWords(string) {
-      return string.match(reUnicodeWord) || [];
-    }
-    module2.exports = unicodeWords;
-  }
-});
-
-// node_modules/lodash/words.js
-var require_words = __commonJS({
-  "node_modules/lodash/words.js"(exports2, module2) {
-    var asciiWords = require_asciiWords();
-    var hasUnicodeWord = require_hasUnicodeWord();
-    var toString2 = require_toString();
-    var unicodeWords = require_unicodeWords();
-    function words(string, pattern, guard) {
-      string = toString2(string);
-      pattern = guard ? void 0 : pattern;
-      if (pattern === void 0) {
-        return hasUnicodeWord(string) ? unicodeWords(string) : asciiWords(string);
-      }
-      return string.match(pattern) || [];
-    }
-    module2.exports = words;
-  }
-});
-
-// node_modules/lodash/_createCompounder.js
-var require_createCompounder = __commonJS({
-  "node_modules/lodash/_createCompounder.js"(exports2, module2) {
-    var arrayReduce2 = require_arrayReduce();
-    var deburr = require_deburr();
-    var words = require_words();
-    var rsApos = "['’]";
-    var reApos = RegExp(rsApos, "g");
-    function createCompounder(callback) {
-      return function(string) {
-        return arrayReduce2(words(deburr(string).replace(reApos, "")), callback, "");
-      };
-    }
-    module2.exports = createCompounder;
-  }
-});
-
-// node_modules/lodash/camelCase.js
-var require_camelCase = __commonJS({
-  "node_modules/lodash/camelCase.js"(exports2, module2) {
-    var capitalize = require_capitalize();
-    var createCompounder = require_createCompounder();
-    var camelCase2 = createCompounder(function(result, word, index) {
-      word = word.toLowerCase();
-      return result + (index ? capitalize(word) : word);
-    });
-    module2.exports = camelCase2;
-  }
-});
 
 // node_modules/@xmldom/xmldom/lib/conventions.js
 var require_conventions = __commonJS({
@@ -6149,12 +5456,12 @@ var require_sax = __commonJS({
         var domBuilder = this.domBuilder;
         domBuilder.startDocument();
         _copy(defaultNSMap, defaultNSMap = /* @__PURE__ */ Object.create(null));
-        parse(source, defaultNSMap, entityMap, domBuilder, this.errorHandler);
+        parse2(source, defaultNSMap, entityMap, domBuilder, this.errorHandler);
         domBuilder.endDocument();
       }
     };
     var ENTITY_REG = /&#?\w+;?/g;
-    function parse(source, defaultNSMapCopy, entityMap, domBuilder, errorHandler) {
+    function parse2(source, defaultNSMapCopy, entityMap, domBuilder, errorHandler) {
       var isHTML = isHTMLMimeType(domBuilder.mimeType);
       if (source.indexOf(g.UNICODE_REPLACEMENT_CHARACTER) >= 0) {
         errorHandler.warning("Unicode replacement character detected, source encoding issues?");
@@ -11052,7 +10359,7 @@ var require_fast_uri = __commonJS({
         normalizeString(uri, options);
       } else if (typeof uri === "object") {
         uri = /** @type {T} */
-        parse(serialize(uri, options), options);
+        parse2(serialize(uri, options), options);
       }
       return uri;
     }
@@ -11095,8 +10402,8 @@ var require_fast_uri = __commonJS({
     function resolveComponent(base, relative, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
-        base = parse(serialize(base, options), options);
-        relative = parse(serialize(relative, options), options);
+        base = parse2(serialize(base, options), options);
+        relative = parse2(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
@@ -11414,7 +10721,7 @@ var require_fast_uri = __commonJS({
       }
       return { parsed, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme };
     }
-    function parse(uri, opts) {
+    function parse2(uri, opts) {
       return parseWithStatus(uri, opts).parsed;
     }
     function normalizeString(uri, opts) {
@@ -11451,7 +10758,7 @@ var require_fast_uri = __commonJS({
       resolveComponent,
       equal,
       serialize,
-      parse
+      parse: parse2
     };
     module2.exports = fastUri;
     module2.exports.default = fastUri;
@@ -15622,35 +14929,43 @@ var require_dist2 = __commonJS({
   }
 });
 
-// vendor/deps.cjs
-var deps_exports = {};
-__export(deps_exports, {
-  Ajv2020: () => import__.default,
-  AjvDraft04: () => import_ajv_draft_04.default,
-  DOMParser: () => import_xmldom.DOMParser,
-  addFormats: () => import_ajv_formats.default,
-  lexAndParse: () => lexAndParse
+// node_modules/chevrotain/lib/src/version.js
+var init_version = __esm({
+  "node_modules/chevrotain/lib/src/version.js"() {
+  }
 });
-module.exports = __toCommonJS(deps_exports);
 
 // node_modules/lodash-es/_freeGlobal.js
-var freeGlobal = typeof global == "object" && global && global.Object === Object && global;
-var freeGlobal_default = freeGlobal;
+var freeGlobal, freeGlobal_default;
+var init_freeGlobal = __esm({
+  "node_modules/lodash-es/_freeGlobal.js"() {
+    freeGlobal = typeof global == "object" && global && global.Object === Object && global;
+    freeGlobal_default = freeGlobal;
+  }
+});
 
 // node_modules/lodash-es/_root.js
-var freeSelf = typeof self == "object" && self && self.Object === Object && self;
-var root = freeGlobal_default || freeSelf || Function("return this")();
-var root_default = root;
+var freeSelf, root, root_default;
+var init_root = __esm({
+  "node_modules/lodash-es/_root.js"() {
+    init_freeGlobal();
+    freeSelf = typeof self == "object" && self && self.Object === Object && self;
+    root = freeGlobal_default || freeSelf || Function("return this")();
+    root_default = root;
+  }
+});
 
 // node_modules/lodash-es/_Symbol.js
-var Symbol2 = root_default.Symbol;
-var Symbol_default = Symbol2;
+var Symbol2, Symbol_default;
+var init_Symbol = __esm({
+  "node_modules/lodash-es/_Symbol.js"() {
+    init_root();
+    Symbol2 = root_default.Symbol;
+    Symbol_default = Symbol2;
+  }
+});
 
 // node_modules/lodash-es/_getRawTag.js
-var objectProto = Object.prototype;
-var hasOwnProperty = objectProto.hasOwnProperty;
-var nativeObjectToString = objectProto.toString;
-var symToStringTag = Symbol_default ? Symbol_default.toStringTag : void 0;
 function getRawTag(value) {
   var isOwn = hasOwnProperty.call(value, symToStringTag), tag = value[symToStringTag];
   try {
@@ -15668,40 +14983,75 @@ function getRawTag(value) {
   }
   return result;
 }
-var getRawTag_default = getRawTag;
+var objectProto, hasOwnProperty, nativeObjectToString, symToStringTag, getRawTag_default;
+var init_getRawTag = __esm({
+  "node_modules/lodash-es/_getRawTag.js"() {
+    init_Symbol();
+    objectProto = Object.prototype;
+    hasOwnProperty = objectProto.hasOwnProperty;
+    nativeObjectToString = objectProto.toString;
+    symToStringTag = Symbol_default ? Symbol_default.toStringTag : void 0;
+    getRawTag_default = getRawTag;
+  }
+});
 
 // node_modules/lodash-es/_objectToString.js
-var objectProto2 = Object.prototype;
-var nativeObjectToString2 = objectProto2.toString;
 function objectToString(value) {
   return nativeObjectToString2.call(value);
 }
-var objectToString_default = objectToString;
+var objectProto2, nativeObjectToString2, objectToString_default;
+var init_objectToString = __esm({
+  "node_modules/lodash-es/_objectToString.js"() {
+    objectProto2 = Object.prototype;
+    nativeObjectToString2 = objectProto2.toString;
+    objectToString_default = objectToString;
+  }
+});
 
 // node_modules/lodash-es/_baseGetTag.js
-var nullTag = "[object Null]";
-var undefinedTag = "[object Undefined]";
-var symToStringTag2 = Symbol_default ? Symbol_default.toStringTag : void 0;
 function baseGetTag(value) {
   if (value == null) {
     return value === void 0 ? undefinedTag : nullTag;
   }
   return symToStringTag2 && symToStringTag2 in Object(value) ? getRawTag_default(value) : objectToString_default(value);
 }
-var baseGetTag_default = baseGetTag;
+var nullTag, undefinedTag, symToStringTag2, baseGetTag_default;
+var init_baseGetTag = __esm({
+  "node_modules/lodash-es/_baseGetTag.js"() {
+    init_Symbol();
+    init_getRawTag();
+    init_objectToString();
+    nullTag = "[object Null]";
+    undefinedTag = "[object Undefined]";
+    symToStringTag2 = Symbol_default ? Symbol_default.toStringTag : void 0;
+    baseGetTag_default = baseGetTag;
+  }
+});
 
 // node_modules/lodash-es/isObjectLike.js
 function isObjectLike(value) {
   return value != null && typeof value == "object";
 }
-var isObjectLike_default = isObjectLike;
+var isObjectLike_default;
+var init_isObjectLike = __esm({
+  "node_modules/lodash-es/isObjectLike.js"() {
+    isObjectLike_default = isObjectLike;
+  }
+});
 
 // node_modules/lodash-es/isSymbol.js
-var symbolTag = "[object Symbol]";
 function isSymbol(value) {
   return typeof value == "symbol" || isObjectLike_default(value) && baseGetTag_default(value) == symbolTag;
 }
-var isSymbol_default = isSymbol;
+var symbolTag, isSymbol_default;
+var init_isSymbol = __esm({
+  "node_modules/lodash-es/isSymbol.js"() {
+    init_baseGetTag();
+    init_isObjectLike();
+    symbolTag = "[object Symbol]";
+    isSymbol_default = isSymbol;
+  }
+});
 
 // node_modules/lodash-es/_arrayMap.js
 function arrayMap(array, iteratee) {
@@ -15711,16 +15061,23 @@ function arrayMap(array, iteratee) {
   }
   return result;
 }
-var arrayMap_default = arrayMap;
+var arrayMap_default;
+var init_arrayMap = __esm({
+  "node_modules/lodash-es/_arrayMap.js"() {
+    arrayMap_default = arrayMap;
+  }
+});
 
 // node_modules/lodash-es/isArray.js
-var isArray = Array.isArray;
-var isArray_default = isArray;
+var isArray, isArray_default;
+var init_isArray = __esm({
+  "node_modules/lodash-es/isArray.js"() {
+    isArray = Array.isArray;
+    isArray_default = isArray;
+  }
+});
 
 // node_modules/lodash-es/_baseToString.js
-var INFINITY = 1 / 0;
-var symbolProto = Symbol_default ? Symbol_default.prototype : void 0;
-var symbolToString = symbolProto ? symbolProto.toString : void 0;
 function baseToString(value) {
   if (typeof value == "string") {
     return value;
@@ -15734,38 +15091,61 @@ function baseToString(value) {
   var result = value + "";
   return result == "0" && 1 / value == -INFINITY ? "-0" : result;
 }
-var baseToString_default = baseToString;
+var INFINITY, symbolProto, symbolToString, baseToString_default;
+var init_baseToString = __esm({
+  "node_modules/lodash-es/_baseToString.js"() {
+    init_Symbol();
+    init_arrayMap();
+    init_isArray();
+    init_isSymbol();
+    INFINITY = 1 / 0;
+    symbolProto = Symbol_default ? Symbol_default.prototype : void 0;
+    symbolToString = symbolProto ? symbolProto.toString : void 0;
+    baseToString_default = baseToString;
+  }
+});
 
 // node_modules/lodash-es/_trimmedEndIndex.js
-var reWhitespace = /\s/;
 function trimmedEndIndex(string) {
   var index = string.length;
   while (index-- && reWhitespace.test(string.charAt(index))) {
   }
   return index;
 }
-var trimmedEndIndex_default = trimmedEndIndex;
+var reWhitespace, trimmedEndIndex_default;
+var init_trimmedEndIndex = __esm({
+  "node_modules/lodash-es/_trimmedEndIndex.js"() {
+    reWhitespace = /\s/;
+    trimmedEndIndex_default = trimmedEndIndex;
+  }
+});
 
 // node_modules/lodash-es/_baseTrim.js
-var reTrimStart = /^\s+/;
 function baseTrim(string) {
   return string ? string.slice(0, trimmedEndIndex_default(string) + 1).replace(reTrimStart, "") : string;
 }
-var baseTrim_default = baseTrim;
+var reTrimStart, baseTrim_default;
+var init_baseTrim = __esm({
+  "node_modules/lodash-es/_baseTrim.js"() {
+    init_trimmedEndIndex();
+    reTrimStart = /^\s+/;
+    baseTrim_default = baseTrim;
+  }
+});
 
 // node_modules/lodash-es/isObject.js
 function isObject(value) {
   var type = typeof value;
   return value != null && (type == "object" || type == "function");
 }
-var isObject_default = isObject;
+var isObject_default;
+var init_isObject = __esm({
+  "node_modules/lodash-es/isObject.js"() {
+    isObject_default = isObject;
+  }
+});
 
 // node_modules/lodash-es/toNumber.js
-var NAN = 0 / 0;
-var reIsBadHex = /^[-+]0x[0-9a-f]+$/i;
-var reIsBinary = /^0b[01]+$/i;
-var reIsOctal = /^0o[0-7]+$/i;
-var freeParseInt = parseInt;
 function toNumber(value) {
   if (typeof value == "number") {
     return value;
@@ -15784,11 +15164,22 @@ function toNumber(value) {
   var isBinary = reIsBinary.test(value);
   return isBinary || reIsOctal.test(value) ? freeParseInt(value.slice(2), isBinary ? 2 : 8) : reIsBadHex.test(value) ? NAN : +value;
 }
-var toNumber_default = toNumber;
+var NAN, reIsBadHex, reIsBinary, reIsOctal, freeParseInt, toNumber_default;
+var init_toNumber = __esm({
+  "node_modules/lodash-es/toNumber.js"() {
+    init_baseTrim();
+    init_isObject();
+    init_isSymbol();
+    NAN = 0 / 0;
+    reIsBadHex = /^[-+]0x[0-9a-f]+$/i;
+    reIsBinary = /^0b[01]+$/i;
+    reIsOctal = /^0o[0-7]+$/i;
+    freeParseInt = parseInt;
+    toNumber_default = toNumber;
+  }
+});
 
 // node_modules/lodash-es/toFinite.js
-var INFINITY2 = 1 / 0;
-var MAX_INTEGER = 17976931348623157e292;
 function toFinite(value) {
   if (!value) {
     return value === 0 ? value : 0;
@@ -15800,26 +15191,41 @@ function toFinite(value) {
   }
   return value === value ? value : 0;
 }
-var toFinite_default = toFinite;
+var INFINITY2, MAX_INTEGER, toFinite_default;
+var init_toFinite = __esm({
+  "node_modules/lodash-es/toFinite.js"() {
+    init_toNumber();
+    INFINITY2 = 1 / 0;
+    MAX_INTEGER = 17976931348623157e292;
+    toFinite_default = toFinite;
+  }
+});
 
 // node_modules/lodash-es/toInteger.js
 function toInteger(value) {
   var result = toFinite_default(value), remainder = result % 1;
   return result === result ? remainder ? result - remainder : result : 0;
 }
-var toInteger_default = toInteger;
+var toInteger_default;
+var init_toInteger = __esm({
+  "node_modules/lodash-es/toInteger.js"() {
+    init_toFinite();
+    toInteger_default = toInteger;
+  }
+});
 
 // node_modules/lodash-es/identity.js
 function identity(value) {
   return value;
 }
-var identity_default = identity;
+var identity_default;
+var init_identity = __esm({
+  "node_modules/lodash-es/identity.js"() {
+    identity_default = identity;
+  }
+});
 
 // node_modules/lodash-es/isFunction.js
-var asyncTag = "[object AsyncFunction]";
-var funcTag = "[object Function]";
-var genTag = "[object GeneratorFunction]";
-var proxyTag = "[object Proxy]";
 function isFunction(value) {
   if (!isObject_default(value)) {
     return false;
@@ -15827,25 +15233,46 @@ function isFunction(value) {
   var tag = baseGetTag_default(value);
   return tag == funcTag || tag == genTag || tag == asyncTag || tag == proxyTag;
 }
-var isFunction_default = isFunction;
+var asyncTag, funcTag, genTag, proxyTag, isFunction_default;
+var init_isFunction = __esm({
+  "node_modules/lodash-es/isFunction.js"() {
+    init_baseGetTag();
+    init_isObject();
+    asyncTag = "[object AsyncFunction]";
+    funcTag = "[object Function]";
+    genTag = "[object GeneratorFunction]";
+    proxyTag = "[object Proxy]";
+    isFunction_default = isFunction;
+  }
+});
 
 // node_modules/lodash-es/_coreJsData.js
-var coreJsData = root_default["__core-js_shared__"];
-var coreJsData_default = coreJsData;
+var coreJsData, coreJsData_default;
+var init_coreJsData = __esm({
+  "node_modules/lodash-es/_coreJsData.js"() {
+    init_root();
+    coreJsData = root_default["__core-js_shared__"];
+    coreJsData_default = coreJsData;
+  }
+});
 
 // node_modules/lodash-es/_isMasked.js
-var maskSrcKey = (function() {
-  var uid = /[^.]+$/.exec(coreJsData_default && coreJsData_default.keys && coreJsData_default.keys.IE_PROTO || "");
-  return uid ? "Symbol(src)_1." + uid : "";
-})();
 function isMasked(func) {
   return !!maskSrcKey && maskSrcKey in func;
 }
-var isMasked_default = isMasked;
+var maskSrcKey, isMasked_default;
+var init_isMasked = __esm({
+  "node_modules/lodash-es/_isMasked.js"() {
+    init_coreJsData();
+    maskSrcKey = (function() {
+      var uid = /[^.]+$/.exec(coreJsData_default && coreJsData_default.keys && coreJsData_default.keys.IE_PROTO || "");
+      return uid ? "Symbol(src)_1." + uid : "";
+    })();
+    isMasked_default = isMasked;
+  }
+});
 
 // node_modules/lodash-es/_toSource.js
-var funcProto = Function.prototype;
-var funcToString = funcProto.toString;
 function toSource(func) {
   if (func != null) {
     try {
@@ -15859,18 +15286,16 @@ function toSource(func) {
   }
   return "";
 }
-var toSource_default = toSource;
+var funcProto, funcToString, toSource_default;
+var init_toSource = __esm({
+  "node_modules/lodash-es/_toSource.js"() {
+    funcProto = Function.prototype;
+    funcToString = funcProto.toString;
+    toSource_default = toSource;
+  }
+});
 
 // node_modules/lodash-es/_baseIsNative.js
-var reRegExpChar = /[\\^$.*+?()[\]{}|]/g;
-var reIsHostCtor = /^\[object .+?Constructor\]$/;
-var funcProto2 = Function.prototype;
-var objectProto3 = Object.prototype;
-var funcToString2 = funcProto2.toString;
-var hasOwnProperty2 = objectProto3.hasOwnProperty;
-var reIsNative = RegExp(
-  "^" + funcToString2.call(hasOwnProperty2).replace(reRegExpChar, "\\$&").replace(/hasOwnProperty|(function).*?(?=\\\()| for .+?(?=\\\])/g, "$1.*?") + "$"
-);
 function baseIsNative(value) {
   if (!isObject_default(value) || isMasked_default(value)) {
     return false;
@@ -15878,44 +15303,87 @@ function baseIsNative(value) {
   var pattern = isFunction_default(value) ? reIsNative : reIsHostCtor;
   return pattern.test(toSource_default(value));
 }
-var baseIsNative_default = baseIsNative;
+var reRegExpChar, reIsHostCtor, funcProto2, objectProto3, funcToString2, hasOwnProperty2, reIsNative, baseIsNative_default;
+var init_baseIsNative = __esm({
+  "node_modules/lodash-es/_baseIsNative.js"() {
+    init_isFunction();
+    init_isMasked();
+    init_isObject();
+    init_toSource();
+    reRegExpChar = /[\\^$.*+?()[\]{}|]/g;
+    reIsHostCtor = /^\[object .+?Constructor\]$/;
+    funcProto2 = Function.prototype;
+    objectProto3 = Object.prototype;
+    funcToString2 = funcProto2.toString;
+    hasOwnProperty2 = objectProto3.hasOwnProperty;
+    reIsNative = RegExp(
+      "^" + funcToString2.call(hasOwnProperty2).replace(reRegExpChar, "\\$&").replace(/hasOwnProperty|(function).*?(?=\\\()| for .+?(?=\\\])/g, "$1.*?") + "$"
+    );
+    baseIsNative_default = baseIsNative;
+  }
+});
 
 // node_modules/lodash-es/_getValue.js
 function getValue(object, key) {
   return object == null ? void 0 : object[key];
 }
-var getValue_default = getValue;
+var getValue_default;
+var init_getValue = __esm({
+  "node_modules/lodash-es/_getValue.js"() {
+    getValue_default = getValue;
+  }
+});
 
 // node_modules/lodash-es/_getNative.js
 function getNative(object, key) {
   var value = getValue_default(object, key);
   return baseIsNative_default(value) ? value : void 0;
 }
-var getNative_default = getNative;
+var getNative_default;
+var init_getNative = __esm({
+  "node_modules/lodash-es/_getNative.js"() {
+    init_baseIsNative();
+    init_getValue();
+    getNative_default = getNative;
+  }
+});
 
 // node_modules/lodash-es/_WeakMap.js
-var WeakMap = getNative_default(root_default, "WeakMap");
-var WeakMap_default = WeakMap;
+var WeakMap, WeakMap_default;
+var init_WeakMap = __esm({
+  "node_modules/lodash-es/_WeakMap.js"() {
+    init_getNative();
+    init_root();
+    WeakMap = getNative_default(root_default, "WeakMap");
+    WeakMap_default = WeakMap;
+  }
+});
 
 // node_modules/lodash-es/_baseCreate.js
-var objectCreate = Object.create;
-var baseCreate = /* @__PURE__ */ (function() {
-  function object() {
+var objectCreate, baseCreate, baseCreate_default;
+var init_baseCreate = __esm({
+  "node_modules/lodash-es/_baseCreate.js"() {
+    init_isObject();
+    objectCreate = Object.create;
+    baseCreate = /* @__PURE__ */ (function() {
+      function object() {
+      }
+      return function(proto) {
+        if (!isObject_default(proto)) {
+          return {};
+        }
+        if (objectCreate) {
+          return objectCreate(proto);
+        }
+        object.prototype = proto;
+        var result = new object();
+        object.prototype = void 0;
+        return result;
+      };
+    })();
+    baseCreate_default = baseCreate;
   }
-  return function(proto) {
-    if (!isObject_default(proto)) {
-      return {};
-    }
-    if (objectCreate) {
-      return objectCreate(proto);
-    }
-    object.prototype = proto;
-    var result = new object();
-    object.prototype = void 0;
-    return result;
-  };
-})();
-var baseCreate_default = baseCreate;
+});
 
 // node_modules/lodash-es/_apply.js
 function apply(func, thisArg, args) {
@@ -15931,12 +15399,22 @@ function apply(func, thisArg, args) {
   }
   return func.apply(thisArg, args);
 }
-var apply_default = apply;
+var apply_default;
+var init_apply = __esm({
+  "node_modules/lodash-es/_apply.js"() {
+    apply_default = apply;
+  }
+});
 
 // node_modules/lodash-es/noop.js
 function noop() {
 }
-var noop_default = noop;
+var noop_default;
+var init_noop = __esm({
+  "node_modules/lodash-es/noop.js"() {
+    noop_default = noop;
+  }
+});
 
 // node_modules/lodash-es/_copyArray.js
 function copyArray(source, array) {
@@ -15947,12 +15425,14 @@ function copyArray(source, array) {
   }
   return array;
 }
-var copyArray_default = copyArray;
+var copyArray_default;
+var init_copyArray = __esm({
+  "node_modules/lodash-es/_copyArray.js"() {
+    copyArray_default = copyArray;
+  }
+});
 
 // node_modules/lodash-es/_shortOut.js
-var HOT_COUNT = 800;
-var HOT_SPAN = 16;
-var nativeNow = Date.now;
 function shortOut(func) {
   var count = 0, lastCalled = 0;
   return function() {
@@ -15968,7 +15448,15 @@ function shortOut(func) {
     return func.apply(void 0, arguments);
   };
 }
-var shortOut_default = shortOut;
+var HOT_COUNT, HOT_SPAN, nativeNow, shortOut_default;
+var init_shortOut = __esm({
+  "node_modules/lodash-es/_shortOut.js"() {
+    HOT_COUNT = 800;
+    HOT_SPAN = 16;
+    nativeNow = Date.now;
+    shortOut_default = shortOut;
+  }
+});
 
 // node_modules/lodash-es/constant.js
 function constant(value) {
@@ -15976,33 +15464,59 @@ function constant(value) {
     return value;
   };
 }
-var constant_default = constant;
+var constant_default;
+var init_constant = __esm({
+  "node_modules/lodash-es/constant.js"() {
+    constant_default = constant;
+  }
+});
 
 // node_modules/lodash-es/_defineProperty.js
-var defineProperty = (function() {
-  try {
-    var func = getNative_default(Object, "defineProperty");
-    func({}, "", {});
-    return func;
-  } catch (e) {
+var defineProperty, defineProperty_default;
+var init_defineProperty = __esm({
+  "node_modules/lodash-es/_defineProperty.js"() {
+    init_getNative();
+    defineProperty = (function() {
+      try {
+        var func = getNative_default(Object, "defineProperty");
+        func({}, "", {});
+        return func;
+      } catch (e) {
+      }
+    })();
+    defineProperty_default = defineProperty;
   }
-})();
-var defineProperty_default = defineProperty;
+});
 
 // node_modules/lodash-es/_baseSetToString.js
-var baseSetToString = !defineProperty_default ? identity_default : function(func, string) {
-  return defineProperty_default(func, "toString", {
-    "configurable": true,
-    "enumerable": false,
-    "value": constant_default(string),
-    "writable": true
-  });
-};
-var baseSetToString_default = baseSetToString;
+var baseSetToString, baseSetToString_default;
+var init_baseSetToString = __esm({
+  "node_modules/lodash-es/_baseSetToString.js"() {
+    init_constant();
+    init_defineProperty();
+    init_identity();
+    baseSetToString = !defineProperty_default ? identity_default : function(func, string) {
+      return defineProperty_default(func, "toString", {
+        "configurable": true,
+        "enumerable": false,
+        "value": constant_default(string),
+        "writable": true
+      });
+    };
+    baseSetToString_default = baseSetToString;
+  }
+});
 
 // node_modules/lodash-es/_setToString.js
-var setToString = shortOut_default(baseSetToString_default);
-var setToString_default = setToString;
+var setToString, setToString_default;
+var init_setToString = __esm({
+  "node_modules/lodash-es/_setToString.js"() {
+    init_baseSetToString();
+    init_shortOut();
+    setToString = shortOut_default(baseSetToString_default);
+    setToString_default = setToString;
+  }
+});
 
 // node_modules/lodash-es/_arrayEach.js
 function arrayEach(array, iteratee) {
@@ -16014,7 +15528,12 @@ function arrayEach(array, iteratee) {
   }
   return array;
 }
-var arrayEach_default = arrayEach;
+var arrayEach_default;
+var init_arrayEach = __esm({
+  "node_modules/lodash-es/_arrayEach.js"() {
+    arrayEach_default = arrayEach;
+  }
+});
 
 // node_modules/lodash-es/_baseFindIndex.js
 function baseFindIndex(array, predicate, fromIndex, fromRight) {
@@ -16026,13 +15545,23 @@ function baseFindIndex(array, predicate, fromIndex, fromRight) {
   }
   return -1;
 }
-var baseFindIndex_default = baseFindIndex;
+var baseFindIndex_default;
+var init_baseFindIndex = __esm({
+  "node_modules/lodash-es/_baseFindIndex.js"() {
+    baseFindIndex_default = baseFindIndex;
+  }
+});
 
 // node_modules/lodash-es/_baseIsNaN.js
 function baseIsNaN(value) {
   return value !== value;
 }
-var baseIsNaN_default = baseIsNaN;
+var baseIsNaN_default;
+var init_baseIsNaN = __esm({
+  "node_modules/lodash-es/_baseIsNaN.js"() {
+    baseIsNaN_default = baseIsNaN;
+  }
+});
 
 // node_modules/lodash-es/_strictIndexOf.js
 function strictIndexOf(array, value, fromIndex) {
@@ -16044,30 +15573,54 @@ function strictIndexOf(array, value, fromIndex) {
   }
   return -1;
 }
-var strictIndexOf_default = strictIndexOf;
+var strictIndexOf_default;
+var init_strictIndexOf = __esm({
+  "node_modules/lodash-es/_strictIndexOf.js"() {
+    strictIndexOf_default = strictIndexOf;
+  }
+});
 
 // node_modules/lodash-es/_baseIndexOf.js
 function baseIndexOf(array, value, fromIndex) {
   return value === value ? strictIndexOf_default(array, value, fromIndex) : baseFindIndex_default(array, baseIsNaN_default, fromIndex);
 }
-var baseIndexOf_default = baseIndexOf;
+var baseIndexOf_default;
+var init_baseIndexOf = __esm({
+  "node_modules/lodash-es/_baseIndexOf.js"() {
+    init_baseFindIndex();
+    init_baseIsNaN();
+    init_strictIndexOf();
+    baseIndexOf_default = baseIndexOf;
+  }
+});
 
 // node_modules/lodash-es/_arrayIncludes.js
 function arrayIncludes(array, value) {
   var length = array == null ? 0 : array.length;
   return !!length && baseIndexOf_default(array, value, 0) > -1;
 }
-var arrayIncludes_default = arrayIncludes;
+var arrayIncludes_default;
+var init_arrayIncludes = __esm({
+  "node_modules/lodash-es/_arrayIncludes.js"() {
+    init_baseIndexOf();
+    arrayIncludes_default = arrayIncludes;
+  }
+});
 
 // node_modules/lodash-es/_isIndex.js
-var MAX_SAFE_INTEGER = 9007199254740991;
-var reIsUint = /^(?:0|[1-9]\d*)$/;
 function isIndex(value, length) {
   var type = typeof value;
   length = length == null ? MAX_SAFE_INTEGER : length;
   return !!length && (type == "number" || type != "symbol" && reIsUint.test(value)) && (value > -1 && value % 1 == 0 && value < length);
 }
-var isIndex_default = isIndex;
+var MAX_SAFE_INTEGER, reIsUint, isIndex_default;
+var init_isIndex = __esm({
+  "node_modules/lodash-es/_isIndex.js"() {
+    MAX_SAFE_INTEGER = 9007199254740991;
+    reIsUint = /^(?:0|[1-9]\d*)$/;
+    isIndex_default = isIndex;
+  }
+});
 
 // node_modules/lodash-es/_baseAssignValue.js
 function baseAssignValue(object, key, value) {
@@ -16082,24 +15635,42 @@ function baseAssignValue(object, key, value) {
     object[key] = value;
   }
 }
-var baseAssignValue_default = baseAssignValue;
+var baseAssignValue_default;
+var init_baseAssignValue = __esm({
+  "node_modules/lodash-es/_baseAssignValue.js"() {
+    init_defineProperty();
+    baseAssignValue_default = baseAssignValue;
+  }
+});
 
 // node_modules/lodash-es/eq.js
 function eq(value, other) {
   return value === other || value !== value && other !== other;
 }
-var eq_default = eq;
+var eq_default;
+var init_eq = __esm({
+  "node_modules/lodash-es/eq.js"() {
+    eq_default = eq;
+  }
+});
 
 // node_modules/lodash-es/_assignValue.js
-var objectProto4 = Object.prototype;
-var hasOwnProperty3 = objectProto4.hasOwnProperty;
 function assignValue(object, key, value) {
   var objValue = object[key];
   if (!(hasOwnProperty3.call(object, key) && eq_default(objValue, value)) || value === void 0 && !(key in object)) {
     baseAssignValue_default(object, key, value);
   }
 }
-var assignValue_default = assignValue;
+var objectProto4, hasOwnProperty3, assignValue_default;
+var init_assignValue = __esm({
+  "node_modules/lodash-es/_assignValue.js"() {
+    init_baseAssignValue();
+    init_eq();
+    objectProto4 = Object.prototype;
+    hasOwnProperty3 = objectProto4.hasOwnProperty;
+    assignValue_default = assignValue;
+  }
+});
 
 // node_modules/lodash-es/_copyObject.js
 function copyObject(source, props, object, customizer) {
@@ -16120,10 +15691,16 @@ function copyObject(source, props, object, customizer) {
   }
   return object;
 }
-var copyObject_default = copyObject;
+var copyObject_default;
+var init_copyObject = __esm({
+  "node_modules/lodash-es/_copyObject.js"() {
+    init_assignValue();
+    init_baseAssignValue();
+    copyObject_default = copyObject;
+  }
+});
 
 // node_modules/lodash-es/_overRest.js
-var nativeMax = Math.max;
 function overRest(func, start, transform) {
   start = nativeMax(start === void 0 ? func.length - 1 : start, 0);
   return function() {
@@ -16140,26 +15717,53 @@ function overRest(func, start, transform) {
     return apply_default(func, this, otherArgs);
   };
 }
-var overRest_default = overRest;
+var nativeMax, overRest_default;
+var init_overRest = __esm({
+  "node_modules/lodash-es/_overRest.js"() {
+    init_apply();
+    nativeMax = Math.max;
+    overRest_default = overRest;
+  }
+});
 
 // node_modules/lodash-es/_baseRest.js
 function baseRest(func, start) {
   return setToString_default(overRest_default(func, start, identity_default), func + "");
 }
-var baseRest_default = baseRest;
+var baseRest_default;
+var init_baseRest = __esm({
+  "node_modules/lodash-es/_baseRest.js"() {
+    init_identity();
+    init_overRest();
+    init_setToString();
+    baseRest_default = baseRest;
+  }
+});
 
 // node_modules/lodash-es/isLength.js
-var MAX_SAFE_INTEGER2 = 9007199254740991;
 function isLength(value) {
   return typeof value == "number" && value > -1 && value % 1 == 0 && value <= MAX_SAFE_INTEGER2;
 }
-var isLength_default = isLength;
+var MAX_SAFE_INTEGER2, isLength_default;
+var init_isLength = __esm({
+  "node_modules/lodash-es/isLength.js"() {
+    MAX_SAFE_INTEGER2 = 9007199254740991;
+    isLength_default = isLength;
+  }
+});
 
 // node_modules/lodash-es/isArrayLike.js
 function isArrayLike(value) {
   return value != null && isLength_default(value.length) && !isFunction_default(value);
 }
-var isArrayLike_default = isArrayLike;
+var isArrayLike_default;
+var init_isArrayLike = __esm({
+  "node_modules/lodash-es/isArrayLike.js"() {
+    init_isFunction();
+    init_isLength();
+    isArrayLike_default = isArrayLike;
+  }
+});
 
 // node_modules/lodash-es/_isIterateeCall.js
 function isIterateeCall(value, index, object) {
@@ -16172,7 +15776,16 @@ function isIterateeCall(value, index, object) {
   }
   return false;
 }
-var isIterateeCall_default = isIterateeCall;
+var isIterateeCall_default;
+var init_isIterateeCall = __esm({
+  "node_modules/lodash-es/_isIterateeCall.js"() {
+    init_eq();
+    init_isArrayLike();
+    init_isIndex();
+    init_isObject();
+    isIterateeCall_default = isIterateeCall;
+  }
+});
 
 // node_modules/lodash-es/_createAssigner.js
 function createAssigner(assigner) {
@@ -16193,15 +15806,27 @@ function createAssigner(assigner) {
     return object;
   });
 }
-var createAssigner_default = createAssigner;
+var createAssigner_default;
+var init_createAssigner = __esm({
+  "node_modules/lodash-es/_createAssigner.js"() {
+    init_baseRest();
+    init_isIterateeCall();
+    createAssigner_default = createAssigner;
+  }
+});
 
 // node_modules/lodash-es/_isPrototype.js
-var objectProto5 = Object.prototype;
 function isPrototype(value) {
   var Ctor = value && value.constructor, proto = typeof Ctor == "function" && Ctor.prototype || objectProto5;
   return value === proto;
 }
-var isPrototype_default = isPrototype;
+var objectProto5, isPrototype_default;
+var init_isPrototype = __esm({
+  "node_modules/lodash-es/_isPrototype.js"() {
+    objectProto5 = Object.prototype;
+    isPrototype_default = isPrototype;
+  }
+});
 
 // node_modules/lodash-es/_baseTimes.js
 function baseTimes(n, iteratee) {
@@ -16211,73 +15836,112 @@ function baseTimes(n, iteratee) {
   }
   return result;
 }
-var baseTimes_default = baseTimes;
+var baseTimes_default;
+var init_baseTimes = __esm({
+  "node_modules/lodash-es/_baseTimes.js"() {
+    baseTimes_default = baseTimes;
+  }
+});
 
 // node_modules/lodash-es/_baseIsArguments.js
-var argsTag = "[object Arguments]";
 function baseIsArguments(value) {
   return isObjectLike_default(value) && baseGetTag_default(value) == argsTag;
 }
-var baseIsArguments_default = baseIsArguments;
+var argsTag, baseIsArguments_default;
+var init_baseIsArguments = __esm({
+  "node_modules/lodash-es/_baseIsArguments.js"() {
+    init_baseGetTag();
+    init_isObjectLike();
+    argsTag = "[object Arguments]";
+    baseIsArguments_default = baseIsArguments;
+  }
+});
 
 // node_modules/lodash-es/isArguments.js
-var objectProto6 = Object.prototype;
-var hasOwnProperty4 = objectProto6.hasOwnProperty;
-var propertyIsEnumerable = objectProto6.propertyIsEnumerable;
-var isArguments = baseIsArguments_default(/* @__PURE__ */ (function() {
-  return arguments;
-})()) ? baseIsArguments_default : function(value) {
-  return isObjectLike_default(value) && hasOwnProperty4.call(value, "callee") && !propertyIsEnumerable.call(value, "callee");
-};
-var isArguments_default = isArguments;
+var objectProto6, hasOwnProperty4, propertyIsEnumerable, isArguments, isArguments_default;
+var init_isArguments = __esm({
+  "node_modules/lodash-es/isArguments.js"() {
+    init_baseIsArguments();
+    init_isObjectLike();
+    objectProto6 = Object.prototype;
+    hasOwnProperty4 = objectProto6.hasOwnProperty;
+    propertyIsEnumerable = objectProto6.propertyIsEnumerable;
+    isArguments = baseIsArguments_default(/* @__PURE__ */ (function() {
+      return arguments;
+    })()) ? baseIsArguments_default : function(value) {
+      return isObjectLike_default(value) && hasOwnProperty4.call(value, "callee") && !propertyIsEnumerable.call(value, "callee");
+    };
+    isArguments_default = isArguments;
+  }
+});
 
 // node_modules/lodash-es/stubFalse.js
 function stubFalse() {
   return false;
 }
-var stubFalse_default = stubFalse;
+var stubFalse_default;
+var init_stubFalse = __esm({
+  "node_modules/lodash-es/stubFalse.js"() {
+    stubFalse_default = stubFalse;
+  }
+});
 
 // node_modules/lodash-es/isBuffer.js
-var freeExports = typeof exports == "object" && exports && !exports.nodeType && exports;
-var freeModule = freeExports && typeof module == "object" && module && !module.nodeType && module;
-var moduleExports = freeModule && freeModule.exports === freeExports;
-var Buffer2 = moduleExports ? root_default.Buffer : void 0;
-var nativeIsBuffer = Buffer2 ? Buffer2.isBuffer : void 0;
-var isBuffer = nativeIsBuffer || stubFalse_default;
-var isBuffer_default = isBuffer;
+var freeExports, freeModule, moduleExports, Buffer2, nativeIsBuffer, isBuffer, isBuffer_default;
+var init_isBuffer = __esm({
+  "node_modules/lodash-es/isBuffer.js"() {
+    init_root();
+    init_stubFalse();
+    freeExports = typeof exports == "object" && exports && !exports.nodeType && exports;
+    freeModule = freeExports && typeof module == "object" && module && !module.nodeType && module;
+    moduleExports = freeModule && freeModule.exports === freeExports;
+    Buffer2 = moduleExports ? root_default.Buffer : void 0;
+    nativeIsBuffer = Buffer2 ? Buffer2.isBuffer : void 0;
+    isBuffer = nativeIsBuffer || stubFalse_default;
+    isBuffer_default = isBuffer;
+  }
+});
 
 // node_modules/lodash-es/_baseIsTypedArray.js
-var argsTag2 = "[object Arguments]";
-var arrayTag = "[object Array]";
-var boolTag = "[object Boolean]";
-var dateTag = "[object Date]";
-var errorTag = "[object Error]";
-var funcTag2 = "[object Function]";
-var mapTag = "[object Map]";
-var numberTag = "[object Number]";
-var objectTag = "[object Object]";
-var regexpTag = "[object RegExp]";
-var setTag = "[object Set]";
-var stringTag = "[object String]";
-var weakMapTag = "[object WeakMap]";
-var arrayBufferTag = "[object ArrayBuffer]";
-var dataViewTag = "[object DataView]";
-var float32Tag = "[object Float32Array]";
-var float64Tag = "[object Float64Array]";
-var int8Tag = "[object Int8Array]";
-var int16Tag = "[object Int16Array]";
-var int32Tag = "[object Int32Array]";
-var uint8Tag = "[object Uint8Array]";
-var uint8ClampedTag = "[object Uint8ClampedArray]";
-var uint16Tag = "[object Uint16Array]";
-var uint32Tag = "[object Uint32Array]";
-var typedArrayTags = {};
-typedArrayTags[float32Tag] = typedArrayTags[float64Tag] = typedArrayTags[int8Tag] = typedArrayTags[int16Tag] = typedArrayTags[int32Tag] = typedArrayTags[uint8Tag] = typedArrayTags[uint8ClampedTag] = typedArrayTags[uint16Tag] = typedArrayTags[uint32Tag] = true;
-typedArrayTags[argsTag2] = typedArrayTags[arrayTag] = typedArrayTags[arrayBufferTag] = typedArrayTags[boolTag] = typedArrayTags[dataViewTag] = typedArrayTags[dateTag] = typedArrayTags[errorTag] = typedArrayTags[funcTag2] = typedArrayTags[mapTag] = typedArrayTags[numberTag] = typedArrayTags[objectTag] = typedArrayTags[regexpTag] = typedArrayTags[setTag] = typedArrayTags[stringTag] = typedArrayTags[weakMapTag] = false;
 function baseIsTypedArray(value) {
   return isObjectLike_default(value) && isLength_default(value.length) && !!typedArrayTags[baseGetTag_default(value)];
 }
-var baseIsTypedArray_default = baseIsTypedArray;
+var argsTag2, arrayTag, boolTag, dateTag, errorTag, funcTag2, mapTag, numberTag, objectTag, regexpTag, setTag, stringTag, weakMapTag, arrayBufferTag, dataViewTag, float32Tag, float64Tag, int8Tag, int16Tag, int32Tag, uint8Tag, uint8ClampedTag, uint16Tag, uint32Tag, typedArrayTags, baseIsTypedArray_default;
+var init_baseIsTypedArray = __esm({
+  "node_modules/lodash-es/_baseIsTypedArray.js"() {
+    init_baseGetTag();
+    init_isLength();
+    init_isObjectLike();
+    argsTag2 = "[object Arguments]";
+    arrayTag = "[object Array]";
+    boolTag = "[object Boolean]";
+    dateTag = "[object Date]";
+    errorTag = "[object Error]";
+    funcTag2 = "[object Function]";
+    mapTag = "[object Map]";
+    numberTag = "[object Number]";
+    objectTag = "[object Object]";
+    regexpTag = "[object RegExp]";
+    setTag = "[object Set]";
+    stringTag = "[object String]";
+    weakMapTag = "[object WeakMap]";
+    arrayBufferTag = "[object ArrayBuffer]";
+    dataViewTag = "[object DataView]";
+    float32Tag = "[object Float32Array]";
+    float64Tag = "[object Float64Array]";
+    int8Tag = "[object Int8Array]";
+    int16Tag = "[object Int16Array]";
+    int32Tag = "[object Int32Array]";
+    uint8Tag = "[object Uint8Array]";
+    uint8ClampedTag = "[object Uint8ClampedArray]";
+    uint16Tag = "[object Uint16Array]";
+    uint32Tag = "[object Uint32Array]";
+    typedArrayTags = {};
+    typedArrayTags[float32Tag] = typedArrayTags[float64Tag] = typedArrayTags[int8Tag] = typedArrayTags[int16Tag] = typedArrayTags[int32Tag] = typedArrayTags[uint8Tag] = typedArrayTags[uint8ClampedTag] = typedArrayTags[uint16Tag] = typedArrayTags[uint32Tag] = true;
+    typedArrayTags[argsTag2] = typedArrayTags[arrayTag] = typedArrayTags[arrayBufferTag] = typedArrayTags[boolTag] = typedArrayTags[dataViewTag] = typedArrayTags[dateTag] = typedArrayTags[errorTag] = typedArrayTags[funcTag2] = typedArrayTags[mapTag] = typedArrayTags[numberTag] = typedArrayTags[objectTag] = typedArrayTags[regexpTag] = typedArrayTags[setTag] = typedArrayTags[stringTag] = typedArrayTags[weakMapTag] = false;
+    baseIsTypedArray_default = baseIsTypedArray;
+  }
+});
 
 // node_modules/lodash-es/_baseUnary.js
 function baseUnary(func) {
@@ -16285,33 +15949,50 @@ function baseUnary(func) {
     return func(value);
   };
 }
-var baseUnary_default = baseUnary;
+var baseUnary_default;
+var init_baseUnary = __esm({
+  "node_modules/lodash-es/_baseUnary.js"() {
+    baseUnary_default = baseUnary;
+  }
+});
 
 // node_modules/lodash-es/_nodeUtil.js
-var freeExports2 = typeof exports == "object" && exports && !exports.nodeType && exports;
-var freeModule2 = freeExports2 && typeof module == "object" && module && !module.nodeType && module;
-var moduleExports2 = freeModule2 && freeModule2.exports === freeExports2;
-var freeProcess = moduleExports2 && freeGlobal_default.process;
-var nodeUtil = (function() {
-  try {
-    var types = freeModule2 && freeModule2.require && freeModule2.require("util").types;
-    if (types) {
-      return types;
-    }
-    return freeProcess && freeProcess.binding && freeProcess.binding("util");
-  } catch (e) {
+var freeExports2, freeModule2, moduleExports2, freeProcess, nodeUtil, nodeUtil_default;
+var init_nodeUtil = __esm({
+  "node_modules/lodash-es/_nodeUtil.js"() {
+    init_freeGlobal();
+    freeExports2 = typeof exports == "object" && exports && !exports.nodeType && exports;
+    freeModule2 = freeExports2 && typeof module == "object" && module && !module.nodeType && module;
+    moduleExports2 = freeModule2 && freeModule2.exports === freeExports2;
+    freeProcess = moduleExports2 && freeGlobal_default.process;
+    nodeUtil = (function() {
+      try {
+        var types = freeModule2 && freeModule2.require && freeModule2.require("util").types;
+        if (types) {
+          return types;
+        }
+        return freeProcess && freeProcess.binding && freeProcess.binding("util");
+      } catch (e) {
+      }
+    })();
+    nodeUtil_default = nodeUtil;
   }
-})();
-var nodeUtil_default = nodeUtil;
+});
 
 // node_modules/lodash-es/isTypedArray.js
-var nodeIsTypedArray = nodeUtil_default && nodeUtil_default.isTypedArray;
-var isTypedArray = nodeIsTypedArray ? baseUnary_default(nodeIsTypedArray) : baseIsTypedArray_default;
-var isTypedArray_default = isTypedArray;
+var nodeIsTypedArray, isTypedArray, isTypedArray_default;
+var init_isTypedArray = __esm({
+  "node_modules/lodash-es/isTypedArray.js"() {
+    init_baseIsTypedArray();
+    init_baseUnary();
+    init_nodeUtil();
+    nodeIsTypedArray = nodeUtil_default && nodeUtil_default.isTypedArray;
+    isTypedArray = nodeIsTypedArray ? baseUnary_default(nodeIsTypedArray) : baseIsTypedArray_default;
+    isTypedArray_default = isTypedArray;
+  }
+});
 
 // node_modules/lodash-es/_arrayLikeKeys.js
-var objectProto7 = Object.prototype;
-var hasOwnProperty5 = objectProto7.hasOwnProperty;
 function arrayLikeKeys(value, inherited) {
   var isArr = isArray_default(value), isArg = !isArr && isArguments_default(value), isBuff = !isArr && !isArg && isBuffer_default(value), isType = !isArr && !isArg && !isBuff && isTypedArray_default(value), skipIndexes = isArr || isArg || isBuff || isType, result = skipIndexes ? baseTimes_default(value.length, String) : [], length = result.length;
   for (var key in value) {
@@ -16325,7 +16006,20 @@ function arrayLikeKeys(value, inherited) {
   }
   return result;
 }
-var arrayLikeKeys_default = arrayLikeKeys;
+var objectProto7, hasOwnProperty5, arrayLikeKeys_default;
+var init_arrayLikeKeys = __esm({
+  "node_modules/lodash-es/_arrayLikeKeys.js"() {
+    init_baseTimes();
+    init_isArguments();
+    init_isArray();
+    init_isBuffer();
+    init_isIndex();
+    init_isTypedArray();
+    objectProto7 = Object.prototype;
+    hasOwnProperty5 = objectProto7.hasOwnProperty;
+    arrayLikeKeys_default = arrayLikeKeys;
+  }
+});
 
 // node_modules/lodash-es/_overArg.js
 function overArg(func, transform) {
@@ -16333,15 +16027,24 @@ function overArg(func, transform) {
     return func(transform(arg));
   };
 }
-var overArg_default = overArg;
+var overArg_default;
+var init_overArg = __esm({
+  "node_modules/lodash-es/_overArg.js"() {
+    overArg_default = overArg;
+  }
+});
 
 // node_modules/lodash-es/_nativeKeys.js
-var nativeKeys = overArg_default(Object.keys, Object);
-var nativeKeys_default = nativeKeys;
+var nativeKeys, nativeKeys_default;
+var init_nativeKeys = __esm({
+  "node_modules/lodash-es/_nativeKeys.js"() {
+    init_overArg();
+    nativeKeys = overArg_default(Object.keys, Object);
+    nativeKeys_default = nativeKeys;
+  }
+});
 
 // node_modules/lodash-es/_baseKeys.js
-var objectProto8 = Object.prototype;
-var hasOwnProperty6 = objectProto8.hasOwnProperty;
 function baseKeys(object) {
   if (!isPrototype_default(object)) {
     return nativeKeys_default(object);
@@ -16354,29 +16057,57 @@ function baseKeys(object) {
   }
   return result;
 }
-var baseKeys_default = baseKeys;
+var objectProto8, hasOwnProperty6, baseKeys_default;
+var init_baseKeys = __esm({
+  "node_modules/lodash-es/_baseKeys.js"() {
+    init_isPrototype();
+    init_nativeKeys();
+    objectProto8 = Object.prototype;
+    hasOwnProperty6 = objectProto8.hasOwnProperty;
+    baseKeys_default = baseKeys;
+  }
+});
 
 // node_modules/lodash-es/keys.js
 function keys(object) {
   return isArrayLike_default(object) ? arrayLikeKeys_default(object) : baseKeys_default(object);
 }
-var keys_default = keys;
-
-// node_modules/lodash-es/assign.js
-var objectProto9 = Object.prototype;
-var hasOwnProperty7 = objectProto9.hasOwnProperty;
-var assign = createAssigner_default(function(object, source) {
-  if (isPrototype_default(source) || isArrayLike_default(source)) {
-    copyObject_default(source, keys_default(source), object);
-    return;
-  }
-  for (var key in source) {
-    if (hasOwnProperty7.call(source, key)) {
-      assignValue_default(object, key, source[key]);
-    }
+var keys_default;
+var init_keys = __esm({
+  "node_modules/lodash-es/keys.js"() {
+    init_arrayLikeKeys();
+    init_baseKeys();
+    init_isArrayLike();
+    keys_default = keys;
   }
 });
-var assign_default = assign;
+
+// node_modules/lodash-es/assign.js
+var objectProto9, hasOwnProperty7, assign, assign_default;
+var init_assign = __esm({
+  "node_modules/lodash-es/assign.js"() {
+    init_assignValue();
+    init_copyObject();
+    init_createAssigner();
+    init_isArrayLike();
+    init_isPrototype();
+    init_keys();
+    objectProto9 = Object.prototype;
+    hasOwnProperty7 = objectProto9.hasOwnProperty;
+    assign = createAssigner_default(function(object, source) {
+      if (isPrototype_default(source) || isArrayLike_default(source)) {
+        copyObject_default(source, keys_default(source), object);
+        return;
+      }
+      for (var key in source) {
+        if (hasOwnProperty7.call(source, key)) {
+          assignValue_default(object, key, source[key]);
+        }
+      }
+    });
+    assign_default = assign;
+  }
+});
 
 // node_modules/lodash-es/_nativeKeysIn.js
 function nativeKeysIn(object) {
@@ -16388,11 +16119,14 @@ function nativeKeysIn(object) {
   }
   return result;
 }
-var nativeKeysIn_default = nativeKeysIn;
+var nativeKeysIn_default;
+var init_nativeKeysIn = __esm({
+  "node_modules/lodash-es/_nativeKeysIn.js"() {
+    nativeKeysIn_default = nativeKeysIn;
+  }
+});
 
 // node_modules/lodash-es/_baseKeysIn.js
-var objectProto10 = Object.prototype;
-var hasOwnProperty8 = objectProto10.hasOwnProperty;
 function baseKeysIn(object) {
   if (!isObject_default(object)) {
     return nativeKeysIn_default(object);
@@ -16405,17 +16139,33 @@ function baseKeysIn(object) {
   }
   return result;
 }
-var baseKeysIn_default = baseKeysIn;
+var objectProto10, hasOwnProperty8, baseKeysIn_default;
+var init_baseKeysIn = __esm({
+  "node_modules/lodash-es/_baseKeysIn.js"() {
+    init_isObject();
+    init_isPrototype();
+    init_nativeKeysIn();
+    objectProto10 = Object.prototype;
+    hasOwnProperty8 = objectProto10.hasOwnProperty;
+    baseKeysIn_default = baseKeysIn;
+  }
+});
 
 // node_modules/lodash-es/keysIn.js
 function keysIn(object) {
   return isArrayLike_default(object) ? arrayLikeKeys_default(object, true) : baseKeysIn_default(object);
 }
-var keysIn_default = keysIn;
+var keysIn_default;
+var init_keysIn = __esm({
+  "node_modules/lodash-es/keysIn.js"() {
+    init_arrayLikeKeys();
+    init_baseKeysIn();
+    init_isArrayLike();
+    keysIn_default = keysIn;
+  }
+});
 
 // node_modules/lodash-es/_isKey.js
-var reIsDeepProp = /\.|\[(?:[^[\]]*|(["'])(?:(?!\1)[^\\]|\\.)*?\1)\]/;
-var reIsPlainProp = /^\w*$/;
 function isKey(value, object) {
   if (isArray_default(value)) {
     return false;
@@ -16426,18 +16176,39 @@ function isKey(value, object) {
   }
   return reIsPlainProp.test(value) || !reIsDeepProp.test(value) || object != null && value in Object(object);
 }
-var isKey_default = isKey;
+var reIsDeepProp, reIsPlainProp, isKey_default;
+var init_isKey = __esm({
+  "node_modules/lodash-es/_isKey.js"() {
+    init_isArray();
+    init_isSymbol();
+    reIsDeepProp = /\.|\[(?:[^[\]]*|(["'])(?:(?!\1)[^\\]|\\.)*?\1)\]/;
+    reIsPlainProp = /^\w*$/;
+    isKey_default = isKey;
+  }
+});
 
 // node_modules/lodash-es/_nativeCreate.js
-var nativeCreate = getNative_default(Object, "create");
-var nativeCreate_default = nativeCreate;
+var nativeCreate, nativeCreate_default;
+var init_nativeCreate = __esm({
+  "node_modules/lodash-es/_nativeCreate.js"() {
+    init_getNative();
+    nativeCreate = getNative_default(Object, "create");
+    nativeCreate_default = nativeCreate;
+  }
+});
 
 // node_modules/lodash-es/_hashClear.js
 function hashClear() {
   this.__data__ = nativeCreate_default ? nativeCreate_default(null) : {};
   this.size = 0;
 }
-var hashClear_default = hashClear;
+var hashClear_default;
+var init_hashClear = __esm({
+  "node_modules/lodash-es/_hashClear.js"() {
+    init_nativeCreate();
+    hashClear_default = hashClear;
+  }
+});
 
 // node_modules/lodash-es/_hashDelete.js
 function hashDelete(key) {
@@ -16445,12 +16216,14 @@ function hashDelete(key) {
   this.size -= result ? 1 : 0;
   return result;
 }
-var hashDelete_default = hashDelete;
+var hashDelete_default;
+var init_hashDelete = __esm({
+  "node_modules/lodash-es/_hashDelete.js"() {
+    hashDelete_default = hashDelete;
+  }
+});
 
 // node_modules/lodash-es/_hashGet.js
-var HASH_UNDEFINED = "__lodash_hash_undefined__";
-var objectProto11 = Object.prototype;
-var hasOwnProperty9 = objectProto11.hasOwnProperty;
 function hashGet(key) {
   var data = this.__data__;
   if (nativeCreate_default) {
@@ -16459,26 +16232,47 @@ function hashGet(key) {
   }
   return hasOwnProperty9.call(data, key) ? data[key] : void 0;
 }
-var hashGet_default = hashGet;
+var HASH_UNDEFINED, objectProto11, hasOwnProperty9, hashGet_default;
+var init_hashGet = __esm({
+  "node_modules/lodash-es/_hashGet.js"() {
+    init_nativeCreate();
+    HASH_UNDEFINED = "__lodash_hash_undefined__";
+    objectProto11 = Object.prototype;
+    hasOwnProperty9 = objectProto11.hasOwnProperty;
+    hashGet_default = hashGet;
+  }
+});
 
 // node_modules/lodash-es/_hashHas.js
-var objectProto12 = Object.prototype;
-var hasOwnProperty10 = objectProto12.hasOwnProperty;
 function hashHas(key) {
   var data = this.__data__;
   return nativeCreate_default ? data[key] !== void 0 : hasOwnProperty10.call(data, key);
 }
-var hashHas_default = hashHas;
+var objectProto12, hasOwnProperty10, hashHas_default;
+var init_hashHas = __esm({
+  "node_modules/lodash-es/_hashHas.js"() {
+    init_nativeCreate();
+    objectProto12 = Object.prototype;
+    hasOwnProperty10 = objectProto12.hasOwnProperty;
+    hashHas_default = hashHas;
+  }
+});
 
 // node_modules/lodash-es/_hashSet.js
-var HASH_UNDEFINED2 = "__lodash_hash_undefined__";
 function hashSet(key, value) {
   var data = this.__data__;
   this.size += this.has(key) ? 0 : 1;
   data[key] = nativeCreate_default && value === void 0 ? HASH_UNDEFINED2 : value;
   return this;
 }
-var hashSet_default = hashSet;
+var HASH_UNDEFINED2, hashSet_default;
+var init_hashSet = __esm({
+  "node_modules/lodash-es/_hashSet.js"() {
+    init_nativeCreate();
+    HASH_UNDEFINED2 = "__lodash_hash_undefined__";
+    hashSet_default = hashSet;
+  }
+});
 
 // node_modules/lodash-es/_Hash.js
 function Hash(entries) {
@@ -16489,19 +16283,34 @@ function Hash(entries) {
     this.set(entry[0], entry[1]);
   }
 }
-Hash.prototype.clear = hashClear_default;
-Hash.prototype["delete"] = hashDelete_default;
-Hash.prototype.get = hashGet_default;
-Hash.prototype.has = hashHas_default;
-Hash.prototype.set = hashSet_default;
-var Hash_default = Hash;
+var Hash_default;
+var init_Hash = __esm({
+  "node_modules/lodash-es/_Hash.js"() {
+    init_hashClear();
+    init_hashDelete();
+    init_hashGet();
+    init_hashHas();
+    init_hashSet();
+    Hash.prototype.clear = hashClear_default;
+    Hash.prototype["delete"] = hashDelete_default;
+    Hash.prototype.get = hashGet_default;
+    Hash.prototype.has = hashHas_default;
+    Hash.prototype.set = hashSet_default;
+    Hash_default = Hash;
+  }
+});
 
 // node_modules/lodash-es/_listCacheClear.js
 function listCacheClear() {
   this.__data__ = [];
   this.size = 0;
 }
-var listCacheClear_default = listCacheClear;
+var listCacheClear_default;
+var init_listCacheClear = __esm({
+  "node_modules/lodash-es/_listCacheClear.js"() {
+    listCacheClear_default = listCacheClear;
+  }
+});
 
 // node_modules/lodash-es/_assocIndexOf.js
 function assocIndexOf(array, key) {
@@ -16513,11 +16322,15 @@ function assocIndexOf(array, key) {
   }
   return -1;
 }
-var assocIndexOf_default = assocIndexOf;
+var assocIndexOf_default;
+var init_assocIndexOf = __esm({
+  "node_modules/lodash-es/_assocIndexOf.js"() {
+    init_eq();
+    assocIndexOf_default = assocIndexOf;
+  }
+});
 
 // node_modules/lodash-es/_listCacheDelete.js
-var arrayProto = Array.prototype;
-var splice = arrayProto.splice;
 function listCacheDelete(key) {
   var data = this.__data__, index = assocIndexOf_default(data, key);
   if (index < 0) {
@@ -16532,20 +16345,40 @@ function listCacheDelete(key) {
   --this.size;
   return true;
 }
-var listCacheDelete_default = listCacheDelete;
+var arrayProto, splice, listCacheDelete_default;
+var init_listCacheDelete = __esm({
+  "node_modules/lodash-es/_listCacheDelete.js"() {
+    init_assocIndexOf();
+    arrayProto = Array.prototype;
+    splice = arrayProto.splice;
+    listCacheDelete_default = listCacheDelete;
+  }
+});
 
 // node_modules/lodash-es/_listCacheGet.js
 function listCacheGet(key) {
   var data = this.__data__, index = assocIndexOf_default(data, key);
   return index < 0 ? void 0 : data[index][1];
 }
-var listCacheGet_default = listCacheGet;
+var listCacheGet_default;
+var init_listCacheGet = __esm({
+  "node_modules/lodash-es/_listCacheGet.js"() {
+    init_assocIndexOf();
+    listCacheGet_default = listCacheGet;
+  }
+});
 
 // node_modules/lodash-es/_listCacheHas.js
 function listCacheHas(key) {
   return assocIndexOf_default(this.__data__, key) > -1;
 }
-var listCacheHas_default = listCacheHas;
+var listCacheHas_default;
+var init_listCacheHas = __esm({
+  "node_modules/lodash-es/_listCacheHas.js"() {
+    init_assocIndexOf();
+    listCacheHas_default = listCacheHas;
+  }
+});
 
 // node_modules/lodash-es/_listCacheSet.js
 function listCacheSet(key, value) {
@@ -16558,7 +16391,13 @@ function listCacheSet(key, value) {
   }
   return this;
 }
-var listCacheSet_default = listCacheSet;
+var listCacheSet_default;
+var init_listCacheSet = __esm({
+  "node_modules/lodash-es/_listCacheSet.js"() {
+    init_assocIndexOf();
+    listCacheSet_default = listCacheSet;
+  }
+});
 
 // node_modules/lodash-es/_ListCache.js
 function ListCache(entries) {
@@ -16569,16 +16408,33 @@ function ListCache(entries) {
     this.set(entry[0], entry[1]);
   }
 }
-ListCache.prototype.clear = listCacheClear_default;
-ListCache.prototype["delete"] = listCacheDelete_default;
-ListCache.prototype.get = listCacheGet_default;
-ListCache.prototype.has = listCacheHas_default;
-ListCache.prototype.set = listCacheSet_default;
-var ListCache_default = ListCache;
+var ListCache_default;
+var init_ListCache = __esm({
+  "node_modules/lodash-es/_ListCache.js"() {
+    init_listCacheClear();
+    init_listCacheDelete();
+    init_listCacheGet();
+    init_listCacheHas();
+    init_listCacheSet();
+    ListCache.prototype.clear = listCacheClear_default;
+    ListCache.prototype["delete"] = listCacheDelete_default;
+    ListCache.prototype.get = listCacheGet_default;
+    ListCache.prototype.has = listCacheHas_default;
+    ListCache.prototype.set = listCacheSet_default;
+    ListCache_default = ListCache;
+  }
+});
 
 // node_modules/lodash-es/_Map.js
-var Map2 = getNative_default(root_default, "Map");
-var Map_default = Map2;
+var Map2, Map_default;
+var init_Map = __esm({
+  "node_modules/lodash-es/_Map.js"() {
+    init_getNative();
+    init_root();
+    Map2 = getNative_default(root_default, "Map");
+    Map_default = Map2;
+  }
+});
 
 // node_modules/lodash-es/_mapCacheClear.js
 function mapCacheClear() {
@@ -16589,21 +16445,40 @@ function mapCacheClear() {
     "string": new Hash_default()
   };
 }
-var mapCacheClear_default = mapCacheClear;
+var mapCacheClear_default;
+var init_mapCacheClear = __esm({
+  "node_modules/lodash-es/_mapCacheClear.js"() {
+    init_Hash();
+    init_ListCache();
+    init_Map();
+    mapCacheClear_default = mapCacheClear;
+  }
+});
 
 // node_modules/lodash-es/_isKeyable.js
 function isKeyable(value) {
   var type = typeof value;
   return type == "string" || type == "number" || type == "symbol" || type == "boolean" ? value !== "__proto__" : value === null;
 }
-var isKeyable_default = isKeyable;
+var isKeyable_default;
+var init_isKeyable = __esm({
+  "node_modules/lodash-es/_isKeyable.js"() {
+    isKeyable_default = isKeyable;
+  }
+});
 
 // node_modules/lodash-es/_getMapData.js
 function getMapData(map2, key) {
   var data = map2.__data__;
   return isKeyable_default(key) ? data[typeof key == "string" ? "string" : "hash"] : data.map;
 }
-var getMapData_default = getMapData;
+var getMapData_default;
+var init_getMapData = __esm({
+  "node_modules/lodash-es/_getMapData.js"() {
+    init_isKeyable();
+    getMapData_default = getMapData;
+  }
+});
 
 // node_modules/lodash-es/_mapCacheDelete.js
 function mapCacheDelete(key) {
@@ -16611,19 +16486,37 @@ function mapCacheDelete(key) {
   this.size -= result ? 1 : 0;
   return result;
 }
-var mapCacheDelete_default = mapCacheDelete;
+var mapCacheDelete_default;
+var init_mapCacheDelete = __esm({
+  "node_modules/lodash-es/_mapCacheDelete.js"() {
+    init_getMapData();
+    mapCacheDelete_default = mapCacheDelete;
+  }
+});
 
 // node_modules/lodash-es/_mapCacheGet.js
 function mapCacheGet(key) {
   return getMapData_default(this, key).get(key);
 }
-var mapCacheGet_default = mapCacheGet;
+var mapCacheGet_default;
+var init_mapCacheGet = __esm({
+  "node_modules/lodash-es/_mapCacheGet.js"() {
+    init_getMapData();
+    mapCacheGet_default = mapCacheGet;
+  }
+});
 
 // node_modules/lodash-es/_mapCacheHas.js
 function mapCacheHas(key) {
   return getMapData_default(this, key).has(key);
 }
-var mapCacheHas_default = mapCacheHas;
+var mapCacheHas_default;
+var init_mapCacheHas = __esm({
+  "node_modules/lodash-es/_mapCacheHas.js"() {
+    init_getMapData();
+    mapCacheHas_default = mapCacheHas;
+  }
+});
 
 // node_modules/lodash-es/_mapCacheSet.js
 function mapCacheSet(key, value) {
@@ -16632,7 +16525,13 @@ function mapCacheSet(key, value) {
   this.size += data.size == size ? 0 : 1;
   return this;
 }
-var mapCacheSet_default = mapCacheSet;
+var mapCacheSet_default;
+var init_mapCacheSet = __esm({
+  "node_modules/lodash-es/_mapCacheSet.js"() {
+    init_getMapData();
+    mapCacheSet_default = mapCacheSet;
+  }
+});
 
 // node_modules/lodash-es/_MapCache.js
 function MapCache(entries) {
@@ -16643,15 +16542,24 @@ function MapCache(entries) {
     this.set(entry[0], entry[1]);
   }
 }
-MapCache.prototype.clear = mapCacheClear_default;
-MapCache.prototype["delete"] = mapCacheDelete_default;
-MapCache.prototype.get = mapCacheGet_default;
-MapCache.prototype.has = mapCacheHas_default;
-MapCache.prototype.set = mapCacheSet_default;
-var MapCache_default = MapCache;
+var MapCache_default;
+var init_MapCache = __esm({
+  "node_modules/lodash-es/_MapCache.js"() {
+    init_mapCacheClear();
+    init_mapCacheDelete();
+    init_mapCacheGet();
+    init_mapCacheHas();
+    init_mapCacheSet();
+    MapCache.prototype.clear = mapCacheClear_default;
+    MapCache.prototype["delete"] = mapCacheDelete_default;
+    MapCache.prototype.get = mapCacheGet_default;
+    MapCache.prototype.has = mapCacheHas_default;
+    MapCache.prototype.set = mapCacheSet_default;
+    MapCache_default = MapCache;
+  }
+});
 
 // node_modules/lodash-es/memoize.js
-var FUNC_ERROR_TEXT = "Expected a function";
 function memoize(func, resolver) {
   if (typeof func != "function" || resolver != null && typeof resolver != "function") {
     throw new TypeError(FUNC_ERROR_TEXT);
@@ -16668,11 +16576,17 @@ function memoize(func, resolver) {
   memoized.cache = new (memoize.Cache || MapCache_default)();
   return memoized;
 }
-memoize.Cache = MapCache_default;
-var memoize_default = memoize;
+var FUNC_ERROR_TEXT, memoize_default;
+var init_memoize = __esm({
+  "node_modules/lodash-es/memoize.js"() {
+    init_MapCache();
+    FUNC_ERROR_TEXT = "Expected a function";
+    memoize.Cache = MapCache_default;
+    memoize_default = memoize;
+  }
+});
 
 // node_modules/lodash-es/_memoizeCapped.js
-var MAX_MEMOIZE_SIZE = 500;
 function memoizeCapped(func) {
   var result = memoize_default(func, function(key) {
     if (cache.size === MAX_MEMOIZE_SIZE) {
@@ -16683,28 +16597,47 @@ function memoizeCapped(func) {
   var cache = result.cache;
   return result;
 }
-var memoizeCapped_default = memoizeCapped;
+var MAX_MEMOIZE_SIZE, memoizeCapped_default;
+var init_memoizeCapped = __esm({
+  "node_modules/lodash-es/_memoizeCapped.js"() {
+    init_memoize();
+    MAX_MEMOIZE_SIZE = 500;
+    memoizeCapped_default = memoizeCapped;
+  }
+});
 
 // node_modules/lodash-es/_stringToPath.js
-var rePropName = /[^.[\]]+|\[(?:(-?\d+(?:\.\d+)?)|(["'])((?:(?!\2)[^\\]|\\.)*?)\2)\]|(?=(?:\.|\[\])(?:\.|\[\]|$))/g;
-var reEscapeChar = /\\(\\)?/g;
-var stringToPath = memoizeCapped_default(function(string) {
-  var result = [];
-  if (string.charCodeAt(0) === 46) {
-    result.push("");
+var rePropName, reEscapeChar, stringToPath, stringToPath_default;
+var init_stringToPath = __esm({
+  "node_modules/lodash-es/_stringToPath.js"() {
+    init_memoizeCapped();
+    rePropName = /[^.[\]]+|\[(?:(-?\d+(?:\.\d+)?)|(["'])((?:(?!\2)[^\\]|\\.)*?)\2)\]|(?=(?:\.|\[\])(?:\.|\[\]|$))/g;
+    reEscapeChar = /\\(\\)?/g;
+    stringToPath = memoizeCapped_default(function(string) {
+      var result = [];
+      if (string.charCodeAt(0) === 46) {
+        result.push("");
+      }
+      string.replace(rePropName, function(match, number, quote, subString) {
+        result.push(quote ? subString.replace(reEscapeChar, "$1") : number || match);
+      });
+      return result;
+    });
+    stringToPath_default = stringToPath;
   }
-  string.replace(rePropName, function(match, number, quote, subString) {
-    result.push(quote ? subString.replace(reEscapeChar, "$1") : number || match);
-  });
-  return result;
 });
-var stringToPath_default = stringToPath;
 
 // node_modules/lodash-es/toString.js
 function toString(value) {
   return value == null ? "" : baseToString_default(value);
 }
-var toString_default = toString;
+var toString_default;
+var init_toString = __esm({
+  "node_modules/lodash-es/toString.js"() {
+    init_baseToString();
+    toString_default = toString;
+  }
+});
 
 // node_modules/lodash-es/_castPath.js
 function castPath(value, object) {
@@ -16713,10 +16646,18 @@ function castPath(value, object) {
   }
   return isKey_default(value, object) ? [value] : stringToPath_default(toString_default(value));
 }
-var castPath_default = castPath;
+var castPath_default;
+var init_castPath = __esm({
+  "node_modules/lodash-es/_castPath.js"() {
+    init_isArray();
+    init_isKey();
+    init_stringToPath();
+    init_toString();
+    castPath_default = castPath;
+  }
+});
 
 // node_modules/lodash-es/_toKey.js
-var INFINITY3 = 1 / 0;
 function toKey(value) {
   if (typeof value == "string" || isSymbol_default(value)) {
     return value;
@@ -16724,7 +16665,14 @@ function toKey(value) {
   var result = value + "";
   return result == "0" && 1 / value == -INFINITY3 ? "-0" : result;
 }
-var toKey_default = toKey;
+var INFINITY3, toKey_default;
+var init_toKey = __esm({
+  "node_modules/lodash-es/_toKey.js"() {
+    init_isSymbol();
+    INFINITY3 = 1 / 0;
+    toKey_default = toKey;
+  }
+});
 
 // node_modules/lodash-es/_baseGet.js
 function baseGet(object, path) {
@@ -16735,14 +16683,27 @@ function baseGet(object, path) {
   }
   return index && index == length ? object : void 0;
 }
-var baseGet_default = baseGet;
+var baseGet_default;
+var init_baseGet = __esm({
+  "node_modules/lodash-es/_baseGet.js"() {
+    init_castPath();
+    init_toKey();
+    baseGet_default = baseGet;
+  }
+});
 
 // node_modules/lodash-es/get.js
 function get(object, path, defaultValue) {
   var result = object == null ? void 0 : baseGet_default(object, path);
   return result === void 0 ? defaultValue : result;
 }
-var get_default = get;
+var get_default;
+var init_get = __esm({
+  "node_modules/lodash-es/get.js"() {
+    init_baseGet();
+    get_default = get;
+  }
+});
 
 // node_modules/lodash-es/_arrayPush.js
 function arrayPush(array, values2) {
@@ -16752,14 +16713,27 @@ function arrayPush(array, values2) {
   }
   return array;
 }
-var arrayPush_default = arrayPush;
+var arrayPush_default;
+var init_arrayPush = __esm({
+  "node_modules/lodash-es/_arrayPush.js"() {
+    arrayPush_default = arrayPush;
+  }
+});
 
 // node_modules/lodash-es/_isFlattenable.js
-var spreadableSymbol = Symbol_default ? Symbol_default.isConcatSpreadable : void 0;
 function isFlattenable(value) {
   return isArray_default(value) || isArguments_default(value) || !!(spreadableSymbol && value && value[spreadableSymbol]);
 }
-var isFlattenable_default = isFlattenable;
+var spreadableSymbol, isFlattenable_default;
+var init_isFlattenable = __esm({
+  "node_modules/lodash-es/_isFlattenable.js"() {
+    init_Symbol();
+    init_isArguments();
+    init_isArray();
+    spreadableSymbol = Symbol_default ? Symbol_default.isConcatSpreadable : void 0;
+    isFlattenable_default = isFlattenable;
+  }
+});
 
 // node_modules/lodash-es/_baseFlatten.js
 function baseFlatten(array, depth, predicate, isStrict, result) {
@@ -16780,18 +16754,37 @@ function baseFlatten(array, depth, predicate, isStrict, result) {
   }
   return result;
 }
-var baseFlatten_default = baseFlatten;
+var baseFlatten_default;
+var init_baseFlatten = __esm({
+  "node_modules/lodash-es/_baseFlatten.js"() {
+    init_arrayPush();
+    init_isFlattenable();
+    baseFlatten_default = baseFlatten;
+  }
+});
 
 // node_modules/lodash-es/flatten.js
 function flatten(array) {
   var length = array == null ? 0 : array.length;
   return length ? baseFlatten_default(array, 1) : [];
 }
-var flatten_default = flatten;
+var flatten_default;
+var init_flatten = __esm({
+  "node_modules/lodash-es/flatten.js"() {
+    init_baseFlatten();
+    flatten_default = flatten;
+  }
+});
 
 // node_modules/lodash-es/_getPrototype.js
-var getPrototype = overArg_default(Object.getPrototypeOf, Object);
-var getPrototype_default = getPrototype;
+var getPrototype, getPrototype_default;
+var init_getPrototype = __esm({
+  "node_modules/lodash-es/_getPrototype.js"() {
+    init_overArg();
+    getPrototype = overArg_default(Object.getPrototypeOf, Object);
+    getPrototype_default = getPrototype;
+  }
+});
 
 // node_modules/lodash-es/_baseSlice.js
 function baseSlice(array, start, end) {
@@ -16811,7 +16804,12 @@ function baseSlice(array, start, end) {
   }
   return result;
 }
-var baseSlice_default = baseSlice;
+var baseSlice_default;
+var init_baseSlice = __esm({
+  "node_modules/lodash-es/_baseSlice.js"() {
+    baseSlice_default = baseSlice;
+  }
+});
 
 // node_modules/lodash-es/_arrayReduce.js
 function arrayReduce(array, iteratee, accumulator, initAccum) {
@@ -16824,14 +16822,25 @@ function arrayReduce(array, iteratee, accumulator, initAccum) {
   }
   return accumulator;
 }
-var arrayReduce_default = arrayReduce;
+var arrayReduce_default;
+var init_arrayReduce = __esm({
+  "node_modules/lodash-es/_arrayReduce.js"() {
+    arrayReduce_default = arrayReduce;
+  }
+});
 
 // node_modules/lodash-es/_stackClear.js
 function stackClear() {
   this.__data__ = new ListCache_default();
   this.size = 0;
 }
-var stackClear_default = stackClear;
+var stackClear_default;
+var init_stackClear = __esm({
+  "node_modules/lodash-es/_stackClear.js"() {
+    init_ListCache();
+    stackClear_default = stackClear;
+  }
+});
 
 // node_modules/lodash-es/_stackDelete.js
 function stackDelete(key) {
@@ -16839,22 +16848,36 @@ function stackDelete(key) {
   this.size = data.size;
   return result;
 }
-var stackDelete_default = stackDelete;
+var stackDelete_default;
+var init_stackDelete = __esm({
+  "node_modules/lodash-es/_stackDelete.js"() {
+    stackDelete_default = stackDelete;
+  }
+});
 
 // node_modules/lodash-es/_stackGet.js
 function stackGet(key) {
   return this.__data__.get(key);
 }
-var stackGet_default = stackGet;
+var stackGet_default;
+var init_stackGet = __esm({
+  "node_modules/lodash-es/_stackGet.js"() {
+    stackGet_default = stackGet;
+  }
+});
 
 // node_modules/lodash-es/_stackHas.js
 function stackHas(key) {
   return this.__data__.has(key);
 }
-var stackHas_default = stackHas;
+var stackHas_default;
+var init_stackHas = __esm({
+  "node_modules/lodash-es/_stackHas.js"() {
+    stackHas_default = stackHas;
+  }
+});
 
 // node_modules/lodash-es/_stackSet.js
-var LARGE_ARRAY_SIZE = 200;
 function stackSet(key, value) {
   var data = this.__data__;
   if (data instanceof ListCache_default) {
@@ -16870,38 +16893,67 @@ function stackSet(key, value) {
   this.size = data.size;
   return this;
 }
-var stackSet_default = stackSet;
+var LARGE_ARRAY_SIZE, stackSet_default;
+var init_stackSet = __esm({
+  "node_modules/lodash-es/_stackSet.js"() {
+    init_ListCache();
+    init_Map();
+    init_MapCache();
+    LARGE_ARRAY_SIZE = 200;
+    stackSet_default = stackSet;
+  }
+});
 
 // node_modules/lodash-es/_Stack.js
 function Stack(entries) {
   var data = this.__data__ = new ListCache_default(entries);
   this.size = data.size;
 }
-Stack.prototype.clear = stackClear_default;
-Stack.prototype["delete"] = stackDelete_default;
-Stack.prototype.get = stackGet_default;
-Stack.prototype.has = stackHas_default;
-Stack.prototype.set = stackSet_default;
-var Stack_default = Stack;
+var Stack_default;
+var init_Stack = __esm({
+  "node_modules/lodash-es/_Stack.js"() {
+    init_ListCache();
+    init_stackClear();
+    init_stackDelete();
+    init_stackGet();
+    init_stackHas();
+    init_stackSet();
+    Stack.prototype.clear = stackClear_default;
+    Stack.prototype["delete"] = stackDelete_default;
+    Stack.prototype.get = stackGet_default;
+    Stack.prototype.has = stackHas_default;
+    Stack.prototype.set = stackSet_default;
+    Stack_default = Stack;
+  }
+});
 
 // node_modules/lodash-es/_baseAssign.js
 function baseAssign(object, source) {
   return object && copyObject_default(source, keys_default(source), object);
 }
-var baseAssign_default = baseAssign;
+var baseAssign_default;
+var init_baseAssign = __esm({
+  "node_modules/lodash-es/_baseAssign.js"() {
+    init_copyObject();
+    init_keys();
+    baseAssign_default = baseAssign;
+  }
+});
 
 // node_modules/lodash-es/_baseAssignIn.js
 function baseAssignIn(object, source) {
   return object && copyObject_default(source, keysIn_default(source), object);
 }
-var baseAssignIn_default = baseAssignIn;
+var baseAssignIn_default;
+var init_baseAssignIn = __esm({
+  "node_modules/lodash-es/_baseAssignIn.js"() {
+    init_copyObject();
+    init_keysIn();
+    baseAssignIn_default = baseAssignIn;
+  }
+});
 
 // node_modules/lodash-es/_cloneBuffer.js
-var freeExports3 = typeof exports == "object" && exports && !exports.nodeType && exports;
-var freeModule3 = freeExports3 && typeof module == "object" && module && !module.nodeType && module;
-var moduleExports3 = freeModule3 && freeModule3.exports === freeExports3;
-var Buffer3 = moduleExports3 ? root_default.Buffer : void 0;
-var allocUnsafe = Buffer3 ? Buffer3.allocUnsafe : void 0;
 function cloneBuffer(buffer, isDeep) {
   if (isDeep) {
     return buffer.slice();
@@ -16910,7 +16962,18 @@ function cloneBuffer(buffer, isDeep) {
   buffer.copy(result);
   return result;
 }
-var cloneBuffer_default = cloneBuffer;
+var freeExports3, freeModule3, moduleExports3, Buffer3, allocUnsafe, cloneBuffer_default;
+var init_cloneBuffer = __esm({
+  "node_modules/lodash-es/_cloneBuffer.js"() {
+    init_root();
+    freeExports3 = typeof exports == "object" && exports && !exports.nodeType && exports;
+    freeModule3 = freeExports3 && typeof module == "object" && module && !module.nodeType && module;
+    moduleExports3 = freeModule3 && freeModule3.exports === freeExports3;
+    Buffer3 = moduleExports3 ? root_default.Buffer : void 0;
+    allocUnsafe = Buffer3 ? Buffer3.allocUnsafe : void 0;
+    cloneBuffer_default = cloneBuffer;
+  }
+});
 
 // node_modules/lodash-es/_arrayFilter.js
 function arrayFilter(array, predicate) {
@@ -16923,122 +16986,216 @@ function arrayFilter(array, predicate) {
   }
   return result;
 }
-var arrayFilter_default = arrayFilter;
+var arrayFilter_default;
+var init_arrayFilter = __esm({
+  "node_modules/lodash-es/_arrayFilter.js"() {
+    arrayFilter_default = arrayFilter;
+  }
+});
 
 // node_modules/lodash-es/stubArray.js
 function stubArray() {
   return [];
 }
-var stubArray_default = stubArray;
+var stubArray_default;
+var init_stubArray = __esm({
+  "node_modules/lodash-es/stubArray.js"() {
+    stubArray_default = stubArray;
+  }
+});
 
 // node_modules/lodash-es/_getSymbols.js
-var objectProto13 = Object.prototype;
-var propertyIsEnumerable2 = objectProto13.propertyIsEnumerable;
-var nativeGetSymbols = Object.getOwnPropertySymbols;
-var getSymbols = !nativeGetSymbols ? stubArray_default : function(object) {
-  if (object == null) {
-    return [];
+var objectProto13, propertyIsEnumerable2, nativeGetSymbols, getSymbols, getSymbols_default;
+var init_getSymbols = __esm({
+  "node_modules/lodash-es/_getSymbols.js"() {
+    init_arrayFilter();
+    init_stubArray();
+    objectProto13 = Object.prototype;
+    propertyIsEnumerable2 = objectProto13.propertyIsEnumerable;
+    nativeGetSymbols = Object.getOwnPropertySymbols;
+    getSymbols = !nativeGetSymbols ? stubArray_default : function(object) {
+      if (object == null) {
+        return [];
+      }
+      object = Object(object);
+      return arrayFilter_default(nativeGetSymbols(object), function(symbol) {
+        return propertyIsEnumerable2.call(object, symbol);
+      });
+    };
+    getSymbols_default = getSymbols;
   }
-  object = Object(object);
-  return arrayFilter_default(nativeGetSymbols(object), function(symbol) {
-    return propertyIsEnumerable2.call(object, symbol);
-  });
-};
-var getSymbols_default = getSymbols;
+});
 
 // node_modules/lodash-es/_copySymbols.js
 function copySymbols(source, object) {
   return copyObject_default(source, getSymbols_default(source), object);
 }
-var copySymbols_default = copySymbols;
+var copySymbols_default;
+var init_copySymbols = __esm({
+  "node_modules/lodash-es/_copySymbols.js"() {
+    init_copyObject();
+    init_getSymbols();
+    copySymbols_default = copySymbols;
+  }
+});
 
 // node_modules/lodash-es/_getSymbolsIn.js
-var nativeGetSymbols2 = Object.getOwnPropertySymbols;
-var getSymbolsIn = !nativeGetSymbols2 ? stubArray_default : function(object) {
-  var result = [];
-  while (object) {
-    arrayPush_default(result, getSymbols_default(object));
-    object = getPrototype_default(object);
+var nativeGetSymbols2, getSymbolsIn, getSymbolsIn_default;
+var init_getSymbolsIn = __esm({
+  "node_modules/lodash-es/_getSymbolsIn.js"() {
+    init_arrayPush();
+    init_getPrototype();
+    init_getSymbols();
+    init_stubArray();
+    nativeGetSymbols2 = Object.getOwnPropertySymbols;
+    getSymbolsIn = !nativeGetSymbols2 ? stubArray_default : function(object) {
+      var result = [];
+      while (object) {
+        arrayPush_default(result, getSymbols_default(object));
+        object = getPrototype_default(object);
+      }
+      return result;
+    };
+    getSymbolsIn_default = getSymbolsIn;
   }
-  return result;
-};
-var getSymbolsIn_default = getSymbolsIn;
+});
 
 // node_modules/lodash-es/_copySymbolsIn.js
 function copySymbolsIn(source, object) {
   return copyObject_default(source, getSymbolsIn_default(source), object);
 }
-var copySymbolsIn_default = copySymbolsIn;
+var copySymbolsIn_default;
+var init_copySymbolsIn = __esm({
+  "node_modules/lodash-es/_copySymbolsIn.js"() {
+    init_copyObject();
+    init_getSymbolsIn();
+    copySymbolsIn_default = copySymbolsIn;
+  }
+});
 
 // node_modules/lodash-es/_baseGetAllKeys.js
 function baseGetAllKeys(object, keysFunc, symbolsFunc) {
   var result = keysFunc(object);
   return isArray_default(object) ? result : arrayPush_default(result, symbolsFunc(object));
 }
-var baseGetAllKeys_default = baseGetAllKeys;
+var baseGetAllKeys_default;
+var init_baseGetAllKeys = __esm({
+  "node_modules/lodash-es/_baseGetAllKeys.js"() {
+    init_arrayPush();
+    init_isArray();
+    baseGetAllKeys_default = baseGetAllKeys;
+  }
+});
 
 // node_modules/lodash-es/_getAllKeys.js
 function getAllKeys(object) {
   return baseGetAllKeys_default(object, keys_default, getSymbols_default);
 }
-var getAllKeys_default = getAllKeys;
+var getAllKeys_default;
+var init_getAllKeys = __esm({
+  "node_modules/lodash-es/_getAllKeys.js"() {
+    init_baseGetAllKeys();
+    init_getSymbols();
+    init_keys();
+    getAllKeys_default = getAllKeys;
+  }
+});
 
 // node_modules/lodash-es/_getAllKeysIn.js
 function getAllKeysIn(object) {
   return baseGetAllKeys_default(object, keysIn_default, getSymbolsIn_default);
 }
-var getAllKeysIn_default = getAllKeysIn;
+var getAllKeysIn_default;
+var init_getAllKeysIn = __esm({
+  "node_modules/lodash-es/_getAllKeysIn.js"() {
+    init_baseGetAllKeys();
+    init_getSymbolsIn();
+    init_keysIn();
+    getAllKeysIn_default = getAllKeysIn;
+  }
+});
 
 // node_modules/lodash-es/_DataView.js
-var DataView = getNative_default(root_default, "DataView");
-var DataView_default = DataView;
+var DataView, DataView_default;
+var init_DataView = __esm({
+  "node_modules/lodash-es/_DataView.js"() {
+    init_getNative();
+    init_root();
+    DataView = getNative_default(root_default, "DataView");
+    DataView_default = DataView;
+  }
+});
 
 // node_modules/lodash-es/_Promise.js
-var Promise2 = getNative_default(root_default, "Promise");
-var Promise_default = Promise2;
+var Promise2, Promise_default;
+var init_Promise = __esm({
+  "node_modules/lodash-es/_Promise.js"() {
+    init_getNative();
+    init_root();
+    Promise2 = getNative_default(root_default, "Promise");
+    Promise_default = Promise2;
+  }
+});
 
 // node_modules/lodash-es/_Set.js
-var Set2 = getNative_default(root_default, "Set");
-var Set_default = Set2;
+var Set2, Set_default;
+var init_Set = __esm({
+  "node_modules/lodash-es/_Set.js"() {
+    init_getNative();
+    init_root();
+    Set2 = getNative_default(root_default, "Set");
+    Set_default = Set2;
+  }
+});
 
 // node_modules/lodash-es/_getTag.js
-var mapTag2 = "[object Map]";
-var objectTag2 = "[object Object]";
-var promiseTag = "[object Promise]";
-var setTag2 = "[object Set]";
-var weakMapTag2 = "[object WeakMap]";
-var dataViewTag2 = "[object DataView]";
-var dataViewCtorString = toSource_default(DataView_default);
-var mapCtorString = toSource_default(Map_default);
-var promiseCtorString = toSource_default(Promise_default);
-var setCtorString = toSource_default(Set_default);
-var weakMapCtorString = toSource_default(WeakMap_default);
-var getTag = baseGetTag_default;
-if (DataView_default && getTag(new DataView_default(new ArrayBuffer(1))) != dataViewTag2 || Map_default && getTag(new Map_default()) != mapTag2 || Promise_default && getTag(Promise_default.resolve()) != promiseTag || Set_default && getTag(new Set_default()) != setTag2 || WeakMap_default && getTag(new WeakMap_default()) != weakMapTag2) {
-  getTag = function(value) {
-    var result = baseGetTag_default(value), Ctor = result == objectTag2 ? value.constructor : void 0, ctorString = Ctor ? toSource_default(Ctor) : "";
-    if (ctorString) {
-      switch (ctorString) {
-        case dataViewCtorString:
-          return dataViewTag2;
-        case mapCtorString:
-          return mapTag2;
-        case promiseCtorString:
-          return promiseTag;
-        case setCtorString:
-          return setTag2;
-        case weakMapCtorString:
-          return weakMapTag2;
-      }
+var mapTag2, objectTag2, promiseTag, setTag2, weakMapTag2, dataViewTag2, dataViewCtorString, mapCtorString, promiseCtorString, setCtorString, weakMapCtorString, getTag, getTag_default;
+var init_getTag = __esm({
+  "node_modules/lodash-es/_getTag.js"() {
+    init_DataView();
+    init_Map();
+    init_Promise();
+    init_Set();
+    init_WeakMap();
+    init_baseGetTag();
+    init_toSource();
+    mapTag2 = "[object Map]";
+    objectTag2 = "[object Object]";
+    promiseTag = "[object Promise]";
+    setTag2 = "[object Set]";
+    weakMapTag2 = "[object WeakMap]";
+    dataViewTag2 = "[object DataView]";
+    dataViewCtorString = toSource_default(DataView_default);
+    mapCtorString = toSource_default(Map_default);
+    promiseCtorString = toSource_default(Promise_default);
+    setCtorString = toSource_default(Set_default);
+    weakMapCtorString = toSource_default(WeakMap_default);
+    getTag = baseGetTag_default;
+    if (DataView_default && getTag(new DataView_default(new ArrayBuffer(1))) != dataViewTag2 || Map_default && getTag(new Map_default()) != mapTag2 || Promise_default && getTag(Promise_default.resolve()) != promiseTag || Set_default && getTag(new Set_default()) != setTag2 || WeakMap_default && getTag(new WeakMap_default()) != weakMapTag2) {
+      getTag = function(value) {
+        var result = baseGetTag_default(value), Ctor = result == objectTag2 ? value.constructor : void 0, ctorString = Ctor ? toSource_default(Ctor) : "";
+        if (ctorString) {
+          switch (ctorString) {
+            case dataViewCtorString:
+              return dataViewTag2;
+            case mapCtorString:
+              return mapTag2;
+            case promiseCtorString:
+              return promiseTag;
+            case setCtorString:
+              return setTag2;
+            case weakMapCtorString:
+              return weakMapTag2;
+          }
+        }
+        return result;
+      };
     }
-    return result;
-  };
-}
-var getTag_default = getTag;
+    getTag_default = getTag;
+  }
+});
 
 // node_modules/lodash-es/_initCloneArray.js
-var objectProto14 = Object.prototype;
-var hasOwnProperty11 = objectProto14.hasOwnProperty;
 function initCloneArray(array) {
   var length = array.length, result = new array.constructor(length);
   if (length && typeof array[0] == "string" && hasOwnProperty11.call(array, "index")) {
@@ -17047,11 +17204,24 @@ function initCloneArray(array) {
   }
   return result;
 }
-var initCloneArray_default = initCloneArray;
+var objectProto14, hasOwnProperty11, initCloneArray_default;
+var init_initCloneArray = __esm({
+  "node_modules/lodash-es/_initCloneArray.js"() {
+    objectProto14 = Object.prototype;
+    hasOwnProperty11 = objectProto14.hasOwnProperty;
+    initCloneArray_default = initCloneArray;
+  }
+});
 
 // node_modules/lodash-es/_Uint8Array.js
-var Uint8Array2 = root_default.Uint8Array;
-var Uint8Array_default = Uint8Array2;
+var Uint8Array2, Uint8Array_default;
+var init_Uint8Array = __esm({
+  "node_modules/lodash-es/_Uint8Array.js"() {
+    init_root();
+    Uint8Array2 = root_default.Uint8Array;
+    Uint8Array_default = Uint8Array2;
+  }
+});
 
 // node_modules/lodash-es/_cloneArrayBuffer.js
 function cloneArrayBuffer(arrayBuffer) {
@@ -17059,59 +17229,69 @@ function cloneArrayBuffer(arrayBuffer) {
   new Uint8Array_default(result).set(new Uint8Array_default(arrayBuffer));
   return result;
 }
-var cloneArrayBuffer_default = cloneArrayBuffer;
+var cloneArrayBuffer_default;
+var init_cloneArrayBuffer = __esm({
+  "node_modules/lodash-es/_cloneArrayBuffer.js"() {
+    init_Uint8Array();
+    cloneArrayBuffer_default = cloneArrayBuffer;
+  }
+});
 
 // node_modules/lodash-es/_cloneDataView.js
 function cloneDataView(dataView, isDeep) {
   var buffer = isDeep ? cloneArrayBuffer_default(dataView.buffer) : dataView.buffer;
   return new dataView.constructor(buffer, dataView.byteOffset, dataView.byteLength);
 }
-var cloneDataView_default = cloneDataView;
+var cloneDataView_default;
+var init_cloneDataView = __esm({
+  "node_modules/lodash-es/_cloneDataView.js"() {
+    init_cloneArrayBuffer();
+    cloneDataView_default = cloneDataView;
+  }
+});
 
 // node_modules/lodash-es/_cloneRegExp.js
-var reFlags = /\w*$/;
 function cloneRegExp(regexp) {
   var result = new regexp.constructor(regexp.source, reFlags.exec(regexp));
   result.lastIndex = regexp.lastIndex;
   return result;
 }
-var cloneRegExp_default = cloneRegExp;
+var reFlags, cloneRegExp_default;
+var init_cloneRegExp = __esm({
+  "node_modules/lodash-es/_cloneRegExp.js"() {
+    reFlags = /\w*$/;
+    cloneRegExp_default = cloneRegExp;
+  }
+});
 
 // node_modules/lodash-es/_cloneSymbol.js
-var symbolProto2 = Symbol_default ? Symbol_default.prototype : void 0;
-var symbolValueOf = symbolProto2 ? symbolProto2.valueOf : void 0;
 function cloneSymbol(symbol) {
   return symbolValueOf ? Object(symbolValueOf.call(symbol)) : {};
 }
-var cloneSymbol_default = cloneSymbol;
+var symbolProto2, symbolValueOf, cloneSymbol_default;
+var init_cloneSymbol = __esm({
+  "node_modules/lodash-es/_cloneSymbol.js"() {
+    init_Symbol();
+    symbolProto2 = Symbol_default ? Symbol_default.prototype : void 0;
+    symbolValueOf = symbolProto2 ? symbolProto2.valueOf : void 0;
+    cloneSymbol_default = cloneSymbol;
+  }
+});
 
 // node_modules/lodash-es/_cloneTypedArray.js
 function cloneTypedArray(typedArray, isDeep) {
   var buffer = isDeep ? cloneArrayBuffer_default(typedArray.buffer) : typedArray.buffer;
   return new typedArray.constructor(buffer, typedArray.byteOffset, typedArray.length);
 }
-var cloneTypedArray_default = cloneTypedArray;
+var cloneTypedArray_default;
+var init_cloneTypedArray = __esm({
+  "node_modules/lodash-es/_cloneTypedArray.js"() {
+    init_cloneArrayBuffer();
+    cloneTypedArray_default = cloneTypedArray;
+  }
+});
 
 // node_modules/lodash-es/_initCloneByTag.js
-var boolTag2 = "[object Boolean]";
-var dateTag2 = "[object Date]";
-var mapTag3 = "[object Map]";
-var numberTag2 = "[object Number]";
-var regexpTag2 = "[object RegExp]";
-var setTag3 = "[object Set]";
-var stringTag2 = "[object String]";
-var symbolTag2 = "[object Symbol]";
-var arrayBufferTag2 = "[object ArrayBuffer]";
-var dataViewTag3 = "[object DataView]";
-var float32Tag2 = "[object Float32Array]";
-var float64Tag2 = "[object Float64Array]";
-var int8Tag2 = "[object Int8Array]";
-var int16Tag2 = "[object Int16Array]";
-var int32Tag2 = "[object Int32Array]";
-var uint8Tag2 = "[object Uint8Array]";
-var uint8ClampedTag2 = "[object Uint8ClampedArray]";
-var uint16Tag2 = "[object Uint16Array]";
-var uint32Tag2 = "[object Uint32Array]";
 function initCloneByTag(object, tag, isDeep) {
   var Ctor = object.constructor;
   switch (tag) {
@@ -17145,71 +17325,106 @@ function initCloneByTag(object, tag, isDeep) {
       return cloneSymbol_default(object);
   }
 }
-var initCloneByTag_default = initCloneByTag;
+var boolTag2, dateTag2, mapTag3, numberTag2, regexpTag2, setTag3, stringTag2, symbolTag2, arrayBufferTag2, dataViewTag3, float32Tag2, float64Tag2, int8Tag2, int16Tag2, int32Tag2, uint8Tag2, uint8ClampedTag2, uint16Tag2, uint32Tag2, initCloneByTag_default;
+var init_initCloneByTag = __esm({
+  "node_modules/lodash-es/_initCloneByTag.js"() {
+    init_cloneArrayBuffer();
+    init_cloneDataView();
+    init_cloneRegExp();
+    init_cloneSymbol();
+    init_cloneTypedArray();
+    boolTag2 = "[object Boolean]";
+    dateTag2 = "[object Date]";
+    mapTag3 = "[object Map]";
+    numberTag2 = "[object Number]";
+    regexpTag2 = "[object RegExp]";
+    setTag3 = "[object Set]";
+    stringTag2 = "[object String]";
+    symbolTag2 = "[object Symbol]";
+    arrayBufferTag2 = "[object ArrayBuffer]";
+    dataViewTag3 = "[object DataView]";
+    float32Tag2 = "[object Float32Array]";
+    float64Tag2 = "[object Float64Array]";
+    int8Tag2 = "[object Int8Array]";
+    int16Tag2 = "[object Int16Array]";
+    int32Tag2 = "[object Int32Array]";
+    uint8Tag2 = "[object Uint8Array]";
+    uint8ClampedTag2 = "[object Uint8ClampedArray]";
+    uint16Tag2 = "[object Uint16Array]";
+    uint32Tag2 = "[object Uint32Array]";
+    initCloneByTag_default = initCloneByTag;
+  }
+});
 
 // node_modules/lodash-es/_initCloneObject.js
 function initCloneObject(object) {
   return typeof object.constructor == "function" && !isPrototype_default(object) ? baseCreate_default(getPrototype_default(object)) : {};
 }
-var initCloneObject_default = initCloneObject;
+var initCloneObject_default;
+var init_initCloneObject = __esm({
+  "node_modules/lodash-es/_initCloneObject.js"() {
+    init_baseCreate();
+    init_getPrototype();
+    init_isPrototype();
+    initCloneObject_default = initCloneObject;
+  }
+});
 
 // node_modules/lodash-es/_baseIsMap.js
-var mapTag4 = "[object Map]";
 function baseIsMap(value) {
   return isObjectLike_default(value) && getTag_default(value) == mapTag4;
 }
-var baseIsMap_default = baseIsMap;
+var mapTag4, baseIsMap_default;
+var init_baseIsMap = __esm({
+  "node_modules/lodash-es/_baseIsMap.js"() {
+    init_getTag();
+    init_isObjectLike();
+    mapTag4 = "[object Map]";
+    baseIsMap_default = baseIsMap;
+  }
+});
 
 // node_modules/lodash-es/isMap.js
-var nodeIsMap = nodeUtil_default && nodeUtil_default.isMap;
-var isMap = nodeIsMap ? baseUnary_default(nodeIsMap) : baseIsMap_default;
-var isMap_default = isMap;
+var nodeIsMap, isMap, isMap_default;
+var init_isMap = __esm({
+  "node_modules/lodash-es/isMap.js"() {
+    init_baseIsMap();
+    init_baseUnary();
+    init_nodeUtil();
+    nodeIsMap = nodeUtil_default && nodeUtil_default.isMap;
+    isMap = nodeIsMap ? baseUnary_default(nodeIsMap) : baseIsMap_default;
+    isMap_default = isMap;
+  }
+});
 
 // node_modules/lodash-es/_baseIsSet.js
-var setTag4 = "[object Set]";
 function baseIsSet(value) {
   return isObjectLike_default(value) && getTag_default(value) == setTag4;
 }
-var baseIsSet_default = baseIsSet;
+var setTag4, baseIsSet_default;
+var init_baseIsSet = __esm({
+  "node_modules/lodash-es/_baseIsSet.js"() {
+    init_getTag();
+    init_isObjectLike();
+    setTag4 = "[object Set]";
+    baseIsSet_default = baseIsSet;
+  }
+});
 
 // node_modules/lodash-es/isSet.js
-var nodeIsSet = nodeUtil_default && nodeUtil_default.isSet;
-var isSet = nodeIsSet ? baseUnary_default(nodeIsSet) : baseIsSet_default;
-var isSet_default = isSet;
+var nodeIsSet, isSet, isSet_default;
+var init_isSet = __esm({
+  "node_modules/lodash-es/isSet.js"() {
+    init_baseIsSet();
+    init_baseUnary();
+    init_nodeUtil();
+    nodeIsSet = nodeUtil_default && nodeUtil_default.isSet;
+    isSet = nodeIsSet ? baseUnary_default(nodeIsSet) : baseIsSet_default;
+    isSet_default = isSet;
+  }
+});
 
 // node_modules/lodash-es/_baseClone.js
-var CLONE_DEEP_FLAG = 1;
-var CLONE_FLAT_FLAG = 2;
-var CLONE_SYMBOLS_FLAG = 4;
-var argsTag3 = "[object Arguments]";
-var arrayTag2 = "[object Array]";
-var boolTag3 = "[object Boolean]";
-var dateTag3 = "[object Date]";
-var errorTag2 = "[object Error]";
-var funcTag3 = "[object Function]";
-var genTag2 = "[object GeneratorFunction]";
-var mapTag5 = "[object Map]";
-var numberTag3 = "[object Number]";
-var objectTag3 = "[object Object]";
-var regexpTag3 = "[object RegExp]";
-var setTag5 = "[object Set]";
-var stringTag3 = "[object String]";
-var symbolTag3 = "[object Symbol]";
-var weakMapTag3 = "[object WeakMap]";
-var arrayBufferTag3 = "[object ArrayBuffer]";
-var dataViewTag4 = "[object DataView]";
-var float32Tag3 = "[object Float32Array]";
-var float64Tag3 = "[object Float64Array]";
-var int8Tag3 = "[object Int8Array]";
-var int16Tag3 = "[object Int16Array]";
-var int32Tag3 = "[object Int32Array]";
-var uint8Tag3 = "[object Uint8Array]";
-var uint8ClampedTag3 = "[object Uint8ClampedArray]";
-var uint16Tag3 = "[object Uint16Array]";
-var uint32Tag3 = "[object Uint32Array]";
-var cloneableTags = {};
-cloneableTags[argsTag3] = cloneableTags[arrayTag2] = cloneableTags[arrayBufferTag3] = cloneableTags[dataViewTag4] = cloneableTags[boolTag3] = cloneableTags[dateTag3] = cloneableTags[float32Tag3] = cloneableTags[float64Tag3] = cloneableTags[int8Tag3] = cloneableTags[int16Tag3] = cloneableTags[int32Tag3] = cloneableTags[mapTag5] = cloneableTags[numberTag3] = cloneableTags[objectTag3] = cloneableTags[regexpTag3] = cloneableTags[setTag5] = cloneableTags[stringTag3] = cloneableTags[symbolTag3] = cloneableTags[uint8Tag3] = cloneableTags[uint8ClampedTag3] = cloneableTags[uint16Tag3] = cloneableTags[uint32Tag3] = true;
-cloneableTags[errorTag2] = cloneableTags[funcTag3] = cloneableTags[weakMapTag3] = false;
 function baseClone(value, bitmask, customizer, key, object, stack) {
   var result, isDeep = bitmask & CLONE_DEEP_FLAG, isFlat = bitmask & CLONE_FLAT_FLAG, isFull = bitmask & CLONE_SYMBOLS_FLAG;
   if (customizer) {
@@ -17270,14 +17485,79 @@ function baseClone(value, bitmask, customizer, key, object, stack) {
   });
   return result;
 }
-var baseClone_default = baseClone;
+var CLONE_DEEP_FLAG, CLONE_FLAT_FLAG, CLONE_SYMBOLS_FLAG, argsTag3, arrayTag2, boolTag3, dateTag3, errorTag2, funcTag3, genTag2, mapTag5, numberTag3, objectTag3, regexpTag3, setTag5, stringTag3, symbolTag3, weakMapTag3, arrayBufferTag3, dataViewTag4, float32Tag3, float64Tag3, int8Tag3, int16Tag3, int32Tag3, uint8Tag3, uint8ClampedTag3, uint16Tag3, uint32Tag3, cloneableTags, baseClone_default;
+var init_baseClone = __esm({
+  "node_modules/lodash-es/_baseClone.js"() {
+    init_Stack();
+    init_arrayEach();
+    init_assignValue();
+    init_baseAssign();
+    init_baseAssignIn();
+    init_cloneBuffer();
+    init_copyArray();
+    init_copySymbols();
+    init_copySymbolsIn();
+    init_getAllKeys();
+    init_getAllKeysIn();
+    init_getTag();
+    init_initCloneArray();
+    init_initCloneByTag();
+    init_initCloneObject();
+    init_isArray();
+    init_isBuffer();
+    init_isMap();
+    init_isObject();
+    init_isSet();
+    init_keys();
+    init_keysIn();
+    CLONE_DEEP_FLAG = 1;
+    CLONE_FLAT_FLAG = 2;
+    CLONE_SYMBOLS_FLAG = 4;
+    argsTag3 = "[object Arguments]";
+    arrayTag2 = "[object Array]";
+    boolTag3 = "[object Boolean]";
+    dateTag3 = "[object Date]";
+    errorTag2 = "[object Error]";
+    funcTag3 = "[object Function]";
+    genTag2 = "[object GeneratorFunction]";
+    mapTag5 = "[object Map]";
+    numberTag3 = "[object Number]";
+    objectTag3 = "[object Object]";
+    regexpTag3 = "[object RegExp]";
+    setTag5 = "[object Set]";
+    stringTag3 = "[object String]";
+    symbolTag3 = "[object Symbol]";
+    weakMapTag3 = "[object WeakMap]";
+    arrayBufferTag3 = "[object ArrayBuffer]";
+    dataViewTag4 = "[object DataView]";
+    float32Tag3 = "[object Float32Array]";
+    float64Tag3 = "[object Float64Array]";
+    int8Tag3 = "[object Int8Array]";
+    int16Tag3 = "[object Int16Array]";
+    int32Tag3 = "[object Int32Array]";
+    uint8Tag3 = "[object Uint8Array]";
+    uint8ClampedTag3 = "[object Uint8ClampedArray]";
+    uint16Tag3 = "[object Uint16Array]";
+    uint32Tag3 = "[object Uint32Array]";
+    cloneableTags = {};
+    cloneableTags[argsTag3] = cloneableTags[arrayTag2] = cloneableTags[arrayBufferTag3] = cloneableTags[dataViewTag4] = cloneableTags[boolTag3] = cloneableTags[dateTag3] = cloneableTags[float32Tag3] = cloneableTags[float64Tag3] = cloneableTags[int8Tag3] = cloneableTags[int16Tag3] = cloneableTags[int32Tag3] = cloneableTags[mapTag5] = cloneableTags[numberTag3] = cloneableTags[objectTag3] = cloneableTags[regexpTag3] = cloneableTags[setTag5] = cloneableTags[stringTag3] = cloneableTags[symbolTag3] = cloneableTags[uint8Tag3] = cloneableTags[uint8ClampedTag3] = cloneableTags[uint16Tag3] = cloneableTags[uint32Tag3] = true;
+    cloneableTags[errorTag2] = cloneableTags[funcTag3] = cloneableTags[weakMapTag3] = false;
+    baseClone_default = baseClone;
+  }
+});
 
 // node_modules/lodash-es/clone.js
-var CLONE_SYMBOLS_FLAG2 = 4;
 function clone(value) {
   return baseClone_default(value, CLONE_SYMBOLS_FLAG2);
 }
-var clone_default = clone;
+var CLONE_SYMBOLS_FLAG2, clone_default;
+var init_clone = __esm({
+  "node_modules/lodash-es/clone.js"() {
+    init_baseClone();
+    CLONE_SYMBOLS_FLAG2 = 4;
+    clone_default = clone;
+  }
+});
 
 // node_modules/lodash-es/compact.js
 function compact(array) {
@@ -17290,21 +17570,36 @@ function compact(array) {
   }
   return result;
 }
-var compact_default = compact;
+var compact_default;
+var init_compact = __esm({
+  "node_modules/lodash-es/compact.js"() {
+    compact_default = compact;
+  }
+});
 
 // node_modules/lodash-es/_setCacheAdd.js
-var HASH_UNDEFINED3 = "__lodash_hash_undefined__";
 function setCacheAdd(value) {
   this.__data__.set(value, HASH_UNDEFINED3);
   return this;
 }
-var setCacheAdd_default = setCacheAdd;
+var HASH_UNDEFINED3, setCacheAdd_default;
+var init_setCacheAdd = __esm({
+  "node_modules/lodash-es/_setCacheAdd.js"() {
+    HASH_UNDEFINED3 = "__lodash_hash_undefined__";
+    setCacheAdd_default = setCacheAdd;
+  }
+});
 
 // node_modules/lodash-es/_setCacheHas.js
 function setCacheHas(value) {
   return this.__data__.has(value);
 }
-var setCacheHas_default = setCacheHas;
+var setCacheHas_default;
+var init_setCacheHas = __esm({
+  "node_modules/lodash-es/_setCacheHas.js"() {
+    setCacheHas_default = setCacheHas;
+  }
+});
 
 // node_modules/lodash-es/_SetCache.js
 function SetCache(values2) {
@@ -17314,9 +17609,17 @@ function SetCache(values2) {
     this.add(values2[index]);
   }
 }
-SetCache.prototype.add = SetCache.prototype.push = setCacheAdd_default;
-SetCache.prototype.has = setCacheHas_default;
-var SetCache_default = SetCache;
+var SetCache_default;
+var init_SetCache = __esm({
+  "node_modules/lodash-es/_SetCache.js"() {
+    init_MapCache();
+    init_setCacheAdd();
+    init_setCacheHas();
+    SetCache.prototype.add = SetCache.prototype.push = setCacheAdd_default;
+    SetCache.prototype.has = setCacheHas_default;
+    SetCache_default = SetCache;
+  }
+});
 
 // node_modules/lodash-es/_arraySome.js
 function arraySome(array, predicate) {
@@ -17328,17 +17631,25 @@ function arraySome(array, predicate) {
   }
   return false;
 }
-var arraySome_default = arraySome;
+var arraySome_default;
+var init_arraySome = __esm({
+  "node_modules/lodash-es/_arraySome.js"() {
+    arraySome_default = arraySome;
+  }
+});
 
 // node_modules/lodash-es/_cacheHas.js
 function cacheHas(cache, key) {
   return cache.has(key);
 }
-var cacheHas_default = cacheHas;
+var cacheHas_default;
+var init_cacheHas = __esm({
+  "node_modules/lodash-es/_cacheHas.js"() {
+    cacheHas_default = cacheHas;
+  }
+});
 
 // node_modules/lodash-es/_equalArrays.js
-var COMPARE_PARTIAL_FLAG = 1;
-var COMPARE_UNORDERED_FLAG = 2;
 function equalArrays(array, other, bitmask, customizer, equalFunc, stack) {
   var isPartial = bitmask & COMPARE_PARTIAL_FLAG, arrLength = array.length, othLength = other.length;
   if (arrLength != othLength && !(isPartial && othLength > arrLength)) {
@@ -17382,7 +17693,17 @@ function equalArrays(array, other, bitmask, customizer, equalFunc, stack) {
   stack["delete"](other);
   return result;
 }
-var equalArrays_default = equalArrays;
+var COMPARE_PARTIAL_FLAG, COMPARE_UNORDERED_FLAG, equalArrays_default;
+var init_equalArrays = __esm({
+  "node_modules/lodash-es/_equalArrays.js"() {
+    init_SetCache();
+    init_arraySome();
+    init_cacheHas();
+    COMPARE_PARTIAL_FLAG = 1;
+    COMPARE_UNORDERED_FLAG = 2;
+    equalArrays_default = equalArrays;
+  }
+});
 
 // node_modules/lodash-es/_mapToArray.js
 function mapToArray(map2) {
@@ -17392,7 +17713,12 @@ function mapToArray(map2) {
   });
   return result;
 }
-var mapToArray_default = mapToArray;
+var mapToArray_default;
+var init_mapToArray = __esm({
+  "node_modules/lodash-es/_mapToArray.js"() {
+    mapToArray_default = mapToArray;
+  }
+});
 
 // node_modules/lodash-es/_setToArray.js
 function setToArray(set) {
@@ -17402,24 +17728,14 @@ function setToArray(set) {
   });
   return result;
 }
-var setToArray_default = setToArray;
+var setToArray_default;
+var init_setToArray = __esm({
+  "node_modules/lodash-es/_setToArray.js"() {
+    setToArray_default = setToArray;
+  }
+});
 
 // node_modules/lodash-es/_equalByTag.js
-var COMPARE_PARTIAL_FLAG2 = 1;
-var COMPARE_UNORDERED_FLAG2 = 2;
-var boolTag4 = "[object Boolean]";
-var dateTag4 = "[object Date]";
-var errorTag3 = "[object Error]";
-var mapTag6 = "[object Map]";
-var numberTag4 = "[object Number]";
-var regexpTag4 = "[object RegExp]";
-var setTag6 = "[object Set]";
-var stringTag4 = "[object String]";
-var symbolTag4 = "[object Symbol]";
-var arrayBufferTag4 = "[object ArrayBuffer]";
-var dataViewTag5 = "[object DataView]";
-var symbolProto3 = Symbol_default ? Symbol_default.prototype : void 0;
-var symbolValueOf2 = symbolProto3 ? symbolProto3.valueOf : void 0;
 function equalByTag(object, other, tag, bitmask, customizer, equalFunc, stack) {
   switch (tag) {
     case dataViewTag5:
@@ -17466,12 +17782,35 @@ function equalByTag(object, other, tag, bitmask, customizer, equalFunc, stack) {
   }
   return false;
 }
-var equalByTag_default = equalByTag;
+var COMPARE_PARTIAL_FLAG2, COMPARE_UNORDERED_FLAG2, boolTag4, dateTag4, errorTag3, mapTag6, numberTag4, regexpTag4, setTag6, stringTag4, symbolTag4, arrayBufferTag4, dataViewTag5, symbolProto3, symbolValueOf2, equalByTag_default;
+var init_equalByTag = __esm({
+  "node_modules/lodash-es/_equalByTag.js"() {
+    init_Symbol();
+    init_Uint8Array();
+    init_eq();
+    init_equalArrays();
+    init_mapToArray();
+    init_setToArray();
+    COMPARE_PARTIAL_FLAG2 = 1;
+    COMPARE_UNORDERED_FLAG2 = 2;
+    boolTag4 = "[object Boolean]";
+    dateTag4 = "[object Date]";
+    errorTag3 = "[object Error]";
+    mapTag6 = "[object Map]";
+    numberTag4 = "[object Number]";
+    regexpTag4 = "[object RegExp]";
+    setTag6 = "[object Set]";
+    stringTag4 = "[object String]";
+    symbolTag4 = "[object Symbol]";
+    arrayBufferTag4 = "[object ArrayBuffer]";
+    dataViewTag5 = "[object DataView]";
+    symbolProto3 = Symbol_default ? Symbol_default.prototype : void 0;
+    symbolValueOf2 = symbolProto3 ? symbolProto3.valueOf : void 0;
+    equalByTag_default = equalByTag;
+  }
+});
 
 // node_modules/lodash-es/_equalObjects.js
-var COMPARE_PARTIAL_FLAG3 = 1;
-var objectProto15 = Object.prototype;
-var hasOwnProperty12 = objectProto15.hasOwnProperty;
 function equalObjects(object, other, bitmask, customizer, equalFunc, stack) {
   var isPartial = bitmask & COMPARE_PARTIAL_FLAG3, objProps = getAllKeys_default(object), objLength = objProps.length, othProps = getAllKeys_default(other), othLength = othProps.length;
   if (objLength != othLength && !isPartial) {
@@ -17515,15 +17854,18 @@ function equalObjects(object, other, bitmask, customizer, equalFunc, stack) {
   stack["delete"](other);
   return result;
 }
-var equalObjects_default = equalObjects;
+var COMPARE_PARTIAL_FLAG3, objectProto15, hasOwnProperty12, equalObjects_default;
+var init_equalObjects = __esm({
+  "node_modules/lodash-es/_equalObjects.js"() {
+    init_getAllKeys();
+    COMPARE_PARTIAL_FLAG3 = 1;
+    objectProto15 = Object.prototype;
+    hasOwnProperty12 = objectProto15.hasOwnProperty;
+    equalObjects_default = equalObjects;
+  }
+});
 
 // node_modules/lodash-es/_baseIsEqualDeep.js
-var COMPARE_PARTIAL_FLAG4 = 1;
-var argsTag4 = "[object Arguments]";
-var arrayTag3 = "[object Array]";
-var objectTag4 = "[object Object]";
-var objectProto16 = Object.prototype;
-var hasOwnProperty13 = objectProto16.hasOwnProperty;
 function baseIsEqualDeep(object, other, bitmask, customizer, equalFunc, stack) {
   var objIsArr = isArray_default(object), othIsArr = isArray_default(other), objTag = objIsArr ? arrayTag3 : getTag_default(object), othTag = othIsArr ? arrayTag3 : getTag_default(other);
   objTag = objTag == argsTag4 ? objectTag4 : objTag;
@@ -17554,7 +17896,26 @@ function baseIsEqualDeep(object, other, bitmask, customizer, equalFunc, stack) {
   stack || (stack = new Stack_default());
   return equalObjects_default(object, other, bitmask, customizer, equalFunc, stack);
 }
-var baseIsEqualDeep_default = baseIsEqualDeep;
+var COMPARE_PARTIAL_FLAG4, argsTag4, arrayTag3, objectTag4, objectProto16, hasOwnProperty13, baseIsEqualDeep_default;
+var init_baseIsEqualDeep = __esm({
+  "node_modules/lodash-es/_baseIsEqualDeep.js"() {
+    init_Stack();
+    init_equalArrays();
+    init_equalByTag();
+    init_equalObjects();
+    init_getTag();
+    init_isArray();
+    init_isBuffer();
+    init_isTypedArray();
+    COMPARE_PARTIAL_FLAG4 = 1;
+    argsTag4 = "[object Arguments]";
+    arrayTag3 = "[object Array]";
+    objectTag4 = "[object Object]";
+    objectProto16 = Object.prototype;
+    hasOwnProperty13 = objectProto16.hasOwnProperty;
+    baseIsEqualDeep_default = baseIsEqualDeep;
+  }
+});
 
 // node_modules/lodash-es/_baseIsEqual.js
 function baseIsEqual(value, other, bitmask, customizer, stack) {
@@ -17566,11 +17927,16 @@ function baseIsEqual(value, other, bitmask, customizer, stack) {
   }
   return baseIsEqualDeep_default(value, other, bitmask, customizer, baseIsEqual, stack);
 }
-var baseIsEqual_default = baseIsEqual;
+var baseIsEqual_default;
+var init_baseIsEqual = __esm({
+  "node_modules/lodash-es/_baseIsEqual.js"() {
+    init_baseIsEqualDeep();
+    init_isObjectLike();
+    baseIsEqual_default = baseIsEqual;
+  }
+});
 
 // node_modules/lodash-es/_baseIsMatch.js
-var COMPARE_PARTIAL_FLAG5 = 1;
-var COMPARE_UNORDERED_FLAG3 = 2;
 function baseIsMatch(object, source, matchData, customizer) {
   var index = matchData.length, length = index, noCustomizer = !customizer;
   if (object == null) {
@@ -17602,13 +17968,28 @@ function baseIsMatch(object, source, matchData, customizer) {
   }
   return true;
 }
-var baseIsMatch_default = baseIsMatch;
+var COMPARE_PARTIAL_FLAG5, COMPARE_UNORDERED_FLAG3, baseIsMatch_default;
+var init_baseIsMatch = __esm({
+  "node_modules/lodash-es/_baseIsMatch.js"() {
+    init_Stack();
+    init_baseIsEqual();
+    COMPARE_PARTIAL_FLAG5 = 1;
+    COMPARE_UNORDERED_FLAG3 = 2;
+    baseIsMatch_default = baseIsMatch;
+  }
+});
 
 // node_modules/lodash-es/_isStrictComparable.js
 function isStrictComparable(value) {
   return value === value && !isObject_default(value);
 }
-var isStrictComparable_default = isStrictComparable;
+var isStrictComparable_default;
+var init_isStrictComparable = __esm({
+  "node_modules/lodash-es/_isStrictComparable.js"() {
+    init_isObject();
+    isStrictComparable_default = isStrictComparable;
+  }
+});
 
 // node_modules/lodash-es/_getMatchData.js
 function getMatchData(object) {
@@ -17619,7 +18000,14 @@ function getMatchData(object) {
   }
   return result;
 }
-var getMatchData_default = getMatchData;
+var getMatchData_default;
+var init_getMatchData = __esm({
+  "node_modules/lodash-es/_getMatchData.js"() {
+    init_isStrictComparable();
+    init_keys();
+    getMatchData_default = getMatchData;
+  }
+});
 
 // node_modules/lodash-es/_matchesStrictComparable.js
 function matchesStrictComparable(key, srcValue) {
@@ -17630,7 +18018,12 @@ function matchesStrictComparable(key, srcValue) {
     return object[key] === srcValue && (srcValue !== void 0 || key in Object(object));
   };
 }
-var matchesStrictComparable_default = matchesStrictComparable;
+var matchesStrictComparable_default;
+var init_matchesStrictComparable = __esm({
+  "node_modules/lodash-es/_matchesStrictComparable.js"() {
+    matchesStrictComparable_default = matchesStrictComparable;
+  }
+});
 
 // node_modules/lodash-es/_baseMatches.js
 function baseMatches(source) {
@@ -17642,13 +18035,26 @@ function baseMatches(source) {
     return object === source || baseIsMatch_default(object, source, matchData);
   };
 }
-var baseMatches_default = baseMatches;
+var baseMatches_default;
+var init_baseMatches = __esm({
+  "node_modules/lodash-es/_baseMatches.js"() {
+    init_baseIsMatch();
+    init_getMatchData();
+    init_matchesStrictComparable();
+    baseMatches_default = baseMatches;
+  }
+});
 
 // node_modules/lodash-es/_baseHasIn.js
 function baseHasIn(object, key) {
   return object != null && key in Object(object);
 }
-var baseHasIn_default = baseHasIn;
+var baseHasIn_default;
+var init_baseHasIn = __esm({
+  "node_modules/lodash-es/_baseHasIn.js"() {
+    baseHasIn_default = baseHasIn;
+  }
+});
 
 // node_modules/lodash-es/_hasPath.js
 function hasPath(object, path, hasFunc) {
@@ -17667,17 +18073,33 @@ function hasPath(object, path, hasFunc) {
   length = object == null ? 0 : object.length;
   return !!length && isLength_default(length) && isIndex_default(key, length) && (isArray_default(object) || isArguments_default(object));
 }
-var hasPath_default = hasPath;
+var hasPath_default;
+var init_hasPath = __esm({
+  "node_modules/lodash-es/_hasPath.js"() {
+    init_castPath();
+    init_isArguments();
+    init_isArray();
+    init_isIndex();
+    init_isLength();
+    init_toKey();
+    hasPath_default = hasPath;
+  }
+});
 
 // node_modules/lodash-es/hasIn.js
 function hasIn(object, path) {
   return object != null && hasPath_default(object, path, baseHasIn_default);
 }
-var hasIn_default = hasIn;
+var hasIn_default;
+var init_hasIn = __esm({
+  "node_modules/lodash-es/hasIn.js"() {
+    init_baseHasIn();
+    init_hasPath();
+    hasIn_default = hasIn;
+  }
+});
 
 // node_modules/lodash-es/_baseMatchesProperty.js
-var COMPARE_PARTIAL_FLAG6 = 1;
-var COMPARE_UNORDERED_FLAG4 = 2;
 function baseMatchesProperty(path, srcValue) {
   if (isKey_default(path) && isStrictComparable_default(srcValue)) {
     return matchesStrictComparable_default(toKey_default(path), srcValue);
@@ -17687,7 +18109,21 @@ function baseMatchesProperty(path, srcValue) {
     return objValue === void 0 && objValue === srcValue ? hasIn_default(object, path) : baseIsEqual_default(srcValue, objValue, COMPARE_PARTIAL_FLAG6 | COMPARE_UNORDERED_FLAG4);
   };
 }
-var baseMatchesProperty_default = baseMatchesProperty;
+var COMPARE_PARTIAL_FLAG6, COMPARE_UNORDERED_FLAG4, baseMatchesProperty_default;
+var init_baseMatchesProperty = __esm({
+  "node_modules/lodash-es/_baseMatchesProperty.js"() {
+    init_baseIsEqual();
+    init_get();
+    init_hasIn();
+    init_isKey();
+    init_isStrictComparable();
+    init_matchesStrictComparable();
+    init_toKey();
+    COMPARE_PARTIAL_FLAG6 = 1;
+    COMPARE_UNORDERED_FLAG4 = 2;
+    baseMatchesProperty_default = baseMatchesProperty;
+  }
+});
 
 // node_modules/lodash-es/_baseProperty.js
 function baseProperty(key) {
@@ -17695,7 +18131,12 @@ function baseProperty(key) {
     return object == null ? void 0 : object[key];
   };
 }
-var baseProperty_default = baseProperty;
+var baseProperty_default;
+var init_baseProperty = __esm({
+  "node_modules/lodash-es/_baseProperty.js"() {
+    baseProperty_default = baseProperty;
+  }
+});
 
 // node_modules/lodash-es/_basePropertyDeep.js
 function basePropertyDeep(path) {
@@ -17703,13 +18144,28 @@ function basePropertyDeep(path) {
     return baseGet_default(object, path);
   };
 }
-var basePropertyDeep_default = basePropertyDeep;
+var basePropertyDeep_default;
+var init_basePropertyDeep = __esm({
+  "node_modules/lodash-es/_basePropertyDeep.js"() {
+    init_baseGet();
+    basePropertyDeep_default = basePropertyDeep;
+  }
+});
 
 // node_modules/lodash-es/property.js
 function property(path) {
   return isKey_default(path) ? baseProperty_default(toKey_default(path)) : basePropertyDeep_default(path);
 }
-var property_default = property;
+var property_default;
+var init_property = __esm({
+  "node_modules/lodash-es/property.js"() {
+    init_baseProperty();
+    init_basePropertyDeep();
+    init_isKey();
+    init_toKey();
+    property_default = property;
+  }
+});
 
 // node_modules/lodash-es/_baseIteratee.js
 function baseIteratee(value) {
@@ -17724,7 +18180,17 @@ function baseIteratee(value) {
   }
   return property_default(value);
 }
-var baseIteratee_default = baseIteratee;
+var baseIteratee_default;
+var init_baseIteratee = __esm({
+  "node_modules/lodash-es/_baseIteratee.js"() {
+    init_baseMatches();
+    init_baseMatchesProperty();
+    init_identity();
+    init_isArray();
+    init_property();
+    baseIteratee_default = baseIteratee;
+  }
+});
 
 // node_modules/lodash-es/_arrayAggregator.js
 function arrayAggregator(array, setter, iteratee, accumulator) {
@@ -17735,7 +18201,12 @@ function arrayAggregator(array, setter, iteratee, accumulator) {
   }
   return accumulator;
 }
-var arrayAggregator_default = arrayAggregator;
+var arrayAggregator_default;
+var init_arrayAggregator = __esm({
+  "node_modules/lodash-es/_arrayAggregator.js"() {
+    arrayAggregator_default = arrayAggregator;
+  }
+});
 
 // node_modules/lodash-es/_createBaseFor.js
 function createBaseFor(fromRight) {
@@ -17750,17 +18221,35 @@ function createBaseFor(fromRight) {
     return object;
   };
 }
-var createBaseFor_default = createBaseFor;
+var createBaseFor_default;
+var init_createBaseFor = __esm({
+  "node_modules/lodash-es/_createBaseFor.js"() {
+    createBaseFor_default = createBaseFor;
+  }
+});
 
 // node_modules/lodash-es/_baseFor.js
-var baseFor = createBaseFor_default();
-var baseFor_default = baseFor;
+var baseFor, baseFor_default;
+var init_baseFor = __esm({
+  "node_modules/lodash-es/_baseFor.js"() {
+    init_createBaseFor();
+    baseFor = createBaseFor_default();
+    baseFor_default = baseFor;
+  }
+});
 
 // node_modules/lodash-es/_baseForOwn.js
 function baseForOwn(object, iteratee) {
   return object && baseFor_default(object, iteratee, keys_default);
 }
-var baseForOwn_default = baseForOwn;
+var baseForOwn_default;
+var init_baseForOwn = __esm({
+  "node_modules/lodash-es/_baseForOwn.js"() {
+    init_baseFor();
+    init_keys();
+    baseForOwn_default = baseForOwn;
+  }
+});
 
 // node_modules/lodash-es/_createBaseEach.js
 function createBaseEach(eachFunc, fromRight) {
@@ -17780,11 +18269,24 @@ function createBaseEach(eachFunc, fromRight) {
     return collection;
   };
 }
-var createBaseEach_default = createBaseEach;
+var createBaseEach_default;
+var init_createBaseEach = __esm({
+  "node_modules/lodash-es/_createBaseEach.js"() {
+    init_isArrayLike();
+    createBaseEach_default = createBaseEach;
+  }
+});
 
 // node_modules/lodash-es/_baseEach.js
-var baseEach = createBaseEach_default(baseForOwn_default);
-var baseEach_default = baseEach;
+var baseEach, baseEach_default;
+var init_baseEach = __esm({
+  "node_modules/lodash-es/_baseEach.js"() {
+    init_baseForOwn();
+    init_createBaseEach();
+    baseEach = createBaseEach_default(baseForOwn_default);
+    baseEach_default = baseEach;
+  }
+});
 
 // node_modules/lodash-es/_baseAggregator.js
 function baseAggregator(collection, setter, iteratee, accumulator) {
@@ -17793,7 +18295,13 @@ function baseAggregator(collection, setter, iteratee, accumulator) {
   });
   return accumulator;
 }
-var baseAggregator_default = baseAggregator;
+var baseAggregator_default;
+var init_baseAggregator = __esm({
+  "node_modules/lodash-es/_baseAggregator.js"() {
+    init_baseEach();
+    baseAggregator_default = baseAggregator;
+  }
+});
 
 // node_modules/lodash-es/_createAggregator.js
 function createAggregator(setter, initializer) {
@@ -17802,41 +18310,66 @@ function createAggregator(setter, initializer) {
     return func(collection, setter, baseIteratee_default(iteratee, 2), accumulator);
   };
 }
-var createAggregator_default = createAggregator;
+var createAggregator_default;
+var init_createAggregator = __esm({
+  "node_modules/lodash-es/_createAggregator.js"() {
+    init_arrayAggregator();
+    init_baseAggregator();
+    init_baseIteratee();
+    init_isArray();
+    createAggregator_default = createAggregator;
+  }
+});
 
 // node_modules/lodash-es/defaults.js
-var objectProto17 = Object.prototype;
-var hasOwnProperty14 = objectProto17.hasOwnProperty;
-var defaults = baseRest_default(function(object, sources) {
-  object = Object(object);
-  var index = -1;
-  var length = sources.length;
-  var guard = length > 2 ? sources[2] : void 0;
-  if (guard && isIterateeCall_default(sources[0], sources[1], guard)) {
-    length = 1;
-  }
-  while (++index < length) {
-    var source = sources[index];
-    var props = keysIn_default(source);
-    var propsIndex = -1;
-    var propsLength = props.length;
-    while (++propsIndex < propsLength) {
-      var key = props[propsIndex];
-      var value = object[key];
-      if (value === void 0 || eq_default(value, objectProto17[key]) && !hasOwnProperty14.call(object, key)) {
-        object[key] = source[key];
+var objectProto17, hasOwnProperty14, defaults, defaults_default;
+var init_defaults = __esm({
+  "node_modules/lodash-es/defaults.js"() {
+    init_baseRest();
+    init_eq();
+    init_isIterateeCall();
+    init_keysIn();
+    objectProto17 = Object.prototype;
+    hasOwnProperty14 = objectProto17.hasOwnProperty;
+    defaults = baseRest_default(function(object, sources) {
+      object = Object(object);
+      var index = -1;
+      var length = sources.length;
+      var guard = length > 2 ? sources[2] : void 0;
+      if (guard && isIterateeCall_default(sources[0], sources[1], guard)) {
+        length = 1;
       }
-    }
+      while (++index < length) {
+        var source = sources[index];
+        var props = keysIn_default(source);
+        var propsIndex = -1;
+        var propsLength = props.length;
+        while (++propsIndex < propsLength) {
+          var key = props[propsIndex];
+          var value = object[key];
+          if (value === void 0 || eq_default(value, objectProto17[key]) && !hasOwnProperty14.call(object, key)) {
+            object[key] = source[key];
+          }
+        }
+      }
+      return object;
+    });
+    defaults_default = defaults;
   }
-  return object;
 });
-var defaults_default = defaults;
 
 // node_modules/lodash-es/isArrayLikeObject.js
 function isArrayLikeObject(value) {
   return isObjectLike_default(value) && isArrayLike_default(value);
 }
-var isArrayLikeObject_default = isArrayLikeObject;
+var isArrayLikeObject_default;
+var init_isArrayLikeObject = __esm({
+  "node_modules/lodash-es/isArrayLikeObject.js"() {
+    init_isArrayLike();
+    init_isObjectLike();
+    isArrayLikeObject_default = isArrayLikeObject;
+  }
+});
 
 // node_modules/lodash-es/_arrayIncludesWith.js
 function arrayIncludesWith(array, value, comparator) {
@@ -17848,10 +18381,14 @@ function arrayIncludesWith(array, value, comparator) {
   }
   return false;
 }
-var arrayIncludesWith_default = arrayIncludesWith;
+var arrayIncludesWith_default;
+var init_arrayIncludesWith = __esm({
+  "node_modules/lodash-es/_arrayIncludesWith.js"() {
+    arrayIncludesWith_default = arrayIncludesWith;
+  }
+});
 
 // node_modules/lodash-es/_baseDifference.js
-var LARGE_ARRAY_SIZE2 = 200;
 function baseDifference(array, values2, iteratee, comparator) {
   var index = -1, includes2 = arrayIncludes_default, isCommon = true, length = array.length, result = [], valuesLength = values2.length;
   if (!length) {
@@ -17886,20 +18423,46 @@ function baseDifference(array, values2, iteratee, comparator) {
     }
   return result;
 }
-var baseDifference_default = baseDifference;
+var LARGE_ARRAY_SIZE2, baseDifference_default;
+var init_baseDifference = __esm({
+  "node_modules/lodash-es/_baseDifference.js"() {
+    init_SetCache();
+    init_arrayIncludes();
+    init_arrayIncludesWith();
+    init_arrayMap();
+    init_baseUnary();
+    init_cacheHas();
+    LARGE_ARRAY_SIZE2 = 200;
+    baseDifference_default = baseDifference;
+  }
+});
 
 // node_modules/lodash-es/difference.js
-var difference = baseRest_default(function(array, values2) {
-  return isArrayLikeObject_default(array) ? baseDifference_default(array, baseFlatten_default(values2, 1, isArrayLikeObject_default, true)) : [];
+var difference, difference_default;
+var init_difference = __esm({
+  "node_modules/lodash-es/difference.js"() {
+    init_baseDifference();
+    init_baseFlatten();
+    init_baseRest();
+    init_isArrayLikeObject();
+    difference = baseRest_default(function(array, values2) {
+      return isArrayLikeObject_default(array) ? baseDifference_default(array, baseFlatten_default(values2, 1, isArrayLikeObject_default, true)) : [];
+    });
+    difference_default = difference;
+  }
 });
-var difference_default = difference;
 
 // node_modules/lodash-es/last.js
 function last(array) {
   var length = array == null ? 0 : array.length;
   return length ? array[length - 1] : void 0;
 }
-var last_default = last;
+var last_default;
+var init_last = __esm({
+  "node_modules/lodash-es/last.js"() {
+    last_default = last;
+  }
+});
 
 // node_modules/lodash-es/drop.js
 function drop(array, n, guard) {
@@ -17910,7 +18473,14 @@ function drop(array, n, guard) {
   n = guard || n === void 0 ? 1 : toInteger_default(n);
   return baseSlice_default(array, n < 0 ? 0 : n, length);
 }
-var drop_default = drop;
+var drop_default;
+var init_drop = __esm({
+  "node_modules/lodash-es/drop.js"() {
+    init_baseSlice();
+    init_toInteger();
+    drop_default = drop;
+  }
+});
 
 // node_modules/lodash-es/dropRight.js
 function dropRight(array, n, guard) {
@@ -17922,20 +18492,42 @@ function dropRight(array, n, guard) {
   n = length - n;
   return baseSlice_default(array, 0, n < 0 ? 0 : n);
 }
-var dropRight_default = dropRight;
+var dropRight_default;
+var init_dropRight = __esm({
+  "node_modules/lodash-es/dropRight.js"() {
+    init_baseSlice();
+    init_toInteger();
+    dropRight_default = dropRight;
+  }
+});
 
 // node_modules/lodash-es/_castFunction.js
 function castFunction(value) {
   return typeof value == "function" ? value : identity_default;
 }
-var castFunction_default = castFunction;
+var castFunction_default;
+var init_castFunction = __esm({
+  "node_modules/lodash-es/_castFunction.js"() {
+    init_identity();
+    castFunction_default = castFunction;
+  }
+});
 
 // node_modules/lodash-es/forEach.js
 function forEach(collection, iteratee) {
   var func = isArray_default(collection) ? arrayEach_default : baseEach_default;
   return func(collection, castFunction_default(iteratee));
 }
-var forEach_default = forEach;
+var forEach_default;
+var init_forEach = __esm({
+  "node_modules/lodash-es/forEach.js"() {
+    init_arrayEach();
+    init_baseEach();
+    init_castFunction();
+    init_isArray();
+    forEach_default = forEach;
+  }
+});
 
 // node_modules/lodash-es/_arrayEvery.js
 function arrayEvery(array, predicate) {
@@ -17947,7 +18539,12 @@ function arrayEvery(array, predicate) {
   }
   return true;
 }
-var arrayEvery_default = arrayEvery;
+var arrayEvery_default;
+var init_arrayEvery = __esm({
+  "node_modules/lodash-es/_arrayEvery.js"() {
+    arrayEvery_default = arrayEvery;
+  }
+});
 
 // node_modules/lodash-es/_baseEvery.js
 function baseEvery(collection, predicate) {
@@ -17958,7 +18555,13 @@ function baseEvery(collection, predicate) {
   });
   return result;
 }
-var baseEvery_default = baseEvery;
+var baseEvery_default;
+var init_baseEvery = __esm({
+  "node_modules/lodash-es/_baseEvery.js"() {
+    init_baseEach();
+    baseEvery_default = baseEvery;
+  }
+});
 
 // node_modules/lodash-es/every.js
 function every(collection, predicate, guard) {
@@ -17968,7 +18571,17 @@ function every(collection, predicate, guard) {
   }
   return func(collection, baseIteratee_default(predicate, 3));
 }
-var every_default = every;
+var every_default;
+var init_every = __esm({
+  "node_modules/lodash-es/every.js"() {
+    init_arrayEvery();
+    init_baseEvery();
+    init_baseIteratee();
+    init_isArray();
+    init_isIterateeCall();
+    every_default = every;
+  }
+});
 
 // node_modules/lodash-es/_baseFilter.js
 function baseFilter(collection, predicate) {
@@ -17980,14 +18593,29 @@ function baseFilter(collection, predicate) {
   });
   return result;
 }
-var baseFilter_default = baseFilter;
+var baseFilter_default;
+var init_baseFilter = __esm({
+  "node_modules/lodash-es/_baseFilter.js"() {
+    init_baseEach();
+    baseFilter_default = baseFilter;
+  }
+});
 
 // node_modules/lodash-es/filter.js
 function filter(collection, predicate) {
   var func = isArray_default(collection) ? arrayFilter_default : baseFilter_default;
   return func(collection, baseIteratee_default(predicate, 3));
 }
-var filter_default = filter;
+var filter_default;
+var init_filter = __esm({
+  "node_modules/lodash-es/filter.js"() {
+    init_arrayFilter();
+    init_baseFilter();
+    init_baseIteratee();
+    init_isArray();
+    filter_default = filter;
+  }
+});
 
 // node_modules/lodash-es/_createFind.js
 function createFind(findIndexFunc) {
@@ -18004,10 +18632,17 @@ function createFind(findIndexFunc) {
     return index > -1 ? iterable[iteratee ? collection[index] : index] : void 0;
   };
 }
-var createFind_default = createFind;
+var createFind_default;
+var init_createFind = __esm({
+  "node_modules/lodash-es/_createFind.js"() {
+    init_baseIteratee();
+    init_isArrayLike();
+    init_keys();
+    createFind_default = createFind;
+  }
+});
 
 // node_modules/lodash-es/findIndex.js
-var nativeMax2 = Math.max;
 function findIndex(array, predicate, fromIndex) {
   var length = array == null ? 0 : array.length;
   if (!length) {
@@ -18019,17 +18654,45 @@ function findIndex(array, predicate, fromIndex) {
   }
   return baseFindIndex_default(array, baseIteratee_default(predicate, 3), index);
 }
-var findIndex_default = findIndex;
+var nativeMax2, findIndex_default;
+var init_findIndex = __esm({
+  "node_modules/lodash-es/findIndex.js"() {
+    init_baseFindIndex();
+    init_baseIteratee();
+    init_toInteger();
+    nativeMax2 = Math.max;
+    findIndex_default = findIndex;
+  }
+});
 
 // node_modules/lodash-es/find.js
-var find = createFind_default(findIndex_default);
-var find_default = find;
+var find, find_default;
+var init_find = __esm({
+  "node_modules/lodash-es/find.js"() {
+    init_createFind();
+    init_findIndex();
+    find = createFind_default(findIndex_default);
+    find_default = find;
+  }
+});
 
 // node_modules/lodash-es/head.js
 function head(array) {
   return array && array.length ? array[0] : void 0;
 }
-var head_default = head;
+var head_default;
+var init_head = __esm({
+  "node_modules/lodash-es/head.js"() {
+    head_default = head;
+  }
+});
+
+// node_modules/lodash-es/first.js
+var init_first = __esm({
+  "node_modules/lodash-es/first.js"() {
+    init_head();
+  }
+});
 
 // node_modules/lodash-es/_baseMap.js
 function baseMap(collection, iteratee) {
@@ -18039,53 +18702,103 @@ function baseMap(collection, iteratee) {
   });
   return result;
 }
-var baseMap_default = baseMap;
+var baseMap_default;
+var init_baseMap = __esm({
+  "node_modules/lodash-es/_baseMap.js"() {
+    init_baseEach();
+    init_isArrayLike();
+    baseMap_default = baseMap;
+  }
+});
 
 // node_modules/lodash-es/map.js
 function map(collection, iteratee) {
   var func = isArray_default(collection) ? arrayMap_default : baseMap_default;
   return func(collection, baseIteratee_default(iteratee, 3));
 }
-var map_default = map;
+var map_default;
+var init_map = __esm({
+  "node_modules/lodash-es/map.js"() {
+    init_arrayMap();
+    init_baseIteratee();
+    init_baseMap();
+    init_isArray();
+    map_default = map;
+  }
+});
 
 // node_modules/lodash-es/flatMap.js
 function flatMap(collection, iteratee) {
   return baseFlatten_default(map_default(collection, iteratee), 1);
 }
-var flatMap_default = flatMap;
-
-// node_modules/lodash-es/groupBy.js
-var objectProto18 = Object.prototype;
-var hasOwnProperty15 = objectProto18.hasOwnProperty;
-var groupBy = createAggregator_default(function(result, value, key) {
-  if (hasOwnProperty15.call(result, key)) {
-    result[key].push(value);
-  } else {
-    baseAssignValue_default(result, key, [value]);
+var flatMap_default;
+var init_flatMap = __esm({
+  "node_modules/lodash-es/flatMap.js"() {
+    init_baseFlatten();
+    init_map();
+    flatMap_default = flatMap;
   }
 });
-var groupBy_default = groupBy;
+
+// node_modules/lodash-es/groupBy.js
+var objectProto18, hasOwnProperty15, groupBy, groupBy_default;
+var init_groupBy = __esm({
+  "node_modules/lodash-es/groupBy.js"() {
+    init_baseAssignValue();
+    init_createAggregator();
+    objectProto18 = Object.prototype;
+    hasOwnProperty15 = objectProto18.hasOwnProperty;
+    groupBy = createAggregator_default(function(result, value, key) {
+      if (hasOwnProperty15.call(result, key)) {
+        result[key].push(value);
+      } else {
+        baseAssignValue_default(result, key, [value]);
+      }
+    });
+    groupBy_default = groupBy;
+  }
+});
 
 // node_modules/lodash-es/_baseHas.js
-var objectProto19 = Object.prototype;
-var hasOwnProperty16 = objectProto19.hasOwnProperty;
 function baseHas(object, key) {
   return object != null && hasOwnProperty16.call(object, key);
 }
-var baseHas_default = baseHas;
+var objectProto19, hasOwnProperty16, baseHas_default;
+var init_baseHas = __esm({
+  "node_modules/lodash-es/_baseHas.js"() {
+    objectProto19 = Object.prototype;
+    hasOwnProperty16 = objectProto19.hasOwnProperty;
+    baseHas_default = baseHas;
+  }
+});
 
 // node_modules/lodash-es/has.js
 function has(object, path) {
   return object != null && hasPath_default(object, path, baseHas_default);
 }
-var has_default = has;
+var has_default;
+var init_has = __esm({
+  "node_modules/lodash-es/has.js"() {
+    init_baseHas();
+    init_hasPath();
+    has_default = has;
+  }
+});
 
 // node_modules/lodash-es/isString.js
-var stringTag5 = "[object String]";
 function isString(value) {
   return typeof value == "string" || !isArray_default(value) && isObjectLike_default(value) && baseGetTag_default(value) == stringTag5;
 }
-var isString_default = isString;
+var stringTag5, isString_default;
+var init_isString = __esm({
+  "node_modules/lodash-es/isString.js"() {
+    init_baseGetTag();
+    init_isArray();
+    init_isObjectLike();
+    stringTag5 = "[object String]";
+    isString_default = isString;
+  }
+});
 
 // node_modules/lodash-es/_baseValues.js
 function baseValues(object, props) {
@@ -18093,16 +18806,28 @@ function baseValues(object, props) {
     return object[key];
   });
 }
-var baseValues_default = baseValues;
+var baseValues_default;
+var init_baseValues = __esm({
+  "node_modules/lodash-es/_baseValues.js"() {
+    init_arrayMap();
+    baseValues_default = baseValues;
+  }
+});
 
 // node_modules/lodash-es/values.js
 function values(object) {
   return object == null ? [] : baseValues_default(object, keys_default(object));
 }
-var values_default = values;
+var values_default;
+var init_values = __esm({
+  "node_modules/lodash-es/values.js"() {
+    init_baseValues();
+    init_keys();
+    values_default = values;
+  }
+});
 
 // node_modules/lodash-es/includes.js
-var nativeMax3 = Math.max;
 function includes(collection, value, fromIndex, guard) {
   collection = isArrayLike_default(collection) ? collection : values_default(collection);
   fromIndex = fromIndex && !guard ? toInteger_default(fromIndex) : 0;
@@ -18112,10 +18837,20 @@ function includes(collection, value, fromIndex, guard) {
   }
   return isString_default(collection) ? fromIndex <= length && collection.indexOf(value, fromIndex) > -1 : !!length && baseIndexOf_default(collection, value, fromIndex) > -1;
 }
-var includes_default = includes;
+var nativeMax3, includes_default;
+var init_includes = __esm({
+  "node_modules/lodash-es/includes.js"() {
+    init_baseIndexOf();
+    init_isArrayLike();
+    init_isString();
+    init_toInteger();
+    init_values();
+    nativeMax3 = Math.max;
+    includes_default = includes;
+  }
+});
 
 // node_modules/lodash-es/indexOf.js
-var nativeMax4 = Math.max;
 function indexOf(array, value, fromIndex) {
   var length = array == null ? 0 : array.length;
   if (!length) {
@@ -18127,13 +18862,17 @@ function indexOf(array, value, fromIndex) {
   }
   return baseIndexOf_default(array, value, index);
 }
-var indexOf_default = indexOf;
+var nativeMax4, indexOf_default;
+var init_indexOf = __esm({
+  "node_modules/lodash-es/indexOf.js"() {
+    init_baseIndexOf();
+    init_toInteger();
+    nativeMax4 = Math.max;
+    indexOf_default = indexOf;
+  }
+});
 
 // node_modules/lodash-es/isEmpty.js
-var mapTag7 = "[object Map]";
-var setTag7 = "[object Set]";
-var objectProto20 = Object.prototype;
-var hasOwnProperty17 = objectProto20.hasOwnProperty;
 function isEmpty(value) {
   if (value == null) {
     return true;
@@ -18155,31 +18894,73 @@ function isEmpty(value) {
   }
   return true;
 }
-var isEmpty_default = isEmpty;
+var mapTag7, setTag7, objectProto20, hasOwnProperty17, isEmpty_default;
+var init_isEmpty = __esm({
+  "node_modules/lodash-es/isEmpty.js"() {
+    init_baseKeys();
+    init_getTag();
+    init_isArguments();
+    init_isArray();
+    init_isArrayLike();
+    init_isBuffer();
+    init_isPrototype();
+    init_isTypedArray();
+    mapTag7 = "[object Map]";
+    setTag7 = "[object Set]";
+    objectProto20 = Object.prototype;
+    hasOwnProperty17 = objectProto20.hasOwnProperty;
+    isEmpty_default = isEmpty;
+  }
+});
 
 // node_modules/lodash-es/_baseIsRegExp.js
-var regexpTag5 = "[object RegExp]";
 function baseIsRegExp(value) {
   return isObjectLike_default(value) && baseGetTag_default(value) == regexpTag5;
 }
-var baseIsRegExp_default = baseIsRegExp;
+var regexpTag5, baseIsRegExp_default;
+var init_baseIsRegExp = __esm({
+  "node_modules/lodash-es/_baseIsRegExp.js"() {
+    init_baseGetTag();
+    init_isObjectLike();
+    regexpTag5 = "[object RegExp]";
+    baseIsRegExp_default = baseIsRegExp;
+  }
+});
 
 // node_modules/lodash-es/isRegExp.js
-var nodeIsRegExp = nodeUtil_default && nodeUtil_default.isRegExp;
-var isRegExp = nodeIsRegExp ? baseUnary_default(nodeIsRegExp) : baseIsRegExp_default;
-var isRegExp_default = isRegExp;
+var nodeIsRegExp, isRegExp, isRegExp_default;
+var init_isRegExp = __esm({
+  "node_modules/lodash-es/isRegExp.js"() {
+    init_baseIsRegExp();
+    init_baseUnary();
+    init_nodeUtil();
+    nodeIsRegExp = nodeUtil_default && nodeUtil_default.isRegExp;
+    isRegExp = nodeIsRegExp ? baseUnary_default(nodeIsRegExp) : baseIsRegExp_default;
+    isRegExp_default = isRegExp;
+  }
+});
 
 // node_modules/lodash-es/isUndefined.js
 function isUndefined(value) {
   return value === void 0;
 }
-var isUndefined_default = isUndefined;
+var isUndefined_default;
+var init_isUndefined = __esm({
+  "node_modules/lodash-es/isUndefined.js"() {
+    isUndefined_default = isUndefined;
+  }
+});
 
 // node_modules/lodash-es/_baseLt.js
 function baseLt(value, other) {
   return value < other;
 }
-var baseLt_default = baseLt;
+var baseLt_default;
+var init_baseLt = __esm({
+  "node_modules/lodash-es/_baseLt.js"() {
+    baseLt_default = baseLt;
+  }
+});
 
 // node_modules/lodash-es/_baseExtremum.js
 function baseExtremum(array, iteratee, comparator) {
@@ -18192,16 +18973,29 @@ function baseExtremum(array, iteratee, comparator) {
   }
   return result;
 }
-var baseExtremum_default = baseExtremum;
+var baseExtremum_default;
+var init_baseExtremum = __esm({
+  "node_modules/lodash-es/_baseExtremum.js"() {
+    init_isSymbol();
+    baseExtremum_default = baseExtremum;
+  }
+});
 
 // node_modules/lodash-es/min.js
 function min(array) {
   return array && array.length ? baseExtremum_default(array, identity_default, baseLt_default) : void 0;
 }
-var min_default = min;
+var min_default;
+var init_min = __esm({
+  "node_modules/lodash-es/min.js"() {
+    init_baseExtremum();
+    init_baseLt();
+    init_identity();
+    min_default = min;
+  }
+});
 
 // node_modules/lodash-es/negate.js
-var FUNC_ERROR_TEXT2 = "Expected a function";
 function negate(predicate) {
   if (typeof predicate != "function") {
     throw new TypeError(FUNC_ERROR_TEXT2);
@@ -18221,7 +19015,13 @@ function negate(predicate) {
     return !predicate.apply(this, args);
   };
 }
-var negate_default = negate;
+var FUNC_ERROR_TEXT2, negate_default;
+var init_negate = __esm({
+  "node_modules/lodash-es/negate.js"() {
+    FUNC_ERROR_TEXT2 = "Expected a function";
+    negate_default = negate;
+  }
+});
 
 // node_modules/lodash-es/_baseSet.js
 function baseSet(object, path, value, customizer) {
@@ -18247,7 +19047,17 @@ function baseSet(object, path, value, customizer) {
   }
   return object;
 }
-var baseSet_default = baseSet;
+var baseSet_default;
+var init_baseSet = __esm({
+  "node_modules/lodash-es/_baseSet.js"() {
+    init_assignValue();
+    init_castPath();
+    init_isIndex();
+    init_isObject();
+    init_toKey();
+    baseSet_default = baseSet;
+  }
+});
 
 // node_modules/lodash-es/_basePickBy.js
 function basePickBy(object, paths, predicate) {
@@ -18260,7 +19070,15 @@ function basePickBy(object, paths, predicate) {
   }
   return result;
 }
-var basePickBy_default = basePickBy;
+var basePickBy_default;
+var init_basePickBy = __esm({
+  "node_modules/lodash-es/_basePickBy.js"() {
+    init_baseGet();
+    init_baseSet();
+    init_castPath();
+    basePickBy_default = basePickBy;
+  }
+});
 
 // node_modules/lodash-es/pickBy.js
 function pickBy(object, predicate) {
@@ -18275,7 +19093,16 @@ function pickBy(object, predicate) {
     return predicate(value, path[0]);
   });
 }
-var pickBy_default = pickBy;
+var pickBy_default;
+var init_pickBy = __esm({
+  "node_modules/lodash-es/pickBy.js"() {
+    init_arrayMap();
+    init_baseIteratee();
+    init_basePickBy();
+    init_getAllKeysIn();
+    pickBy_default = pickBy;
+  }
+});
 
 // node_modules/lodash-es/_baseReduce.js
 function baseReduce(collection, iteratee, accumulator, initAccum, eachFunc) {
@@ -18284,21 +19111,46 @@ function baseReduce(collection, iteratee, accumulator, initAccum, eachFunc) {
   });
   return accumulator;
 }
-var baseReduce_default = baseReduce;
+var baseReduce_default;
+var init_baseReduce = __esm({
+  "node_modules/lodash-es/_baseReduce.js"() {
+    baseReduce_default = baseReduce;
+  }
+});
 
 // node_modules/lodash-es/reduce.js
 function reduce(collection, iteratee, accumulator) {
   var func = isArray_default(collection) ? arrayReduce_default : baseReduce_default, initAccum = arguments.length < 3;
   return func(collection, baseIteratee_default(iteratee, 4), accumulator, initAccum, baseEach_default);
 }
-var reduce_default = reduce;
+var reduce_default;
+var init_reduce = __esm({
+  "node_modules/lodash-es/reduce.js"() {
+    init_arrayReduce();
+    init_baseEach();
+    init_baseIteratee();
+    init_baseReduce();
+    init_isArray();
+    reduce_default = reduce;
+  }
+});
 
 // node_modules/lodash-es/reject.js
 function reject(collection, predicate) {
   var func = isArray_default(collection) ? arrayFilter_default : baseFilter_default;
   return func(collection, negate_default(baseIteratee_default(predicate, 3)));
 }
-var reject_default = reject;
+var reject_default;
+var init_reject = __esm({
+  "node_modules/lodash-es/reject.js"() {
+    init_arrayFilter();
+    init_baseFilter();
+    init_baseIteratee();
+    init_isArray();
+    init_negate();
+    reject_default = reject;
+  }
+});
 
 // node_modules/lodash-es/_baseSome.js
 function baseSome(collection, predicate) {
@@ -18309,7 +19161,13 @@ function baseSome(collection, predicate) {
   });
   return !!result;
 }
-var baseSome_default = baseSome;
+var baseSome_default;
+var init_baseSome = __esm({
+  "node_modules/lodash-es/_baseSome.js"() {
+    init_baseEach();
+    baseSome_default = baseSome;
+  }
+});
 
 // node_modules/lodash-es/some.js
 function some(collection, predicate, guard) {
@@ -18319,17 +19177,34 @@ function some(collection, predicate, guard) {
   }
   return func(collection, baseIteratee_default(predicate, 3));
 }
-var some_default = some;
+var some_default;
+var init_some = __esm({
+  "node_modules/lodash-es/some.js"() {
+    init_arraySome();
+    init_baseIteratee();
+    init_baseSome();
+    init_isArray();
+    init_isIterateeCall();
+    some_default = some;
+  }
+});
 
 // node_modules/lodash-es/_createSet.js
-var INFINITY4 = 1 / 0;
-var createSet = !(Set_default && 1 / setToArray_default(new Set_default([, -0]))[1] == INFINITY4) ? noop_default : function(values2) {
-  return new Set_default(values2);
-};
-var createSet_default = createSet;
+var INFINITY4, createSet, createSet_default;
+var init_createSet = __esm({
+  "node_modules/lodash-es/_createSet.js"() {
+    init_Set();
+    init_noop();
+    init_setToArray();
+    INFINITY4 = 1 / 0;
+    createSet = !(Set_default && 1 / setToArray_default(new Set_default([, -0]))[1] == INFINITY4) ? noop_default : function(values2) {
+      return new Set_default(values2);
+    };
+    createSet_default = createSet;
+  }
+});
 
 // node_modules/lodash-es/_baseUniq.js
-var LARGE_ARRAY_SIZE3 = 200;
 function baseUniq(array, iteratee, comparator) {
   var index = -1, includes2 = arrayIncludes_default, length = array.length, isCommon = true, result = [], seen = result;
   if (comparator) {
@@ -18370,30 +19245,95 @@ function baseUniq(array, iteratee, comparator) {
     }
   return result;
 }
-var baseUniq_default = baseUniq;
+var LARGE_ARRAY_SIZE3, baseUniq_default;
+var init_baseUniq = __esm({
+  "node_modules/lodash-es/_baseUniq.js"() {
+    init_SetCache();
+    init_arrayIncludes();
+    init_arrayIncludesWith();
+    init_cacheHas();
+    init_createSet();
+    init_setToArray();
+    LARGE_ARRAY_SIZE3 = 200;
+    baseUniq_default = baseUniq;
+  }
+});
 
 // node_modules/lodash-es/uniq.js
 function uniq(array) {
   return array && array.length ? baseUniq_default(array) : [];
 }
-var uniq_default = uniq;
+var uniq_default;
+var init_uniq = __esm({
+  "node_modules/lodash-es/uniq.js"() {
+    init_baseUniq();
+    uniq_default = uniq;
+  }
+});
 
 // node_modules/lodash-es/uniqBy.js
 function uniqBy(array, iteratee) {
   return array && array.length ? baseUniq_default(array, baseIteratee_default(iteratee, 2)) : [];
 }
-var uniqBy_default = uniqBy;
+var uniqBy_default;
+var init_uniqBy = __esm({
+  "node_modules/lodash-es/uniqBy.js"() {
+    init_baseIteratee();
+    init_baseUniq();
+    uniqBy_default = uniqBy;
+  }
+});
 
 // node_modules/lodash-es/lodash.js
-/**
- * @license
- * Lodash (Custom Build) <https://lodash.com/>
- * Build: `lodash modularize exports="es" -o ./`
- * Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
- * Released under MIT license <https://lodash.com/license>
- * Based on Underscore.js 1.8.3 <http://underscorejs.org/LICENSE>
- * Copyright Jeremy Ashkenas, DocumentCloud and Investigative Reporters & Editors
- */
+var init_lodash = __esm({
+  "node_modules/lodash-es/lodash.js"() {
+    init_assign();
+    init_clone();
+    init_compact();
+    init_defaults();
+    init_difference();
+    init_drop();
+    init_dropRight();
+    init_every();
+    init_filter();
+    init_find();
+    init_first();
+    init_flatMap();
+    init_flatten();
+    init_forEach();
+    init_groupBy();
+    init_has();
+    init_identity();
+    init_includes();
+    init_indexOf();
+    init_isArray();
+    init_isEmpty();
+    init_isFunction();
+    init_isObject();
+    init_isRegExp();
+    init_isString();
+    init_isUndefined();
+    init_keys();
+    init_last();
+    init_map();
+    init_noop();
+    init_pickBy();
+    init_reduce();
+    init_reject();
+    init_some();
+    init_uniq();
+    init_values();
+    /**
+     * @license
+     * Lodash (Custom Build) <https://lodash.com/>
+     * Build: `lodash modularize exports="es" -o ./`
+     * Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
+     * Released under MIT license <https://lodash.com/license>
+     * Based on Underscore.js 1.8.3 <http://underscorejs.org/LICENSE>
+     * Copyright Jeremy Ashkenas, DocumentCloud and Investigative Reporters & Editors
+     */
+  }
+});
 
 // node_modules/@chevrotain/utils/lib/src/print.js
 function PRINT_ERROR(msg) {
@@ -18406,6 +19346,10 @@ function PRINT_WARNING(msg) {
     console.warn(`Warning: ${msg}`);
   }
 }
+var init_print = __esm({
+  "node_modules/@chevrotain/utils/lib/src/print.js"() {
+  }
+});
 
 // node_modules/@chevrotain/utils/lib/src/timer.js
 function timer(func) {
@@ -18415,6 +19359,10 @@ function timer(func) {
   const total = end - start;
   return { time: total, value: val };
 }
+var init_timer = __esm({
+  "node_modules/@chevrotain/utils/lib/src/timer.js"() {
+  }
+});
 
 // node_modules/@chevrotain/utils/lib/src/to-fast-properties.js
 function toFastProperties(toBecomeFast) {
@@ -18431,6 +19379,19 @@ function toFastProperties(toBecomeFast) {
     return toBecomeFast;
   (0, eval)(toBecomeFast);
 }
+var init_to_fast_properties = __esm({
+  "node_modules/@chevrotain/utils/lib/src/to-fast-properties.js"() {
+  }
+});
+
+// node_modules/@chevrotain/utils/lib/src/api.js
+var init_api = __esm({
+  "node_modules/@chevrotain/utils/lib/src/api.js"() {
+    init_print();
+    init_timer();
+    init_to_fast_properties();
+  }
+});
 
 // node_modules/@chevrotain/gast/lib/src/model.js
 function tokenLabel(tokType) {
@@ -18443,114 +19404,6 @@ function tokenLabel(tokType) {
 function hasTokenLabel(obj) {
   return isString_default(obj.LABEL) && obj.LABEL !== "";
 }
-var AbstractProduction = class {
-  get definition() {
-    return this._definition;
-  }
-  set definition(value) {
-    this._definition = value;
-  }
-  constructor(_definition) {
-    this._definition = _definition;
-  }
-  accept(visitor) {
-    visitor.visit(this);
-    forEach_default(this.definition, (prod) => {
-      prod.accept(visitor);
-    });
-  }
-};
-var NonTerminal = class extends AbstractProduction {
-  constructor(options) {
-    super([]);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-  set definition(definition) {
-  }
-  get definition() {
-    if (this.referencedRule !== void 0) {
-      return this.referencedRule.definition;
-    }
-    return [];
-  }
-  accept(visitor) {
-    visitor.visit(this);
-  }
-};
-var Rule = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.orgText = "";
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var Alternative = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.ignoreAmbiguities = false;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var Option = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var RepetitionMandatory = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var RepetitionMandatoryWithSeparator = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var Repetition = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var RepetitionWithSeparator = class extends AbstractProduction {
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var Alternation = class extends AbstractProduction {
-  get definition() {
-    return this._definition;
-  }
-  set definition(value) {
-    this._definition = value;
-  }
-  constructor(options) {
-    super(options.definition);
-    this.idx = 1;
-    this.ignoreAmbiguities = false;
-    this.hasPredicates = false;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-};
-var Terminal = class {
-  constructor(options) {
-    this.idx = 1;
-    assign_default(this, pickBy_default(options, (v) => v !== void 0));
-  }
-  accept(visitor) {
-    visitor.visit(this);
-  }
-};
 function serializeGrammar(topRules) {
   return map_default(topRules, serializeProduction);
 }
@@ -18637,68 +19490,188 @@ function serializeProduction(node) {
     throw Error("non exhaustive match");
   }
 }
+var AbstractProduction, NonTerminal, Rule, Alternative, Option, RepetitionMandatory, RepetitionMandatoryWithSeparator, Repetition, RepetitionWithSeparator, Alternation, Terminal;
+var init_model = __esm({
+  "node_modules/@chevrotain/gast/lib/src/model.js"() {
+    init_lodash();
+    AbstractProduction = class {
+      get definition() {
+        return this._definition;
+      }
+      set definition(value) {
+        this._definition = value;
+      }
+      constructor(_definition) {
+        this._definition = _definition;
+      }
+      accept(visitor) {
+        visitor.visit(this);
+        forEach_default(this.definition, (prod) => {
+          prod.accept(visitor);
+        });
+      }
+    };
+    NonTerminal = class extends AbstractProduction {
+      constructor(options) {
+        super([]);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+      set definition(definition) {
+      }
+      get definition() {
+        if (this.referencedRule !== void 0) {
+          return this.referencedRule.definition;
+        }
+        return [];
+      }
+      accept(visitor) {
+        visitor.visit(this);
+      }
+    };
+    Rule = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.orgText = "";
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    Alternative = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.ignoreAmbiguities = false;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    Option = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    RepetitionMandatory = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    RepetitionMandatoryWithSeparator = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    Repetition = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    RepetitionWithSeparator = class extends AbstractProduction {
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    Alternation = class extends AbstractProduction {
+      get definition() {
+        return this._definition;
+      }
+      set definition(value) {
+        this._definition = value;
+      }
+      constructor(options) {
+        super(options.definition);
+        this.idx = 1;
+        this.ignoreAmbiguities = false;
+        this.hasPredicates = false;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+    };
+    Terminal = class {
+      constructor(options) {
+        this.idx = 1;
+        assign_default(this, pickBy_default(options, (v) => v !== void 0));
+      }
+      accept(visitor) {
+        visitor.visit(this);
+      }
+    };
+  }
+});
 
 // node_modules/@chevrotain/gast/lib/src/visitor.js
-var GAstVisitor = class {
-  visit(node) {
-    const nodeAny = node;
-    switch (nodeAny.constructor) {
-      case NonTerminal:
-        return this.visitNonTerminal(nodeAny);
-      case Alternative:
-        return this.visitAlternative(nodeAny);
-      case Option:
-        return this.visitOption(nodeAny);
-      case RepetitionMandatory:
-        return this.visitRepetitionMandatory(nodeAny);
-      case RepetitionMandatoryWithSeparator:
-        return this.visitRepetitionMandatoryWithSeparator(nodeAny);
-      case RepetitionWithSeparator:
-        return this.visitRepetitionWithSeparator(nodeAny);
-      case Repetition:
-        return this.visitRepetition(nodeAny);
-      case Alternation:
-        return this.visitAlternation(nodeAny);
-      case Terminal:
-        return this.visitTerminal(nodeAny);
-      case Rule:
-        return this.visitRule(nodeAny);
-      /* c8 ignore next 2 */
-      default:
-        throw Error("non exhaustive match");
-    }
+var GAstVisitor;
+var init_visitor = __esm({
+  "node_modules/@chevrotain/gast/lib/src/visitor.js"() {
+    init_model();
+    GAstVisitor = class {
+      visit(node) {
+        const nodeAny = node;
+        switch (nodeAny.constructor) {
+          case NonTerminal:
+            return this.visitNonTerminal(nodeAny);
+          case Alternative:
+            return this.visitAlternative(nodeAny);
+          case Option:
+            return this.visitOption(nodeAny);
+          case RepetitionMandatory:
+            return this.visitRepetitionMandatory(nodeAny);
+          case RepetitionMandatoryWithSeparator:
+            return this.visitRepetitionMandatoryWithSeparator(nodeAny);
+          case RepetitionWithSeparator:
+            return this.visitRepetitionWithSeparator(nodeAny);
+          case Repetition:
+            return this.visitRepetition(nodeAny);
+          case Alternation:
+            return this.visitAlternation(nodeAny);
+          case Terminal:
+            return this.visitTerminal(nodeAny);
+          case Rule:
+            return this.visitRule(nodeAny);
+          /* c8 ignore next 2 */
+          default:
+            throw Error("non exhaustive match");
+        }
+      }
+      /* c8 ignore next */
+      visitNonTerminal(node) {
+      }
+      /* c8 ignore next */
+      visitAlternative(node) {
+      }
+      /* c8 ignore next */
+      visitOption(node) {
+      }
+      /* c8 ignore next */
+      visitRepetition(node) {
+      }
+      /* c8 ignore next */
+      visitRepetitionMandatory(node) {
+      }
+      /* c8 ignore next 3 */
+      visitRepetitionMandatoryWithSeparator(node) {
+      }
+      /* c8 ignore next */
+      visitRepetitionWithSeparator(node) {
+      }
+      /* c8 ignore next */
+      visitAlternation(node) {
+      }
+      /* c8 ignore next */
+      visitTerminal(node) {
+      }
+      /* c8 ignore next */
+      visitRule(node) {
+      }
+    };
   }
-  /* c8 ignore next */
-  visitNonTerminal(node) {
-  }
-  /* c8 ignore next */
-  visitAlternative(node) {
-  }
-  /* c8 ignore next */
-  visitOption(node) {
-  }
-  /* c8 ignore next */
-  visitRepetition(node) {
-  }
-  /* c8 ignore next */
-  visitRepetitionMandatory(node) {
-  }
-  /* c8 ignore next 3 */
-  visitRepetitionMandatoryWithSeparator(node) {
-  }
-  /* c8 ignore next */
-  visitRepetitionWithSeparator(node) {
-  }
-  /* c8 ignore next */
-  visitAlternation(node) {
-  }
-  /* c8 ignore next */
-  visitTerminal(node) {
-  }
-  /* c8 ignore next */
-  visitRule(node) {
-  }
-};
+});
 
 // node_modules/@chevrotain/gast/lib/src/helpers.js
 function isSequenceProd(prod) {
@@ -18750,75 +19723,23 @@ function getProductionDslName(prod) {
     throw Error("non exhaustive match");
   }
 }
+var init_helpers = __esm({
+  "node_modules/@chevrotain/gast/lib/src/helpers.js"() {
+    init_lodash();
+    init_model();
+  }
+});
+
+// node_modules/@chevrotain/gast/lib/src/api.js
+var init_api2 = __esm({
+  "node_modules/@chevrotain/gast/lib/src/api.js"() {
+    init_model();
+    init_visitor();
+    init_helpers();
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/rest.js
-var RestWalker = class {
-  walk(prod, prevRest = []) {
-    forEach_default(prod.definition, (subProd, index) => {
-      const currRest = drop_default(prod.definition, index + 1);
-      if (subProd instanceof NonTerminal) {
-        this.walkProdRef(subProd, currRest, prevRest);
-      } else if (subProd instanceof Terminal) {
-        this.walkTerminal(subProd, currRest, prevRest);
-      } else if (subProd instanceof Alternative) {
-        this.walkFlat(subProd, currRest, prevRest);
-      } else if (subProd instanceof Option) {
-        this.walkOption(subProd, currRest, prevRest);
-      } else if (subProd instanceof RepetitionMandatory) {
-        this.walkAtLeastOne(subProd, currRest, prevRest);
-      } else if (subProd instanceof RepetitionMandatoryWithSeparator) {
-        this.walkAtLeastOneSep(subProd, currRest, prevRest);
-      } else if (subProd instanceof RepetitionWithSeparator) {
-        this.walkManySep(subProd, currRest, prevRest);
-      } else if (subProd instanceof Repetition) {
-        this.walkMany(subProd, currRest, prevRest);
-      } else if (subProd instanceof Alternation) {
-        this.walkOr(subProd, currRest, prevRest);
-      } else {
-        throw Error("non exhaustive match");
-      }
-    });
-  }
-  walkTerminal(terminal, currRest, prevRest) {
-  }
-  walkProdRef(refProd, currRest, prevRest) {
-  }
-  walkFlat(flatProd, currRest, prevRest) {
-    const fullOrRest = currRest.concat(prevRest);
-    this.walk(flatProd, fullOrRest);
-  }
-  walkOption(optionProd, currRest, prevRest) {
-    const fullOrRest = currRest.concat(prevRest);
-    this.walk(optionProd, fullOrRest);
-  }
-  walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
-    const fullAtLeastOneRest = [
-      new Option({ definition: atLeastOneProd.definition })
-    ].concat(currRest, prevRest);
-    this.walk(atLeastOneProd, fullAtLeastOneRest);
-  }
-  walkAtLeastOneSep(atLeastOneSepProd, currRest, prevRest) {
-    const fullAtLeastOneSepRest = restForRepetitionWithSeparator(atLeastOneSepProd, currRest, prevRest);
-    this.walk(atLeastOneSepProd, fullAtLeastOneSepRest);
-  }
-  walkMany(manyProd, currRest, prevRest) {
-    const fullManyRest = [
-      new Option({ definition: manyProd.definition })
-    ].concat(currRest, prevRest);
-    this.walk(manyProd, fullManyRest);
-  }
-  walkManySep(manySepProd, currRest, prevRest) {
-    const fullManySepRest = restForRepetitionWithSeparator(manySepProd, currRest, prevRest);
-    this.walk(manySepProd, fullManySepRest);
-  }
-  walkOr(orProd, currRest, prevRest) {
-    const fullOrRest = currRest.concat(prevRest);
-    forEach_default(orProd.definition, (alt) => {
-      const prodWrapper = new Alternative({ definition: [alt] });
-      this.walk(prodWrapper, fullOrRest);
-    });
-  }
-};
 function restForRepetitionWithSeparator(repSepProd, currRest, prevRest) {
   const repSepRest = [
     new Option({
@@ -18830,6 +19751,80 @@ function restForRepetitionWithSeparator(repSepProd, currRest, prevRest) {
   const fullRepSepRest = repSepRest.concat(currRest, prevRest);
   return fullRepSepRest;
 }
+var RestWalker;
+var init_rest = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/rest.js"() {
+    init_lodash();
+    init_api2();
+    RestWalker = class {
+      walk(prod, prevRest = []) {
+        forEach_default(prod.definition, (subProd, index) => {
+          const currRest = drop_default(prod.definition, index + 1);
+          if (subProd instanceof NonTerminal) {
+            this.walkProdRef(subProd, currRest, prevRest);
+          } else if (subProd instanceof Terminal) {
+            this.walkTerminal(subProd, currRest, prevRest);
+          } else if (subProd instanceof Alternative) {
+            this.walkFlat(subProd, currRest, prevRest);
+          } else if (subProd instanceof Option) {
+            this.walkOption(subProd, currRest, prevRest);
+          } else if (subProd instanceof RepetitionMandatory) {
+            this.walkAtLeastOne(subProd, currRest, prevRest);
+          } else if (subProd instanceof RepetitionMandatoryWithSeparator) {
+            this.walkAtLeastOneSep(subProd, currRest, prevRest);
+          } else if (subProd instanceof RepetitionWithSeparator) {
+            this.walkManySep(subProd, currRest, prevRest);
+          } else if (subProd instanceof Repetition) {
+            this.walkMany(subProd, currRest, prevRest);
+          } else if (subProd instanceof Alternation) {
+            this.walkOr(subProd, currRest, prevRest);
+          } else {
+            throw Error("non exhaustive match");
+          }
+        });
+      }
+      walkTerminal(terminal, currRest, prevRest) {
+      }
+      walkProdRef(refProd, currRest, prevRest) {
+      }
+      walkFlat(flatProd, currRest, prevRest) {
+        const fullOrRest = currRest.concat(prevRest);
+        this.walk(flatProd, fullOrRest);
+      }
+      walkOption(optionProd, currRest, prevRest) {
+        const fullOrRest = currRest.concat(prevRest);
+        this.walk(optionProd, fullOrRest);
+      }
+      walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
+        const fullAtLeastOneRest = [
+          new Option({ definition: atLeastOneProd.definition })
+        ].concat(currRest, prevRest);
+        this.walk(atLeastOneProd, fullAtLeastOneRest);
+      }
+      walkAtLeastOneSep(atLeastOneSepProd, currRest, prevRest) {
+        const fullAtLeastOneSepRest = restForRepetitionWithSeparator(atLeastOneSepProd, currRest, prevRest);
+        this.walk(atLeastOneSepProd, fullAtLeastOneSepRest);
+      }
+      walkMany(manyProd, currRest, prevRest) {
+        const fullManyRest = [
+          new Option({ definition: manyProd.definition })
+        ].concat(currRest, prevRest);
+        this.walk(manyProd, fullManyRest);
+      }
+      walkManySep(manySepProd, currRest, prevRest) {
+        const fullManySepRest = restForRepetitionWithSeparator(manySepProd, currRest, prevRest);
+        this.walk(manySepProd, fullManySepRest);
+      }
+      walkOr(orProd, currRest, prevRest) {
+        const fullOrRest = currRest.concat(prevRest);
+        forEach_default(orProd.definition, (alt) => {
+          const prodWrapper = new Alternative({ definition: [alt] });
+          this.walk(prodWrapper, fullOrRest);
+        });
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/first.js
 function first(prod) {
@@ -18870,31 +19865,22 @@ function firstForBranching(prod) {
 function firstForTerminal(terminal) {
   return [terminal.terminalType];
 }
+var init_first2 = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/first.js"() {
+    init_lodash();
+    init_api2();
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/constants.js
-var IN = "_~IN~_";
+var IN;
+var init_constants = __esm({
+  "node_modules/chevrotain/lib/src/parse/constants.js"() {
+    IN = "_~IN~_";
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/follow.js
-var ResyncFollowsWalker = class extends RestWalker {
-  constructor(topProd) {
-    super();
-    this.topProd = topProd;
-    this.follows = {};
-  }
-  startWalking() {
-    this.walk(this.topProd);
-    return this.follows;
-  }
-  walkTerminal(terminal, currRest, prevRest) {
-  }
-  walkProdRef(refProd, currRest, prevRest) {
-    const followName = buildBetweenProdsFollowPrefix(refProd.referencedRule, refProd.idx) + this.topProd.name;
-    const fullRest = currRest.concat(prevRest);
-    const restProd = new Alternative({ definition: fullRest });
-    const t_in_topProd_follows = first(restProd);
-    this.follows[followName] = t_in_topProd_follows;
-  }
-};
 function computeAllProdsFollows(topProductions) {
   const reSyncFollows = {};
   forEach_default(topProductions, (topProd) => {
@@ -18906,6 +19892,36 @@ function computeAllProdsFollows(topProductions) {
 function buildBetweenProdsFollowPrefix(inner, occurenceInParent) {
   return inner.name + occurenceInParent + IN;
 }
+var ResyncFollowsWalker;
+var init_follow = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/follow.js"() {
+    init_rest();
+    init_first2();
+    init_lodash();
+    init_constants();
+    init_api2();
+    ResyncFollowsWalker = class extends RestWalker {
+      constructor(topProd) {
+        super();
+        this.topProd = topProd;
+        this.follows = {};
+      }
+      startWalking() {
+        this.walk(this.topProd);
+        return this.follows;
+      }
+      walkTerminal(terminal, currRest, prevRest) {
+      }
+      walkProdRef(refProd, currRest, prevRest) {
+        const followName = buildBetweenProdsFollowPrefix(refProd.referencedRule, refProd.idx) + this.topProd.name;
+        const fullRest = currRest.concat(prevRest);
+        const restProd = new Alternative({ definition: fullRest });
+        const t_in_topProd_follows = first(restProd);
+        this.follows[followName] = t_in_topProd_follows;
+      }
+    };
+  }
+});
 
 // node_modules/@chevrotain/regexp-to-ast/lib/src/utils.js
 function cc(char) {
@@ -18939,844 +19955,872 @@ function ASSERT_NEVER_REACH_HERE() {
 function isCharacter(obj) {
   return obj["type"] === "Character";
 }
+var init_utils = __esm({
+  "node_modules/@chevrotain/regexp-to-ast/lib/src/utils.js"() {
+  }
+});
 
 // node_modules/@chevrotain/regexp-to-ast/lib/src/character-classes.js
-var digitsCharCodes = [];
-for (let i = cc("0"); i <= cc("9"); i++) {
-  digitsCharCodes.push(i);
-}
-var wordCharCodes = [cc("_")].concat(digitsCharCodes);
-for (let i = cc("a"); i <= cc("z"); i++) {
-  wordCharCodes.push(i);
-}
-for (let i = cc("A"); i <= cc("Z"); i++) {
-  wordCharCodes.push(i);
-}
-var whitespaceCodes = [
-  cc(" "),
-  cc("\f"),
-  cc("\n"),
-  cc("\r"),
-  cc("	"),
-  cc("\v"),
-  cc("	"),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc(" "),
-  cc("\u2028"),
-  cc("\u2029"),
-  cc(" "),
-  cc(" "),
-  cc("　"),
-  cc("\uFEFF")
-];
+var digitsCharCodes, wordCharCodes, whitespaceCodes;
+var init_character_classes = __esm({
+  "node_modules/@chevrotain/regexp-to-ast/lib/src/character-classes.js"() {
+    init_utils();
+    digitsCharCodes = [];
+    for (let i = cc("0"); i <= cc("9"); i++) {
+      digitsCharCodes.push(i);
+    }
+    wordCharCodes = [cc("_")].concat(digitsCharCodes);
+    for (let i = cc("a"); i <= cc("z"); i++) {
+      wordCharCodes.push(i);
+    }
+    for (let i = cc("A"); i <= cc("Z"); i++) {
+      wordCharCodes.push(i);
+    }
+    whitespaceCodes = [
+      cc(" "),
+      cc("\f"),
+      cc("\n"),
+      cc("\r"),
+      cc("	"),
+      cc("\v"),
+      cc("	"),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc(" "),
+      cc("\u2028"),
+      cc("\u2029"),
+      cc(" "),
+      cc(" "),
+      cc("　"),
+      cc("\uFEFF")
+    ];
+  }
+});
 
 // node_modules/@chevrotain/regexp-to-ast/lib/src/regexp-parser.js
-var hexDigitPattern = /[0-9a-fA-F]/;
-var decimalPattern = /[0-9]/;
-var decimalPatternNoZero = /[1-9]/;
-var RegExpParser = class {
-  constructor() {
-    this.idx = 0;
-    this.input = "";
-    this.groupIdx = 0;
-  }
-  saveState() {
-    return {
-      idx: this.idx,
-      input: this.input,
-      groupIdx: this.groupIdx
-    };
-  }
-  restoreState(newState2) {
-    this.idx = newState2.idx;
-    this.input = newState2.input;
-    this.groupIdx = newState2.groupIdx;
-  }
-  pattern(input) {
-    this.idx = 0;
-    this.input = input;
-    this.groupIdx = 0;
-    this.consumeChar("/");
-    const value = this.disjunction();
-    this.consumeChar("/");
-    const flags = {
-      type: "Flags",
-      loc: { begin: this.idx, end: input.length },
-      global: false,
-      ignoreCase: false,
-      multiLine: false,
-      unicode: false,
-      sticky: false
-    };
-    while (this.isRegExpFlag()) {
-      switch (this.popChar()) {
-        case "g":
-          addFlag(flags, "global");
-          break;
-        case "i":
-          addFlag(flags, "ignoreCase");
-          break;
-        case "m":
-          addFlag(flags, "multiLine");
-          break;
-        case "u":
-          addFlag(flags, "unicode");
-          break;
-        case "y":
-          addFlag(flags, "sticky");
-          break;
+var hexDigitPattern, decimalPattern, decimalPatternNoZero, RegExpParser;
+var init_regexp_parser = __esm({
+  "node_modules/@chevrotain/regexp-to-ast/lib/src/regexp-parser.js"() {
+    init_utils();
+    init_character_classes();
+    hexDigitPattern = /[0-9a-fA-F]/;
+    decimalPattern = /[0-9]/;
+    decimalPatternNoZero = /[1-9]/;
+    RegExpParser = class {
+      constructor() {
+        this.idx = 0;
+        this.input = "";
+        this.groupIdx = 0;
       }
-    }
-    if (this.idx !== this.input.length) {
-      throw Error("Redundant input: " + this.input.substring(this.idx));
-    }
-    return {
-      type: "Pattern",
-      flags,
-      value,
-      loc: this.loc(0)
-    };
-  }
-  disjunction() {
-    const alts = [];
-    const begin = this.idx;
-    alts.push(this.alternative());
-    while (this.peekChar() === "|") {
-      this.consumeChar("|");
-      alts.push(this.alternative());
-    }
-    return { type: "Disjunction", value: alts, loc: this.loc(begin) };
-  }
-  alternative() {
-    const terms = [];
-    const begin = this.idx;
-    while (this.isTerm()) {
-      terms.push(this.term());
-    }
-    return { type: "Alternative", value: terms, loc: this.loc(begin) };
-  }
-  term() {
-    if (this.isAssertion()) {
-      return this.assertion();
-    } else {
-      return this.atom();
-    }
-  }
-  assertion() {
-    const begin = this.idx;
-    switch (this.popChar()) {
-      case "^":
+      saveState() {
         return {
-          type: "StartAnchor",
-          loc: this.loc(begin)
+          idx: this.idx,
+          input: this.input,
+          groupIdx: this.groupIdx
         };
-      case "$":
-        return { type: "EndAnchor", loc: this.loc(begin) };
-      // '\b' or '\B'
-      case "\\":
+      }
+      restoreState(newState2) {
+        this.idx = newState2.idx;
+        this.input = newState2.input;
+        this.groupIdx = newState2.groupIdx;
+      }
+      pattern(input) {
+        this.idx = 0;
+        this.input = input;
+        this.groupIdx = 0;
+        this.consumeChar("/");
+        const value = this.disjunction();
+        this.consumeChar("/");
+        const flags = {
+          type: "Flags",
+          loc: { begin: this.idx, end: input.length },
+          global: false,
+          ignoreCase: false,
+          multiLine: false,
+          unicode: false,
+          sticky: false
+        };
+        while (this.isRegExpFlag()) {
+          switch (this.popChar()) {
+            case "g":
+              addFlag(flags, "global");
+              break;
+            case "i":
+              addFlag(flags, "ignoreCase");
+              break;
+            case "m":
+              addFlag(flags, "multiLine");
+              break;
+            case "u":
+              addFlag(flags, "unicode");
+              break;
+            case "y":
+              addFlag(flags, "sticky");
+              break;
+          }
+        }
+        if (this.idx !== this.input.length) {
+          throw Error("Redundant input: " + this.input.substring(this.idx));
+        }
+        return {
+          type: "Pattern",
+          flags,
+          value,
+          loc: this.loc(0)
+        };
+      }
+      disjunction() {
+        const alts = [];
+        const begin = this.idx;
+        alts.push(this.alternative());
+        while (this.peekChar() === "|") {
+          this.consumeChar("|");
+          alts.push(this.alternative());
+        }
+        return { type: "Disjunction", value: alts, loc: this.loc(begin) };
+      }
+      alternative() {
+        const terms = [];
+        const begin = this.idx;
+        while (this.isTerm()) {
+          terms.push(this.term());
+        }
+        return { type: "Alternative", value: terms, loc: this.loc(begin) };
+      }
+      term() {
+        if (this.isAssertion()) {
+          return this.assertion();
+        } else {
+          return this.atom();
+        }
+      }
+      assertion() {
+        const begin = this.idx;
         switch (this.popChar()) {
-          case "b":
+          case "^":
             return {
-              type: "WordBoundary",
+              type: "StartAnchor",
               loc: this.loc(begin)
             };
-          case "B":
-            return {
-              type: "NonWordBoundary",
-              loc: this.loc(begin)
-            };
-        }
-        throw Error("Invalid Assertion Escape");
-      // '(?=' or '(?!'
-      case "(":
-        this.consumeChar("?");
-        let type;
-        switch (this.popChar()) {
-          case "=":
-            type = "Lookahead";
-            break;
-          case "!":
-            type = "NegativeLookahead";
-            break;
-        }
-        ASSERT_EXISTS(type);
-        const disjunction = this.disjunction();
-        this.consumeChar(")");
-        return {
-          type,
-          value: disjunction,
-          loc: this.loc(begin)
-        };
-    }
-    return ASSERT_NEVER_REACH_HERE();
-  }
-  quantifier(isBacktracking = false) {
-    let range = void 0;
-    const begin = this.idx;
-    switch (this.popChar()) {
-      case "*":
-        range = {
-          atLeast: 0,
-          atMost: Infinity
-        };
-        break;
-      case "+":
-        range = {
-          atLeast: 1,
-          atMost: Infinity
-        };
-        break;
-      case "?":
-        range = {
-          atLeast: 0,
-          atMost: 1
-        };
-        break;
-      case "{":
-        const atLeast = this.integerIncludingZero();
-        switch (this.popChar()) {
-          case "}":
-            range = {
-              atLeast,
-              atMost: atLeast
-            };
-            break;
-          case ",":
-            let atMost;
-            if (this.isDigit()) {
-              atMost = this.integerIncludingZero();
-              range = {
-                atLeast,
-                atMost
-              };
-            } else {
-              range = {
-                atLeast,
-                atMost: Infinity
-              };
+          case "$":
+            return { type: "EndAnchor", loc: this.loc(begin) };
+          // '\b' or '\B'
+          case "\\":
+            switch (this.popChar()) {
+              case "b":
+                return {
+                  type: "WordBoundary",
+                  loc: this.loc(begin)
+                };
+              case "B":
+                return {
+                  type: "NonWordBoundary",
+                  loc: this.loc(begin)
+                };
             }
-            this.consumeChar("}");
+            throw Error("Invalid Assertion Escape");
+          // '(?=' or '(?!'
+          case "(":
+            this.consumeChar("?");
+            let type;
+            switch (this.popChar()) {
+              case "=":
+                type = "Lookahead";
+                break;
+              case "!":
+                type = "NegativeLookahead";
+                break;
+            }
+            ASSERT_EXISTS(type);
+            const disjunction = this.disjunction();
+            this.consumeChar(")");
+            return {
+              type,
+              value: disjunction,
+              loc: this.loc(begin)
+            };
+        }
+        return ASSERT_NEVER_REACH_HERE();
+      }
+      quantifier(isBacktracking = false) {
+        let range = void 0;
+        const begin = this.idx;
+        switch (this.popChar()) {
+          case "*":
+            range = {
+              atLeast: 0,
+              atMost: Infinity
+            };
+            break;
+          case "+":
+            range = {
+              atLeast: 1,
+              atMost: Infinity
+            };
+            break;
+          case "?":
+            range = {
+              atLeast: 0,
+              atMost: 1
+            };
+            break;
+          case "{":
+            const atLeast = this.integerIncludingZero();
+            switch (this.popChar()) {
+              case "}":
+                range = {
+                  atLeast,
+                  atMost: atLeast
+                };
+                break;
+              case ",":
+                let atMost;
+                if (this.isDigit()) {
+                  atMost = this.integerIncludingZero();
+                  range = {
+                    atLeast,
+                    atMost
+                  };
+                } else {
+                  range = {
+                    atLeast,
+                    atMost: Infinity
+                  };
+                }
+                this.consumeChar("}");
+                break;
+            }
+            if (isBacktracking === true && range === void 0) {
+              return void 0;
+            }
+            ASSERT_EXISTS(range);
             break;
         }
         if (isBacktracking === true && range === void 0) {
           return void 0;
         }
-        ASSERT_EXISTS(range);
-        break;
-    }
-    if (isBacktracking === true && range === void 0) {
-      return void 0;
-    }
-    if (ASSERT_EXISTS(range)) {
-      if (this.peekChar(0) === "?") {
-        this.consumeChar("?");
-        range.greedy = false;
-      } else {
-        range.greedy = true;
-      }
-      range.type = "Quantifier";
-      range.loc = this.loc(begin);
-      return range;
-    }
-  }
-  atom() {
-    let atom2;
-    const begin = this.idx;
-    switch (this.peekChar()) {
-      case ".":
-        atom2 = this.dotAll();
-        break;
-      case "\\":
-        atom2 = this.atomEscape();
-        break;
-      case "[":
-        atom2 = this.characterClass();
-        break;
-      case "(":
-        atom2 = this.group();
-        break;
-    }
-    if (atom2 === void 0 && this.isPatternCharacter()) {
-      atom2 = this.patternCharacter();
-    }
-    if (ASSERT_EXISTS(atom2)) {
-      atom2.loc = this.loc(begin);
-      if (this.isQuantifier()) {
-        atom2.quantifier = this.quantifier();
-      }
-      return atom2;
-    }
-    return ASSERT_NEVER_REACH_HERE();
-  }
-  dotAll() {
-    this.consumeChar(".");
-    return {
-      type: "Set",
-      complement: true,
-      value: [cc("\n"), cc("\r"), cc("\u2028"), cc("\u2029")]
-    };
-  }
-  atomEscape() {
-    this.consumeChar("\\");
-    switch (this.peekChar()) {
-      case "1":
-      case "2":
-      case "3":
-      case "4":
-      case "5":
-      case "6":
-      case "7":
-      case "8":
-      case "9":
-        return this.decimalEscapeAtom();
-      case "d":
-      case "D":
-      case "s":
-      case "S":
-      case "w":
-      case "W":
-        return this.characterClassEscape();
-      case "f":
-      case "n":
-      case "r":
-      case "t":
-      case "v":
-        return this.controlEscapeAtom();
-      case "c":
-        return this.controlLetterEscapeAtom();
-      case "0":
-        return this.nulCharacterAtom();
-      case "x":
-        return this.hexEscapeSequenceAtom();
-      case "u":
-        return this.regExpUnicodeEscapeSequenceAtom();
-      default:
-        return this.identityEscapeAtom();
-    }
-  }
-  decimalEscapeAtom() {
-    const value = this.positiveInteger();
-    return { type: "GroupBackReference", value };
-  }
-  characterClassEscape() {
-    let set;
-    let complement = false;
-    switch (this.popChar()) {
-      case "d":
-        set = digitsCharCodes;
-        break;
-      case "D":
-        set = digitsCharCodes;
-        complement = true;
-        break;
-      case "s":
-        set = whitespaceCodes;
-        break;
-      case "S":
-        set = whitespaceCodes;
-        complement = true;
-        break;
-      case "w":
-        set = wordCharCodes;
-        break;
-      case "W":
-        set = wordCharCodes;
-        complement = true;
-        break;
-    }
-    if (ASSERT_EXISTS(set)) {
-      return { type: "Set", value: set, complement };
-    }
-    return ASSERT_NEVER_REACH_HERE();
-  }
-  controlEscapeAtom() {
-    let escapeCode;
-    switch (this.popChar()) {
-      case "f":
-        escapeCode = cc("\f");
-        break;
-      case "n":
-        escapeCode = cc("\n");
-        break;
-      case "r":
-        escapeCode = cc("\r");
-        break;
-      case "t":
-        escapeCode = cc("	");
-        break;
-      case "v":
-        escapeCode = cc("\v");
-        break;
-    }
-    if (ASSERT_EXISTS(escapeCode)) {
-      return { type: "Character", value: escapeCode };
-    }
-    return ASSERT_NEVER_REACH_HERE();
-  }
-  controlLetterEscapeAtom() {
-    this.consumeChar("c");
-    const letter = this.popChar();
-    if (/[a-zA-Z]/.test(letter) === false) {
-      throw Error("Invalid ");
-    }
-    const letterCode = letter.toUpperCase().charCodeAt(0) - 64;
-    return { type: "Character", value: letterCode };
-  }
-  nulCharacterAtom() {
-    this.consumeChar("0");
-    return { type: "Character", value: cc("\0") };
-  }
-  hexEscapeSequenceAtom() {
-    this.consumeChar("x");
-    return this.parseHexDigits(2);
-  }
-  regExpUnicodeEscapeSequenceAtom() {
-    this.consumeChar("u");
-    return this.parseHexDigits(4);
-  }
-  identityEscapeAtom() {
-    const escapedChar = this.popChar();
-    return { type: "Character", value: cc(escapedChar) };
-  }
-  classPatternCharacterAtom() {
-    switch (this.peekChar()) {
-      // istanbul ignore next
-      case "\n":
-      // istanbul ignore next
-      case "\r":
-      // istanbul ignore next
-      case "\u2028":
-      // istanbul ignore next
-      case "\u2029":
-      // istanbul ignore next
-      case "\\":
-      // istanbul ignore next
-      case "]":
-        throw Error("TBD");
-      default:
-        const nextChar = this.popChar();
-        return { type: "Character", value: cc(nextChar) };
-    }
-  }
-  characterClass() {
-    const set = [];
-    let complement = false;
-    this.consumeChar("[");
-    if (this.peekChar(0) === "^") {
-      this.consumeChar("^");
-      complement = true;
-    }
-    while (this.isClassAtom()) {
-      const from = this.classAtom();
-      const isFromSingleChar = from.type === "Character";
-      if (isCharacter(from) && this.isRangeDash()) {
-        this.consumeChar("-");
-        const to = this.classAtom();
-        const isToSingleChar = to.type === "Character";
-        if (isCharacter(to)) {
-          if (to.value < from.value) {
-            throw Error("Range out of order in character class");
+        if (ASSERT_EXISTS(range)) {
+          if (this.peekChar(0) === "?") {
+            this.consumeChar("?");
+            range.greedy = false;
+          } else {
+            range.greedy = true;
           }
-          set.push({ from: from.value, to: to.value });
-        } else {
-          insertToSet(from.value, set);
-          set.push(cc("-"));
-          insertToSet(to.value, set);
+          range.type = "Quantifier";
+          range.loc = this.loc(begin);
+          return range;
         }
-      } else {
-        insertToSet(from.value, set);
       }
-    }
-    this.consumeChar("]");
-    return { type: "Set", complement, value: set };
-  }
-  classAtom() {
-    switch (this.peekChar()) {
-      // istanbul ignore next
-      case "]":
-      // istanbul ignore next
-      case "\n":
-      // istanbul ignore next
-      case "\r":
-      // istanbul ignore next
-      case "\u2028":
-      // istanbul ignore next
-      case "\u2029":
-        throw Error("TBD");
-      case "\\":
-        return this.classEscape();
-      default:
-        return this.classPatternCharacterAtom();
-    }
-  }
-  classEscape() {
-    this.consumeChar("\\");
-    switch (this.peekChar()) {
-      // Matches a backspace.
-      // (Not to be confused with \b word boundary outside characterClass)
-      case "b":
-        this.consumeChar("b");
-        return { type: "Character", value: cc("\b") };
-      case "d":
-      case "D":
-      case "s":
-      case "S":
-      case "w":
-      case "W":
-        return this.characterClassEscape();
-      case "f":
-      case "n":
-      case "r":
-      case "t":
-      case "v":
-        return this.controlEscapeAtom();
-      case "c":
-        return this.controlLetterEscapeAtom();
-      case "0":
-        return this.nulCharacterAtom();
-      case "x":
-        return this.hexEscapeSequenceAtom();
-      case "u":
-        return this.regExpUnicodeEscapeSequenceAtom();
-      default:
-        return this.identityEscapeAtom();
-    }
-  }
-  group() {
-    let capturing = true;
-    this.consumeChar("(");
-    switch (this.peekChar(0)) {
-      case "?":
-        this.consumeChar("?");
-        this.consumeChar(":");
-        capturing = false;
-        break;
-      default:
-        this.groupIdx++;
-        break;
-    }
-    const value = this.disjunction();
-    this.consumeChar(")");
-    const groupAst = {
-      type: "Group",
-      capturing,
-      value
-    };
-    if (capturing) {
-      groupAst["idx"] = this.groupIdx;
-    }
-    return groupAst;
-  }
-  positiveInteger() {
-    let number = this.popChar();
-    if (decimalPatternNoZero.test(number) === false) {
-      throw Error("Expecting a positive integer");
-    }
-    while (decimalPattern.test(this.peekChar(0))) {
-      number += this.popChar();
-    }
-    return parseInt(number, 10);
-  }
-  integerIncludingZero() {
-    let number = this.popChar();
-    if (decimalPattern.test(number) === false) {
-      throw Error("Expecting an integer");
-    }
-    while (decimalPattern.test(this.peekChar(0))) {
-      number += this.popChar();
-    }
-    return parseInt(number, 10);
-  }
-  patternCharacter() {
-    const nextChar = this.popChar();
-    switch (nextChar) {
-      // istanbul ignore next
-      case "\n":
-      // istanbul ignore next
-      case "\r":
-      // istanbul ignore next
-      case "\u2028":
-      // istanbul ignore next
-      case "\u2029":
-      // istanbul ignore next
-      case "^":
-      // istanbul ignore next
-      case "$":
-      // istanbul ignore next
-      case "\\":
-      // istanbul ignore next
-      case ".":
-      // istanbul ignore next
-      case "*":
-      // istanbul ignore next
-      case "+":
-      // istanbul ignore next
-      case "?":
-      // istanbul ignore next
-      case "(":
-      // istanbul ignore next
-      case ")":
-      // istanbul ignore next
-      case "[":
-      // istanbul ignore next
-      case "|":
-        throw Error("TBD");
-      default:
-        return { type: "Character", value: cc(nextChar) };
-    }
-  }
-  isRegExpFlag() {
-    switch (this.peekChar(0)) {
-      case "g":
-      case "i":
-      case "m":
-      case "u":
-      case "y":
-        return true;
-      default:
-        return false;
-    }
-  }
-  isRangeDash() {
-    return this.peekChar() === "-" && this.isClassAtom(1);
-  }
-  isDigit() {
-    return decimalPattern.test(this.peekChar(0));
-  }
-  isClassAtom(howMuch = 0) {
-    switch (this.peekChar(howMuch)) {
-      case "]":
-      case "\n":
-      case "\r":
-      case "\u2028":
-      case "\u2029":
-        return false;
-      default:
-        return true;
-    }
-  }
-  isTerm() {
-    return this.isAtom() || this.isAssertion();
-  }
-  isAtom() {
-    if (this.isPatternCharacter()) {
-      return true;
-    }
-    switch (this.peekChar(0)) {
-      case ".":
-      case "\\":
-      // atomEscape
-      case "[":
-      // characterClass
-      // TODO: isAtom must be called before isAssertion - disambiguate
-      case "(":
-        return true;
-      default:
-        return false;
-    }
-  }
-  isAssertion() {
-    switch (this.peekChar(0)) {
-      case "^":
-      case "$":
-        return true;
-      // '\b' or '\B'
-      case "\\":
-        switch (this.peekChar(1)) {
+      atom() {
+        let atom2;
+        const begin = this.idx;
+        switch (this.peekChar()) {
+          case ".":
+            atom2 = this.dotAll();
+            break;
+          case "\\":
+            atom2 = this.atomEscape();
+            break;
+          case "[":
+            atom2 = this.characterClass();
+            break;
+          case "(":
+            atom2 = this.group();
+            break;
+        }
+        if (atom2 === void 0 && this.isPatternCharacter()) {
+          atom2 = this.patternCharacter();
+        }
+        if (ASSERT_EXISTS(atom2)) {
+          atom2.loc = this.loc(begin);
+          if (this.isQuantifier()) {
+            atom2.quantifier = this.quantifier();
+          }
+          return atom2;
+        }
+        return ASSERT_NEVER_REACH_HERE();
+      }
+      dotAll() {
+        this.consumeChar(".");
+        return {
+          type: "Set",
+          complement: true,
+          value: [cc("\n"), cc("\r"), cc("\u2028"), cc("\u2029")]
+        };
+      }
+      atomEscape() {
+        this.consumeChar("\\");
+        switch (this.peekChar()) {
+          case "1":
+          case "2":
+          case "3":
+          case "4":
+          case "5":
+          case "6":
+          case "7":
+          case "8":
+          case "9":
+            return this.decimalEscapeAtom();
+          case "d":
+          case "D":
+          case "s":
+          case "S":
+          case "w":
+          case "W":
+            return this.characterClassEscape();
+          case "f":
+          case "n":
+          case "r":
+          case "t":
+          case "v":
+            return this.controlEscapeAtom();
+          case "c":
+            return this.controlLetterEscapeAtom();
+          case "0":
+            return this.nulCharacterAtom();
+          case "x":
+            return this.hexEscapeSequenceAtom();
+          case "u":
+            return this.regExpUnicodeEscapeSequenceAtom();
+          default:
+            return this.identityEscapeAtom();
+        }
+      }
+      decimalEscapeAtom() {
+        const value = this.positiveInteger();
+        return { type: "GroupBackReference", value };
+      }
+      characterClassEscape() {
+        let set;
+        let complement = false;
+        switch (this.popChar()) {
+          case "d":
+            set = digitsCharCodes;
+            break;
+          case "D":
+            set = digitsCharCodes;
+            complement = true;
+            break;
+          case "s":
+            set = whitespaceCodes;
+            break;
+          case "S":
+            set = whitespaceCodes;
+            complement = true;
+            break;
+          case "w":
+            set = wordCharCodes;
+            break;
+          case "W":
+            set = wordCharCodes;
+            complement = true;
+            break;
+        }
+        if (ASSERT_EXISTS(set)) {
+          return { type: "Set", value: set, complement };
+        }
+        return ASSERT_NEVER_REACH_HERE();
+      }
+      controlEscapeAtom() {
+        let escapeCode;
+        switch (this.popChar()) {
+          case "f":
+            escapeCode = cc("\f");
+            break;
+          case "n":
+            escapeCode = cc("\n");
+            break;
+          case "r":
+            escapeCode = cc("\r");
+            break;
+          case "t":
+            escapeCode = cc("	");
+            break;
+          case "v":
+            escapeCode = cc("\v");
+            break;
+        }
+        if (ASSERT_EXISTS(escapeCode)) {
+          return { type: "Character", value: escapeCode };
+        }
+        return ASSERT_NEVER_REACH_HERE();
+      }
+      controlLetterEscapeAtom() {
+        this.consumeChar("c");
+        const letter = this.popChar();
+        if (/[a-zA-Z]/.test(letter) === false) {
+          throw Error("Invalid ");
+        }
+        const letterCode = letter.toUpperCase().charCodeAt(0) - 64;
+        return { type: "Character", value: letterCode };
+      }
+      nulCharacterAtom() {
+        this.consumeChar("0");
+        return { type: "Character", value: cc("\0") };
+      }
+      hexEscapeSequenceAtom() {
+        this.consumeChar("x");
+        return this.parseHexDigits(2);
+      }
+      regExpUnicodeEscapeSequenceAtom() {
+        this.consumeChar("u");
+        return this.parseHexDigits(4);
+      }
+      identityEscapeAtom() {
+        const escapedChar = this.popChar();
+        return { type: "Character", value: cc(escapedChar) };
+      }
+      classPatternCharacterAtom() {
+        switch (this.peekChar()) {
+          // istanbul ignore next
+          case "\n":
+          // istanbul ignore next
+          case "\r":
+          // istanbul ignore next
+          case "\u2028":
+          // istanbul ignore next
+          case "\u2029":
+          // istanbul ignore next
+          case "\\":
+          // istanbul ignore next
+          case "]":
+            throw Error("TBD");
+          default:
+            const nextChar = this.popChar();
+            return { type: "Character", value: cc(nextChar) };
+        }
+      }
+      characterClass() {
+        const set = [];
+        let complement = false;
+        this.consumeChar("[");
+        if (this.peekChar(0) === "^") {
+          this.consumeChar("^");
+          complement = true;
+        }
+        while (this.isClassAtom()) {
+          const from = this.classAtom();
+          const isFromSingleChar = from.type === "Character";
+          if (isCharacter(from) && this.isRangeDash()) {
+            this.consumeChar("-");
+            const to = this.classAtom();
+            const isToSingleChar = to.type === "Character";
+            if (isCharacter(to)) {
+              if (to.value < from.value) {
+                throw Error("Range out of order in character class");
+              }
+              set.push({ from: from.value, to: to.value });
+            } else {
+              insertToSet(from.value, set);
+              set.push(cc("-"));
+              insertToSet(to.value, set);
+            }
+          } else {
+            insertToSet(from.value, set);
+          }
+        }
+        this.consumeChar("]");
+        return { type: "Set", complement, value: set };
+      }
+      classAtom() {
+        switch (this.peekChar()) {
+          // istanbul ignore next
+          case "]":
+          // istanbul ignore next
+          case "\n":
+          // istanbul ignore next
+          case "\r":
+          // istanbul ignore next
+          case "\u2028":
+          // istanbul ignore next
+          case "\u2029":
+            throw Error("TBD");
+          case "\\":
+            return this.classEscape();
+          default:
+            return this.classPatternCharacterAtom();
+        }
+      }
+      classEscape() {
+        this.consumeChar("\\");
+        switch (this.peekChar()) {
+          // Matches a backspace.
+          // (Not to be confused with \b word boundary outside characterClass)
           case "b":
-          case "B":
+            this.consumeChar("b");
+            return { type: "Character", value: cc("\b") };
+          case "d":
+          case "D":
+          case "s":
+          case "S":
+          case "w":
+          case "W":
+            return this.characterClassEscape();
+          case "f":
+          case "n":
+          case "r":
+          case "t":
+          case "v":
+            return this.controlEscapeAtom();
+          case "c":
+            return this.controlLetterEscapeAtom();
+          case "0":
+            return this.nulCharacterAtom();
+          case "x":
+            return this.hexEscapeSequenceAtom();
+          case "u":
+            return this.regExpUnicodeEscapeSequenceAtom();
+          default:
+            return this.identityEscapeAtom();
+        }
+      }
+      group() {
+        let capturing = true;
+        this.consumeChar("(");
+        switch (this.peekChar(0)) {
+          case "?":
+            this.consumeChar("?");
+            this.consumeChar(":");
+            capturing = false;
+            break;
+          default:
+            this.groupIdx++;
+            break;
+        }
+        const value = this.disjunction();
+        this.consumeChar(")");
+        const groupAst = {
+          type: "Group",
+          capturing,
+          value
+        };
+        if (capturing) {
+          groupAst["idx"] = this.groupIdx;
+        }
+        return groupAst;
+      }
+      positiveInteger() {
+        let number = this.popChar();
+        if (decimalPatternNoZero.test(number) === false) {
+          throw Error("Expecting a positive integer");
+        }
+        while (decimalPattern.test(this.peekChar(0))) {
+          number += this.popChar();
+        }
+        return parseInt(number, 10);
+      }
+      integerIncludingZero() {
+        let number = this.popChar();
+        if (decimalPattern.test(number) === false) {
+          throw Error("Expecting an integer");
+        }
+        while (decimalPattern.test(this.peekChar(0))) {
+          number += this.popChar();
+        }
+        return parseInt(number, 10);
+      }
+      patternCharacter() {
+        const nextChar = this.popChar();
+        switch (nextChar) {
+          // istanbul ignore next
+          case "\n":
+          // istanbul ignore next
+          case "\r":
+          // istanbul ignore next
+          case "\u2028":
+          // istanbul ignore next
+          case "\u2029":
+          // istanbul ignore next
+          case "^":
+          // istanbul ignore next
+          case "$":
+          // istanbul ignore next
+          case "\\":
+          // istanbul ignore next
+          case ".":
+          // istanbul ignore next
+          case "*":
+          // istanbul ignore next
+          case "+":
+          // istanbul ignore next
+          case "?":
+          // istanbul ignore next
+          case "(":
+          // istanbul ignore next
+          case ")":
+          // istanbul ignore next
+          case "[":
+          // istanbul ignore next
+          case "|":
+            throw Error("TBD");
+          default:
+            return { type: "Character", value: cc(nextChar) };
+        }
+      }
+      isRegExpFlag() {
+        switch (this.peekChar(0)) {
+          case "g":
+          case "i":
+          case "m":
+          case "u":
+          case "y":
             return true;
           default:
             return false;
         }
-      // '(?=' or '(?!'
-      case "(":
-        return this.peekChar(1) === "?" && (this.peekChar(2) === "=" || this.peekChar(2) === "!");
-      default:
-        return false;
-    }
-  }
-  isQuantifier() {
-    const prevState = this.saveState();
-    try {
-      return this.quantifier(true) !== void 0;
-    } catch (e) {
-      return false;
-    } finally {
-      this.restoreState(prevState);
-    }
-  }
-  isPatternCharacter() {
-    switch (this.peekChar()) {
-      case "^":
-      case "$":
-      case "\\":
-      case ".":
-      case "*":
-      case "+":
-      case "?":
-      case "(":
-      case ")":
-      case "[":
-      case "|":
-      case "/":
-      case "\n":
-      case "\r":
-      case "\u2028":
-      case "\u2029":
-        return false;
-      default:
-        return true;
-    }
-  }
-  parseHexDigits(howMany) {
-    let hexString = "";
-    for (let i = 0; i < howMany; i++) {
-      const hexChar = this.popChar();
-      if (hexDigitPattern.test(hexChar) === false) {
-        throw Error("Expecting a HexDecimal digits");
       }
-      hexString += hexChar;
-    }
-    const charCode = parseInt(hexString, 16);
-    return { type: "Character", value: charCode };
-  }
-  peekChar(howMuch = 0) {
-    return this.input[this.idx + howMuch];
-  }
-  popChar() {
-    const nextChar = this.peekChar(0);
-    this.consumeChar(void 0);
-    return nextChar;
-  }
-  consumeChar(char) {
-    if (char !== void 0 && this.input[this.idx] !== char) {
-      throw Error("Expected: '" + char + "' but found: '" + this.input[this.idx] + "' at offset: " + this.idx);
-    }
-    if (this.idx >= this.input.length) {
-      throw Error("Unexpected end of input");
-    }
-    this.idx++;
-  }
-  loc(begin) {
-    return { begin, end: this.idx };
-  }
-};
-
-// node_modules/@chevrotain/regexp-to-ast/lib/src/base-regexp-visitor.js
-var BaseRegExpVisitor = class {
-  visitChildren(node) {
-    for (const key in node) {
-      const child = node[key];
-      if (node.hasOwnProperty(key)) {
-        if (child.type !== void 0) {
-          this.visit(child);
-        } else if (Array.isArray(child)) {
-          child.forEach((subChild) => {
-            this.visit(subChild);
-          }, this);
+      isRangeDash() {
+        return this.peekChar() === "-" && this.isClassAtom(1);
+      }
+      isDigit() {
+        return decimalPattern.test(this.peekChar(0));
+      }
+      isClassAtom(howMuch = 0) {
+        switch (this.peekChar(howMuch)) {
+          case "]":
+          case "\n":
+          case "\r":
+          case "\u2028":
+          case "\u2029":
+            return false;
+          default:
+            return true;
         }
       }
-    }
+      isTerm() {
+        return this.isAtom() || this.isAssertion();
+      }
+      isAtom() {
+        if (this.isPatternCharacter()) {
+          return true;
+        }
+        switch (this.peekChar(0)) {
+          case ".":
+          case "\\":
+          // atomEscape
+          case "[":
+          // characterClass
+          // TODO: isAtom must be called before isAssertion - disambiguate
+          case "(":
+            return true;
+          default:
+            return false;
+        }
+      }
+      isAssertion() {
+        switch (this.peekChar(0)) {
+          case "^":
+          case "$":
+            return true;
+          // '\b' or '\B'
+          case "\\":
+            switch (this.peekChar(1)) {
+              case "b":
+              case "B":
+                return true;
+              default:
+                return false;
+            }
+          // '(?=' or '(?!'
+          case "(":
+            return this.peekChar(1) === "?" && (this.peekChar(2) === "=" || this.peekChar(2) === "!");
+          default:
+            return false;
+        }
+      }
+      isQuantifier() {
+        const prevState = this.saveState();
+        try {
+          return this.quantifier(true) !== void 0;
+        } catch (e) {
+          return false;
+        } finally {
+          this.restoreState(prevState);
+        }
+      }
+      isPatternCharacter() {
+        switch (this.peekChar()) {
+          case "^":
+          case "$":
+          case "\\":
+          case ".":
+          case "*":
+          case "+":
+          case "?":
+          case "(":
+          case ")":
+          case "[":
+          case "|":
+          case "/":
+          case "\n":
+          case "\r":
+          case "\u2028":
+          case "\u2029":
+            return false;
+          default:
+            return true;
+        }
+      }
+      parseHexDigits(howMany) {
+        let hexString = "";
+        for (let i = 0; i < howMany; i++) {
+          const hexChar = this.popChar();
+          if (hexDigitPattern.test(hexChar) === false) {
+            throw Error("Expecting a HexDecimal digits");
+          }
+          hexString += hexChar;
+        }
+        const charCode = parseInt(hexString, 16);
+        return { type: "Character", value: charCode };
+      }
+      peekChar(howMuch = 0) {
+        return this.input[this.idx + howMuch];
+      }
+      popChar() {
+        const nextChar = this.peekChar(0);
+        this.consumeChar(void 0);
+        return nextChar;
+      }
+      consumeChar(char) {
+        if (char !== void 0 && this.input[this.idx] !== char) {
+          throw Error("Expected: '" + char + "' but found: '" + this.input[this.idx] + "' at offset: " + this.idx);
+        }
+        if (this.idx >= this.input.length) {
+          throw Error("Unexpected end of input");
+        }
+        this.idx++;
+      }
+      loc(begin) {
+        return { begin, end: this.idx };
+      }
+    };
   }
-  visit(node) {
-    switch (node.type) {
-      case "Pattern":
-        this.visitPattern(node);
-        break;
-      case "Flags":
-        this.visitFlags(node);
-        break;
-      case "Disjunction":
-        this.visitDisjunction(node);
-        break;
-      case "Alternative":
-        this.visitAlternative(node);
-        break;
-      case "StartAnchor":
-        this.visitStartAnchor(node);
-        break;
-      case "EndAnchor":
-        this.visitEndAnchor(node);
-        break;
-      case "WordBoundary":
-        this.visitWordBoundary(node);
-        break;
-      case "NonWordBoundary":
-        this.visitNonWordBoundary(node);
-        break;
-      case "Lookahead":
-        this.visitLookahead(node);
-        break;
-      case "NegativeLookahead":
-        this.visitNegativeLookahead(node);
-        break;
-      case "Character":
-        this.visitCharacter(node);
-        break;
-      case "Set":
-        this.visitSet(node);
-        break;
-      case "Group":
-        this.visitGroup(node);
-        break;
-      case "GroupBackReference":
-        this.visitGroupBackReference(node);
-        break;
-      case "Quantifier":
-        this.visitQuantifier(node);
-        break;
-    }
-    this.visitChildren(node);
+});
+
+// node_modules/@chevrotain/regexp-to-ast/lib/src/base-regexp-visitor.js
+var BaseRegExpVisitor;
+var init_base_regexp_visitor = __esm({
+  "node_modules/@chevrotain/regexp-to-ast/lib/src/base-regexp-visitor.js"() {
+    BaseRegExpVisitor = class {
+      visitChildren(node) {
+        for (const key in node) {
+          const child = node[key];
+          if (node.hasOwnProperty(key)) {
+            if (child.type !== void 0) {
+              this.visit(child);
+            } else if (Array.isArray(child)) {
+              child.forEach((subChild) => {
+                this.visit(subChild);
+              }, this);
+            }
+          }
+        }
+      }
+      visit(node) {
+        switch (node.type) {
+          case "Pattern":
+            this.visitPattern(node);
+            break;
+          case "Flags":
+            this.visitFlags(node);
+            break;
+          case "Disjunction":
+            this.visitDisjunction(node);
+            break;
+          case "Alternative":
+            this.visitAlternative(node);
+            break;
+          case "StartAnchor":
+            this.visitStartAnchor(node);
+            break;
+          case "EndAnchor":
+            this.visitEndAnchor(node);
+            break;
+          case "WordBoundary":
+            this.visitWordBoundary(node);
+            break;
+          case "NonWordBoundary":
+            this.visitNonWordBoundary(node);
+            break;
+          case "Lookahead":
+            this.visitLookahead(node);
+            break;
+          case "NegativeLookahead":
+            this.visitNegativeLookahead(node);
+            break;
+          case "Character":
+            this.visitCharacter(node);
+            break;
+          case "Set":
+            this.visitSet(node);
+            break;
+          case "Group":
+            this.visitGroup(node);
+            break;
+          case "GroupBackReference":
+            this.visitGroupBackReference(node);
+            break;
+          case "Quantifier":
+            this.visitQuantifier(node);
+            break;
+        }
+        this.visitChildren(node);
+      }
+      visitPattern(node) {
+      }
+      visitFlags(node) {
+      }
+      visitDisjunction(node) {
+      }
+      visitAlternative(node) {
+      }
+      // Assertion
+      visitStartAnchor(node) {
+      }
+      visitEndAnchor(node) {
+      }
+      visitWordBoundary(node) {
+      }
+      visitNonWordBoundary(node) {
+      }
+      visitLookahead(node) {
+      }
+      visitNegativeLookahead(node) {
+      }
+      // atoms
+      visitCharacter(node) {
+      }
+      visitSet(node) {
+      }
+      visitGroup(node) {
+      }
+      visitGroupBackReference(node) {
+      }
+      visitQuantifier(node) {
+      }
+    };
   }
-  visitPattern(node) {
+});
+
+// node_modules/@chevrotain/regexp-to-ast/lib/src/api.js
+var init_api3 = __esm({
+  "node_modules/@chevrotain/regexp-to-ast/lib/src/api.js"() {
+    init_regexp_parser();
+    init_base_regexp_visitor();
   }
-  visitFlags(node) {
-  }
-  visitDisjunction(node) {
-  }
-  visitAlternative(node) {
-  }
-  // Assertion
-  visitStartAnchor(node) {
-  }
-  visitEndAnchor(node) {
-  }
-  visitWordBoundary(node) {
-  }
-  visitNonWordBoundary(node) {
-  }
-  visitLookahead(node) {
-  }
-  visitNegativeLookahead(node) {
-  }
-  // atoms
-  visitCharacter(node) {
-  }
-  visitSet(node) {
-  }
-  visitGroup(node) {
-  }
-  visitGroupBackReference(node) {
-  }
-  visitQuantifier(node) {
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/scan/reg_exp_parser.js
-var regExpAstCache = {};
-var regExpParser = new RegExpParser();
 function getRegExpAst(regExp) {
   const regExpStr = regExp.toString();
   if (regExpAstCache.hasOwnProperty(regExpStr)) {
@@ -19790,10 +20834,16 @@ function getRegExpAst(regExp) {
 function clearRegExpParserCache() {
   regExpAstCache = {};
 }
+var regExpAstCache, regExpParser;
+var init_reg_exp_parser = __esm({
+  "node_modules/chevrotain/lib/src/scan/reg_exp_parser.js"() {
+    init_api3();
+    regExpAstCache = {};
+    regExpParser = new RegExpParser();
+  }
+});
 
 // node_modules/chevrotain/lib/src/scan/reg_exp.js
-var complementErrorMessage = "Complement Sets are not supported for first char optimization";
-var failedOptimizationPrefixMsg = 'Unable to use "first char" lexer optimizations:\n';
 function getOptimizedStartCodesIndices(regExp, ensureOptimizations = false) {
   try {
     const ast = getRegExpAst(regExp);
@@ -19945,43 +20995,6 @@ function isWholeOptional(ast) {
   }
   return isArray_default(ast.value) ? every_default(ast.value, isWholeOptional) : isWholeOptional(ast.value);
 }
-var CharCodeFinder = class extends BaseRegExpVisitor {
-  constructor(targetCharCodes) {
-    super();
-    this.targetCharCodes = targetCharCodes;
-    this.found = false;
-  }
-  visitChildren(node) {
-    if (this.found === true) {
-      return;
-    }
-    switch (node.type) {
-      case "Lookahead":
-        this.visitLookahead(node);
-        return;
-      case "NegativeLookahead":
-        this.visitNegativeLookahead(node);
-        return;
-    }
-    super.visitChildren(node);
-  }
-  visitCharacter(node) {
-    if (includes_default(this.targetCharCodes, node.value)) {
-      this.found = true;
-    }
-  }
-  visitSet(node) {
-    if (node.complement) {
-      if (findCode(node, this.targetCharCodes) === void 0) {
-        this.found = true;
-      }
-    } else {
-      if (findCode(node, this.targetCharCodes) !== void 0) {
-        this.found = true;
-      }
-    }
-  }
-};
 function canMatchCharCode(charCodes, pattern) {
   if (pattern instanceof RegExp) {
     const ast = getRegExpAst(pattern);
@@ -19994,12 +21007,57 @@ function canMatchCharCode(charCodes, pattern) {
     }) !== void 0;
   }
 }
+var complementErrorMessage, failedOptimizationPrefixMsg, CharCodeFinder;
+var init_reg_exp = __esm({
+  "node_modules/chevrotain/lib/src/scan/reg_exp.js"() {
+    init_api3();
+    init_lodash();
+    init_api();
+    init_reg_exp_parser();
+    init_lexer();
+    complementErrorMessage = "Complement Sets are not supported for first char optimization";
+    failedOptimizationPrefixMsg = 'Unable to use "first char" lexer optimizations:\n';
+    CharCodeFinder = class extends BaseRegExpVisitor {
+      constructor(targetCharCodes) {
+        super();
+        this.targetCharCodes = targetCharCodes;
+        this.found = false;
+      }
+      visitChildren(node) {
+        if (this.found === true) {
+          return;
+        }
+        switch (node.type) {
+          case "Lookahead":
+            this.visitLookahead(node);
+            return;
+          case "NegativeLookahead":
+            this.visitNegativeLookahead(node);
+            return;
+        }
+        super.visitChildren(node);
+      }
+      visitCharacter(node) {
+        if (includes_default(this.targetCharCodes, node.value)) {
+          this.found = true;
+        }
+      }
+      visitSet(node) {
+        if (node.complement) {
+          if (findCode(node, this.targetCharCodes) === void 0) {
+            this.found = true;
+          }
+        } else {
+          if (findCode(node, this.targetCharCodes) !== void 0) {
+            this.found = true;
+          }
+        }
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/scan/lexer.js
-var PATTERN = "PATTERN";
-var DEFAULT_MODE = "defaultMode";
-var MODES = "modes";
-var SUPPORT_STICKY = typeof new RegExp("(?:)").sticky === "boolean";
 function analyzeTokenTypes(tokenTypes, options) {
   options = defaults_default(options, {
     useSticky: SUPPORT_STICKY,
@@ -20253,7 +21311,6 @@ function findInvalidPatterns(tokenTypes) {
   const valid = difference_default(tokenTypes, tokenTypesWithInvalidPattern);
   return { errors, valid };
 }
-var end_of_input = /[^\\][$]/;
 function findEndOfInputAnchor(tokenTypes) {
   class EndAnchorFinder extends BaseRegExpVisitor {
     constructor() {
@@ -20298,7 +21355,6 @@ function findEmptyMatchRegExps(tokenTypes) {
   });
   return errors;
 }
-var start_of_input = /[^\\[][\^]|^\^/;
 function findStartOfInputAnchor(tokenTypes) {
   class StartAnchorFinder extends BaseRegExpVisitor {
     constructor() {
@@ -20592,28 +21648,6 @@ function isShortPattern(pattern) {
     return false;
   }
 }
-var LineTerminatorOptimizedTester = {
-  // implements /\n|\r\n?/g.test
-  test: function(text) {
-    const len = text.length;
-    for (let i = this.lastIndex; i < len; i++) {
-      const c = text.charCodeAt(i);
-      if (c === 10) {
-        this.lastIndex = i + 1;
-        return true;
-      } else if (c === 13) {
-        if (text.charCodeAt(i + 1) === 10) {
-          this.lastIndex = i + 2;
-        } else {
-          this.lastIndex = i + 1;
-        }
-        return true;
-      }
-    }
-    return false;
-  },
-  lastIndex: 0
-};
 function checkLineBreaksIssues(tokType, lineTerminatorCharCodes) {
   if (has_default(tokType, "LINE_BREAKS")) {
     return false;
@@ -20668,8 +21702,6 @@ function addToMapOfArrays(map2, key, value) {
     map2[key].push(value);
   }
 }
-var minOptimizationVal = 256;
-var charCodeToOptimizedIdxMap = [];
 function charCodeToOptimizedIndex(charCode) {
   return charCode < minOptimizationVal ? charCode : charCodeToOptimizedIdxMap[charCode];
 }
@@ -20681,6 +21713,47 @@ function initCharCodeToOptimizedIndexMap() {
     }
   }
 }
+var PATTERN, DEFAULT_MODE, MODES, SUPPORT_STICKY, end_of_input, start_of_input, LineTerminatorOptimizedTester, minOptimizationVal, charCodeToOptimizedIdxMap;
+var init_lexer = __esm({
+  "node_modules/chevrotain/lib/src/scan/lexer.js"() {
+    init_api3();
+    init_lexer_public();
+    init_lodash();
+    init_api();
+    init_reg_exp();
+    init_reg_exp_parser();
+    PATTERN = "PATTERN";
+    DEFAULT_MODE = "defaultMode";
+    MODES = "modes";
+    SUPPORT_STICKY = typeof new RegExp("(?:)").sticky === "boolean";
+    end_of_input = /[^\\][$]/;
+    start_of_input = /[^\\[][\^]|^\^/;
+    LineTerminatorOptimizedTester = {
+      // implements /\n|\r\n?/g.test
+      test: function(text) {
+        const len = text.length;
+        for (let i = this.lastIndex; i < len; i++) {
+          const c = text.charCodeAt(i);
+          if (c === 10) {
+            this.lastIndex = i + 1;
+            return true;
+          } else if (c === 13) {
+            if (text.charCodeAt(i + 1) === 10) {
+              this.lastIndex = i + 2;
+            } else {
+              this.lastIndex = i + 1;
+            }
+            return true;
+          }
+        }
+        return false;
+      },
+      lastIndex: 0
+    };
+    minOptimizationVal = 256;
+    charCodeToOptimizedIdxMap = [];
+  }
+});
 
 // node_modules/chevrotain/lib/src/scan/tokens.js
 function tokenStructuredMatcher(tokInstance, tokConstructor) {
@@ -20694,8 +21767,6 @@ function tokenStructuredMatcher(tokInstance, tokConstructor) {
 function tokenStructuredMatcherNoCategories(token, tokType) {
   return token.tokenTypeIdx === tokType.tokenTypeIdx;
 }
-var tokenShortNameIdx = 1;
-var tokenIdxToClass = {};
 function augmentTokenTypes(tokenTypes) {
   const tokenTypesAndParents = expandCategories(tokenTypes);
   assignTokenDefaultProps(tokenTypesAndParents);
@@ -20780,558 +21851,581 @@ function hasExtendingTokensTypesMapProperty(tokType) {
 function isTokenType(tokType) {
   return has_default(tokType, "tokenTypeIdx");
 }
+var tokenShortNameIdx, tokenIdxToClass;
+var init_tokens = __esm({
+  "node_modules/chevrotain/lib/src/scan/tokens.js"() {
+    init_lodash();
+    tokenShortNameIdx = 1;
+    tokenIdxToClass = {};
+  }
+});
 
 // node_modules/chevrotain/lib/src/scan/lexer_errors_public.js
-var defaultLexerErrorProvider = {
-  buildUnableToPopLexerModeMessage(token) {
-    return `Unable to pop Lexer Mode after encountering Token ->${token.image}<- The Mode Stack is empty`;
-  },
-  buildUnexpectedCharactersMessage(fullText, startOffset, length, line, column) {
-    return `unexpected character: ->${fullText.charAt(startOffset)}<- at offset: ${startOffset}, skipped ${length} characters.`;
+var defaultLexerErrorProvider;
+var init_lexer_errors_public = __esm({
+  "node_modules/chevrotain/lib/src/scan/lexer_errors_public.js"() {
+    defaultLexerErrorProvider = {
+      buildUnableToPopLexerModeMessage(token) {
+        return `Unable to pop Lexer Mode after encountering Token ->${token.image}<- The Mode Stack is empty`;
+      },
+      buildUnexpectedCharactersMessage(fullText, startOffset, length, line, column) {
+        return `unexpected character: ->${fullText.charAt(startOffset)}<- at offset: ${startOffset}, skipped ${length} characters.`;
+      }
+    };
   }
-};
+});
 
 // node_modules/chevrotain/lib/src/scan/lexer_public.js
-var LexerDefinitionErrorType;
-(function(LexerDefinitionErrorType2) {
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["MISSING_PATTERN"] = 0] = "MISSING_PATTERN";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["INVALID_PATTERN"] = 1] = "INVALID_PATTERN";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["EOI_ANCHOR_FOUND"] = 2] = "EOI_ANCHOR_FOUND";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["UNSUPPORTED_FLAGS_FOUND"] = 3] = "UNSUPPORTED_FLAGS_FOUND";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["DUPLICATE_PATTERNS_FOUND"] = 4] = "DUPLICATE_PATTERNS_FOUND";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["INVALID_GROUP_TYPE_FOUND"] = 5] = "INVALID_GROUP_TYPE_FOUND";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["PUSH_MODE_DOES_NOT_EXIST"] = 6] = "PUSH_MODE_DOES_NOT_EXIST";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_WITHOUT_DEFAULT_MODE"] = 7] = "MULTI_MODE_LEXER_WITHOUT_DEFAULT_MODE";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_WITHOUT_MODES_PROPERTY"] = 8] = "MULTI_MODE_LEXER_WITHOUT_MODES_PROPERTY";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_DEFAULT_MODE_VALUE_DOES_NOT_EXIST"] = 9] = "MULTI_MODE_LEXER_DEFAULT_MODE_VALUE_DOES_NOT_EXIST";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["LEXER_DEFINITION_CANNOT_CONTAIN_UNDEFINED"] = 10] = "LEXER_DEFINITION_CANNOT_CONTAIN_UNDEFINED";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["SOI_ANCHOR_FOUND"] = 11] = "SOI_ANCHOR_FOUND";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["EMPTY_MATCH_PATTERN"] = 12] = "EMPTY_MATCH_PATTERN";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["NO_LINE_BREAKS_FLAGS"] = 13] = "NO_LINE_BREAKS_FLAGS";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["UNREACHABLE_PATTERN"] = 14] = "UNREACHABLE_PATTERN";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["IDENTIFY_TERMINATOR"] = 15] = "IDENTIFY_TERMINATOR";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["CUSTOM_LINE_BREAK"] = 16] = "CUSTOM_LINE_BREAK";
-  LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_LONGER_ALT_NOT_IN_CURRENT_MODE"] = 17] = "MULTI_MODE_LEXER_LONGER_ALT_NOT_IN_CURRENT_MODE";
-})(LexerDefinitionErrorType || (LexerDefinitionErrorType = {}));
-var DEFAULT_LEXER_CONFIG = {
-  deferDefinitionErrorsHandling: false,
-  positionTracking: "full",
-  lineTerminatorsPattern: /\n|\r\n?/g,
-  lineTerminatorCharacters: ["\n", "\r"],
-  ensureOptimizations: false,
-  safeMode: false,
-  errorMessageProvider: defaultLexerErrorProvider,
-  traceInitPerf: false,
-  skipValidations: false,
-  recoveryEnabled: true
-};
-Object.freeze(DEFAULT_LEXER_CONFIG);
-var Lexer = class {
-  constructor(lexerDefinition, config = DEFAULT_LEXER_CONFIG) {
-    this.lexerDefinition = lexerDefinition;
-    this.lexerDefinitionErrors = [];
-    this.lexerDefinitionWarning = [];
-    this.patternIdxToConfig = {};
-    this.charCodeToPatternIdxToConfig = {};
-    this.modes = [];
-    this.emptyGroups = {};
-    this.trackStartLines = true;
-    this.trackEndLines = true;
-    this.hasCustom = false;
-    this.canModeBeOptimized = {};
-    this.TRACE_INIT = (phaseDesc, phaseImpl) => {
-      if (this.traceInitPerf === true) {
-        this.traceInitIndent++;
-        const indent = new Array(this.traceInitIndent + 1).join("	");
-        if (this.traceInitIndent < this.traceInitMaxIdent) {
-          console.log(`${indent}--> <${phaseDesc}>`);
-        }
-        const { time, value } = timer(phaseImpl);
-        const traceMethod = time > 10 ? console.warn : console.log;
-        if (this.traceInitIndent < this.traceInitMaxIdent) {
-          traceMethod(`${indent}<-- <${phaseDesc}> time: ${time}ms`);
-        }
-        this.traceInitIndent--;
-        return value;
-      } else {
-        return phaseImpl();
-      }
+var LexerDefinitionErrorType, DEFAULT_LEXER_CONFIG, Lexer;
+var init_lexer_public = __esm({
+  "node_modules/chevrotain/lib/src/scan/lexer_public.js"() {
+    init_lexer();
+    init_lodash();
+    init_api();
+    init_tokens();
+    init_lexer_errors_public();
+    init_reg_exp_parser();
+    (function(LexerDefinitionErrorType2) {
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["MISSING_PATTERN"] = 0] = "MISSING_PATTERN";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["INVALID_PATTERN"] = 1] = "INVALID_PATTERN";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["EOI_ANCHOR_FOUND"] = 2] = "EOI_ANCHOR_FOUND";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["UNSUPPORTED_FLAGS_FOUND"] = 3] = "UNSUPPORTED_FLAGS_FOUND";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["DUPLICATE_PATTERNS_FOUND"] = 4] = "DUPLICATE_PATTERNS_FOUND";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["INVALID_GROUP_TYPE_FOUND"] = 5] = "INVALID_GROUP_TYPE_FOUND";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["PUSH_MODE_DOES_NOT_EXIST"] = 6] = "PUSH_MODE_DOES_NOT_EXIST";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_WITHOUT_DEFAULT_MODE"] = 7] = "MULTI_MODE_LEXER_WITHOUT_DEFAULT_MODE";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_WITHOUT_MODES_PROPERTY"] = 8] = "MULTI_MODE_LEXER_WITHOUT_MODES_PROPERTY";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_DEFAULT_MODE_VALUE_DOES_NOT_EXIST"] = 9] = "MULTI_MODE_LEXER_DEFAULT_MODE_VALUE_DOES_NOT_EXIST";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["LEXER_DEFINITION_CANNOT_CONTAIN_UNDEFINED"] = 10] = "LEXER_DEFINITION_CANNOT_CONTAIN_UNDEFINED";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["SOI_ANCHOR_FOUND"] = 11] = "SOI_ANCHOR_FOUND";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["EMPTY_MATCH_PATTERN"] = 12] = "EMPTY_MATCH_PATTERN";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["NO_LINE_BREAKS_FLAGS"] = 13] = "NO_LINE_BREAKS_FLAGS";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["UNREACHABLE_PATTERN"] = 14] = "UNREACHABLE_PATTERN";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["IDENTIFY_TERMINATOR"] = 15] = "IDENTIFY_TERMINATOR";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["CUSTOM_LINE_BREAK"] = 16] = "CUSTOM_LINE_BREAK";
+      LexerDefinitionErrorType2[LexerDefinitionErrorType2["MULTI_MODE_LEXER_LONGER_ALT_NOT_IN_CURRENT_MODE"] = 17] = "MULTI_MODE_LEXER_LONGER_ALT_NOT_IN_CURRENT_MODE";
+    })(LexerDefinitionErrorType || (LexerDefinitionErrorType = {}));
+    DEFAULT_LEXER_CONFIG = {
+      deferDefinitionErrorsHandling: false,
+      positionTracking: "full",
+      lineTerminatorsPattern: /\n|\r\n?/g,
+      lineTerminatorCharacters: ["\n", "\r"],
+      ensureOptimizations: false,
+      safeMode: false,
+      errorMessageProvider: defaultLexerErrorProvider,
+      traceInitPerf: false,
+      skipValidations: false,
+      recoveryEnabled: true
     };
-    if (typeof config === "boolean") {
-      throw Error("The second argument to the Lexer constructor is now an ILexerConfig Object.\na boolean 2nd argument is no longer supported");
-    }
-    this.config = assign_default({}, DEFAULT_LEXER_CONFIG, config);
-    const traceInitVal = this.config.traceInitPerf;
-    if (traceInitVal === true) {
-      this.traceInitMaxIdent = Infinity;
-      this.traceInitPerf = true;
-    } else if (typeof traceInitVal === "number") {
-      this.traceInitMaxIdent = traceInitVal;
-      this.traceInitPerf = true;
-    }
-    this.traceInitIndent = -1;
-    this.TRACE_INIT("Lexer Constructor", () => {
-      let actualDefinition;
-      let hasOnlySingleMode = true;
-      this.TRACE_INIT("Lexer Config handling", () => {
-        if (this.config.lineTerminatorsPattern === DEFAULT_LEXER_CONFIG.lineTerminatorsPattern) {
-          this.config.lineTerminatorsPattern = LineTerminatorOptimizedTester;
-        } else {
-          if (this.config.lineTerminatorCharacters === DEFAULT_LEXER_CONFIG.lineTerminatorCharacters) {
-            throw Error("Error: Missing <lineTerminatorCharacters> property on the Lexer config.\n	For details See: https://chevrotain.io/docs/guide/resolving_lexer_errors.html#MISSING_LINE_TERM_CHARS");
+    Object.freeze(DEFAULT_LEXER_CONFIG);
+    Lexer = class {
+      constructor(lexerDefinition, config = DEFAULT_LEXER_CONFIG) {
+        this.lexerDefinition = lexerDefinition;
+        this.lexerDefinitionErrors = [];
+        this.lexerDefinitionWarning = [];
+        this.patternIdxToConfig = {};
+        this.charCodeToPatternIdxToConfig = {};
+        this.modes = [];
+        this.emptyGroups = {};
+        this.trackStartLines = true;
+        this.trackEndLines = true;
+        this.hasCustom = false;
+        this.canModeBeOptimized = {};
+        this.TRACE_INIT = (phaseDesc, phaseImpl) => {
+          if (this.traceInitPerf === true) {
+            this.traceInitIndent++;
+            const indent = new Array(this.traceInitIndent + 1).join("	");
+            if (this.traceInitIndent < this.traceInitMaxIdent) {
+              console.log(`${indent}--> <${phaseDesc}>`);
+            }
+            const { time, value } = timer(phaseImpl);
+            const traceMethod = time > 10 ? console.warn : console.log;
+            if (this.traceInitIndent < this.traceInitMaxIdent) {
+              traceMethod(`${indent}<-- <${phaseDesc}> time: ${time}ms`);
+            }
+            this.traceInitIndent--;
+            return value;
+          } else {
+            return phaseImpl();
           }
+        };
+        if (typeof config === "boolean") {
+          throw Error("The second argument to the Lexer constructor is now an ILexerConfig Object.\na boolean 2nd argument is no longer supported");
         }
-        if (config.safeMode && config.ensureOptimizations) {
-          throw Error('"safeMode" and "ensureOptimizations" flags are mutually exclusive.');
+        this.config = assign_default({}, DEFAULT_LEXER_CONFIG, config);
+        const traceInitVal = this.config.traceInitPerf;
+        if (traceInitVal === true) {
+          this.traceInitMaxIdent = Infinity;
+          this.traceInitPerf = true;
+        } else if (typeof traceInitVal === "number") {
+          this.traceInitMaxIdent = traceInitVal;
+          this.traceInitPerf = true;
         }
-        this.trackStartLines = /full|onlyStart/i.test(this.config.positionTracking);
-        this.trackEndLines = /full/i.test(this.config.positionTracking);
-        if (isArray_default(lexerDefinition)) {
-          actualDefinition = {
-            modes: { defaultMode: clone_default(lexerDefinition) },
-            defaultMode: DEFAULT_MODE
-          };
-        } else {
-          hasOnlySingleMode = false;
-          actualDefinition = clone_default(lexerDefinition);
-        }
-      });
-      if (this.config.skipValidations === false) {
-        this.TRACE_INIT("performRuntimeChecks", () => {
-          this.lexerDefinitionErrors = this.lexerDefinitionErrors.concat(performRuntimeChecks(actualDefinition, this.trackStartLines, this.config.lineTerminatorCharacters));
-        });
-        this.TRACE_INIT("performWarningRuntimeChecks", () => {
-          this.lexerDefinitionWarning = this.lexerDefinitionWarning.concat(performWarningRuntimeChecks(actualDefinition, this.trackStartLines, this.config.lineTerminatorCharacters));
-        });
-      }
-      actualDefinition.modes = actualDefinition.modes ? actualDefinition.modes : {};
-      forEach_default(actualDefinition.modes, (currModeValue, currModeName) => {
-        actualDefinition.modes[currModeName] = reject_default(currModeValue, (currTokType) => isUndefined_default(currTokType));
-      });
-      const allModeNames = keys_default(actualDefinition.modes);
-      forEach_default(actualDefinition.modes, (currModDef, currModName) => {
-        this.TRACE_INIT(`Mode: <${currModName}> processing`, () => {
-          this.modes.push(currModName);
+        this.traceInitIndent = -1;
+        this.TRACE_INIT("Lexer Constructor", () => {
+          let actualDefinition;
+          let hasOnlySingleMode = true;
+          this.TRACE_INIT("Lexer Config handling", () => {
+            if (this.config.lineTerminatorsPattern === DEFAULT_LEXER_CONFIG.lineTerminatorsPattern) {
+              this.config.lineTerminatorsPattern = LineTerminatorOptimizedTester;
+            } else {
+              if (this.config.lineTerminatorCharacters === DEFAULT_LEXER_CONFIG.lineTerminatorCharacters) {
+                throw Error("Error: Missing <lineTerminatorCharacters> property on the Lexer config.\n	For details See: https://chevrotain.io/docs/guide/resolving_lexer_errors.html#MISSING_LINE_TERM_CHARS");
+              }
+            }
+            if (config.safeMode && config.ensureOptimizations) {
+              throw Error('"safeMode" and "ensureOptimizations" flags are mutually exclusive.');
+            }
+            this.trackStartLines = /full|onlyStart/i.test(this.config.positionTracking);
+            this.trackEndLines = /full/i.test(this.config.positionTracking);
+            if (isArray_default(lexerDefinition)) {
+              actualDefinition = {
+                modes: { defaultMode: clone_default(lexerDefinition) },
+                defaultMode: DEFAULT_MODE
+              };
+            } else {
+              hasOnlySingleMode = false;
+              actualDefinition = clone_default(lexerDefinition);
+            }
+          });
           if (this.config.skipValidations === false) {
-            this.TRACE_INIT(`validatePatterns`, () => {
-              this.lexerDefinitionErrors = this.lexerDefinitionErrors.concat(validatePatterns(currModDef, allModeNames));
+            this.TRACE_INIT("performRuntimeChecks", () => {
+              this.lexerDefinitionErrors = this.lexerDefinitionErrors.concat(performRuntimeChecks(actualDefinition, this.trackStartLines, this.config.lineTerminatorCharacters));
+            });
+            this.TRACE_INIT("performWarningRuntimeChecks", () => {
+              this.lexerDefinitionWarning = this.lexerDefinitionWarning.concat(performWarningRuntimeChecks(actualDefinition, this.trackStartLines, this.config.lineTerminatorCharacters));
             });
           }
-          if (isEmpty_default(this.lexerDefinitionErrors)) {
-            augmentTokenTypes(currModDef);
-            let currAnalyzeResult;
-            this.TRACE_INIT(`analyzeTokenTypes`, () => {
-              currAnalyzeResult = analyzeTokenTypes(currModDef, {
-                lineTerminatorCharacters: this.config.lineTerminatorCharacters,
-                positionTracking: config.positionTracking,
-                ensureOptimizations: config.ensureOptimizations,
-                safeMode: config.safeMode,
-                tracer: this.TRACE_INIT
-              });
+          actualDefinition.modes = actualDefinition.modes ? actualDefinition.modes : {};
+          forEach_default(actualDefinition.modes, (currModeValue, currModeName) => {
+            actualDefinition.modes[currModeName] = reject_default(currModeValue, (currTokType) => isUndefined_default(currTokType));
+          });
+          const allModeNames = keys_default(actualDefinition.modes);
+          forEach_default(actualDefinition.modes, (currModDef, currModName) => {
+            this.TRACE_INIT(`Mode: <${currModName}> processing`, () => {
+              this.modes.push(currModName);
+              if (this.config.skipValidations === false) {
+                this.TRACE_INIT(`validatePatterns`, () => {
+                  this.lexerDefinitionErrors = this.lexerDefinitionErrors.concat(validatePatterns(currModDef, allModeNames));
+                });
+              }
+              if (isEmpty_default(this.lexerDefinitionErrors)) {
+                augmentTokenTypes(currModDef);
+                let currAnalyzeResult;
+                this.TRACE_INIT(`analyzeTokenTypes`, () => {
+                  currAnalyzeResult = analyzeTokenTypes(currModDef, {
+                    lineTerminatorCharacters: this.config.lineTerminatorCharacters,
+                    positionTracking: config.positionTracking,
+                    ensureOptimizations: config.ensureOptimizations,
+                    safeMode: config.safeMode,
+                    tracer: this.TRACE_INIT
+                  });
+                });
+                this.patternIdxToConfig[currModName] = currAnalyzeResult.patternIdxToConfig;
+                this.charCodeToPatternIdxToConfig[currModName] = currAnalyzeResult.charCodeToPatternIdxToConfig;
+                this.emptyGroups = assign_default({}, this.emptyGroups, currAnalyzeResult.emptyGroups);
+                this.hasCustom = currAnalyzeResult.hasCustom || this.hasCustom;
+                this.canModeBeOptimized[currModName] = currAnalyzeResult.canBeOptimized;
+              }
             });
-            this.patternIdxToConfig[currModName] = currAnalyzeResult.patternIdxToConfig;
-            this.charCodeToPatternIdxToConfig[currModName] = currAnalyzeResult.charCodeToPatternIdxToConfig;
-            this.emptyGroups = assign_default({}, this.emptyGroups, currAnalyzeResult.emptyGroups);
-            this.hasCustom = currAnalyzeResult.hasCustom || this.hasCustom;
-            this.canModeBeOptimized[currModName] = currAnalyzeResult.canBeOptimized;
+          });
+          this.defaultMode = actualDefinition.defaultMode;
+          if (!isEmpty_default(this.lexerDefinitionErrors) && !this.config.deferDefinitionErrorsHandling) {
+            const allErrMessages = map_default(this.lexerDefinitionErrors, (error) => {
+              return error.message;
+            });
+            const allErrMessagesString = allErrMessages.join("-----------------------\n");
+            throw new Error("Errors detected in definition of Lexer:\n" + allErrMessagesString);
           }
-        });
-      });
-      this.defaultMode = actualDefinition.defaultMode;
-      if (!isEmpty_default(this.lexerDefinitionErrors) && !this.config.deferDefinitionErrorsHandling) {
-        const allErrMessages = map_default(this.lexerDefinitionErrors, (error) => {
-          return error.message;
-        });
-        const allErrMessagesString = allErrMessages.join("-----------------------\n");
-        throw new Error("Errors detected in definition of Lexer:\n" + allErrMessagesString);
-      }
-      forEach_default(this.lexerDefinitionWarning, (warningDescriptor) => {
-        PRINT_WARNING(warningDescriptor.message);
-      });
-      this.TRACE_INIT("Choosing sub-methods implementations", () => {
-        if (SUPPORT_STICKY) {
-          this.chopInput = identity_default;
-          this.match = this.matchWithTest;
-        } else {
-          this.updateLastIndex = noop_default;
-          this.match = this.matchWithExec;
-        }
-        if (hasOnlySingleMode) {
-          this.handleModes = noop_default;
-        }
-        if (this.trackStartLines === false) {
-          this.computeNewColumn = identity_default;
-        }
-        if (this.trackEndLines === false) {
-          this.updateTokenEndLineColumnLocation = noop_default;
-        }
-        if (/full/i.test(this.config.positionTracking)) {
-          this.createTokenInstance = this.createFullToken;
-        } else if (/onlyStart/i.test(this.config.positionTracking)) {
-          this.createTokenInstance = this.createStartOnlyToken;
-        } else if (/onlyOffset/i.test(this.config.positionTracking)) {
-          this.createTokenInstance = this.createOffsetOnlyToken;
-        } else {
-          throw Error(`Invalid <positionTracking> config option: "${this.config.positionTracking}"`);
-        }
-        if (this.hasCustom) {
-          this.addToken = this.addTokenUsingPush;
-          this.handlePayload = this.handlePayloadWithCustom;
-        } else {
-          this.addToken = this.addTokenUsingMemberAccess;
-          this.handlePayload = this.handlePayloadNoCustom;
-        }
-      });
-      this.TRACE_INIT("Failed Optimization Warnings", () => {
-        const unOptimizedModes = reduce_default(this.canModeBeOptimized, (cannotBeOptimized, canBeOptimized, modeName) => {
-          if (canBeOptimized === false) {
-            cannotBeOptimized.push(modeName);
-          }
-          return cannotBeOptimized;
-        }, []);
-        if (config.ensureOptimizations && !isEmpty_default(unOptimizedModes)) {
-          throw Error(`Lexer Modes: < ${unOptimizedModes.join(", ")} > cannot be optimized.
+          forEach_default(this.lexerDefinitionWarning, (warningDescriptor) => {
+            PRINT_WARNING(warningDescriptor.message);
+          });
+          this.TRACE_INIT("Choosing sub-methods implementations", () => {
+            if (SUPPORT_STICKY) {
+              this.chopInput = identity_default;
+              this.match = this.matchWithTest;
+            } else {
+              this.updateLastIndex = noop_default;
+              this.match = this.matchWithExec;
+            }
+            if (hasOnlySingleMode) {
+              this.handleModes = noop_default;
+            }
+            if (this.trackStartLines === false) {
+              this.computeNewColumn = identity_default;
+            }
+            if (this.trackEndLines === false) {
+              this.updateTokenEndLineColumnLocation = noop_default;
+            }
+            if (/full/i.test(this.config.positionTracking)) {
+              this.createTokenInstance = this.createFullToken;
+            } else if (/onlyStart/i.test(this.config.positionTracking)) {
+              this.createTokenInstance = this.createStartOnlyToken;
+            } else if (/onlyOffset/i.test(this.config.positionTracking)) {
+              this.createTokenInstance = this.createOffsetOnlyToken;
+            } else {
+              throw Error(`Invalid <positionTracking> config option: "${this.config.positionTracking}"`);
+            }
+            if (this.hasCustom) {
+              this.addToken = this.addTokenUsingPush;
+              this.handlePayload = this.handlePayloadWithCustom;
+            } else {
+              this.addToken = this.addTokenUsingMemberAccess;
+              this.handlePayload = this.handlePayloadNoCustom;
+            }
+          });
+          this.TRACE_INIT("Failed Optimization Warnings", () => {
+            const unOptimizedModes = reduce_default(this.canModeBeOptimized, (cannotBeOptimized, canBeOptimized, modeName) => {
+              if (canBeOptimized === false) {
+                cannotBeOptimized.push(modeName);
+              }
+              return cannotBeOptimized;
+            }, []);
+            if (config.ensureOptimizations && !isEmpty_default(unOptimizedModes)) {
+              throw Error(`Lexer Modes: < ${unOptimizedModes.join(", ")} > cannot be optimized.
 	 Disable the "ensureOptimizations" lexer config flag to silently ignore this and run the lexer in an un-optimized mode.
 	 Or inspect the console log for details on how to resolve these issues.`);
-        }
-      });
-      this.TRACE_INIT("clearRegExpParserCache", () => {
-        clearRegExpParserCache();
-      });
-      this.TRACE_INIT("toFastProperties", () => {
-        toFastProperties(this);
-      });
-    });
-  }
-  tokenize(text, initialMode = this.defaultMode) {
-    if (!isEmpty_default(this.lexerDefinitionErrors)) {
-      const allErrMessages = map_default(this.lexerDefinitionErrors, (error) => {
-        return error.message;
-      });
-      const allErrMessagesString = allErrMessages.join("-----------------------\n");
-      throw new Error("Unable to Tokenize because Errors detected in definition of Lexer:\n" + allErrMessagesString);
-    }
-    return this.tokenizeInternal(text, initialMode);
-  }
-  // There is quite a bit of duplication between this and "tokenizeInternalLazy"
-  // This is intentional due to performance considerations.
-  // this method also used quite a bit of `!` none null assertions because it is too optimized
-  // for `tsc` to always understand it is "safe"
-  tokenizeInternal(text, initialMode) {
-    let i, j, k, matchAltImage, longerAlt, matchedImage, payload, altPayload, imageLength, group, tokType, newToken, errLength, droppedChar, msg, match;
-    const orgText = text;
-    const orgLength = orgText.length;
-    let offset = 0;
-    let matchedTokensIndex = 0;
-    const guessedNumberOfTokens = this.hasCustom ? 0 : Math.floor(text.length / 10);
-    const matchedTokens = new Array(guessedNumberOfTokens);
-    const errors = [];
-    let line = this.trackStartLines ? 1 : void 0;
-    let column = this.trackStartLines ? 1 : void 0;
-    const groups = cloneEmptyGroups(this.emptyGroups);
-    const trackLines = this.trackStartLines;
-    const lineTerminatorPattern = this.config.lineTerminatorsPattern;
-    let currModePatternsLength = 0;
-    let patternIdxToConfig = [];
-    let currCharCodeToPatternIdxToConfig = [];
-    const modeStack = [];
-    const emptyArray = [];
-    Object.freeze(emptyArray);
-    let getPossiblePatterns;
-    function getPossiblePatternsSlow() {
-      return patternIdxToConfig;
-    }
-    function getPossiblePatternsOptimized(charCode) {
-      const optimizedCharIdx = charCodeToOptimizedIndex(charCode);
-      const possiblePatterns = currCharCodeToPatternIdxToConfig[optimizedCharIdx];
-      if (possiblePatterns === void 0) {
-        return emptyArray;
-      } else {
-        return possiblePatterns;
-      }
-    }
-    const pop_mode = (popToken) => {
-      if (modeStack.length === 1 && // if we have both a POP_MODE and a PUSH_MODE this is in-fact a "transition"
-      // So no error should occur.
-      popToken.tokenType.PUSH_MODE === void 0) {
-        const msg2 = this.config.errorMessageProvider.buildUnableToPopLexerModeMessage(popToken);
-        errors.push({
-          offset: popToken.startOffset,
-          line: popToken.startLine,
-          column: popToken.startColumn,
-          length: popToken.image.length,
-          message: msg2
-        });
-      } else {
-        modeStack.pop();
-        const newMode = last_default(modeStack);
-        patternIdxToConfig = this.patternIdxToConfig[newMode];
-        currCharCodeToPatternIdxToConfig = this.charCodeToPatternIdxToConfig[newMode];
-        currModePatternsLength = patternIdxToConfig.length;
-        const modeCanBeOptimized = this.canModeBeOptimized[newMode] && this.config.safeMode === false;
-        if (currCharCodeToPatternIdxToConfig && modeCanBeOptimized) {
-          getPossiblePatterns = getPossiblePatternsOptimized;
-        } else {
-          getPossiblePatterns = getPossiblePatternsSlow;
-        }
-      }
-    };
-    function push_mode(newMode) {
-      modeStack.push(newMode);
-      currCharCodeToPatternIdxToConfig = this.charCodeToPatternIdxToConfig[newMode];
-      patternIdxToConfig = this.patternIdxToConfig[newMode];
-      currModePatternsLength = patternIdxToConfig.length;
-      currModePatternsLength = patternIdxToConfig.length;
-      const modeCanBeOptimized = this.canModeBeOptimized[newMode] && this.config.safeMode === false;
-      if (currCharCodeToPatternIdxToConfig && modeCanBeOptimized) {
-        getPossiblePatterns = getPossiblePatternsOptimized;
-      } else {
-        getPossiblePatterns = getPossiblePatternsSlow;
-      }
-    }
-    push_mode.call(this, initialMode);
-    let currConfig;
-    const recoveryEnabled = this.config.recoveryEnabled;
-    while (offset < orgLength) {
-      matchedImage = null;
-      const nextCharCode = orgText.charCodeAt(offset);
-      const chosenPatternIdxToConfig = getPossiblePatterns(nextCharCode);
-      const chosenPatternsLength = chosenPatternIdxToConfig.length;
-      for (i = 0; i < chosenPatternsLength; i++) {
-        currConfig = chosenPatternIdxToConfig[i];
-        const currPattern = currConfig.pattern;
-        payload = null;
-        const singleCharCode = currConfig.short;
-        if (singleCharCode !== false) {
-          if (nextCharCode === singleCharCode) {
-            matchedImage = currPattern;
-          }
-        } else if (currConfig.isCustom === true) {
-          match = currPattern.exec(orgText, offset, matchedTokens, groups);
-          if (match !== null) {
-            matchedImage = match[0];
-            if (match.payload !== void 0) {
-              payload = match.payload;
             }
-          } else {
-            matchedImage = null;
-          }
-        } else {
-          this.updateLastIndex(currPattern, offset);
-          matchedImage = this.match(currPattern, text, offset);
+          });
+          this.TRACE_INIT("clearRegExpParserCache", () => {
+            clearRegExpParserCache();
+          });
+          this.TRACE_INIT("toFastProperties", () => {
+            toFastProperties(this);
+          });
+        });
+      }
+      tokenize(text, initialMode = this.defaultMode) {
+        if (!isEmpty_default(this.lexerDefinitionErrors)) {
+          const allErrMessages = map_default(this.lexerDefinitionErrors, (error) => {
+            return error.message;
+          });
+          const allErrMessagesString = allErrMessages.join("-----------------------\n");
+          throw new Error("Unable to Tokenize because Errors detected in definition of Lexer:\n" + allErrMessagesString);
         }
-        if (matchedImage !== null) {
-          longerAlt = currConfig.longerAlt;
-          if (longerAlt !== void 0) {
-            const longerAltLength = longerAlt.length;
-            for (k = 0; k < longerAltLength; k++) {
-              const longerAltConfig = patternIdxToConfig[longerAlt[k]];
-              const longerAltPattern = longerAltConfig.pattern;
-              altPayload = null;
-              if (longerAltConfig.isCustom === true) {
-                match = longerAltPattern.exec(orgText, offset, matchedTokens, groups);
-                if (match !== null) {
-                  matchAltImage = match[0];
-                  if (match.payload !== void 0) {
-                    altPayload = match.payload;
-                  }
-                } else {
-                  matchAltImage = null;
+        return this.tokenizeInternal(text, initialMode);
+      }
+      // There is quite a bit of duplication between this and "tokenizeInternalLazy"
+      // This is intentional due to performance considerations.
+      // this method also used quite a bit of `!` none null assertions because it is too optimized
+      // for `tsc` to always understand it is "safe"
+      tokenizeInternal(text, initialMode) {
+        let i, j, k, matchAltImage, longerAlt, matchedImage, payload, altPayload, imageLength, group, tokType, newToken, errLength, droppedChar, msg, match;
+        const orgText = text;
+        const orgLength = orgText.length;
+        let offset = 0;
+        let matchedTokensIndex = 0;
+        const guessedNumberOfTokens = this.hasCustom ? 0 : Math.floor(text.length / 10);
+        const matchedTokens = new Array(guessedNumberOfTokens);
+        const errors = [];
+        let line = this.trackStartLines ? 1 : void 0;
+        let column = this.trackStartLines ? 1 : void 0;
+        const groups = cloneEmptyGroups(this.emptyGroups);
+        const trackLines = this.trackStartLines;
+        const lineTerminatorPattern = this.config.lineTerminatorsPattern;
+        let currModePatternsLength = 0;
+        let patternIdxToConfig = [];
+        let currCharCodeToPatternIdxToConfig = [];
+        const modeStack = [];
+        const emptyArray = [];
+        Object.freeze(emptyArray);
+        let getPossiblePatterns;
+        function getPossiblePatternsSlow() {
+          return patternIdxToConfig;
+        }
+        function getPossiblePatternsOptimized(charCode) {
+          const optimizedCharIdx = charCodeToOptimizedIndex(charCode);
+          const possiblePatterns = currCharCodeToPatternIdxToConfig[optimizedCharIdx];
+          if (possiblePatterns === void 0) {
+            return emptyArray;
+          } else {
+            return possiblePatterns;
+          }
+        }
+        const pop_mode = (popToken) => {
+          if (modeStack.length === 1 && // if we have both a POP_MODE and a PUSH_MODE this is in-fact a "transition"
+          // So no error should occur.
+          popToken.tokenType.PUSH_MODE === void 0) {
+            const msg2 = this.config.errorMessageProvider.buildUnableToPopLexerModeMessage(popToken);
+            errors.push({
+              offset: popToken.startOffset,
+              line: popToken.startLine,
+              column: popToken.startColumn,
+              length: popToken.image.length,
+              message: msg2
+            });
+          } else {
+            modeStack.pop();
+            const newMode = last_default(modeStack);
+            patternIdxToConfig = this.patternIdxToConfig[newMode];
+            currCharCodeToPatternIdxToConfig = this.charCodeToPatternIdxToConfig[newMode];
+            currModePatternsLength = patternIdxToConfig.length;
+            const modeCanBeOptimized = this.canModeBeOptimized[newMode] && this.config.safeMode === false;
+            if (currCharCodeToPatternIdxToConfig && modeCanBeOptimized) {
+              getPossiblePatterns = getPossiblePatternsOptimized;
+            } else {
+              getPossiblePatterns = getPossiblePatternsSlow;
+            }
+          }
+        };
+        function push_mode(newMode) {
+          modeStack.push(newMode);
+          currCharCodeToPatternIdxToConfig = this.charCodeToPatternIdxToConfig[newMode];
+          patternIdxToConfig = this.patternIdxToConfig[newMode];
+          currModePatternsLength = patternIdxToConfig.length;
+          currModePatternsLength = patternIdxToConfig.length;
+          const modeCanBeOptimized = this.canModeBeOptimized[newMode] && this.config.safeMode === false;
+          if (currCharCodeToPatternIdxToConfig && modeCanBeOptimized) {
+            getPossiblePatterns = getPossiblePatternsOptimized;
+          } else {
+            getPossiblePatterns = getPossiblePatternsSlow;
+          }
+        }
+        push_mode.call(this, initialMode);
+        let currConfig;
+        const recoveryEnabled = this.config.recoveryEnabled;
+        while (offset < orgLength) {
+          matchedImage = null;
+          const nextCharCode = orgText.charCodeAt(offset);
+          const chosenPatternIdxToConfig = getPossiblePatterns(nextCharCode);
+          const chosenPatternsLength = chosenPatternIdxToConfig.length;
+          for (i = 0; i < chosenPatternsLength; i++) {
+            currConfig = chosenPatternIdxToConfig[i];
+            const currPattern = currConfig.pattern;
+            payload = null;
+            const singleCharCode = currConfig.short;
+            if (singleCharCode !== false) {
+              if (nextCharCode === singleCharCode) {
+                matchedImage = currPattern;
+              }
+            } else if (currConfig.isCustom === true) {
+              match = currPattern.exec(orgText, offset, matchedTokens, groups);
+              if (match !== null) {
+                matchedImage = match[0];
+                if (match.payload !== void 0) {
+                  payload = match.payload;
                 }
               } else {
-                this.updateLastIndex(longerAltPattern, offset);
-                matchAltImage = this.match(longerAltPattern, text, offset);
+                matchedImage = null;
               }
-              if (matchAltImage && matchAltImage.length > matchedImage.length) {
-                matchedImage = matchAltImage;
-                payload = altPayload;
-                currConfig = longerAltConfig;
-                break;
-              }
-            }
-          }
-          break;
-        }
-      }
-      if (matchedImage !== null) {
-        imageLength = matchedImage.length;
-        group = currConfig.group;
-        if (group !== void 0) {
-          tokType = currConfig.tokenTypeIdx;
-          newToken = this.createTokenInstance(matchedImage, offset, tokType, currConfig.tokenType, line, column, imageLength);
-          this.handlePayload(newToken, payload);
-          if (group === false) {
-            matchedTokensIndex = this.addToken(matchedTokens, matchedTokensIndex, newToken);
-          } else {
-            groups[group].push(newToken);
-          }
-        }
-        text = this.chopInput(text, imageLength);
-        offset = offset + imageLength;
-        column = this.computeNewColumn(column, imageLength);
-        if (trackLines === true && currConfig.canLineTerminator === true) {
-          let numOfLTsInMatch = 0;
-          let foundTerminator;
-          let lastLTEndOffset;
-          lineTerminatorPattern.lastIndex = 0;
-          do {
-            foundTerminator = lineTerminatorPattern.test(matchedImage);
-            if (foundTerminator === true) {
-              lastLTEndOffset = lineTerminatorPattern.lastIndex - 1;
-              numOfLTsInMatch++;
-            }
-          } while (foundTerminator === true);
-          if (numOfLTsInMatch !== 0) {
-            line = line + numOfLTsInMatch;
-            column = imageLength - lastLTEndOffset;
-            this.updateTokenEndLineColumnLocation(newToken, group, lastLTEndOffset, numOfLTsInMatch, line, column, imageLength);
-          }
-        }
-        this.handleModes(currConfig, pop_mode, push_mode, newToken);
-      } else {
-        const errorStartOffset = offset;
-        const errorLine = line;
-        const errorColumn = column;
-        let foundResyncPoint = recoveryEnabled === false;
-        while (foundResyncPoint === false && offset < orgLength) {
-          text = this.chopInput(text, 1);
-          offset++;
-          for (j = 0; j < currModePatternsLength; j++) {
-            const currConfig2 = patternIdxToConfig[j];
-            const currPattern = currConfig2.pattern;
-            const singleCharCode = currConfig2.short;
-            if (singleCharCode !== false) {
-              if (orgText.charCodeAt(offset) === singleCharCode) {
-                foundResyncPoint = true;
-              }
-            } else if (currConfig2.isCustom === true) {
-              foundResyncPoint = currPattern.exec(orgText, offset, matchedTokens, groups) !== null;
             } else {
               this.updateLastIndex(currPattern, offset);
-              foundResyncPoint = currPattern.exec(text) !== null;
+              matchedImage = this.match(currPattern, text, offset);
             }
-            if (foundResyncPoint === true) {
+            if (matchedImage !== null) {
+              longerAlt = currConfig.longerAlt;
+              if (longerAlt !== void 0) {
+                const longerAltLength = longerAlt.length;
+                for (k = 0; k < longerAltLength; k++) {
+                  const longerAltConfig = patternIdxToConfig[longerAlt[k]];
+                  const longerAltPattern = longerAltConfig.pattern;
+                  altPayload = null;
+                  if (longerAltConfig.isCustom === true) {
+                    match = longerAltPattern.exec(orgText, offset, matchedTokens, groups);
+                    if (match !== null) {
+                      matchAltImage = match[0];
+                      if (match.payload !== void 0) {
+                        altPayload = match.payload;
+                      }
+                    } else {
+                      matchAltImage = null;
+                    }
+                  } else {
+                    this.updateLastIndex(longerAltPattern, offset);
+                    matchAltImage = this.match(longerAltPattern, text, offset);
+                  }
+                  if (matchAltImage && matchAltImage.length > matchedImage.length) {
+                    matchedImage = matchAltImage;
+                    payload = altPayload;
+                    currConfig = longerAltConfig;
+                    break;
+                  }
+                }
+              }
+              break;
+            }
+          }
+          if (matchedImage !== null) {
+            imageLength = matchedImage.length;
+            group = currConfig.group;
+            if (group !== void 0) {
+              tokType = currConfig.tokenTypeIdx;
+              newToken = this.createTokenInstance(matchedImage, offset, tokType, currConfig.tokenType, line, column, imageLength);
+              this.handlePayload(newToken, payload);
+              if (group === false) {
+                matchedTokensIndex = this.addToken(matchedTokens, matchedTokensIndex, newToken);
+              } else {
+                groups[group].push(newToken);
+              }
+            }
+            text = this.chopInput(text, imageLength);
+            offset = offset + imageLength;
+            column = this.computeNewColumn(column, imageLength);
+            if (trackLines === true && currConfig.canLineTerminator === true) {
+              let numOfLTsInMatch = 0;
+              let foundTerminator;
+              let lastLTEndOffset;
+              lineTerminatorPattern.lastIndex = 0;
+              do {
+                foundTerminator = lineTerminatorPattern.test(matchedImage);
+                if (foundTerminator === true) {
+                  lastLTEndOffset = lineTerminatorPattern.lastIndex - 1;
+                  numOfLTsInMatch++;
+                }
+              } while (foundTerminator === true);
+              if (numOfLTsInMatch !== 0) {
+                line = line + numOfLTsInMatch;
+                column = imageLength - lastLTEndOffset;
+                this.updateTokenEndLineColumnLocation(newToken, group, lastLTEndOffset, numOfLTsInMatch, line, column, imageLength);
+              }
+            }
+            this.handleModes(currConfig, pop_mode, push_mode, newToken);
+          } else {
+            const errorStartOffset = offset;
+            const errorLine = line;
+            const errorColumn = column;
+            let foundResyncPoint = recoveryEnabled === false;
+            while (foundResyncPoint === false && offset < orgLength) {
+              text = this.chopInput(text, 1);
+              offset++;
+              for (j = 0; j < currModePatternsLength; j++) {
+                const currConfig2 = patternIdxToConfig[j];
+                const currPattern = currConfig2.pattern;
+                const singleCharCode = currConfig2.short;
+                if (singleCharCode !== false) {
+                  if (orgText.charCodeAt(offset) === singleCharCode) {
+                    foundResyncPoint = true;
+                  }
+                } else if (currConfig2.isCustom === true) {
+                  foundResyncPoint = currPattern.exec(orgText, offset, matchedTokens, groups) !== null;
+                } else {
+                  this.updateLastIndex(currPattern, offset);
+                  foundResyncPoint = currPattern.exec(text) !== null;
+                }
+                if (foundResyncPoint === true) {
+                  break;
+                }
+              }
+            }
+            errLength = offset - errorStartOffset;
+            column = this.computeNewColumn(column, errLength);
+            msg = this.config.errorMessageProvider.buildUnexpectedCharactersMessage(orgText, errorStartOffset, errLength, errorLine, errorColumn);
+            errors.push({
+              offset: errorStartOffset,
+              line: errorLine,
+              column: errorColumn,
+              length: errLength,
+              message: msg
+            });
+            if (recoveryEnabled === false) {
               break;
             }
           }
         }
-        errLength = offset - errorStartOffset;
-        column = this.computeNewColumn(column, errLength);
-        msg = this.config.errorMessageProvider.buildUnexpectedCharactersMessage(orgText, errorStartOffset, errLength, errorLine, errorColumn);
-        errors.push({
-          offset: errorStartOffset,
-          line: errorLine,
-          column: errorColumn,
-          length: errLength,
-          message: msg
-        });
-        if (recoveryEnabled === false) {
-          break;
+        if (!this.hasCustom) {
+          matchedTokens.length = matchedTokensIndex;
+        }
+        return {
+          tokens: matchedTokens,
+          groups,
+          errors
+        };
+      }
+      handleModes(config, pop_mode, push_mode, newToken) {
+        if (config.pop === true) {
+          const pushMode = config.push;
+          pop_mode(newToken);
+          if (pushMode !== void 0) {
+            push_mode.call(this, pushMode);
+          }
+        } else if (config.push !== void 0) {
+          push_mode.call(this, config.push);
         }
       }
-    }
-    if (!this.hasCustom) {
-      matchedTokens.length = matchedTokensIndex;
-    }
-    return {
-      tokens: matchedTokens,
-      groups,
-      errors
-    };
-  }
-  handleModes(config, pop_mode, push_mode, newToken) {
-    if (config.pop === true) {
-      const pushMode = config.push;
-      pop_mode(newToken);
-      if (pushMode !== void 0) {
-        push_mode.call(this, pushMode);
+      chopInput(text, length) {
+        return text.substring(length);
       }
-    } else if (config.push !== void 0) {
-      push_mode.call(this, config.push);
-    }
-  }
-  chopInput(text, length) {
-    return text.substring(length);
-  }
-  updateLastIndex(regExp, newLastIndex) {
-    regExp.lastIndex = newLastIndex;
-  }
-  // TODO: decrease this under 600 characters? inspect stripping comments option in TSC compiler
-  updateTokenEndLineColumnLocation(newToken, group, lastLTIdx, numOfLTsInMatch, line, column, imageLength) {
-    let lastCharIsLT, fixForEndingInLT;
-    if (group !== void 0) {
-      lastCharIsLT = lastLTIdx === imageLength - 1;
-      fixForEndingInLT = lastCharIsLT ? -1 : 0;
-      if (!(numOfLTsInMatch === 1 && lastCharIsLT === true)) {
-        newToken.endLine = line + fixForEndingInLT;
-        newToken.endColumn = column - 1 + -fixForEndingInLT;
+      updateLastIndex(regExp, newLastIndex) {
+        regExp.lastIndex = newLastIndex;
       }
-    }
-  }
-  computeNewColumn(oldColumn, imageLength) {
-    return oldColumn + imageLength;
-  }
-  createOffsetOnlyToken(image, startOffset, tokenTypeIdx, tokenType) {
-    return {
-      image,
-      startOffset,
-      tokenTypeIdx,
-      tokenType
+      // TODO: decrease this under 600 characters? inspect stripping comments option in TSC compiler
+      updateTokenEndLineColumnLocation(newToken, group, lastLTIdx, numOfLTsInMatch, line, column, imageLength) {
+        let lastCharIsLT, fixForEndingInLT;
+        if (group !== void 0) {
+          lastCharIsLT = lastLTIdx === imageLength - 1;
+          fixForEndingInLT = lastCharIsLT ? -1 : 0;
+          if (!(numOfLTsInMatch === 1 && lastCharIsLT === true)) {
+            newToken.endLine = line + fixForEndingInLT;
+            newToken.endColumn = column - 1 + -fixForEndingInLT;
+          }
+        }
+      }
+      computeNewColumn(oldColumn, imageLength) {
+        return oldColumn + imageLength;
+      }
+      createOffsetOnlyToken(image, startOffset, tokenTypeIdx, tokenType) {
+        return {
+          image,
+          startOffset,
+          tokenTypeIdx,
+          tokenType
+        };
+      }
+      createStartOnlyToken(image, startOffset, tokenTypeIdx, tokenType, startLine, startColumn) {
+        return {
+          image,
+          startOffset,
+          startLine,
+          startColumn,
+          tokenTypeIdx,
+          tokenType
+        };
+      }
+      createFullToken(image, startOffset, tokenTypeIdx, tokenType, startLine, startColumn, imageLength) {
+        return {
+          image,
+          startOffset,
+          endOffset: startOffset + imageLength - 1,
+          startLine,
+          endLine: startLine,
+          startColumn,
+          endColumn: startColumn + imageLength - 1,
+          tokenTypeIdx,
+          tokenType
+        };
+      }
+      addTokenUsingPush(tokenVector, index, tokenToAdd) {
+        tokenVector.push(tokenToAdd);
+        return index;
+      }
+      addTokenUsingMemberAccess(tokenVector, index, tokenToAdd) {
+        tokenVector[index] = tokenToAdd;
+        index++;
+        return index;
+      }
+      handlePayloadNoCustom(token, payload) {
+      }
+      handlePayloadWithCustom(token, payload) {
+        if (payload !== null) {
+          token.payload = payload;
+        }
+      }
+      matchWithTest(pattern, text, offset) {
+        const found = pattern.test(text);
+        if (found === true) {
+          return text.substring(offset, pattern.lastIndex);
+        }
+        return null;
+      }
+      matchWithExec(pattern, text) {
+        const regExpArray = pattern.exec(text);
+        return regExpArray !== null ? regExpArray[0] : null;
+      }
     };
+    Lexer.SKIPPED = "This marks a skipped Token pattern, this means each token identified by it willbe consumed and then thrown into oblivion, this can be used to for example to completely ignore whitespace.";
+    Lexer.NA = /NOT_APPLICABLE/;
   }
-  createStartOnlyToken(image, startOffset, tokenTypeIdx, tokenType, startLine, startColumn) {
-    return {
-      image,
-      startOffset,
-      startLine,
-      startColumn,
-      tokenTypeIdx,
-      tokenType
-    };
-  }
-  createFullToken(image, startOffset, tokenTypeIdx, tokenType, startLine, startColumn, imageLength) {
-    return {
-      image,
-      startOffset,
-      endOffset: startOffset + imageLength - 1,
-      startLine,
-      endLine: startLine,
-      startColumn,
-      endColumn: startColumn + imageLength - 1,
-      tokenTypeIdx,
-      tokenType
-    };
-  }
-  addTokenUsingPush(tokenVector, index, tokenToAdd) {
-    tokenVector.push(tokenToAdd);
-    return index;
-  }
-  addTokenUsingMemberAccess(tokenVector, index, tokenToAdd) {
-    tokenVector[index] = tokenToAdd;
-    index++;
-    return index;
-  }
-  handlePayloadNoCustom(token, payload) {
-  }
-  handlePayloadWithCustom(token, payload) {
-    if (payload !== null) {
-      token.payload = payload;
-    }
-  }
-  matchWithTest(pattern, text, offset) {
-    const found = pattern.test(text);
-    if (found === true) {
-      return text.substring(offset, pattern.lastIndex);
-    }
-    return null;
-  }
-  matchWithExec(pattern, text) {
-    const regExpArray = pattern.exec(text);
-    return regExpArray !== null ? regExpArray[0] : null;
-  }
-};
-Lexer.SKIPPED = "This marks a skipped Token pattern, this means each token identified by it willbe consumed and then thrown into oblivion, this can be used to for example to completely ignore whitespace.";
-Lexer.NA = /NOT_APPLICABLE/;
+});
 
 // node_modules/chevrotain/lib/src/scan/tokens_public.js
 function tokenLabel2(tokType) {
@@ -21344,15 +22438,6 @@ function tokenLabel2(tokType) {
 function hasTokenLabel2(obj) {
   return isString_default(obj.LABEL) && obj.LABEL !== "";
 }
-var PARENT = "parent";
-var CATEGORIES = "categories";
-var LABEL = "label";
-var GROUP = "group";
-var PUSH_MODE = "push_mode";
-var POP_MODE = "pop_mode";
-var LONGER_ALT = "longer_alt";
-var LINE_BREAKS = "line_breaks";
-var START_CHARS_HINT = "start_chars_hint";
 function createToken(config) {
   return createTokenInternal(config);
 }
@@ -21393,8 +22478,6 @@ function createTokenInternal(config) {
   }
   return tokenType;
 }
-var EOF = createToken({ name: "EOF", pattern: Lexer.NA });
-augmentTokenTypes([EOF]);
 function createTokenInstance(tokType, image, startOffset, endOffset, startLine, endLine, startColumn, endColumn) {
   return {
     image,
@@ -21411,160 +22494,187 @@ function createTokenInstance(tokType, image, startOffset, endOffset, startLine, 
 function tokenMatcher(token, tokType) {
   return tokenStructuredMatcher(token, tokType);
 }
+var PARENT, CATEGORIES, LABEL, GROUP, PUSH_MODE, POP_MODE, LONGER_ALT, LINE_BREAKS, START_CHARS_HINT, EOF;
+var init_tokens_public = __esm({
+  "node_modules/chevrotain/lib/src/scan/tokens_public.js"() {
+    init_lodash();
+    init_lexer_public();
+    init_tokens();
+    PARENT = "parent";
+    CATEGORIES = "categories";
+    LABEL = "label";
+    GROUP = "group";
+    PUSH_MODE = "push_mode";
+    POP_MODE = "pop_mode";
+    LONGER_ALT = "longer_alt";
+    LINE_BREAKS = "line_breaks";
+    START_CHARS_HINT = "start_chars_hint";
+    EOF = createToken({ name: "EOF", pattern: Lexer.NA });
+    augmentTokenTypes([EOF]);
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/errors_public.js
-var defaultParserErrorProvider = {
-  buildMismatchTokenMessage({ expected, actual, previous, ruleName }) {
-    const hasLabel = hasTokenLabel2(expected);
-    const expectedMsg = hasLabel ? `--> ${tokenLabel2(expected)} <--` : `token of type --> ${expected.name} <--`;
-    const msg = `Expecting ${expectedMsg} but found --> '${actual.image}' <--`;
-    return msg;
-  },
-  buildNotAllInputParsedMessage({ firstRedundant, ruleName }) {
-    return "Redundant input, expecting EOF but found: " + firstRedundant.image;
-  },
-  buildNoViableAltMessage({ expectedPathsPerAlt, actual, previous, customUserDescription, ruleName }) {
-    const errPrefix = "Expecting: ";
-    const actualText = head_default(actual).image;
-    const errSuffix = "\nbut found: '" + actualText + "'";
-    if (customUserDescription) {
-      return errPrefix + customUserDescription + errSuffix;
-    } else {
-      const allLookAheadPaths = reduce_default(expectedPathsPerAlt, (result, currAltPaths) => result.concat(currAltPaths), []);
-      const nextValidTokenSequences = map_default(allLookAheadPaths, (currPath) => `[${map_default(currPath, (currTokenType) => tokenLabel2(currTokenType)).join(", ")}]`);
-      const nextValidSequenceItems = map_default(nextValidTokenSequences, (itemMsg, idx) => `  ${idx + 1}. ${itemMsg}`);
-      const calculatedDescription = `one of these possible Token sequences:
+var defaultParserErrorProvider, defaultGrammarResolverErrorProvider, defaultGrammarValidatorErrorProvider;
+var init_errors_public = __esm({
+  "node_modules/chevrotain/lib/src/parse/errors_public.js"() {
+    init_tokens_public();
+    init_lodash();
+    init_api2();
+    defaultParserErrorProvider = {
+      buildMismatchTokenMessage({ expected, actual, previous, ruleName }) {
+        const hasLabel = hasTokenLabel2(expected);
+        const expectedMsg = hasLabel ? `--> ${tokenLabel2(expected)} <--` : `token of type --> ${expected.name} <--`;
+        const msg = `Expecting ${expectedMsg} but found --> '${actual.image}' <--`;
+        return msg;
+      },
+      buildNotAllInputParsedMessage({ firstRedundant, ruleName }) {
+        return "Redundant input, expecting EOF but found: " + firstRedundant.image;
+      },
+      buildNoViableAltMessage({ expectedPathsPerAlt, actual, previous, customUserDescription, ruleName }) {
+        const errPrefix = "Expecting: ";
+        const actualText = head_default(actual).image;
+        const errSuffix = "\nbut found: '" + actualText + "'";
+        if (customUserDescription) {
+          return errPrefix + customUserDescription + errSuffix;
+        } else {
+          const allLookAheadPaths = reduce_default(expectedPathsPerAlt, (result, currAltPaths) => result.concat(currAltPaths), []);
+          const nextValidTokenSequences = map_default(allLookAheadPaths, (currPath) => `[${map_default(currPath, (currTokenType) => tokenLabel2(currTokenType)).join(", ")}]`);
+          const nextValidSequenceItems = map_default(nextValidTokenSequences, (itemMsg, idx) => `  ${idx + 1}. ${itemMsg}`);
+          const calculatedDescription = `one of these possible Token sequences:
 ${nextValidSequenceItems.join("\n")}`;
-      return errPrefix + calculatedDescription + errSuffix;
-    }
-  },
-  buildEarlyExitMessage({ expectedIterationPaths, actual, customUserDescription, ruleName }) {
-    const errPrefix = "Expecting: ";
-    const actualText = head_default(actual).image;
-    const errSuffix = "\nbut found: '" + actualText + "'";
-    if (customUserDescription) {
-      return errPrefix + customUserDescription + errSuffix;
-    } else {
-      const nextValidTokenSequences = map_default(expectedIterationPaths, (currPath) => `[${map_default(currPath, (currTokenType) => tokenLabel2(currTokenType)).join(",")}]`);
-      const calculatedDescription = `expecting at least one iteration which starts with one of these possible Token sequences::
+          return errPrefix + calculatedDescription + errSuffix;
+        }
+      },
+      buildEarlyExitMessage({ expectedIterationPaths, actual, customUserDescription, ruleName }) {
+        const errPrefix = "Expecting: ";
+        const actualText = head_default(actual).image;
+        const errSuffix = "\nbut found: '" + actualText + "'";
+        if (customUserDescription) {
+          return errPrefix + customUserDescription + errSuffix;
+        } else {
+          const nextValidTokenSequences = map_default(expectedIterationPaths, (currPath) => `[${map_default(currPath, (currTokenType) => tokenLabel2(currTokenType)).join(",")}]`);
+          const calculatedDescription = `expecting at least one iteration which starts with one of these possible Token sequences::
   <${nextValidTokenSequences.join(" ,")}>`;
-      return errPrefix + calculatedDescription + errSuffix;
-    }
-  }
-};
-Object.freeze(defaultParserErrorProvider);
-var defaultGrammarResolverErrorProvider = {
-  buildRuleNotFoundError(topLevelRule, undefinedRule) {
-    const msg = "Invalid grammar, reference to a rule which is not defined: ->" + undefinedRule.nonTerminalName + "<-\ninside top level rule: ->" + topLevelRule.name + "<-";
-    return msg;
-  }
-};
-var defaultGrammarValidatorErrorProvider = {
-  buildDuplicateFoundError(topLevelRule, duplicateProds) {
-    function getExtraProductionArgument2(prod) {
-      if (prod instanceof Terminal) {
-        return prod.terminalType.name;
-      } else if (prod instanceof NonTerminal) {
-        return prod.nonTerminalName;
-      } else {
-        return "";
+          return errPrefix + calculatedDescription + errSuffix;
+        }
       }
-    }
-    const topLevelName = topLevelRule.name;
-    const duplicateProd = head_default(duplicateProds);
-    const index = duplicateProd.idx;
-    const dslName = getProductionDslName(duplicateProd);
-    const extraArgument = getExtraProductionArgument2(duplicateProd);
-    const hasExplicitIndex = index > 0;
-    let msg = `->${dslName}${hasExplicitIndex ? index : ""}<- ${extraArgument ? `with argument: ->${extraArgument}<-` : ""}
+    };
+    Object.freeze(defaultParserErrorProvider);
+    defaultGrammarResolverErrorProvider = {
+      buildRuleNotFoundError(topLevelRule, undefinedRule) {
+        const msg = "Invalid grammar, reference to a rule which is not defined: ->" + undefinedRule.nonTerminalName + "<-\ninside top level rule: ->" + topLevelRule.name + "<-";
+        return msg;
+      }
+    };
+    defaultGrammarValidatorErrorProvider = {
+      buildDuplicateFoundError(topLevelRule, duplicateProds) {
+        function getExtraProductionArgument2(prod) {
+          if (prod instanceof Terminal) {
+            return prod.terminalType.name;
+          } else if (prod instanceof NonTerminal) {
+            return prod.nonTerminalName;
+          } else {
+            return "";
+          }
+        }
+        const topLevelName = topLevelRule.name;
+        const duplicateProd = head_default(duplicateProds);
+        const index = duplicateProd.idx;
+        const dslName = getProductionDslName(duplicateProd);
+        const extraArgument = getExtraProductionArgument2(duplicateProd);
+        const hasExplicitIndex = index > 0;
+        let msg = `->${dslName}${hasExplicitIndex ? index : ""}<- ${extraArgument ? `with argument: ->${extraArgument}<-` : ""}
                   appears more than once (${duplicateProds.length} times) in the top level rule: ->${topLevelName}<-.                  
                   For further details see: https://chevrotain.io/docs/FAQ.html#NUMERICAL_SUFFIXES 
                   `;
-    msg = msg.replace(/[ \t]+/g, " ");
-    msg = msg.replace(/\s\s+/g, "\n");
-    return msg;
-  },
-  buildNamespaceConflictError(rule) {
-    const errMsg = `Namespace conflict found in grammar.
+        msg = msg.replace(/[ \t]+/g, " ");
+        msg = msg.replace(/\s\s+/g, "\n");
+        return msg;
+      },
+      buildNamespaceConflictError(rule) {
+        const errMsg = `Namespace conflict found in grammar.
 The grammar has both a Terminal(Token) and a Non-Terminal(Rule) named: <${rule.name}>.
 To resolve this make sure each Terminal and Non-Terminal names are unique
 This is easy to accomplish by using the convention that Terminal names start with an uppercase letter
 and Non-Terminal names start with a lower case letter.`;
-    return errMsg;
-  },
-  buildAlternationPrefixAmbiguityError(options) {
-    const pathMsg = map_default(options.prefixPath, (currTok) => tokenLabel2(currTok)).join(", ");
-    const occurrence = options.alternation.idx === 0 ? "" : options.alternation.idx;
-    const errMsg = `Ambiguous alternatives: <${options.ambiguityIndices.join(" ,")}> due to common lookahead prefix
+        return errMsg;
+      },
+      buildAlternationPrefixAmbiguityError(options) {
+        const pathMsg = map_default(options.prefixPath, (currTok) => tokenLabel2(currTok)).join(", ");
+        const occurrence = options.alternation.idx === 0 ? "" : options.alternation.idx;
+        const errMsg = `Ambiguous alternatives: <${options.ambiguityIndices.join(" ,")}> due to common lookahead prefix
 in <OR${occurrence}> inside <${options.topLevelRule.name}> Rule,
 <${pathMsg}> may appears as a prefix path in all these alternatives.
 See: https://chevrotain.io/docs/guide/resolving_grammar_errors.html#COMMON_PREFIX
 For Further details.`;
-    return errMsg;
-  },
-  buildAlternationAmbiguityError(options) {
-    const pathMsg = map_default(options.prefixPath, (currtok) => tokenLabel2(currtok)).join(", ");
-    const occurrence = options.alternation.idx === 0 ? "" : options.alternation.idx;
-    let currMessage = `Ambiguous Alternatives Detected: <${options.ambiguityIndices.join(" ,")}> in <OR${occurrence}> inside <${options.topLevelRule.name}> Rule,
+        return errMsg;
+      },
+      buildAlternationAmbiguityError(options) {
+        const pathMsg = map_default(options.prefixPath, (currtok) => tokenLabel2(currtok)).join(", ");
+        const occurrence = options.alternation.idx === 0 ? "" : options.alternation.idx;
+        let currMessage = `Ambiguous Alternatives Detected: <${options.ambiguityIndices.join(" ,")}> in <OR${occurrence}> inside <${options.topLevelRule.name}> Rule,
 <${pathMsg}> may appears as a prefix path in all these alternatives.
 `;
-    currMessage = currMessage + `See: https://chevrotain.io/docs/guide/resolving_grammar_errors.html#AMBIGUOUS_ALTERNATIVES
+        currMessage = currMessage + `See: https://chevrotain.io/docs/guide/resolving_grammar_errors.html#AMBIGUOUS_ALTERNATIVES
 For Further details.`;
-    return currMessage;
-  },
-  buildEmptyRepetitionError(options) {
-    let dslName = getProductionDslName(options.repetition);
-    if (options.repetition.idx !== 0) {
-      dslName += options.repetition.idx;
-    }
-    const errMsg = `The repetition <${dslName}> within Rule <${options.topLevelRule.name}> can never consume any tokens.
+        return currMessage;
+      },
+      buildEmptyRepetitionError(options) {
+        let dslName = getProductionDslName(options.repetition);
+        if (options.repetition.idx !== 0) {
+          dslName += options.repetition.idx;
+        }
+        const errMsg = `The repetition <${dslName}> within Rule <${options.topLevelRule.name}> can never consume any tokens.
 This could lead to an infinite loop.`;
-    return errMsg;
-  },
-  // TODO: remove - `errors_public` from nyc.config.js exclude
-  //       once this method is fully removed from this file
-  buildTokenNameError(options) {
-    return "deprecated";
-  },
-  buildEmptyAlternationError(options) {
-    const errMsg = `Ambiguous empty alternative: <${options.emptyChoiceIdx + 1}> in <OR${options.alternation.idx}> inside <${options.topLevelRule.name}> Rule.
+        return errMsg;
+      },
+      // TODO: remove - `errors_public` from nyc.config.js exclude
+      //       once this method is fully removed from this file
+      buildTokenNameError(options) {
+        return "deprecated";
+      },
+      buildEmptyAlternationError(options) {
+        const errMsg = `Ambiguous empty alternative: <${options.emptyChoiceIdx + 1}> in <OR${options.alternation.idx}> inside <${options.topLevelRule.name}> Rule.
 Only the last alternative may be an empty alternative.`;
-    return errMsg;
-  },
-  buildTooManyAlternativesError(options) {
-    const errMsg = `An Alternation cannot have more than 256 alternatives:
+        return errMsg;
+      },
+      buildTooManyAlternativesError(options) {
+        const errMsg = `An Alternation cannot have more than 256 alternatives:
 <OR${options.alternation.idx}> inside <${options.topLevelRule.name}> Rule.
  has ${options.alternation.definition.length + 1} alternatives.`;
-    return errMsg;
-  },
-  buildLeftRecursionError(options) {
-    const ruleName = options.topLevelRule.name;
-    const pathNames = map_default(options.leftRecursionPath, (currRule) => currRule.name);
-    const leftRecursivePath = `${ruleName} --> ${pathNames.concat([ruleName]).join(" --> ")}`;
-    const errMsg = `Left Recursion found in grammar.
+        return errMsg;
+      },
+      buildLeftRecursionError(options) {
+        const ruleName = options.topLevelRule.name;
+        const pathNames = map_default(options.leftRecursionPath, (currRule) => currRule.name);
+        const leftRecursivePath = `${ruleName} --> ${pathNames.concat([ruleName]).join(" --> ")}`;
+        const errMsg = `Left Recursion found in grammar.
 rule: <${ruleName}> can be invoked from itself (directly or indirectly)
 without consuming any Tokens. The grammar path that causes this is: 
  ${leftRecursivePath}
  To fix this refactor your grammar to remove the left recursion.
 see: https://en.wikipedia.org/wiki/LL_parser#Left_factoring.`;
-    return errMsg;
-  },
-  // TODO: remove - `errors_public` from nyc.config.js exclude
-  //       once this method is fully removed from this file
-  buildInvalidRuleNameError(options) {
-    return "deprecated";
-  },
-  buildDuplicateRuleNameError(options) {
-    let ruleName;
-    if (options.topLevelRule instanceof Rule) {
-      ruleName = options.topLevelRule.name;
-    } else {
-      ruleName = options.topLevelRule;
-    }
-    const errMsg = `Duplicate definition, rule: ->${ruleName}<- is already defined in the grammar: ->${options.grammarName}<-`;
-    return errMsg;
+        return errMsg;
+      },
+      // TODO: remove - `errors_public` from nyc.config.js exclude
+      //       once this method is fully removed from this file
+      buildInvalidRuleNameError(options) {
+        return "deprecated";
+      },
+      buildDuplicateRuleNameError(options) {
+        let ruleName;
+        if (options.topLevelRule instanceof Rule) {
+          ruleName = options.topLevelRule.name;
+        } else {
+          ruleName = options.topLevelRule;
+        }
+        const errMsg = `Duplicate definition, rule: ->${ruleName}<- is already defined in the grammar: ->${options.grammarName}<-`;
+        return errMsg;
+      }
+    };
   }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/resolver.js
 function resolveGrammar(topLevels, errMsgProvider) {
@@ -21572,173 +22682,44 @@ function resolveGrammar(topLevels, errMsgProvider) {
   refResolver.resolveRefs();
   return refResolver.errors;
 }
-var GastRefResolverVisitor = class extends GAstVisitor {
-  constructor(nameToTopRule, errMsgProvider) {
-    super();
-    this.nameToTopRule = nameToTopRule;
-    this.errMsgProvider = errMsgProvider;
-    this.errors = [];
-  }
-  resolveRefs() {
-    forEach_default(values_default(this.nameToTopRule), (prod) => {
-      this.currTopLevel = prod;
-      prod.accept(this);
-    });
-  }
-  visitNonTerminal(node) {
-    const ref = this.nameToTopRule[node.nonTerminalName];
-    if (!ref) {
-      const msg = this.errMsgProvider.buildRuleNotFoundError(this.currTopLevel, node);
-      this.errors.push({
-        message: msg,
-        type: ParserDefinitionErrorType.UNRESOLVED_SUBRULE_REF,
-        ruleName: this.currTopLevel.name,
-        unresolvedRefName: node.nonTerminalName
-      });
-    } else {
-      node.referencedRule = ref;
-    }
-  }
-};
-
-// node_modules/chevrotain/lib/src/parse/grammar/interpreter.js
-var AbstractNextPossibleTokensWalker = class extends RestWalker {
-  constructor(topProd, path) {
-    super();
-    this.topProd = topProd;
-    this.path = path;
-    this.possibleTokTypes = [];
-    this.nextProductionName = "";
-    this.nextProductionOccurrence = 0;
-    this.found = false;
-    this.isAtEndOfPath = false;
-  }
-  startWalking() {
-    this.found = false;
-    if (this.path.ruleStack[0] !== this.topProd.name) {
-      throw Error("The path does not start with the walker's top Rule!");
-    }
-    this.ruleStack = clone_default(this.path.ruleStack).reverse();
-    this.occurrenceStack = clone_default(this.path.occurrenceStack).reverse();
-    this.ruleStack.pop();
-    this.occurrenceStack.pop();
-    this.updateExpectedNext();
-    this.walk(this.topProd);
-    return this.possibleTokTypes;
-  }
-  walk(prod, prevRest = []) {
-    if (!this.found) {
-      super.walk(prod, prevRest);
-    }
-  }
-  walkProdRef(refProd, currRest, prevRest) {
-    if (refProd.referencedRule.name === this.nextProductionName && refProd.idx === this.nextProductionOccurrence) {
-      const fullRest = currRest.concat(prevRest);
-      this.updateExpectedNext();
-      this.walk(refProd.referencedRule, fullRest);
-    }
-  }
-  updateExpectedNext() {
-    if (isEmpty_default(this.ruleStack)) {
-      this.nextProductionName = "";
-      this.nextProductionOccurrence = 0;
-      this.isAtEndOfPath = true;
-    } else {
-      this.nextProductionName = this.ruleStack.pop();
-      this.nextProductionOccurrence = this.occurrenceStack.pop();
-    }
-  }
-};
-var NextAfterTokenWalker = class extends AbstractNextPossibleTokensWalker {
-  constructor(topProd, path) {
-    super(topProd, path);
-    this.path = path;
-    this.nextTerminalName = "";
-    this.nextTerminalOccurrence = 0;
-    this.nextTerminalName = this.path.lastTok.name;
-    this.nextTerminalOccurrence = this.path.lastTokOccurrence;
-  }
-  walkTerminal(terminal, currRest, prevRest) {
-    if (this.isAtEndOfPath && terminal.terminalType.name === this.nextTerminalName && terminal.idx === this.nextTerminalOccurrence && !this.found) {
-      const fullRest = currRest.concat(prevRest);
-      const restProd = new Alternative({ definition: fullRest });
-      this.possibleTokTypes = first(restProd);
-      this.found = true;
-    }
-  }
-};
-var AbstractNextTerminalAfterProductionWalker = class extends RestWalker {
-  constructor(topRule, occurrence) {
-    super();
-    this.topRule = topRule;
-    this.occurrence = occurrence;
-    this.result = {
-      token: void 0,
-      occurrence: void 0,
-      isEndOfRule: void 0
+var GastRefResolverVisitor;
+var init_resolver = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/resolver.js"() {
+    init_parser();
+    init_lodash();
+    init_api2();
+    GastRefResolverVisitor = class extends GAstVisitor {
+      constructor(nameToTopRule, errMsgProvider) {
+        super();
+        this.nameToTopRule = nameToTopRule;
+        this.errMsgProvider = errMsgProvider;
+        this.errors = [];
+      }
+      resolveRefs() {
+        forEach_default(values_default(this.nameToTopRule), (prod) => {
+          this.currTopLevel = prod;
+          prod.accept(this);
+        });
+      }
+      visitNonTerminal(node) {
+        const ref = this.nameToTopRule[node.nonTerminalName];
+        if (!ref) {
+          const msg = this.errMsgProvider.buildRuleNotFoundError(this.currTopLevel, node);
+          this.errors.push({
+            message: msg,
+            type: ParserDefinitionErrorType.UNRESOLVED_SUBRULE_REF,
+            ruleName: this.currTopLevel.name,
+            unresolvedRefName: node.nonTerminalName
+          });
+        } else {
+          node.referencedRule = ref;
+        }
+      }
     };
   }
-  startWalking() {
-    this.walk(this.topRule);
-    return this.result;
-  }
-};
-var NextTerminalAfterManyWalker = class extends AbstractNextTerminalAfterProductionWalker {
-  walkMany(manyProd, currRest, prevRest) {
-    if (manyProd.idx === this.occurrence) {
-      const firstAfterMany = head_default(currRest.concat(prevRest));
-      this.result.isEndOfRule = firstAfterMany === void 0;
-      if (firstAfterMany instanceof Terminal) {
-        this.result.token = firstAfterMany.terminalType;
-        this.result.occurrence = firstAfterMany.idx;
-      }
-    } else {
-      super.walkMany(manyProd, currRest, prevRest);
-    }
-  }
-};
-var NextTerminalAfterManySepWalker = class extends AbstractNextTerminalAfterProductionWalker {
-  walkManySep(manySepProd, currRest, prevRest) {
-    if (manySepProd.idx === this.occurrence) {
-      const firstAfterManySep = head_default(currRest.concat(prevRest));
-      this.result.isEndOfRule = firstAfterManySep === void 0;
-      if (firstAfterManySep instanceof Terminal) {
-        this.result.token = firstAfterManySep.terminalType;
-        this.result.occurrence = firstAfterManySep.idx;
-      }
-    } else {
-      super.walkManySep(manySepProd, currRest, prevRest);
-    }
-  }
-};
-var NextTerminalAfterAtLeastOneWalker = class extends AbstractNextTerminalAfterProductionWalker {
-  walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
-    if (atLeastOneProd.idx === this.occurrence) {
-      const firstAfterAtLeastOne = head_default(currRest.concat(prevRest));
-      this.result.isEndOfRule = firstAfterAtLeastOne === void 0;
-      if (firstAfterAtLeastOne instanceof Terminal) {
-        this.result.token = firstAfterAtLeastOne.terminalType;
-        this.result.occurrence = firstAfterAtLeastOne.idx;
-      }
-    } else {
-      super.walkAtLeastOne(atLeastOneProd, currRest, prevRest);
-    }
-  }
-};
-var NextTerminalAfterAtLeastOneSepWalker = class extends AbstractNextTerminalAfterProductionWalker {
-  walkAtLeastOneSep(atleastOneSepProd, currRest, prevRest) {
-    if (atleastOneSepProd.idx === this.occurrence) {
-      const firstAfterfirstAfterAtLeastOneSep = head_default(currRest.concat(prevRest));
-      this.result.isEndOfRule = firstAfterfirstAfterAtLeastOneSep === void 0;
-      if (firstAfterfirstAfterAtLeastOneSep instanceof Terminal) {
-        this.result.token = firstAfterfirstAfterAtLeastOneSep.terminalType;
-        this.result.occurrence = firstAfterfirstAfterAtLeastOneSep.idx;
-      }
-    } else {
-      super.walkAtLeastOneSep(atleastOneSepProd, currRest, prevRest);
-    }
-  }
-};
+});
+
+// node_modules/chevrotain/lib/src/parse/grammar/interpreter.js
 function possiblePathsFrom(targetDef, maxLength, currPath = []) {
   currPath = clone_default(currPath);
   let result = [];
@@ -22011,17 +22992,154 @@ function expandTopLevelRule(topRule, currIdx, currRuleStack, currOccurrenceStack
     occurrenceStack: newCurrOccurrenceStack
   };
 }
+var AbstractNextPossibleTokensWalker, NextAfterTokenWalker, AbstractNextTerminalAfterProductionWalker, NextTerminalAfterManyWalker, NextTerminalAfterManySepWalker, NextTerminalAfterAtLeastOneWalker, NextTerminalAfterAtLeastOneSepWalker;
+var init_interpreter = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/interpreter.js"() {
+    init_lodash();
+    init_first2();
+    init_rest();
+    init_api2();
+    AbstractNextPossibleTokensWalker = class extends RestWalker {
+      constructor(topProd, path) {
+        super();
+        this.topProd = topProd;
+        this.path = path;
+        this.possibleTokTypes = [];
+        this.nextProductionName = "";
+        this.nextProductionOccurrence = 0;
+        this.found = false;
+        this.isAtEndOfPath = false;
+      }
+      startWalking() {
+        this.found = false;
+        if (this.path.ruleStack[0] !== this.topProd.name) {
+          throw Error("The path does not start with the walker's top Rule!");
+        }
+        this.ruleStack = clone_default(this.path.ruleStack).reverse();
+        this.occurrenceStack = clone_default(this.path.occurrenceStack).reverse();
+        this.ruleStack.pop();
+        this.occurrenceStack.pop();
+        this.updateExpectedNext();
+        this.walk(this.topProd);
+        return this.possibleTokTypes;
+      }
+      walk(prod, prevRest = []) {
+        if (!this.found) {
+          super.walk(prod, prevRest);
+        }
+      }
+      walkProdRef(refProd, currRest, prevRest) {
+        if (refProd.referencedRule.name === this.nextProductionName && refProd.idx === this.nextProductionOccurrence) {
+          const fullRest = currRest.concat(prevRest);
+          this.updateExpectedNext();
+          this.walk(refProd.referencedRule, fullRest);
+        }
+      }
+      updateExpectedNext() {
+        if (isEmpty_default(this.ruleStack)) {
+          this.nextProductionName = "";
+          this.nextProductionOccurrence = 0;
+          this.isAtEndOfPath = true;
+        } else {
+          this.nextProductionName = this.ruleStack.pop();
+          this.nextProductionOccurrence = this.occurrenceStack.pop();
+        }
+      }
+    };
+    NextAfterTokenWalker = class extends AbstractNextPossibleTokensWalker {
+      constructor(topProd, path) {
+        super(topProd, path);
+        this.path = path;
+        this.nextTerminalName = "";
+        this.nextTerminalOccurrence = 0;
+        this.nextTerminalName = this.path.lastTok.name;
+        this.nextTerminalOccurrence = this.path.lastTokOccurrence;
+      }
+      walkTerminal(terminal, currRest, prevRest) {
+        if (this.isAtEndOfPath && terminal.terminalType.name === this.nextTerminalName && terminal.idx === this.nextTerminalOccurrence && !this.found) {
+          const fullRest = currRest.concat(prevRest);
+          const restProd = new Alternative({ definition: fullRest });
+          this.possibleTokTypes = first(restProd);
+          this.found = true;
+        }
+      }
+    };
+    AbstractNextTerminalAfterProductionWalker = class extends RestWalker {
+      constructor(topRule, occurrence) {
+        super();
+        this.topRule = topRule;
+        this.occurrence = occurrence;
+        this.result = {
+          token: void 0,
+          occurrence: void 0,
+          isEndOfRule: void 0
+        };
+      }
+      startWalking() {
+        this.walk(this.topRule);
+        return this.result;
+      }
+    };
+    NextTerminalAfterManyWalker = class extends AbstractNextTerminalAfterProductionWalker {
+      walkMany(manyProd, currRest, prevRest) {
+        if (manyProd.idx === this.occurrence) {
+          const firstAfterMany = head_default(currRest.concat(prevRest));
+          this.result.isEndOfRule = firstAfterMany === void 0;
+          if (firstAfterMany instanceof Terminal) {
+            this.result.token = firstAfterMany.terminalType;
+            this.result.occurrence = firstAfterMany.idx;
+          }
+        } else {
+          super.walkMany(manyProd, currRest, prevRest);
+        }
+      }
+    };
+    NextTerminalAfterManySepWalker = class extends AbstractNextTerminalAfterProductionWalker {
+      walkManySep(manySepProd, currRest, prevRest) {
+        if (manySepProd.idx === this.occurrence) {
+          const firstAfterManySep = head_default(currRest.concat(prevRest));
+          this.result.isEndOfRule = firstAfterManySep === void 0;
+          if (firstAfterManySep instanceof Terminal) {
+            this.result.token = firstAfterManySep.terminalType;
+            this.result.occurrence = firstAfterManySep.idx;
+          }
+        } else {
+          super.walkManySep(manySepProd, currRest, prevRest);
+        }
+      }
+    };
+    NextTerminalAfterAtLeastOneWalker = class extends AbstractNextTerminalAfterProductionWalker {
+      walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
+        if (atLeastOneProd.idx === this.occurrence) {
+          const firstAfterAtLeastOne = head_default(currRest.concat(prevRest));
+          this.result.isEndOfRule = firstAfterAtLeastOne === void 0;
+          if (firstAfterAtLeastOne instanceof Terminal) {
+            this.result.token = firstAfterAtLeastOne.terminalType;
+            this.result.occurrence = firstAfterAtLeastOne.idx;
+          }
+        } else {
+          super.walkAtLeastOne(atLeastOneProd, currRest, prevRest);
+        }
+      }
+    };
+    NextTerminalAfterAtLeastOneSepWalker = class extends AbstractNextTerminalAfterProductionWalker {
+      walkAtLeastOneSep(atleastOneSepProd, currRest, prevRest) {
+        if (atleastOneSepProd.idx === this.occurrence) {
+          const firstAfterfirstAfterAtLeastOneSep = head_default(currRest.concat(prevRest));
+          this.result.isEndOfRule = firstAfterfirstAfterAtLeastOneSep === void 0;
+          if (firstAfterfirstAfterAtLeastOneSep instanceof Terminal) {
+            this.result.token = firstAfterfirstAfterAtLeastOneSep.terminalType;
+            this.result.occurrence = firstAfterfirstAfterAtLeastOneSep.idx;
+          }
+        } else {
+          super.walkAtLeastOneSep(atleastOneSepProd, currRest, prevRest);
+        }
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/lookahead.js
-var PROD_TYPE;
-(function(PROD_TYPE2) {
-  PROD_TYPE2[PROD_TYPE2["OPTION"] = 0] = "OPTION";
-  PROD_TYPE2[PROD_TYPE2["REPETITION"] = 1] = "REPETITION";
-  PROD_TYPE2[PROD_TYPE2["REPETITION_MANDATORY"] = 2] = "REPETITION_MANDATORY";
-  PROD_TYPE2[PROD_TYPE2["REPETITION_MANDATORY_WITH_SEPARATOR"] = 3] = "REPETITION_MANDATORY_WITH_SEPARATOR";
-  PROD_TYPE2[PROD_TYPE2["REPETITION_WITH_SEPARATOR"] = 4] = "REPETITION_WITH_SEPARATOR";
-  PROD_TYPE2[PROD_TYPE2["ALTERNATION"] = 5] = "ALTERNATION";
-})(PROD_TYPE || (PROD_TYPE = {}));
 function getProdType(prod) {
   if (prod instanceof Option || prod === "Option") {
     return PROD_TYPE.OPTION;
@@ -22174,82 +23292,6 @@ function buildSingleAlternativeLookaheadFunction(alt, tokenMatcher2, dynamicToke
     };
   }
 }
-var RestDefinitionFinderWalker = class extends RestWalker {
-  constructor(topProd, targetOccurrence, targetProdType) {
-    super();
-    this.topProd = topProd;
-    this.targetOccurrence = targetOccurrence;
-    this.targetProdType = targetProdType;
-  }
-  startWalking() {
-    this.walk(this.topProd);
-    return this.restDef;
-  }
-  checkIsTarget(node, expectedProdType, currRest, prevRest) {
-    if (node.idx === this.targetOccurrence && this.targetProdType === expectedProdType) {
-      this.restDef = currRest.concat(prevRest);
-      return true;
-    }
-    return false;
-  }
-  walkOption(optionProd, currRest, prevRest) {
-    if (!this.checkIsTarget(optionProd, PROD_TYPE.OPTION, currRest, prevRest)) {
-      super.walkOption(optionProd, currRest, prevRest);
-    }
-  }
-  walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
-    if (!this.checkIsTarget(atLeastOneProd, PROD_TYPE.REPETITION_MANDATORY, currRest, prevRest)) {
-      super.walkOption(atLeastOneProd, currRest, prevRest);
-    }
-  }
-  walkAtLeastOneSep(atLeastOneSepProd, currRest, prevRest) {
-    if (!this.checkIsTarget(atLeastOneSepProd, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR, currRest, prevRest)) {
-      super.walkOption(atLeastOneSepProd, currRest, prevRest);
-    }
-  }
-  walkMany(manyProd, currRest, prevRest) {
-    if (!this.checkIsTarget(manyProd, PROD_TYPE.REPETITION, currRest, prevRest)) {
-      super.walkOption(manyProd, currRest, prevRest);
-    }
-  }
-  walkManySep(manySepProd, currRest, prevRest) {
-    if (!this.checkIsTarget(manySepProd, PROD_TYPE.REPETITION_WITH_SEPARATOR, currRest, prevRest)) {
-      super.walkOption(manySepProd, currRest, prevRest);
-    }
-  }
-};
-var InsideDefinitionFinderVisitor = class extends GAstVisitor {
-  constructor(targetOccurrence, targetProdType, targetRef) {
-    super();
-    this.targetOccurrence = targetOccurrence;
-    this.targetProdType = targetProdType;
-    this.targetRef = targetRef;
-    this.result = [];
-  }
-  checkIsTarget(node, expectedProdName) {
-    if (node.idx === this.targetOccurrence && this.targetProdType === expectedProdName && (this.targetRef === void 0 || node === this.targetRef)) {
-      this.result = node.definition;
-    }
-  }
-  visitOption(node) {
-    this.checkIsTarget(node, PROD_TYPE.OPTION);
-  }
-  visitRepetition(node) {
-    this.checkIsTarget(node, PROD_TYPE.REPETITION);
-  }
-  visitRepetitionMandatory(node) {
-    this.checkIsTarget(node, PROD_TYPE.REPETITION_MANDATORY);
-  }
-  visitRepetitionMandatoryWithSeparator(node) {
-    this.checkIsTarget(node, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR);
-  }
-  visitRepetitionWithSeparator(node) {
-    this.checkIsTarget(node, PROD_TYPE.REPETITION_WITH_SEPARATOR);
-  }
-  visitAlternation(node) {
-    this.checkIsTarget(node, PROD_TYPE.ALTERNATION);
-  }
-};
 function initializeArrayOfArrays(size) {
   const result = new Array(size);
   for (let i = 0; i < size; i++) {
@@ -22379,6 +23421,100 @@ function isStrictPrefixOfPath(prefix, other) {
 function areTokenCategoriesNotUsed(lookAheadPaths) {
   return every_default(lookAheadPaths, (singleAltPaths) => every_default(singleAltPaths, (singlePath) => every_default(singlePath, (token) => isEmpty_default(token.categoryMatches))));
 }
+var PROD_TYPE, RestDefinitionFinderWalker, InsideDefinitionFinderVisitor;
+var init_lookahead = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/lookahead.js"() {
+    init_lodash();
+    init_interpreter();
+    init_rest();
+    init_tokens();
+    init_api2();
+    (function(PROD_TYPE2) {
+      PROD_TYPE2[PROD_TYPE2["OPTION"] = 0] = "OPTION";
+      PROD_TYPE2[PROD_TYPE2["REPETITION"] = 1] = "REPETITION";
+      PROD_TYPE2[PROD_TYPE2["REPETITION_MANDATORY"] = 2] = "REPETITION_MANDATORY";
+      PROD_TYPE2[PROD_TYPE2["REPETITION_MANDATORY_WITH_SEPARATOR"] = 3] = "REPETITION_MANDATORY_WITH_SEPARATOR";
+      PROD_TYPE2[PROD_TYPE2["REPETITION_WITH_SEPARATOR"] = 4] = "REPETITION_WITH_SEPARATOR";
+      PROD_TYPE2[PROD_TYPE2["ALTERNATION"] = 5] = "ALTERNATION";
+    })(PROD_TYPE || (PROD_TYPE = {}));
+    RestDefinitionFinderWalker = class extends RestWalker {
+      constructor(topProd, targetOccurrence, targetProdType) {
+        super();
+        this.topProd = topProd;
+        this.targetOccurrence = targetOccurrence;
+        this.targetProdType = targetProdType;
+      }
+      startWalking() {
+        this.walk(this.topProd);
+        return this.restDef;
+      }
+      checkIsTarget(node, expectedProdType, currRest, prevRest) {
+        if (node.idx === this.targetOccurrence && this.targetProdType === expectedProdType) {
+          this.restDef = currRest.concat(prevRest);
+          return true;
+        }
+        return false;
+      }
+      walkOption(optionProd, currRest, prevRest) {
+        if (!this.checkIsTarget(optionProd, PROD_TYPE.OPTION, currRest, prevRest)) {
+          super.walkOption(optionProd, currRest, prevRest);
+        }
+      }
+      walkAtLeastOne(atLeastOneProd, currRest, prevRest) {
+        if (!this.checkIsTarget(atLeastOneProd, PROD_TYPE.REPETITION_MANDATORY, currRest, prevRest)) {
+          super.walkOption(atLeastOneProd, currRest, prevRest);
+        }
+      }
+      walkAtLeastOneSep(atLeastOneSepProd, currRest, prevRest) {
+        if (!this.checkIsTarget(atLeastOneSepProd, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR, currRest, prevRest)) {
+          super.walkOption(atLeastOneSepProd, currRest, prevRest);
+        }
+      }
+      walkMany(manyProd, currRest, prevRest) {
+        if (!this.checkIsTarget(manyProd, PROD_TYPE.REPETITION, currRest, prevRest)) {
+          super.walkOption(manyProd, currRest, prevRest);
+        }
+      }
+      walkManySep(manySepProd, currRest, prevRest) {
+        if (!this.checkIsTarget(manySepProd, PROD_TYPE.REPETITION_WITH_SEPARATOR, currRest, prevRest)) {
+          super.walkOption(manySepProd, currRest, prevRest);
+        }
+      }
+    };
+    InsideDefinitionFinderVisitor = class extends GAstVisitor {
+      constructor(targetOccurrence, targetProdType, targetRef) {
+        super();
+        this.targetOccurrence = targetOccurrence;
+        this.targetProdType = targetProdType;
+        this.targetRef = targetRef;
+        this.result = [];
+      }
+      checkIsTarget(node, expectedProdName) {
+        if (node.idx === this.targetOccurrence && this.targetProdType === expectedProdName && (this.targetRef === void 0 || node === this.targetRef)) {
+          this.result = node.definition;
+        }
+      }
+      visitOption(node) {
+        this.checkIsTarget(node, PROD_TYPE.OPTION);
+      }
+      visitRepetition(node) {
+        this.checkIsTarget(node, PROD_TYPE.REPETITION);
+      }
+      visitRepetitionMandatory(node) {
+        this.checkIsTarget(node, PROD_TYPE.REPETITION_MANDATORY);
+      }
+      visitRepetitionMandatoryWithSeparator(node) {
+        this.checkIsTarget(node, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR);
+      }
+      visitRepetitionWithSeparator(node) {
+        this.checkIsTarget(node, PROD_TYPE.REPETITION_WITH_SEPARATOR);
+      }
+      visitAlternation(node) {
+        this.checkIsTarget(node, PROD_TYPE.ALTERNATION);
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/checks.js
 function validateLookahead(options) {
@@ -22435,36 +23571,6 @@ function getExtraProductionArgument(prod) {
     return "";
   }
 }
-var OccurrenceValidationCollector = class extends GAstVisitor {
-  constructor() {
-    super(...arguments);
-    this.allProductions = [];
-  }
-  visitNonTerminal(subrule) {
-    this.allProductions.push(subrule);
-  }
-  visitOption(option2) {
-    this.allProductions.push(option2);
-  }
-  visitRepetitionWithSeparator(manySep) {
-    this.allProductions.push(manySep);
-  }
-  visitRepetitionMandatory(atLeastOne) {
-    this.allProductions.push(atLeastOne);
-  }
-  visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
-    this.allProductions.push(atLeastOneSep);
-  }
-  visitRepetition(many) {
-    this.allProductions.push(many);
-  }
-  visitAlternation(or) {
-    this.allProductions.push(or);
-  }
-  visitTerminal(terminal) {
-    this.allProductions.push(terminal);
-  }
-};
 function validateRuleDoesNotAlreadyExist(rule, allRules, className, errMsgProvider) {
   const errors = [];
   const occurrences = reduce_default(allRules, (result, curRule) => {
@@ -22551,15 +23657,6 @@ function getFirstNoneTerminal(definition) {
     return result;
   }
 }
-var OrCollector = class extends GAstVisitor {
-  constructor() {
-    super(...arguments);
-    this.alternations = [];
-  }
-  visitAlternation(node) {
-    this.alternations.push(node);
-  }
-};
 function validateEmptyOrAlternative(topLevelRule, errMsgProvider) {
   const orCollector = new OrCollector();
   topLevelRule.accept(orCollector);
@@ -22604,24 +23701,6 @@ function validateAmbiguousAlternationAlternatives(topLevelRule, globalMaxLookahe
   });
   return errors;
 }
-var RepetitionCollector = class extends GAstVisitor {
-  constructor() {
-    super(...arguments);
-    this.allProductions = [];
-  }
-  visitRepetitionWithSeparator(manySep) {
-    this.allProductions.push(manySep);
-  }
-  visitRepetitionMandatory(atLeastOne) {
-    this.allProductions.push(atLeastOne);
-  }
-  visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
-    this.allProductions.push(atLeastOneSep);
-  }
-  visitRepetition(many) {
-    this.allProductions.push(many);
-  }
-};
 function validateTooManyAlts(topLevelRule, errMsgProvider) {
   const orCollector = new OrCollector();
   topLevelRule.accept(orCollector);
@@ -22773,6 +23852,74 @@ function checkTerminalAndNoneTerminalsNameSpace(topLevels, tokenTypes, errMsgPro
   });
   return errors;
 }
+var OccurrenceValidationCollector, OrCollector, RepetitionCollector;
+var init_checks = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/checks.js"() {
+    init_lodash();
+    init_parser();
+    init_api2();
+    init_lookahead();
+    init_interpreter();
+    init_tokens();
+    OccurrenceValidationCollector = class extends GAstVisitor {
+      constructor() {
+        super(...arguments);
+        this.allProductions = [];
+      }
+      visitNonTerminal(subrule) {
+        this.allProductions.push(subrule);
+      }
+      visitOption(option2) {
+        this.allProductions.push(option2);
+      }
+      visitRepetitionWithSeparator(manySep) {
+        this.allProductions.push(manySep);
+      }
+      visitRepetitionMandatory(atLeastOne) {
+        this.allProductions.push(atLeastOne);
+      }
+      visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
+        this.allProductions.push(atLeastOneSep);
+      }
+      visitRepetition(many) {
+        this.allProductions.push(many);
+      }
+      visitAlternation(or) {
+        this.allProductions.push(or);
+      }
+      visitTerminal(terminal) {
+        this.allProductions.push(terminal);
+      }
+    };
+    OrCollector = class extends GAstVisitor {
+      constructor() {
+        super(...arguments);
+        this.alternations = [];
+      }
+      visitAlternation(node) {
+        this.alternations.push(node);
+      }
+    };
+    RepetitionCollector = class extends GAstVisitor {
+      constructor() {
+        super(...arguments);
+        this.allProductions = [];
+      }
+      visitRepetitionWithSeparator(manySep) {
+        this.allProductions.push(manySep);
+      }
+      visitRepetitionMandatory(atLeastOne) {
+        this.allProductions.push(atLeastOne);
+      }
+      visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
+        this.allProductions.push(atLeastOneSep);
+      }
+      visitRepetition(many) {
+        this.allProductions.push(many);
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/gast/gast_resolver_public.js
 function resolveGrammar2(options) {
@@ -22791,277 +23938,76 @@ function validateGrammar2(options) {
   });
   return validateGrammar(options.rules, options.tokenTypes, options.errMsgProvider, options.grammarName);
 }
+var init_gast_resolver_public = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/gast/gast_resolver_public.js"() {
+    init_lodash();
+    init_resolver();
+    init_checks();
+    init_errors_public();
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/exceptions_public.js
-var MISMATCHED_TOKEN_EXCEPTION = "MismatchedTokenException";
-var NO_VIABLE_ALT_EXCEPTION = "NoViableAltException";
-var EARLY_EXIT_EXCEPTION = "EarlyExitException";
-var NOT_ALL_INPUT_PARSED_EXCEPTION = "NotAllInputParsedException";
-var RECOGNITION_EXCEPTION_NAMES = [
-  MISMATCHED_TOKEN_EXCEPTION,
-  NO_VIABLE_ALT_EXCEPTION,
-  EARLY_EXIT_EXCEPTION,
-  NOT_ALL_INPUT_PARSED_EXCEPTION
-];
-Object.freeze(RECOGNITION_EXCEPTION_NAMES);
 function isRecognitionException(error) {
   return includes_default(RECOGNITION_EXCEPTION_NAMES, error.name);
 }
-var RecognitionException = class extends Error {
-  constructor(message, token) {
-    super(message);
-    this.token = token;
-    this.resyncedTokens = [];
-    Object.setPrototypeOf(this, new.target.prototype);
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, this.constructor);
-    }
+var MISMATCHED_TOKEN_EXCEPTION, NO_VIABLE_ALT_EXCEPTION, EARLY_EXIT_EXCEPTION, NOT_ALL_INPUT_PARSED_EXCEPTION, RECOGNITION_EXCEPTION_NAMES, RecognitionException, MismatchedTokenException, NoViableAltException, NotAllInputParsedException, EarlyExitException;
+var init_exceptions_public = __esm({
+  "node_modules/chevrotain/lib/src/parse/exceptions_public.js"() {
+    init_lodash();
+    MISMATCHED_TOKEN_EXCEPTION = "MismatchedTokenException";
+    NO_VIABLE_ALT_EXCEPTION = "NoViableAltException";
+    EARLY_EXIT_EXCEPTION = "EarlyExitException";
+    NOT_ALL_INPUT_PARSED_EXCEPTION = "NotAllInputParsedException";
+    RECOGNITION_EXCEPTION_NAMES = [
+      MISMATCHED_TOKEN_EXCEPTION,
+      NO_VIABLE_ALT_EXCEPTION,
+      EARLY_EXIT_EXCEPTION,
+      NOT_ALL_INPUT_PARSED_EXCEPTION
+    ];
+    Object.freeze(RECOGNITION_EXCEPTION_NAMES);
+    RecognitionException = class extends Error {
+      constructor(message, token) {
+        super(message);
+        this.token = token;
+        this.resyncedTokens = [];
+        Object.setPrototypeOf(this, new.target.prototype);
+        if (Error.captureStackTrace) {
+          Error.captureStackTrace(this, this.constructor);
+        }
+      }
+    };
+    MismatchedTokenException = class extends RecognitionException {
+      constructor(message, token, previousToken) {
+        super(message, token);
+        this.previousToken = previousToken;
+        this.name = MISMATCHED_TOKEN_EXCEPTION;
+      }
+    };
+    NoViableAltException = class extends RecognitionException {
+      constructor(message, token, previousToken) {
+        super(message, token);
+        this.previousToken = previousToken;
+        this.name = NO_VIABLE_ALT_EXCEPTION;
+      }
+    };
+    NotAllInputParsedException = class extends RecognitionException {
+      constructor(message, token) {
+        super(message, token);
+        this.name = NOT_ALL_INPUT_PARSED_EXCEPTION;
+      }
+    };
+    EarlyExitException = class extends RecognitionException {
+      constructor(message, token, previousToken) {
+        super(message, token);
+        this.previousToken = previousToken;
+        this.name = EARLY_EXIT_EXCEPTION;
+      }
+    };
   }
-};
-var MismatchedTokenException = class extends RecognitionException {
-  constructor(message, token, previousToken) {
-    super(message, token);
-    this.previousToken = previousToken;
-    this.name = MISMATCHED_TOKEN_EXCEPTION;
-  }
-};
-var NoViableAltException = class extends RecognitionException {
-  constructor(message, token, previousToken) {
-    super(message, token);
-    this.previousToken = previousToken;
-    this.name = NO_VIABLE_ALT_EXCEPTION;
-  }
-};
-var NotAllInputParsedException = class extends RecognitionException {
-  constructor(message, token) {
-    super(message, token);
-    this.name = NOT_ALL_INPUT_PARSED_EXCEPTION;
-  }
-};
-var EarlyExitException = class extends RecognitionException {
-  constructor(message, token, previousToken) {
-    super(message, token);
-    this.previousToken = previousToken;
-    this.name = EARLY_EXIT_EXCEPTION;
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/recoverable.js
-var EOF_FOLLOW_KEY = {};
-var IN_RULE_RECOVERY_EXCEPTION = "InRuleRecoveryException";
-var InRuleRecoveryException = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = IN_RULE_RECOVERY_EXCEPTION;
-  }
-};
-var Recoverable = class {
-  initRecoverable(config) {
-    this.firstAfterRepMap = {};
-    this.resyncFollows = {};
-    this.recoveryEnabled = has_default(config, "recoveryEnabled") ? config.recoveryEnabled : DEFAULT_PARSER_CONFIG.recoveryEnabled;
-    if (this.recoveryEnabled) {
-      this.attemptInRepetitionRecovery = attemptInRepetitionRecovery;
-    }
-  }
-  getTokenToInsert(tokType) {
-    const tokToInsert = createTokenInstance(tokType, "", NaN, NaN, NaN, NaN, NaN, NaN);
-    tokToInsert.isInsertedInRecovery = true;
-    return tokToInsert;
-  }
-  canTokenTypeBeInsertedInRecovery(tokType) {
-    return true;
-  }
-  canTokenTypeBeDeletedInRecovery(tokType) {
-    return true;
-  }
-  tryInRepetitionRecovery(grammarRule, grammarRuleArgs, lookAheadFunc, expectedTokType) {
-    const reSyncTokType = this.findReSyncTokenType();
-    const savedLexerState = this.exportLexerState();
-    const resyncedTokens = [];
-    let passedResyncPoint = false;
-    const nextTokenWithoutResync = this.LA(1);
-    let currToken = this.LA(1);
-    const generateErrorMessage = () => {
-      const previousToken = this.LA(0);
-      const msg = this.errorMessageProvider.buildMismatchTokenMessage({
-        expected: expectedTokType,
-        actual: nextTokenWithoutResync,
-        previous: previousToken,
-        ruleName: this.getCurrRuleFullName()
-      });
-      const error = new MismatchedTokenException(msg, nextTokenWithoutResync, this.LA(0));
-      error.resyncedTokens = dropRight_default(resyncedTokens);
-      this.SAVE_ERROR(error);
-    };
-    while (!passedResyncPoint) {
-      if (this.tokenMatcher(currToken, expectedTokType)) {
-        generateErrorMessage();
-        return;
-      } else if (lookAheadFunc.call(this)) {
-        generateErrorMessage();
-        grammarRule.apply(this, grammarRuleArgs);
-        return;
-      } else if (this.tokenMatcher(currToken, reSyncTokType)) {
-        passedResyncPoint = true;
-      } else {
-        currToken = this.SKIP_TOKEN();
-        this.addToResyncTokens(currToken, resyncedTokens);
-      }
-    }
-    this.importLexerState(savedLexerState);
-  }
-  shouldInRepetitionRecoveryBeTried(expectTokAfterLastMatch, nextTokIdx, notStuck) {
-    if (notStuck === false) {
-      return false;
-    }
-    if (this.tokenMatcher(this.LA(1), expectTokAfterLastMatch)) {
-      return false;
-    }
-    if (this.isBackTracking()) {
-      return false;
-    }
-    if (this.canPerformInRuleRecovery(expectTokAfterLastMatch, this.getFollowsForInRuleRecovery(expectTokAfterLastMatch, nextTokIdx))) {
-      return false;
-    }
-    return true;
-  }
-  // Error Recovery functionality
-  getFollowsForInRuleRecovery(tokType, tokIdxInRule) {
-    const grammarPath = this.getCurrentGrammarPath(tokType, tokIdxInRule);
-    const follows = this.getNextPossibleTokenTypes(grammarPath);
-    return follows;
-  }
-  tryInRuleRecovery(expectedTokType, follows) {
-    if (this.canRecoverWithSingleTokenInsertion(expectedTokType, follows)) {
-      const tokToInsert = this.getTokenToInsert(expectedTokType);
-      return tokToInsert;
-    }
-    if (this.canRecoverWithSingleTokenDeletion(expectedTokType)) {
-      const nextTok = this.SKIP_TOKEN();
-      this.consumeToken();
-      return nextTok;
-    }
-    throw new InRuleRecoveryException("sad sad panda");
-  }
-  canPerformInRuleRecovery(expectedToken, follows) {
-    return this.canRecoverWithSingleTokenInsertion(expectedToken, follows) || this.canRecoverWithSingleTokenDeletion(expectedToken);
-  }
-  canRecoverWithSingleTokenInsertion(expectedTokType, follows) {
-    if (!this.canTokenTypeBeInsertedInRecovery(expectedTokType)) {
-      return false;
-    }
-    if (isEmpty_default(follows)) {
-      return false;
-    }
-    const mismatchedTok = this.LA(1);
-    const isMisMatchedTokInFollows = find_default(follows, (possibleFollowsTokType) => {
-      return this.tokenMatcher(mismatchedTok, possibleFollowsTokType);
-    }) !== void 0;
-    return isMisMatchedTokInFollows;
-  }
-  canRecoverWithSingleTokenDeletion(expectedTokType) {
-    if (!this.canTokenTypeBeDeletedInRecovery(expectedTokType)) {
-      return false;
-    }
-    const isNextTokenWhatIsExpected = this.tokenMatcher(this.LA(2), expectedTokType);
-    return isNextTokenWhatIsExpected;
-  }
-  isInCurrentRuleReSyncSet(tokenTypeIdx) {
-    const followKey = this.getCurrFollowKey();
-    const currentRuleReSyncSet = this.getFollowSetFromFollowKey(followKey);
-    return includes_default(currentRuleReSyncSet, tokenTypeIdx);
-  }
-  findReSyncTokenType() {
-    const allPossibleReSyncTokTypes = this.flattenFollowSet();
-    let nextToken = this.LA(1);
-    let k = 2;
-    while (true) {
-      const foundMatch = find_default(allPossibleReSyncTokTypes, (resyncTokType) => {
-        const canMatch = tokenMatcher(nextToken, resyncTokType);
-        return canMatch;
-      });
-      if (foundMatch !== void 0) {
-        return foundMatch;
-      }
-      nextToken = this.LA(k);
-      k++;
-    }
-  }
-  getCurrFollowKey() {
-    if (this.RULE_STACK.length === 1) {
-      return EOF_FOLLOW_KEY;
-    }
-    const currRuleShortName = this.getLastExplicitRuleShortName();
-    const currRuleIdx = this.getLastExplicitRuleOccurrenceIndex();
-    const prevRuleShortName = this.getPreviousExplicitRuleShortName();
-    return {
-      ruleName: this.shortRuleNameToFullName(currRuleShortName),
-      idxInCallingRule: currRuleIdx,
-      inRule: this.shortRuleNameToFullName(prevRuleShortName)
-    };
-  }
-  buildFullFollowKeyStack() {
-    const explicitRuleStack = this.RULE_STACK;
-    const explicitOccurrenceStack = this.RULE_OCCURRENCE_STACK;
-    return map_default(explicitRuleStack, (ruleName, idx) => {
-      if (idx === 0) {
-        return EOF_FOLLOW_KEY;
-      }
-      return {
-        ruleName: this.shortRuleNameToFullName(ruleName),
-        idxInCallingRule: explicitOccurrenceStack[idx],
-        inRule: this.shortRuleNameToFullName(explicitRuleStack[idx - 1])
-      };
-    });
-  }
-  flattenFollowSet() {
-    const followStack = map_default(this.buildFullFollowKeyStack(), (currKey) => {
-      return this.getFollowSetFromFollowKey(currKey);
-    });
-    return flatten_default(followStack);
-  }
-  getFollowSetFromFollowKey(followKey) {
-    if (followKey === EOF_FOLLOW_KEY) {
-      return [EOF];
-    }
-    const followName = followKey.ruleName + followKey.idxInCallingRule + IN + followKey.inRule;
-    return this.resyncFollows[followName];
-  }
-  // It does not make any sense to include a virtual EOF token in the list of resynced tokens
-  // as EOF does not really exist and thus does not contain any useful information (line/column numbers)
-  addToResyncTokens(token, resyncTokens) {
-    if (!this.tokenMatcher(token, EOF)) {
-      resyncTokens.push(token);
-    }
-    return resyncTokens;
-  }
-  reSyncTo(tokType) {
-    const resyncedTokens = [];
-    let nextTok = this.LA(1);
-    while (this.tokenMatcher(nextTok, tokType) === false) {
-      nextTok = this.SKIP_TOKEN();
-      this.addToResyncTokens(nextTok, resyncedTokens);
-    }
-    return dropRight_default(resyncedTokens);
-  }
-  attemptInRepetitionRecovery(prodFunc, args, lookaheadFunc, dslMethodIdx, prodOccurrence, nextToksWalker, notStuck) {
-  }
-  getCurrentGrammarPath(tokType, tokIdxInRule) {
-    const pathRuleStack = this.getHumanReadableRuleStack();
-    const pathOccurrenceStack = clone_default(this.RULE_OCCURRENCE_STACK);
-    const grammarPath = {
-      ruleStack: pathRuleStack,
-      occurrenceStack: pathOccurrenceStack,
-      lastTok: tokType,
-      lastTokOccurrence: tokIdxInRule
-    };
-    return grammarPath;
-  }
-  getHumanReadableRuleStack() {
-    return map_default(this.RULE_STACK, (currShortName) => this.shortRuleNameToFullName(currShortName));
-  }
-};
 function attemptInRepetitionRecovery(prodFunc, args, lookaheadFunc, dslMethodIdx, prodOccurrence, nextToksWalker, notStuck) {
   const key = this.getKeyForAutomaticLookahead(dslMethodIdx, prodOccurrence);
   let firstAfterRepInfo = this.firstAfterRepMap[key];
@@ -23086,176 +24032,305 @@ function attemptInRepetitionRecovery(prodFunc, args, lookaheadFunc, dslMethodIdx
     this.tryInRepetitionRecovery(prodFunc, args, lookaheadFunc, expectTokAfterLastMatch);
   }
 }
+var EOF_FOLLOW_KEY, IN_RULE_RECOVERY_EXCEPTION, InRuleRecoveryException, Recoverable;
+var init_recoverable = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/recoverable.js"() {
+    init_tokens_public();
+    init_lodash();
+    init_exceptions_public();
+    init_constants();
+    init_parser();
+    EOF_FOLLOW_KEY = {};
+    IN_RULE_RECOVERY_EXCEPTION = "InRuleRecoveryException";
+    InRuleRecoveryException = class extends Error {
+      constructor(message) {
+        super(message);
+        this.name = IN_RULE_RECOVERY_EXCEPTION;
+      }
+    };
+    Recoverable = class {
+      initRecoverable(config) {
+        this.firstAfterRepMap = {};
+        this.resyncFollows = {};
+        this.recoveryEnabled = has_default(config, "recoveryEnabled") ? config.recoveryEnabled : DEFAULT_PARSER_CONFIG.recoveryEnabled;
+        if (this.recoveryEnabled) {
+          this.attemptInRepetitionRecovery = attemptInRepetitionRecovery;
+        }
+      }
+      getTokenToInsert(tokType) {
+        const tokToInsert = createTokenInstance(tokType, "", NaN, NaN, NaN, NaN, NaN, NaN);
+        tokToInsert.isInsertedInRecovery = true;
+        return tokToInsert;
+      }
+      canTokenTypeBeInsertedInRecovery(tokType) {
+        return true;
+      }
+      canTokenTypeBeDeletedInRecovery(tokType) {
+        return true;
+      }
+      tryInRepetitionRecovery(grammarRule, grammarRuleArgs, lookAheadFunc, expectedTokType) {
+        const reSyncTokType = this.findReSyncTokenType();
+        const savedLexerState = this.exportLexerState();
+        const resyncedTokens = [];
+        let passedResyncPoint = false;
+        const nextTokenWithoutResync = this.LA(1);
+        let currToken = this.LA(1);
+        const generateErrorMessage = () => {
+          const previousToken = this.LA(0);
+          const msg = this.errorMessageProvider.buildMismatchTokenMessage({
+            expected: expectedTokType,
+            actual: nextTokenWithoutResync,
+            previous: previousToken,
+            ruleName: this.getCurrRuleFullName()
+          });
+          const error = new MismatchedTokenException(msg, nextTokenWithoutResync, this.LA(0));
+          error.resyncedTokens = dropRight_default(resyncedTokens);
+          this.SAVE_ERROR(error);
+        };
+        while (!passedResyncPoint) {
+          if (this.tokenMatcher(currToken, expectedTokType)) {
+            generateErrorMessage();
+            return;
+          } else if (lookAheadFunc.call(this)) {
+            generateErrorMessage();
+            grammarRule.apply(this, grammarRuleArgs);
+            return;
+          } else if (this.tokenMatcher(currToken, reSyncTokType)) {
+            passedResyncPoint = true;
+          } else {
+            currToken = this.SKIP_TOKEN();
+            this.addToResyncTokens(currToken, resyncedTokens);
+          }
+        }
+        this.importLexerState(savedLexerState);
+      }
+      shouldInRepetitionRecoveryBeTried(expectTokAfterLastMatch, nextTokIdx, notStuck) {
+        if (notStuck === false) {
+          return false;
+        }
+        if (this.tokenMatcher(this.LA(1), expectTokAfterLastMatch)) {
+          return false;
+        }
+        if (this.isBackTracking()) {
+          return false;
+        }
+        if (this.canPerformInRuleRecovery(expectTokAfterLastMatch, this.getFollowsForInRuleRecovery(expectTokAfterLastMatch, nextTokIdx))) {
+          return false;
+        }
+        return true;
+      }
+      // Error Recovery functionality
+      getFollowsForInRuleRecovery(tokType, tokIdxInRule) {
+        const grammarPath = this.getCurrentGrammarPath(tokType, tokIdxInRule);
+        const follows = this.getNextPossibleTokenTypes(grammarPath);
+        return follows;
+      }
+      tryInRuleRecovery(expectedTokType, follows) {
+        if (this.canRecoverWithSingleTokenInsertion(expectedTokType, follows)) {
+          const tokToInsert = this.getTokenToInsert(expectedTokType);
+          return tokToInsert;
+        }
+        if (this.canRecoverWithSingleTokenDeletion(expectedTokType)) {
+          const nextTok = this.SKIP_TOKEN();
+          this.consumeToken();
+          return nextTok;
+        }
+        throw new InRuleRecoveryException("sad sad panda");
+      }
+      canPerformInRuleRecovery(expectedToken, follows) {
+        return this.canRecoverWithSingleTokenInsertion(expectedToken, follows) || this.canRecoverWithSingleTokenDeletion(expectedToken);
+      }
+      canRecoverWithSingleTokenInsertion(expectedTokType, follows) {
+        if (!this.canTokenTypeBeInsertedInRecovery(expectedTokType)) {
+          return false;
+        }
+        if (isEmpty_default(follows)) {
+          return false;
+        }
+        const mismatchedTok = this.LA(1);
+        const isMisMatchedTokInFollows = find_default(follows, (possibleFollowsTokType) => {
+          return this.tokenMatcher(mismatchedTok, possibleFollowsTokType);
+        }) !== void 0;
+        return isMisMatchedTokInFollows;
+      }
+      canRecoverWithSingleTokenDeletion(expectedTokType) {
+        if (!this.canTokenTypeBeDeletedInRecovery(expectedTokType)) {
+          return false;
+        }
+        const isNextTokenWhatIsExpected = this.tokenMatcher(this.LA(2), expectedTokType);
+        return isNextTokenWhatIsExpected;
+      }
+      isInCurrentRuleReSyncSet(tokenTypeIdx) {
+        const followKey = this.getCurrFollowKey();
+        const currentRuleReSyncSet = this.getFollowSetFromFollowKey(followKey);
+        return includes_default(currentRuleReSyncSet, tokenTypeIdx);
+      }
+      findReSyncTokenType() {
+        const allPossibleReSyncTokTypes = this.flattenFollowSet();
+        let nextToken = this.LA(1);
+        let k = 2;
+        while (true) {
+          const foundMatch = find_default(allPossibleReSyncTokTypes, (resyncTokType) => {
+            const canMatch = tokenMatcher(nextToken, resyncTokType);
+            return canMatch;
+          });
+          if (foundMatch !== void 0) {
+            return foundMatch;
+          }
+          nextToken = this.LA(k);
+          k++;
+        }
+      }
+      getCurrFollowKey() {
+        if (this.RULE_STACK.length === 1) {
+          return EOF_FOLLOW_KEY;
+        }
+        const currRuleShortName = this.getLastExplicitRuleShortName();
+        const currRuleIdx = this.getLastExplicitRuleOccurrenceIndex();
+        const prevRuleShortName = this.getPreviousExplicitRuleShortName();
+        return {
+          ruleName: this.shortRuleNameToFullName(currRuleShortName),
+          idxInCallingRule: currRuleIdx,
+          inRule: this.shortRuleNameToFullName(prevRuleShortName)
+        };
+      }
+      buildFullFollowKeyStack() {
+        const explicitRuleStack = this.RULE_STACK;
+        const explicitOccurrenceStack = this.RULE_OCCURRENCE_STACK;
+        return map_default(explicitRuleStack, (ruleName, idx) => {
+          if (idx === 0) {
+            return EOF_FOLLOW_KEY;
+          }
+          return {
+            ruleName: this.shortRuleNameToFullName(ruleName),
+            idxInCallingRule: explicitOccurrenceStack[idx],
+            inRule: this.shortRuleNameToFullName(explicitRuleStack[idx - 1])
+          };
+        });
+      }
+      flattenFollowSet() {
+        const followStack = map_default(this.buildFullFollowKeyStack(), (currKey) => {
+          return this.getFollowSetFromFollowKey(currKey);
+        });
+        return flatten_default(followStack);
+      }
+      getFollowSetFromFollowKey(followKey) {
+        if (followKey === EOF_FOLLOW_KEY) {
+          return [EOF];
+        }
+        const followName = followKey.ruleName + followKey.idxInCallingRule + IN + followKey.inRule;
+        return this.resyncFollows[followName];
+      }
+      // It does not make any sense to include a virtual EOF token in the list of resynced tokens
+      // as EOF does not really exist and thus does not contain any useful information (line/column numbers)
+      addToResyncTokens(token, resyncTokens) {
+        if (!this.tokenMatcher(token, EOF)) {
+          resyncTokens.push(token);
+        }
+        return resyncTokens;
+      }
+      reSyncTo(tokType) {
+        const resyncedTokens = [];
+        let nextTok = this.LA(1);
+        while (this.tokenMatcher(nextTok, tokType) === false) {
+          nextTok = this.SKIP_TOKEN();
+          this.addToResyncTokens(nextTok, resyncedTokens);
+        }
+        return dropRight_default(resyncedTokens);
+      }
+      attemptInRepetitionRecovery(prodFunc, args, lookaheadFunc, dslMethodIdx, prodOccurrence, nextToksWalker, notStuck) {
+      }
+      getCurrentGrammarPath(tokType, tokIdxInRule) {
+        const pathRuleStack = this.getHumanReadableRuleStack();
+        const pathOccurrenceStack = clone_default(this.RULE_OCCURRENCE_STACK);
+        const grammarPath = {
+          ruleStack: pathRuleStack,
+          occurrenceStack: pathOccurrenceStack,
+          lastTok: tokType,
+          lastTokOccurrence: tokIdxInRule
+        };
+        return grammarPath;
+      }
+      getHumanReadableRuleStack() {
+        return map_default(this.RULE_STACK, (currShortName) => this.shortRuleNameToFullName(currShortName));
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/keys.js
-var BITS_FOR_METHOD_TYPE = 4;
-var BITS_FOR_OCCURRENCE_IDX = 8;
-var BITS_FOR_ALT_IDX = 8;
-var OR_IDX = 1 << BITS_FOR_OCCURRENCE_IDX;
-var OPTION_IDX = 2 << BITS_FOR_OCCURRENCE_IDX;
-var MANY_IDX = 3 << BITS_FOR_OCCURRENCE_IDX;
-var AT_LEAST_ONE_IDX = 4 << BITS_FOR_OCCURRENCE_IDX;
-var MANY_SEP_IDX = 5 << BITS_FOR_OCCURRENCE_IDX;
-var AT_LEAST_ONE_SEP_IDX = 6 << BITS_FOR_OCCURRENCE_IDX;
 function getKeyForAutomaticLookahead(ruleIdx, dslMethodIdx, occurrence) {
   return occurrence | dslMethodIdx | ruleIdx;
 }
-var BITS_START_FOR_ALT_IDX = 32 - BITS_FOR_ALT_IDX;
+var BITS_FOR_METHOD_TYPE, BITS_FOR_OCCURRENCE_IDX, BITS_FOR_ALT_IDX, OR_IDX, OPTION_IDX, MANY_IDX, AT_LEAST_ONE_IDX, MANY_SEP_IDX, AT_LEAST_ONE_SEP_IDX, BITS_START_FOR_ALT_IDX;
+var init_keys2 = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/keys.js"() {
+    BITS_FOR_METHOD_TYPE = 4;
+    BITS_FOR_OCCURRENCE_IDX = 8;
+    BITS_FOR_ALT_IDX = 8;
+    OR_IDX = 1 << BITS_FOR_OCCURRENCE_IDX;
+    OPTION_IDX = 2 << BITS_FOR_OCCURRENCE_IDX;
+    MANY_IDX = 3 << BITS_FOR_OCCURRENCE_IDX;
+    AT_LEAST_ONE_IDX = 4 << BITS_FOR_OCCURRENCE_IDX;
+    MANY_SEP_IDX = 5 << BITS_FOR_OCCURRENCE_IDX;
+    AT_LEAST_ONE_SEP_IDX = 6 << BITS_FOR_OCCURRENCE_IDX;
+    BITS_START_FOR_ALT_IDX = 32 - BITS_FOR_ALT_IDX;
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/grammar/llk_lookahead.js
-var LLkLookaheadStrategy = class {
-  constructor(options) {
-    var _a;
-    this.maxLookahead = (_a = options === null || options === void 0 ? void 0 : options.maxLookahead) !== null && _a !== void 0 ? _a : DEFAULT_PARSER_CONFIG.maxLookahead;
+var LLkLookaheadStrategy;
+var init_llk_lookahead = __esm({
+  "node_modules/chevrotain/lib/src/parse/grammar/llk_lookahead.js"() {
+    init_lodash();
+    init_errors_public();
+    init_parser();
+    init_checks();
+    init_lookahead();
+    LLkLookaheadStrategy = class {
+      constructor(options) {
+        var _a;
+        this.maxLookahead = (_a = options === null || options === void 0 ? void 0 : options.maxLookahead) !== null && _a !== void 0 ? _a : DEFAULT_PARSER_CONFIG.maxLookahead;
+      }
+      validate(options) {
+        const leftRecursionErrors = this.validateNoLeftRecursion(options.rules);
+        if (isEmpty_default(leftRecursionErrors)) {
+          const emptyAltErrors = this.validateEmptyOrAlternatives(options.rules);
+          const ambiguousAltsErrors = this.validateAmbiguousAlternationAlternatives(options.rules, this.maxLookahead);
+          const emptyRepetitionErrors = this.validateSomeNonEmptyLookaheadPath(options.rules, this.maxLookahead);
+          const allErrors = [
+            ...leftRecursionErrors,
+            ...emptyAltErrors,
+            ...ambiguousAltsErrors,
+            ...emptyRepetitionErrors
+          ];
+          return allErrors;
+        }
+        return leftRecursionErrors;
+      }
+      validateNoLeftRecursion(rules) {
+        return flatMap_default(rules, (currTopRule) => validateNoLeftRecursion(currTopRule, currTopRule, defaultGrammarValidatorErrorProvider));
+      }
+      validateEmptyOrAlternatives(rules) {
+        return flatMap_default(rules, (currTopRule) => validateEmptyOrAlternative(currTopRule, defaultGrammarValidatorErrorProvider));
+      }
+      validateAmbiguousAlternationAlternatives(rules, maxLookahead) {
+        return flatMap_default(rules, (currTopRule) => validateAmbiguousAlternationAlternatives(currTopRule, maxLookahead, defaultGrammarValidatorErrorProvider));
+      }
+      validateSomeNonEmptyLookaheadPath(rules, maxLookahead) {
+        return validateSomeNonEmptyLookaheadPath(rules, maxLookahead, defaultGrammarValidatorErrorProvider);
+      }
+      buildLookaheadForAlternation(options) {
+        return buildLookaheadFuncForOr(options.prodOccurrence, options.rule, options.maxLookahead, options.hasPredicates, options.dynamicTokensEnabled, buildAlternativesLookAheadFunc);
+      }
+      buildLookaheadForOptional(options) {
+        return buildLookaheadFuncForOptionalProd(options.prodOccurrence, options.rule, options.maxLookahead, options.dynamicTokensEnabled, getProdType(options.prodType), buildSingleAlternativeLookaheadFunction);
+      }
+    };
   }
-  validate(options) {
-    const leftRecursionErrors = this.validateNoLeftRecursion(options.rules);
-    if (isEmpty_default(leftRecursionErrors)) {
-      const emptyAltErrors = this.validateEmptyOrAlternatives(options.rules);
-      const ambiguousAltsErrors = this.validateAmbiguousAlternationAlternatives(options.rules, this.maxLookahead);
-      const emptyRepetitionErrors = this.validateSomeNonEmptyLookaheadPath(options.rules, this.maxLookahead);
-      const allErrors = [
-        ...leftRecursionErrors,
-        ...emptyAltErrors,
-        ...ambiguousAltsErrors,
-        ...emptyRepetitionErrors
-      ];
-      return allErrors;
-    }
-    return leftRecursionErrors;
-  }
-  validateNoLeftRecursion(rules) {
-    return flatMap_default(rules, (currTopRule) => validateNoLeftRecursion(currTopRule, currTopRule, defaultGrammarValidatorErrorProvider));
-  }
-  validateEmptyOrAlternatives(rules) {
-    return flatMap_default(rules, (currTopRule) => validateEmptyOrAlternative(currTopRule, defaultGrammarValidatorErrorProvider));
-  }
-  validateAmbiguousAlternationAlternatives(rules, maxLookahead) {
-    return flatMap_default(rules, (currTopRule) => validateAmbiguousAlternationAlternatives(currTopRule, maxLookahead, defaultGrammarValidatorErrorProvider));
-  }
-  validateSomeNonEmptyLookaheadPath(rules, maxLookahead) {
-    return validateSomeNonEmptyLookaheadPath(rules, maxLookahead, defaultGrammarValidatorErrorProvider);
-  }
-  buildLookaheadForAlternation(options) {
-    return buildLookaheadFuncForOr(options.prodOccurrence, options.rule, options.maxLookahead, options.hasPredicates, options.dynamicTokensEnabled, buildAlternativesLookAheadFunc);
-  }
-  buildLookaheadForOptional(options) {
-    return buildLookaheadFuncForOptionalProd(options.prodOccurrence, options.rule, options.maxLookahead, options.dynamicTokensEnabled, getProdType(options.prodType), buildSingleAlternativeLookaheadFunction);
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/looksahead.js
-var LooksAhead = class {
-  initLooksAhead(config) {
-    this.dynamicTokensEnabled = has_default(config, "dynamicTokensEnabled") ? config.dynamicTokensEnabled : DEFAULT_PARSER_CONFIG.dynamicTokensEnabled;
-    this.maxLookahead = has_default(config, "maxLookahead") ? config.maxLookahead : DEFAULT_PARSER_CONFIG.maxLookahead;
-    this.lookaheadStrategy = has_default(config, "lookaheadStrategy") ? config.lookaheadStrategy : new LLkLookaheadStrategy({ maxLookahead: this.maxLookahead });
-    this.lookAheadFuncsCache = /* @__PURE__ */ new Map();
-  }
-  preComputeLookaheadFunctions(rules) {
-    forEach_default(rules, (currRule) => {
-      this.TRACE_INIT(`${currRule.name} Rule Lookahead`, () => {
-        const { alternation: alternation2, repetition: repetition2, option: option2, repetitionMandatory: repetitionMandatory2, repetitionMandatoryWithSeparator, repetitionWithSeparator } = collectMethods(currRule);
-        forEach_default(alternation2, (currProd) => {
-          const prodIdx = currProd.idx === 0 ? "" : currProd.idx;
-          this.TRACE_INIT(`${getProductionDslName(currProd)}${prodIdx}`, () => {
-            const laFunc = this.lookaheadStrategy.buildLookaheadForAlternation({
-              prodOccurrence: currProd.idx,
-              rule: currRule,
-              maxLookahead: currProd.maxLookahead || this.maxLookahead,
-              hasPredicates: currProd.hasPredicates,
-              dynamicTokensEnabled: this.dynamicTokensEnabled
-            });
-            const key = getKeyForAutomaticLookahead(this.fullRuleNameToShort[currRule.name], OR_IDX, currProd.idx);
-            this.setLaFuncCache(key, laFunc);
-          });
-        });
-        forEach_default(repetition2, (currProd) => {
-          this.computeLookaheadFunc(currRule, currProd.idx, MANY_IDX, "Repetition", currProd.maxLookahead, getProductionDslName(currProd));
-        });
-        forEach_default(option2, (currProd) => {
-          this.computeLookaheadFunc(currRule, currProd.idx, OPTION_IDX, "Option", currProd.maxLookahead, getProductionDslName(currProd));
-        });
-        forEach_default(repetitionMandatory2, (currProd) => {
-          this.computeLookaheadFunc(currRule, currProd.idx, AT_LEAST_ONE_IDX, "RepetitionMandatory", currProd.maxLookahead, getProductionDslName(currProd));
-        });
-        forEach_default(repetitionMandatoryWithSeparator, (currProd) => {
-          this.computeLookaheadFunc(currRule, currProd.idx, AT_LEAST_ONE_SEP_IDX, "RepetitionMandatoryWithSeparator", currProd.maxLookahead, getProductionDslName(currProd));
-        });
-        forEach_default(repetitionWithSeparator, (currProd) => {
-          this.computeLookaheadFunc(currRule, currProd.idx, MANY_SEP_IDX, "RepetitionWithSeparator", currProd.maxLookahead, getProductionDslName(currProd));
-        });
-      });
-    });
-  }
-  computeLookaheadFunc(rule, prodOccurrence, prodKey, prodType, prodMaxLookahead, dslMethodName) {
-    this.TRACE_INIT(`${dslMethodName}${prodOccurrence === 0 ? "" : prodOccurrence}`, () => {
-      const laFunc = this.lookaheadStrategy.buildLookaheadForOptional({
-        prodOccurrence,
-        rule,
-        maxLookahead: prodMaxLookahead || this.maxLookahead,
-        dynamicTokensEnabled: this.dynamicTokensEnabled,
-        prodType
-      });
-      const key = getKeyForAutomaticLookahead(this.fullRuleNameToShort[rule.name], prodKey, prodOccurrence);
-      this.setLaFuncCache(key, laFunc);
-    });
-  }
-  // this actually returns a number, but it is always used as a string (object prop key)
-  getKeyForAutomaticLookahead(dslMethodIdx, occurrence) {
-    const currRuleShortName = this.getLastExplicitRuleShortName();
-    return getKeyForAutomaticLookahead(currRuleShortName, dslMethodIdx, occurrence);
-  }
-  getLaFuncFromCache(key) {
-    return this.lookAheadFuncsCache.get(key);
-  }
-  /* istanbul ignore next */
-  setLaFuncCache(key, value) {
-    this.lookAheadFuncsCache.set(key, value);
-  }
-};
-var DslMethodsCollectorVisitor = class extends GAstVisitor {
-  constructor() {
-    super(...arguments);
-    this.dslMethods = {
-      option: [],
-      alternation: [],
-      repetition: [],
-      repetitionWithSeparator: [],
-      repetitionMandatory: [],
-      repetitionMandatoryWithSeparator: []
-    };
-  }
-  reset() {
-    this.dslMethods = {
-      option: [],
-      alternation: [],
-      repetition: [],
-      repetitionWithSeparator: [],
-      repetitionMandatory: [],
-      repetitionMandatoryWithSeparator: []
-    };
-  }
-  visitOption(option2) {
-    this.dslMethods.option.push(option2);
-  }
-  visitRepetitionWithSeparator(manySep) {
-    this.dslMethods.repetitionWithSeparator.push(manySep);
-  }
-  visitRepetitionMandatory(atLeastOne) {
-    this.dslMethods.repetitionMandatory.push(atLeastOne);
-  }
-  visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
-    this.dslMethods.repetitionMandatoryWithSeparator.push(atLeastOneSep);
-  }
-  visitRepetition(many) {
-    this.dslMethods.repetition.push(many);
-  }
-  visitAlternation(or) {
-    this.dslMethods.alternation.push(or);
-  }
-};
-var collectorVisitor = new DslMethodsCollectorVisitor();
 function collectMethods(rule) {
   collectorVisitor.reset();
   rule.accept(collectorVisitor);
@@ -23263,6 +24338,127 @@ function collectMethods(rule) {
   collectorVisitor.reset();
   return dslMethods;
 }
+var LooksAhead, DslMethodsCollectorVisitor, collectorVisitor;
+var init_looksahead = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/looksahead.js"() {
+    init_lodash();
+    init_parser();
+    init_keys2();
+    init_api2();
+    init_llk_lookahead();
+    LooksAhead = class {
+      initLooksAhead(config) {
+        this.dynamicTokensEnabled = has_default(config, "dynamicTokensEnabled") ? config.dynamicTokensEnabled : DEFAULT_PARSER_CONFIG.dynamicTokensEnabled;
+        this.maxLookahead = has_default(config, "maxLookahead") ? config.maxLookahead : DEFAULT_PARSER_CONFIG.maxLookahead;
+        this.lookaheadStrategy = has_default(config, "lookaheadStrategy") ? config.lookaheadStrategy : new LLkLookaheadStrategy({ maxLookahead: this.maxLookahead });
+        this.lookAheadFuncsCache = /* @__PURE__ */ new Map();
+      }
+      preComputeLookaheadFunctions(rules) {
+        forEach_default(rules, (currRule) => {
+          this.TRACE_INIT(`${currRule.name} Rule Lookahead`, () => {
+            const { alternation: alternation2, repetition: repetition2, option: option2, repetitionMandatory: repetitionMandatory2, repetitionMandatoryWithSeparator, repetitionWithSeparator } = collectMethods(currRule);
+            forEach_default(alternation2, (currProd) => {
+              const prodIdx = currProd.idx === 0 ? "" : currProd.idx;
+              this.TRACE_INIT(`${getProductionDslName(currProd)}${prodIdx}`, () => {
+                const laFunc = this.lookaheadStrategy.buildLookaheadForAlternation({
+                  prodOccurrence: currProd.idx,
+                  rule: currRule,
+                  maxLookahead: currProd.maxLookahead || this.maxLookahead,
+                  hasPredicates: currProd.hasPredicates,
+                  dynamicTokensEnabled: this.dynamicTokensEnabled
+                });
+                const key = getKeyForAutomaticLookahead(this.fullRuleNameToShort[currRule.name], OR_IDX, currProd.idx);
+                this.setLaFuncCache(key, laFunc);
+              });
+            });
+            forEach_default(repetition2, (currProd) => {
+              this.computeLookaheadFunc(currRule, currProd.idx, MANY_IDX, "Repetition", currProd.maxLookahead, getProductionDslName(currProd));
+            });
+            forEach_default(option2, (currProd) => {
+              this.computeLookaheadFunc(currRule, currProd.idx, OPTION_IDX, "Option", currProd.maxLookahead, getProductionDslName(currProd));
+            });
+            forEach_default(repetitionMandatory2, (currProd) => {
+              this.computeLookaheadFunc(currRule, currProd.idx, AT_LEAST_ONE_IDX, "RepetitionMandatory", currProd.maxLookahead, getProductionDslName(currProd));
+            });
+            forEach_default(repetitionMandatoryWithSeparator, (currProd) => {
+              this.computeLookaheadFunc(currRule, currProd.idx, AT_LEAST_ONE_SEP_IDX, "RepetitionMandatoryWithSeparator", currProd.maxLookahead, getProductionDslName(currProd));
+            });
+            forEach_default(repetitionWithSeparator, (currProd) => {
+              this.computeLookaheadFunc(currRule, currProd.idx, MANY_SEP_IDX, "RepetitionWithSeparator", currProd.maxLookahead, getProductionDslName(currProd));
+            });
+          });
+        });
+      }
+      computeLookaheadFunc(rule, prodOccurrence, prodKey, prodType, prodMaxLookahead, dslMethodName) {
+        this.TRACE_INIT(`${dslMethodName}${prodOccurrence === 0 ? "" : prodOccurrence}`, () => {
+          const laFunc = this.lookaheadStrategy.buildLookaheadForOptional({
+            prodOccurrence,
+            rule,
+            maxLookahead: prodMaxLookahead || this.maxLookahead,
+            dynamicTokensEnabled: this.dynamicTokensEnabled,
+            prodType
+          });
+          const key = getKeyForAutomaticLookahead(this.fullRuleNameToShort[rule.name], prodKey, prodOccurrence);
+          this.setLaFuncCache(key, laFunc);
+        });
+      }
+      // this actually returns a number, but it is always used as a string (object prop key)
+      getKeyForAutomaticLookahead(dslMethodIdx, occurrence) {
+        const currRuleShortName = this.getLastExplicitRuleShortName();
+        return getKeyForAutomaticLookahead(currRuleShortName, dslMethodIdx, occurrence);
+      }
+      getLaFuncFromCache(key) {
+        return this.lookAheadFuncsCache.get(key);
+      }
+      /* istanbul ignore next */
+      setLaFuncCache(key, value) {
+        this.lookAheadFuncsCache.set(key, value);
+      }
+    };
+    DslMethodsCollectorVisitor = class extends GAstVisitor {
+      constructor() {
+        super(...arguments);
+        this.dslMethods = {
+          option: [],
+          alternation: [],
+          repetition: [],
+          repetitionWithSeparator: [],
+          repetitionMandatory: [],
+          repetitionMandatoryWithSeparator: []
+        };
+      }
+      reset() {
+        this.dslMethods = {
+          option: [],
+          alternation: [],
+          repetition: [],
+          repetitionWithSeparator: [],
+          repetitionMandatory: [],
+          repetitionMandatoryWithSeparator: []
+        };
+      }
+      visitOption(option2) {
+        this.dslMethods.option.push(option2);
+      }
+      visitRepetitionWithSeparator(manySep) {
+        this.dslMethods.repetitionWithSeparator.push(manySep);
+      }
+      visitRepetitionMandatory(atLeastOne) {
+        this.dslMethods.repetitionMandatory.push(atLeastOne);
+      }
+      visitRepetitionMandatoryWithSeparator(atLeastOneSep) {
+        this.dslMethods.repetitionMandatoryWithSeparator.push(atLeastOneSep);
+      }
+      visitRepetition(many) {
+        this.dslMethods.repetition.push(many);
+      }
+      visitAlternation(or) {
+        this.dslMethods.alternation.push(or);
+      }
+    };
+    collectorVisitor = new DslMethodsCollectorVisitor();
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/cst/cst.js
 function setNodeLocationOnlyOffset(currNodeLocation, newLocationInfo) {
@@ -23301,9 +24497,12 @@ function addNoneTerminalToCst(node, ruleName, ruleResult) {
     node.children[ruleName].push(ruleResult);
   }
 }
+var init_cst = __esm({
+  "node_modules/chevrotain/lib/src/parse/cst/cst.js"() {
+  }
+});
 
 // node_modules/chevrotain/lib/src/lang/lang_extensions.js
-var NAME = "name";
 function defineNameProp(obj, nameValue) {
   Object.defineProperty(obj, NAME, {
     enumerable: false,
@@ -23312,6 +24511,12 @@ function defineNameProp(obj, nameValue) {
     value: nameValue
   });
 }
+var NAME;
+var init_lang_extensions = __esm({
+  "node_modules/chevrotain/lib/src/lang/lang_extensions.js"() {
+    NAME = "name";
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/cst/cst_visitor.js
 function defaultVisit(ctx, param) {
@@ -23369,11 +24574,6 @@ function createBaseVisitorConstructorWithDefaults(grammarName, ruleNames, baseCo
   derivedConstructor.prototype.constructor = derivedConstructor;
   return derivedConstructor;
 }
-var CstVisitorDefinitionError;
-(function(CstVisitorDefinitionError2) {
-  CstVisitorDefinitionError2[CstVisitorDefinitionError2["REDUNDANT_METHOD"] = 0] = "REDUNDANT_METHOD";
-  CstVisitorDefinitionError2[CstVisitorDefinitionError2["MISSING_METHOD"] = 1] = "MISSING_METHOD";
-})(CstVisitorDefinitionError || (CstVisitorDefinitionError = {}));
 function validateVisitor(visitorInstance, ruleNames) {
   const missingErrors = validateMissingCstMethods(visitorInstance, ruleNames);
   return missingErrors;
@@ -23391,1252 +24591,1120 @@ function validateMissingCstMethods(visitorInstance, ruleNames) {
   });
   return compact_default(errors);
 }
+var CstVisitorDefinitionError;
+var init_cst_visitor = __esm({
+  "node_modules/chevrotain/lib/src/parse/cst/cst_visitor.js"() {
+    init_lodash();
+    init_lang_extensions();
+    (function(CstVisitorDefinitionError2) {
+      CstVisitorDefinitionError2[CstVisitorDefinitionError2["REDUNDANT_METHOD"] = 0] = "REDUNDANT_METHOD";
+      CstVisitorDefinitionError2[CstVisitorDefinitionError2["MISSING_METHOD"] = 1] = "MISSING_METHOD";
+    })(CstVisitorDefinitionError || (CstVisitorDefinitionError = {}));
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/tree_builder.js
-var TreeBuilder = class {
-  initTreeBuilder(config) {
-    this.CST_STACK = [];
-    this.outputCst = config.outputCst;
-    this.nodeLocationTracking = has_default(config, "nodeLocationTracking") ? config.nodeLocationTracking : DEFAULT_PARSER_CONFIG.nodeLocationTracking;
-    if (!this.outputCst) {
-      this.cstInvocationStateUpdate = noop_default;
-      this.cstFinallyStateUpdate = noop_default;
-      this.cstPostTerminal = noop_default;
-      this.cstPostNonTerminal = noop_default;
-      this.cstPostRule = noop_default;
-    } else {
-      if (/full/i.test(this.nodeLocationTracking)) {
-        if (this.recoveryEnabled) {
-          this.setNodeLocationFromToken = setNodeLocationFull;
-          this.setNodeLocationFromNode = setNodeLocationFull;
+var TreeBuilder;
+var init_tree_builder = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/tree_builder.js"() {
+    init_cst();
+    init_lodash();
+    init_cst_visitor();
+    init_parser();
+    TreeBuilder = class {
+      initTreeBuilder(config) {
+        this.CST_STACK = [];
+        this.outputCst = config.outputCst;
+        this.nodeLocationTracking = has_default(config, "nodeLocationTracking") ? config.nodeLocationTracking : DEFAULT_PARSER_CONFIG.nodeLocationTracking;
+        if (!this.outputCst) {
+          this.cstInvocationStateUpdate = noop_default;
+          this.cstFinallyStateUpdate = noop_default;
+          this.cstPostTerminal = noop_default;
+          this.cstPostNonTerminal = noop_default;
           this.cstPostRule = noop_default;
-          this.setInitialNodeLocation = this.setInitialNodeLocationFullRecovery;
         } else {
-          this.setNodeLocationFromToken = noop_default;
-          this.setNodeLocationFromNode = noop_default;
-          this.cstPostRule = this.cstPostRuleFull;
-          this.setInitialNodeLocation = this.setInitialNodeLocationFullRegular;
+          if (/full/i.test(this.nodeLocationTracking)) {
+            if (this.recoveryEnabled) {
+              this.setNodeLocationFromToken = setNodeLocationFull;
+              this.setNodeLocationFromNode = setNodeLocationFull;
+              this.cstPostRule = noop_default;
+              this.setInitialNodeLocation = this.setInitialNodeLocationFullRecovery;
+            } else {
+              this.setNodeLocationFromToken = noop_default;
+              this.setNodeLocationFromNode = noop_default;
+              this.cstPostRule = this.cstPostRuleFull;
+              this.setInitialNodeLocation = this.setInitialNodeLocationFullRegular;
+            }
+          } else if (/onlyOffset/i.test(this.nodeLocationTracking)) {
+            if (this.recoveryEnabled) {
+              this.setNodeLocationFromToken = setNodeLocationOnlyOffset;
+              this.setNodeLocationFromNode = setNodeLocationOnlyOffset;
+              this.cstPostRule = noop_default;
+              this.setInitialNodeLocation = this.setInitialNodeLocationOnlyOffsetRecovery;
+            } else {
+              this.setNodeLocationFromToken = noop_default;
+              this.setNodeLocationFromNode = noop_default;
+              this.cstPostRule = this.cstPostRuleOnlyOffset;
+              this.setInitialNodeLocation = this.setInitialNodeLocationOnlyOffsetRegular;
+            }
+          } else if (/none/i.test(this.nodeLocationTracking)) {
+            this.setNodeLocationFromToken = noop_default;
+            this.setNodeLocationFromNode = noop_default;
+            this.cstPostRule = noop_default;
+            this.setInitialNodeLocation = noop_default;
+          } else {
+            throw Error(`Invalid <nodeLocationTracking> config option: "${config.nodeLocationTracking}"`);
+          }
         }
-      } else if (/onlyOffset/i.test(this.nodeLocationTracking)) {
-        if (this.recoveryEnabled) {
-          this.setNodeLocationFromToken = setNodeLocationOnlyOffset;
-          this.setNodeLocationFromNode = setNodeLocationOnlyOffset;
-          this.cstPostRule = noop_default;
-          this.setInitialNodeLocation = this.setInitialNodeLocationOnlyOffsetRecovery;
-        } else {
-          this.setNodeLocationFromToken = noop_default;
-          this.setNodeLocationFromNode = noop_default;
-          this.cstPostRule = this.cstPostRuleOnlyOffset;
-          this.setInitialNodeLocation = this.setInitialNodeLocationOnlyOffsetRegular;
-        }
-      } else if (/none/i.test(this.nodeLocationTracking)) {
-        this.setNodeLocationFromToken = noop_default;
-        this.setNodeLocationFromNode = noop_default;
-        this.cstPostRule = noop_default;
-        this.setInitialNodeLocation = noop_default;
-      } else {
-        throw Error(`Invalid <nodeLocationTracking> config option: "${config.nodeLocationTracking}"`);
       }
-    }
-  }
-  setInitialNodeLocationOnlyOffsetRecovery(cstNode) {
-    cstNode.location = {
-      startOffset: NaN,
-      endOffset: NaN
+      setInitialNodeLocationOnlyOffsetRecovery(cstNode) {
+        cstNode.location = {
+          startOffset: NaN,
+          endOffset: NaN
+        };
+      }
+      setInitialNodeLocationOnlyOffsetRegular(cstNode) {
+        cstNode.location = {
+          // without error recovery the starting Location of a new CstNode is guaranteed
+          // To be the next Token's startOffset (for valid inputs).
+          // For invalid inputs there won't be any CSTOutput so this potential
+          // inaccuracy does not matter
+          startOffset: this.LA(1).startOffset,
+          endOffset: NaN
+        };
+      }
+      setInitialNodeLocationFullRecovery(cstNode) {
+        cstNode.location = {
+          startOffset: NaN,
+          startLine: NaN,
+          startColumn: NaN,
+          endOffset: NaN,
+          endLine: NaN,
+          endColumn: NaN
+        };
+      }
+      /**
+           *  @see setInitialNodeLocationOnlyOffsetRegular for explanation why this work
+
+           * @param cstNode
+           */
+      setInitialNodeLocationFullRegular(cstNode) {
+        const nextToken = this.LA(1);
+        cstNode.location = {
+          startOffset: nextToken.startOffset,
+          startLine: nextToken.startLine,
+          startColumn: nextToken.startColumn,
+          endOffset: NaN,
+          endLine: NaN,
+          endColumn: NaN
+        };
+      }
+      cstInvocationStateUpdate(fullRuleName) {
+        const cstNode = {
+          name: fullRuleName,
+          children: /* @__PURE__ */ Object.create(null)
+        };
+        this.setInitialNodeLocation(cstNode);
+        this.CST_STACK.push(cstNode);
+      }
+      cstFinallyStateUpdate() {
+        this.CST_STACK.pop();
+      }
+      cstPostRuleFull(ruleCstNode) {
+        const prevToken = this.LA(0);
+        const loc = ruleCstNode.location;
+        if (loc.startOffset <= prevToken.startOffset === true) {
+          loc.endOffset = prevToken.endOffset;
+          loc.endLine = prevToken.endLine;
+          loc.endColumn = prevToken.endColumn;
+        } else {
+          loc.startOffset = NaN;
+          loc.startLine = NaN;
+          loc.startColumn = NaN;
+        }
+      }
+      cstPostRuleOnlyOffset(ruleCstNode) {
+        const prevToken = this.LA(0);
+        const loc = ruleCstNode.location;
+        if (loc.startOffset <= prevToken.startOffset === true) {
+          loc.endOffset = prevToken.endOffset;
+        } else {
+          loc.startOffset = NaN;
+        }
+      }
+      cstPostTerminal(key, consumedToken) {
+        const rootCst = this.CST_STACK[this.CST_STACK.length - 1];
+        addTerminalToCst(rootCst, consumedToken, key);
+        this.setNodeLocationFromToken(rootCst.location, consumedToken);
+      }
+      cstPostNonTerminal(ruleCstResult, ruleName) {
+        const preCstNode = this.CST_STACK[this.CST_STACK.length - 1];
+        addNoneTerminalToCst(preCstNode, ruleName, ruleCstResult);
+        this.setNodeLocationFromNode(preCstNode.location, ruleCstResult.location);
+      }
+      getBaseCstVisitorConstructor() {
+        if (isUndefined_default(this.baseCstVisitorConstructor)) {
+          const newBaseCstVisitorConstructor = createBaseSemanticVisitorConstructor(this.className, keys_default(this.gastProductionsCache));
+          this.baseCstVisitorConstructor = newBaseCstVisitorConstructor;
+          return newBaseCstVisitorConstructor;
+        }
+        return this.baseCstVisitorConstructor;
+      }
+      getBaseCstVisitorConstructorWithDefaults() {
+        if (isUndefined_default(this.baseCstVisitorWithDefaultsConstructor)) {
+          const newConstructor = createBaseVisitorConstructorWithDefaults(this.className, keys_default(this.gastProductionsCache), this.getBaseCstVisitorConstructor());
+          this.baseCstVisitorWithDefaultsConstructor = newConstructor;
+          return newConstructor;
+        }
+        return this.baseCstVisitorWithDefaultsConstructor;
+      }
+      getLastExplicitRuleShortName() {
+        const ruleStack = this.RULE_STACK;
+        return ruleStack[ruleStack.length - 1];
+      }
+      getPreviousExplicitRuleShortName() {
+        const ruleStack = this.RULE_STACK;
+        return ruleStack[ruleStack.length - 2];
+      }
+      getLastExplicitRuleOccurrenceIndex() {
+        const occurrenceStack = this.RULE_OCCURRENCE_STACK;
+        return occurrenceStack[occurrenceStack.length - 1];
+      }
     };
   }
-  setInitialNodeLocationOnlyOffsetRegular(cstNode) {
-    cstNode.location = {
-      // without error recovery the starting Location of a new CstNode is guaranteed
-      // To be the next Token's startOffset (for valid inputs).
-      // For invalid inputs there won't be any CSTOutput so this potential
-      // inaccuracy does not matter
-      startOffset: this.LA(1).startOffset,
-      endOffset: NaN
-    };
-  }
-  setInitialNodeLocationFullRecovery(cstNode) {
-    cstNode.location = {
-      startOffset: NaN,
-      startLine: NaN,
-      startColumn: NaN,
-      endOffset: NaN,
-      endLine: NaN,
-      endColumn: NaN
-    };
-  }
-  /**
-       *  @see setInitialNodeLocationOnlyOffsetRegular for explanation why this work
-  
-       * @param cstNode
-       */
-  setInitialNodeLocationFullRegular(cstNode) {
-    const nextToken = this.LA(1);
-    cstNode.location = {
-      startOffset: nextToken.startOffset,
-      startLine: nextToken.startLine,
-      startColumn: nextToken.startColumn,
-      endOffset: NaN,
-      endLine: NaN,
-      endColumn: NaN
-    };
-  }
-  cstInvocationStateUpdate(fullRuleName) {
-    const cstNode = {
-      name: fullRuleName,
-      children: /* @__PURE__ */ Object.create(null)
-    };
-    this.setInitialNodeLocation(cstNode);
-    this.CST_STACK.push(cstNode);
-  }
-  cstFinallyStateUpdate() {
-    this.CST_STACK.pop();
-  }
-  cstPostRuleFull(ruleCstNode) {
-    const prevToken = this.LA(0);
-    const loc = ruleCstNode.location;
-    if (loc.startOffset <= prevToken.startOffset === true) {
-      loc.endOffset = prevToken.endOffset;
-      loc.endLine = prevToken.endLine;
-      loc.endColumn = prevToken.endColumn;
-    } else {
-      loc.startOffset = NaN;
-      loc.startLine = NaN;
-      loc.startColumn = NaN;
-    }
-  }
-  cstPostRuleOnlyOffset(ruleCstNode) {
-    const prevToken = this.LA(0);
-    const loc = ruleCstNode.location;
-    if (loc.startOffset <= prevToken.startOffset === true) {
-      loc.endOffset = prevToken.endOffset;
-    } else {
-      loc.startOffset = NaN;
-    }
-  }
-  cstPostTerminal(key, consumedToken) {
-    const rootCst = this.CST_STACK[this.CST_STACK.length - 1];
-    addTerminalToCst(rootCst, consumedToken, key);
-    this.setNodeLocationFromToken(rootCst.location, consumedToken);
-  }
-  cstPostNonTerminal(ruleCstResult, ruleName) {
-    const preCstNode = this.CST_STACK[this.CST_STACK.length - 1];
-    addNoneTerminalToCst(preCstNode, ruleName, ruleCstResult);
-    this.setNodeLocationFromNode(preCstNode.location, ruleCstResult.location);
-  }
-  getBaseCstVisitorConstructor() {
-    if (isUndefined_default(this.baseCstVisitorConstructor)) {
-      const newBaseCstVisitorConstructor = createBaseSemanticVisitorConstructor(this.className, keys_default(this.gastProductionsCache));
-      this.baseCstVisitorConstructor = newBaseCstVisitorConstructor;
-      return newBaseCstVisitorConstructor;
-    }
-    return this.baseCstVisitorConstructor;
-  }
-  getBaseCstVisitorConstructorWithDefaults() {
-    if (isUndefined_default(this.baseCstVisitorWithDefaultsConstructor)) {
-      const newConstructor = createBaseVisitorConstructorWithDefaults(this.className, keys_default(this.gastProductionsCache), this.getBaseCstVisitorConstructor());
-      this.baseCstVisitorWithDefaultsConstructor = newConstructor;
-      return newConstructor;
-    }
-    return this.baseCstVisitorWithDefaultsConstructor;
-  }
-  getLastExplicitRuleShortName() {
-    const ruleStack = this.RULE_STACK;
-    return ruleStack[ruleStack.length - 1];
-  }
-  getPreviousExplicitRuleShortName() {
-    const ruleStack = this.RULE_STACK;
-    return ruleStack[ruleStack.length - 2];
-  }
-  getLastExplicitRuleOccurrenceIndex() {
-    const occurrenceStack = this.RULE_OCCURRENCE_STACK;
-    return occurrenceStack[occurrenceStack.length - 1];
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/lexer_adapter.js
-var LexerAdapter = class {
-  initLexerAdapter() {
-    this.tokVector = [];
-    this.tokVectorLength = 0;
-    this.currIdx = -1;
+var LexerAdapter;
+var init_lexer_adapter = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/lexer_adapter.js"() {
+    init_parser();
+    LexerAdapter = class {
+      initLexerAdapter() {
+        this.tokVector = [];
+        this.tokVectorLength = 0;
+        this.currIdx = -1;
+      }
+      set input(newInput) {
+        if (this.selfAnalysisDone !== true) {
+          throw Error(`Missing <performSelfAnalysis> invocation at the end of the Parser's constructor.`);
+        }
+        this.reset();
+        this.tokVector = newInput;
+        this.tokVectorLength = newInput.length;
+      }
+      get input() {
+        return this.tokVector;
+      }
+      // skips a token and returns the next token
+      SKIP_TOKEN() {
+        if (this.currIdx <= this.tokVector.length - 2) {
+          this.consumeToken();
+          return this.LA(1);
+        } else {
+          return END_OF_FILE;
+        }
+      }
+      // Lexer (accessing Token vector) related methods which can be overridden to implement lazy lexers
+      // or lexers dependent on parser context.
+      LA(howMuch) {
+        const soughtIdx = this.currIdx + howMuch;
+        if (soughtIdx < 0 || this.tokVectorLength <= soughtIdx) {
+          return END_OF_FILE;
+        } else {
+          return this.tokVector[soughtIdx];
+        }
+      }
+      consumeToken() {
+        this.currIdx++;
+      }
+      exportLexerState() {
+        return this.currIdx;
+      }
+      importLexerState(newState2) {
+        this.currIdx = newState2;
+      }
+      resetLexerState() {
+        this.currIdx = -1;
+      }
+      moveToTerminatedState() {
+        this.currIdx = this.tokVector.length - 1;
+      }
+      getLexerPosition() {
+        return this.exportLexerState();
+      }
+    };
   }
-  set input(newInput) {
-    if (this.selfAnalysisDone !== true) {
-      throw Error(`Missing <performSelfAnalysis> invocation at the end of the Parser's constructor.`);
-    }
-    this.reset();
-    this.tokVector = newInput;
-    this.tokVectorLength = newInput.length;
-  }
-  get input() {
-    return this.tokVector;
-  }
-  // skips a token and returns the next token
-  SKIP_TOKEN() {
-    if (this.currIdx <= this.tokVector.length - 2) {
-      this.consumeToken();
-      return this.LA(1);
-    } else {
-      return END_OF_FILE;
-    }
-  }
-  // Lexer (accessing Token vector) related methods which can be overridden to implement lazy lexers
-  // or lexers dependent on parser context.
-  LA(howMuch) {
-    const soughtIdx = this.currIdx + howMuch;
-    if (soughtIdx < 0 || this.tokVectorLength <= soughtIdx) {
-      return END_OF_FILE;
-    } else {
-      return this.tokVector[soughtIdx];
-    }
-  }
-  consumeToken() {
-    this.currIdx++;
-  }
-  exportLexerState() {
-    return this.currIdx;
-  }
-  importLexerState(newState2) {
-    this.currIdx = newState2;
-  }
-  resetLexerState() {
-    this.currIdx = -1;
-  }
-  moveToTerminatedState() {
-    this.currIdx = this.tokVector.length - 1;
-  }
-  getLexerPosition() {
-    return this.exportLexerState();
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/recognizer_api.js
-var RecognizerApi = class {
-  ACTION(impl) {
-    return impl.call(this);
-  }
-  consume(idx, tokType, options) {
-    return this.consumeInternal(tokType, idx, options);
-  }
-  subrule(idx, ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, idx, options);
-  }
-  option(idx, actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, idx);
-  }
-  or(idx, altsOrOpts) {
-    return this.orInternal(altsOrOpts, idx);
-  }
-  many(idx, actionORMethodDef) {
-    return this.manyInternal(idx, actionORMethodDef);
-  }
-  atLeastOne(idx, actionORMethodDef) {
-    return this.atLeastOneInternal(idx, actionORMethodDef);
-  }
-  CONSUME(tokType, options) {
-    return this.consumeInternal(tokType, 0, options);
-  }
-  CONSUME1(tokType, options) {
-    return this.consumeInternal(tokType, 1, options);
-  }
-  CONSUME2(tokType, options) {
-    return this.consumeInternal(tokType, 2, options);
-  }
-  CONSUME3(tokType, options) {
-    return this.consumeInternal(tokType, 3, options);
-  }
-  CONSUME4(tokType, options) {
-    return this.consumeInternal(tokType, 4, options);
-  }
-  CONSUME5(tokType, options) {
-    return this.consumeInternal(tokType, 5, options);
-  }
-  CONSUME6(tokType, options) {
-    return this.consumeInternal(tokType, 6, options);
-  }
-  CONSUME7(tokType, options) {
-    return this.consumeInternal(tokType, 7, options);
-  }
-  CONSUME8(tokType, options) {
-    return this.consumeInternal(tokType, 8, options);
-  }
-  CONSUME9(tokType, options) {
-    return this.consumeInternal(tokType, 9, options);
-  }
-  SUBRULE(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 0, options);
-  }
-  SUBRULE1(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 1, options);
-  }
-  SUBRULE2(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 2, options);
-  }
-  SUBRULE3(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 3, options);
-  }
-  SUBRULE4(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 4, options);
-  }
-  SUBRULE5(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 5, options);
-  }
-  SUBRULE6(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 6, options);
-  }
-  SUBRULE7(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 7, options);
-  }
-  SUBRULE8(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 8, options);
-  }
-  SUBRULE9(ruleToCall, options) {
-    return this.subruleInternal(ruleToCall, 9, options);
-  }
-  OPTION(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 0);
-  }
-  OPTION1(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 1);
-  }
-  OPTION2(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 2);
-  }
-  OPTION3(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 3);
-  }
-  OPTION4(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 4);
-  }
-  OPTION5(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 5);
-  }
-  OPTION6(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 6);
-  }
-  OPTION7(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 7);
-  }
-  OPTION8(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 8);
-  }
-  OPTION9(actionORMethodDef) {
-    return this.optionInternal(actionORMethodDef, 9);
-  }
-  OR(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 0);
-  }
-  OR1(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 1);
-  }
-  OR2(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 2);
-  }
-  OR3(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 3);
-  }
-  OR4(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 4);
-  }
-  OR5(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 5);
-  }
-  OR6(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 6);
-  }
-  OR7(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 7);
-  }
-  OR8(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 8);
-  }
-  OR9(altsOrOpts) {
-    return this.orInternal(altsOrOpts, 9);
-  }
-  MANY(actionORMethodDef) {
-    this.manyInternal(0, actionORMethodDef);
-  }
-  MANY1(actionORMethodDef) {
-    this.manyInternal(1, actionORMethodDef);
-  }
-  MANY2(actionORMethodDef) {
-    this.manyInternal(2, actionORMethodDef);
-  }
-  MANY3(actionORMethodDef) {
-    this.manyInternal(3, actionORMethodDef);
-  }
-  MANY4(actionORMethodDef) {
-    this.manyInternal(4, actionORMethodDef);
-  }
-  MANY5(actionORMethodDef) {
-    this.manyInternal(5, actionORMethodDef);
-  }
-  MANY6(actionORMethodDef) {
-    this.manyInternal(6, actionORMethodDef);
-  }
-  MANY7(actionORMethodDef) {
-    this.manyInternal(7, actionORMethodDef);
-  }
-  MANY8(actionORMethodDef) {
-    this.manyInternal(8, actionORMethodDef);
-  }
-  MANY9(actionORMethodDef) {
-    this.manyInternal(9, actionORMethodDef);
-  }
-  MANY_SEP(options) {
-    this.manySepFirstInternal(0, options);
-  }
-  MANY_SEP1(options) {
-    this.manySepFirstInternal(1, options);
-  }
-  MANY_SEP2(options) {
-    this.manySepFirstInternal(2, options);
-  }
-  MANY_SEP3(options) {
-    this.manySepFirstInternal(3, options);
-  }
-  MANY_SEP4(options) {
-    this.manySepFirstInternal(4, options);
-  }
-  MANY_SEP5(options) {
-    this.manySepFirstInternal(5, options);
-  }
-  MANY_SEP6(options) {
-    this.manySepFirstInternal(6, options);
-  }
-  MANY_SEP7(options) {
-    this.manySepFirstInternal(7, options);
-  }
-  MANY_SEP8(options) {
-    this.manySepFirstInternal(8, options);
-  }
-  MANY_SEP9(options) {
-    this.manySepFirstInternal(9, options);
-  }
-  AT_LEAST_ONE(actionORMethodDef) {
-    this.atLeastOneInternal(0, actionORMethodDef);
-  }
-  AT_LEAST_ONE1(actionORMethodDef) {
-    return this.atLeastOneInternal(1, actionORMethodDef);
-  }
-  AT_LEAST_ONE2(actionORMethodDef) {
-    this.atLeastOneInternal(2, actionORMethodDef);
-  }
-  AT_LEAST_ONE3(actionORMethodDef) {
-    this.atLeastOneInternal(3, actionORMethodDef);
-  }
-  AT_LEAST_ONE4(actionORMethodDef) {
-    this.atLeastOneInternal(4, actionORMethodDef);
-  }
-  AT_LEAST_ONE5(actionORMethodDef) {
-    this.atLeastOneInternal(5, actionORMethodDef);
-  }
-  AT_LEAST_ONE6(actionORMethodDef) {
-    this.atLeastOneInternal(6, actionORMethodDef);
-  }
-  AT_LEAST_ONE7(actionORMethodDef) {
-    this.atLeastOneInternal(7, actionORMethodDef);
-  }
-  AT_LEAST_ONE8(actionORMethodDef) {
-    this.atLeastOneInternal(8, actionORMethodDef);
-  }
-  AT_LEAST_ONE9(actionORMethodDef) {
-    this.atLeastOneInternal(9, actionORMethodDef);
-  }
-  AT_LEAST_ONE_SEP(options) {
-    this.atLeastOneSepFirstInternal(0, options);
-  }
-  AT_LEAST_ONE_SEP1(options) {
-    this.atLeastOneSepFirstInternal(1, options);
-  }
-  AT_LEAST_ONE_SEP2(options) {
-    this.atLeastOneSepFirstInternal(2, options);
-  }
-  AT_LEAST_ONE_SEP3(options) {
-    this.atLeastOneSepFirstInternal(3, options);
-  }
-  AT_LEAST_ONE_SEP4(options) {
-    this.atLeastOneSepFirstInternal(4, options);
-  }
-  AT_LEAST_ONE_SEP5(options) {
-    this.atLeastOneSepFirstInternal(5, options);
-  }
-  AT_LEAST_ONE_SEP6(options) {
-    this.atLeastOneSepFirstInternal(6, options);
-  }
-  AT_LEAST_ONE_SEP7(options) {
-    this.atLeastOneSepFirstInternal(7, options);
-  }
-  AT_LEAST_ONE_SEP8(options) {
-    this.atLeastOneSepFirstInternal(8, options);
-  }
-  AT_LEAST_ONE_SEP9(options) {
-    this.atLeastOneSepFirstInternal(9, options);
-  }
-  RULE(name, implementation, config = DEFAULT_RULE_CONFIG) {
-    if (includes_default(this.definedRulesNames, name)) {
-      const errMsg = defaultGrammarValidatorErrorProvider.buildDuplicateRuleNameError({
-        topLevelRule: name,
-        grammarName: this.className
-      });
-      const error = {
-        message: errMsg,
-        type: ParserDefinitionErrorType.DUPLICATE_RULE_NAME,
-        ruleName: name
-      };
-      this.definitionErrors.push(error);
-    }
-    this.definedRulesNames.push(name);
-    const ruleImplementation = this.defineRule(name, implementation, config);
-    this[name] = ruleImplementation;
-    return ruleImplementation;
-  }
-  OVERRIDE_RULE(name, impl, config = DEFAULT_RULE_CONFIG) {
-    const ruleErrors = validateRuleIsOverridden(name, this.definedRulesNames, this.className);
-    this.definitionErrors = this.definitionErrors.concat(ruleErrors);
-    const ruleImplementation = this.defineRule(name, impl, config);
-    this[name] = ruleImplementation;
-    return ruleImplementation;
-  }
-  BACKTRACK(grammarRule, args) {
-    return function() {
-      this.isBackTrackingStack.push(1);
-      const orgState = this.saveRecogState();
-      try {
-        grammarRule.apply(this, args);
-        return true;
-      } catch (e) {
+var RecognizerApi;
+var init_recognizer_api = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/recognizer_api.js"() {
+    init_lodash();
+    init_exceptions_public();
+    init_parser();
+    init_errors_public();
+    init_checks();
+    init_api2();
+    RecognizerApi = class {
+      ACTION(impl) {
+        return impl.call(this);
+      }
+      consume(idx, tokType, options) {
+        return this.consumeInternal(tokType, idx, options);
+      }
+      subrule(idx, ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, idx, options);
+      }
+      option(idx, actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, idx);
+      }
+      or(idx, altsOrOpts) {
+        return this.orInternal(altsOrOpts, idx);
+      }
+      many(idx, actionORMethodDef) {
+        return this.manyInternal(idx, actionORMethodDef);
+      }
+      atLeastOne(idx, actionORMethodDef) {
+        return this.atLeastOneInternal(idx, actionORMethodDef);
+      }
+      CONSUME(tokType, options) {
+        return this.consumeInternal(tokType, 0, options);
+      }
+      CONSUME1(tokType, options) {
+        return this.consumeInternal(tokType, 1, options);
+      }
+      CONSUME2(tokType, options) {
+        return this.consumeInternal(tokType, 2, options);
+      }
+      CONSUME3(tokType, options) {
+        return this.consumeInternal(tokType, 3, options);
+      }
+      CONSUME4(tokType, options) {
+        return this.consumeInternal(tokType, 4, options);
+      }
+      CONSUME5(tokType, options) {
+        return this.consumeInternal(tokType, 5, options);
+      }
+      CONSUME6(tokType, options) {
+        return this.consumeInternal(tokType, 6, options);
+      }
+      CONSUME7(tokType, options) {
+        return this.consumeInternal(tokType, 7, options);
+      }
+      CONSUME8(tokType, options) {
+        return this.consumeInternal(tokType, 8, options);
+      }
+      CONSUME9(tokType, options) {
+        return this.consumeInternal(tokType, 9, options);
+      }
+      SUBRULE(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 0, options);
+      }
+      SUBRULE1(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 1, options);
+      }
+      SUBRULE2(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 2, options);
+      }
+      SUBRULE3(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 3, options);
+      }
+      SUBRULE4(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 4, options);
+      }
+      SUBRULE5(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 5, options);
+      }
+      SUBRULE6(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 6, options);
+      }
+      SUBRULE7(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 7, options);
+      }
+      SUBRULE8(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 8, options);
+      }
+      SUBRULE9(ruleToCall, options) {
+        return this.subruleInternal(ruleToCall, 9, options);
+      }
+      OPTION(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 0);
+      }
+      OPTION1(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 1);
+      }
+      OPTION2(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 2);
+      }
+      OPTION3(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 3);
+      }
+      OPTION4(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 4);
+      }
+      OPTION5(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 5);
+      }
+      OPTION6(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 6);
+      }
+      OPTION7(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 7);
+      }
+      OPTION8(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 8);
+      }
+      OPTION9(actionORMethodDef) {
+        return this.optionInternal(actionORMethodDef, 9);
+      }
+      OR(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 0);
+      }
+      OR1(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 1);
+      }
+      OR2(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 2);
+      }
+      OR3(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 3);
+      }
+      OR4(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 4);
+      }
+      OR5(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 5);
+      }
+      OR6(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 6);
+      }
+      OR7(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 7);
+      }
+      OR8(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 8);
+      }
+      OR9(altsOrOpts) {
+        return this.orInternal(altsOrOpts, 9);
+      }
+      MANY(actionORMethodDef) {
+        this.manyInternal(0, actionORMethodDef);
+      }
+      MANY1(actionORMethodDef) {
+        this.manyInternal(1, actionORMethodDef);
+      }
+      MANY2(actionORMethodDef) {
+        this.manyInternal(2, actionORMethodDef);
+      }
+      MANY3(actionORMethodDef) {
+        this.manyInternal(3, actionORMethodDef);
+      }
+      MANY4(actionORMethodDef) {
+        this.manyInternal(4, actionORMethodDef);
+      }
+      MANY5(actionORMethodDef) {
+        this.manyInternal(5, actionORMethodDef);
+      }
+      MANY6(actionORMethodDef) {
+        this.manyInternal(6, actionORMethodDef);
+      }
+      MANY7(actionORMethodDef) {
+        this.manyInternal(7, actionORMethodDef);
+      }
+      MANY8(actionORMethodDef) {
+        this.manyInternal(8, actionORMethodDef);
+      }
+      MANY9(actionORMethodDef) {
+        this.manyInternal(9, actionORMethodDef);
+      }
+      MANY_SEP(options) {
+        this.manySepFirstInternal(0, options);
+      }
+      MANY_SEP1(options) {
+        this.manySepFirstInternal(1, options);
+      }
+      MANY_SEP2(options) {
+        this.manySepFirstInternal(2, options);
+      }
+      MANY_SEP3(options) {
+        this.manySepFirstInternal(3, options);
+      }
+      MANY_SEP4(options) {
+        this.manySepFirstInternal(4, options);
+      }
+      MANY_SEP5(options) {
+        this.manySepFirstInternal(5, options);
+      }
+      MANY_SEP6(options) {
+        this.manySepFirstInternal(6, options);
+      }
+      MANY_SEP7(options) {
+        this.manySepFirstInternal(7, options);
+      }
+      MANY_SEP8(options) {
+        this.manySepFirstInternal(8, options);
+      }
+      MANY_SEP9(options) {
+        this.manySepFirstInternal(9, options);
+      }
+      AT_LEAST_ONE(actionORMethodDef) {
+        this.atLeastOneInternal(0, actionORMethodDef);
+      }
+      AT_LEAST_ONE1(actionORMethodDef) {
+        return this.atLeastOneInternal(1, actionORMethodDef);
+      }
+      AT_LEAST_ONE2(actionORMethodDef) {
+        this.atLeastOneInternal(2, actionORMethodDef);
+      }
+      AT_LEAST_ONE3(actionORMethodDef) {
+        this.atLeastOneInternal(3, actionORMethodDef);
+      }
+      AT_LEAST_ONE4(actionORMethodDef) {
+        this.atLeastOneInternal(4, actionORMethodDef);
+      }
+      AT_LEAST_ONE5(actionORMethodDef) {
+        this.atLeastOneInternal(5, actionORMethodDef);
+      }
+      AT_LEAST_ONE6(actionORMethodDef) {
+        this.atLeastOneInternal(6, actionORMethodDef);
+      }
+      AT_LEAST_ONE7(actionORMethodDef) {
+        this.atLeastOneInternal(7, actionORMethodDef);
+      }
+      AT_LEAST_ONE8(actionORMethodDef) {
+        this.atLeastOneInternal(8, actionORMethodDef);
+      }
+      AT_LEAST_ONE9(actionORMethodDef) {
+        this.atLeastOneInternal(9, actionORMethodDef);
+      }
+      AT_LEAST_ONE_SEP(options) {
+        this.atLeastOneSepFirstInternal(0, options);
+      }
+      AT_LEAST_ONE_SEP1(options) {
+        this.atLeastOneSepFirstInternal(1, options);
+      }
+      AT_LEAST_ONE_SEP2(options) {
+        this.atLeastOneSepFirstInternal(2, options);
+      }
+      AT_LEAST_ONE_SEP3(options) {
+        this.atLeastOneSepFirstInternal(3, options);
+      }
+      AT_LEAST_ONE_SEP4(options) {
+        this.atLeastOneSepFirstInternal(4, options);
+      }
+      AT_LEAST_ONE_SEP5(options) {
+        this.atLeastOneSepFirstInternal(5, options);
+      }
+      AT_LEAST_ONE_SEP6(options) {
+        this.atLeastOneSepFirstInternal(6, options);
+      }
+      AT_LEAST_ONE_SEP7(options) {
+        this.atLeastOneSepFirstInternal(7, options);
+      }
+      AT_LEAST_ONE_SEP8(options) {
+        this.atLeastOneSepFirstInternal(8, options);
+      }
+      AT_LEAST_ONE_SEP9(options) {
+        this.atLeastOneSepFirstInternal(9, options);
+      }
+      RULE(name, implementation, config = DEFAULT_RULE_CONFIG) {
+        if (includes_default(this.definedRulesNames, name)) {
+          const errMsg = defaultGrammarValidatorErrorProvider.buildDuplicateRuleNameError({
+            topLevelRule: name,
+            grammarName: this.className
+          });
+          const error = {
+            message: errMsg,
+            type: ParserDefinitionErrorType.DUPLICATE_RULE_NAME,
+            ruleName: name
+          };
+          this.definitionErrors.push(error);
+        }
+        this.definedRulesNames.push(name);
+        const ruleImplementation = this.defineRule(name, implementation, config);
+        this[name] = ruleImplementation;
+        return ruleImplementation;
+      }
+      OVERRIDE_RULE(name, impl, config = DEFAULT_RULE_CONFIG) {
+        const ruleErrors = validateRuleIsOverridden(name, this.definedRulesNames, this.className);
+        this.definitionErrors = this.definitionErrors.concat(ruleErrors);
+        const ruleImplementation = this.defineRule(name, impl, config);
+        this[name] = ruleImplementation;
+        return ruleImplementation;
+      }
+      BACKTRACK(grammarRule, args) {
+        return function() {
+          this.isBackTrackingStack.push(1);
+          const orgState = this.saveRecogState();
+          try {
+            grammarRule.apply(this, args);
+            return true;
+          } catch (e) {
+            if (isRecognitionException(e)) {
+              return false;
+            } else {
+              throw e;
+            }
+          } finally {
+            this.reloadRecogState(orgState);
+            this.isBackTrackingStack.pop();
+          }
+        };
+      }
+      // GAST export APIs
+      getGAstProductions() {
+        return this.gastProductionsCache;
+      }
+      getSerializedGastProductions() {
+        return serializeGrammar(values_default(this.gastProductionsCache));
+      }
+    };
+  }
+});
+
+// node_modules/chevrotain/lib/src/parse/parser/traits/recognizer_engine.js
+var RecognizerEngine;
+var init_recognizer_engine = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/recognizer_engine.js"() {
+    init_lodash();
+    init_keys2();
+    init_exceptions_public();
+    init_lookahead();
+    init_interpreter();
+    init_parser();
+    init_recoverable();
+    init_tokens_public();
+    init_tokens();
+    RecognizerEngine = class {
+      initRecognizerEngine(tokenVocabulary, config) {
+        this.className = this.constructor.name;
+        this.shortRuleNameToFull = {};
+        this.fullRuleNameToShort = {};
+        this.ruleShortNameIdx = 256;
+        this.tokenMatcher = tokenStructuredMatcherNoCategories;
+        this.subruleIdx = 0;
+        this.definedRulesNames = [];
+        this.tokensMap = {};
+        this.isBackTrackingStack = [];
+        this.RULE_STACK = [];
+        this.RULE_OCCURRENCE_STACK = [];
+        this.gastProductionsCache = {};
+        if (has_default(config, "serializedGrammar")) {
+          throw Error("The Parser's configuration can no longer contain a <serializedGrammar> property.\n	See: https://chevrotain.io/docs/changes/BREAKING_CHANGES.html#_6-0-0\n	For Further details.");
+        }
+        if (isArray_default(tokenVocabulary)) {
+          if (isEmpty_default(tokenVocabulary)) {
+            throw Error("A Token Vocabulary cannot be empty.\n	Note that the first argument for the parser constructor\n	is no longer a Token vector (since v4.0).");
+          }
+          if (typeof tokenVocabulary[0].startOffset === "number") {
+            throw Error("The Parser constructor no longer accepts a token vector as the first argument.\n	See: https://chevrotain.io/docs/changes/BREAKING_CHANGES.html#_4-0-0\n	For Further details.");
+          }
+        }
+        if (isArray_default(tokenVocabulary)) {
+          this.tokensMap = reduce_default(tokenVocabulary, (acc, tokType) => {
+            acc[tokType.name] = tokType;
+            return acc;
+          }, {});
+        } else if (has_default(tokenVocabulary, "modes") && every_default(flatten_default(values_default(tokenVocabulary.modes)), isTokenType)) {
+          const allTokenTypes2 = flatten_default(values_default(tokenVocabulary.modes));
+          const uniqueTokens = uniq_default(allTokenTypes2);
+          this.tokensMap = reduce_default(uniqueTokens, (acc, tokType) => {
+            acc[tokType.name] = tokType;
+            return acc;
+          }, {});
+        } else if (isObject_default(tokenVocabulary)) {
+          this.tokensMap = clone_default(tokenVocabulary);
+        } else {
+          throw new Error("<tokensDictionary> argument must be An Array of Token constructors, A dictionary of Token constructors or an IMultiModeLexerDefinition");
+        }
+        this.tokensMap["EOF"] = EOF;
+        const allTokenTypes = has_default(tokenVocabulary, "modes") ? flatten_default(values_default(tokenVocabulary.modes)) : values_default(tokenVocabulary);
+        const noTokenCategoriesUsed = every_default(allTokenTypes, (tokenConstructor) => isEmpty_default(tokenConstructor.categoryMatches));
+        this.tokenMatcher = noTokenCategoriesUsed ? tokenStructuredMatcherNoCategories : tokenStructuredMatcher;
+        augmentTokenTypes(values_default(this.tokensMap));
+      }
+      defineRule(ruleName, impl, config) {
+        if (this.selfAnalysisDone) {
+          throw Error(`Grammar rule <${ruleName}> may not be defined after the 'performSelfAnalysis' method has been called'
+Make sure that all grammar rule definitions are done before 'performSelfAnalysis' is called.`);
+        }
+        const resyncEnabled = has_default(config, "resyncEnabled") ? config.resyncEnabled : DEFAULT_RULE_CONFIG.resyncEnabled;
+        const recoveryValueFunc = has_default(config, "recoveryValueFunc") ? config.recoveryValueFunc : DEFAULT_RULE_CONFIG.recoveryValueFunc;
+        const shortName = this.ruleShortNameIdx << BITS_FOR_METHOD_TYPE + BITS_FOR_OCCURRENCE_IDX;
+        this.ruleShortNameIdx++;
+        this.shortRuleNameToFull[shortName] = ruleName;
+        this.fullRuleNameToShort[ruleName] = shortName;
+        let invokeRuleWithTry;
+        if (this.outputCst === true) {
+          invokeRuleWithTry = function invokeRuleWithTry2(...args) {
+            try {
+              this.ruleInvocationStateUpdate(shortName, ruleName, this.subruleIdx);
+              impl.apply(this, args);
+              const cst = this.CST_STACK[this.CST_STACK.length - 1];
+              this.cstPostRule(cst);
+              return cst;
+            } catch (e) {
+              return this.invokeRuleCatch(e, resyncEnabled, recoveryValueFunc);
+            } finally {
+              this.ruleFinallyStateUpdate();
+            }
+          };
+        } else {
+          invokeRuleWithTry = function invokeRuleWithTryCst(...args) {
+            try {
+              this.ruleInvocationStateUpdate(shortName, ruleName, this.subruleIdx);
+              return impl.apply(this, args);
+            } catch (e) {
+              return this.invokeRuleCatch(e, resyncEnabled, recoveryValueFunc);
+            } finally {
+              this.ruleFinallyStateUpdate();
+            }
+          };
+        }
+        const wrappedGrammarRule = Object.assign(invokeRuleWithTry, { ruleName, originalGrammarAction: impl });
+        return wrappedGrammarRule;
+      }
+      invokeRuleCatch(e, resyncEnabledConfig, recoveryValueFunc) {
+        const isFirstInvokedRule = this.RULE_STACK.length === 1;
+        const reSyncEnabled = resyncEnabledConfig && !this.isBackTracking() && this.recoveryEnabled;
         if (isRecognitionException(e)) {
-          return false;
+          const recogError = e;
+          if (reSyncEnabled) {
+            const reSyncTokType = this.findReSyncTokenType();
+            if (this.isInCurrentRuleReSyncSet(reSyncTokType)) {
+              recogError.resyncedTokens = this.reSyncTo(reSyncTokType);
+              if (this.outputCst) {
+                const partialCstResult = this.CST_STACK[this.CST_STACK.length - 1];
+                partialCstResult.recoveredNode = true;
+                return partialCstResult;
+              } else {
+                return recoveryValueFunc(e);
+              }
+            } else {
+              if (this.outputCst) {
+                const partialCstResult = this.CST_STACK[this.CST_STACK.length - 1];
+                partialCstResult.recoveredNode = true;
+                recogError.partialCstResult = partialCstResult;
+              }
+              throw recogError;
+            }
+          } else if (isFirstInvokedRule) {
+            this.moveToTerminatedState();
+            return recoveryValueFunc(e);
+          } else {
+            throw recogError;
+          }
         } else {
           throw e;
         }
-      } finally {
-        this.reloadRecogState(orgState);
-        this.isBackTrackingStack.pop();
       }
-    };
-  }
-  // GAST export APIs
-  getGAstProductions() {
-    return this.gastProductionsCache;
-  }
-  getSerializedGastProductions() {
-    return serializeGrammar(values_default(this.gastProductionsCache));
-  }
-};
-
-// node_modules/chevrotain/lib/src/parse/parser/traits/recognizer_engine.js
-var RecognizerEngine = class {
-  initRecognizerEngine(tokenVocabulary, config) {
-    this.className = this.constructor.name;
-    this.shortRuleNameToFull = {};
-    this.fullRuleNameToShort = {};
-    this.ruleShortNameIdx = 256;
-    this.tokenMatcher = tokenStructuredMatcherNoCategories;
-    this.subruleIdx = 0;
-    this.definedRulesNames = [];
-    this.tokensMap = {};
-    this.isBackTrackingStack = [];
-    this.RULE_STACK = [];
-    this.RULE_OCCURRENCE_STACK = [];
-    this.gastProductionsCache = {};
-    if (has_default(config, "serializedGrammar")) {
-      throw Error("The Parser's configuration can no longer contain a <serializedGrammar> property.\n	See: https://chevrotain.io/docs/changes/BREAKING_CHANGES.html#_6-0-0\n	For Further details.");
-    }
-    if (isArray_default(tokenVocabulary)) {
-      if (isEmpty_default(tokenVocabulary)) {
-        throw Error("A Token Vocabulary cannot be empty.\n	Note that the first argument for the parser constructor\n	is no longer a Token vector (since v4.0).");
+      // Implementation of parsing DSL
+      optionInternal(actionORMethodDef, occurrence) {
+        const key = this.getKeyForAutomaticLookahead(OPTION_IDX, occurrence);
+        return this.optionInternalLogic(actionORMethodDef, occurrence, key);
       }
-      if (typeof tokenVocabulary[0].startOffset === "number") {
-        throw Error("The Parser constructor no longer accepts a token vector as the first argument.\n	See: https://chevrotain.io/docs/changes/BREAKING_CHANGES.html#_4-0-0\n	For Further details.");
-      }
-    }
-    if (isArray_default(tokenVocabulary)) {
-      this.tokensMap = reduce_default(tokenVocabulary, (acc, tokType) => {
-        acc[tokType.name] = tokType;
-        return acc;
-      }, {});
-    } else if (has_default(tokenVocabulary, "modes") && every_default(flatten_default(values_default(tokenVocabulary.modes)), isTokenType)) {
-      const allTokenTypes2 = flatten_default(values_default(tokenVocabulary.modes));
-      const uniqueTokens = uniq_default(allTokenTypes2);
-      this.tokensMap = reduce_default(uniqueTokens, (acc, tokType) => {
-        acc[tokType.name] = tokType;
-        return acc;
-      }, {});
-    } else if (isObject_default(tokenVocabulary)) {
-      this.tokensMap = clone_default(tokenVocabulary);
-    } else {
-      throw new Error("<tokensDictionary> argument must be An Array of Token constructors, A dictionary of Token constructors or an IMultiModeLexerDefinition");
-    }
-    this.tokensMap["EOF"] = EOF;
-    const allTokenTypes = has_default(tokenVocabulary, "modes") ? flatten_default(values_default(tokenVocabulary.modes)) : values_default(tokenVocabulary);
-    const noTokenCategoriesUsed = every_default(allTokenTypes, (tokenConstructor) => isEmpty_default(tokenConstructor.categoryMatches));
-    this.tokenMatcher = noTokenCategoriesUsed ? tokenStructuredMatcherNoCategories : tokenStructuredMatcher;
-    augmentTokenTypes(values_default(this.tokensMap));
-  }
-  defineRule(ruleName, impl, config) {
-    if (this.selfAnalysisDone) {
-      throw Error(`Grammar rule <${ruleName}> may not be defined after the 'performSelfAnalysis' method has been called'
-Make sure that all grammar rule definitions are done before 'performSelfAnalysis' is called.`);
-    }
-    const resyncEnabled = has_default(config, "resyncEnabled") ? config.resyncEnabled : DEFAULT_RULE_CONFIG.resyncEnabled;
-    const recoveryValueFunc = has_default(config, "recoveryValueFunc") ? config.recoveryValueFunc : DEFAULT_RULE_CONFIG.recoveryValueFunc;
-    const shortName = this.ruleShortNameIdx << BITS_FOR_METHOD_TYPE + BITS_FOR_OCCURRENCE_IDX;
-    this.ruleShortNameIdx++;
-    this.shortRuleNameToFull[shortName] = ruleName;
-    this.fullRuleNameToShort[ruleName] = shortName;
-    let invokeRuleWithTry;
-    if (this.outputCst === true) {
-      invokeRuleWithTry = function invokeRuleWithTry2(...args) {
-        try {
-          this.ruleInvocationStateUpdate(shortName, ruleName, this.subruleIdx);
-          impl.apply(this, args);
-          const cst = this.CST_STACK[this.CST_STACK.length - 1];
-          this.cstPostRule(cst);
-          return cst;
-        } catch (e) {
-          return this.invokeRuleCatch(e, resyncEnabled, recoveryValueFunc);
-        } finally {
-          this.ruleFinallyStateUpdate();
+      optionInternalLogic(actionORMethodDef, occurrence, key) {
+        let lookAheadFunc = this.getLaFuncFromCache(key);
+        let action;
+        if (typeof actionORMethodDef !== "function") {
+          action = actionORMethodDef.DEF;
+          const predicate = actionORMethodDef.GATE;
+          if (predicate !== void 0) {
+            const orgLookaheadFunction = lookAheadFunc;
+            lookAheadFunc = () => {
+              return predicate.call(this) && orgLookaheadFunction.call(this);
+            };
+          }
+        } else {
+          action = actionORMethodDef;
         }
-      };
-    } else {
-      invokeRuleWithTry = function invokeRuleWithTryCst(...args) {
-        try {
-          this.ruleInvocationStateUpdate(shortName, ruleName, this.subruleIdx);
-          return impl.apply(this, args);
-        } catch (e) {
-          return this.invokeRuleCatch(e, resyncEnabled, recoveryValueFunc);
-        } finally {
-          this.ruleFinallyStateUpdate();
+        if (lookAheadFunc.call(this) === true) {
+          return action.call(this);
         }
-      };
-    }
-    const wrappedGrammarRule = Object.assign(invokeRuleWithTry, { ruleName, originalGrammarAction: impl });
-    return wrappedGrammarRule;
-  }
-  invokeRuleCatch(e, resyncEnabledConfig, recoveryValueFunc) {
-    const isFirstInvokedRule = this.RULE_STACK.length === 1;
-    const reSyncEnabled = resyncEnabledConfig && !this.isBackTracking() && this.recoveryEnabled;
-    if (isRecognitionException(e)) {
-      const recogError = e;
-      if (reSyncEnabled) {
-        const reSyncTokType = this.findReSyncTokenType();
-        if (this.isInCurrentRuleReSyncSet(reSyncTokType)) {
-          recogError.resyncedTokens = this.reSyncTo(reSyncTokType);
-          if (this.outputCst) {
-            const partialCstResult = this.CST_STACK[this.CST_STACK.length - 1];
-            partialCstResult.recoveredNode = true;
-            return partialCstResult;
+        return void 0;
+      }
+      atLeastOneInternal(prodOccurrence, actionORMethodDef) {
+        const laKey = this.getKeyForAutomaticLookahead(AT_LEAST_ONE_IDX, prodOccurrence);
+        return this.atLeastOneInternalLogic(prodOccurrence, actionORMethodDef, laKey);
+      }
+      atLeastOneInternalLogic(prodOccurrence, actionORMethodDef, key) {
+        let lookAheadFunc = this.getLaFuncFromCache(key);
+        let action;
+        if (typeof actionORMethodDef !== "function") {
+          action = actionORMethodDef.DEF;
+          const predicate = actionORMethodDef.GATE;
+          if (predicate !== void 0) {
+            const orgLookaheadFunction = lookAheadFunc;
+            lookAheadFunc = () => {
+              return predicate.call(this) && orgLookaheadFunction.call(this);
+            };
+          }
+        } else {
+          action = actionORMethodDef;
+        }
+        if (lookAheadFunc.call(this) === true) {
+          let notStuck = this.doSingleRepetition(action);
+          while (lookAheadFunc.call(this) === true && notStuck === true) {
+            notStuck = this.doSingleRepetition(action);
+          }
+        } else {
+          throw this.raiseEarlyExitException(prodOccurrence, PROD_TYPE.REPETITION_MANDATORY, actionORMethodDef.ERR_MSG);
+        }
+        this.attemptInRepetitionRecovery(this.atLeastOneInternal, [prodOccurrence, actionORMethodDef], lookAheadFunc, AT_LEAST_ONE_IDX, prodOccurrence, NextTerminalAfterAtLeastOneWalker);
+      }
+      atLeastOneSepFirstInternal(prodOccurrence, options) {
+        const laKey = this.getKeyForAutomaticLookahead(AT_LEAST_ONE_SEP_IDX, prodOccurrence);
+        this.atLeastOneSepFirstInternalLogic(prodOccurrence, options, laKey);
+      }
+      atLeastOneSepFirstInternalLogic(prodOccurrence, options, key) {
+        const action = options.DEF;
+        const separator = options.SEP;
+        const firstIterationLookaheadFunc = this.getLaFuncFromCache(key);
+        if (firstIterationLookaheadFunc.call(this) === true) {
+          action.call(this);
+          const separatorLookAheadFunc = () => {
+            return this.tokenMatcher(this.LA(1), separator);
+          };
+          while (this.tokenMatcher(this.LA(1), separator) === true) {
+            this.CONSUME(separator);
+            action.call(this);
+          }
+          this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
+            prodOccurrence,
+            separator,
+            separatorLookAheadFunc,
+            action,
+            NextTerminalAfterAtLeastOneSepWalker
+          ], separatorLookAheadFunc, AT_LEAST_ONE_SEP_IDX, prodOccurrence, NextTerminalAfterAtLeastOneSepWalker);
+        } else {
+          throw this.raiseEarlyExitException(prodOccurrence, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR, options.ERR_MSG);
+        }
+      }
+      manyInternal(prodOccurrence, actionORMethodDef) {
+        const laKey = this.getKeyForAutomaticLookahead(MANY_IDX, prodOccurrence);
+        return this.manyInternalLogic(prodOccurrence, actionORMethodDef, laKey);
+      }
+      manyInternalLogic(prodOccurrence, actionORMethodDef, key) {
+        let lookaheadFunction = this.getLaFuncFromCache(key);
+        let action;
+        if (typeof actionORMethodDef !== "function") {
+          action = actionORMethodDef.DEF;
+          const predicate = actionORMethodDef.GATE;
+          if (predicate !== void 0) {
+            const orgLookaheadFunction = lookaheadFunction;
+            lookaheadFunction = () => {
+              return predicate.call(this) && orgLookaheadFunction.call(this);
+            };
+          }
+        } else {
+          action = actionORMethodDef;
+        }
+        let notStuck = true;
+        while (lookaheadFunction.call(this) === true && notStuck === true) {
+          notStuck = this.doSingleRepetition(action);
+        }
+        this.attemptInRepetitionRecovery(
+          this.manyInternal,
+          [prodOccurrence, actionORMethodDef],
+          lookaheadFunction,
+          MANY_IDX,
+          prodOccurrence,
+          NextTerminalAfterManyWalker,
+          // The notStuck parameter is only relevant when "attemptInRepetitionRecovery"
+          // is invoked from manyInternal, in the MANY_SEP case and AT_LEAST_ONE[_SEP]
+          // An infinite loop cannot occur as:
+          // - Either the lookahead is guaranteed to consume something (Single Token Separator)
+          // - AT_LEAST_ONE by definition is guaranteed to consume something (or error out).
+          notStuck
+        );
+      }
+      manySepFirstInternal(prodOccurrence, options) {
+        const laKey = this.getKeyForAutomaticLookahead(MANY_SEP_IDX, prodOccurrence);
+        this.manySepFirstInternalLogic(prodOccurrence, options, laKey);
+      }
+      manySepFirstInternalLogic(prodOccurrence, options, key) {
+        const action = options.DEF;
+        const separator = options.SEP;
+        const firstIterationLaFunc = this.getLaFuncFromCache(key);
+        if (firstIterationLaFunc.call(this) === true) {
+          action.call(this);
+          const separatorLookAheadFunc = () => {
+            return this.tokenMatcher(this.LA(1), separator);
+          };
+          while (this.tokenMatcher(this.LA(1), separator) === true) {
+            this.CONSUME(separator);
+            action.call(this);
+          }
+          this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
+            prodOccurrence,
+            separator,
+            separatorLookAheadFunc,
+            action,
+            NextTerminalAfterManySepWalker
+          ], separatorLookAheadFunc, MANY_SEP_IDX, prodOccurrence, NextTerminalAfterManySepWalker);
+        }
+      }
+      repetitionSepSecondInternal(prodOccurrence, separator, separatorLookAheadFunc, action, nextTerminalAfterWalker) {
+        while (separatorLookAheadFunc()) {
+          this.CONSUME(separator);
+          action.call(this);
+        }
+        this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
+          prodOccurrence,
+          separator,
+          separatorLookAheadFunc,
+          action,
+          nextTerminalAfterWalker
+        ], separatorLookAheadFunc, AT_LEAST_ONE_SEP_IDX, prodOccurrence, nextTerminalAfterWalker);
+      }
+      doSingleRepetition(action) {
+        const beforeIteration = this.getLexerPosition();
+        action.call(this);
+        const afterIteration = this.getLexerPosition();
+        return afterIteration > beforeIteration;
+      }
+      orInternal(altsOrOpts, occurrence) {
+        const laKey = this.getKeyForAutomaticLookahead(OR_IDX, occurrence);
+        const alts = isArray_default(altsOrOpts) ? altsOrOpts : altsOrOpts.DEF;
+        const laFunc = this.getLaFuncFromCache(laKey);
+        const altIdxToTake = laFunc.call(this, alts);
+        if (altIdxToTake !== void 0) {
+          const chosenAlternative = alts[altIdxToTake];
+          return chosenAlternative.ALT.call(this);
+        }
+        this.raiseNoAltException(occurrence, altsOrOpts.ERR_MSG);
+      }
+      ruleFinallyStateUpdate() {
+        this.RULE_STACK.pop();
+        this.RULE_OCCURRENCE_STACK.pop();
+        this.cstFinallyStateUpdate();
+        if (this.RULE_STACK.length === 0 && this.isAtEndOfInput() === false) {
+          const firstRedundantTok = this.LA(1);
+          const errMsg = this.errorMessageProvider.buildNotAllInputParsedMessage({
+            firstRedundant: firstRedundantTok,
+            ruleName: this.getCurrRuleFullName()
+          });
+          this.SAVE_ERROR(new NotAllInputParsedException(errMsg, firstRedundantTok));
+        }
+      }
+      subruleInternal(ruleToCall, idx, options) {
+        let ruleResult;
+        try {
+          const args = options !== void 0 ? options.ARGS : void 0;
+          this.subruleIdx = idx;
+          ruleResult = ruleToCall.apply(this, args);
+          this.cstPostNonTerminal(ruleResult, options !== void 0 && options.LABEL !== void 0 ? options.LABEL : ruleToCall.ruleName);
+          return ruleResult;
+        } catch (e) {
+          throw this.subruleInternalError(e, options, ruleToCall.ruleName);
+        }
+      }
+      subruleInternalError(e, options, ruleName) {
+        if (isRecognitionException(e) && e.partialCstResult !== void 0) {
+          this.cstPostNonTerminal(e.partialCstResult, options !== void 0 && options.LABEL !== void 0 ? options.LABEL : ruleName);
+          delete e.partialCstResult;
+        }
+        throw e;
+      }
+      consumeInternal(tokType, idx, options) {
+        let consumedToken;
+        try {
+          const nextToken = this.LA(1);
+          if (this.tokenMatcher(nextToken, tokType) === true) {
+            this.consumeToken();
+            consumedToken = nextToken;
           } else {
-            return recoveryValueFunc(e);
+            this.consumeInternalError(tokType, nextToken, options);
+          }
+        } catch (eFromConsumption) {
+          consumedToken = this.consumeInternalRecovery(tokType, idx, eFromConsumption);
+        }
+        this.cstPostTerminal(options !== void 0 && options.LABEL !== void 0 ? options.LABEL : tokType.name, consumedToken);
+        return consumedToken;
+      }
+      consumeInternalError(tokType, nextToken, options) {
+        let msg;
+        const previousToken = this.LA(0);
+        if (options !== void 0 && options.ERR_MSG) {
+          msg = options.ERR_MSG;
+        } else {
+          msg = this.errorMessageProvider.buildMismatchTokenMessage({
+            expected: tokType,
+            actual: nextToken,
+            previous: previousToken,
+            ruleName: this.getCurrRuleFullName()
+          });
+        }
+        throw this.SAVE_ERROR(new MismatchedTokenException(msg, nextToken, previousToken));
+      }
+      consumeInternalRecovery(tokType, idx, eFromConsumption) {
+        if (this.recoveryEnabled && // TODO: more robust checking of the exception type. Perhaps Typescript extending expressions?
+        eFromConsumption.name === "MismatchedTokenException" && !this.isBackTracking()) {
+          const follows = this.getFollowsForInRuleRecovery(tokType, idx);
+          try {
+            return this.tryInRuleRecovery(tokType, follows);
+          } catch (eFromInRuleRecovery) {
+            if (eFromInRuleRecovery.name === IN_RULE_RECOVERY_EXCEPTION) {
+              throw eFromConsumption;
+            } else {
+              throw eFromInRuleRecovery;
+            }
           }
         } else {
-          if (this.outputCst) {
-            const partialCstResult = this.CST_STACK[this.CST_STACK.length - 1];
-            partialCstResult.recoveredNode = true;
-            recogError.partialCstResult = partialCstResult;
-          }
-          throw recogError;
-        }
-      } else if (isFirstInvokedRule) {
-        this.moveToTerminatedState();
-        return recoveryValueFunc(e);
-      } else {
-        throw recogError;
-      }
-    } else {
-      throw e;
-    }
-  }
-  // Implementation of parsing DSL
-  optionInternal(actionORMethodDef, occurrence) {
-    const key = this.getKeyForAutomaticLookahead(OPTION_IDX, occurrence);
-    return this.optionInternalLogic(actionORMethodDef, occurrence, key);
-  }
-  optionInternalLogic(actionORMethodDef, occurrence, key) {
-    let lookAheadFunc = this.getLaFuncFromCache(key);
-    let action;
-    if (typeof actionORMethodDef !== "function") {
-      action = actionORMethodDef.DEF;
-      const predicate = actionORMethodDef.GATE;
-      if (predicate !== void 0) {
-        const orgLookaheadFunction = lookAheadFunc;
-        lookAheadFunc = () => {
-          return predicate.call(this) && orgLookaheadFunction.call(this);
-        };
-      }
-    } else {
-      action = actionORMethodDef;
-    }
-    if (lookAheadFunc.call(this) === true) {
-      return action.call(this);
-    }
-    return void 0;
-  }
-  atLeastOneInternal(prodOccurrence, actionORMethodDef) {
-    const laKey = this.getKeyForAutomaticLookahead(AT_LEAST_ONE_IDX, prodOccurrence);
-    return this.atLeastOneInternalLogic(prodOccurrence, actionORMethodDef, laKey);
-  }
-  atLeastOneInternalLogic(prodOccurrence, actionORMethodDef, key) {
-    let lookAheadFunc = this.getLaFuncFromCache(key);
-    let action;
-    if (typeof actionORMethodDef !== "function") {
-      action = actionORMethodDef.DEF;
-      const predicate = actionORMethodDef.GATE;
-      if (predicate !== void 0) {
-        const orgLookaheadFunction = lookAheadFunc;
-        lookAheadFunc = () => {
-          return predicate.call(this) && orgLookaheadFunction.call(this);
-        };
-      }
-    } else {
-      action = actionORMethodDef;
-    }
-    if (lookAheadFunc.call(this) === true) {
-      let notStuck = this.doSingleRepetition(action);
-      while (lookAheadFunc.call(this) === true && notStuck === true) {
-        notStuck = this.doSingleRepetition(action);
-      }
-    } else {
-      throw this.raiseEarlyExitException(prodOccurrence, PROD_TYPE.REPETITION_MANDATORY, actionORMethodDef.ERR_MSG);
-    }
-    this.attemptInRepetitionRecovery(this.atLeastOneInternal, [prodOccurrence, actionORMethodDef], lookAheadFunc, AT_LEAST_ONE_IDX, prodOccurrence, NextTerminalAfterAtLeastOneWalker);
-  }
-  atLeastOneSepFirstInternal(prodOccurrence, options) {
-    const laKey = this.getKeyForAutomaticLookahead(AT_LEAST_ONE_SEP_IDX, prodOccurrence);
-    this.atLeastOneSepFirstInternalLogic(prodOccurrence, options, laKey);
-  }
-  atLeastOneSepFirstInternalLogic(prodOccurrence, options, key) {
-    const action = options.DEF;
-    const separator = options.SEP;
-    const firstIterationLookaheadFunc = this.getLaFuncFromCache(key);
-    if (firstIterationLookaheadFunc.call(this) === true) {
-      action.call(this);
-      const separatorLookAheadFunc = () => {
-        return this.tokenMatcher(this.LA(1), separator);
-      };
-      while (this.tokenMatcher(this.LA(1), separator) === true) {
-        this.CONSUME(separator);
-        action.call(this);
-      }
-      this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
-        prodOccurrence,
-        separator,
-        separatorLookAheadFunc,
-        action,
-        NextTerminalAfterAtLeastOneSepWalker
-      ], separatorLookAheadFunc, AT_LEAST_ONE_SEP_IDX, prodOccurrence, NextTerminalAfterAtLeastOneSepWalker);
-    } else {
-      throw this.raiseEarlyExitException(prodOccurrence, PROD_TYPE.REPETITION_MANDATORY_WITH_SEPARATOR, options.ERR_MSG);
-    }
-  }
-  manyInternal(prodOccurrence, actionORMethodDef) {
-    const laKey = this.getKeyForAutomaticLookahead(MANY_IDX, prodOccurrence);
-    return this.manyInternalLogic(prodOccurrence, actionORMethodDef, laKey);
-  }
-  manyInternalLogic(prodOccurrence, actionORMethodDef, key) {
-    let lookaheadFunction = this.getLaFuncFromCache(key);
-    let action;
-    if (typeof actionORMethodDef !== "function") {
-      action = actionORMethodDef.DEF;
-      const predicate = actionORMethodDef.GATE;
-      if (predicate !== void 0) {
-        const orgLookaheadFunction = lookaheadFunction;
-        lookaheadFunction = () => {
-          return predicate.call(this) && orgLookaheadFunction.call(this);
-        };
-      }
-    } else {
-      action = actionORMethodDef;
-    }
-    let notStuck = true;
-    while (lookaheadFunction.call(this) === true && notStuck === true) {
-      notStuck = this.doSingleRepetition(action);
-    }
-    this.attemptInRepetitionRecovery(
-      this.manyInternal,
-      [prodOccurrence, actionORMethodDef],
-      lookaheadFunction,
-      MANY_IDX,
-      prodOccurrence,
-      NextTerminalAfterManyWalker,
-      // The notStuck parameter is only relevant when "attemptInRepetitionRecovery"
-      // is invoked from manyInternal, in the MANY_SEP case and AT_LEAST_ONE[_SEP]
-      // An infinite loop cannot occur as:
-      // - Either the lookahead is guaranteed to consume something (Single Token Separator)
-      // - AT_LEAST_ONE by definition is guaranteed to consume something (or error out).
-      notStuck
-    );
-  }
-  manySepFirstInternal(prodOccurrence, options) {
-    const laKey = this.getKeyForAutomaticLookahead(MANY_SEP_IDX, prodOccurrence);
-    this.manySepFirstInternalLogic(prodOccurrence, options, laKey);
-  }
-  manySepFirstInternalLogic(prodOccurrence, options, key) {
-    const action = options.DEF;
-    const separator = options.SEP;
-    const firstIterationLaFunc = this.getLaFuncFromCache(key);
-    if (firstIterationLaFunc.call(this) === true) {
-      action.call(this);
-      const separatorLookAheadFunc = () => {
-        return this.tokenMatcher(this.LA(1), separator);
-      };
-      while (this.tokenMatcher(this.LA(1), separator) === true) {
-        this.CONSUME(separator);
-        action.call(this);
-      }
-      this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
-        prodOccurrence,
-        separator,
-        separatorLookAheadFunc,
-        action,
-        NextTerminalAfterManySepWalker
-      ], separatorLookAheadFunc, MANY_SEP_IDX, prodOccurrence, NextTerminalAfterManySepWalker);
-    }
-  }
-  repetitionSepSecondInternal(prodOccurrence, separator, separatorLookAheadFunc, action, nextTerminalAfterWalker) {
-    while (separatorLookAheadFunc()) {
-      this.CONSUME(separator);
-      action.call(this);
-    }
-    this.attemptInRepetitionRecovery(this.repetitionSepSecondInternal, [
-      prodOccurrence,
-      separator,
-      separatorLookAheadFunc,
-      action,
-      nextTerminalAfterWalker
-    ], separatorLookAheadFunc, AT_LEAST_ONE_SEP_IDX, prodOccurrence, nextTerminalAfterWalker);
-  }
-  doSingleRepetition(action) {
-    const beforeIteration = this.getLexerPosition();
-    action.call(this);
-    const afterIteration = this.getLexerPosition();
-    return afterIteration > beforeIteration;
-  }
-  orInternal(altsOrOpts, occurrence) {
-    const laKey = this.getKeyForAutomaticLookahead(OR_IDX, occurrence);
-    const alts = isArray_default(altsOrOpts) ? altsOrOpts : altsOrOpts.DEF;
-    const laFunc = this.getLaFuncFromCache(laKey);
-    const altIdxToTake = laFunc.call(this, alts);
-    if (altIdxToTake !== void 0) {
-      const chosenAlternative = alts[altIdxToTake];
-      return chosenAlternative.ALT.call(this);
-    }
-    this.raiseNoAltException(occurrence, altsOrOpts.ERR_MSG);
-  }
-  ruleFinallyStateUpdate() {
-    this.RULE_STACK.pop();
-    this.RULE_OCCURRENCE_STACK.pop();
-    this.cstFinallyStateUpdate();
-    if (this.RULE_STACK.length === 0 && this.isAtEndOfInput() === false) {
-      const firstRedundantTok = this.LA(1);
-      const errMsg = this.errorMessageProvider.buildNotAllInputParsedMessage({
-        firstRedundant: firstRedundantTok,
-        ruleName: this.getCurrRuleFullName()
-      });
-      this.SAVE_ERROR(new NotAllInputParsedException(errMsg, firstRedundantTok));
-    }
-  }
-  subruleInternal(ruleToCall, idx, options) {
-    let ruleResult;
-    try {
-      const args = options !== void 0 ? options.ARGS : void 0;
-      this.subruleIdx = idx;
-      ruleResult = ruleToCall.apply(this, args);
-      this.cstPostNonTerminal(ruleResult, options !== void 0 && options.LABEL !== void 0 ? options.LABEL : ruleToCall.ruleName);
-      return ruleResult;
-    } catch (e) {
-      throw this.subruleInternalError(e, options, ruleToCall.ruleName);
-    }
-  }
-  subruleInternalError(e, options, ruleName) {
-    if (isRecognitionException(e) && e.partialCstResult !== void 0) {
-      this.cstPostNonTerminal(e.partialCstResult, options !== void 0 && options.LABEL !== void 0 ? options.LABEL : ruleName);
-      delete e.partialCstResult;
-    }
-    throw e;
-  }
-  consumeInternal(tokType, idx, options) {
-    let consumedToken;
-    try {
-      const nextToken = this.LA(1);
-      if (this.tokenMatcher(nextToken, tokType) === true) {
-        this.consumeToken();
-        consumedToken = nextToken;
-      } else {
-        this.consumeInternalError(tokType, nextToken, options);
-      }
-    } catch (eFromConsumption) {
-      consumedToken = this.consumeInternalRecovery(tokType, idx, eFromConsumption);
-    }
-    this.cstPostTerminal(options !== void 0 && options.LABEL !== void 0 ? options.LABEL : tokType.name, consumedToken);
-    return consumedToken;
-  }
-  consumeInternalError(tokType, nextToken, options) {
-    let msg;
-    const previousToken = this.LA(0);
-    if (options !== void 0 && options.ERR_MSG) {
-      msg = options.ERR_MSG;
-    } else {
-      msg = this.errorMessageProvider.buildMismatchTokenMessage({
-        expected: tokType,
-        actual: nextToken,
-        previous: previousToken,
-        ruleName: this.getCurrRuleFullName()
-      });
-    }
-    throw this.SAVE_ERROR(new MismatchedTokenException(msg, nextToken, previousToken));
-  }
-  consumeInternalRecovery(tokType, idx, eFromConsumption) {
-    if (this.recoveryEnabled && // TODO: more robust checking of the exception type. Perhaps Typescript extending expressions?
-    eFromConsumption.name === "MismatchedTokenException" && !this.isBackTracking()) {
-      const follows = this.getFollowsForInRuleRecovery(tokType, idx);
-      try {
-        return this.tryInRuleRecovery(tokType, follows);
-      } catch (eFromInRuleRecovery) {
-        if (eFromInRuleRecovery.name === IN_RULE_RECOVERY_EXCEPTION) {
           throw eFromConsumption;
-        } else {
-          throw eFromInRuleRecovery;
         }
       }
-    } else {
-      throw eFromConsumption;
-    }
-  }
-  saveRecogState() {
-    const savedErrors = this.errors;
-    const savedRuleStack = clone_default(this.RULE_STACK);
-    return {
-      errors: savedErrors,
-      lexerState: this.exportLexerState(),
-      RULE_STACK: savedRuleStack,
-      CST_STACK: this.CST_STACK
+      saveRecogState() {
+        const savedErrors = this.errors;
+        const savedRuleStack = clone_default(this.RULE_STACK);
+        return {
+          errors: savedErrors,
+          lexerState: this.exportLexerState(),
+          RULE_STACK: savedRuleStack,
+          CST_STACK: this.CST_STACK
+        };
+      }
+      reloadRecogState(newState2) {
+        this.errors = newState2.errors;
+        this.importLexerState(newState2.lexerState);
+        this.RULE_STACK = newState2.RULE_STACK;
+      }
+      ruleInvocationStateUpdate(shortName, fullName, idxInCallingRule) {
+        this.RULE_OCCURRENCE_STACK.push(idxInCallingRule);
+        this.RULE_STACK.push(shortName);
+        this.cstInvocationStateUpdate(fullName);
+      }
+      isBackTracking() {
+        return this.isBackTrackingStack.length !== 0;
+      }
+      getCurrRuleFullName() {
+        const shortName = this.getLastExplicitRuleShortName();
+        return this.shortRuleNameToFull[shortName];
+      }
+      shortRuleNameToFullName(shortName) {
+        return this.shortRuleNameToFull[shortName];
+      }
+      isAtEndOfInput() {
+        return this.tokenMatcher(this.LA(1), EOF);
+      }
+      reset() {
+        this.resetLexerState();
+        this.subruleIdx = 0;
+        this.isBackTrackingStack = [];
+        this.errors = [];
+        this.RULE_STACK = [];
+        this.CST_STACK = [];
+        this.RULE_OCCURRENCE_STACK = [];
+      }
     };
   }
-  reloadRecogState(newState2) {
-    this.errors = newState2.errors;
-    this.importLexerState(newState2.lexerState);
-    this.RULE_STACK = newState2.RULE_STACK;
-  }
-  ruleInvocationStateUpdate(shortName, fullName, idxInCallingRule) {
-    this.RULE_OCCURRENCE_STACK.push(idxInCallingRule);
-    this.RULE_STACK.push(shortName);
-    this.cstInvocationStateUpdate(fullName);
-  }
-  isBackTracking() {
-    return this.isBackTrackingStack.length !== 0;
-  }
-  getCurrRuleFullName() {
-    const shortName = this.getLastExplicitRuleShortName();
-    return this.shortRuleNameToFull[shortName];
-  }
-  shortRuleNameToFullName(shortName) {
-    return this.shortRuleNameToFull[shortName];
-  }
-  isAtEndOfInput() {
-    return this.tokenMatcher(this.LA(1), EOF);
-  }
-  reset() {
-    this.resetLexerState();
-    this.subruleIdx = 0;
-    this.isBackTrackingStack = [];
-    this.errors = [];
-    this.RULE_STACK = [];
-    this.CST_STACK = [];
-    this.RULE_OCCURRENCE_STACK = [];
-  }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/error_handler.js
-var ErrorHandler = class {
-  initErrorHandler(config) {
-    this._errors = [];
-    this.errorMessageProvider = has_default(config, "errorMessageProvider") ? config.errorMessageProvider : DEFAULT_PARSER_CONFIG.errorMessageProvider;
-  }
-  SAVE_ERROR(error) {
-    if (isRecognitionException(error)) {
-      error.context = {
-        ruleStack: this.getHumanReadableRuleStack(),
-        ruleOccurrenceStack: clone_default(this.RULE_OCCURRENCE_STACK)
-      };
-      this._errors.push(error);
-      return error;
-    } else {
-      throw Error("Trying to save an Error which is not a RecognitionException");
-    }
-  }
-  get errors() {
-    return clone_default(this._errors);
-  }
-  set errors(newErrors) {
-    this._errors = newErrors;
-  }
-  // TODO: consider caching the error message computed information
-  raiseEarlyExitException(occurrence, prodType, userDefinedErrMsg) {
-    const ruleName = this.getCurrRuleFullName();
-    const ruleGrammar = this.getGAstProductions()[ruleName];
-    const lookAheadPathsPerAlternative = getLookaheadPathsForOptionalProd(occurrence, ruleGrammar, prodType, this.maxLookahead);
-    const insideProdPaths = lookAheadPathsPerAlternative[0];
-    const actualTokens = [];
-    for (let i = 1; i <= this.maxLookahead; i++) {
-      actualTokens.push(this.LA(i));
-    }
-    const msg = this.errorMessageProvider.buildEarlyExitMessage({
-      expectedIterationPaths: insideProdPaths,
-      actual: actualTokens,
-      previous: this.LA(0),
-      customUserDescription: userDefinedErrMsg,
-      ruleName
-    });
-    throw this.SAVE_ERROR(new EarlyExitException(msg, this.LA(1), this.LA(0)));
-  }
-  // TODO: consider caching the error message computed information
-  raiseNoAltException(occurrence, errMsgTypes) {
-    const ruleName = this.getCurrRuleFullName();
-    const ruleGrammar = this.getGAstProductions()[ruleName];
-    const lookAheadPathsPerAlternative = getLookaheadPathsForOr(occurrence, ruleGrammar, this.maxLookahead);
-    const actualTokens = [];
-    for (let i = 1; i <= this.maxLookahead; i++) {
-      actualTokens.push(this.LA(i));
-    }
-    const previousToken = this.LA(0);
-    const errMsg = this.errorMessageProvider.buildNoViableAltMessage({
-      expectedPathsPerAlt: lookAheadPathsPerAlternative,
-      actual: actualTokens,
-      previous: previousToken,
-      customUserDescription: errMsgTypes,
-      ruleName: this.getCurrRuleFullName()
-    });
-    throw this.SAVE_ERROR(new NoViableAltException(errMsg, this.LA(1), previousToken));
-  }
-};
-
-// node_modules/chevrotain/lib/src/parse/parser/traits/context_assist.js
-var ContentAssist = class {
-  initContentAssist() {
-  }
-  computeContentAssist(startRuleName, precedingInput) {
-    const startRuleGast = this.gastProductionsCache[startRuleName];
-    if (isUndefined_default(startRuleGast)) {
-      throw Error(`Rule ->${startRuleName}<- does not exist in this grammar.`);
-    }
-    return nextPossibleTokensAfter([startRuleGast], precedingInput, this.tokenMatcher, this.maxLookahead);
-  }
-  // TODO: should this be a member method or a utility? it does not have any state or usage of 'this'...
-  // TODO: should this be more explicitly part of the public API?
-  getNextPossibleTokenTypes(grammarPath) {
-    const topRuleName = head_default(grammarPath.ruleStack);
-    const gastProductions = this.getGAstProductions();
-    const topProduction = gastProductions[topRuleName];
-    const nextPossibleTokenTypes = new NextAfterTokenWalker(topProduction, grammarPath).startWalking();
-    return nextPossibleTokenTypes;
-  }
-};
-
-// node_modules/chevrotain/lib/src/parse/parser/traits/gast_recorder.js
-var RECORDING_NULL_OBJECT = {
-  description: "This Object indicates the Parser is during Recording Phase"
-};
-Object.freeze(RECORDING_NULL_OBJECT);
-var HANDLE_SEPARATOR = true;
-var MAX_METHOD_IDX = Math.pow(2, BITS_FOR_OCCURRENCE_IDX) - 1;
-var RFT = createToken({ name: "RECORDING_PHASE_TOKEN", pattern: Lexer.NA });
-augmentTokenTypes([RFT]);
-var RECORDING_PHASE_TOKEN = createTokenInstance(
-  RFT,
-  "This IToken indicates the Parser is in Recording Phase\n	See: https://chevrotain.io/docs/guide/internals.html#grammar-recording for details",
-  // Using "-1" instead of NaN (as in EOF) because an actual number is less likely to
-  // cause errors if the output of LA or CONSUME would be (incorrectly) used during the recording phase.
-  -1,
-  -1,
-  -1,
-  -1,
-  -1,
-  -1
-);
-Object.freeze(RECORDING_PHASE_TOKEN);
-var RECORDING_PHASE_CSTNODE = {
-  name: "This CSTNode indicates the Parser is in Recording Phase\n	See: https://chevrotain.io/docs/guide/internals.html#grammar-recording for details",
-  children: {}
-};
-var GastRecorder = class {
-  initGastRecorder(config) {
-    this.recordingProdStack = [];
-    this.RECORDING_PHASE = false;
-  }
-  enableRecording() {
-    this.RECORDING_PHASE = true;
-    this.TRACE_INIT("Enable Recording", () => {
-      for (let i = 0; i < 10; i++) {
-        const idx = i > 0 ? i : "";
-        this[`CONSUME${idx}`] = function(arg1, arg2) {
-          return this.consumeInternalRecord(arg1, i, arg2);
-        };
-        this[`SUBRULE${idx}`] = function(arg1, arg2) {
-          return this.subruleInternalRecord(arg1, i, arg2);
-        };
-        this[`OPTION${idx}`] = function(arg1) {
-          return this.optionInternalRecord(arg1, i);
-        };
-        this[`OR${idx}`] = function(arg1) {
-          return this.orInternalRecord(arg1, i);
-        };
-        this[`MANY${idx}`] = function(arg1) {
-          this.manyInternalRecord(i, arg1);
-        };
-        this[`MANY_SEP${idx}`] = function(arg1) {
-          this.manySepFirstInternalRecord(i, arg1);
-        };
-        this[`AT_LEAST_ONE${idx}`] = function(arg1) {
-          this.atLeastOneInternalRecord(i, arg1);
-        };
-        this[`AT_LEAST_ONE_SEP${idx}`] = function(arg1) {
-          this.atLeastOneSepFirstInternalRecord(i, arg1);
-        };
+var ErrorHandler;
+var init_error_handler = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/error_handler.js"() {
+    init_exceptions_public();
+    init_lodash();
+    init_lookahead();
+    init_parser();
+    ErrorHandler = class {
+      initErrorHandler(config) {
+        this._errors = [];
+        this.errorMessageProvider = has_default(config, "errorMessageProvider") ? config.errorMessageProvider : DEFAULT_PARSER_CONFIG.errorMessageProvider;
       }
-      this[`consume`] = function(idx, arg1, arg2) {
-        return this.consumeInternalRecord(arg1, idx, arg2);
-      };
-      this[`subrule`] = function(idx, arg1, arg2) {
-        return this.subruleInternalRecord(arg1, idx, arg2);
-      };
-      this[`option`] = function(idx, arg1) {
-        return this.optionInternalRecord(arg1, idx);
-      };
-      this[`or`] = function(idx, arg1) {
-        return this.orInternalRecord(arg1, idx);
-      };
-      this[`many`] = function(idx, arg1) {
-        this.manyInternalRecord(idx, arg1);
-      };
-      this[`atLeastOne`] = function(idx, arg1) {
-        this.atLeastOneInternalRecord(idx, arg1);
-      };
-      this.ACTION = this.ACTION_RECORD;
-      this.BACKTRACK = this.BACKTRACK_RECORD;
-      this.LA = this.LA_RECORD;
-    });
-  }
-  disableRecording() {
-    this.RECORDING_PHASE = false;
-    this.TRACE_INIT("Deleting Recording methods", () => {
-      const that = this;
-      for (let i = 0; i < 10; i++) {
-        const idx = i > 0 ? i : "";
-        delete that[`CONSUME${idx}`];
-        delete that[`SUBRULE${idx}`];
-        delete that[`OPTION${idx}`];
-        delete that[`OR${idx}`];
-        delete that[`MANY${idx}`];
-        delete that[`MANY_SEP${idx}`];
-        delete that[`AT_LEAST_ONE${idx}`];
-        delete that[`AT_LEAST_ONE_SEP${idx}`];
-      }
-      delete that[`consume`];
-      delete that[`subrule`];
-      delete that[`option`];
-      delete that[`or`];
-      delete that[`many`];
-      delete that[`atLeastOne`];
-      delete that.ACTION;
-      delete that.BACKTRACK;
-      delete that.LA;
-    });
-  }
-  //   Parser methods are called inside an ACTION?
-  //   Maybe try/catch/finally on ACTIONS while disabling the recorders state changes?
-  // @ts-expect-error -- noop place holder
-  ACTION_RECORD(impl) {
-  }
-  // Executing backtracking logic will break our recording logic assumptions
-  BACKTRACK_RECORD(grammarRule, args) {
-    return () => true;
-  }
-  // LA is part of the official API and may be used for custom lookahead logic
-  // by end users who may forget to wrap it in ACTION or inside a GATE
-  LA_RECORD(howMuch) {
-    return END_OF_FILE;
-  }
-  topLevelRuleRecord(name, def) {
-    try {
-      const newTopLevelRule = new Rule({ definition: [], name });
-      newTopLevelRule.name = name;
-      this.recordingProdStack.push(newTopLevelRule);
-      def.call(this);
-      this.recordingProdStack.pop();
-      return newTopLevelRule;
-    } catch (originalError) {
-      if (originalError.KNOWN_RECORDER_ERROR !== true) {
-        try {
-          originalError.message = originalError.message + '\n	 This error was thrown during the "grammar recording phase" For more info see:\n	https://chevrotain.io/docs/guide/internals.html#grammar-recording';
-        } catch (mutabilityError) {
-          throw originalError;
+      SAVE_ERROR(error) {
+        if (isRecognitionException(error)) {
+          error.context = {
+            ruleStack: this.getHumanReadableRuleStack(),
+            ruleOccurrenceStack: clone_default(this.RULE_OCCURRENCE_STACK)
+          };
+          this._errors.push(error);
+          return error;
+        } else {
+          throw Error("Trying to save an Error which is not a RecognitionException");
         }
       }
-      throw originalError;
-    }
+      get errors() {
+        return clone_default(this._errors);
+      }
+      set errors(newErrors) {
+        this._errors = newErrors;
+      }
+      // TODO: consider caching the error message computed information
+      raiseEarlyExitException(occurrence, prodType, userDefinedErrMsg) {
+        const ruleName = this.getCurrRuleFullName();
+        const ruleGrammar = this.getGAstProductions()[ruleName];
+        const lookAheadPathsPerAlternative = getLookaheadPathsForOptionalProd(occurrence, ruleGrammar, prodType, this.maxLookahead);
+        const insideProdPaths = lookAheadPathsPerAlternative[0];
+        const actualTokens = [];
+        for (let i = 1; i <= this.maxLookahead; i++) {
+          actualTokens.push(this.LA(i));
+        }
+        const msg = this.errorMessageProvider.buildEarlyExitMessage({
+          expectedIterationPaths: insideProdPaths,
+          actual: actualTokens,
+          previous: this.LA(0),
+          customUserDescription: userDefinedErrMsg,
+          ruleName
+        });
+        throw this.SAVE_ERROR(new EarlyExitException(msg, this.LA(1), this.LA(0)));
+      }
+      // TODO: consider caching the error message computed information
+      raiseNoAltException(occurrence, errMsgTypes) {
+        const ruleName = this.getCurrRuleFullName();
+        const ruleGrammar = this.getGAstProductions()[ruleName];
+        const lookAheadPathsPerAlternative = getLookaheadPathsForOr(occurrence, ruleGrammar, this.maxLookahead);
+        const actualTokens = [];
+        for (let i = 1; i <= this.maxLookahead; i++) {
+          actualTokens.push(this.LA(i));
+        }
+        const previousToken = this.LA(0);
+        const errMsg = this.errorMessageProvider.buildNoViableAltMessage({
+          expectedPathsPerAlt: lookAheadPathsPerAlternative,
+          actual: actualTokens,
+          previous: previousToken,
+          customUserDescription: errMsgTypes,
+          ruleName: this.getCurrRuleFullName()
+        });
+        throw this.SAVE_ERROR(new NoViableAltException(errMsg, this.LA(1), previousToken));
+      }
+    };
   }
-  // Implementation of parsing DSL
-  optionInternalRecord(actionORMethodDef, occurrence) {
-    return recordProd.call(this, Option, actionORMethodDef, occurrence);
+});
+
+// node_modules/chevrotain/lib/src/parse/parser/traits/context_assist.js
+var ContentAssist;
+var init_context_assist = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/context_assist.js"() {
+    init_interpreter();
+    init_lodash();
+    ContentAssist = class {
+      initContentAssist() {
+      }
+      computeContentAssist(startRuleName, precedingInput) {
+        const startRuleGast = this.gastProductionsCache[startRuleName];
+        if (isUndefined_default(startRuleGast)) {
+          throw Error(`Rule ->${startRuleName}<- does not exist in this grammar.`);
+        }
+        return nextPossibleTokensAfter([startRuleGast], precedingInput, this.tokenMatcher, this.maxLookahead);
+      }
+      // TODO: should this be a member method or a utility? it does not have any state or usage of 'this'...
+      // TODO: should this be more explicitly part of the public API?
+      getNextPossibleTokenTypes(grammarPath) {
+        const topRuleName = head_default(grammarPath.ruleStack);
+        const gastProductions = this.getGAstProductions();
+        const topProduction = gastProductions[topRuleName];
+        const nextPossibleTokenTypes = new NextAfterTokenWalker(topProduction, grammarPath).startWalking();
+        return nextPossibleTokenTypes;
+      }
+    };
   }
-  atLeastOneInternalRecord(occurrence, actionORMethodDef) {
-    recordProd.call(this, RepetitionMandatory, actionORMethodDef, occurrence);
-  }
-  atLeastOneSepFirstInternalRecord(occurrence, options) {
-    recordProd.call(this, RepetitionMandatoryWithSeparator, options, occurrence, HANDLE_SEPARATOR);
-  }
-  manyInternalRecord(occurrence, actionORMethodDef) {
-    recordProd.call(this, Repetition, actionORMethodDef, occurrence);
-  }
-  manySepFirstInternalRecord(occurrence, options) {
-    recordProd.call(this, RepetitionWithSeparator, options, occurrence, HANDLE_SEPARATOR);
-  }
-  orInternalRecord(altsOrOpts, occurrence) {
-    return recordOrProd.call(this, altsOrOpts, occurrence);
-  }
-  subruleInternalRecord(ruleToCall, occurrence, options) {
-    assertMethodIdxIsValid(occurrence);
-    if (!ruleToCall || has_default(ruleToCall, "ruleName") === false) {
-      const error = new Error(`<SUBRULE${getIdxSuffix(occurrence)}> argument is invalid expecting a Parser method reference but got: <${JSON.stringify(ruleToCall)}>
- inside top level rule: <${this.recordingProdStack[0].name}>`);
-      error.KNOWN_RECORDER_ERROR = true;
-      throw error;
-    }
-    const prevProd = last_default(this.recordingProdStack);
-    const ruleName = ruleToCall.ruleName;
-    const newNoneTerminal = new NonTerminal({
-      idx: occurrence,
-      nonTerminalName: ruleName,
-      label: options === null || options === void 0 ? void 0 : options.LABEL,
-      // The resolving of the `referencedRule` property will be done once all the Rule's GASTs have been created
-      referencedRule: void 0
-    });
-    prevProd.definition.push(newNoneTerminal);
-    return this.outputCst ? RECORDING_PHASE_CSTNODE : RECORDING_NULL_OBJECT;
-  }
-  consumeInternalRecord(tokType, occurrence, options) {
-    assertMethodIdxIsValid(occurrence);
-    if (!hasShortKeyProperty(tokType)) {
-      const error = new Error(`<CONSUME${getIdxSuffix(occurrence)}> argument is invalid expecting a TokenType reference but got: <${JSON.stringify(tokType)}>
- inside top level rule: <${this.recordingProdStack[0].name}>`);
-      error.KNOWN_RECORDER_ERROR = true;
-      throw error;
-    }
-    const prevProd = last_default(this.recordingProdStack);
-    const newNoneTerminal = new Terminal({
-      idx: occurrence,
-      terminalType: tokType,
-      label: options === null || options === void 0 ? void 0 : options.LABEL
-    });
-    prevProd.definition.push(newNoneTerminal);
-    return RECORDING_PHASE_TOKEN;
-  }
-};
+});
+
+// node_modules/chevrotain/lib/src/parse/parser/traits/gast_recorder.js
 function recordProd(prodConstructor, mainProdArg, occurrence, handleSep = false) {
   assertMethodIdxIsValid(occurrence);
   const prevProd = last_default(this.recordingProdStack);
@@ -24698,40 +25766,259 @@ function assertMethodIdxIsValid(idx) {
     throw error;
   }
 }
+var RECORDING_NULL_OBJECT, HANDLE_SEPARATOR, MAX_METHOD_IDX, RFT, RECORDING_PHASE_TOKEN, RECORDING_PHASE_CSTNODE, GastRecorder;
+var init_gast_recorder = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/gast_recorder.js"() {
+    init_lodash();
+    init_api2();
+    init_lexer_public();
+    init_tokens();
+    init_tokens_public();
+    init_parser();
+    init_keys2();
+    RECORDING_NULL_OBJECT = {
+      description: "This Object indicates the Parser is during Recording Phase"
+    };
+    Object.freeze(RECORDING_NULL_OBJECT);
+    HANDLE_SEPARATOR = true;
+    MAX_METHOD_IDX = Math.pow(2, BITS_FOR_OCCURRENCE_IDX) - 1;
+    RFT = createToken({ name: "RECORDING_PHASE_TOKEN", pattern: Lexer.NA });
+    augmentTokenTypes([RFT]);
+    RECORDING_PHASE_TOKEN = createTokenInstance(
+      RFT,
+      "This IToken indicates the Parser is in Recording Phase\n	See: https://chevrotain.io/docs/guide/internals.html#grammar-recording for details",
+      // Using "-1" instead of NaN (as in EOF) because an actual number is less likely to
+      // cause errors if the output of LA or CONSUME would be (incorrectly) used during the recording phase.
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1
+    );
+    Object.freeze(RECORDING_PHASE_TOKEN);
+    RECORDING_PHASE_CSTNODE = {
+      name: "This CSTNode indicates the Parser is in Recording Phase\n	See: https://chevrotain.io/docs/guide/internals.html#grammar-recording for details",
+      children: {}
+    };
+    GastRecorder = class {
+      initGastRecorder(config) {
+        this.recordingProdStack = [];
+        this.RECORDING_PHASE = false;
+      }
+      enableRecording() {
+        this.RECORDING_PHASE = true;
+        this.TRACE_INIT("Enable Recording", () => {
+          for (let i = 0; i < 10; i++) {
+            const idx = i > 0 ? i : "";
+            this[`CONSUME${idx}`] = function(arg1, arg2) {
+              return this.consumeInternalRecord(arg1, i, arg2);
+            };
+            this[`SUBRULE${idx}`] = function(arg1, arg2) {
+              return this.subruleInternalRecord(arg1, i, arg2);
+            };
+            this[`OPTION${idx}`] = function(arg1) {
+              return this.optionInternalRecord(arg1, i);
+            };
+            this[`OR${idx}`] = function(arg1) {
+              return this.orInternalRecord(arg1, i);
+            };
+            this[`MANY${idx}`] = function(arg1) {
+              this.manyInternalRecord(i, arg1);
+            };
+            this[`MANY_SEP${idx}`] = function(arg1) {
+              this.manySepFirstInternalRecord(i, arg1);
+            };
+            this[`AT_LEAST_ONE${idx}`] = function(arg1) {
+              this.atLeastOneInternalRecord(i, arg1);
+            };
+            this[`AT_LEAST_ONE_SEP${idx}`] = function(arg1) {
+              this.atLeastOneSepFirstInternalRecord(i, arg1);
+            };
+          }
+          this[`consume`] = function(idx, arg1, arg2) {
+            return this.consumeInternalRecord(arg1, idx, arg2);
+          };
+          this[`subrule`] = function(idx, arg1, arg2) {
+            return this.subruleInternalRecord(arg1, idx, arg2);
+          };
+          this[`option`] = function(idx, arg1) {
+            return this.optionInternalRecord(arg1, idx);
+          };
+          this[`or`] = function(idx, arg1) {
+            return this.orInternalRecord(arg1, idx);
+          };
+          this[`many`] = function(idx, arg1) {
+            this.manyInternalRecord(idx, arg1);
+          };
+          this[`atLeastOne`] = function(idx, arg1) {
+            this.atLeastOneInternalRecord(idx, arg1);
+          };
+          this.ACTION = this.ACTION_RECORD;
+          this.BACKTRACK = this.BACKTRACK_RECORD;
+          this.LA = this.LA_RECORD;
+        });
+      }
+      disableRecording() {
+        this.RECORDING_PHASE = false;
+        this.TRACE_INIT("Deleting Recording methods", () => {
+          const that = this;
+          for (let i = 0; i < 10; i++) {
+            const idx = i > 0 ? i : "";
+            delete that[`CONSUME${idx}`];
+            delete that[`SUBRULE${idx}`];
+            delete that[`OPTION${idx}`];
+            delete that[`OR${idx}`];
+            delete that[`MANY${idx}`];
+            delete that[`MANY_SEP${idx}`];
+            delete that[`AT_LEAST_ONE${idx}`];
+            delete that[`AT_LEAST_ONE_SEP${idx}`];
+          }
+          delete that[`consume`];
+          delete that[`subrule`];
+          delete that[`option`];
+          delete that[`or`];
+          delete that[`many`];
+          delete that[`atLeastOne`];
+          delete that.ACTION;
+          delete that.BACKTRACK;
+          delete that.LA;
+        });
+      }
+      //   Parser methods are called inside an ACTION?
+      //   Maybe try/catch/finally on ACTIONS while disabling the recorders state changes?
+      // @ts-expect-error -- noop place holder
+      ACTION_RECORD(impl) {
+      }
+      // Executing backtracking logic will break our recording logic assumptions
+      BACKTRACK_RECORD(grammarRule, args) {
+        return () => true;
+      }
+      // LA is part of the official API and may be used for custom lookahead logic
+      // by end users who may forget to wrap it in ACTION or inside a GATE
+      LA_RECORD(howMuch) {
+        return END_OF_FILE;
+      }
+      topLevelRuleRecord(name, def) {
+        try {
+          const newTopLevelRule = new Rule({ definition: [], name });
+          newTopLevelRule.name = name;
+          this.recordingProdStack.push(newTopLevelRule);
+          def.call(this);
+          this.recordingProdStack.pop();
+          return newTopLevelRule;
+        } catch (originalError) {
+          if (originalError.KNOWN_RECORDER_ERROR !== true) {
+            try {
+              originalError.message = originalError.message + '\n	 This error was thrown during the "grammar recording phase" For more info see:\n	https://chevrotain.io/docs/guide/internals.html#grammar-recording';
+            } catch (mutabilityError) {
+              throw originalError;
+            }
+          }
+          throw originalError;
+        }
+      }
+      // Implementation of parsing DSL
+      optionInternalRecord(actionORMethodDef, occurrence) {
+        return recordProd.call(this, Option, actionORMethodDef, occurrence);
+      }
+      atLeastOneInternalRecord(occurrence, actionORMethodDef) {
+        recordProd.call(this, RepetitionMandatory, actionORMethodDef, occurrence);
+      }
+      atLeastOneSepFirstInternalRecord(occurrence, options) {
+        recordProd.call(this, RepetitionMandatoryWithSeparator, options, occurrence, HANDLE_SEPARATOR);
+      }
+      manyInternalRecord(occurrence, actionORMethodDef) {
+        recordProd.call(this, Repetition, actionORMethodDef, occurrence);
+      }
+      manySepFirstInternalRecord(occurrence, options) {
+        recordProd.call(this, RepetitionWithSeparator, options, occurrence, HANDLE_SEPARATOR);
+      }
+      orInternalRecord(altsOrOpts, occurrence) {
+        return recordOrProd.call(this, altsOrOpts, occurrence);
+      }
+      subruleInternalRecord(ruleToCall, occurrence, options) {
+        assertMethodIdxIsValid(occurrence);
+        if (!ruleToCall || has_default(ruleToCall, "ruleName") === false) {
+          const error = new Error(`<SUBRULE${getIdxSuffix(occurrence)}> argument is invalid expecting a Parser method reference but got: <${JSON.stringify(ruleToCall)}>
+ inside top level rule: <${this.recordingProdStack[0].name}>`);
+          error.KNOWN_RECORDER_ERROR = true;
+          throw error;
+        }
+        const prevProd = last_default(this.recordingProdStack);
+        const ruleName = ruleToCall.ruleName;
+        const newNoneTerminal = new NonTerminal({
+          idx: occurrence,
+          nonTerminalName: ruleName,
+          label: options === null || options === void 0 ? void 0 : options.LABEL,
+          // The resolving of the `referencedRule` property will be done once all the Rule's GASTs have been created
+          referencedRule: void 0
+        });
+        prevProd.definition.push(newNoneTerminal);
+        return this.outputCst ? RECORDING_PHASE_CSTNODE : RECORDING_NULL_OBJECT;
+      }
+      consumeInternalRecord(tokType, occurrence, options) {
+        assertMethodIdxIsValid(occurrence);
+        if (!hasShortKeyProperty(tokType)) {
+          const error = new Error(`<CONSUME${getIdxSuffix(occurrence)}> argument is invalid expecting a TokenType reference but got: <${JSON.stringify(tokType)}>
+ inside top level rule: <${this.recordingProdStack[0].name}>`);
+          error.KNOWN_RECORDER_ERROR = true;
+          throw error;
+        }
+        const prevProd = last_default(this.recordingProdStack);
+        const newNoneTerminal = new Terminal({
+          idx: occurrence,
+          terminalType: tokType,
+          label: options === null || options === void 0 ? void 0 : options.LABEL
+        });
+        prevProd.definition.push(newNoneTerminal);
+        return RECORDING_PHASE_TOKEN;
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/traits/perf_tracer.js
-var PerformanceTracer = class {
-  initPerformanceTracer(config) {
-    if (has_default(config, "traceInitPerf")) {
-      const userTraceInitPerf = config.traceInitPerf;
-      const traceIsNumber = typeof userTraceInitPerf === "number";
-      this.traceInitMaxIdent = traceIsNumber ? userTraceInitPerf : Infinity;
-      this.traceInitPerf = traceIsNumber ? userTraceInitPerf > 0 : userTraceInitPerf;
-    } else {
-      this.traceInitMaxIdent = 0;
-      this.traceInitPerf = DEFAULT_PARSER_CONFIG.traceInitPerf;
-    }
-    this.traceInitIndent = -1;
-  }
-  TRACE_INIT(phaseDesc, phaseImpl) {
-    if (this.traceInitPerf === true) {
-      this.traceInitIndent++;
-      const indent = new Array(this.traceInitIndent + 1).join("	");
-      if (this.traceInitIndent < this.traceInitMaxIdent) {
-        console.log(`${indent}--> <${phaseDesc}>`);
+var PerformanceTracer;
+var init_perf_tracer = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/traits/perf_tracer.js"() {
+    init_lodash();
+    init_api();
+    init_parser();
+    PerformanceTracer = class {
+      initPerformanceTracer(config) {
+        if (has_default(config, "traceInitPerf")) {
+          const userTraceInitPerf = config.traceInitPerf;
+          const traceIsNumber = typeof userTraceInitPerf === "number";
+          this.traceInitMaxIdent = traceIsNumber ? userTraceInitPerf : Infinity;
+          this.traceInitPerf = traceIsNumber ? userTraceInitPerf > 0 : userTraceInitPerf;
+        } else {
+          this.traceInitMaxIdent = 0;
+          this.traceInitPerf = DEFAULT_PARSER_CONFIG.traceInitPerf;
+        }
+        this.traceInitIndent = -1;
       }
-      const { time, value } = timer(phaseImpl);
-      const traceMethod = time > 10 ? console.warn : console.log;
-      if (this.traceInitIndent < this.traceInitMaxIdent) {
-        traceMethod(`${indent}<-- <${phaseDesc}> time: ${time}ms`);
+      TRACE_INIT(phaseDesc, phaseImpl) {
+        if (this.traceInitPerf === true) {
+          this.traceInitIndent++;
+          const indent = new Array(this.traceInitIndent + 1).join("	");
+          if (this.traceInitIndent < this.traceInitMaxIdent) {
+            console.log(`${indent}--> <${phaseDesc}>`);
+          }
+          const { time, value } = timer(phaseImpl);
+          const traceMethod = time > 10 ? console.warn : console.log;
+          if (this.traceInitIndent < this.traceInitMaxIdent) {
+            traceMethod(`${indent}<-- <${phaseDesc}> time: ${time}ms`);
+          }
+          this.traceInitIndent--;
+          return value;
+        } else {
+          return phaseImpl();
+        }
       }
-      this.traceInitIndent--;
-      return value;
-    } else {
-      return phaseImpl();
-    }
+    };
   }
-};
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/utils/apply_mixins.js
 function applyMixins(derivedCtor, baseCtors) {
@@ -24750,2413 +26037,3188 @@ function applyMixins(derivedCtor, baseCtors) {
     });
   });
 }
+var init_apply_mixins = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/utils/apply_mixins.js"() {
+  }
+});
 
 // node_modules/chevrotain/lib/src/parse/parser/parser.js
-var END_OF_FILE = createTokenInstance(EOF, "", NaN, NaN, NaN, NaN, NaN, NaN);
-Object.freeze(END_OF_FILE);
-var DEFAULT_PARSER_CONFIG = Object.freeze({
-  recoveryEnabled: false,
-  maxLookahead: 3,
-  dynamicTokensEnabled: false,
-  outputCst: true,
-  errorMessageProvider: defaultParserErrorProvider,
-  nodeLocationTracking: "none",
-  traceInitPerf: false,
-  skipValidations: false
-});
-var DEFAULT_RULE_CONFIG = Object.freeze({
-  recoveryValueFunc: () => void 0,
-  resyncEnabled: true
-});
-var ParserDefinitionErrorType;
-(function(ParserDefinitionErrorType2) {
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_RULE_NAME"] = 0] = "INVALID_RULE_NAME";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["DUPLICATE_RULE_NAME"] = 1] = "DUPLICATE_RULE_NAME";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_RULE_OVERRIDE"] = 2] = "INVALID_RULE_OVERRIDE";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["DUPLICATE_PRODUCTIONS"] = 3] = "DUPLICATE_PRODUCTIONS";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["UNRESOLVED_SUBRULE_REF"] = 4] = "UNRESOLVED_SUBRULE_REF";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["LEFT_RECURSION"] = 5] = "LEFT_RECURSION";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["NONE_LAST_EMPTY_ALT"] = 6] = "NONE_LAST_EMPTY_ALT";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["AMBIGUOUS_ALTS"] = 7] = "AMBIGUOUS_ALTS";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["CONFLICT_TOKENS_RULES_NAMESPACE"] = 8] = "CONFLICT_TOKENS_RULES_NAMESPACE";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_TOKEN_NAME"] = 9] = "INVALID_TOKEN_NAME";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["NO_NON_EMPTY_LOOKAHEAD"] = 10] = "NO_NON_EMPTY_LOOKAHEAD";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["AMBIGUOUS_PREFIX_ALTS"] = 11] = "AMBIGUOUS_PREFIX_ALTS";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["TOO_MANY_ALTS"] = 12] = "TOO_MANY_ALTS";
-  ParserDefinitionErrorType2[ParserDefinitionErrorType2["CUSTOM_LOOKAHEAD_VALIDATION"] = 13] = "CUSTOM_LOOKAHEAD_VALIDATION";
-})(ParserDefinitionErrorType || (ParserDefinitionErrorType = {}));
-var Parser = class _Parser {
-  /**
-   *  @deprecated use the **instance** method with the same name instead
-   */
-  static performSelfAnalysis(parserInstance) {
-    throw Error("The **static** `performSelfAnalysis` method has been deprecated.	\nUse the **instance** method with the same name instead.");
-  }
-  performSelfAnalysis() {
-    this.TRACE_INIT("performSelfAnalysis", () => {
-      let defErrorsMsgs;
-      this.selfAnalysisDone = true;
-      const className = this.className;
-      this.TRACE_INIT("toFastProps", () => {
-        toFastProperties(this);
-      });
-      this.TRACE_INIT("Grammar Recording", () => {
-        try {
-          this.enableRecording();
-          forEach_default(this.definedRulesNames, (currRuleName) => {
-            const wrappedRule = this[currRuleName];
-            const originalGrammarAction = wrappedRule["originalGrammarAction"];
-            let recordedRuleGast;
-            this.TRACE_INIT(`${currRuleName} Rule`, () => {
-              recordedRuleGast = this.topLevelRuleRecord(currRuleName, originalGrammarAction);
-            });
-            this.gastProductionsCache[currRuleName] = recordedRuleGast;
-          });
-        } finally {
-          this.disableRecording();
-        }
-      });
-      let resolverErrors = [];
-      this.TRACE_INIT("Grammar Resolving", () => {
-        resolverErrors = resolveGrammar2({
-          rules: values_default(this.gastProductionsCache)
-        });
-        this.definitionErrors = this.definitionErrors.concat(resolverErrors);
-      });
-      this.TRACE_INIT("Grammar Validations", () => {
-        if (isEmpty_default(resolverErrors) && this.skipValidations === false) {
-          const validationErrors = validateGrammar2({
-            rules: values_default(this.gastProductionsCache),
-            tokenTypes: values_default(this.tokensMap),
-            errMsgProvider: defaultGrammarValidatorErrorProvider,
-            grammarName: className
-          });
-          const lookaheadValidationErrors = validateLookahead({
-            lookaheadStrategy: this.lookaheadStrategy,
-            rules: values_default(this.gastProductionsCache),
-            tokenTypes: values_default(this.tokensMap),
-            grammarName: className
-          });
-          this.definitionErrors = this.definitionErrors.concat(validationErrors, lookaheadValidationErrors);
-        }
-      });
-      if (isEmpty_default(this.definitionErrors)) {
-        if (this.recoveryEnabled) {
-          this.TRACE_INIT("computeAllProdsFollows", () => {
-            const allFollows = computeAllProdsFollows(values_default(this.gastProductionsCache));
-            this.resyncFollows = allFollows;
-          });
-        }
-        this.TRACE_INIT("ComputeLookaheadFunctions", () => {
-          var _a, _b;
-          (_b = (_a = this.lookaheadStrategy).initialize) === null || _b === void 0 ? void 0 : _b.call(_a, {
-            rules: values_default(this.gastProductionsCache)
-          });
-          this.preComputeLookaheadFunctions(values_default(this.gastProductionsCache));
-        });
-      }
-      if (!_Parser.DEFER_DEFINITION_ERRORS_HANDLING && !isEmpty_default(this.definitionErrors)) {
-        defErrorsMsgs = map_default(this.definitionErrors, (defError) => defError.message);
-        throw new Error(`Parser Definition Errors detected:
- ${defErrorsMsgs.join("\n-------------------------------\n")}`);
-      }
+var END_OF_FILE, DEFAULT_PARSER_CONFIG, DEFAULT_RULE_CONFIG, ParserDefinitionErrorType, Parser, CstParser;
+var init_parser = __esm({
+  "node_modules/chevrotain/lib/src/parse/parser/parser.js"() {
+    init_lodash();
+    init_api();
+    init_follow();
+    init_tokens_public();
+    init_errors_public();
+    init_gast_resolver_public();
+    init_recoverable();
+    init_looksahead();
+    init_tree_builder();
+    init_lexer_adapter();
+    init_recognizer_api();
+    init_recognizer_engine();
+    init_error_handler();
+    init_context_assist();
+    init_gast_recorder();
+    init_perf_tracer();
+    init_apply_mixins();
+    init_checks();
+    END_OF_FILE = createTokenInstance(EOF, "", NaN, NaN, NaN, NaN, NaN, NaN);
+    Object.freeze(END_OF_FILE);
+    DEFAULT_PARSER_CONFIG = Object.freeze({
+      recoveryEnabled: false,
+      maxLookahead: 3,
+      dynamicTokensEnabled: false,
+      outputCst: true,
+      errorMessageProvider: defaultParserErrorProvider,
+      nodeLocationTracking: "none",
+      traceInitPerf: false,
+      skipValidations: false
     });
+    DEFAULT_RULE_CONFIG = Object.freeze({
+      recoveryValueFunc: () => void 0,
+      resyncEnabled: true
+    });
+    (function(ParserDefinitionErrorType2) {
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_RULE_NAME"] = 0] = "INVALID_RULE_NAME";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["DUPLICATE_RULE_NAME"] = 1] = "DUPLICATE_RULE_NAME";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_RULE_OVERRIDE"] = 2] = "INVALID_RULE_OVERRIDE";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["DUPLICATE_PRODUCTIONS"] = 3] = "DUPLICATE_PRODUCTIONS";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["UNRESOLVED_SUBRULE_REF"] = 4] = "UNRESOLVED_SUBRULE_REF";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["LEFT_RECURSION"] = 5] = "LEFT_RECURSION";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["NONE_LAST_EMPTY_ALT"] = 6] = "NONE_LAST_EMPTY_ALT";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["AMBIGUOUS_ALTS"] = 7] = "AMBIGUOUS_ALTS";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["CONFLICT_TOKENS_RULES_NAMESPACE"] = 8] = "CONFLICT_TOKENS_RULES_NAMESPACE";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["INVALID_TOKEN_NAME"] = 9] = "INVALID_TOKEN_NAME";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["NO_NON_EMPTY_LOOKAHEAD"] = 10] = "NO_NON_EMPTY_LOOKAHEAD";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["AMBIGUOUS_PREFIX_ALTS"] = 11] = "AMBIGUOUS_PREFIX_ALTS";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["TOO_MANY_ALTS"] = 12] = "TOO_MANY_ALTS";
+      ParserDefinitionErrorType2[ParserDefinitionErrorType2["CUSTOM_LOOKAHEAD_VALIDATION"] = 13] = "CUSTOM_LOOKAHEAD_VALIDATION";
+    })(ParserDefinitionErrorType || (ParserDefinitionErrorType = {}));
+    Parser = class _Parser {
+      /**
+       *  @deprecated use the **instance** method with the same name instead
+       */
+      static performSelfAnalysis(parserInstance) {
+        throw Error("The **static** `performSelfAnalysis` method has been deprecated.	\nUse the **instance** method with the same name instead.");
+      }
+      performSelfAnalysis() {
+        this.TRACE_INIT("performSelfAnalysis", () => {
+          let defErrorsMsgs;
+          this.selfAnalysisDone = true;
+          const className = this.className;
+          this.TRACE_INIT("toFastProps", () => {
+            toFastProperties(this);
+          });
+          this.TRACE_INIT("Grammar Recording", () => {
+            try {
+              this.enableRecording();
+              forEach_default(this.definedRulesNames, (currRuleName) => {
+                const wrappedRule = this[currRuleName];
+                const originalGrammarAction = wrappedRule["originalGrammarAction"];
+                let recordedRuleGast;
+                this.TRACE_INIT(`${currRuleName} Rule`, () => {
+                  recordedRuleGast = this.topLevelRuleRecord(currRuleName, originalGrammarAction);
+                });
+                this.gastProductionsCache[currRuleName] = recordedRuleGast;
+              });
+            } finally {
+              this.disableRecording();
+            }
+          });
+          let resolverErrors = [];
+          this.TRACE_INIT("Grammar Resolving", () => {
+            resolverErrors = resolveGrammar2({
+              rules: values_default(this.gastProductionsCache)
+            });
+            this.definitionErrors = this.definitionErrors.concat(resolverErrors);
+          });
+          this.TRACE_INIT("Grammar Validations", () => {
+            if (isEmpty_default(resolverErrors) && this.skipValidations === false) {
+              const validationErrors = validateGrammar2({
+                rules: values_default(this.gastProductionsCache),
+                tokenTypes: values_default(this.tokensMap),
+                errMsgProvider: defaultGrammarValidatorErrorProvider,
+                grammarName: className
+              });
+              const lookaheadValidationErrors = validateLookahead({
+                lookaheadStrategy: this.lookaheadStrategy,
+                rules: values_default(this.gastProductionsCache),
+                tokenTypes: values_default(this.tokensMap),
+                grammarName: className
+              });
+              this.definitionErrors = this.definitionErrors.concat(validationErrors, lookaheadValidationErrors);
+            }
+          });
+          if (isEmpty_default(this.definitionErrors)) {
+            if (this.recoveryEnabled) {
+              this.TRACE_INIT("computeAllProdsFollows", () => {
+                const allFollows = computeAllProdsFollows(values_default(this.gastProductionsCache));
+                this.resyncFollows = allFollows;
+              });
+            }
+            this.TRACE_INIT("ComputeLookaheadFunctions", () => {
+              var _a, _b;
+              (_b = (_a = this.lookaheadStrategy).initialize) === null || _b === void 0 ? void 0 : _b.call(_a, {
+                rules: values_default(this.gastProductionsCache)
+              });
+              this.preComputeLookaheadFunctions(values_default(this.gastProductionsCache));
+            });
+          }
+          if (!_Parser.DEFER_DEFINITION_ERRORS_HANDLING && !isEmpty_default(this.definitionErrors)) {
+            defErrorsMsgs = map_default(this.definitionErrors, (defError) => defError.message);
+            throw new Error(`Parser Definition Errors detected:
+ ${defErrorsMsgs.join("\n-------------------------------\n")}`);
+          }
+        });
+      }
+      constructor(tokenVocabulary, config) {
+        this.definitionErrors = [];
+        this.selfAnalysisDone = false;
+        const that = this;
+        that.initErrorHandler(config);
+        that.initLexerAdapter();
+        that.initLooksAhead(config);
+        that.initRecognizerEngine(tokenVocabulary, config);
+        that.initRecoverable(config);
+        that.initTreeBuilder(config);
+        that.initContentAssist();
+        that.initGastRecorder(config);
+        that.initPerformanceTracer(config);
+        if (has_default(config, "ignoredIssues")) {
+          throw new Error("The <ignoredIssues> IParserConfig property has been deprecated.\n	Please use the <IGNORE_AMBIGUITIES> flag on the relevant DSL method instead.\n	See: https://chevrotain.io/docs/guide/resolving_grammar_errors.html#IGNORING_AMBIGUITIES\n	For further details.");
+        }
+        this.skipValidations = has_default(config, "skipValidations") ? config.skipValidations : DEFAULT_PARSER_CONFIG.skipValidations;
+      }
+    };
+    Parser.DEFER_DEFINITION_ERRORS_HANDLING = false;
+    applyMixins(Parser, [
+      Recoverable,
+      LooksAhead,
+      TreeBuilder,
+      LexerAdapter,
+      RecognizerEngine,
+      RecognizerApi,
+      ErrorHandler,
+      ContentAssist,
+      GastRecorder,
+      PerformanceTracer
+    ]);
+    CstParser = class extends Parser {
+      constructor(tokenVocabulary, config = DEFAULT_PARSER_CONFIG) {
+        const configClone = clone_default(config);
+        configClone.outputCst = true;
+        super(tokenVocabulary, configClone);
+      }
+    };
   }
-  constructor(tokenVocabulary, config) {
-    this.definitionErrors = [];
-    this.selfAnalysisDone = false;
-    const that = this;
-    that.initErrorHandler(config);
-    that.initLexerAdapter();
-    that.initLooksAhead(config);
-    that.initRecognizerEngine(tokenVocabulary, config);
-    that.initRecoverable(config);
-    that.initTreeBuilder(config);
-    that.initContentAssist();
-    that.initGastRecorder(config);
-    that.initPerformanceTracer(config);
-    if (has_default(config, "ignoredIssues")) {
-      throw new Error("The <ignoredIssues> IParserConfig property has been deprecated.\n	Please use the <IGNORE_AMBIGUITIES> flag on the relevant DSL method instead.\n	See: https://chevrotain.io/docs/guide/resolving_grammar_errors.html#IGNORING_AMBIGUITIES\n	For further details.");
-    }
-    this.skipValidations = has_default(config, "skipValidations") ? config.skipValidations : DEFAULT_PARSER_CONFIG.skipValidations;
-  }
-};
-Parser.DEFER_DEFINITION_ERRORS_HANDLING = false;
-applyMixins(Parser, [
-  Recoverable,
-  LooksAhead,
-  TreeBuilder,
-  LexerAdapter,
-  RecognizerEngine,
-  RecognizerApi,
-  ErrorHandler,
-  ContentAssist,
-  GastRecorder,
-  PerformanceTracer
-]);
-var CstParser = class extends Parser {
-  constructor(tokenVocabulary, config = DEFAULT_PARSER_CONFIG) {
-    const configClone = clone_default(config);
-    configClone.outputCst = true;
-    super(tokenVocabulary, configClone);
-  }
-};
+});
 
-// node_modules/java-parser/src/tokens.js
-var import_camelCase = __toESM(require_camelCase(), 1);
+// node_modules/@chevrotain/cst-dts-gen/lib/src/model.js
+var init_model2 = __esm({
+  "node_modules/@chevrotain/cst-dts-gen/lib/src/model.js"() {
+    init_api2();
+  }
+});
+
+// node_modules/@chevrotain/cst-dts-gen/lib/src/generate.js
+var init_generate = __esm({
+  "node_modules/@chevrotain/cst-dts-gen/lib/src/generate.js"() {
+  }
+});
+
+// node_modules/@chevrotain/cst-dts-gen/lib/src/api.js
+var init_api4 = __esm({
+  "node_modules/@chevrotain/cst-dts-gen/lib/src/api.js"() {
+    init_model2();
+    init_generate();
+  }
+});
+
+// node_modules/chevrotain/lib/src/diagrams/render_public.js
+var init_render_public = __esm({
+  "node_modules/chevrotain/lib/src/diagrams/render_public.js"() {
+    init_version();
+  }
+});
+
+// node_modules/chevrotain/lib/src/api.js
+var init_api5 = __esm({
+  "node_modules/chevrotain/lib/src/api.js"() {
+    init_version();
+    init_parser();
+    init_lexer_public();
+    init_tokens_public();
+    init_lookahead();
+    init_llk_lookahead();
+    init_errors_public();
+    init_exceptions_public();
+    init_lexer_errors_public();
+    init_api2();
+    init_api2();
+    init_api4();
+    init_render_public();
+  }
+});
+
+// node_modules/lodash/_freeGlobal.js
+var require_freeGlobal = __commonJS({
+  "node_modules/lodash/_freeGlobal.js"(exports2, module2) {
+    var freeGlobal2 = typeof global == "object" && global && global.Object === Object && global;
+    module2.exports = freeGlobal2;
+  }
+});
+
+// node_modules/lodash/_root.js
+var require_root = __commonJS({
+  "node_modules/lodash/_root.js"(exports2, module2) {
+    var freeGlobal2 = require_freeGlobal();
+    var freeSelf2 = typeof self == "object" && self && self.Object === Object && self;
+    var root2 = freeGlobal2 || freeSelf2 || Function("return this")();
+    module2.exports = root2;
+  }
+});
+
+// node_modules/lodash/_Symbol.js
+var require_Symbol = __commonJS({
+  "node_modules/lodash/_Symbol.js"(exports2, module2) {
+    var root2 = require_root();
+    var Symbol3 = root2.Symbol;
+    module2.exports = Symbol3;
+  }
+});
+
+// node_modules/lodash/_arrayMap.js
+var require_arrayMap = __commonJS({
+  "node_modules/lodash/_arrayMap.js"(exports2, module2) {
+    function arrayMap2(array, iteratee) {
+      var index = -1, length = array == null ? 0 : array.length, result = Array(length);
+      while (++index < length) {
+        result[index] = iteratee(array[index], index, array);
+      }
+      return result;
+    }
+    module2.exports = arrayMap2;
+  }
+});
+
+// node_modules/lodash/isArray.js
+var require_isArray = __commonJS({
+  "node_modules/lodash/isArray.js"(exports2, module2) {
+    var isArray2 = Array.isArray;
+    module2.exports = isArray2;
+  }
+});
+
+// node_modules/lodash/_getRawTag.js
+var require_getRawTag = __commonJS({
+  "node_modules/lodash/_getRawTag.js"(exports2, module2) {
+    var Symbol3 = require_Symbol();
+    var objectProto21 = Object.prototype;
+    var hasOwnProperty18 = objectProto21.hasOwnProperty;
+    var nativeObjectToString3 = objectProto21.toString;
+    var symToStringTag3 = Symbol3 ? Symbol3.toStringTag : void 0;
+    function getRawTag2(value) {
+      var isOwn = hasOwnProperty18.call(value, symToStringTag3), tag = value[symToStringTag3];
+      try {
+        value[symToStringTag3] = void 0;
+        var unmasked = true;
+      } catch (e) {
+      }
+      var result = nativeObjectToString3.call(value);
+      if (unmasked) {
+        if (isOwn) {
+          value[symToStringTag3] = tag;
+        } else {
+          delete value[symToStringTag3];
+        }
+      }
+      return result;
+    }
+    module2.exports = getRawTag2;
+  }
+});
+
+// node_modules/lodash/_objectToString.js
+var require_objectToString = __commonJS({
+  "node_modules/lodash/_objectToString.js"(exports2, module2) {
+    var objectProto21 = Object.prototype;
+    var nativeObjectToString3 = objectProto21.toString;
+    function objectToString2(value) {
+      return nativeObjectToString3.call(value);
+    }
+    module2.exports = objectToString2;
+  }
+});
+
+// node_modules/lodash/_baseGetTag.js
+var require_baseGetTag = __commonJS({
+  "node_modules/lodash/_baseGetTag.js"(exports2, module2) {
+    var Symbol3 = require_Symbol();
+    var getRawTag2 = require_getRawTag();
+    var objectToString2 = require_objectToString();
+    var nullTag2 = "[object Null]";
+    var undefinedTag2 = "[object Undefined]";
+    var symToStringTag3 = Symbol3 ? Symbol3.toStringTag : void 0;
+    function baseGetTag2(value) {
+      if (value == null) {
+        return value === void 0 ? undefinedTag2 : nullTag2;
+      }
+      return symToStringTag3 && symToStringTag3 in Object(value) ? getRawTag2(value) : objectToString2(value);
+    }
+    module2.exports = baseGetTag2;
+  }
+});
+
+// node_modules/lodash/isObjectLike.js
+var require_isObjectLike = __commonJS({
+  "node_modules/lodash/isObjectLike.js"(exports2, module2) {
+    function isObjectLike2(value) {
+      return value != null && typeof value == "object";
+    }
+    module2.exports = isObjectLike2;
+  }
+});
+
+// node_modules/lodash/isSymbol.js
+var require_isSymbol = __commonJS({
+  "node_modules/lodash/isSymbol.js"(exports2, module2) {
+    var baseGetTag2 = require_baseGetTag();
+    var isObjectLike2 = require_isObjectLike();
+    var symbolTag5 = "[object Symbol]";
+    function isSymbol2(value) {
+      return typeof value == "symbol" || isObjectLike2(value) && baseGetTag2(value) == symbolTag5;
+    }
+    module2.exports = isSymbol2;
+  }
+});
+
+// node_modules/lodash/_baseToString.js
+var require_baseToString = __commonJS({
+  "node_modules/lodash/_baseToString.js"(exports2, module2) {
+    var Symbol3 = require_Symbol();
+    var arrayMap2 = require_arrayMap();
+    var isArray2 = require_isArray();
+    var isSymbol2 = require_isSymbol();
+    var INFINITY5 = 1 / 0;
+    var symbolProto4 = Symbol3 ? Symbol3.prototype : void 0;
+    var symbolToString2 = symbolProto4 ? symbolProto4.toString : void 0;
+    function baseToString2(value) {
+      if (typeof value == "string") {
+        return value;
+      }
+      if (isArray2(value)) {
+        return arrayMap2(value, baseToString2) + "";
+      }
+      if (isSymbol2(value)) {
+        return symbolToString2 ? symbolToString2.call(value) : "";
+      }
+      var result = value + "";
+      return result == "0" && 1 / value == -INFINITY5 ? "-0" : result;
+    }
+    module2.exports = baseToString2;
+  }
+});
+
+// node_modules/lodash/toString.js
+var require_toString = __commonJS({
+  "node_modules/lodash/toString.js"(exports2, module2) {
+    var baseToString2 = require_baseToString();
+    function toString2(value) {
+      return value == null ? "" : baseToString2(value);
+    }
+    module2.exports = toString2;
+  }
+});
+
+// node_modules/lodash/_baseSlice.js
+var require_baseSlice = __commonJS({
+  "node_modules/lodash/_baseSlice.js"(exports2, module2) {
+    function baseSlice2(array, start, end) {
+      var index = -1, length = array.length;
+      if (start < 0) {
+        start = -start > length ? 0 : length + start;
+      }
+      end = end > length ? length : end;
+      if (end < 0) {
+        end += length;
+      }
+      length = start > end ? 0 : end - start >>> 0;
+      start >>>= 0;
+      var result = Array(length);
+      while (++index < length) {
+        result[index] = array[index + start];
+      }
+      return result;
+    }
+    module2.exports = baseSlice2;
+  }
+});
+
+// node_modules/lodash/_castSlice.js
+var require_castSlice = __commonJS({
+  "node_modules/lodash/_castSlice.js"(exports2, module2) {
+    var baseSlice2 = require_baseSlice();
+    function castSlice(array, start, end) {
+      var length = array.length;
+      end = end === void 0 ? length : end;
+      return !start && end >= length ? array : baseSlice2(array, start, end);
+    }
+    module2.exports = castSlice;
+  }
+});
+
+// node_modules/lodash/_hasUnicode.js
+var require_hasUnicode = __commonJS({
+  "node_modules/lodash/_hasUnicode.js"(exports2, module2) {
+    var rsAstralRange = "\\ud800-\\udfff";
+    var rsComboMarksRange = "\\u0300-\\u036f";
+    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
+    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
+    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
+    var rsVarRange = "\\ufe0e\\ufe0f";
+    var rsZWJ = "\\u200d";
+    var reHasUnicode = RegExp("[" + rsZWJ + rsAstralRange + rsComboRange + rsVarRange + "]");
+    function hasUnicode(string) {
+      return reHasUnicode.test(string);
+    }
+    module2.exports = hasUnicode;
+  }
+});
+
+// node_modules/lodash/_asciiToArray.js
+var require_asciiToArray = __commonJS({
+  "node_modules/lodash/_asciiToArray.js"(exports2, module2) {
+    function asciiToArray(string) {
+      return string.split("");
+    }
+    module2.exports = asciiToArray;
+  }
+});
+
+// node_modules/lodash/_unicodeToArray.js
+var require_unicodeToArray = __commonJS({
+  "node_modules/lodash/_unicodeToArray.js"(exports2, module2) {
+    var rsAstralRange = "\\ud800-\\udfff";
+    var rsComboMarksRange = "\\u0300-\\u036f";
+    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
+    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
+    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
+    var rsVarRange = "\\ufe0e\\ufe0f";
+    var rsAstral = "[" + rsAstralRange + "]";
+    var rsCombo = "[" + rsComboRange + "]";
+    var rsFitz = "\\ud83c[\\udffb-\\udfff]";
+    var rsModifier = "(?:" + rsCombo + "|" + rsFitz + ")";
+    var rsNonAstral = "[^" + rsAstralRange + "]";
+    var rsRegional = "(?:\\ud83c[\\udde6-\\uddff]){2}";
+    var rsSurrPair = "[\\ud800-\\udbff][\\udc00-\\udfff]";
+    var rsZWJ = "\\u200d";
+    var reOptMod = rsModifier + "?";
+    var rsOptVar = "[" + rsVarRange + "]?";
+    var rsOptJoin = "(?:" + rsZWJ + "(?:" + [rsNonAstral, rsRegional, rsSurrPair].join("|") + ")" + rsOptVar + reOptMod + ")*";
+    var rsSeq = rsOptVar + reOptMod + rsOptJoin;
+    var rsSymbol = "(?:" + [rsNonAstral + rsCombo + "?", rsCombo, rsRegional, rsSurrPair, rsAstral].join("|") + ")";
+    var reUnicode = RegExp(rsFitz + "(?=" + rsFitz + ")|" + rsSymbol + rsSeq, "g");
+    function unicodeToArray(string) {
+      return string.match(reUnicode) || [];
+    }
+    module2.exports = unicodeToArray;
+  }
+});
+
+// node_modules/lodash/_stringToArray.js
+var require_stringToArray = __commonJS({
+  "node_modules/lodash/_stringToArray.js"(exports2, module2) {
+    var asciiToArray = require_asciiToArray();
+    var hasUnicode = require_hasUnicode();
+    var unicodeToArray = require_unicodeToArray();
+    function stringToArray(string) {
+      return hasUnicode(string) ? unicodeToArray(string) : asciiToArray(string);
+    }
+    module2.exports = stringToArray;
+  }
+});
+
+// node_modules/lodash/_createCaseFirst.js
+var require_createCaseFirst = __commonJS({
+  "node_modules/lodash/_createCaseFirst.js"(exports2, module2) {
+    var castSlice = require_castSlice();
+    var hasUnicode = require_hasUnicode();
+    var stringToArray = require_stringToArray();
+    var toString2 = require_toString();
+    function createCaseFirst(methodName) {
+      return function(string) {
+        string = toString2(string);
+        var strSymbols = hasUnicode(string) ? stringToArray(string) : void 0;
+        var chr = strSymbols ? strSymbols[0] : string.charAt(0);
+        var trailing = strSymbols ? castSlice(strSymbols, 1).join("") : string.slice(1);
+        return chr[methodName]() + trailing;
+      };
+    }
+    module2.exports = createCaseFirst;
+  }
+});
+
+// node_modules/lodash/upperFirst.js
+var require_upperFirst = __commonJS({
+  "node_modules/lodash/upperFirst.js"(exports2, module2) {
+    var createCaseFirst = require_createCaseFirst();
+    var upperFirst = createCaseFirst("toUpperCase");
+    module2.exports = upperFirst;
+  }
+});
+
+// node_modules/lodash/capitalize.js
+var require_capitalize = __commonJS({
+  "node_modules/lodash/capitalize.js"(exports2, module2) {
+    var toString2 = require_toString();
+    var upperFirst = require_upperFirst();
+    function capitalize(string) {
+      return upperFirst(toString2(string).toLowerCase());
+    }
+    module2.exports = capitalize;
+  }
+});
+
+// node_modules/lodash/_arrayReduce.js
+var require_arrayReduce = __commonJS({
+  "node_modules/lodash/_arrayReduce.js"(exports2, module2) {
+    function arrayReduce2(array, iteratee, accumulator, initAccum) {
+      var index = -1, length = array == null ? 0 : array.length;
+      if (initAccum && length) {
+        accumulator = array[++index];
+      }
+      while (++index < length) {
+        accumulator = iteratee(accumulator, array[index], index, array);
+      }
+      return accumulator;
+    }
+    module2.exports = arrayReduce2;
+  }
+});
+
+// node_modules/lodash/_basePropertyOf.js
+var require_basePropertyOf = __commonJS({
+  "node_modules/lodash/_basePropertyOf.js"(exports2, module2) {
+    function basePropertyOf(object) {
+      return function(key) {
+        return object == null ? void 0 : object[key];
+      };
+    }
+    module2.exports = basePropertyOf;
+  }
+});
+
+// node_modules/lodash/_deburrLetter.js
+var require_deburrLetter = __commonJS({
+  "node_modules/lodash/_deburrLetter.js"(exports2, module2) {
+    var basePropertyOf = require_basePropertyOf();
+    var deburredLetters = {
+      // Latin-1 Supplement block.
+      "À": "A",
+      "Á": "A",
+      "Â": "A",
+      "Ã": "A",
+      "Ä": "A",
+      "Å": "A",
+      "à": "a",
+      "á": "a",
+      "â": "a",
+      "ã": "a",
+      "ä": "a",
+      "å": "a",
+      "Ç": "C",
+      "ç": "c",
+      "Ð": "D",
+      "ð": "d",
+      "È": "E",
+      "É": "E",
+      "Ê": "E",
+      "Ë": "E",
+      "è": "e",
+      "é": "e",
+      "ê": "e",
+      "ë": "e",
+      "Ì": "I",
+      "Í": "I",
+      "Î": "I",
+      "Ï": "I",
+      "ì": "i",
+      "í": "i",
+      "î": "i",
+      "ï": "i",
+      "Ñ": "N",
+      "ñ": "n",
+      "Ò": "O",
+      "Ó": "O",
+      "Ô": "O",
+      "Õ": "O",
+      "Ö": "O",
+      "Ø": "O",
+      "ò": "o",
+      "ó": "o",
+      "ô": "o",
+      "õ": "o",
+      "ö": "o",
+      "ø": "o",
+      "Ù": "U",
+      "Ú": "U",
+      "Û": "U",
+      "Ü": "U",
+      "ù": "u",
+      "ú": "u",
+      "û": "u",
+      "ü": "u",
+      "Ý": "Y",
+      "ý": "y",
+      "ÿ": "y",
+      "Æ": "Ae",
+      "æ": "ae",
+      "Þ": "Th",
+      "þ": "th",
+      "ß": "ss",
+      // Latin Extended-A block.
+      "Ā": "A",
+      "Ă": "A",
+      "Ą": "A",
+      "ā": "a",
+      "ă": "a",
+      "ą": "a",
+      "Ć": "C",
+      "Ĉ": "C",
+      "Ċ": "C",
+      "Č": "C",
+      "ć": "c",
+      "ĉ": "c",
+      "ċ": "c",
+      "č": "c",
+      "Ď": "D",
+      "Đ": "D",
+      "ď": "d",
+      "đ": "d",
+      "Ē": "E",
+      "Ĕ": "E",
+      "Ė": "E",
+      "Ę": "E",
+      "Ě": "E",
+      "ē": "e",
+      "ĕ": "e",
+      "ė": "e",
+      "ę": "e",
+      "ě": "e",
+      "Ĝ": "G",
+      "Ğ": "G",
+      "Ġ": "G",
+      "Ģ": "G",
+      "ĝ": "g",
+      "ğ": "g",
+      "ġ": "g",
+      "ģ": "g",
+      "Ĥ": "H",
+      "Ħ": "H",
+      "ĥ": "h",
+      "ħ": "h",
+      "Ĩ": "I",
+      "Ī": "I",
+      "Ĭ": "I",
+      "Į": "I",
+      "İ": "I",
+      "ĩ": "i",
+      "ī": "i",
+      "ĭ": "i",
+      "į": "i",
+      "ı": "i",
+      "Ĵ": "J",
+      "ĵ": "j",
+      "Ķ": "K",
+      "ķ": "k",
+      "ĸ": "k",
+      "Ĺ": "L",
+      "Ļ": "L",
+      "Ľ": "L",
+      "Ŀ": "L",
+      "Ł": "L",
+      "ĺ": "l",
+      "ļ": "l",
+      "ľ": "l",
+      "ŀ": "l",
+      "ł": "l",
+      "Ń": "N",
+      "Ņ": "N",
+      "Ň": "N",
+      "Ŋ": "N",
+      "ń": "n",
+      "ņ": "n",
+      "ň": "n",
+      "ŋ": "n",
+      "Ō": "O",
+      "Ŏ": "O",
+      "Ő": "O",
+      "ō": "o",
+      "ŏ": "o",
+      "ő": "o",
+      "Ŕ": "R",
+      "Ŗ": "R",
+      "Ř": "R",
+      "ŕ": "r",
+      "ŗ": "r",
+      "ř": "r",
+      "Ś": "S",
+      "Ŝ": "S",
+      "Ş": "S",
+      "Š": "S",
+      "ś": "s",
+      "ŝ": "s",
+      "ş": "s",
+      "š": "s",
+      "Ţ": "T",
+      "Ť": "T",
+      "Ŧ": "T",
+      "ţ": "t",
+      "ť": "t",
+      "ŧ": "t",
+      "Ũ": "U",
+      "Ū": "U",
+      "Ŭ": "U",
+      "Ů": "U",
+      "Ű": "U",
+      "Ų": "U",
+      "ũ": "u",
+      "ū": "u",
+      "ŭ": "u",
+      "ů": "u",
+      "ű": "u",
+      "ų": "u",
+      "Ŵ": "W",
+      "ŵ": "w",
+      "Ŷ": "Y",
+      "ŷ": "y",
+      "Ÿ": "Y",
+      "Ź": "Z",
+      "Ż": "Z",
+      "Ž": "Z",
+      "ź": "z",
+      "ż": "z",
+      "ž": "z",
+      "Ĳ": "IJ",
+      "ĳ": "ij",
+      "Œ": "Oe",
+      "œ": "oe",
+      "ŉ": "'n",
+      "ſ": "s"
+    };
+    var deburrLetter = basePropertyOf(deburredLetters);
+    module2.exports = deburrLetter;
+  }
+});
+
+// node_modules/lodash/deburr.js
+var require_deburr = __commonJS({
+  "node_modules/lodash/deburr.js"(exports2, module2) {
+    var deburrLetter = require_deburrLetter();
+    var toString2 = require_toString();
+    var reLatin = /[\xc0-\xd6\xd8-\xf6\xf8-\xff\u0100-\u017f]/g;
+    var rsComboMarksRange = "\\u0300-\\u036f";
+    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
+    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
+    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
+    var rsCombo = "[" + rsComboRange + "]";
+    var reComboMark = RegExp(rsCombo, "g");
+    function deburr(string) {
+      string = toString2(string);
+      return string && string.replace(reLatin, deburrLetter).replace(reComboMark, "");
+    }
+    module2.exports = deburr;
+  }
+});
+
+// node_modules/lodash/_asciiWords.js
+var require_asciiWords = __commonJS({
+  "node_modules/lodash/_asciiWords.js"(exports2, module2) {
+    var reAsciiWord = /[^\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g;
+    function asciiWords(string) {
+      return string.match(reAsciiWord) || [];
+    }
+    module2.exports = asciiWords;
+  }
+});
+
+// node_modules/lodash/_hasUnicodeWord.js
+var require_hasUnicodeWord = __commonJS({
+  "node_modules/lodash/_hasUnicodeWord.js"(exports2, module2) {
+    var reHasUnicodeWord = /[a-z][A-Z]|[A-Z]{2}[a-z]|[0-9][a-zA-Z]|[a-zA-Z][0-9]|[^a-zA-Z0-9 ]/;
+    function hasUnicodeWord(string) {
+      return reHasUnicodeWord.test(string);
+    }
+    module2.exports = hasUnicodeWord;
+  }
+});
+
+// node_modules/lodash/_unicodeWords.js
+var require_unicodeWords = __commonJS({
+  "node_modules/lodash/_unicodeWords.js"(exports2, module2) {
+    var rsAstralRange = "\\ud800-\\udfff";
+    var rsComboMarksRange = "\\u0300-\\u036f";
+    var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
+    var rsComboSymbolsRange = "\\u20d0-\\u20ff";
+    var rsComboRange = rsComboMarksRange + reComboHalfMarksRange + rsComboSymbolsRange;
+    var rsDingbatRange = "\\u2700-\\u27bf";
+    var rsLowerRange = "a-z\\xdf-\\xf6\\xf8-\\xff";
+    var rsMathOpRange = "\\xac\\xb1\\xd7\\xf7";
+    var rsNonCharRange = "\\x00-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\xbf";
+    var rsPunctuationRange = "\\u2000-\\u206f";
+    var rsSpaceRange = " \\t\\x0b\\f\\xa0\\ufeff\\n\\r\\u2028\\u2029\\u1680\\u180e\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006\\u2007\\u2008\\u2009\\u200a\\u202f\\u205f\\u3000";
+    var rsUpperRange = "A-Z\\xc0-\\xd6\\xd8-\\xde";
+    var rsVarRange = "\\ufe0e\\ufe0f";
+    var rsBreakRange = rsMathOpRange + rsNonCharRange + rsPunctuationRange + rsSpaceRange;
+    var rsApos = "['’]";
+    var rsBreak = "[" + rsBreakRange + "]";
+    var rsCombo = "[" + rsComboRange + "]";
+    var rsDigits = "\\d+";
+    var rsDingbat = "[" + rsDingbatRange + "]";
+    var rsLower = "[" + rsLowerRange + "]";
+    var rsMisc = "[^" + rsAstralRange + rsBreakRange + rsDigits + rsDingbatRange + rsLowerRange + rsUpperRange + "]";
+    var rsFitz = "\\ud83c[\\udffb-\\udfff]";
+    var rsModifier = "(?:" + rsCombo + "|" + rsFitz + ")";
+    var rsNonAstral = "[^" + rsAstralRange + "]";
+    var rsRegional = "(?:\\ud83c[\\udde6-\\uddff]){2}";
+    var rsSurrPair = "[\\ud800-\\udbff][\\udc00-\\udfff]";
+    var rsUpper = "[" + rsUpperRange + "]";
+    var rsZWJ = "\\u200d";
+    var rsMiscLower = "(?:" + rsLower + "|" + rsMisc + ")";
+    var rsMiscUpper = "(?:" + rsUpper + "|" + rsMisc + ")";
+    var rsOptContrLower = "(?:" + rsApos + "(?:d|ll|m|re|s|t|ve))?";
+    var rsOptContrUpper = "(?:" + rsApos + "(?:D|LL|M|RE|S|T|VE))?";
+    var reOptMod = rsModifier + "?";
+    var rsOptVar = "[" + rsVarRange + "]?";
+    var rsOptJoin = "(?:" + rsZWJ + "(?:" + [rsNonAstral, rsRegional, rsSurrPair].join("|") + ")" + rsOptVar + reOptMod + ")*";
+    var rsOrdLower = "\\d*(?:1st|2nd|3rd|(?![123])\\dth)(?=\\b|[A-Z_])";
+    var rsOrdUpper = "\\d*(?:1ST|2ND|3RD|(?![123])\\dTH)(?=\\b|[a-z_])";
+    var rsSeq = rsOptVar + reOptMod + rsOptJoin;
+    var rsEmoji = "(?:" + [rsDingbat, rsRegional, rsSurrPair].join("|") + ")" + rsSeq;
+    var reUnicodeWord = RegExp([
+      rsUpper + "?" + rsLower + "+" + rsOptContrLower + "(?=" + [rsBreak, rsUpper, "$"].join("|") + ")",
+      rsMiscUpper + "+" + rsOptContrUpper + "(?=" + [rsBreak, rsUpper + rsMiscLower, "$"].join("|") + ")",
+      rsUpper + "?" + rsMiscLower + "+" + rsOptContrLower,
+      rsUpper + "+" + rsOptContrUpper,
+      rsOrdUpper,
+      rsOrdLower,
+      rsDigits,
+      rsEmoji
+    ].join("|"), "g");
+    function unicodeWords(string) {
+      return string.match(reUnicodeWord) || [];
+    }
+    module2.exports = unicodeWords;
+  }
+});
+
+// node_modules/lodash/words.js
+var require_words = __commonJS({
+  "node_modules/lodash/words.js"(exports2, module2) {
+    var asciiWords = require_asciiWords();
+    var hasUnicodeWord = require_hasUnicodeWord();
+    var toString2 = require_toString();
+    var unicodeWords = require_unicodeWords();
+    function words(string, pattern, guard) {
+      string = toString2(string);
+      pattern = guard ? void 0 : pattern;
+      if (pattern === void 0) {
+        return hasUnicodeWord(string) ? unicodeWords(string) : asciiWords(string);
+      }
+      return string.match(pattern) || [];
+    }
+    module2.exports = words;
+  }
+});
+
+// node_modules/lodash/_createCompounder.js
+var require_createCompounder = __commonJS({
+  "node_modules/lodash/_createCompounder.js"(exports2, module2) {
+    var arrayReduce2 = require_arrayReduce();
+    var deburr = require_deburr();
+    var words = require_words();
+    var rsApos = "['’]";
+    var reApos = RegExp(rsApos, "g");
+    function createCompounder(callback) {
+      return function(string) {
+        return arrayReduce2(words(deburr(string).replace(reApos, "")), callback, "");
+      };
+    }
+    module2.exports = createCompounder;
+  }
+});
+
+// node_modules/lodash/camelCase.js
+var require_camelCase = __commonJS({
+  "node_modules/lodash/camelCase.js"(exports2, module2) {
+    var capitalize = require_capitalize();
+    var createCompounder = require_createCompounder();
+    var camelCase2 = createCompounder(function(result, word, index) {
+      word = word.toLowerCase();
+      return result + (index ? capitalize(word) : word);
+    });
+    module2.exports = camelCase2;
+  }
+});
 
 // node_modules/java-parser/src/unicodesets.js
-var addRanges = (set, rangesArr) => {
-  for (let i = 0; i < rangesArr.length; i++) {
-    const range = rangesArr[i];
-    const start = range[0];
-    const end = range[1];
-    for (let codePoint = start; codePoint <= end; codePoint++) {
-      set.add(codePoint);
-    }
+var addRanges, fic, fic_a, ricd, ricd_a, mac_a, ric;
+var init_unicodesets = __esm({
+  "node_modules/java-parser/src/unicodesets.js"() {
+    addRanges = (set, rangesArr) => {
+      for (let i = 0; i < rangesArr.length; i++) {
+        const range = rangesArr[i];
+        const start = range[0];
+        const end = range[1];
+        for (let codePoint = start; codePoint <= end; codePoint++) {
+          set.add(codePoint);
+        }
+      }
+    };
+    fic = /* @__PURE__ */ new Set([
+      181,
+      257,
+      259,
+      261,
+      263,
+      265,
+      267,
+      269,
+      271,
+      273,
+      275,
+      277,
+      279,
+      281,
+      283,
+      285,
+      287,
+      289,
+      291,
+      293,
+      295,
+      297,
+      299,
+      301,
+      303,
+      305,
+      307,
+      309,
+      314,
+      316,
+      318,
+      320,
+      322,
+      324,
+      326,
+      331,
+      333,
+      335,
+      337,
+      339,
+      341,
+      343,
+      345,
+      347,
+      349,
+      351,
+      353,
+      355,
+      357,
+      359,
+      361,
+      363,
+      365,
+      367,
+      369,
+      371,
+      373,
+      375,
+      378,
+      380,
+      387,
+      389,
+      392,
+      402,
+      405,
+      414,
+      417,
+      419,
+      421,
+      424,
+      429,
+      432,
+      436,
+      438,
+      454,
+      457,
+      460,
+      462,
+      464,
+      466,
+      468,
+      470,
+      472,
+      474,
+      479,
+      481,
+      483,
+      485,
+      487,
+      489,
+      491,
+      493,
+      499,
+      501,
+      505,
+      507,
+      509,
+      511,
+      513,
+      515,
+      517,
+      519,
+      521,
+      523,
+      525,
+      527,
+      529,
+      531,
+      533,
+      535,
+      537,
+      539,
+      541,
+      543,
+      545,
+      547,
+      549,
+      551,
+      553,
+      555,
+      557,
+      559,
+      561,
+      572,
+      578,
+      583,
+      585,
+      587,
+      589,
+      881,
+      883,
+      887,
+      912,
+      985,
+      987,
+      989,
+      991,
+      993,
+      995,
+      997,
+      999,
+      1001,
+      1003,
+      1005,
+      1013,
+      1016,
+      1121,
+      1123,
+      1125,
+      1127,
+      1129,
+      1131,
+      1133,
+      1135,
+      1137,
+      1139,
+      1141,
+      1143,
+      1145,
+      1147,
+      1149,
+      1151,
+      1153,
+      1163,
+      1165,
+      1167,
+      1169,
+      1171,
+      1173,
+      1175,
+      1177,
+      1179,
+      1181,
+      1183,
+      1185,
+      1187,
+      1189,
+      1191,
+      1193,
+      1195,
+      1197,
+      1199,
+      1201,
+      1203,
+      1205,
+      1207,
+      1209,
+      1211,
+      1213,
+      1215,
+      1218,
+      1220,
+      1222,
+      1224,
+      1226,
+      1228,
+      1233,
+      1235,
+      1237,
+      1239,
+      1241,
+      1243,
+      1245,
+      1247,
+      1249,
+      1251,
+      1253,
+      1255,
+      1257,
+      1259,
+      1261,
+      1263,
+      1265,
+      1267,
+      1269,
+      1271,
+      1273,
+      1275,
+      1277,
+      1279,
+      1281,
+      1283,
+      1285,
+      1287,
+      1289,
+      1291,
+      1293,
+      1295,
+      1297,
+      1299,
+      1301,
+      1303,
+      1305,
+      1307,
+      1309,
+      1311,
+      1313,
+      1315,
+      1317,
+      1319,
+      1321,
+      1323,
+      1325,
+      1327,
+      7681,
+      7683,
+      7685,
+      7687,
+      7689,
+      7691,
+      7693,
+      7695,
+      7697,
+      7699,
+      7701,
+      7703,
+      7705,
+      7707,
+      7709,
+      7711,
+      7713,
+      7715,
+      7717,
+      7719,
+      7721,
+      7723,
+      7725,
+      7727,
+      7729,
+      7731,
+      7733,
+      7735,
+      7737,
+      7739,
+      7741,
+      7743,
+      7745,
+      7747,
+      7749,
+      7751,
+      7753,
+      7755,
+      7757,
+      7759,
+      7761,
+      7763,
+      7765,
+      7767,
+      7769,
+      7771,
+      7773,
+      7775,
+      7777,
+      7779,
+      7781,
+      7783,
+      7785,
+      7787,
+      7789,
+      7791,
+      7793,
+      7795,
+      7797,
+      7799,
+      7801,
+      7803,
+      7805,
+      7807,
+      7809,
+      7811,
+      7813,
+      7815,
+      7817,
+      7819,
+      7821,
+      7823,
+      7825,
+      7827,
+      7839,
+      7841,
+      7843,
+      7845,
+      7847,
+      7849,
+      7851,
+      7853,
+      7855,
+      7857,
+      7859,
+      7861,
+      7863,
+      7865,
+      7867,
+      7869,
+      7871,
+      7873,
+      7875,
+      7877,
+      7879,
+      7881,
+      7883,
+      7885,
+      7887,
+      7889,
+      7891,
+      7893,
+      7895,
+      7897,
+      7899,
+      7901,
+      7903,
+      7905,
+      7907,
+      7909,
+      7911,
+      7913,
+      7915,
+      7917,
+      7919,
+      7921,
+      7923,
+      7925,
+      7927,
+      7929,
+      7931,
+      7933,
+      8126,
+      8458,
+      8467,
+      8495,
+      8500,
+      8505,
+      8526,
+      8580,
+      11361,
+      11368,
+      11370,
+      11372,
+      11377,
+      11393,
+      11395,
+      11397,
+      11399,
+      11401,
+      11403,
+      11405,
+      11407,
+      11409,
+      11411,
+      11413,
+      11415,
+      11417,
+      11419,
+      11421,
+      11423,
+      11425,
+      11427,
+      11429,
+      11431,
+      11433,
+      11435,
+      11437,
+      11439,
+      11441,
+      11443,
+      11445,
+      11447,
+      11449,
+      11451,
+      11453,
+      11455,
+      11457,
+      11459,
+      11461,
+      11463,
+      11465,
+      11467,
+      11469,
+      11471,
+      11473,
+      11475,
+      11477,
+      11479,
+      11481,
+      11483,
+      11485,
+      11487,
+      11489,
+      11500,
+      11502,
+      11507,
+      11559,
+      11565,
+      42561,
+      42563,
+      42565,
+      42567,
+      42569,
+      42571,
+      42573,
+      42575,
+      42577,
+      42579,
+      42581,
+      42583,
+      42585,
+      42587,
+      42589,
+      42591,
+      42593,
+      42595,
+      42597,
+      42599,
+      42601,
+      42603,
+      42605,
+      42625,
+      42627,
+      42629,
+      42631,
+      42633,
+      42635,
+      42637,
+      42639,
+      42641,
+      42643,
+      42645,
+      42647,
+      42649,
+      42651,
+      42787,
+      42789,
+      42791,
+      42793,
+      42795,
+      42797,
+      42803,
+      42805,
+      42807,
+      42809,
+      42811,
+      42813,
+      42815,
+      42817,
+      42819,
+      42821,
+      42823,
+      42825,
+      42827,
+      42829,
+      42831,
+      42833,
+      42835,
+      42837,
+      42839,
+      42841,
+      42843,
+      42845,
+      42847,
+      42849,
+      42851,
+      42853,
+      42855,
+      42857,
+      42859,
+      42861,
+      42863,
+      42874,
+      42876,
+      42879,
+      42881,
+      42883,
+      42885,
+      42887,
+      42892,
+      42894,
+      42897,
+      42903,
+      42905,
+      42907,
+      42909,
+      42911,
+      42913,
+      42915,
+      42917,
+      42919,
+      42921,
+      42927,
+      42933,
+      42935,
+      42937,
+      42939,
+      42941,
+      42943,
+      42947,
+      43002,
+      119995,
+      120779,
+      748,
+      750,
+      884,
+      890,
+      1369,
+      1600,
+      2042,
+      2074,
+      2084,
+      2088,
+      2417,
+      3654,
+      3782,
+      4348,
+      6103,
+      6211,
+      6823,
+      7544,
+      8305,
+      8319,
+      11631,
+      11823,
+      12293,
+      12347,
+      40981,
+      42508,
+      42623,
+      42864,
+      42888,
+      43471,
+      43494,
+      43632,
+      43741,
+      65392,
+      94179,
+      125259,
+      170,
+      186,
+      443,
+      660,
+      1749,
+      1791,
+      1808,
+      1969,
+      2365,
+      2384,
+      2482,
+      2493,
+      2510,
+      2556,
+      2654,
+      2749,
+      2768,
+      2809,
+      2877,
+      2929,
+      2947,
+      2972,
+      3024,
+      3133,
+      3200,
+      3261,
+      3294,
+      3389,
+      3406,
+      3517,
+      3716,
+      3749,
+      3773,
+      3840,
+      4159,
+      4193,
+      4238,
+      4696,
+      4800,
+      6108,
+      6314,
+      7418,
+      12294,
+      12348,
+      12447,
+      12543,
+      13312,
+      19968,
+      42606,
+      42895,
+      42999,
+      43259,
+      43642,
+      43697,
+      43712,
+      43714,
+      43762,
+      44032,
+      64285,
+      64318,
+      67592,
+      67644,
+      68096,
+      69415,
+      69956,
+      70006,
+      70106,
+      70108,
+      70280,
+      70461,
+      70480,
+      70751,
+      70855,
+      71236,
+      71352,
+      71935,
+      72161,
+      72163,
+      72192,
+      72250,
+      72272,
+      72349,
+      72768,
+      73030,
+      73112,
+      94032,
+      94208,
+      123214,
+      126500,
+      126503,
+      126521,
+      126523,
+      126530,
+      126535,
+      126537,
+      126539,
+      126548,
+      126551,
+      126553,
+      126555,
+      126557,
+      126559,
+      126564,
+      126590,
+      131072,
+      173824,
+      177984,
+      178208,
+      183984,
+      453,
+      456,
+      459,
+      498,
+      8124,
+      8140,
+      8188,
+      256,
+      258,
+      260,
+      262,
+      264,
+      266,
+      268,
+      270,
+      272,
+      274,
+      276,
+      278,
+      280,
+      282,
+      284,
+      286,
+      288,
+      290,
+      292,
+      294,
+      296,
+      298,
+      300,
+      302,
+      304,
+      306,
+      308,
+      310,
+      313,
+      315,
+      317,
+      319,
+      321,
+      323,
+      325,
+      327,
+      330,
+      332,
+      334,
+      336,
+      338,
+      340,
+      342,
+      344,
+      346,
+      348,
+      350,
+      352,
+      354,
+      356,
+      358,
+      360,
+      362,
+      364,
+      366,
+      368,
+      370,
+      372,
+      374,
+      379,
+      381,
+      388,
+      418,
+      420,
+      425,
+      428,
+      437,
+      444,
+      452,
+      455,
+      458,
+      461,
+      463,
+      465,
+      467,
+      469,
+      471,
+      473,
+      475,
+      478,
+      480,
+      482,
+      484,
+      486,
+      488,
+      490,
+      492,
+      494,
+      497,
+      500,
+      506,
+      508,
+      510,
+      512,
+      514,
+      516,
+      518,
+      520,
+      522,
+      524,
+      526,
+      528,
+      530,
+      532,
+      534,
+      536,
+      538,
+      540,
+      542,
+      544,
+      546,
+      548,
+      550,
+      552,
+      554,
+      556,
+      558,
+      560,
+      562,
+      577,
+      584,
+      586,
+      588,
+      590,
+      880,
+      882,
+      886,
+      895,
+      902,
+      908,
+      975,
+      984,
+      986,
+      988,
+      990,
+      992,
+      994,
+      996,
+      998,
+      1e3,
+      1002,
+      1004,
+      1006,
+      1012,
+      1015,
+      1120,
+      1122,
+      1124,
+      1126,
+      1128,
+      1130,
+      1132,
+      1134,
+      1136,
+      1138,
+      1140,
+      1142,
+      1144,
+      1146,
+      1148,
+      1150,
+      1152,
+      1162,
+      1164,
+      1166,
+      1168,
+      1170,
+      1172,
+      1174,
+      1176,
+      1178,
+      1180,
+      1182,
+      1184,
+      1186,
+      1188,
+      1190,
+      1192,
+      1194,
+      1196,
+      1198,
+      1200,
+      1202,
+      1204,
+      1206,
+      1208,
+      1210,
+      1212,
+      1214,
+      1219,
+      1221,
+      1223,
+      1225,
+      1227,
+      1229,
+      1232,
+      1234,
+      1236,
+      1238,
+      1240,
+      1242,
+      1244,
+      1246,
+      1248,
+      1250,
+      1252,
+      1254,
+      1256,
+      1258,
+      1260,
+      1262,
+      1264,
+      1266,
+      1268,
+      1270,
+      1272,
+      1274,
+      1276,
+      1278,
+      1280,
+      1282,
+      1284,
+      1286,
+      1288,
+      1290,
+      1292,
+      1294,
+      1296,
+      1298,
+      1300,
+      1302,
+      1304,
+      1306,
+      1308,
+      1310,
+      1312,
+      1314,
+      1316,
+      1318,
+      1320,
+      1322,
+      1324,
+      1326,
+      4295,
+      4301,
+      7680,
+      7682,
+      7684,
+      7686,
+      7688,
+      7690,
+      7692,
+      7694,
+      7696,
+      7698,
+      7700,
+      7702,
+      7704,
+      7706,
+      7708,
+      7710,
+      7712,
+      7714,
+      7716,
+      7718,
+      7720,
+      7722,
+      7724,
+      7726,
+      7728,
+      7730,
+      7732,
+      7734,
+      7736,
+      7738,
+      7740,
+      7742,
+      7744,
+      7746,
+      7748,
+      7750,
+      7752,
+      7754,
+      7756,
+      7758,
+      7760,
+      7762,
+      7764,
+      7766,
+      7768,
+      7770,
+      7772,
+      7774,
+      7776,
+      7778,
+      7780,
+      7782,
+      7784,
+      7786,
+      7788,
+      7790,
+      7792,
+      7794,
+      7796,
+      7798,
+      7800,
+      7802,
+      7804,
+      7806,
+      7808,
+      7810,
+      7812,
+      7814,
+      7816,
+      7818,
+      7820,
+      7822,
+      7824,
+      7826,
+      7828,
+      7838,
+      7840,
+      7842,
+      7844,
+      7846,
+      7848,
+      7850,
+      7852,
+      7854,
+      7856,
+      7858,
+      7860,
+      7862,
+      7864,
+      7866,
+      7868,
+      7870,
+      7872,
+      7874,
+      7876,
+      7878,
+      7880,
+      7882,
+      7884,
+      7886,
+      7888,
+      7890,
+      7892,
+      7894,
+      7896,
+      7898,
+      7900,
+      7902,
+      7904,
+      7906,
+      7908,
+      7910,
+      7912,
+      7914,
+      7916,
+      7918,
+      7920,
+      7922,
+      7924,
+      7926,
+      7928,
+      7930,
+      7932,
+      7934,
+      8025,
+      8027,
+      8029,
+      8031,
+      8450,
+      8455,
+      8469,
+      8484,
+      8486,
+      8488,
+      8517,
+      8579,
+      11360,
+      11367,
+      11369,
+      11371,
+      11378,
+      11381,
+      11394,
+      11396,
+      11398,
+      11400,
+      11402,
+      11404,
+      11406,
+      11408,
+      11410,
+      11412,
+      11414,
+      11416,
+      11418,
+      11420,
+      11422,
+      11424,
+      11426,
+      11428,
+      11430,
+      11432,
+      11434,
+      11436,
+      11438,
+      11440,
+      11442,
+      11444,
+      11446,
+      11448,
+      11450,
+      11452,
+      11454,
+      11456,
+      11458,
+      11460,
+      11462,
+      11464,
+      11466,
+      11468,
+      11470,
+      11472,
+      11474,
+      11476,
+      11478,
+      11480,
+      11482,
+      11484,
+      11486,
+      11488,
+      11490,
+      11499,
+      11501,
+      11506,
+      42560,
+      42562,
+      42564,
+      42566,
+      42568,
+      42570,
+      42572,
+      42574,
+      42576,
+      42578,
+      42580,
+      42582,
+      42584,
+      42586,
+      42588,
+      42590,
+      42592,
+      42594,
+      42596,
+      42598,
+      42600,
+      42602,
+      42604,
+      42624,
+      42626,
+      42628,
+      42630,
+      42632,
+      42634,
+      42636,
+      42638,
+      42640,
+      42642,
+      42644,
+      42646,
+      42648,
+      42650,
+      42786,
+      42788,
+      42790,
+      42792,
+      42794,
+      42796,
+      42798,
+      42802,
+      42804,
+      42806,
+      42808,
+      42810,
+      42812,
+      42814,
+      42816,
+      42818,
+      42820,
+      42822,
+      42824,
+      42826,
+      42828,
+      42830,
+      42832,
+      42834,
+      42836,
+      42838,
+      42840,
+      42842,
+      42844,
+      42846,
+      42848,
+      42850,
+      42852,
+      42854,
+      42856,
+      42858,
+      42860,
+      42862,
+      42873,
+      42875,
+      42880,
+      42882,
+      42884,
+      42886,
+      42891,
+      42893,
+      42896,
+      42898,
+      42902,
+      42904,
+      42906,
+      42908,
+      42910,
+      42912,
+      42914,
+      42916,
+      42918,
+      42920,
+      42934,
+      42936,
+      42938,
+      42940,
+      42942,
+      42946,
+      119964,
+      119970,
+      120134,
+      120778,
+      12295,
+      66369,
+      66378,
+      36,
+      1423,
+      1547,
+      2555,
+      2801,
+      3065,
+      3647,
+      6107,
+      43064,
+      65020,
+      65129,
+      65284,
+      123647,
+      126128,
+      95,
+      8276,
+      65343
+    ]);
+    fic_a = [
+      [97, 122],
+      [223, 246],
+      [248, 255],
+      [311, 312],
+      [328, 329],
+      [382, 384],
+      [396, 397],
+      [409, 411],
+      [426, 427],
+      [441, 442],
+      [445, 447],
+      [476, 477],
+      [495, 496],
+      [563, 569],
+      [575, 576],
+      [591, 659],
+      [661, 687],
+      [891, 893],
+      [940, 974],
+      [976, 977],
+      [981, 983],
+      [1007, 1011],
+      [1019, 1020],
+      [1072, 1119],
+      [1230, 1231],
+      [1376, 1416],
+      [4304, 4346],
+      [4349, 4351],
+      [5112, 5117],
+      [7296, 7304],
+      [7424, 7467],
+      [7531, 7543],
+      [7545, 7578],
+      [7829, 7837],
+      [7935, 7943],
+      [7952, 7957],
+      [7968, 7975],
+      [7984, 7991],
+      [8e3, 8005],
+      [8016, 8023],
+      [8032, 8039],
+      [8048, 8061],
+      [8064, 8071],
+      [8080, 8087],
+      [8096, 8103],
+      [8112, 8116],
+      [8118, 8119],
+      [8130, 8132],
+      [8134, 8135],
+      [8144, 8147],
+      [8150, 8151],
+      [8160, 8167],
+      [8178, 8180],
+      [8182, 8183],
+      [8462, 8463],
+      [8508, 8509],
+      [8518, 8521],
+      [11312, 11358],
+      [11365, 11366],
+      [11379, 11380],
+      [11382, 11387],
+      [11491, 11492],
+      [11520, 11557],
+      [42799, 42801],
+      [42865, 42872],
+      [42899, 42901],
+      [43824, 43866],
+      [43872, 43879],
+      [43888, 43967],
+      [64256, 64262],
+      [64275, 64279],
+      [65345, 65370],
+      [66600, 66639],
+      [66776, 66811],
+      [68800, 68850],
+      [71872, 71903],
+      [93792, 93823],
+      [119834, 119859],
+      [119886, 119892],
+      [119894, 119911],
+      [119938, 119963],
+      [119990, 119993],
+      [119997, 120003],
+      [120005, 120015],
+      [120042, 120067],
+      [120094, 120119],
+      [120146, 120171],
+      [120198, 120223],
+      [120250, 120275],
+      [120302, 120327],
+      [120354, 120379],
+      [120406, 120431],
+      [120458, 120485],
+      [120514, 120538],
+      [120540, 120545],
+      [120572, 120596],
+      [120598, 120603],
+      [120630, 120654],
+      [120656, 120661],
+      [120688, 120712],
+      [120714, 120719],
+      [120746, 120770],
+      [120772, 120777],
+      [125218, 125251],
+      [688, 705],
+      [710, 721],
+      [736, 740],
+      [1765, 1766],
+      [2036, 2037],
+      [7288, 7293],
+      [7468, 7530],
+      [7579, 7615],
+      [8336, 8348],
+      [11388, 11389],
+      [12337, 12341],
+      [12445, 12446],
+      [12540, 12542],
+      [42232, 42237],
+      [42652, 42653],
+      [42775, 42783],
+      [43e3, 43001],
+      [43763, 43764],
+      [43868, 43871],
+      [65438, 65439],
+      [92992, 92995],
+      [94099, 94111],
+      [94176, 94177],
+      [123191, 123197],
+      [13313, 19893],
+      [19969, 40943],
+      [44033, 55203],
+      [94209, 100343],
+      [131073, 173782],
+      [173825, 177972],
+      [177985, 178205],
+      [178209, 183969],
+      [183985, 191456],
+      [448, 451],
+      [1488, 1514],
+      [1519, 1522],
+      [1568, 1599],
+      [1601, 1610],
+      [1646, 1647],
+      [1649, 1747],
+      [1774, 1775],
+      [1786, 1788],
+      [1810, 1839],
+      [1869, 1957],
+      [1994, 2026],
+      [2048, 2069],
+      [2112, 2136],
+      [2144, 2154],
+      [2208, 2228],
+      [2230, 2237],
+      [2308, 2361],
+      [2392, 2401],
+      [2418, 2432],
+      [2437, 2444],
+      [2447, 2448],
+      [2451, 2472],
+      [2474, 2480],
+      [2486, 2489],
+      [2524, 2525],
+      [2527, 2529],
+      [2544, 2545],
+      [2565, 2570],
+      [2575, 2576],
+      [2579, 2600],
+      [2602, 2608],
+      [2610, 2611],
+      [2613, 2614],
+      [2616, 2617],
+      [2649, 2652],
+      [2674, 2676],
+      [2693, 2701],
+      [2703, 2705],
+      [2707, 2728],
+      [2730, 2736],
+      [2738, 2739],
+      [2741, 2745],
+      [2784, 2785],
+      [2821, 2828],
+      [2831, 2832],
+      [2835, 2856],
+      [2858, 2864],
+      [2866, 2867],
+      [2869, 2873],
+      [2908, 2909],
+      [2911, 2913],
+      [2949, 2954],
+      [2958, 2960],
+      [2962, 2965],
+      [2969, 2970],
+      [2974, 2975],
+      [2979, 2980],
+      [2984, 2986],
+      [2990, 3001],
+      [3077, 3084],
+      [3086, 3088],
+      [3090, 3112],
+      [3114, 3129],
+      [3160, 3162],
+      [3168, 3169],
+      [3205, 3212],
+      [3214, 3216],
+      [3218, 3240],
+      [3242, 3251],
+      [3253, 3257],
+      [3296, 3297],
+      [3313, 3314],
+      [3333, 3340],
+      [3342, 3344],
+      [3346, 3386],
+      [3412, 3414],
+      [3423, 3425],
+      [3450, 3455],
+      [3461, 3478],
+      [3482, 3505],
+      [3507, 3515],
+      [3520, 3526],
+      [3585, 3632],
+      [3634, 3635],
+      [3648, 3653],
+      [3713, 3714],
+      [3718, 3722],
+      [3724, 3747],
+      [3751, 3760],
+      [3762, 3763],
+      [3776, 3780],
+      [3804, 3807],
+      [3904, 3911],
+      [3913, 3948],
+      [3976, 3980],
+      [4096, 4138],
+      [4176, 4181],
+      [4186, 4189],
+      [4197, 4198],
+      [4206, 4208],
+      [4213, 4225],
+      [4352, 4680],
+      [4682, 4685],
+      [4688, 4694],
+      [4698, 4701],
+      [4704, 4744],
+      [4746, 4749],
+      [4752, 4784],
+      [4786, 4789],
+      [4792, 4798],
+      [4802, 4805],
+      [4808, 4822],
+      [4824, 4880],
+      [4882, 4885],
+      [4888, 4954],
+      [4992, 5007],
+      [5121, 5740],
+      [5743, 5759],
+      [5761, 5786],
+      [5792, 5866],
+      [5873, 5880],
+      [5888, 5900],
+      [5902, 5905],
+      [5920, 5937],
+      [5952, 5969],
+      [5984, 5996],
+      [5998, 6e3],
+      [6016, 6067],
+      [6176, 6210],
+      [6212, 6264],
+      [6272, 6276],
+      [6279, 6312],
+      [6320, 6389],
+      [6400, 6430],
+      [6480, 6509],
+      [6512, 6516],
+      [6528, 6571],
+      [6576, 6601],
+      [6656, 6678],
+      [6688, 6740],
+      [6917, 6963],
+      [6981, 6987],
+      [7043, 7072],
+      [7086, 7087],
+      [7098, 7141],
+      [7168, 7203],
+      [7245, 7247],
+      [7258, 7287],
+      [7401, 7404],
+      [7406, 7411],
+      [7413, 7414],
+      [8501, 8504],
+      [11568, 11623],
+      [11648, 11670],
+      [11680, 11686],
+      [11688, 11694],
+      [11696, 11702],
+      [11704, 11710],
+      [11712, 11718],
+      [11720, 11726],
+      [11728, 11734],
+      [11736, 11742],
+      [12353, 12438],
+      [12449, 12538],
+      [12549, 12591],
+      [12593, 12686],
+      [12704, 12730],
+      [12784, 12799],
+      [40960, 40980],
+      [40982, 42124],
+      [42192, 42231],
+      [42240, 42507],
+      [42512, 42527],
+      [42538, 42539],
+      [42656, 42725],
+      [43003, 43009],
+      [43011, 43013],
+      [43015, 43018],
+      [43020, 43042],
+      [43072, 43123],
+      [43138, 43187],
+      [43250, 43255],
+      [43261, 43262],
+      [43274, 43301],
+      [43312, 43334],
+      [43360, 43388],
+      [43396, 43442],
+      [43488, 43492],
+      [43495, 43503],
+      [43514, 43518],
+      [43520, 43560],
+      [43584, 43586],
+      [43588, 43595],
+      [43616, 43631],
+      [43633, 43638],
+      [43646, 43695],
+      [43701, 43702],
+      [43705, 43709],
+      [43739, 43740],
+      [43744, 43754],
+      [43777, 43782],
+      [43785, 43790],
+      [43793, 43798],
+      [43808, 43814],
+      [43816, 43822],
+      [43968, 44002],
+      [55216, 55238],
+      [55243, 55291],
+      [63744, 64109],
+      [64112, 64217],
+      [64287, 64296],
+      [64298, 64310],
+      [64312, 64316],
+      [64320, 64321],
+      [64323, 64324],
+      [64326, 64433],
+      [64467, 64829],
+      [64848, 64911],
+      [64914, 64967],
+      [65008, 65019],
+      [65136, 65140],
+      [65142, 65276],
+      [65382, 65391],
+      [65393, 65437],
+      [65440, 65470],
+      [65474, 65479],
+      [65482, 65487],
+      [65490, 65495],
+      [65498, 65500],
+      [65536, 65547],
+      [65549, 65574],
+      [65576, 65594],
+      [65596, 65597],
+      [65599, 65613],
+      [65616, 65629],
+      [65664, 65786],
+      [66176, 66204],
+      [66208, 66256],
+      [66304, 66335],
+      [66349, 66368],
+      [66370, 66377],
+      [66384, 66421],
+      [66432, 66461],
+      [66464, 66499],
+      [66504, 66511],
+      [66640, 66717],
+      [66816, 66855],
+      [66864, 66915],
+      [67072, 67382],
+      [67392, 67413],
+      [67424, 67431],
+      [67584, 67589],
+      [67594, 67637],
+      [67639, 67640],
+      [67647, 67669],
+      [67680, 67702],
+      [67712, 67742],
+      [67808, 67826],
+      [67828, 67829],
+      [67840, 67861],
+      [67872, 67897],
+      [67968, 68023],
+      [68030, 68031],
+      [68112, 68115],
+      [68117, 68119],
+      [68121, 68149],
+      [68192, 68220],
+      [68224, 68252],
+      [68288, 68295],
+      [68297, 68324],
+      [68352, 68405],
+      [68416, 68437],
+      [68448, 68466],
+      [68480, 68497],
+      [68608, 68680],
+      [68864, 68899],
+      [69376, 69404],
+      [69424, 69445],
+      [69600, 69622],
+      [69635, 69687],
+      [69763, 69807],
+      [69840, 69864],
+      [69891, 69926],
+      [69968, 70002],
+      [70019, 70066],
+      [70081, 70084],
+      [70144, 70161],
+      [70163, 70187],
+      [70272, 70278],
+      [70282, 70285],
+      [70287, 70301],
+      [70303, 70312],
+      [70320, 70366],
+      [70405, 70412],
+      [70415, 70416],
+      [70419, 70440],
+      [70442, 70448],
+      [70450, 70451],
+      [70453, 70457],
+      [70493, 70497],
+      [70656, 70708],
+      [70727, 70730],
+      [70784, 70831],
+      [70852, 70853],
+      [71040, 71086],
+      [71128, 71131],
+      [71168, 71215],
+      [71296, 71338],
+      [71424, 71450],
+      [71680, 71723],
+      [72096, 72103],
+      [72106, 72144],
+      [72203, 72242],
+      [72284, 72329],
+      [72384, 72440],
+      [72704, 72712],
+      [72714, 72750],
+      [72818, 72847],
+      [72960, 72966],
+      [72968, 72969],
+      [72971, 73008],
+      [73056, 73061],
+      [73063, 73064],
+      [73066, 73097],
+      [73440, 73458],
+      [73728, 74649],
+      [74880, 75075],
+      [77824, 78894],
+      [82944, 83526],
+      [92160, 92728],
+      [92736, 92766],
+      [92880, 92909],
+      [92928, 92975],
+      [93027, 93047],
+      [93053, 93071],
+      [93952, 94026],
+      [100352, 101106],
+      [110592, 110878],
+      [110928, 110930],
+      [110948, 110951],
+      [110960, 111355],
+      [113664, 113770],
+      [113776, 113788],
+      [113792, 113800],
+      [113808, 113817],
+      [123136, 123180],
+      [123584, 123627],
+      [124928, 125124],
+      [126464, 126467],
+      [126469, 126495],
+      [126497, 126498],
+      [126505, 126514],
+      [126516, 126519],
+      [126541, 126543],
+      [126545, 126546],
+      [126561, 126562],
+      [126567, 126570],
+      [126572, 126578],
+      [126580, 126583],
+      [126585, 126588],
+      [126592, 126601],
+      [126603, 126619],
+      [126625, 126627],
+      [126629, 126633],
+      [126635, 126651],
+      [194560, 195101],
+      [8072, 8079],
+      [8088, 8095],
+      [8104, 8111],
+      [65, 90],
+      [192, 214],
+      [216, 222],
+      [376, 377],
+      [385, 386],
+      [390, 391],
+      [393, 395],
+      [398, 401],
+      [403, 404],
+      [406, 408],
+      [412, 413],
+      [415, 416],
+      [422, 423],
+      [430, 431],
+      [433, 435],
+      [439, 440],
+      [502, 504],
+      [570, 571],
+      [573, 574],
+      [579, 582],
+      [904, 906],
+      [910, 911],
+      [913, 929],
+      [931, 939],
+      [978, 980],
+      [1017, 1018],
+      [1021, 1071],
+      [1216, 1217],
+      [1329, 1366],
+      [4256, 4293],
+      [5024, 5109],
+      [7312, 7354],
+      [7357, 7359],
+      [7944, 7951],
+      [7960, 7965],
+      [7976, 7983],
+      [7992, 7999],
+      [8008, 8013],
+      [8040, 8047],
+      [8120, 8123],
+      [8136, 8139],
+      [8152, 8155],
+      [8168, 8172],
+      [8184, 8187],
+      [8459, 8461],
+      [8464, 8466],
+      [8473, 8477],
+      [8490, 8493],
+      [8496, 8499],
+      [8510, 8511],
+      [11264, 11310],
+      [11362, 11364],
+      [11373, 11376],
+      [11390, 11392],
+      [42877, 42878],
+      [42922, 42926],
+      [42928, 42932],
+      [42948, 42950],
+      [65313, 65338],
+      [66560, 66599],
+      [66736, 66771],
+      [68736, 68786],
+      [71840, 71871],
+      [93760, 93791],
+      [119808, 119833],
+      [119860, 119885],
+      [119912, 119937],
+      [119966, 119967],
+      [119973, 119974],
+      [119977, 119980],
+      [119982, 119989],
+      [120016, 120041],
+      [120068, 120069],
+      [120071, 120074],
+      [120077, 120084],
+      [120086, 120092],
+      [120120, 120121],
+      [120123, 120126],
+      [120128, 120132],
+      [120138, 120144],
+      [120172, 120197],
+      [120224, 120249],
+      [120276, 120301],
+      [120328, 120353],
+      [120380, 120405],
+      [120432, 120457],
+      [120488, 120512],
+      [120546, 120570],
+      [120604, 120628],
+      [120662, 120686],
+      [120720, 120744],
+      [125184, 125217],
+      [5870, 5872],
+      [8544, 8578],
+      [8581, 8584],
+      [12321, 12329],
+      [12344, 12346],
+      [42726, 42735],
+      [65856, 65908],
+      [66513, 66517],
+      [74752, 74862],
+      [162, 165],
+      [2046, 2047],
+      [2546, 2547],
+      [8352, 8383],
+      [65504, 65505],
+      [65509, 65510],
+      [73693, 73696],
+      [8255, 8256],
+      [65075, 65076],
+      [65101, 65103]
+    ];
+    addRanges(fic, fic_a);
+    ricd = /* @__PURE__ */ new Set([
+      1471,
+      1479,
+      1648,
+      1809,
+      2045,
+      2362,
+      2364,
+      2381,
+      2433,
+      2492,
+      2509,
+      2558,
+      2620,
+      2641,
+      2677,
+      2748,
+      2765,
+      2817,
+      2876,
+      2879,
+      2893,
+      2902,
+      2946,
+      3008,
+      3021,
+      3072,
+      3076,
+      3201,
+      3260,
+      3263,
+      3270,
+      3405,
+      3530,
+      3542,
+      3633,
+      3761,
+      3893,
+      3895,
+      3897,
+      4038,
+      4226,
+      4237,
+      4253,
+      6086,
+      6109,
+      6313,
+      6450,
+      6683,
+      6742,
+      6752,
+      6754,
+      6783,
+      6964,
+      6972,
+      6978,
+      7142,
+      7149,
+      7405,
+      7412,
+      8417,
+      11647,
+      42607,
+      43010,
+      43014,
+      43019,
+      43263,
+      43443,
+      43493,
+      43587,
+      43596,
+      43644,
+      43696,
+      43713,
+      43766,
+      44005,
+      44008,
+      44013,
+      64286,
+      66045,
+      66272,
+      68159,
+      69633,
+      70003,
+      70196,
+      70206,
+      70367,
+      70464,
+      70726,
+      70750,
+      70842,
+      71229,
+      71339,
+      71341,
+      71351,
+      72160,
+      72263,
+      72767,
+      73018,
+      73031,
+      73109,
+      73111,
+      94031,
+      121461,
+      121476,
+      173,
+      1564,
+      1757,
+      1807,
+      2274,
+      6158,
+      65279,
+      69821,
+      69837,
+      917505
+    ]);
+    ricd_a = [
+      [768, 879],
+      [1155, 1159],
+      [1425, 1469],
+      [1473, 1474],
+      [1476, 1477],
+      [1552, 1562],
+      [1611, 1631],
+      [1750, 1756],
+      [1759, 1764],
+      [1767, 1768],
+      [1770, 1773],
+      [1840, 1866],
+      [1958, 1968],
+      [2027, 2035],
+      [2070, 2073],
+      [2075, 2083],
+      [2085, 2087],
+      [2089, 2093],
+      [2137, 2139],
+      [2259, 2273],
+      [2275, 2306],
+      [2369, 2376],
+      [2385, 2391],
+      [2402, 2403],
+      [2497, 2500],
+      [2530, 2531],
+      [2561, 2562],
+      [2625, 2626],
+      [2631, 2632],
+      [2635, 2637],
+      [2672, 2673],
+      [2689, 2690],
+      [2753, 2757],
+      [2759, 2760],
+      [2786, 2787],
+      [2810, 2815],
+      [2881, 2884],
+      [2914, 2915],
+      [3134, 3136],
+      [3142, 3144],
+      [3146, 3149],
+      [3157, 3158],
+      [3170, 3171],
+      [3276, 3277],
+      [3298, 3299],
+      [3328, 3329],
+      [3387, 3388],
+      [3393, 3396],
+      [3426, 3427],
+      [3538, 3540],
+      [3636, 3642],
+      [3655, 3662],
+      [3764, 3772],
+      [3784, 3789],
+      [3864, 3865],
+      [3953, 3966],
+      [3968, 3972],
+      [3974, 3975],
+      [3981, 3991],
+      [3993, 4028],
+      [4141, 4144],
+      [4146, 4151],
+      [4153, 4154],
+      [4157, 4158],
+      [4184, 4185],
+      [4190, 4192],
+      [4209, 4212],
+      [4229, 4230],
+      [4957, 4959],
+      [5906, 5908],
+      [5938, 5940],
+      [5970, 5971],
+      [6002, 6003],
+      [6068, 6069],
+      [6071, 6077],
+      [6089, 6099],
+      [6155, 6157],
+      [6277, 6278],
+      [6432, 6434],
+      [6439, 6440],
+      [6457, 6459],
+      [6679, 6680],
+      [6744, 6750],
+      [6757, 6764],
+      [6771, 6780],
+      [6832, 6845],
+      [6912, 6915],
+      [6966, 6970],
+      [7019, 7027],
+      [7040, 7041],
+      [7074, 7077],
+      [7080, 7081],
+      [7083, 7085],
+      [7144, 7145],
+      [7151, 7153],
+      [7212, 7219],
+      [7222, 7223],
+      [7376, 7378],
+      [7380, 7392],
+      [7394, 7400],
+      [7416, 7417],
+      [7616, 7673],
+      [7675, 7679],
+      [8400, 8412],
+      [8421, 8432],
+      [11503, 11505],
+      [11744, 11775],
+      [12330, 12333],
+      [12441, 12442],
+      [42612, 42621],
+      [42654, 42655],
+      [42736, 42737],
+      [43045, 43046],
+      [43204, 43205],
+      [43232, 43249],
+      [43302, 43309],
+      [43335, 43345],
+      [43392, 43394],
+      [43446, 43449],
+      [43452, 43453],
+      [43561, 43566],
+      [43569, 43570],
+      [43573, 43574],
+      [43698, 43700],
+      [43703, 43704],
+      [43710, 43711],
+      [43756, 43757],
+      [65024, 65039],
+      [65056, 65071],
+      [66422, 66426],
+      [68097, 68099],
+      [68101, 68102],
+      [68108, 68111],
+      [68152, 68154],
+      [68325, 68326],
+      [68900, 68903],
+      [69446, 69456],
+      [69688, 69702],
+      [69759, 69761],
+      [69811, 69814],
+      [69817, 69818],
+      [69888, 69890],
+      [69927, 69931],
+      [69933, 69940],
+      [70016, 70017],
+      [70070, 70078],
+      [70089, 70092],
+      [70191, 70193],
+      [70198, 70199],
+      [70371, 70378],
+      [70400, 70401],
+      [70459, 70460],
+      [70502, 70508],
+      [70512, 70516],
+      [70712, 70719],
+      [70722, 70724],
+      [70835, 70840],
+      [70847, 70848],
+      [70850, 70851],
+      [71090, 71093],
+      [71100, 71101],
+      [71103, 71104],
+      [71132, 71133],
+      [71219, 71226],
+      [71231, 71232],
+      [71344, 71349],
+      [71453, 71455],
+      [71458, 71461],
+      [71463, 71467],
+      [71727, 71735],
+      [71737, 71738],
+      [72148, 72151],
+      [72154, 72155],
+      [72193, 72202],
+      [72243, 72248],
+      [72251, 72254],
+      [72273, 72278],
+      [72281, 72283],
+      [72330, 72342],
+      [72344, 72345],
+      [72752, 72758],
+      [72760, 72765],
+      [72850, 72871],
+      [72874, 72880],
+      [72882, 72883],
+      [72885, 72886],
+      [73009, 73014],
+      [73020, 73021],
+      [73023, 73029],
+      [73104, 73105],
+      [73459, 73460],
+      [92912, 92916],
+      [92976, 92982],
+      [94095, 94098],
+      [113821, 113822],
+      [119143, 119145],
+      [119163, 119170],
+      [119173, 119179],
+      [119210, 119213],
+      [119362, 119364],
+      [121344, 121398],
+      [121403, 121452],
+      [121499, 121503],
+      [121505, 121519],
+      [122880, 122886],
+      [122888, 122904],
+      [122907, 122913],
+      [122915, 122916],
+      [122918, 122922],
+      [123184, 123190],
+      [123628, 123631],
+      [125136, 125142],
+      [125252, 125258],
+      [917760, 917999],
+      [1536, 1541],
+      [8203, 8207],
+      [8234, 8238],
+      [8288, 8292],
+      [8294, 8303],
+      [65529, 65531],
+      [78896, 78904],
+      [113824, 113827],
+      [119155, 119162],
+      [917536, 917631]
+    ];
+    addRanges(ricd, ricd_a);
+    mac_a = [
+      [0, 8],
+      [14, 27],
+      [127, 159],
+      [768, 879],
+      [6832, 6911],
+      [7616, 7679],
+      [8400, 8447],
+      [65056, 65071],
+      [48, 57]
+    ];
+    addRanges(ricd, mac_a);
+    ric = new Set(
+      (function* () {
+        yield* fic;
+        yield* ricd;
+      })()
+    );
   }
-};
-var fic = /* @__PURE__ */ new Set([
-  181,
-  257,
-  259,
-  261,
-  263,
-  265,
-  267,
-  269,
-  271,
-  273,
-  275,
-  277,
-  279,
-  281,
-  283,
-  285,
-  287,
-  289,
-  291,
-  293,
-  295,
-  297,
-  299,
-  301,
-  303,
-  305,
-  307,
-  309,
-  314,
-  316,
-  318,
-  320,
-  322,
-  324,
-  326,
-  331,
-  333,
-  335,
-  337,
-  339,
-  341,
-  343,
-  345,
-  347,
-  349,
-  351,
-  353,
-  355,
-  357,
-  359,
-  361,
-  363,
-  365,
-  367,
-  369,
-  371,
-  373,
-  375,
-  378,
-  380,
-  387,
-  389,
-  392,
-  402,
-  405,
-  414,
-  417,
-  419,
-  421,
-  424,
-  429,
-  432,
-  436,
-  438,
-  454,
-  457,
-  460,
-  462,
-  464,
-  466,
-  468,
-  470,
-  472,
-  474,
-  479,
-  481,
-  483,
-  485,
-  487,
-  489,
-  491,
-  493,
-  499,
-  501,
-  505,
-  507,
-  509,
-  511,
-  513,
-  515,
-  517,
-  519,
-  521,
-  523,
-  525,
-  527,
-  529,
-  531,
-  533,
-  535,
-  537,
-  539,
-  541,
-  543,
-  545,
-  547,
-  549,
-  551,
-  553,
-  555,
-  557,
-  559,
-  561,
-  572,
-  578,
-  583,
-  585,
-  587,
-  589,
-  881,
-  883,
-  887,
-  912,
-  985,
-  987,
-  989,
-  991,
-  993,
-  995,
-  997,
-  999,
-  1001,
-  1003,
-  1005,
-  1013,
-  1016,
-  1121,
-  1123,
-  1125,
-  1127,
-  1129,
-  1131,
-  1133,
-  1135,
-  1137,
-  1139,
-  1141,
-  1143,
-  1145,
-  1147,
-  1149,
-  1151,
-  1153,
-  1163,
-  1165,
-  1167,
-  1169,
-  1171,
-  1173,
-  1175,
-  1177,
-  1179,
-  1181,
-  1183,
-  1185,
-  1187,
-  1189,
-  1191,
-  1193,
-  1195,
-  1197,
-  1199,
-  1201,
-  1203,
-  1205,
-  1207,
-  1209,
-  1211,
-  1213,
-  1215,
-  1218,
-  1220,
-  1222,
-  1224,
-  1226,
-  1228,
-  1233,
-  1235,
-  1237,
-  1239,
-  1241,
-  1243,
-  1245,
-  1247,
-  1249,
-  1251,
-  1253,
-  1255,
-  1257,
-  1259,
-  1261,
-  1263,
-  1265,
-  1267,
-  1269,
-  1271,
-  1273,
-  1275,
-  1277,
-  1279,
-  1281,
-  1283,
-  1285,
-  1287,
-  1289,
-  1291,
-  1293,
-  1295,
-  1297,
-  1299,
-  1301,
-  1303,
-  1305,
-  1307,
-  1309,
-  1311,
-  1313,
-  1315,
-  1317,
-  1319,
-  1321,
-  1323,
-  1325,
-  1327,
-  7681,
-  7683,
-  7685,
-  7687,
-  7689,
-  7691,
-  7693,
-  7695,
-  7697,
-  7699,
-  7701,
-  7703,
-  7705,
-  7707,
-  7709,
-  7711,
-  7713,
-  7715,
-  7717,
-  7719,
-  7721,
-  7723,
-  7725,
-  7727,
-  7729,
-  7731,
-  7733,
-  7735,
-  7737,
-  7739,
-  7741,
-  7743,
-  7745,
-  7747,
-  7749,
-  7751,
-  7753,
-  7755,
-  7757,
-  7759,
-  7761,
-  7763,
-  7765,
-  7767,
-  7769,
-  7771,
-  7773,
-  7775,
-  7777,
-  7779,
-  7781,
-  7783,
-  7785,
-  7787,
-  7789,
-  7791,
-  7793,
-  7795,
-  7797,
-  7799,
-  7801,
-  7803,
-  7805,
-  7807,
-  7809,
-  7811,
-  7813,
-  7815,
-  7817,
-  7819,
-  7821,
-  7823,
-  7825,
-  7827,
-  7839,
-  7841,
-  7843,
-  7845,
-  7847,
-  7849,
-  7851,
-  7853,
-  7855,
-  7857,
-  7859,
-  7861,
-  7863,
-  7865,
-  7867,
-  7869,
-  7871,
-  7873,
-  7875,
-  7877,
-  7879,
-  7881,
-  7883,
-  7885,
-  7887,
-  7889,
-  7891,
-  7893,
-  7895,
-  7897,
-  7899,
-  7901,
-  7903,
-  7905,
-  7907,
-  7909,
-  7911,
-  7913,
-  7915,
-  7917,
-  7919,
-  7921,
-  7923,
-  7925,
-  7927,
-  7929,
-  7931,
-  7933,
-  8126,
-  8458,
-  8467,
-  8495,
-  8500,
-  8505,
-  8526,
-  8580,
-  11361,
-  11368,
-  11370,
-  11372,
-  11377,
-  11393,
-  11395,
-  11397,
-  11399,
-  11401,
-  11403,
-  11405,
-  11407,
-  11409,
-  11411,
-  11413,
-  11415,
-  11417,
-  11419,
-  11421,
-  11423,
-  11425,
-  11427,
-  11429,
-  11431,
-  11433,
-  11435,
-  11437,
-  11439,
-  11441,
-  11443,
-  11445,
-  11447,
-  11449,
-  11451,
-  11453,
-  11455,
-  11457,
-  11459,
-  11461,
-  11463,
-  11465,
-  11467,
-  11469,
-  11471,
-  11473,
-  11475,
-  11477,
-  11479,
-  11481,
-  11483,
-  11485,
-  11487,
-  11489,
-  11500,
-  11502,
-  11507,
-  11559,
-  11565,
-  42561,
-  42563,
-  42565,
-  42567,
-  42569,
-  42571,
-  42573,
-  42575,
-  42577,
-  42579,
-  42581,
-  42583,
-  42585,
-  42587,
-  42589,
-  42591,
-  42593,
-  42595,
-  42597,
-  42599,
-  42601,
-  42603,
-  42605,
-  42625,
-  42627,
-  42629,
-  42631,
-  42633,
-  42635,
-  42637,
-  42639,
-  42641,
-  42643,
-  42645,
-  42647,
-  42649,
-  42651,
-  42787,
-  42789,
-  42791,
-  42793,
-  42795,
-  42797,
-  42803,
-  42805,
-  42807,
-  42809,
-  42811,
-  42813,
-  42815,
-  42817,
-  42819,
-  42821,
-  42823,
-  42825,
-  42827,
-  42829,
-  42831,
-  42833,
-  42835,
-  42837,
-  42839,
-  42841,
-  42843,
-  42845,
-  42847,
-  42849,
-  42851,
-  42853,
-  42855,
-  42857,
-  42859,
-  42861,
-  42863,
-  42874,
-  42876,
-  42879,
-  42881,
-  42883,
-  42885,
-  42887,
-  42892,
-  42894,
-  42897,
-  42903,
-  42905,
-  42907,
-  42909,
-  42911,
-  42913,
-  42915,
-  42917,
-  42919,
-  42921,
-  42927,
-  42933,
-  42935,
-  42937,
-  42939,
-  42941,
-  42943,
-  42947,
-  43002,
-  119995,
-  120779,
-  748,
-  750,
-  884,
-  890,
-  1369,
-  1600,
-  2042,
-  2074,
-  2084,
-  2088,
-  2417,
-  3654,
-  3782,
-  4348,
-  6103,
-  6211,
-  6823,
-  7544,
-  8305,
-  8319,
-  11631,
-  11823,
-  12293,
-  12347,
-  40981,
-  42508,
-  42623,
-  42864,
-  42888,
-  43471,
-  43494,
-  43632,
-  43741,
-  65392,
-  94179,
-  125259,
-  170,
-  186,
-  443,
-  660,
-  1749,
-  1791,
-  1808,
-  1969,
-  2365,
-  2384,
-  2482,
-  2493,
-  2510,
-  2556,
-  2654,
-  2749,
-  2768,
-  2809,
-  2877,
-  2929,
-  2947,
-  2972,
-  3024,
-  3133,
-  3200,
-  3261,
-  3294,
-  3389,
-  3406,
-  3517,
-  3716,
-  3749,
-  3773,
-  3840,
-  4159,
-  4193,
-  4238,
-  4696,
-  4800,
-  6108,
-  6314,
-  7418,
-  12294,
-  12348,
-  12447,
-  12543,
-  13312,
-  19968,
-  42606,
-  42895,
-  42999,
-  43259,
-  43642,
-  43697,
-  43712,
-  43714,
-  43762,
-  44032,
-  64285,
-  64318,
-  67592,
-  67644,
-  68096,
-  69415,
-  69956,
-  70006,
-  70106,
-  70108,
-  70280,
-  70461,
-  70480,
-  70751,
-  70855,
-  71236,
-  71352,
-  71935,
-  72161,
-  72163,
-  72192,
-  72250,
-  72272,
-  72349,
-  72768,
-  73030,
-  73112,
-  94032,
-  94208,
-  123214,
-  126500,
-  126503,
-  126521,
-  126523,
-  126530,
-  126535,
-  126537,
-  126539,
-  126548,
-  126551,
-  126553,
-  126555,
-  126557,
-  126559,
-  126564,
-  126590,
-  131072,
-  173824,
-  177984,
-  178208,
-  183984,
-  453,
-  456,
-  459,
-  498,
-  8124,
-  8140,
-  8188,
-  256,
-  258,
-  260,
-  262,
-  264,
-  266,
-  268,
-  270,
-  272,
-  274,
-  276,
-  278,
-  280,
-  282,
-  284,
-  286,
-  288,
-  290,
-  292,
-  294,
-  296,
-  298,
-  300,
-  302,
-  304,
-  306,
-  308,
-  310,
-  313,
-  315,
-  317,
-  319,
-  321,
-  323,
-  325,
-  327,
-  330,
-  332,
-  334,
-  336,
-  338,
-  340,
-  342,
-  344,
-  346,
-  348,
-  350,
-  352,
-  354,
-  356,
-  358,
-  360,
-  362,
-  364,
-  366,
-  368,
-  370,
-  372,
-  374,
-  379,
-  381,
-  388,
-  418,
-  420,
-  425,
-  428,
-  437,
-  444,
-  452,
-  455,
-  458,
-  461,
-  463,
-  465,
-  467,
-  469,
-  471,
-  473,
-  475,
-  478,
-  480,
-  482,
-  484,
-  486,
-  488,
-  490,
-  492,
-  494,
-  497,
-  500,
-  506,
-  508,
-  510,
-  512,
-  514,
-  516,
-  518,
-  520,
-  522,
-  524,
-  526,
-  528,
-  530,
-  532,
-  534,
-  536,
-  538,
-  540,
-  542,
-  544,
-  546,
-  548,
-  550,
-  552,
-  554,
-  556,
-  558,
-  560,
-  562,
-  577,
-  584,
-  586,
-  588,
-  590,
-  880,
-  882,
-  886,
-  895,
-  902,
-  908,
-  975,
-  984,
-  986,
-  988,
-  990,
-  992,
-  994,
-  996,
-  998,
-  1e3,
-  1002,
-  1004,
-  1006,
-  1012,
-  1015,
-  1120,
-  1122,
-  1124,
-  1126,
-  1128,
-  1130,
-  1132,
-  1134,
-  1136,
-  1138,
-  1140,
-  1142,
-  1144,
-  1146,
-  1148,
-  1150,
-  1152,
-  1162,
-  1164,
-  1166,
-  1168,
-  1170,
-  1172,
-  1174,
-  1176,
-  1178,
-  1180,
-  1182,
-  1184,
-  1186,
-  1188,
-  1190,
-  1192,
-  1194,
-  1196,
-  1198,
-  1200,
-  1202,
-  1204,
-  1206,
-  1208,
-  1210,
-  1212,
-  1214,
-  1219,
-  1221,
-  1223,
-  1225,
-  1227,
-  1229,
-  1232,
-  1234,
-  1236,
-  1238,
-  1240,
-  1242,
-  1244,
-  1246,
-  1248,
-  1250,
-  1252,
-  1254,
-  1256,
-  1258,
-  1260,
-  1262,
-  1264,
-  1266,
-  1268,
-  1270,
-  1272,
-  1274,
-  1276,
-  1278,
-  1280,
-  1282,
-  1284,
-  1286,
-  1288,
-  1290,
-  1292,
-  1294,
-  1296,
-  1298,
-  1300,
-  1302,
-  1304,
-  1306,
-  1308,
-  1310,
-  1312,
-  1314,
-  1316,
-  1318,
-  1320,
-  1322,
-  1324,
-  1326,
-  4295,
-  4301,
-  7680,
-  7682,
-  7684,
-  7686,
-  7688,
-  7690,
-  7692,
-  7694,
-  7696,
-  7698,
-  7700,
-  7702,
-  7704,
-  7706,
-  7708,
-  7710,
-  7712,
-  7714,
-  7716,
-  7718,
-  7720,
-  7722,
-  7724,
-  7726,
-  7728,
-  7730,
-  7732,
-  7734,
-  7736,
-  7738,
-  7740,
-  7742,
-  7744,
-  7746,
-  7748,
-  7750,
-  7752,
-  7754,
-  7756,
-  7758,
-  7760,
-  7762,
-  7764,
-  7766,
-  7768,
-  7770,
-  7772,
-  7774,
-  7776,
-  7778,
-  7780,
-  7782,
-  7784,
-  7786,
-  7788,
-  7790,
-  7792,
-  7794,
-  7796,
-  7798,
-  7800,
-  7802,
-  7804,
-  7806,
-  7808,
-  7810,
-  7812,
-  7814,
-  7816,
-  7818,
-  7820,
-  7822,
-  7824,
-  7826,
-  7828,
-  7838,
-  7840,
-  7842,
-  7844,
-  7846,
-  7848,
-  7850,
-  7852,
-  7854,
-  7856,
-  7858,
-  7860,
-  7862,
-  7864,
-  7866,
-  7868,
-  7870,
-  7872,
-  7874,
-  7876,
-  7878,
-  7880,
-  7882,
-  7884,
-  7886,
-  7888,
-  7890,
-  7892,
-  7894,
-  7896,
-  7898,
-  7900,
-  7902,
-  7904,
-  7906,
-  7908,
-  7910,
-  7912,
-  7914,
-  7916,
-  7918,
-  7920,
-  7922,
-  7924,
-  7926,
-  7928,
-  7930,
-  7932,
-  7934,
-  8025,
-  8027,
-  8029,
-  8031,
-  8450,
-  8455,
-  8469,
-  8484,
-  8486,
-  8488,
-  8517,
-  8579,
-  11360,
-  11367,
-  11369,
-  11371,
-  11378,
-  11381,
-  11394,
-  11396,
-  11398,
-  11400,
-  11402,
-  11404,
-  11406,
-  11408,
-  11410,
-  11412,
-  11414,
-  11416,
-  11418,
-  11420,
-  11422,
-  11424,
-  11426,
-  11428,
-  11430,
-  11432,
-  11434,
-  11436,
-  11438,
-  11440,
-  11442,
-  11444,
-  11446,
-  11448,
-  11450,
-  11452,
-  11454,
-  11456,
-  11458,
-  11460,
-  11462,
-  11464,
-  11466,
-  11468,
-  11470,
-  11472,
-  11474,
-  11476,
-  11478,
-  11480,
-  11482,
-  11484,
-  11486,
-  11488,
-  11490,
-  11499,
-  11501,
-  11506,
-  42560,
-  42562,
-  42564,
-  42566,
-  42568,
-  42570,
-  42572,
-  42574,
-  42576,
-  42578,
-  42580,
-  42582,
-  42584,
-  42586,
-  42588,
-  42590,
-  42592,
-  42594,
-  42596,
-  42598,
-  42600,
-  42602,
-  42604,
-  42624,
-  42626,
-  42628,
-  42630,
-  42632,
-  42634,
-  42636,
-  42638,
-  42640,
-  42642,
-  42644,
-  42646,
-  42648,
-  42650,
-  42786,
-  42788,
-  42790,
-  42792,
-  42794,
-  42796,
-  42798,
-  42802,
-  42804,
-  42806,
-  42808,
-  42810,
-  42812,
-  42814,
-  42816,
-  42818,
-  42820,
-  42822,
-  42824,
-  42826,
-  42828,
-  42830,
-  42832,
-  42834,
-  42836,
-  42838,
-  42840,
-  42842,
-  42844,
-  42846,
-  42848,
-  42850,
-  42852,
-  42854,
-  42856,
-  42858,
-  42860,
-  42862,
-  42873,
-  42875,
-  42880,
-  42882,
-  42884,
-  42886,
-  42891,
-  42893,
-  42896,
-  42898,
-  42902,
-  42904,
-  42906,
-  42908,
-  42910,
-  42912,
-  42914,
-  42916,
-  42918,
-  42920,
-  42934,
-  42936,
-  42938,
-  42940,
-  42942,
-  42946,
-  119964,
-  119970,
-  120134,
-  120778,
-  12295,
-  66369,
-  66378,
-  36,
-  1423,
-  1547,
-  2555,
-  2801,
-  3065,
-  3647,
-  6107,
-  43064,
-  65020,
-  65129,
-  65284,
-  123647,
-  126128,
-  95,
-  8276,
-  65343
-]);
-var fic_a = [
-  [97, 122],
-  [223, 246],
-  [248, 255],
-  [311, 312],
-  [328, 329],
-  [382, 384],
-  [396, 397],
-  [409, 411],
-  [426, 427],
-  [441, 442],
-  [445, 447],
-  [476, 477],
-  [495, 496],
-  [563, 569],
-  [575, 576],
-  [591, 659],
-  [661, 687],
-  [891, 893],
-  [940, 974],
-  [976, 977],
-  [981, 983],
-  [1007, 1011],
-  [1019, 1020],
-  [1072, 1119],
-  [1230, 1231],
-  [1376, 1416],
-  [4304, 4346],
-  [4349, 4351],
-  [5112, 5117],
-  [7296, 7304],
-  [7424, 7467],
-  [7531, 7543],
-  [7545, 7578],
-  [7829, 7837],
-  [7935, 7943],
-  [7952, 7957],
-  [7968, 7975],
-  [7984, 7991],
-  [8e3, 8005],
-  [8016, 8023],
-  [8032, 8039],
-  [8048, 8061],
-  [8064, 8071],
-  [8080, 8087],
-  [8096, 8103],
-  [8112, 8116],
-  [8118, 8119],
-  [8130, 8132],
-  [8134, 8135],
-  [8144, 8147],
-  [8150, 8151],
-  [8160, 8167],
-  [8178, 8180],
-  [8182, 8183],
-  [8462, 8463],
-  [8508, 8509],
-  [8518, 8521],
-  [11312, 11358],
-  [11365, 11366],
-  [11379, 11380],
-  [11382, 11387],
-  [11491, 11492],
-  [11520, 11557],
-  [42799, 42801],
-  [42865, 42872],
-  [42899, 42901],
-  [43824, 43866],
-  [43872, 43879],
-  [43888, 43967],
-  [64256, 64262],
-  [64275, 64279],
-  [65345, 65370],
-  [66600, 66639],
-  [66776, 66811],
-  [68800, 68850],
-  [71872, 71903],
-  [93792, 93823],
-  [119834, 119859],
-  [119886, 119892],
-  [119894, 119911],
-  [119938, 119963],
-  [119990, 119993],
-  [119997, 120003],
-  [120005, 120015],
-  [120042, 120067],
-  [120094, 120119],
-  [120146, 120171],
-  [120198, 120223],
-  [120250, 120275],
-  [120302, 120327],
-  [120354, 120379],
-  [120406, 120431],
-  [120458, 120485],
-  [120514, 120538],
-  [120540, 120545],
-  [120572, 120596],
-  [120598, 120603],
-  [120630, 120654],
-  [120656, 120661],
-  [120688, 120712],
-  [120714, 120719],
-  [120746, 120770],
-  [120772, 120777],
-  [125218, 125251],
-  [688, 705],
-  [710, 721],
-  [736, 740],
-  [1765, 1766],
-  [2036, 2037],
-  [7288, 7293],
-  [7468, 7530],
-  [7579, 7615],
-  [8336, 8348],
-  [11388, 11389],
-  [12337, 12341],
-  [12445, 12446],
-  [12540, 12542],
-  [42232, 42237],
-  [42652, 42653],
-  [42775, 42783],
-  [43e3, 43001],
-  [43763, 43764],
-  [43868, 43871],
-  [65438, 65439],
-  [92992, 92995],
-  [94099, 94111],
-  [94176, 94177],
-  [123191, 123197],
-  [13313, 19893],
-  [19969, 40943],
-  [44033, 55203],
-  [94209, 100343],
-  [131073, 173782],
-  [173825, 177972],
-  [177985, 178205],
-  [178209, 183969],
-  [183985, 191456],
-  [448, 451],
-  [1488, 1514],
-  [1519, 1522],
-  [1568, 1599],
-  [1601, 1610],
-  [1646, 1647],
-  [1649, 1747],
-  [1774, 1775],
-  [1786, 1788],
-  [1810, 1839],
-  [1869, 1957],
-  [1994, 2026],
-  [2048, 2069],
-  [2112, 2136],
-  [2144, 2154],
-  [2208, 2228],
-  [2230, 2237],
-  [2308, 2361],
-  [2392, 2401],
-  [2418, 2432],
-  [2437, 2444],
-  [2447, 2448],
-  [2451, 2472],
-  [2474, 2480],
-  [2486, 2489],
-  [2524, 2525],
-  [2527, 2529],
-  [2544, 2545],
-  [2565, 2570],
-  [2575, 2576],
-  [2579, 2600],
-  [2602, 2608],
-  [2610, 2611],
-  [2613, 2614],
-  [2616, 2617],
-  [2649, 2652],
-  [2674, 2676],
-  [2693, 2701],
-  [2703, 2705],
-  [2707, 2728],
-  [2730, 2736],
-  [2738, 2739],
-  [2741, 2745],
-  [2784, 2785],
-  [2821, 2828],
-  [2831, 2832],
-  [2835, 2856],
-  [2858, 2864],
-  [2866, 2867],
-  [2869, 2873],
-  [2908, 2909],
-  [2911, 2913],
-  [2949, 2954],
-  [2958, 2960],
-  [2962, 2965],
-  [2969, 2970],
-  [2974, 2975],
-  [2979, 2980],
-  [2984, 2986],
-  [2990, 3001],
-  [3077, 3084],
-  [3086, 3088],
-  [3090, 3112],
-  [3114, 3129],
-  [3160, 3162],
-  [3168, 3169],
-  [3205, 3212],
-  [3214, 3216],
-  [3218, 3240],
-  [3242, 3251],
-  [3253, 3257],
-  [3296, 3297],
-  [3313, 3314],
-  [3333, 3340],
-  [3342, 3344],
-  [3346, 3386],
-  [3412, 3414],
-  [3423, 3425],
-  [3450, 3455],
-  [3461, 3478],
-  [3482, 3505],
-  [3507, 3515],
-  [3520, 3526],
-  [3585, 3632],
-  [3634, 3635],
-  [3648, 3653],
-  [3713, 3714],
-  [3718, 3722],
-  [3724, 3747],
-  [3751, 3760],
-  [3762, 3763],
-  [3776, 3780],
-  [3804, 3807],
-  [3904, 3911],
-  [3913, 3948],
-  [3976, 3980],
-  [4096, 4138],
-  [4176, 4181],
-  [4186, 4189],
-  [4197, 4198],
-  [4206, 4208],
-  [4213, 4225],
-  [4352, 4680],
-  [4682, 4685],
-  [4688, 4694],
-  [4698, 4701],
-  [4704, 4744],
-  [4746, 4749],
-  [4752, 4784],
-  [4786, 4789],
-  [4792, 4798],
-  [4802, 4805],
-  [4808, 4822],
-  [4824, 4880],
-  [4882, 4885],
-  [4888, 4954],
-  [4992, 5007],
-  [5121, 5740],
-  [5743, 5759],
-  [5761, 5786],
-  [5792, 5866],
-  [5873, 5880],
-  [5888, 5900],
-  [5902, 5905],
-  [5920, 5937],
-  [5952, 5969],
-  [5984, 5996],
-  [5998, 6e3],
-  [6016, 6067],
-  [6176, 6210],
-  [6212, 6264],
-  [6272, 6276],
-  [6279, 6312],
-  [6320, 6389],
-  [6400, 6430],
-  [6480, 6509],
-  [6512, 6516],
-  [6528, 6571],
-  [6576, 6601],
-  [6656, 6678],
-  [6688, 6740],
-  [6917, 6963],
-  [6981, 6987],
-  [7043, 7072],
-  [7086, 7087],
-  [7098, 7141],
-  [7168, 7203],
-  [7245, 7247],
-  [7258, 7287],
-  [7401, 7404],
-  [7406, 7411],
-  [7413, 7414],
-  [8501, 8504],
-  [11568, 11623],
-  [11648, 11670],
-  [11680, 11686],
-  [11688, 11694],
-  [11696, 11702],
-  [11704, 11710],
-  [11712, 11718],
-  [11720, 11726],
-  [11728, 11734],
-  [11736, 11742],
-  [12353, 12438],
-  [12449, 12538],
-  [12549, 12591],
-  [12593, 12686],
-  [12704, 12730],
-  [12784, 12799],
-  [40960, 40980],
-  [40982, 42124],
-  [42192, 42231],
-  [42240, 42507],
-  [42512, 42527],
-  [42538, 42539],
-  [42656, 42725],
-  [43003, 43009],
-  [43011, 43013],
-  [43015, 43018],
-  [43020, 43042],
-  [43072, 43123],
-  [43138, 43187],
-  [43250, 43255],
-  [43261, 43262],
-  [43274, 43301],
-  [43312, 43334],
-  [43360, 43388],
-  [43396, 43442],
-  [43488, 43492],
-  [43495, 43503],
-  [43514, 43518],
-  [43520, 43560],
-  [43584, 43586],
-  [43588, 43595],
-  [43616, 43631],
-  [43633, 43638],
-  [43646, 43695],
-  [43701, 43702],
-  [43705, 43709],
-  [43739, 43740],
-  [43744, 43754],
-  [43777, 43782],
-  [43785, 43790],
-  [43793, 43798],
-  [43808, 43814],
-  [43816, 43822],
-  [43968, 44002],
-  [55216, 55238],
-  [55243, 55291],
-  [63744, 64109],
-  [64112, 64217],
-  [64287, 64296],
-  [64298, 64310],
-  [64312, 64316],
-  [64320, 64321],
-  [64323, 64324],
-  [64326, 64433],
-  [64467, 64829],
-  [64848, 64911],
-  [64914, 64967],
-  [65008, 65019],
-  [65136, 65140],
-  [65142, 65276],
-  [65382, 65391],
-  [65393, 65437],
-  [65440, 65470],
-  [65474, 65479],
-  [65482, 65487],
-  [65490, 65495],
-  [65498, 65500],
-  [65536, 65547],
-  [65549, 65574],
-  [65576, 65594],
-  [65596, 65597],
-  [65599, 65613],
-  [65616, 65629],
-  [65664, 65786],
-  [66176, 66204],
-  [66208, 66256],
-  [66304, 66335],
-  [66349, 66368],
-  [66370, 66377],
-  [66384, 66421],
-  [66432, 66461],
-  [66464, 66499],
-  [66504, 66511],
-  [66640, 66717],
-  [66816, 66855],
-  [66864, 66915],
-  [67072, 67382],
-  [67392, 67413],
-  [67424, 67431],
-  [67584, 67589],
-  [67594, 67637],
-  [67639, 67640],
-  [67647, 67669],
-  [67680, 67702],
-  [67712, 67742],
-  [67808, 67826],
-  [67828, 67829],
-  [67840, 67861],
-  [67872, 67897],
-  [67968, 68023],
-  [68030, 68031],
-  [68112, 68115],
-  [68117, 68119],
-  [68121, 68149],
-  [68192, 68220],
-  [68224, 68252],
-  [68288, 68295],
-  [68297, 68324],
-  [68352, 68405],
-  [68416, 68437],
-  [68448, 68466],
-  [68480, 68497],
-  [68608, 68680],
-  [68864, 68899],
-  [69376, 69404],
-  [69424, 69445],
-  [69600, 69622],
-  [69635, 69687],
-  [69763, 69807],
-  [69840, 69864],
-  [69891, 69926],
-  [69968, 70002],
-  [70019, 70066],
-  [70081, 70084],
-  [70144, 70161],
-  [70163, 70187],
-  [70272, 70278],
-  [70282, 70285],
-  [70287, 70301],
-  [70303, 70312],
-  [70320, 70366],
-  [70405, 70412],
-  [70415, 70416],
-  [70419, 70440],
-  [70442, 70448],
-  [70450, 70451],
-  [70453, 70457],
-  [70493, 70497],
-  [70656, 70708],
-  [70727, 70730],
-  [70784, 70831],
-  [70852, 70853],
-  [71040, 71086],
-  [71128, 71131],
-  [71168, 71215],
-  [71296, 71338],
-  [71424, 71450],
-  [71680, 71723],
-  [72096, 72103],
-  [72106, 72144],
-  [72203, 72242],
-  [72284, 72329],
-  [72384, 72440],
-  [72704, 72712],
-  [72714, 72750],
-  [72818, 72847],
-  [72960, 72966],
-  [72968, 72969],
-  [72971, 73008],
-  [73056, 73061],
-  [73063, 73064],
-  [73066, 73097],
-  [73440, 73458],
-  [73728, 74649],
-  [74880, 75075],
-  [77824, 78894],
-  [82944, 83526],
-  [92160, 92728],
-  [92736, 92766],
-  [92880, 92909],
-  [92928, 92975],
-  [93027, 93047],
-  [93053, 93071],
-  [93952, 94026],
-  [100352, 101106],
-  [110592, 110878],
-  [110928, 110930],
-  [110948, 110951],
-  [110960, 111355],
-  [113664, 113770],
-  [113776, 113788],
-  [113792, 113800],
-  [113808, 113817],
-  [123136, 123180],
-  [123584, 123627],
-  [124928, 125124],
-  [126464, 126467],
-  [126469, 126495],
-  [126497, 126498],
-  [126505, 126514],
-  [126516, 126519],
-  [126541, 126543],
-  [126545, 126546],
-  [126561, 126562],
-  [126567, 126570],
-  [126572, 126578],
-  [126580, 126583],
-  [126585, 126588],
-  [126592, 126601],
-  [126603, 126619],
-  [126625, 126627],
-  [126629, 126633],
-  [126635, 126651],
-  [194560, 195101],
-  [8072, 8079],
-  [8088, 8095],
-  [8104, 8111],
-  [65, 90],
-  [192, 214],
-  [216, 222],
-  [376, 377],
-  [385, 386],
-  [390, 391],
-  [393, 395],
-  [398, 401],
-  [403, 404],
-  [406, 408],
-  [412, 413],
-  [415, 416],
-  [422, 423],
-  [430, 431],
-  [433, 435],
-  [439, 440],
-  [502, 504],
-  [570, 571],
-  [573, 574],
-  [579, 582],
-  [904, 906],
-  [910, 911],
-  [913, 929],
-  [931, 939],
-  [978, 980],
-  [1017, 1018],
-  [1021, 1071],
-  [1216, 1217],
-  [1329, 1366],
-  [4256, 4293],
-  [5024, 5109],
-  [7312, 7354],
-  [7357, 7359],
-  [7944, 7951],
-  [7960, 7965],
-  [7976, 7983],
-  [7992, 7999],
-  [8008, 8013],
-  [8040, 8047],
-  [8120, 8123],
-  [8136, 8139],
-  [8152, 8155],
-  [8168, 8172],
-  [8184, 8187],
-  [8459, 8461],
-  [8464, 8466],
-  [8473, 8477],
-  [8490, 8493],
-  [8496, 8499],
-  [8510, 8511],
-  [11264, 11310],
-  [11362, 11364],
-  [11373, 11376],
-  [11390, 11392],
-  [42877, 42878],
-  [42922, 42926],
-  [42928, 42932],
-  [42948, 42950],
-  [65313, 65338],
-  [66560, 66599],
-  [66736, 66771],
-  [68736, 68786],
-  [71840, 71871],
-  [93760, 93791],
-  [119808, 119833],
-  [119860, 119885],
-  [119912, 119937],
-  [119966, 119967],
-  [119973, 119974],
-  [119977, 119980],
-  [119982, 119989],
-  [120016, 120041],
-  [120068, 120069],
-  [120071, 120074],
-  [120077, 120084],
-  [120086, 120092],
-  [120120, 120121],
-  [120123, 120126],
-  [120128, 120132],
-  [120138, 120144],
-  [120172, 120197],
-  [120224, 120249],
-  [120276, 120301],
-  [120328, 120353],
-  [120380, 120405],
-  [120432, 120457],
-  [120488, 120512],
-  [120546, 120570],
-  [120604, 120628],
-  [120662, 120686],
-  [120720, 120744],
-  [125184, 125217],
-  [5870, 5872],
-  [8544, 8578],
-  [8581, 8584],
-  [12321, 12329],
-  [12344, 12346],
-  [42726, 42735],
-  [65856, 65908],
-  [66513, 66517],
-  [74752, 74862],
-  [162, 165],
-  [2046, 2047],
-  [2546, 2547],
-  [8352, 8383],
-  [65504, 65505],
-  [65509, 65510],
-  [73693, 73696],
-  [8255, 8256],
-  [65075, 65076],
-  [65101, 65103]
-];
-addRanges(fic, fic_a);
-var ricd = /* @__PURE__ */ new Set([
-  1471,
-  1479,
-  1648,
-  1809,
-  2045,
-  2362,
-  2364,
-  2381,
-  2433,
-  2492,
-  2509,
-  2558,
-  2620,
-  2641,
-  2677,
-  2748,
-  2765,
-  2817,
-  2876,
-  2879,
-  2893,
-  2902,
-  2946,
-  3008,
-  3021,
-  3072,
-  3076,
-  3201,
-  3260,
-  3263,
-  3270,
-  3405,
-  3530,
-  3542,
-  3633,
-  3761,
-  3893,
-  3895,
-  3897,
-  4038,
-  4226,
-  4237,
-  4253,
-  6086,
-  6109,
-  6313,
-  6450,
-  6683,
-  6742,
-  6752,
-  6754,
-  6783,
-  6964,
-  6972,
-  6978,
-  7142,
-  7149,
-  7405,
-  7412,
-  8417,
-  11647,
-  42607,
-  43010,
-  43014,
-  43019,
-  43263,
-  43443,
-  43493,
-  43587,
-  43596,
-  43644,
-  43696,
-  43713,
-  43766,
-  44005,
-  44008,
-  44013,
-  64286,
-  66045,
-  66272,
-  68159,
-  69633,
-  70003,
-  70196,
-  70206,
-  70367,
-  70464,
-  70726,
-  70750,
-  70842,
-  71229,
-  71339,
-  71341,
-  71351,
-  72160,
-  72263,
-  72767,
-  73018,
-  73031,
-  73109,
-  73111,
-  94031,
-  121461,
-  121476,
-  173,
-  1564,
-  1757,
-  1807,
-  2274,
-  6158,
-  65279,
-  69821,
-  69837,
-  917505
-]);
-var ricd_a = [
-  [768, 879],
-  [1155, 1159],
-  [1425, 1469],
-  [1473, 1474],
-  [1476, 1477],
-  [1552, 1562],
-  [1611, 1631],
-  [1750, 1756],
-  [1759, 1764],
-  [1767, 1768],
-  [1770, 1773],
-  [1840, 1866],
-  [1958, 1968],
-  [2027, 2035],
-  [2070, 2073],
-  [2075, 2083],
-  [2085, 2087],
-  [2089, 2093],
-  [2137, 2139],
-  [2259, 2273],
-  [2275, 2306],
-  [2369, 2376],
-  [2385, 2391],
-  [2402, 2403],
-  [2497, 2500],
-  [2530, 2531],
-  [2561, 2562],
-  [2625, 2626],
-  [2631, 2632],
-  [2635, 2637],
-  [2672, 2673],
-  [2689, 2690],
-  [2753, 2757],
-  [2759, 2760],
-  [2786, 2787],
-  [2810, 2815],
-  [2881, 2884],
-  [2914, 2915],
-  [3134, 3136],
-  [3142, 3144],
-  [3146, 3149],
-  [3157, 3158],
-  [3170, 3171],
-  [3276, 3277],
-  [3298, 3299],
-  [3328, 3329],
-  [3387, 3388],
-  [3393, 3396],
-  [3426, 3427],
-  [3538, 3540],
-  [3636, 3642],
-  [3655, 3662],
-  [3764, 3772],
-  [3784, 3789],
-  [3864, 3865],
-  [3953, 3966],
-  [3968, 3972],
-  [3974, 3975],
-  [3981, 3991],
-  [3993, 4028],
-  [4141, 4144],
-  [4146, 4151],
-  [4153, 4154],
-  [4157, 4158],
-  [4184, 4185],
-  [4190, 4192],
-  [4209, 4212],
-  [4229, 4230],
-  [4957, 4959],
-  [5906, 5908],
-  [5938, 5940],
-  [5970, 5971],
-  [6002, 6003],
-  [6068, 6069],
-  [6071, 6077],
-  [6089, 6099],
-  [6155, 6157],
-  [6277, 6278],
-  [6432, 6434],
-  [6439, 6440],
-  [6457, 6459],
-  [6679, 6680],
-  [6744, 6750],
-  [6757, 6764],
-  [6771, 6780],
-  [6832, 6845],
-  [6912, 6915],
-  [6966, 6970],
-  [7019, 7027],
-  [7040, 7041],
-  [7074, 7077],
-  [7080, 7081],
-  [7083, 7085],
-  [7144, 7145],
-  [7151, 7153],
-  [7212, 7219],
-  [7222, 7223],
-  [7376, 7378],
-  [7380, 7392],
-  [7394, 7400],
-  [7416, 7417],
-  [7616, 7673],
-  [7675, 7679],
-  [8400, 8412],
-  [8421, 8432],
-  [11503, 11505],
-  [11744, 11775],
-  [12330, 12333],
-  [12441, 12442],
-  [42612, 42621],
-  [42654, 42655],
-  [42736, 42737],
-  [43045, 43046],
-  [43204, 43205],
-  [43232, 43249],
-  [43302, 43309],
-  [43335, 43345],
-  [43392, 43394],
-  [43446, 43449],
-  [43452, 43453],
-  [43561, 43566],
-  [43569, 43570],
-  [43573, 43574],
-  [43698, 43700],
-  [43703, 43704],
-  [43710, 43711],
-  [43756, 43757],
-  [65024, 65039],
-  [65056, 65071],
-  [66422, 66426],
-  [68097, 68099],
-  [68101, 68102],
-  [68108, 68111],
-  [68152, 68154],
-  [68325, 68326],
-  [68900, 68903],
-  [69446, 69456],
-  [69688, 69702],
-  [69759, 69761],
-  [69811, 69814],
-  [69817, 69818],
-  [69888, 69890],
-  [69927, 69931],
-  [69933, 69940],
-  [70016, 70017],
-  [70070, 70078],
-  [70089, 70092],
-  [70191, 70193],
-  [70198, 70199],
-  [70371, 70378],
-  [70400, 70401],
-  [70459, 70460],
-  [70502, 70508],
-  [70512, 70516],
-  [70712, 70719],
-  [70722, 70724],
-  [70835, 70840],
-  [70847, 70848],
-  [70850, 70851],
-  [71090, 71093],
-  [71100, 71101],
-  [71103, 71104],
-  [71132, 71133],
-  [71219, 71226],
-  [71231, 71232],
-  [71344, 71349],
-  [71453, 71455],
-  [71458, 71461],
-  [71463, 71467],
-  [71727, 71735],
-  [71737, 71738],
-  [72148, 72151],
-  [72154, 72155],
-  [72193, 72202],
-  [72243, 72248],
-  [72251, 72254],
-  [72273, 72278],
-  [72281, 72283],
-  [72330, 72342],
-  [72344, 72345],
-  [72752, 72758],
-  [72760, 72765],
-  [72850, 72871],
-  [72874, 72880],
-  [72882, 72883],
-  [72885, 72886],
-  [73009, 73014],
-  [73020, 73021],
-  [73023, 73029],
-  [73104, 73105],
-  [73459, 73460],
-  [92912, 92916],
-  [92976, 92982],
-  [94095, 94098],
-  [113821, 113822],
-  [119143, 119145],
-  [119163, 119170],
-  [119173, 119179],
-  [119210, 119213],
-  [119362, 119364],
-  [121344, 121398],
-  [121403, 121452],
-  [121499, 121503],
-  [121505, 121519],
-  [122880, 122886],
-  [122888, 122904],
-  [122907, 122913],
-  [122915, 122916],
-  [122918, 122922],
-  [123184, 123190],
-  [123628, 123631],
-  [125136, 125142],
-  [125252, 125258],
-  [917760, 917999],
-  [1536, 1541],
-  [8203, 8207],
-  [8234, 8238],
-  [8288, 8292],
-  [8294, 8303],
-  [65529, 65531],
-  [78896, 78904],
-  [113824, 113827],
-  [119155, 119162],
-  [917536, 917631]
-];
-addRanges(ricd, ricd_a);
-var mac_a = [
-  [0, 8],
-  [14, 27],
-  [127, 159],
-  [768, 879],
-  [6832, 6911],
-  [7616, 7679],
-  [8400, 8447],
-  [65056, 65071],
-  [48, 57]
-];
-addRanges(ricd, mac_a);
-var ric = new Set(
-  (function* () {
-    yield* fic;
-    yield* ricd;
-  })()
-);
+});
 
 // node_modules/java-parser/src/tokens.js
-var fragments = {};
 function inlineFragments(def) {
   let inlinedDef = def;
   Object.keys(fragments).forEach((prevFragmentName) => {
@@ -27173,31 +29235,6 @@ function MAKE_PATTERN(def, flags) {
   const inlinedDef = inlineFragments(def);
   return new RegExp(inlinedDef, flags);
 }
-FRAGMENT("Digits", "[0-9]([0-9_]*[0-9])?");
-FRAGMENT("ExponentPart", "[eE][+-]?{{Digits}}");
-FRAGMENT("HexDigit", "[0-9a-fA-F]");
-FRAGMENT("HexDigits", "{{HexDigit}}(({{HexDigit}}|'_')*{{HexDigit}})?");
-FRAGMENT("FloatTypeSuffix", "[fFdD]");
-FRAGMENT("LineTerminator", "(\\x0A|(\\x0D(\\x0A)?))");
-FRAGMENT("UnicodeMarker", "uu*");
-FRAGMENT("UnicodeEscape", "\\\\{{UnicodeMarker}}{{HexDigit}}{4}");
-FRAGMENT("RawInputCharacter", "\\\\{{UnicodeMarker}}[0-9a-fA-F]{4}");
-FRAGMENT("UnicodeInputCharacter", "({{UnicodeEscape}}|{{RawInputCharacter}})");
-FRAGMENT("OctalDigit", "[0-7]");
-FRAGMENT("ZeroToThree", "[0-3]");
-FRAGMENT(
-  "OctalEscape",
-  "\\\\({{OctalDigit}}|{{ZeroToThree}}?{{OctalDigit}}{2})"
-);
-FRAGMENT("EscapeSequence", `\\\\[bstnfr"'\\\\]|{{OctalEscape}}`);
-FRAGMENT(
-  "StringCharacter",
-  '(?:(?:{{EscapeSequence}})|{{UnicodeEscape}}|(?!["\\\\]).)'
-);
-FRAGMENT(
-  "TextBlockCharacter",
-  "(?:(?:{{EscapeSequence}})|{{UnicodeEscape}}|(?!\\\\).|\\\\?{{LineTerminator}})"
-);
 function matchJavaIdentifier(text, startOffset) {
   let endOffset = startOffset;
   let charCode = text.codePointAt(endOffset);
@@ -27221,25 +29258,6 @@ function matchJavaIdentifier(text, startOffset) {
   const matchedString = text.substring(startOffset, endOffset);
   return [matchedString];
 }
-var Identifier = createToken({
-  name: "Identifier",
-  pattern: { exec: matchJavaIdentifier },
-  line_breaks: false,
-  start_chars_hint: Array.from(
-    fic,
-    (x) => String.fromCharCode(x)
-  )
-});
-var allTokens = {
-  modes: {
-    global: [],
-    stringTemplate: [],
-    textBlockTemplate: []
-  },
-  defaultMode: "global"
-};
-var allModes = Object.keys(allTokens.modes);
-var tokenDictionary = {};
 function createToken2(options, modes = allModes) {
   if (!options.label) {
     if (typeof options.pattern === "string") {
@@ -27257,466 +29275,489 @@ function createKeywordLikeToken(options) {
   options.longer_alt = Identifier;
   return createToken2(options);
 }
-var RestrictedKeyword = createToken2({
-  name: "RestrictedKeyword",
-  pattern: Lexer.NA
-});
-var Keyword = createToken2({
-  name: "Keyword",
-  pattern: Lexer.NA
-});
-var AssignmentOperator = createToken2({
-  name: "AssignmentOperator",
-  pattern: Lexer.NA
-});
-var BinaryOperator = createToken2({
-  name: "BinaryOperator",
-  pattern: Lexer.NA
-});
-var UnaryPrefixOperator = createToken2({
-  name: "UnaryPrefixOperator",
-  pattern: Lexer.NA
-});
-var UnaryPrefixOperatorNotPlusMinus = createToken2({
-  name: "UnaryPrefixOperatorNotPlusMinus",
-  pattern: Lexer.NA
-});
-var UnarySuffixOperator = createToken2({
-  name: "UnarySuffixOperator",
-  pattern: Lexer.NA
-});
-var Separators = createToken2({
-  name: "Separators",
-  pattern: Lexer.NA
-});
-createToken2({
-  name: "WhiteSpace",
-  pattern: MAKE_PATTERN("[\\x09\\x20\\x0C]|{{LineTerminator}}"),
-  group: Lexer.SKIPPED
-});
-createToken2({
-  name: "LineComment",
-  pattern: /\/\/[^\n\r]*/,
-  group: "comments"
-});
-createToken2({
-  name: "TraditionalComment",
-  pattern: /\/\*([^*]|\*(?!\/))*\*\//,
-  group: "comments"
-});
-createToken2({ name: "BinaryLiteral", pattern: /0[bB][01]([01_]*[01])?[lL]?/ });
-createToken2({
-  name: "FloatLiteral",
-  pattern: MAKE_PATTERN(
-    "{{Digits}}\\.({{Digits}})?({{ExponentPart}})?({{FloatTypeSuffix}})?|\\.{{Digits}}({{ExponentPart}})?({{FloatTypeSuffix}})?|{{Digits}}{{ExponentPart}}({{FloatTypeSuffix}})?|{{Digits}}({{ExponentPart}})?{{FloatTypeSuffix}}"
-  )
-});
-createToken2({ name: "OctalLiteral", pattern: /0_*[0-7]([0-7_]*[0-7])?[lL]?/ });
-createToken2({
-  name: "HexFloatLiteral",
-  pattern: MAKE_PATTERN(
-    "0[xX]({{HexDigits}}\\.?|({{HexDigits}})?\\.{{HexDigits}})[pP][+-]?{{Digits}}[fFdD]?"
-  )
-});
-createToken2({
-  name: "HexLiteral",
-  pattern: /0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?[lL]?/
-});
-createToken2({
-  name: "DecimalLiteral",
-  pattern: MAKE_PATTERN("(0|[1-9](_+{{Digits}}|({{Digits}})?))[lL]?")
-});
-createToken2({
-  name: "CharLiteral",
-  // Not using SingleCharacter Terminology because ' and \ are captured in EscapeSequence
-  pattern: MAKE_PATTERN(
-    "'(?:[^\\\\']|(?:(?:{{EscapeSequence}})|{{UnicodeInputCharacter}}))'"
-  )
-});
-createToken2({
-  name: "TextBlock",
-  pattern: MAKE_PATTERN(
-    '"""[\\x09\\x20\\x0C]*{{LineTerminator}}{{TextBlockCharacter}}*?"""'
-  )
-});
-createToken2({
-  name: "TextBlockTemplateBegin",
-  pattern: MAKE_PATTERN('"""{{LineTerminator}}{{TextBlockCharacter}}*?\\\\\\{'),
-  push_mode: "textBlockTemplate"
-});
-createToken2(
-  {
-    name: "TextBlockTemplateEnd",
-    pattern: MAKE_PATTERN('\\}{{TextBlockCharacter}}*?"""'),
-    pop_mode: true
-  },
-  ["textBlockTemplate"]
-);
-createToken2({
-  name: "StringLiteral",
-  pattern: MAKE_PATTERN('"{{StringCharacter}}*?"')
-});
-createToken2({
-  name: "StringTemplateBegin",
-  pattern: MAKE_PATTERN('"{{StringCharacter}}*?\\\\\\{'),
-  push_mode: "stringTemplate"
-});
-createToken2(
-  {
-    name: "StringTemplateEnd",
-    pattern: MAKE_PATTERN('\\}{{StringCharacter}}*?"'),
-    pop_mode: true
-  },
-  ["stringTemplate"]
-);
-createToken2(
-  {
-    name: "StringTemplateMid",
-    pattern: MAKE_PATTERN("\\}{{StringCharacter}}*?\\\\\\{")
-  },
-  ["stringTemplate"]
-);
-createToken2(
-  {
-    name: "TextBlockTemplateMid",
-    pattern: MAKE_PATTERN("\\}{{TextBlockCharacter}}*?\\\\\\{")
-  },
-  ["textBlockTemplate"]
-);
-var restrictedKeywords = [
-  "open",
-  "module",
-  "requires",
-  "transitive",
-  "exports",
-  "opens",
-  "to",
-  "uses",
-  "provides",
-  "when",
-  "with",
-  "sealed",
-  "non-sealed",
-  "permits"
-];
-sortDescLength(restrictedKeywords).forEach((word) => {
-  createKeywordLikeToken({
-    name: word[0].toUpperCase() + (0, import_camelCase.default)(word.substr(1)),
-    pattern: word,
-    // restricted keywords can also be used as an Identifiers according to the spec.
-    // TODO: inspect this causes no ambiguities
-    categories: [Identifier, RestrictedKeyword]
-  });
-});
-var keywords = [
-  "abstract",
-  "continue",
-  "for",
-  "new",
-  "switch",
-  "assert",
-  "default",
-  "if",
-  "package",
-  "synchronized",
-  "boolean",
-  "do",
-  "goto",
-  "private",
-  "this",
-  "break",
-  "double",
-  "implements",
-  "protected",
-  "throw",
-  "byte",
-  "else",
-  "import",
-  "public",
-  "throws",
-  "case",
-  "enum",
-  // "instanceof", // special handling for "instanceof" operator below
-  "return",
-  "transient",
-  "catch",
-  "extends",
-  "int",
-  "short",
-  "try",
-  "char",
-  "final",
-  "interface",
-  "static",
-  "void",
-  "class",
-  "finally",
-  "long",
-  "strictfp",
-  "volatile",
-  "const",
-  "float",
-  "native",
-  "super",
-  "while",
-  ["_", "underscore"]
-];
-sortDescLength(keywords).forEach((word) => {
-  const isPair = Array.isArray(word);
-  const actualName = isPair ? word[1] : word;
-  const actualPattern = isPair ? word[0] : word;
-  const options = {
-    name: actualName[0].toUpperCase() + actualName.substr(1),
-    pattern: actualPattern,
-    categories: Keyword
-  };
-  if (isPair) {
-    options.label = `'${actualName}'`;
-  }
-  createKeywordLikeToken(options);
-});
-createKeywordLikeToken({
-  name: "Instanceof",
-  pattern: "instanceof",
-  categories: [Keyword, BinaryOperator]
-});
-createKeywordLikeToken({
-  name: "Var",
-  pattern: "var",
-  // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
-  // "var is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
-  categories: Identifier
-});
-createKeywordLikeToken({
-  name: "Yield",
-  pattern: "yield",
-  // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
-  // "yield is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
-  categories: Identifier
-});
-createKeywordLikeToken({
-  name: "Record",
-  pattern: "record",
-  // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
-  // "record is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
-  categories: Identifier
-});
-createKeywordLikeToken({ name: "True", pattern: "true" });
-createKeywordLikeToken({ name: "False", pattern: "false" });
-createKeywordLikeToken({ name: "Null", pattern: "null" });
-createToken2({ name: "At", pattern: "@", categories: [Separators] });
-createToken2({ name: "Arrow", pattern: "->" });
-createToken2({ name: "DotDotDot", pattern: "...", categories: [Separators] });
-createToken2({ name: "Dot", pattern: ".", categories: [Separators] });
-createToken2({ name: "Comma", pattern: ",", categories: [Separators] });
-createToken2({ name: "Semicolon", pattern: ";", categories: [Separators] });
-createToken2({ name: "ColonColon", pattern: "::", categories: [Separators] });
-createToken2({ name: "Colon", pattern: ":" });
-createToken2({ name: "QuestionMark", pattern: "?" });
-createToken2({ name: "LBrace", pattern: "(", categories: [Separators] });
-createToken2({ name: "RBrace", pattern: ")", categories: [Separators] });
-createToken2({
-  name: "LCurly",
-  pattern: "{",
-  categories: [Separators],
-  push_mode: allTokens.defaultMode
-});
-createToken2(
-  { name: "RCurly", pattern: "}", categories: [Separators], pop_mode: true },
-  [allTokens.defaultMode]
-);
-createToken2({ name: "LSquare", pattern: "[", categories: [Separators] });
-createToken2({ name: "RSquare", pattern: "]", categories: [Separators] });
-createToken2({
-  name: "MinusMinus",
-  pattern: "--",
-  categories: [
-    UnaryPrefixOperator,
-    UnarySuffixOperator,
-    UnaryPrefixOperatorNotPlusMinus
-  ]
-});
-createToken2({
-  name: "PlusPlus",
-  pattern: "++",
-  categories: [
-    UnaryPrefixOperator,
-    UnarySuffixOperator,
-    UnaryPrefixOperatorNotPlusMinus
-  ]
-});
-createToken2({
-  name: "Complement",
-  pattern: "~",
-  categories: [UnaryPrefixOperator, UnaryPrefixOperatorNotPlusMinus]
-});
-createToken2({
-  name: "LessEquals",
-  pattern: "<=",
-  categories: [BinaryOperator]
-});
-createToken2({
-  name: "LessLessEquals",
-  pattern: "<<=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Less", pattern: "<", categories: [BinaryOperator] });
-createToken2({
-  name: "GreaterEquals",
-  pattern: ">=",
-  categories: [BinaryOperator]
-});
-createToken2({
-  name: "GreaterGreaterEquals",
-  pattern: ">>=",
-  categories: [AssignmentOperator]
-});
-createToken2({
-  name: "GreaterGreaterGreaterEquals",
-  pattern: ">>>=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Greater", pattern: ">", categories: [BinaryOperator] });
-createToken2({
-  name: "EqualsEquals",
-  pattern: "==",
-  categories: [BinaryOperator]
-});
-createToken2({
-  name: "Equals",
-  pattern: "=",
-  categories: [BinaryOperator, AssignmentOperator]
-});
-createToken2({
-  name: "MinusEquals",
-  pattern: "-=",
-  categories: [AssignmentOperator]
-});
-createToken2({
-  name: "Minus",
-  pattern: "-",
-  categories: [BinaryOperator, UnaryPrefixOperator]
-});
-createToken2({
-  name: "PlusEquals",
-  pattern: "+=",
-  categories: [AssignmentOperator]
-});
-createToken2({
-  name: "Plus",
-  pattern: "+",
-  categories: [BinaryOperator, UnaryPrefixOperator]
-});
-createToken2({ name: "AndAnd", pattern: "&&", categories: [BinaryOperator] });
-createToken2({
-  name: "AndEquals",
-  pattern: "&=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "And", pattern: "&", categories: [BinaryOperator] });
-createToken2({
-  name: "XorEquals",
-  pattern: "^=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Xor", pattern: "^", categories: [BinaryOperator] });
-createToken2({ name: "NotEquals", pattern: "!=", categories: [BinaryOperator] });
-createToken2({ name: "OrOr", pattern: "||", categories: [BinaryOperator] });
-createToken2({
-  name: "OrEquals",
-  pattern: "|=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Or", pattern: "|", categories: [BinaryOperator] });
-createToken2({
-  name: "MultiplyEquals",
-  pattern: "*=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Star", pattern: "*", categories: [BinaryOperator] });
-createToken2({
-  name: "DivideEquals",
-  pattern: "/=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Divide", pattern: "/", categories: [BinaryOperator] });
-createToken2({
-  name: "ModuloEquals",
-  pattern: "%=",
-  categories: [AssignmentOperator]
-});
-createToken2({ name: "Modulo", pattern: "%", categories: [BinaryOperator] });
-createToken2({
-  name: "Not",
-  pattern: "!",
-  categories: [UnaryPrefixOperator, UnaryPrefixOperatorNotPlusMinus]
-});
-allModes.forEach((mode) => allTokens.modes[mode].push(Identifier));
-tokenDictionary["Identifier"] = Identifier;
 function sortDescLength(arr) {
   return arr.sort((a, b) => {
     return b.length - a.length;
   });
 }
+var import_camelCase, fragments, Identifier, allTokens, allModes, tokenDictionary, RestrictedKeyword, Keyword, AssignmentOperator, BinaryOperator, UnaryPrefixOperator, UnaryPrefixOperatorNotPlusMinus, UnarySuffixOperator, Separators, restrictedKeywords, keywords;
+var init_tokens2 = __esm({
+  "node_modules/java-parser/src/tokens.js"() {
+    init_api5();
+    import_camelCase = __toESM(require_camelCase(), 1);
+    init_unicodesets();
+    fragments = {};
+    FRAGMENT("Digits", "[0-9]([0-9_]*[0-9])?");
+    FRAGMENT("ExponentPart", "[eE][+-]?{{Digits}}");
+    FRAGMENT("HexDigit", "[0-9a-fA-F]");
+    FRAGMENT("HexDigits", "{{HexDigit}}(({{HexDigit}}|'_')*{{HexDigit}})?");
+    FRAGMENT("FloatTypeSuffix", "[fFdD]");
+    FRAGMENT("LineTerminator", "(\\x0A|(\\x0D(\\x0A)?))");
+    FRAGMENT("UnicodeMarker", "uu*");
+    FRAGMENT("UnicodeEscape", "\\\\{{UnicodeMarker}}{{HexDigit}}{4}");
+    FRAGMENT("RawInputCharacter", "\\\\{{UnicodeMarker}}[0-9a-fA-F]{4}");
+    FRAGMENT("UnicodeInputCharacter", "({{UnicodeEscape}}|{{RawInputCharacter}})");
+    FRAGMENT("OctalDigit", "[0-7]");
+    FRAGMENT("ZeroToThree", "[0-3]");
+    FRAGMENT(
+      "OctalEscape",
+      "\\\\({{OctalDigit}}|{{ZeroToThree}}?{{OctalDigit}}{2})"
+    );
+    FRAGMENT("EscapeSequence", `\\\\[bstnfr"'\\\\]|{{OctalEscape}}`);
+    FRAGMENT(
+      "StringCharacter",
+      '(?:(?:{{EscapeSequence}})|{{UnicodeEscape}}|(?!["\\\\]).)'
+    );
+    FRAGMENT(
+      "TextBlockCharacter",
+      "(?:(?:{{EscapeSequence}})|{{UnicodeEscape}}|(?!\\\\).|\\\\?{{LineTerminator}})"
+    );
+    Identifier = createToken({
+      name: "Identifier",
+      pattern: { exec: matchJavaIdentifier },
+      line_breaks: false,
+      start_chars_hint: Array.from(
+        fic,
+        (x) => String.fromCharCode(x)
+      )
+    });
+    allTokens = {
+      modes: {
+        global: [],
+        stringTemplate: [],
+        textBlockTemplate: []
+      },
+      defaultMode: "global"
+    };
+    allModes = Object.keys(allTokens.modes);
+    tokenDictionary = {};
+    RestrictedKeyword = createToken2({
+      name: "RestrictedKeyword",
+      pattern: Lexer.NA
+    });
+    Keyword = createToken2({
+      name: "Keyword",
+      pattern: Lexer.NA
+    });
+    AssignmentOperator = createToken2({
+      name: "AssignmentOperator",
+      pattern: Lexer.NA
+    });
+    BinaryOperator = createToken2({
+      name: "BinaryOperator",
+      pattern: Lexer.NA
+    });
+    UnaryPrefixOperator = createToken2({
+      name: "UnaryPrefixOperator",
+      pattern: Lexer.NA
+    });
+    UnaryPrefixOperatorNotPlusMinus = createToken2({
+      name: "UnaryPrefixOperatorNotPlusMinus",
+      pattern: Lexer.NA
+    });
+    UnarySuffixOperator = createToken2({
+      name: "UnarySuffixOperator",
+      pattern: Lexer.NA
+    });
+    Separators = createToken2({
+      name: "Separators",
+      pattern: Lexer.NA
+    });
+    createToken2({
+      name: "WhiteSpace",
+      pattern: MAKE_PATTERN("[\\x09\\x20\\x0C]|{{LineTerminator}}"),
+      group: Lexer.SKIPPED
+    });
+    createToken2({
+      name: "LineComment",
+      pattern: /\/\/[^\n\r]*/,
+      group: "comments"
+    });
+    createToken2({
+      name: "TraditionalComment",
+      pattern: /\/\*([^*]|\*(?!\/))*\*\//,
+      group: "comments"
+    });
+    createToken2({ name: "BinaryLiteral", pattern: /0[bB][01]([01_]*[01])?[lL]?/ });
+    createToken2({
+      name: "FloatLiteral",
+      pattern: MAKE_PATTERN(
+        "{{Digits}}\\.({{Digits}})?({{ExponentPart}})?({{FloatTypeSuffix}})?|\\.{{Digits}}({{ExponentPart}})?({{FloatTypeSuffix}})?|{{Digits}}{{ExponentPart}}({{FloatTypeSuffix}})?|{{Digits}}({{ExponentPart}})?{{FloatTypeSuffix}}"
+      )
+    });
+    createToken2({ name: "OctalLiteral", pattern: /0_*[0-7]([0-7_]*[0-7])?[lL]?/ });
+    createToken2({
+      name: "HexFloatLiteral",
+      pattern: MAKE_PATTERN(
+        "0[xX]({{HexDigits}}\\.?|({{HexDigits}})?\\.{{HexDigits}})[pP][+-]?{{Digits}}[fFdD]?"
+      )
+    });
+    createToken2({
+      name: "HexLiteral",
+      pattern: /0[xX][0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?[lL]?/
+    });
+    createToken2({
+      name: "DecimalLiteral",
+      pattern: MAKE_PATTERN("(0|[1-9](_+{{Digits}}|({{Digits}})?))[lL]?")
+    });
+    createToken2({
+      name: "CharLiteral",
+      // Not using SingleCharacter Terminology because ' and \ are captured in EscapeSequence
+      pattern: MAKE_PATTERN(
+        "'(?:[^\\\\']|(?:(?:{{EscapeSequence}})|{{UnicodeInputCharacter}}))'"
+      )
+    });
+    createToken2({
+      name: "TextBlock",
+      pattern: MAKE_PATTERN(
+        '"""[\\x09\\x20\\x0C]*{{LineTerminator}}{{TextBlockCharacter}}*?"""'
+      )
+    });
+    createToken2({
+      name: "TextBlockTemplateBegin",
+      pattern: MAKE_PATTERN('"""{{LineTerminator}}{{TextBlockCharacter}}*?\\\\\\{'),
+      push_mode: "textBlockTemplate"
+    });
+    createToken2(
+      {
+        name: "TextBlockTemplateEnd",
+        pattern: MAKE_PATTERN('\\}{{TextBlockCharacter}}*?"""'),
+        pop_mode: true
+      },
+      ["textBlockTemplate"]
+    );
+    createToken2({
+      name: "StringLiteral",
+      pattern: MAKE_PATTERN('"{{StringCharacter}}*?"')
+    });
+    createToken2({
+      name: "StringTemplateBegin",
+      pattern: MAKE_PATTERN('"{{StringCharacter}}*?\\\\\\{'),
+      push_mode: "stringTemplate"
+    });
+    createToken2(
+      {
+        name: "StringTemplateEnd",
+        pattern: MAKE_PATTERN('\\}{{StringCharacter}}*?"'),
+        pop_mode: true
+      },
+      ["stringTemplate"]
+    );
+    createToken2(
+      {
+        name: "StringTemplateMid",
+        pattern: MAKE_PATTERN("\\}{{StringCharacter}}*?\\\\\\{")
+      },
+      ["stringTemplate"]
+    );
+    createToken2(
+      {
+        name: "TextBlockTemplateMid",
+        pattern: MAKE_PATTERN("\\}{{TextBlockCharacter}}*?\\\\\\{")
+      },
+      ["textBlockTemplate"]
+    );
+    restrictedKeywords = [
+      "open",
+      "module",
+      "requires",
+      "transitive",
+      "exports",
+      "opens",
+      "to",
+      "uses",
+      "provides",
+      "when",
+      "with",
+      "sealed",
+      "non-sealed",
+      "permits"
+    ];
+    sortDescLength(restrictedKeywords).forEach((word) => {
+      createKeywordLikeToken({
+        name: word[0].toUpperCase() + (0, import_camelCase.default)(word.substr(1)),
+        pattern: word,
+        // restricted keywords can also be used as an Identifiers according to the spec.
+        // TODO: inspect this causes no ambiguities
+        categories: [Identifier, RestrictedKeyword]
+      });
+    });
+    keywords = [
+      "abstract",
+      "continue",
+      "for",
+      "new",
+      "switch",
+      "assert",
+      "default",
+      "if",
+      "package",
+      "synchronized",
+      "boolean",
+      "do",
+      "goto",
+      "private",
+      "this",
+      "break",
+      "double",
+      "implements",
+      "protected",
+      "throw",
+      "byte",
+      "else",
+      "import",
+      "public",
+      "throws",
+      "case",
+      "enum",
+      // "instanceof", // special handling for "instanceof" operator below
+      "return",
+      "transient",
+      "catch",
+      "extends",
+      "int",
+      "short",
+      "try",
+      "char",
+      "final",
+      "interface",
+      "static",
+      "void",
+      "class",
+      "finally",
+      "long",
+      "strictfp",
+      "volatile",
+      "const",
+      "float",
+      "native",
+      "super",
+      "while",
+      ["_", "underscore"]
+    ];
+    sortDescLength(keywords).forEach((word) => {
+      const isPair = Array.isArray(word);
+      const actualName = isPair ? word[1] : word;
+      const actualPattern = isPair ? word[0] : word;
+      const options = {
+        name: actualName[0].toUpperCase() + actualName.substr(1),
+        pattern: actualPattern,
+        categories: Keyword
+      };
+      if (isPair) {
+        options.label = `'${actualName}'`;
+      }
+      createKeywordLikeToken(options);
+    });
+    createKeywordLikeToken({
+      name: "Instanceof",
+      pattern: "instanceof",
+      categories: [Keyword, BinaryOperator]
+    });
+    createKeywordLikeToken({
+      name: "Var",
+      pattern: "var",
+      // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
+      // "var is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
+      categories: Identifier
+    });
+    createKeywordLikeToken({
+      name: "Yield",
+      pattern: "yield",
+      // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
+      // "yield is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
+      categories: Identifier
+    });
+    createKeywordLikeToken({
+      name: "Record",
+      pattern: "record",
+      // https://docs.oracle.com/javase/specs/jls/se16/html/jls-3.html#jls-3.9
+      // "record is not a keyword, but rather an identifier with special meaning as the type of a local variable declaration"
+      categories: Identifier
+    });
+    createKeywordLikeToken({ name: "True", pattern: "true" });
+    createKeywordLikeToken({ name: "False", pattern: "false" });
+    createKeywordLikeToken({ name: "Null", pattern: "null" });
+    createToken2({ name: "At", pattern: "@", categories: [Separators] });
+    createToken2({ name: "Arrow", pattern: "->" });
+    createToken2({ name: "DotDotDot", pattern: "...", categories: [Separators] });
+    createToken2({ name: "Dot", pattern: ".", categories: [Separators] });
+    createToken2({ name: "Comma", pattern: ",", categories: [Separators] });
+    createToken2({ name: "Semicolon", pattern: ";", categories: [Separators] });
+    createToken2({ name: "ColonColon", pattern: "::", categories: [Separators] });
+    createToken2({ name: "Colon", pattern: ":" });
+    createToken2({ name: "QuestionMark", pattern: "?" });
+    createToken2({ name: "LBrace", pattern: "(", categories: [Separators] });
+    createToken2({ name: "RBrace", pattern: ")", categories: [Separators] });
+    createToken2({
+      name: "LCurly",
+      pattern: "{",
+      categories: [Separators],
+      push_mode: allTokens.defaultMode
+    });
+    createToken2(
+      { name: "RCurly", pattern: "}", categories: [Separators], pop_mode: true },
+      [allTokens.defaultMode]
+    );
+    createToken2({ name: "LSquare", pattern: "[", categories: [Separators] });
+    createToken2({ name: "RSquare", pattern: "]", categories: [Separators] });
+    createToken2({
+      name: "MinusMinus",
+      pattern: "--",
+      categories: [
+        UnaryPrefixOperator,
+        UnarySuffixOperator,
+        UnaryPrefixOperatorNotPlusMinus
+      ]
+    });
+    createToken2({
+      name: "PlusPlus",
+      pattern: "++",
+      categories: [
+        UnaryPrefixOperator,
+        UnarySuffixOperator,
+        UnaryPrefixOperatorNotPlusMinus
+      ]
+    });
+    createToken2({
+      name: "Complement",
+      pattern: "~",
+      categories: [UnaryPrefixOperator, UnaryPrefixOperatorNotPlusMinus]
+    });
+    createToken2({
+      name: "LessEquals",
+      pattern: "<=",
+      categories: [BinaryOperator]
+    });
+    createToken2({
+      name: "LessLessEquals",
+      pattern: "<<=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Less", pattern: "<", categories: [BinaryOperator] });
+    createToken2({
+      name: "GreaterEquals",
+      pattern: ">=",
+      categories: [BinaryOperator]
+    });
+    createToken2({
+      name: "GreaterGreaterEquals",
+      pattern: ">>=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({
+      name: "GreaterGreaterGreaterEquals",
+      pattern: ">>>=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Greater", pattern: ">", categories: [BinaryOperator] });
+    createToken2({
+      name: "EqualsEquals",
+      pattern: "==",
+      categories: [BinaryOperator]
+    });
+    createToken2({
+      name: "Equals",
+      pattern: "=",
+      categories: [BinaryOperator, AssignmentOperator]
+    });
+    createToken2({
+      name: "MinusEquals",
+      pattern: "-=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({
+      name: "Minus",
+      pattern: "-",
+      categories: [BinaryOperator, UnaryPrefixOperator]
+    });
+    createToken2({
+      name: "PlusEquals",
+      pattern: "+=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({
+      name: "Plus",
+      pattern: "+",
+      categories: [BinaryOperator, UnaryPrefixOperator]
+    });
+    createToken2({ name: "AndAnd", pattern: "&&", categories: [BinaryOperator] });
+    createToken2({
+      name: "AndEquals",
+      pattern: "&=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "And", pattern: "&", categories: [BinaryOperator] });
+    createToken2({
+      name: "XorEquals",
+      pattern: "^=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Xor", pattern: "^", categories: [BinaryOperator] });
+    createToken2({ name: "NotEquals", pattern: "!=", categories: [BinaryOperator] });
+    createToken2({ name: "OrOr", pattern: "||", categories: [BinaryOperator] });
+    createToken2({
+      name: "OrEquals",
+      pattern: "|=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Or", pattern: "|", categories: [BinaryOperator] });
+    createToken2({
+      name: "MultiplyEquals",
+      pattern: "*=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Star", pattern: "*", categories: [BinaryOperator] });
+    createToken2({
+      name: "DivideEquals",
+      pattern: "/=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Divide", pattern: "/", categories: [BinaryOperator] });
+    createToken2({
+      name: "ModuloEquals",
+      pattern: "%=",
+      categories: [AssignmentOperator]
+    });
+    createToken2({ name: "Modulo", pattern: "%", categories: [BinaryOperator] });
+    createToken2({
+      name: "Not",
+      pattern: "!",
+      categories: [UnaryPrefixOperator, UnaryPrefixOperatorNotPlusMinus]
+    });
+    allModes.forEach((mode) => allTokens.modes[mode].push(Identifier));
+    tokenDictionary["Identifier"] = Identifier;
+  }
+});
 
 // node_modules/java-parser/src/utils.js
 function getSkipValidations() {
   return (typeof process !== "undefined" && // (not every runtime has a global `process` object
   process.env && process.env["prettier-java-development-mode"] === "enabled") === false;
 }
+var init_utils2 = __esm({
+  "node_modules/java-parser/src/utils.js"() {
+  }
+});
 
 // node_modules/java-parser/src/lexer.js
-var lexer_default = new Lexer(allTokens, {
-  ensureOptimizations: true,
-  skipValidations: getSkipValidations()
+var lexer_default;
+var init_lexer2 = __esm({
+  "node_modules/java-parser/src/lexer.js"() {
+    init_api5();
+    init_tokens2();
+    init_utils2();
+    lexer_default = new Lexer(allTokens, {
+      ensureOptimizations: true,
+      skipValidations: getSkipValidations()
+    });
+  }
 });
 
 // node_modules/chevrotain-allstar/lib/atn.js
 function buildATNKey(rule, type, occurrence) {
   return `${rule.name}_${type}_${occurrence}`;
 }
-var ATN_BASIC = 1;
-var ATN_RULE_START = 2;
-var ATN_PLUS_BLOCK_START = 4;
-var ATN_STAR_BLOCK_START = 5;
-var ATN_RULE_STOP = 7;
-var ATN_BLOCK_END = 8;
-var ATN_STAR_LOOP_BACK = 9;
-var ATN_STAR_LOOP_ENTRY = 10;
-var ATN_PLUS_LOOP_BACK = 11;
-var ATN_LOOP_END = 12;
-var AbstractTransition = class {
-  constructor(target) {
-    this.target = target;
-  }
-  isEpsilon() {
-    return false;
-  }
-};
-var AtomTransition = class extends AbstractTransition {
-  constructor(target, tokenType) {
-    super(target);
-    this.tokenType = tokenType;
-  }
-};
-var EpsilonTransition = class extends AbstractTransition {
-  constructor(target) {
-    super(target);
-  }
-  isEpsilon() {
-    return true;
-  }
-};
-var RuleTransition = class extends AbstractTransition {
-  constructor(ruleStart, rule, followState) {
-    super(ruleStart);
-    this.rule = rule;
-    this.followState = followState;
-  }
-  isEpsilon() {
-    return true;
-  }
-};
 function createATN(rules) {
   const atn = {
     decisionMap: {},
@@ -28037,44 +30078,100 @@ function addTransition(state, transition) {
 function removeState(atn, state) {
   atn.states.splice(atn.states.indexOf(state), 1);
 }
+var ATN_BASIC, ATN_RULE_START, ATN_PLUS_BLOCK_START, ATN_STAR_BLOCK_START, ATN_RULE_STOP, ATN_BLOCK_END, ATN_STAR_LOOP_BACK, ATN_STAR_LOOP_ENTRY, ATN_PLUS_LOOP_BACK, ATN_LOOP_END, AbstractTransition, AtomTransition, EpsilonTransition, RuleTransition;
+var init_atn = __esm({
+  "node_modules/chevrotain-allstar/lib/atn.js"() {
+    init_map();
+    init_filter();
+    init_api5();
+    ATN_BASIC = 1;
+    ATN_RULE_START = 2;
+    ATN_PLUS_BLOCK_START = 4;
+    ATN_STAR_BLOCK_START = 5;
+    ATN_RULE_STOP = 7;
+    ATN_BLOCK_END = 8;
+    ATN_STAR_LOOP_BACK = 9;
+    ATN_STAR_LOOP_ENTRY = 10;
+    ATN_PLUS_LOOP_BACK = 11;
+    ATN_LOOP_END = 12;
+    AbstractTransition = class {
+      constructor(target) {
+        this.target = target;
+      }
+      isEpsilon() {
+        return false;
+      }
+    };
+    AtomTransition = class extends AbstractTransition {
+      constructor(target, tokenType) {
+        super(target);
+        this.tokenType = tokenType;
+      }
+    };
+    EpsilonTransition = class extends AbstractTransition {
+      constructor(target) {
+        super(target);
+      }
+      isEpsilon() {
+        return true;
+      }
+    };
+    RuleTransition = class extends AbstractTransition {
+      constructor(ruleStart, rule, followState) {
+        super(ruleStart);
+        this.rule = rule;
+        this.followState = followState;
+      }
+      isEpsilon() {
+        return true;
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain-allstar/lib/dfa.js
-var DFA_ERROR = {};
-var ATNConfigSet = class {
-  constructor() {
-    this.map = {};
-    this.configs = [];
-  }
-  get size() {
-    return this.configs.length;
-  }
-  finalize() {
-    this.map = {};
-  }
-  add(config) {
-    const key = getATNConfigKey(config);
-    if (!(key in this.map)) {
-      this.map[key] = this.configs.length;
-      this.configs.push(config);
-    }
-  }
-  get elements() {
-    return this.configs;
-  }
-  get alts() {
-    return map_default(this.configs, (e) => e.alt);
-  }
-  get key() {
-    let value = "";
-    for (const k in this.map) {
-      value += k + ":";
-    }
-    return value;
-  }
-};
 function getATNConfigKey(config, alt = true) {
   return `${alt ? `a${config.alt}` : ""}s${config.state.stateNumber}:${config.stack.map((e) => e.stateNumber.toString()).join("_")}`;
 }
+var DFA_ERROR, ATNConfigSet;
+var init_dfa = __esm({
+  "node_modules/chevrotain-allstar/lib/dfa.js"() {
+    init_map();
+    DFA_ERROR = {};
+    ATNConfigSet = class {
+      constructor() {
+        this.map = {};
+        this.configs = [];
+      }
+      get size() {
+        return this.configs.length;
+      }
+      finalize() {
+        this.map = {};
+      }
+      add(config) {
+        const key = getATNConfigKey(config);
+        if (!(key in this.map)) {
+          this.map[key] = this.configs.length;
+          this.configs.push(config);
+        }
+      }
+      get elements() {
+        return this.configs;
+      }
+      get alts() {
+        return map_default(this.configs, (e) => e.alt);
+      }
+      get key() {
+        let value = "";
+        for (const k in this.map) {
+          value += k + ":";
+        }
+        return value;
+      }
+    };
+  }
+});
 
 // node_modules/chevrotain-allstar/lib/all-star-lookahead.js
 function createDFACache(startState, decision) {
@@ -28095,150 +30192,6 @@ function createDFACache(startState, decision) {
     }
   };
 }
-var PredicateSet = class {
-  constructor() {
-    this.predicates = [];
-  }
-  is(index) {
-    return index >= this.predicates.length || this.predicates[index];
-  }
-  set(index, value) {
-    this.predicates[index] = value;
-  }
-  toString() {
-    let value = "";
-    const size = this.predicates.length;
-    for (let i = 0; i < size; i++) {
-      value += this.predicates[i] === true ? "1" : "0";
-    }
-    return value;
-  }
-};
-var EMPTY_PREDICATES = new PredicateSet();
-var LLStarLookaheadStrategy = class extends LLkLookaheadStrategy {
-  constructor(options) {
-    var _a;
-    super();
-    this.logging = (_a = options === null || options === void 0 ? void 0 : options.logging) !== null && _a !== void 0 ? _a : ((message) => console.log(message));
-  }
-  initialize(options) {
-    this.atn = createATN(options.rules);
-    this.dfas = initATNSimulator(this.atn);
-  }
-  validateAmbiguousAlternationAlternatives() {
-    return [];
-  }
-  validateEmptyOrAlternatives() {
-    return [];
-  }
-  buildLookaheadForAlternation(options) {
-    const { prodOccurrence, rule, hasPredicates, dynamicTokensEnabled } = options;
-    const dfas = this.dfas;
-    const logging = this.logging;
-    const key = buildATNKey(rule, "Alternation", prodOccurrence);
-    const decisionState = this.atn.decisionMap[key];
-    const decisionIndex = decisionState.decision;
-    const partialAlts = map_default(getLookaheadPaths({
-      maxLookahead: 1,
-      occurrence: prodOccurrence,
-      prodType: "Alternation",
-      rule
-    }), (currAlt) => map_default(currAlt, (path) => path[0]));
-    if (isLL1Sequence(partialAlts, false) && !dynamicTokensEnabled) {
-      const choiceToAlt = reduce_default(partialAlts, (result, currAlt, idx) => {
-        forEach_default(currAlt, (currTokType) => {
-          if (currTokType) {
-            result[currTokType.tokenTypeIdx] = idx;
-            forEach_default(currTokType.categoryMatches, (currExtendingType) => {
-              result[currExtendingType] = idx;
-            });
-          }
-        });
-        return result;
-      }, {});
-      if (hasPredicates) {
-        return function(orAlts) {
-          var _a;
-          const nextToken = this.LA(1);
-          const prediction = choiceToAlt[nextToken.tokenTypeIdx];
-          if (orAlts !== void 0 && prediction !== void 0) {
-            const gate = (_a = orAlts[prediction]) === null || _a === void 0 ? void 0 : _a.GATE;
-            if (gate !== void 0 && gate.call(this) === false) {
-              return void 0;
-            }
-          }
-          return prediction;
-        };
-      } else {
-        return function() {
-          const nextToken = this.LA(1);
-          return choiceToAlt[nextToken.tokenTypeIdx];
-        };
-      }
-    } else if (hasPredicates) {
-      return function(orAlts) {
-        const predicates = new PredicateSet();
-        const length = orAlts === void 0 ? 0 : orAlts.length;
-        for (let i = 0; i < length; i++) {
-          const gate = orAlts === null || orAlts === void 0 ? void 0 : orAlts[i].GATE;
-          predicates.set(i, gate === void 0 || gate.call(this));
-        }
-        const result = adaptivePredict.call(this, dfas, decisionIndex, predicates, logging);
-        return typeof result === "number" ? result : void 0;
-      };
-    } else {
-      return function() {
-        const result = adaptivePredict.call(this, dfas, decisionIndex, EMPTY_PREDICATES, logging);
-        return typeof result === "number" ? result : void 0;
-      };
-    }
-  }
-  buildLookaheadForOptional(options) {
-    const { prodOccurrence, rule, prodType, dynamicTokensEnabled } = options;
-    const dfas = this.dfas;
-    const logging = this.logging;
-    const key = buildATNKey(rule, prodType, prodOccurrence);
-    const decisionState = this.atn.decisionMap[key];
-    const decisionIndex = decisionState.decision;
-    const alts = map_default(getLookaheadPaths({
-      maxLookahead: 1,
-      occurrence: prodOccurrence,
-      prodType,
-      rule
-    }), (e) => {
-      return map_default(e, (g) => g[0]);
-    });
-    if (isLL1Sequence(alts) && alts[0][0] && !dynamicTokensEnabled) {
-      const alt = alts[0];
-      const singleTokensTypes = flatten_default(alt);
-      if (singleTokensTypes.length === 1 && isEmpty_default(singleTokensTypes[0].categoryMatches)) {
-        const expectedTokenType = singleTokensTypes[0];
-        const expectedTokenUniqueKey = expectedTokenType.tokenTypeIdx;
-        return function() {
-          return this.LA(1).tokenTypeIdx === expectedTokenUniqueKey;
-        };
-      } else {
-        const choiceToAlt = reduce_default(singleTokensTypes, (result, currTokType) => {
-          if (currTokType !== void 0) {
-            result[currTokType.tokenTypeIdx] = true;
-            forEach_default(currTokType.categoryMatches, (currExtendingType) => {
-              result[currExtendingType] = true;
-            });
-          }
-          return result;
-        }, {});
-        return function() {
-          const nextToken = this.LA(1);
-          return choiceToAlt[nextToken.tokenTypeIdx] === true;
-        };
-      }
-    }
-    return function() {
-      const result = adaptivePredict.call(this, dfas, decisionIndex, EMPTY_PREDICATES, logging);
-      return typeof result === "object" ? false : result === 0;
-    };
-  }
-};
 function isLL1Sequence(sequences, allowEmpty = true) {
   const fullSet = /* @__PURE__ */ new Set();
   for (const alt of sequences) {
@@ -28586,6 +30539,173 @@ function hasStateAssociatedWithOneAlt(altSets) {
   }
   return false;
 }
+var PredicateSet, EMPTY_PREDICATES, LLStarLookaheadStrategy;
+var init_all_star_lookahead = __esm({
+  "node_modules/chevrotain-allstar/lib/all-star-lookahead.js"() {
+    init_api5();
+    init_atn();
+    init_dfa();
+    init_min();
+    init_flatMap();
+    init_uniqBy();
+    init_map();
+    init_flatten();
+    init_forEach();
+    init_isEmpty();
+    init_reduce();
+    PredicateSet = class {
+      constructor() {
+        this.predicates = [];
+      }
+      is(index) {
+        return index >= this.predicates.length || this.predicates[index];
+      }
+      set(index, value) {
+        this.predicates[index] = value;
+      }
+      toString() {
+        let value = "";
+        const size = this.predicates.length;
+        for (let i = 0; i < size; i++) {
+          value += this.predicates[i] === true ? "1" : "0";
+        }
+        return value;
+      }
+    };
+    EMPTY_PREDICATES = new PredicateSet();
+    LLStarLookaheadStrategy = class extends LLkLookaheadStrategy {
+      constructor(options) {
+        var _a;
+        super();
+        this.logging = (_a = options === null || options === void 0 ? void 0 : options.logging) !== null && _a !== void 0 ? _a : ((message) => console.log(message));
+      }
+      initialize(options) {
+        this.atn = createATN(options.rules);
+        this.dfas = initATNSimulator(this.atn);
+      }
+      validateAmbiguousAlternationAlternatives() {
+        return [];
+      }
+      validateEmptyOrAlternatives() {
+        return [];
+      }
+      buildLookaheadForAlternation(options) {
+        const { prodOccurrence, rule, hasPredicates, dynamicTokensEnabled } = options;
+        const dfas = this.dfas;
+        const logging = this.logging;
+        const key = buildATNKey(rule, "Alternation", prodOccurrence);
+        const decisionState = this.atn.decisionMap[key];
+        const decisionIndex = decisionState.decision;
+        const partialAlts = map_default(getLookaheadPaths({
+          maxLookahead: 1,
+          occurrence: prodOccurrence,
+          prodType: "Alternation",
+          rule
+        }), (currAlt) => map_default(currAlt, (path) => path[0]));
+        if (isLL1Sequence(partialAlts, false) && !dynamicTokensEnabled) {
+          const choiceToAlt = reduce_default(partialAlts, (result, currAlt, idx) => {
+            forEach_default(currAlt, (currTokType) => {
+              if (currTokType) {
+                result[currTokType.tokenTypeIdx] = idx;
+                forEach_default(currTokType.categoryMatches, (currExtendingType) => {
+                  result[currExtendingType] = idx;
+                });
+              }
+            });
+            return result;
+          }, {});
+          if (hasPredicates) {
+            return function(orAlts) {
+              var _a;
+              const nextToken = this.LA(1);
+              const prediction = choiceToAlt[nextToken.tokenTypeIdx];
+              if (orAlts !== void 0 && prediction !== void 0) {
+                const gate = (_a = orAlts[prediction]) === null || _a === void 0 ? void 0 : _a.GATE;
+                if (gate !== void 0 && gate.call(this) === false) {
+                  return void 0;
+                }
+              }
+              return prediction;
+            };
+          } else {
+            return function() {
+              const nextToken = this.LA(1);
+              return choiceToAlt[nextToken.tokenTypeIdx];
+            };
+          }
+        } else if (hasPredicates) {
+          return function(orAlts) {
+            const predicates = new PredicateSet();
+            const length = orAlts === void 0 ? 0 : orAlts.length;
+            for (let i = 0; i < length; i++) {
+              const gate = orAlts === null || orAlts === void 0 ? void 0 : orAlts[i].GATE;
+              predicates.set(i, gate === void 0 || gate.call(this));
+            }
+            const result = adaptivePredict.call(this, dfas, decisionIndex, predicates, logging);
+            return typeof result === "number" ? result : void 0;
+          };
+        } else {
+          return function() {
+            const result = adaptivePredict.call(this, dfas, decisionIndex, EMPTY_PREDICATES, logging);
+            return typeof result === "number" ? result : void 0;
+          };
+        }
+      }
+      buildLookaheadForOptional(options) {
+        const { prodOccurrence, rule, prodType, dynamicTokensEnabled } = options;
+        const dfas = this.dfas;
+        const logging = this.logging;
+        const key = buildATNKey(rule, prodType, prodOccurrence);
+        const decisionState = this.atn.decisionMap[key];
+        const decisionIndex = decisionState.decision;
+        const alts = map_default(getLookaheadPaths({
+          maxLookahead: 1,
+          occurrence: prodOccurrence,
+          prodType,
+          rule
+        }), (e) => {
+          return map_default(e, (g) => g[0]);
+        });
+        if (isLL1Sequence(alts) && alts[0][0] && !dynamicTokensEnabled) {
+          const alt = alts[0];
+          const singleTokensTypes = flatten_default(alt);
+          if (singleTokensTypes.length === 1 && isEmpty_default(singleTokensTypes[0].categoryMatches)) {
+            const expectedTokenType = singleTokensTypes[0];
+            const expectedTokenUniqueKey = expectedTokenType.tokenTypeIdx;
+            return function() {
+              return this.LA(1).tokenTypeIdx === expectedTokenUniqueKey;
+            };
+          } else {
+            const choiceToAlt = reduce_default(singleTokensTypes, (result, currTokType) => {
+              if (currTokType !== void 0) {
+                result[currTokType.tokenTypeIdx] = true;
+                forEach_default(currTokType.categoryMatches, (currExtendingType) => {
+                  result[currExtendingType] = true;
+                });
+              }
+              return result;
+            }, {});
+            return function() {
+              const nextToken = this.LA(1);
+              return choiceToAlt[nextToken.tokenTypeIdx] === true;
+            };
+          }
+        }
+        return function() {
+          const result = adaptivePredict.call(this, dfas, decisionIndex, EMPTY_PREDICATES, logging);
+          return typeof result === "object" ? false : result === 0;
+        };
+      }
+    };
+  }
+});
+
+// node_modules/chevrotain-allstar/lib/index.js
+var init_lib = __esm({
+  "node_modules/chevrotain-allstar/lib/index.js"() {
+    init_all_star_lookahead();
+  }
+});
 
 // node_modules/java-parser/src/productions/lexical-structure.js
 function defineRules($, t) {
@@ -28640,6 +30760,10 @@ function defineRules($, t) {
     ]);
   });
 }
+var init_lexical_structure = __esm({
+  "node_modules/java-parser/src/productions/lexical-structure.js"() {
+  }
+});
 
 // node_modules/java-parser/src/productions/types-values-and-variables.js
 function defineRules2($, t) {
@@ -28804,6 +30928,10 @@ function defineRules2($, t) {
     $.SUBRULE($.referenceType);
   });
 }
+var init_types_values_and_variables = __esm({
+  "node_modules/java-parser/src/productions/types-values-and-variables.js"() {
+  }
+});
 
 // node_modules/java-parser/src/productions/names.js
 function defineRules3($, t) {
@@ -28867,6 +30995,11 @@ function defineRules3($, t) {
     });
   });
 }
+var init_names = __esm({
+  "node_modules/java-parser/src/productions/names.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/packages-and-modules.js
 function defineRules4($, t) {
@@ -29031,6 +31164,11 @@ function defineRules4($, t) {
     ]);
   });
 }
+var init_packages_and_modules = __esm({
+  "node_modules/java-parser/src/productions/packages-and-modules.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/classes.js
 function defineRules5($, t) {
@@ -29604,6 +31742,11 @@ function defineRules5($, t) {
     return tokenMatcher(this.LA(1), t.LSquare) && tokenMatcher(this.LA(2), t.RSquare);
   });
 }
+var init_classes = __esm({
+  "node_modules/java-parser/src/productions/classes.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/interfaces.js
 function defineRules6($, t) {
@@ -29815,6 +31958,11 @@ function defineRules6($, t) {
     });
   });
 }
+var init_interfaces = __esm({
+  "node_modules/java-parser/src/productions/interfaces.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/arrays.js
 function defineRules7($, t) {
@@ -29840,6 +31988,11 @@ function defineRules7($, t) {
     });
   });
 }
+var init_arrays = __esm({
+  "node_modules/java-parser/src/productions/arrays.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/blocks-and-statements.js
 function defineRules8($, t) {
@@ -30239,6 +32392,11 @@ function defineRules8($, t) {
     $.SUBRULE($.primary);
   });
 }
+var init_blocks_and_statements = __esm({
+  "node_modules/java-parser/src/productions/blocks-and-statements.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/productions/expressions.js
 function defineRules9($, t) {
@@ -30764,77 +32922,105 @@ function computeFirstForUnaryExpressionNotPlusMinus() {
   );
   return nextTokTypes.filter((v, i, a) => a.indexOf(v) === i);
 }
+var init_expressions = __esm({
+  "node_modules/java-parser/src/productions/expressions.js"() {
+    init_api5();
+  }
+});
 
 // node_modules/java-parser/src/parser.js
-var JavaParser = class extends CstParser {
-  constructor() {
-    super(allTokens, {
-      lookaheadStrategy: new LLStarLookaheadStrategy({
-        logging: getSkipValidations() ? () => {
-        } : void 0
-      }),
-      nodeLocationTracking: "full",
-      // traceInitPerf: 2,
-      skipValidations: getSkipValidations()
-    });
-    const $ = this;
-    $.RULE("typeIdentifier", () => {
-      $.CONSUME(tokenDictionary.Identifier);
-    });
-    defineRules.call(this, $, tokenDictionary);
-    defineRules2.call(this, $, tokenDictionary);
-    defineRules3.call(this, $, tokenDictionary);
-    defineRules5.call(this, $, tokenDictionary);
-    defineRules4.call(this, $, tokenDictionary);
-    defineRules6.call(this, $, tokenDictionary);
-    defineRules7.call(this, $, tokenDictionary);
-    defineRules8.call(this, $, tokenDictionary);
-    defineRules9.call(this, $, tokenDictionary);
-    this.firstForUnaryExpressionNotPlusMinus = [];
-    this.performSelfAnalysis();
-    this.firstForUnaryExpressionNotPlusMinus = computeFirstForUnaryExpressionNotPlusMinus.call(this);
-  }
-  cstPostNonTerminal(ruleCstResult, ruleName) {
-    if (this.isBackTracking()) {
-      return;
-    }
-    super.cstPostNonTerminal(ruleCstResult, ruleName);
-  }
-  BACKTRACK_LOOKAHEAD(production, errValue = false) {
-    return this.ACTION(() => {
-      this.isBackTrackingStack.push(1);
-      const orgState = this.saveRecogState();
-      try {
-        const { ruleName, originalGrammarAction } = production;
-        try {
-          this.ruleInvocationStateUpdate(
-            this.fullRuleNameToShort[ruleName],
-            ruleName,
-            this.subruleIdx
-          );
-          return originalGrammarAction.call(this);
-        } catch (e) {
-          return this.invokeRuleCatch(e, true, () => void 0);
-        } finally {
-          this.ruleFinallyStateUpdate();
-        }
-      } catch (e) {
-        if (isRecognitionException(e)) {
-          return errValue;
-        }
-        throw e;
-      } finally {
-        this.reloadRecogState(orgState);
-        this.isBackTrackingStack.pop();
+var JavaParser;
+var init_parser2 = __esm({
+  "node_modules/java-parser/src/parser.js"() {
+    init_api5();
+    init_lib();
+    init_tokens2();
+    init_lexical_structure();
+    init_types_values_and_variables();
+    init_names();
+    init_packages_and_modules();
+    init_classes();
+    init_interfaces();
+    init_arrays();
+    init_blocks_and_statements();
+    init_expressions();
+    init_utils2();
+    JavaParser = class extends CstParser {
+      constructor() {
+        super(allTokens, {
+          lookaheadStrategy: new LLStarLookaheadStrategy({
+            logging: getSkipValidations() ? () => {
+            } : void 0
+          }),
+          nodeLocationTracking: "full",
+          // traceInitPerf: 2,
+          skipValidations: getSkipValidations()
+        });
+        const $ = this;
+        $.RULE("typeIdentifier", () => {
+          $.CONSUME(tokenDictionary.Identifier);
+        });
+        defineRules.call(this, $, tokenDictionary);
+        defineRules2.call(this, $, tokenDictionary);
+        defineRules3.call(this, $, tokenDictionary);
+        defineRules5.call(this, $, tokenDictionary);
+        defineRules4.call(this, $, tokenDictionary);
+        defineRules6.call(this, $, tokenDictionary);
+        defineRules7.call(this, $, tokenDictionary);
+        defineRules8.call(this, $, tokenDictionary);
+        defineRules9.call(this, $, tokenDictionary);
+        this.firstForUnaryExpressionNotPlusMinus = [];
+        this.performSelfAnalysis();
+        this.firstForUnaryExpressionNotPlusMinus = computeFirstForUnaryExpressionNotPlusMinus.call(this);
       }
-    });
+      cstPostNonTerminal(ruleCstResult, ruleName) {
+        if (this.isBackTracking()) {
+          return;
+        }
+        super.cstPostNonTerminal(ruleCstResult, ruleName);
+      }
+      BACKTRACK_LOOKAHEAD(production, errValue = false) {
+        return this.ACTION(() => {
+          this.isBackTrackingStack.push(1);
+          const orgState = this.saveRecogState();
+          try {
+            const { ruleName, originalGrammarAction } = production;
+            try {
+              this.ruleInvocationStateUpdate(
+                this.fullRuleNameToShort[ruleName],
+                ruleName,
+                this.subruleIdx
+              );
+              return originalGrammarAction.call(this);
+            } catch (e) {
+              return this.invokeRuleCatch(e, true, () => void 0);
+            } finally {
+              this.ruleFinallyStateUpdate();
+            }
+          } catch (e) {
+            if (isRecognitionException(e)) {
+              return errValue;
+            }
+            throw e;
+          } finally {
+            this.reloadRecogState(orgState);
+            this.isBackTrackingStack.pop();
+          }
+        });
+      }
+    };
   }
-};
+});
 
 // node_modules/java-parser/src/index.js
-var parser = new JavaParser();
-var BaseJavaCstVisitor = parser.getBaseCstVisitorConstructor();
-var BaseJavaCstVisitorWithDefaults = parser.getBaseCstVisitorConstructorWithDefaults();
+var src_exports = {};
+__export(src_exports, {
+  BaseJavaCstVisitor: () => BaseJavaCstVisitor,
+  BaseJavaCstVisitorWithDefaults: () => BaseJavaCstVisitorWithDefaults,
+  default: () => src_default,
+  lexAndParse: () => lexAndParse,
+  parse: () => parse
+});
 function lexAndParse(inputText, entryPoint = "compilationUnit") {
   const lexResult = lexer_default.tokenize(inputText);
   if (lexResult.errors.length > 0) {
@@ -30855,12 +33041,43 @@ function lexAndParse(inputText, entryPoint = "compilationUnit") {
   cst.comments = lexResult.groups.comments;
   return { cst, tokens };
 }
+function parse(inputText, entryPoint = "compilationUnit") {
+  return lexAndParse(inputText, entryPoint).cst;
+}
+var parser, BaseJavaCstVisitor, BaseJavaCstVisitorWithDefaults, src_default;
+var init_src = __esm({
+  "node_modules/java-parser/src/index.js"() {
+    init_lexer2();
+    init_parser2();
+    parser = new JavaParser();
+    BaseJavaCstVisitor = parser.getBaseCstVisitorConstructor();
+    BaseJavaCstVisitorWithDefaults = parser.getBaseCstVisitorConstructorWithDefaults();
+    src_default = {
+      lexAndParse,
+      parse,
+      BaseJavaCstVisitor,
+      BaseJavaCstVisitorWithDefaults
+    };
+  }
+});
 
 // vendor/deps.cjs
+var deps_exports = {};
+__export(deps_exports, {
+  Ajv2020: () => import__.default,
+  AjvDraft04: () => import_ajv_draft_04.default,
+  DOMParser: () => import_xmldom.DOMParser,
+  addFormats: () => import_ajv_formats.default,
+  lexAndParse: () => lexAndParse2
+});
+module.exports = __toCommonJS(deps_exports);
 var import_xmldom = __toESM(require_lib());
 var import__ = __toESM(require__());
 var import_ajv_draft_04 = __toESM(require_dist());
 var import_ajv_formats = __toESM(require_dist2());
+function lexAndParse2(...args) {
+  return (init_src(), __toCommonJS(src_exports)).lexAndParse(...args);
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   Ajv2020,

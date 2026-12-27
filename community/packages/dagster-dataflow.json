@@ -1,0 +1,34 @@
+{
+  "name": "dagster-dataflow",
+  "type": "wrapper",
+  "summary": {
+    "en": "Turns a Dagster asset graph into Archify dataflow diagrams: an overview by asset group plus one drill-down diagram per group.",
+    "zh": "将 Dagster 资产图转换为 Archify dataflow 图：按资产组生成总览，并为每个组生成可下钻的详细图。"
+  },
+  "author": {
+    "name": "Andres Sacco",
+    "url": "https://github.com/andres-sacco"
+  },
+  "repository": "https://github.com/andres-sacco/dagster-dataflow",
+  "archify": "3.4.0",
+  "schemaVersions": [1],
+  "tags": ["dagster", "data-pipeline", "lineage", "dataflow"],
+  "evidence": [
+    {
+      "label": "Converter source at the tested commit",
+      "url": "https://github.com/andres-sacco/dagster-dataflow/blob/8e7a82f29070e63601c17c2cdac3a3791a0db29e/src/dagster_dataflow/ir.py"
+    },
+    {
+      "label": "Example overview by asset group",
+      "url": "https://raw.githubusercontent.com/andres-sacco/dagster-dataflow/8e7a82f29070e63601c17c2cdac3a3791a0db29e/docs/overview.png"
+    },
+    {
+      "label": "Example drill-down into one group",
+      "url": "https://raw.githubusercontent.com/andres-sacco/dagster-dataflow/8e7a82f29070e63601c17c2cdac3a3791a0db29e/docs/group-ml.png"
+    },
+    {
+      "label": "Proposal and maintainer agreement",
+      "url": "https://github.com/tt-a1i/archify/issues/2058"
+    }
+  ]
+}

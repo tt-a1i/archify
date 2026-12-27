@@ -3,8 +3,8 @@ import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit
 import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { asArray, isFinitePoint, rectsOverlap, cleanEndpointSideProblems, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, suggestLabelObstacleFix, suggestLabelPairFix } from '../shared/geometry.mjs';
-import { layout, stageX, maxReportedOverlapPairs, nodeGap, rowTops, diagramAreaTop } from './dataflow-layout.mjs';
+import { asArray, isFinitePoint, rectsOverlap, cleanEndpointSideProblems, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, measureLabelObstacleFix, relationshipSubject, suggestLabelPairFix } from '../shared/geometry.mjs';
+import { layout, stageX, stageWidth, maxReportedOverlapPairs, nodeGap, rowTops, diagramAreaTop } from './dataflow-layout.mjs';
 
 const NODE_WIDTH_CODES = new Set([
   'dataflow/node-label-overflow', 'dataflow/node-sublabel-overflow', 'dataflow/node-tag-overflow', 'layout/brand-top-rail',
@@ -13,13 +13,27 @@ const STAGE_WIDTH_CODE = 'dataflow/stage-canvas-width';
 const HORIZONTAL_BOUNDS_CODE = 'layout/constraint';
 const VERTICAL_BOUNDS_CODES = new Set(['dataflow/node-above-area', 'dataflow/node-below-area']);
 
+function hasExplicitSelfLoopDetour(via) {
+  if (!Array.isArray(via)) return false;
+  const distinct = [];
+  for (const point of via) {
+    if (!Array.isArray(point) || point.length !== 2 || !isFinitePoint(point[0], point[1])) continue;
+    if (!distinct.some(([x, y]) => Math.abs(point[0] - x) <= 0.0001 && Math.abs(point[1] - y) <= 0.0001)) {
+      distinct.push(point);
+      if (distinct.length >= 2) return true;
+    }
+  }
+  return false;
+}
+
 export { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, HORIZONTAL_BOUNDS_CODE, VERTICAL_BOUNDS_CODES };
 
 export function createDataflowValidation({
   dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, minimumNodeHeight,
-  verifyNodeRowEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
+  verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
 }) {
-    function validateDataflow() {
+    function validateDataflow(referenceLabelGeometry, labelRects = getResolvedLabelRects()) {
+      const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
       const problems = [];
       const diagnostics = [];
       const duplicateNodeIds = new Set();
@@ -34,17 +48,17 @@ export function createDataflowValidation({
       const stageCount = stages.length;
       if (qualityProfile === 'showcase') {
         stages.forEach((stage, index) => {
-          const { text, font, available, lines, firstNodeY, lastLineBottom, fitsWrapped } = measureStageHeader(stage, index);
+          const { text, font, stageWidthPx, available, lines, firstNodeY, lastLineBottom, fitsWrapped } = measureStageHeader(stage, index);
           if (fitsWrapped) return;
           const requiredSingleLineWidthPx = Math.ceil(minimumNodeTextWidth(text, font));
           const lastLineBottomY = Math.ceil(lastLineBottom);
           const path = `/stages/${index}/label`;
-          const message = `Stage ${index + 1} heading "${text}" overflows its ${layout.stageW}px stage header area: single-line text needs ~${requiredSingleLineWidthPx}px (${available}px available), and wrapping into ${lines.length} lines reaches y=${lastLineBottomY} into node area starting at y=${firstNodeY}.`;
+          const message = `Stage ${index + 1} heading "${text}" overflows its ${stageWidthPx}px stage header area: single-line text needs ~${requiredSingleLineWidthPx}px (${available}px available), and wrapping into ${lines.length} lines reaches y=${lastLineBottomY} into node area starting at y=${firstNodeY}.`;
           problems.push(message);
           diagnostics.push({
             code: 'dataflow/stage-header-overflow', severity: 'error', message,
             subject: { diagramType: 'dataflow', stageIndex: index, path },
-            evidence: { text, fontSize: font, stageWidthPx: layout.stageW, availableWidthPx: available,
+            evidence: { text, fontSize: font, stageWidthPx, availableWidthPx: available,
               requiredSingleLineWidthPx, wrappedLines: lines.length, lastLineBottomY, firstNodeY },
             supportedFixes: [`Shorten ${path} while preserving its meaning, or leave vertical room above the topmost node in stage ${index + 1} so the wrapped heading fits.`],
           });
@@ -279,7 +293,9 @@ export function createDataflowValidation({
         problems.push(message);
       }
 
-      for (const [flowIndex, flow] of asArray(dataflow.flows).entries()) {
+      const flows = asArray(dataflow.flows);
+      const selfLoopFlows = new Set();
+      for (const [flowIndex, flow] of flows.entries()) {
         for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
           if (nodes.has(flow[field])) continue;
           const problem = `Flow "${flow.label || flow[field]}" references unknown ${endpoint} "${flow[field]}".`;
@@ -298,10 +314,31 @@ export function createDataflowValidation({
         }
         if (!flow.label) problems.push(`Flow "${flow.from}" -> "${flow.to}" must include a short data label.`);
         if (nodes.has(flow.from) && nodes.has(flow.to)) {
+          if (flow.from === flow.to && !hasExplicitSelfLoopDetour(flow.via)) {
+            selfLoopFlows.add(flow);
+            const flowId = flow.id ? ` id "${flow.id}"` : '';
+            const flowLabel = flow.label ? ` "${flow.label}"` : '';
+            const message = `Flow ${flowIndex}${flowId}${flowLabel} connects node "${flow.from}" to itself without an explicit detour — automatic Dataflow routing cannot lay out a self-loop; connect two distinct nodes, provide explicit via waypoints with fromSide/toSide around the node, or describe the internal loop in a node sublabel; alternatively, move the loop description into a card.`;
+            diagnostics.push({
+              code: 'dataflow/self-loop',
+              severity: 'error',
+              message,
+              subject: { ...relationshipSubject('dataflow', 'flows', flowIndex, flow), path: `/flows/${flowIndex}` },
+              evidence: { node: flow.from },
+              supportedFixes: [
+                `Update /flows/${flowIndex}/from or /flows/${flowIndex}/to to connect two distinct nodes.`,
+                `Add explicit via waypoints and fromSide/toSide on /flows/${flowIndex} that route outside node "${flow.from}".`,
+                `Remove /flows/${flowIndex} and describe the internal loop in a node sublabel.`,
+                `Remove /flows/${flowIndex} and describe the internal loop in a card.`,
+              ],
+            });
+            problems.push(message);
+            continue;
+          }
           const routed = pathFor(flow);
           const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
-          if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`);
+          if (distance < layout.minimumFlowLength) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum ${layout.minimumFlowLength}px) — route it through a channel or spread its nodes.`);
           if (Array.isArray(flow.via)) {
             let viaIndexByPoint;
             for (let segmentIndex = 0; segmentIndex < routed.points.length - 1; segmentIndex += 1) {
@@ -339,8 +376,13 @@ export function createDataflowValidation({
         }
       }
 
+      // Report self-loops above instead of letting downstream route and label
+      // geometry checks emit misleading port-direction or length errors.
+      const routableFlows = selfLoopFlows.size ? flows.map((flow) => (selfLoopFlows.has(flow) ? null : flow)) : flows;
+      const activeLabelRects = selfLoopFlows.size ? labelRects.filter((rect) => !selfLoopFlows.has(rect.relation)) : labelRects;
+
       problems.push(...cleanEndpointSideProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -350,7 +392,7 @@ export function createDataflowValidation({
         routeHint: 'keep automatic routing, or choose fromSide/toSide and via points whose first and final segments cross node borders perpendicularly',
       }));
       problems.push(...cleanFlowProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         obstacles: nodes.values(),
         pathFor,
         diagramType: 'dataflow',
@@ -359,81 +401,100 @@ export function createDataflowValidation({
         routeHint: 'adjust fromSide/toSide, set route/via or channelX/channelY, or move the node to another stage/row'
       }));
       problems.push(...cleanCrossingProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         mergeForwardCollinearWaypoints: true,
         crossingResolved: (left, right) => resolvedCrossoverFlows.has(left) && resolvedCrossoverFlows.has(right),
         routeHint: 'adjust route/via or channelX/channelY so the flows use separate stage corridors'
       }));
       problems.push(...cleanAmbiguousCorridorProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so unrelated flows do not visually merge'
       }));
       problems.push(...cleanBorderRunProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         frames: getCompositionFrames(),
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so the flow crosses the stage perpendicularly instead of following its border'
       }));
       problems.push(...cleanRouteRhythmProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust route/via or channelX/channelY so each turn uses a clear inter-stage corridor'
       }));
 
-      const labelRects = getResolvedLabelRects();
-      for (const rect of labelRects) {
+      let baseline;
+      const measureBaseline = () => baseline ??= referenceLabelGeometry();
+      for (const rect of activeLabelRects) {
         for (const node of nodes.values()) {
-          if (rectsOverlap(rect, node, -2)) {
-            problems.push(`Label "${rect.label}" overlaps node "${node.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values())}`);
-          }
+          if (!rectsOverlap(rect, node, -2)) continue;
+          const index = rect.relationIndex;
+          const path = `/flows/${index}`;
+          const supportedFixes = [];
+          const measured = verifyLabelEdit && measureLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values(), {
+            repairFits(edit) {
+              if (!verifyLabelEdit(index, edit, measureBaseline)) return false;
+              supportedFixes.push(Object.entries(edit).map(([key, value]) =>
+                `set ${path}/${key} to ${JSON.stringify(value)}`).join(' and '));
+              return true;
+            },
+          });
+          const hint = supportedFixes.length ? measured.message
+            : 'Move the label to an open area beside its flow with labelAt or labelDx/labelDy, or move the node and revalidate.';
+          const message = `Label "${rect.label}" overlaps node "${node.id}".\n${hint}`;
+          diagnostics.push({
+            code: 'layout/constraint', severity: 'error', message,
+            subject: { ...relationshipSubject('dataflow', 'flows', index, rect.relation), path },
+            evidence: { obstacleId: node.id }, supportedFixes,
+          });
+          problems.push(message);
         }
       }
-      for (let i = 0; i < labelRects.length; i += 1) {
-        for (let j = i + 1; j < labelRects.length; j += 1) {
-          if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
-            problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — adjust labelDx/labelDy.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
+      for (let i = 0; i < activeLabelRects.length; i += 1) {
+        for (let j = i + 1; j < activeLabelRects.length; j += 1) {
+          if (rectsOverlap(activeLabelRects[i], activeLabelRects[j], -2)) {
+            problems.push(`Labels "${activeLabelRects[i].label}" and "${activeLabelRects[j].label}" overlap — adjust labelDx/labelDy.\n${suggestLabelPairFix(activeLabelRects[i], activeLabelRects[j])}`);
           }
         }
       }
       problems.push(...cleanLabelRouteClearanceProblems({
-        relations: dataflow.flows,
-        labels: labelRects,
+        relations: routableFlows,
+        labels: activeLabelRects,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
         routeHint: 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other flow route/via/channelX/channelY'
       }));
       problems.push(...cleanLabelCanvasContainmentProblems({
-        labels: labelRects,
+        labels: activeLabelRects,
         viewBox,
         diagramType: 'dataflow',
         relationCollection: 'flows',
-        profile: dataflow.meta?.quality_profile,
+        ...gateProfile,
       }));
 
-      const lastStageX = stageX(stageCount - 1);
-      if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
-        const requiredWidthPx = Math.ceil(lastStageX + layout.stageW / 2 + 24);
+      const lastStageRight = stageX(stageCount - 1) + stageWidth(stageCount - 1) / 2;
+      if (lastStageRight > viewBox[0] - 24) {
+        const requiredWidthPx = Math.ceil(lastStageRight + 24);
         const message = `Stages exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidthPx}.`;
         problems.push(message);
         diagnostics.push({

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { packageArchiveForTest } from '../../../scripts/package-archive.mjs';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,10 +43,10 @@ test('adapter source lives only under integrations/deepseek-harness outside the 
   assert.equal(fs.existsSync(path.join(repoRoot, 'integrations/deepseek-harness/package.json')), true);
 });
 
-test('publishable manifest is @tt-a1i/archify-dsh@1.2.0 with a DSH bundle patch and no install surface', () => {
+test('publishable manifest is @tt-a1i/archify-dsh@1.3.0 with a DSH bundle patch and no install surface', () => {
   const pkg = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.equal(pkg.name, '@tt-a1i/archify-dsh');
-  assert.equal(pkg.version, '1.2.0');
+  assert.equal(pkg.version, '1.3.0');
   assert.equal(pkg.license, 'MIT');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.main, './lib/index.js');
@@ -104,15 +105,16 @@ test('invalid archive arguments fail with a JSON receipt before setting up DSH',
   const missing = path.join(scratch, 'missing.zip');
   const env = {
     ...process.env,
-    ARCHIFY_PACKAGE_ARCHIVE: path.join(repoRoot, 'archify.zip'),
+    ARCHIFY_PACKAGE_ARCHIVE: packageArchiveForTest(t, repoRoot),
     // Prevent setup if a regression sends an invalid invocation past archive validation.
     TMPDIR: missing,
     TEMP: missing,
     TMP: missing,
   };
   const script = path.join(integrationRoot, 'scripts', 'distribution-acceptance.mjs');
-  for (const [args, expected] of [
-    [[], `Package archive does not exist: ${missing}`],
+  for (const [args, expected, override = env.ARCHIFY_PACKAGE_ARCHIVE] of [
+    [[], 'Provide --archive or ARCHIFY_PACKAGE_ARCHIVE', ''],
+    [[], `Package archive does not exist: ${missing}`, missing],
     [['--archive'], /--archive.*argument missing/],
     [['--archive', '   '], '--archive requires exactly one non-empty ZIP path'],
     [['--archive', missing], `Package archive does not exist: ${missing}`],
@@ -123,7 +125,7 @@ test('invalid archive arguments fail with a JSON receipt before setting up DSH',
     [['--unknown'], /Unknown option/],
   ]) {
     const result = spawnSync(process.execPath, [script, ...args], {
-      env: args.length ? env : { ...env, ARCHIFY_PACKAGE_ARCHIVE: missing },
+      env: { ...env, ARCHIFY_PACKAGE_ARCHIVE: override },
       cwd: repoRoot, encoding: 'utf8', timeout: 30_000,
     });
     assert.ifError(result.error);

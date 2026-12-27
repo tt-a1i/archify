@@ -1,3 +1,4 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,9 +8,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { captureAtomicOutput } from '../archify/renderers/shared/atomic-output.mjs';
-import { highlightSourceLines } from '../archify/story/code-highlight.mjs';
+import { minimumNodeTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { excerptTokenSpans, highlightSourceLines } from '../archify/story/code-highlight.mjs';
 import { fromStoryBriefToChoreography, normalizeChoreographySpec } from '../archify/story/choreography-plan.mjs';
 import { writeStoryOutput } from '../archify/story/output.mjs';
+import { attr, parseSvgElement, visitAst } from '../archify/story/component-stage.mjs';
 import { compileStoryStillSvg, compileStorySvg, createCompiledStoryTheme } from '../archify/story/story-svg.mjs';
 import { buildStoryStageHtml } from '../archify/story/story-stage-html.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, bakeSvg, extractCanonicalSvg, loadViewerStyles, resolveThemeVariables } from '../archify/story/svg-bake.mjs';
@@ -23,12 +26,13 @@ const skillRoot = path.resolve(here, '..', 'archify');
 const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 
 function run(args, cwd = skillRoot, extraEnv = {}, nodeArgs = []) {
-  return spawnSync(process.execPath, [...nodeArgs, cli, ...args], {
+  const options = {
     cwd,
-    encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ...extraEnv },
-  });
+  };
+  if (nodeArgs.length) return spawnSync(process.execPath, [...nodeArgs, cli, ...args], { encoding: 'utf8', ...options });
+  return runFast(args, options);
 }
 
 function scratch() {
@@ -63,6 +67,14 @@ test('source highlighting infers language and keeps token positions across multi
   assert.deepEqual(shown[0], { start: 0, end: 30, kind: 'comment' });
   assert.deepEqual(shown.at(-2), { start: 46, end: 47, kind: 'number' });
   assert.equal(highlightSourceLines('README.unrecognized', source, [1, 2]).size, 0);
+
+  const indented = excerptTokenSpans('test.js', source, [2, 3], 2);
+  const display = source[1].replace(/\t/g, '  ').slice(2);
+  assert.deepEqual(indented.get(2).map(({ start, end, kind }) => [display.slice(start, end), kind]), [
+    ['return "still a comment"; */', 'comment'], ['const', 'keyword'],
+    ['=', 'operator'], ['5', 'number'], [';', 'operator'],
+  ]);
+  assert.equal(indented.has(3), false);
 });
 
 function multiViewFixtures(dir) {
@@ -71,7 +83,7 @@ function multiViewFixtures(dir) {
     diagram_type: 'architecture',
     meta: { title: 'Gateway Overview', output: 'arch1.html' },
     components: [
-      { id: 'client', type: 'frontend', label: 'Client', pos: [40, 120], size: [120, 60] },
+      { id: 'client', type: 'frontend', label: 'Client', icon: 'mobile', tag: 'Mobile', pos: [40, 120], size: [120, 60] },
       { id: 'gateway', type: 'backend', label: 'Gateway', sublabel: 'v1 direct', pos: [260, 120], size: [150, 60] },
     ],
     connections: [
@@ -142,7 +154,7 @@ function multiViewFixtures(dir) {
   ].join('\n'));
 }
 
-test('standalone multi-view component choreography validates, compiles dual-theme SVGs, static stills, and interactive MP4/WebM stage HTML', () => {
+test('standalone multi-view component choreography validates, compiles dual-theme SVGs, static stills, and interactive MP4/WebM stage HTML', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const choreoPath = path.join(dir, 'choreography.json');
@@ -168,7 +180,10 @@ test('standalone multi-view component choreography validates, compiles dual-them
         title: '01 · 入口网关与直连调用',
         body: '客户端先访问 Gateway，随后将其异步状态重标为排队网关。',
         focus: ['client', 'gateway'],
-        relabel: [{ node: 'gateway', label: 'Gateway API', subtitle: 'v2 async' }],
+        relabel: [
+          { node: 'gateway', label: 'Gateway API', subtitle: 'v2 async' },
+          { node: 'client', label: 'Worker 核验读取请求状态', subtitle: 'Client-side session' },
+        ],
         trace: { edges: ['c_req'], travel: 1.0 },
       },
       {
@@ -176,7 +191,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
         duration: 6.5,
         title: '02 · 跨视图延续 Gateway 并展开队列消费',
         body: 'Gateway 组件平滑延续到时序阶段，依次动态展示 Queue 消息队列、Worker 消费节点与 m_pub/m_run 异步链路，同时在右侧打开 enqueueJob() 的实现源码面板并标注关键调用行。',
-        transition: { from: 'arch', shared: [{ id: 'gateway' }] },
+        transition: { from: 'arch', shared: [{ id: 'gateway', label: 'Async job dispatcher gateway', subtitle: 'Pending validation' }] },
         enter: ['queue', 'worker'],
         connect: ['m_pub', 'm_run'],
         trace: { edges: ['m_pub', 'm_run'], action: 'trace', travel: 1.0 },
@@ -207,7 +222,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
     ],
   }, null, 2));
 
-  const validate = run(['story', 'validate', choreoPath, '--json'], dir);
+  const validate = await run(['story', 'validate', choreoPath, '--json'], dir);
   assert.equal(validate.status, 0, validate.stdout + validate.stderr);
   const vJson = JSON.parse(validate.stdout);
   assert.equal(vJson.ok, true);
@@ -216,7 +231,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
   assert.equal(vJson.steps, 3);
 
   const svgStem = path.join(dir, 'walkthrough');
-  const svgRes = run(['story', 'svg', choreoPath, svgStem, '--theme', 'both', '--still', '--json'], dir);
+  const svgRes = await run(['story', 'svg', choreoPath, svgStem, '--theme', 'both', '--still', '--json'], dir);
   assert.equal(svgRes.status, 0, svgRes.stdout + svgRes.stderr);
   const svgJson = JSON.parse(svgRes.stdout);
   assert.equal(svgJson.preset, 'blueprint');
@@ -230,6 +245,22 @@ test('standalone multi-view component choreography validates, compiles dual-them
     assert.match(svg, /<svg\b[^>]* data-preset="blueprint"/);
     assert.match(svg, /data-archify-bake="story"/);
     assert.match(svg, /Gateway API/);
+    assert.match(svg, /data-semantic-sigil="mobile"/);
+    const row = text => {
+      const attrs = svg.match(new RegExp(`<text ([^>]+)>${text}</text>`))?.[1];
+      assert.ok(attrs, text);
+      assert.match(attrs, /text-anchor="start"/);
+      return Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+    };
+    const title = row('Worker 核验读取请求状态'), sub = row('Client-side session');
+    assert.equal(title.x, row('Client').x);
+    assert.equal(sub.x, title.x);
+    assert.ok(+title.y < +sub.y && +sub.y < +row('Mobile').y);
+    const transition = row('Async job dispatcher gateway');
+    assert.equal(transition.x, row('Gateway API').x);
+    for (const line of [title, sub, transition]) {
+      assert.ok(+line.textLength > 0 && +line.textLength <= +line['data-card-width'], JSON.stringify(line));
+    }
     assert.match(svg, /Edge Entry/);
     assert.match(svg, /v2 Async/);
     assert.match(svg, /180 → 24/);
@@ -248,7 +279,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
   }
 
   const stageHtmlPath = path.join(dir, 'stage.html');
-  const stageRes = run(['story', 'stage', choreoPath, stageHtmlPath, '--theme', 'dark', '--preset', 'signal-flow', '--json'], dir);
+  const stageRes = await run(['story', 'stage', choreoPath, stageHtmlPath, '--theme', 'dark', '--preset', 'signal-flow', '--json'], dir);
   assert.equal(stageRes.status, 0, stageRes.stdout + stageRes.stderr);
   assert.equal(JSON.parse(stageRes.stdout).preset, 'signal-flow');
   const html = fs.readFileSync(stageHtmlPath, 'utf8');
@@ -291,10 +322,10 @@ test('standalone multi-view component choreography validates, compiles dual-them
   assert.match(legacyHtml, /class="stage-pane is-active" data-stage-theme="dark"/);
 });
 
-function writeLegacyStoryBrief(dir) {
+async function writeLegacyStoryBrief(dir) {
   const htmlPath = path.join(skillRoot, '..', 'examples', 'workflow-agent-tool-call-rendered.html');
   const briefPath = path.join(dir, 'brief.json');
-  const scanRes = run(['story', 'scan', htmlPath, '--json'], dir);
+  const scanRes = await run(['story', 'scan', htmlPath, '--json'], dir);
   assert.equal(scanRes.status, 0, scanRes.stderr);
   const facts = JSON.parse(scanRes.stdout);
   const edge = facts.edges[0];
@@ -316,11 +347,11 @@ function writeLegacyStoryBrief(dir) {
   return { htmlPath, briefPath };
 }
 
-test('3-positional story svg and story stage bridge existing native HTML and version-2 briefs', () => {
+test('3-positional story svg and story stage bridge existing native HTML and version-2 briefs', async () => {
   const dir = scratch();
-  const { htmlPath, briefPath } = writeLegacyStoryBrief(dir);
+  const { htmlPath, briefPath } = await writeLegacyStoryBrief(dir);
   const outSvg = path.join(dir, 'single.svg');
-  const svgRes = run(['story', 'svg', htmlPath, briefPath, outSvg, '--json'], dir);
+  const svgRes = await run(['story', 'svg', htmlPath, briefPath, outSvg, '--json'], dir);
   assert.equal(svgRes.status, 0, svgRes.stdout + svgRes.stderr);
   const svgJson = JSON.parse(svgRes.stdout);
   assert.deepEqual(svgJson.outputs.map(item => item.path), [outSvg]);
@@ -329,23 +360,23 @@ test('3-positional story svg and story stage bridge existing native HTML and ver
   parseXml(fs.readFileSync(svgJson.stills[0].path, 'utf8'));
   const blockedSvg = path.join(dir, 'blocked.svg');
   fs.mkdirSync(path.join(dir, 'blocked.still.svg'));
-  const blocked = run(['story', 'svg', htmlPath, briefPath, blockedSvg, '--json'], dir);
+  const blocked = await run(['story', 'svg', htmlPath, briefPath, blockedSvg, '--json'], dir);
   assert.notEqual(blocked.status, 0);
   assert.equal(fs.existsSync(blockedSvg), false, 'an invalid static destination also blocks animated SVG publication');
 
   const outStage = path.join(dir, 'single-stage.html');
-  const stageRes = run(['story', '--theme', 'light', 'stage', htmlPath, briefPath, outStage, '--json'], dir);
+  const stageRes = await run(['story', '--theme', 'light', 'stage', htmlPath, briefPath, outStage, '--json'], dir);
   assert.equal(stageRes.status, 0, stageRes.stdout + stageRes.stderr);
   assert.match(fs.readFileSync(outStage, 'utf8'), /Single-diagram bridge test/);
 
-  const attached = run(['story', '--repo-root', dir, 'attach', htmlPath, briefPath, path.join(dir, 'attached.html'), '--json'], dir);
+  const attached = await run(['story', '--repo-root', dir, 'attach', htmlPath, briefPath, path.join(dir, 'attached.html'), '--json'], dir);
   assert.equal(attached.status, 0, attached.stdout + attached.stderr);
 
   const longBrief = JSON.parse(fs.readFileSync(briefPath, 'utf8'));
   longBrief.scenes = Array.from({length: 20}, () => structuredClone(longBrief.scenes[0]));
   fs.writeFileSync(briefPath, JSON.stringify(longBrief));
   const longOut = path.join(dir, 'long.svg');
-  const tooLong = run(['story', 'svg', htmlPath, briefPath, longOut, '--theme', 'light', '--json'], dir);
+  const tooLong = await run(['story', 'svg', htmlPath, briefPath, longOut, '--theme', 'light', '--json'], dir);
   assert.equal(tooLong.status, 1, 'Long briefs must report the choreography limit instead of silently dropping their ending');
   const limit = JSON.parse(tooLong.stdout).diagnostics[0];
   assert.equal(limit.code, 'schema/maxItems');
@@ -354,7 +385,7 @@ test('3-positional story svg and story stage bridge existing native HTML and ver
   assert.equal(fs.existsSync(longOut), false);
 });
 
-test('story SVG preserves invalid node diagnostics in the default dual-theme export', () => {
+test('story SVG preserves invalid node diagnostics in the default dual-theme export', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const specPath = path.join(dir, 'invalid-focus.json');
@@ -371,14 +402,14 @@ test('story SVG preserves invalid node diagnostics in the default dual-theme exp
   fs.writeFileSync(lightSvg, previous);
   const originalFiles = fs.readdirSync(dir).sort();
   const args = ['story', 'svg', specPath, stem, '--json'];
-  const light = run([...args, '--theme', 'light'], dir);
+  const light = await run([...args, '--theme', 'light'], dir);
   assert.equal(light.status, 1, light.stdout + light.stderr);
   const expected = JSON.parse(light.stdout).diagnostics;
   assert.equal(expected[0].code, 'story/unknown-node');
   assert.equal(expected[0].subject.view, 'arch');
   assert.equal(expected[0].subject.node, 'missing');
 
-  const both = run(args, dir);
+  const both = await run(args, dir);
   assert.equal(both.status, 1, both.stdout + both.stderr);
   assert.deepEqual(JSON.parse(both.stdout).diagnostics, expected);
   assert.equal(fs.readFileSync(lightSvg, 'utf8'), previous);
@@ -406,9 +437,9 @@ test('a Story recovery write requires the captured parent identity before stagin
   assert.deepEqual(fs.readdirSync(second), []);
 });
 
-test('story SVG restores the output pair and keeps recovery copies when restoration fails through an alias', () => {
+test('story SVG restores the output pair and keeps recovery copies when restoration fails through an alias', async () => {
   const dir = scratch();
-  const { htmlPath, briefPath } = writeLegacyStoryBrief(dir);
+  const { htmlPath, briefPath } = await writeLegacyStoryBrief(dir);
   const physical = path.join(dir, 'physical');
   const alias = path.join(dir, 'alias');
   fs.mkdirSync(physical);
@@ -452,9 +483,9 @@ fs.openSync = function(file, flags, ...args) {
   return open.call(this, file, flags, ...args);
 };`);
 
-  const runFaulted = (mode, faults, format = ['--json']) => {
+  const runFaulted = async (mode, faults, format = ['--json']) => {
     fs.writeFileSync(trace, '');
-    const result = run(['story', 'svg', htmlPath, briefPath, animated, ...format], dir,
+    const result = await run(['story', 'svg', htmlPath, briefPath, animated, ...format], dir,
       { ARCHIFY_TEST_STORY_FAULT: mode, TMPDIR: dir, TEMP: dir, TMP: dir }, ['--require', hook]);
     assert.equal(result.status, 1, result.stderr + result.stdout);
     assert.deepEqual(fs.readFileSync(trace, 'utf8').trim().split('\n'), faults);
@@ -472,7 +503,7 @@ fs.openSync = function(file, flags, ...args) {
   };
 
   fs.writeFileSync(still, 'previous still');
-  const absent = JSON.parse(runFaulted('publish-only', ['publication']).stdout).diagnostics[0];
+  const absent = JSON.parse((await runFaulted('publish-only', ['publication'])).stdout).diagnostics[0];
   assert.equal(fs.existsSync(animated), false, 'do not leave half of a new pair');
   assert.equal(absent.code, 'story/svg-publication');
   assert.equal(absent.evidence.restoration, 'complete');
@@ -481,34 +512,34 @@ fs.openSync = function(file, flags, ...args) {
   const alternateSpelling = path.join(physical, 'Story.svg');
   fs.writeFileSync(alternateSpelling, 'previous animation');
   if (!fs.existsSync(animated)) fs.renameSync(alternateSpelling, animated);
-  const restored = JSON.parse(runFaulted('publish-only', ['publication']).stdout).diagnostics[0];
+  const restored = JSON.parse((await runFaulted('publish-only', ['publication'])).stdout).diagnostics[0];
   assert.equal(restored.evidence.restoration, 'complete');
   assert.equal(fs.readFileSync(animated, 'utf8'), 'previous animation');
   assert.equal(fs.readFileSync(still, 'utf8'), 'previous still');
   assert.deepEqual(fs.readdirSync(physical).map(file => file.toLowerCase()).sort(), ['story.still.svg', 'story.svg']);
 
   fs.unlinkSync(animated);
-  const onlyStill = JSON.parse(runFaulted('current-restore', ['publication', 'current restoration']).stdout).diagnostics[0];
+  const onlyStill = JSON.parse((await runFaulted('current-restore', ['publication', 'current restoration'])).stdout).diagnostics[0];
   assert.equal(onlyStill.evidence.restoration, 'incomplete');
   assertRecoveryCopies(onlyStill, [[still, 'previous still']]);
   assert.equal(fs.existsSync(animated), false);
   fs.writeFileSync(animated, 'previous animation');
   fs.writeFileSync(still, 'previous still');
 
-  const incomplete = JSON.parse(runFaulted('pair-restore', ['publication', 'restoration']).stdout).diagnostics[0];
+  const incomplete = JSON.parse((await runFaulted('pair-restore', ['publication', 'restoration'])).stdout).diagnostics[0];
   assert.equal(incomplete.code, 'story/svg-publication');
   assert.equal(incomplete.evidence.restoration, 'incomplete');
   assert.match(incomplete.message, /restoration failure/);
   assertRecoveryCopies(incomplete, [[animated, 'previous animation'], [still, 'previous still']]);
   assert.equal(fs.readFileSync(still, 'utf8'), 'previous still');
   fs.writeFileSync(animated, 'previous animation');
-  const plain = runFaulted('pair-restore', ['publication', 'restoration'], []);
+  const plain = await runFaulted('pair-restore', ['publication', 'restoration'], []);
   assert.match(plain.stderr, /Recovery incomplete/);
   assert.match(plain.stderr, /Recovery directory "/);
   assert.ok(plain.stderr.includes(`for "${still}" (resolved target "${stillDestination}")`));
 
   fs.writeFileSync(animated, 'previous animation');
-  const failedMember = JSON.parse(runFaulted('current-restore', ['publication', 'current restoration']).stdout).diagnostics[0];
+  const failedMember = JSON.parse((await runFaulted('current-restore', ['publication', 'current restoration'])).stdout).diagnostics[0];
   assert.equal(failedMember.code, 'story/svg-publication');
   assert.equal(failedMember.evidence.restoration, 'incomplete');
   assert.match(failedMember.message, /Previous output could not be verified/);
@@ -517,7 +548,7 @@ fs.openSync = function(file, flags, ...args) {
   assertRecoveryCopies(failedMember, [[animated, 'previous animation'], [still, 'previous still']]);
 });
 
-test('choreography validates physical source line bounds for local and Git-pinned files', () => {
+test('choreography validates physical source line bounds for local and Git-pinned files', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const cases = [
@@ -554,7 +585,7 @@ test('choreography validates physical source line bounds for local and Git-pinne
         steps: [{ at: 0, view: 'overview', title: 'Read the source', body: 'Inspect the cited line.', detail }],
       }));
       const label = `${source} ${file}:${line}`;
-      const result = run(['story', 'validate', specPath, ...options, '--json'], dir);
+      const result = await run(['story', 'validate', specPath, ...options, '--json'], dir);
       assert.equal(result.status, maxLine === undefined ? 0 : 1, label + '\n' + result.stdout + result.stderr);
       if (maxLine !== undefined) {
         const [diagnostic] = JSON.parse(result.stdout).diagnostics;
@@ -563,13 +594,13 @@ test('choreography validates physical source line bounds for local and Git-pinne
       }
     }
     const output = path.join(dir, `source-${source}.svg`);
-    const valid = run(['story', 'svg', specPath, output, '--theme', 'light', ...options, '--json'], dir);
+    const valid = await run(['story', 'svg', specPath, output, '--theme', 'light', ...options, '--json'], dir);
     assert.equal(valid.status, 0, valid.stdout + valid.stderr);
     assert.deepEqual(codeRows(fs.readFileSync(output, 'utf8')), ['']);
   }
 });
 
-test('choreography resolves pinned repository source lines via --repo-root and rejects invalid paths/ranges/motion', () => {
+test('choreography resolves pinned repository source lines via --repo-root and rejects invalid paths/ranges/motion', async () => {
   const repo = scratch();
   fs.writeFileSync(path.join(repo, 'worker.mjs'), 'export function processJob() {\n  return "ok";\n}\n');
   git(repo, 'init', '-b', 'main');
@@ -621,7 +652,7 @@ test('choreography resolves pinned repository source lines via --repo-root and r
   }, null, 2));
 
   const outSvg = path.join(dir, 'repo.svg');
-  const okRes = run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
+  const okRes = await run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
   assert.equal(okRes.status, 0, okRes.stdout + okRes.stderr);
   const pinned = fs.readFileSync(outSvg, 'utf8');
   parseXml(pinned);
@@ -643,19 +674,19 @@ test('choreography resolves pinned repository source lines via --repo-root and r
   pairedSpec.views.unshift({ id: 'before', type: 'sequence', input: 'before-seq.json' });
   pairedSpec.steps.unshift({ view: 'before', title: 'Before the guard', body: 'The earlier implementation returns ok.', duration: 4 });
   fs.writeFileSync(specPath, JSON.stringify(pairedSpec));
-  const pairedRes = run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
+  const pairedRes = await run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
   assert.equal(pairedRes.status, 0, pairedRes.stdout + pairedRes.stderr);
   assert.match(codeRowText(fs.readFileSync(outSvg, 'utf8')), /if \(!job\) return &quot;skip&quot;;/, 'The second view keeps its own pinned source instead of the first view revision');
 
   // The same pin survives when the views arrive as rendered native HTML.
   for (const [input, output] of [['before-seq.json', 'before-seq.html'], ['seq.json', 'seq.html']]) {
-    const rendered = run(['render', 'sequence', path.join(dir, input), path.join(dir, output), '--repo-root', repo], dir);
+    const rendered = await run(['render', 'sequence', path.join(dir, input), path.join(dir, output), '--repo-root', repo], dir);
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   }
   pairedSpec.views.forEach(view => { view.input = view.input.replace(/\.json$/, '.html'); });
   fs.writeFileSync(specPath, JSON.stringify(pairedSpec));
   fs.writeFileSync(path.join(repo, 'worker.mjs'), 'export function processJob() { return "uncommitted"; }\n');
-  const htmlViews = run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
+  const htmlViews = await run(['story', 'svg', specPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
   assert.equal(htmlViews.status, 0, htmlViews.stdout + htmlViews.stderr);
   assert.match(codeRowText(fs.readFileSync(outSvg, 'utf8')), /if \(!job\) return &quot;skip&quot;;/, 'Rendered HTML views retain pinned source despite working-tree edits');
 
@@ -670,7 +701,7 @@ test('choreography resolves pinned repository source lines via --repo-root and r
       code: { fromLine: 4, toLine: 23, emphasis: [23, 99] },
     }] }],
   }));
-  const bridged = run(['story', 'svg', path.join(dir, 'seq.html'), briefPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
+  const bridged = await run(['story', 'svg', path.join(dir, 'seq.html'), briefPath, outSvg, '--theme', 'light', '--repo-root', repo, '--json'], dir);
   assert.equal(bridged.status, 0, bridged.stdout + bridged.stderr);
   const bridgeSvg = fs.readFileSync(outSvg, 'utf8');
   const bridgeRows = codeRowText(bridgeSvg).split('\n');
@@ -735,13 +766,13 @@ test('choreography resolves pinned repository source lines via --repo-root and r
   for (const [index, [expectedCode, badSpec]] of cases.entries()) {
     const specFile = path.join(dir, `bad-${index}.json`);
     fs.writeFileSync(specFile, JSON.stringify(badSpec, null, 2));
-    const res = run(['story', 'svg', specFile, path.join(dir, `bad-${index}`), '--theme', 'light', '--repo-root', repo, '--json'], dir);
+    const res = await run(['story', 'svg', specFile, path.join(dir, `bad-${index}`), '--theme', 'light', '--repo-root', repo, '--json'], dir);
     assert.equal(res.status, 1, `expected failure ${expectedCode}`);
     assert.equal(JSON.parse(res.stdout).diagnostics[0].code, expectedCode);
   }
 });
 
-test('readStoryView identifies the actual family of all 20 golden renders', () => {
+test('readStoryView identifies the actual family of all 20 golden renders', async () => {
   const examples = {
     architecture: ['web-app-rendered.html', 'drilldown-overview.html', 'drilldown-platform.html', 'drilldown-integrations.html'],
     workflow: ['workflow-agent-tool-call-rendered.html'],
@@ -773,7 +804,7 @@ test('readStoryView identifies the actual family of all 20 golden renders', () =
     views: [{ id: 'overview', type: 'architecture', input: 'motion-override.html' }],
     steps: [{ view: 'overview', title: 'Overview', body: 'Inspect the platform.' }],
   }));
-  const validated = run(['story', 'validate', specPath, '--json'], dir);
+  const validated = await run(['story', 'validate', specPath, '--json'], dir);
   assert.equal(validated.status, 0, validated.stdout + validated.stderr);
 });
 
@@ -790,7 +821,7 @@ test('readStoryView leaves legacy SVGs unclassified and infers a type for single
   }
 });
 
-test('a mismatched HTML view cannot bypass the static relationship trace check', () => {
+test('a mismatched HTML view cannot bypass the static relationship trace check', async () => {
   const dir = scratch();
   const htmlPath = path.join(dir, 'orders.html');
   const specPath = path.join(dir, 'story.json');
@@ -806,7 +837,7 @@ test('a mismatched HTML view cannot bypass the static relationship trace check',
   };
   for (const declaredType of ['sequence', 'dataflow']) {
     spec.views[0].type = declaredType;
-    const mismatch = validate();
+    const mismatch = await validate();
     assert.equal(mismatch.status, 1, mismatch.stdout + mismatch.stderr);
     const [diagnostic] = JSON.parse(mismatch.stdout).diagnostics;
     assert.equal(diagnostic.code, 'story/view-type-mismatch');
@@ -817,11 +848,11 @@ test('a mismatched HTML view cannot bypass the static relationship trace check',
     assert.equal(diagnostic.evidence.renderedType, 'erd');
   }
   spec.views[0].type = 'erd';
-  const staticTrace = validate();
+  const staticTrace = await validate();
   assert.equal(staticTrace.status, 1, staticTrace.stdout + staticTrace.stderr);
   assert.equal(JSON.parse(staticTrace.stdout).diagnostics[0].code, 'story/static-structure-trace');
   spec.allowStructuralTrace = true;
-  const allowed = validate();
+  const allowed = await validate();
   assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
 });
 
@@ -835,7 +866,7 @@ test('choreography protects cited source inputs from animated, still, stage and 
     ['stage', 'stage', 'notes.html', 'notes.html', []],
     ['video', 'video', 'notes.mp4', 'notes.mp4', []],
   ]) {
-    await t.test(name, () => {
+    await t.test(name, async () => {
       fs.writeFileSync(path.join(dir, cited), source);
       const spec = path.join(dir, `${name}.json`);
       fs.writeFileSync(spec, JSON.stringify({
@@ -844,7 +875,7 @@ test('choreography protects cited source inputs from animated, still, stage and 
         steps: [{ view: 'arch', title: 'Cited source', body: 'Keep source inputs intact.',
           detail: { nodes: ['gateway'], title: cited, path: cited, lines: [1] } }],
       }));
-      const res = run(['story', action, spec, path.join(dir, requested), '--theme', 'light', ...flags, '--json'], dir, {
+      const res = await run(['story', action, spec, path.join(dir, requested), '--theme', 'light', ...flags, '--json'], dir, {
         ARCHIFY_CHROME: path.join(dir, 'no-browser-needed-for-output-preflight'),
       });
       assert.ok(fs.readFileSync(path.join(dir, cited), 'utf8') === source, 'An export must not replace a cited input');
@@ -877,7 +908,7 @@ test('choreography honors explicit revision requests and rejects unfulfilled pin
   diagram.meta.repository = { url: 'https://github.com/acme/jobs', revision: head };
   diagram.components[1].sources = [{ path: 'worker.mjs', line: 1, end_line: 1 }];
   fs.writeFileSync(path.join(dir, 'arch1.json'), JSON.stringify(diagram));
-  const rendered = run(['render', 'architecture', path.join(dir, 'arch1.json'), path.join(dir, 'pinned.html'), '--repo-root', repo], dir);
+  const rendered = await run(['render', 'architecture', path.join(dir, 'arch1.json'), path.join(dir, 'pinned.html'), '--repo-root', repo], dir);
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
 
   for (const [name, revision, withRepo, expected] of [
@@ -887,7 +918,7 @@ test('choreography honors explicit revision requests and rejects unfulfilled pin
     ['missing repository', head, false, null],
     ['implicit pin without repository', undefined, false, null],
   ]) {
-    await t.test(name, () => {
+    await t.test(name, async () => {
       const spec = path.join(dir, 'pinned.json');
       const output = path.join(dir, `${name.replaceAll(' ', '-')}.svg`);
       fs.writeFileSync(spec, JSON.stringify({
@@ -896,7 +927,7 @@ test('choreography honors explicit revision requests and rejects unfulfilled pin
         steps: [{ view: 'arch', title: 'Fixed revision', body: 'Never substitute workspace code for a pin.',
           detail: { nodes: ['gateway'], title: 'worker.mjs', path: 'worker.mjs', lines: [1], ...(revision ? { revision } : {}) } }],
       }));
-      const res = run(['story', 'svg', spec, output, '--theme', 'light', ...(withRepo ? ['--repo-root', repo] : []), '--json'], dir);
+      const res = await run(['story', 'svg', spec, output, '--theme', 'light', ...(withRepo ? ['--repo-root', repo] : []), '--json'], dir);
       if (expected) {
         assert.equal(res.status, 0, res.stdout + res.stderr);
         assert.ok(fs.readFileSync(output, 'utf8').includes(expected), `Expected source at ${revision}`);
@@ -977,16 +1008,16 @@ test('story video reports structured diagnostic without Chrome and StoryContaine
     steps: [{ view: 'arch', title: 'Entry', body: 'Client requests gateway.', focus: ['client', 'gateway'] }],
   }));
 
-  const missingBrowser = run(['story', 'video', specPath, path.join(dir, 'out.mp4'), '--json'], dir, {
+  const missingBrowser = await run(['story', 'video', specPath, path.join(dir, 'out.mp4'), '--json'], dir, {
     ARCHIFY_CHROME: path.join(dir, 'nonexistent-chrome'),
   });
   assert.equal(missingBrowser.status, 1);
   assert.equal(JSON.parse(missingBrowser.stdout).diagnostics[0].code, 'story/browser-unavailable');
-  const overrun = run(['story', 'video', specPath, path.join(dir, 'out.mp4'), '--seconds', '6.005', '--json'], dir, {
+  const overrun = await run(['story', 'video', specPath, path.join(dir, 'out.mp4'), '--seconds', '6.005', '--json'], dir, {
     ARCHIFY_CHROME: path.join(dir, 'nonexistent-chrome'),
   });
   assert.equal(JSON.parse(overrun.stdout).diagnostics[0].code, 'story/invalid-timing', 'CLI rejects the runtime-invalid interval before launching Chrome');
-  const extension = run(['story', 'video', specPath, path.join(dir, 'out.mov'), '--json'], dir, {
+  const extension = await run(['story', 'video', specPath, path.join(dir, 'out.mov'), '--json'], dir, {
     ARCHIFY_CHROME: path.join(dir, 'nonexistent-chrome'),
   });
   assert.equal(JSON.parse(extension.stdout).diagnostics[0].code, 'output/cli-extension');
@@ -1021,11 +1052,11 @@ test('story video reports structured diagnostic without Chrome and StoryContaine
   assert.equal(webmBytes.includes(Buffer.from('A_OPUS')), false, 'audio: false WebM omits audio track');
 });
 
-test('createCompiledStoryTheme matches compileStorySvg/compileStoryStillSvg byte-for-byte without repeating AST passes', () => {
+test('createCompiledStoryTheme matches compileStorySvg/compileStoryStillSvg byte-for-byte without repeating AST passes', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const archHtml = path.join(dir, 'arch1.html');
-  const rendered = run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir);
+  const rendered = await run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir);
   assert.equal(rendered.status, 0, rendered.stderr);
 
   const canonical = extractCanonicalSvg(fs.readFileSync(archHtml, 'utf8'));
@@ -1057,11 +1088,11 @@ test('createCompiledStoryTheme matches compileStorySvg/compileStoryStillSvg byte
   }
 });
 
-test('a code detail keeps its step narration in frame and only recedes unrelated context', () => {
+test('a code detail keeps its step narration in frame and only recedes unrelated context', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const seqHtml = path.join(dir, 'seq2.html');
-  const rendered = run(['render', 'sequence', path.join(dir, 'seq2.json'), seqHtml], dir);
+  const rendered = await run(['render', 'sequence', path.join(dir, 'seq2.json'), seqHtml], dir);
   assert.equal(rendered.status, 0, rendered.stderr);
   const styles = loadViewerStyles();
   const baked = bakeSvg(extractCanonicalSvg(fs.readFileSync(seqHtml, 'utf8')), { theme: 'light', preset: 'classic', styles });
@@ -1095,7 +1126,7 @@ test('a code detail keeps its step narration in frame and only recedes unrelated
   assert.ok(left >= 18 && left < 506, `trace source stays left of the code panel: ${left}`);
 });
 
-test('opensView preserves reduced-motion overview framing and holds hop-0 camera before multi-hop follow', () => {
+test('opensView preserves reduced-motion overview framing and holds hop-0 camera before multi-hop follow', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const wideChain = {
@@ -1119,8 +1150,8 @@ test('opensView preserves reduced-motion overview framing and holds hop-0 camera
   fs.writeFileSync(path.join(dir, 'wide.json'), `${JSON.stringify(wideChain, null, 2)}\n`);
   const archHtml = path.join(dir, 'arch1.html');
   const wideHtml = path.join(dir, 'wide.html');
-  assert.equal(run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir).status, 0);
-  assert.equal(run(['render', 'architecture', path.join(dir, 'wide.json'), wideHtml], dir).status, 0);
+  assert.equal((await run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir)).status, 0);
+  assert.equal((await run(['render', 'architecture', path.join(dir, 'wide.json'), wideHtml], dir)).status, 0);
 
   const styles = loadViewerStyles();
   const bakedArch = bakeSvg(extractCanonicalSvg(fs.readFileSync(archHtml, 'utf8')), { theme: 'light', preset: 'classic', styles });
@@ -1174,7 +1205,261 @@ test('opensView preserves reduced-motion overview framing and holds hop-0 camera
   assert.ok(camLate.x < camEnter.x - 100, `multi-hop follow pans rightward along the wide chain (${camEnter.x} -> ${camLate.x})`);
 });
 
-test('camera framing respects timed focus ops, wide targets, detail backdrop, delayed entrance and single edge dim', () => {
+// Projects a diagram point through every transformed ancestor of `el` in a still frame.
+function onCanvas(svg, el, x, y) {
+  const rules = (id) => svg.split(`#${id}{`).slice(1).map((rest) => rest.split('}')[0]);
+  // A pinned view keeps its camera as numbers on the view group; the layers' transforms are CSS expressions over them.
+  const numbers = rules('view-seq').find((rule) => rule.includes('--cam-x')) ?? /id="view-seq"[^>]*style="([^"]*)"/.exec(svg)?.[1] ?? '';
+  const camera = Object.fromEntries([...numbers.matchAll(/--cam-(\w):(-?[\d.]+)/g)].map((match) => [match[1], match[2]]));
+  for (let node = el; node; node = node.parentNode) {
+    const id = attr(node, 'id');
+    const css = ((id && rules(id)[0]) || attr(node, 'style') || '')
+      .replace(/calc\(var\(--cam-(\w)\)\*1px\)/g, (_, name) => `${camera[name]}px`).replace(/var\(--cam-(\w)\)/g, (_, name) => camera[name]);
+    const pose = /transform:translate\(([-\d.]+)px,\s*([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(css);
+    if (pose) [x, y] = [Number(pose[1]) + x * Number(pose[3]), Number(pose[2]) + y * Number(pose[3])];
+  }
+  return { x, y };
+}
+
+function cardOnCanvas(svg, group) {
+  const rect = visitAst(group).find((el) => el.tagName === 'rect');
+  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((name) => Number(attr(rect, name)));
+  const start = onCanvas(svg, group, x, y);
+  const end = onCanvas(svg, group, x + width, y + height);
+  return { left: start.x, top: start.y, right: end.x, bottom: end.y, center: (start.x + end.x) / 2, scale: (end.x - start.x) / width };
+}
+
+// Participant cards and message start points of the `seq` view, in canvas pixels.
+function sequenceFrame(svg) {
+  const view = visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === 'view-seq');
+  const headers = {};
+  const messages = {};
+  const notes = {};
+  for (const el of visitAst(view)) {
+    const note = el.tagName === 'g' && attr(el, 'data-edge-key') && el.childNodes.find((child) => child.tagName === 'text');
+    if (note) {
+      const [x, y, size] = ['x', 'y', 'font-size'].map((name) => Number(attr(note, name)));
+      const lines = visitAst(note).filter((line) => line.nodeName === '#text').map((line) => minimumNodeTextWidth(line.value, size));
+      const start = attr(note, 'text-anchor') === 'end' ? x - Math.max(...lines) : x;
+      notes[attr(el, 'data-edge-from')] = { left: onCanvas(svg, note, start, y).x, right: onCanvas(svg, note, start + Math.max(...lines), y).x };
+    }
+    if (el.tagName === 'g' && attr(el, 'data-node-id')) headers[attr(el, 'data-node-id')] = cardOnCanvas(svg, el);
+    const points = el.tagName === 'path' && attr(el, 'data-composition-points');
+    if (points) {
+      messages[attr(el, 'data-composition-edge-id') ?? `${attr(el, 'data-composition-edge-from')}~${attr(el, 'data-composition-edge-to')}`] = onCanvas(svg, el, ...points.split(';')[0].split(',').map(Number));
+    }
+  }
+  return { headers, messages, notes };
+}
+
+async function asyncJobView(dir, styles) {
+  fs.copyFileSync(path.join(skillRoot, 'examples', 'async-job-roundtrip.sequence.json'), path.join(dir, 'job.json'));
+  const html = path.join(dir, 'job.html');
+  assert.equal((await run(['render', 'sequence', path.join(dir, 'job.json'), html], dir)).status, 0);
+  return new Map([['light', bakeSvg(extractCanonicalSvg(fs.readFileSync(html, 'utf8')), { theme: 'light', preset: 'classic', styles })]]);
+}
+
+test('pinHeaders zooms a sequence onto its traced messages and keeps each header above its lifeline', async () => {
+  const dir = scratch();
+  const styles = loadViewerStyles();
+  const bakedViews = new Map([['seq', await asyncJobView(dir, styles)]]);
+  const edges = ['queue~worker', 'worker~provider', 'provider~worker'];
+  const compile = (view) => createCompiledStoryTheme({
+    plan: normalizeChoreographySpec({
+      schema_version: 1,
+      duration: 16,
+      views: [{ id: 'seq', type: 'sequence', input: 'job.json', ...view }],
+      steps: [
+        { view: 'seq', at: 0, title: 'Overview', body: 'The whole exchange.' },
+        { view: 'seq', at: 4, title: 'Work', body: 'The worker calls the provider.', focus: ['queue', 'worker', 'provider'], trace: { edges } },
+      ],
+    }, { declaredViews: ['seq'], baseDir: dir }),
+    bakedViews, viewTypes: new Map([['seq', 'sequence']]), theme: 'light', preset: 'classic', styles,
+  });
+  const pinned = compile({ pinHeaders: true });
+  const plain = compile({});
+  const overview = sequenceFrame(plain.renderStillSvg(0).svg);
+  assert.doesNotMatch(plain.renderAnimatedSvg().svg, /--cam-|headers-seq|pin-seq/, 'a view that does not opt in keeps its plain camera');
+
+  const { headers, messages } = sequenceFrame(pinned.renderStillSvg(10).svg);
+  const before = sequenceFrame(plain.renderStillSvg(10).svg).headers.worker.scale;
+  assert.ok(headers.worker.scale > before * 2, `text grows: ${before} -> ${headers.worker.scale}`);
+  for (const id of ['queue', 'worker', 'provider']) {
+    assert.ok(headers[id].left >= 18 && headers[id].right <= 942, `${id} header is in frame`);
+  }
+  for (const [id, { left, right }] of Object.entries(headers)) {
+    assert.ok((left >= 18 && right <= 942) || right <= 16 || left >= 944, `${id} header is whole or out of frame: ${left} to ${right}`);
+  }
+  for (const id of edges) {
+    assert.ok(messages[id].y > headers.worker.bottom && messages[id].y < 544, `${id} is visible below the headers: ${messages[id].y}`);
+  }
+
+  // The window that clips the messages takes the cards' own transform, so it holds through every pan.
+  const still = pinned.renderStillSvg(10).svg;
+  const tree = parseSvgElement(still);
+  const find = (id) => visitAst(tree).find((el) => attr(el, 'id') === id);
+  assert.match(still, /#pin-window-seq,#headers-seq\{transform:/);
+  const clip = find('pin-window-seq').parentNode;
+  assert.equal(attr(find('camera-seq').parentNode, 'clip-path'), `url(#${attr(clip, 'id')})`);
+  assert.ok(attr(clip, 'id').includes('light'), 'a page that holds both themes gives each its own clip');
+  for (const token of visitAst(tree).filter((el) => attr(el, 'data-story-token') !== undefined)) {
+    assert.ok(visitAst(find('camera-seq')).includes(token), 'trace dots are clipped with the messages');
+  }
+  const cardBottoms = visitAst(find('headers-seq')).filter((el) => el.tagName === 'g' && attr(el, 'data-node-id'))
+    .map((card) => visitAst(card).find((el) => el.tagName === 'rect')).map((rect) => Number(attr(rect, 'y')) + Number(attr(rect, 'height')));
+  assert.ok(Number(attr(find('pin-window-seq'), 'y')) >= Math.max(...cardBottoms), 'messages never show through the pinned row');
+
+  // A message starts within an activation bar of its sender's lifeline, so the header must track it through the pan.
+  for (let t = 3.5; t <= 6.5; t += 0.25) {
+    const frame = sequenceFrame(pinned.renderStillSvg(t).svg);
+    for (const [id, card] of Object.entries(frame.headers)) assert.ok(card.top >= 112, `${id} stays below the captions at ${t}s: ${card.top}`);
+    assert.ok(Math.abs(frame.headers.queue.center - frame.messages['queue~worker'].x) <= 8 * frame.headers.queue.scale, `header follows its lifeline at ${t}s`);
+  }
+
+  assert.deepEqual(sequenceFrame(pinned.renderStillSvg(0).svg), overview, 'the overview is unchanged');
+  const reducedMotion = pinned.renderAnimatedSvg().svg.split('@media(prefers-reduced-motion:reduce)')[1].split(']]>')[0];
+  assert.deepEqual(sequenceFrame(reducedMotion + pinned.renderStillSvg(10).svg), overview, 'reduced motion shows the overview');
+});
+
+// Bakes a made-up nine-participant sequence and returns a compiler for stories about it.
+async function checkoutStories(viewBox, messages) {
+  const dir = scratch();
+  const styles = loadViewerStyles();
+  const participants = ['shop', 'orders', 'pricing', 'stock', 'tax', 'cards', 'ledger', 'post', 'mail'];
+  fs.writeFileSync(path.join(dir, 'checkout.json'), JSON.stringify({
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Checkout', output: 'checkout.html', viewBox },
+    participants: participants.map((id) => ({ id, type: 'backend', label: id })), messages,
+  }));
+  const html = path.join(dir, 'checkout.html');
+  const rendered = await run(['render', 'sequence', path.join(dir, 'checkout.json'), html], dir);
+  assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+  const baked = bakeSvg(extractCanonicalSvg(fs.readFileSync(html, 'utf8')), { theme: 'light', preset: 'classic', styles });
+  const compile = ({ pinHeaders = true, duration = 12, ...step }) => {
+    const plan = normalizeChoreographySpec({
+      schema_version: 1, duration, views: [{ id: 'seq', type: 'sequence', input: 'checkout.json', pinHeaders }],
+      steps: [
+        { view: 'seq', at: 0, title: 'Overview', body: 'The whole exchange.' },
+        { view: 'seq', at: 4, title: 'Checkout', body: 'One part of it.', ...step },
+      ],
+    }, { declaredViews: ['seq'], loadSourceLines: () => ['check(cart);'] });
+    const story = createCompiledStoryTheme({
+      plan, bakedViews: new Map([['seq', new Map([['light', baked]])]]), viewTypes: new Map([['seq', 'sequence']]), theme: 'light', preset: 'classic', styles,
+    });
+    const frameAt = (time) => {
+      const { svg } = story.renderStillSvg(time);
+      const find = (id) => visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === id);
+      // The clip window below the row takes the pose of the header layer.
+      const rowBottom = pinHeaders && onCanvas(svg, find('headers-seq'), 0, Number(attr(find('pin-window-seq'), 'y'))).y;
+      return { ...sequenceFrame(svg), rowBottom };
+    };
+    return { plan, frameAt };
+  };
+  return { participants, compile };
+}
+
+const codePanel = (nodes) => ({ nodes, title: 'check()', path: 'orders.mjs', lines: [1] });
+
+function assertWholeHeaders(headers, right, step) {
+  for (const [name, card] of Object.entries(headers)) {
+    assert.ok((card.left >= 18 && card.right <= right) || card.right <= 16 || card.left >= right, `${step}: ${name} header is whole or out of frame: ${card.left} to ${card.right}`);
+  }
+}
+
+test('a pinned view beside a code panel settles on whole headers and notes, no smaller than unpinned', async () => {
+  const { participants, compile } = await checkoutStories([1200, 900], [
+    { from: 'shop', to: 'orders', y: 180, label: 'order' },
+    { from: 'orders', to: 'orders', y: 240, label: 'check', note: 'rejects an empty cart' },
+    { from: 'orders', to: 'pricing', y: 360, label: 'quote' },
+    { from: 'mail', to: 'mail', y: 440, label: 'render', note: 'one template a shop' },
+  ]);
+  const divider = 506;
+  for (const id of participants) assertWholeHeaders(compile({ focus: [id], detail: codePanel([id]) }).frameAt(10).headers, divider, id);
+  for (const [from, to] of [['shop', 'orders'], ['orders', 'orders'], ['orders', 'pricing'], ['mail', 'mail']]) {
+    const step = { focus: [from, to], trace: { edges: [`${from}~${to}`] }, detail: codePanel([from]) };
+    const { headers, notes } = compile(step).frameAt(10);
+    const unpinned = compile({ ...step, pinHeaders: false }).frameAt(10).headers[from].scale;
+    assertWholeHeaders(headers, divider, `${from} to ${to}`);
+    assert.ok(headers[from].scale >= unpinned, `${from} to ${to}: pinning keeps the text size: ${unpinned} -> ${headers[from].scale}`);
+    if (from === to) assert.ok(notes[from].left >= 16 && notes[from].right <= divider, `${from}: the note is in frame: ${JSON.stringify(notes[from])}`);
+  }
+});
+
+test('a pinned view keeps every message of a long trace below the participant row', async () => {
+  const chain = ['shop', 'orders', 'pricing', 'stock', 'tax', 'cards', 'ledger', 'post', 'mail'];
+  const hops = chain.slice(1).map((to, index) => ({ from: chain[index], to, y: 900 + index * 40, label: `step ${index + 1}` }));
+  const edges = hops.map(({ from, to }) => `${from}~${to}`);
+  const replies = Array.from({ length: 8 }, (_, index) => ({ id: `reply-${index}`, from: index % 2 ? 'orders' : 'shop', to: index % 2 ? 'shop' : 'orders', y: 1260 + index * 40, label: `turn ${index + 1}` }));
+  const { compile } = await checkoutStories([1700, 1700], [...hops, ...replies]);
+  const assertBelowRow = ({ messages, rowBottom }, id) => assert.ok(messages[id].y > rowBottom && messages[id].y < 544, `${id} is in frame below the row: ${messages[id].y}, row ends at ${rowBottom}`);
+
+  const pair = { focus: ['shop', 'orders'], trace: { edges: replies.map(({ id }) => id), action: 'parallel' }, metrics: [{ node: 'orders', label: 'Calls', before: '9', after: '4' }] };
+  const talk = compile(pair).frameAt(11);
+  for (const { id } of replies) assertBelowRow(talk, id);
+  assert.ok(talk.headers.shop.scale > 0.8, `a metric in the row leaves the messages readable: ${talk.headers.shop.scale}`);
+
+  const walk = compile({ duration: 24, focus: ['shop'], trace: { edges, travel: 1.4 }, detail: codePanel(['mail']) });
+  // The camera reaches each message 60% into its travel, or when the opening pan ends, and then moves on.
+  const arrivals = walk.plan.traces[0].times.map((time) => Math.max(4 + 1.45, time + 1.4 * 0.6));
+  for (const [index, time] of [...arrivals, 23].entries()) {
+    const { from, to } = hops[Math.min(index, hops.length - 1)];
+    const frame = walk.frameAt(time);
+    const step = `${from}~${to} at ${time}s`;
+    assertWholeHeaders(frame.headers, 506, step);
+    assert.ok(frame.headers[to].left >= 18 && frame.headers[to].right <= 506, `${step}: the receiver is in frame`);
+    assert.ok(frame.headers[to].scale > 0.49, `${step}: text stays readable: ${frame.headers[to].scale}`);
+    if (time < 23) assertBelowRow(frame, `${from}~${to}`);
+  }
+});
+
+test('a component that morphs into a pinned sequence stays on its header', async () => {
+  const dir = scratch();
+  multiViewFixtures(dir);
+  const styles = loadViewerStyles();
+  const archHtml = path.join(dir, 'arch1.html');
+  assert.equal((await run(['render', 'architecture', path.join(dir, 'arch1.json'), archHtml], dir)).status, 0);
+  const arch = bakeSvg(extractCanonicalSvg(fs.readFileSync(archHtml, 'utf8')), { theme: 'light', preset: 'classic', styles });
+  const plan = normalizeChoreographySpec({
+    schema_version: 1,
+    duration: 18,
+    views: [{ id: 'arch', type: 'architecture', input: 'arch1.json' }, { id: 'seq', type: 'sequence', input: 'job.json', pinHeaders: true }],
+    steps: [
+      { view: 'arch', at: 0, title: 'System', body: 'A client calls the gateway.' },
+      { view: 'seq', at: 5, title: 'Sequence', body: 'The client posts a job.', transition: { from: 'arch', shared: [{ id: 'client' }] } },
+      { view: 'seq', at: 10, title: 'Poll', body: 'The client reads the result.', focus: ['client', 'api'], trace: { edges: ['edge:10'] } },
+    ],
+  }, { declaredViews: ['arch', 'seq'], baseDir: dir });
+  const { svg } = createCompiledStoryTheme({
+    plan, theme: 'light', preset: 'classic', styles,
+    bakedViews: new Map([['arch', new Map([['light', arch]])], ['seq', await asyncJobView(dir, styles)]]),
+    viewTypes: new Map([['arch', 'architecture'], ['seq', 'sequence']]),
+  }).renderStillSvg(14);
+  const shared = cardOnCanvas(svg, visitAst(parseSvgElement(svg)).find((el) => attr(el, 'id') === 'story-shared-client'));
+  const header = sequenceFrame(svg).headers.client;
+  assert.ok(header.top >= 112 && header.scale > 1, `the camera is zoomed in: ${JSON.stringify(header)}`);
+  const middle = ({ top, bottom }) => (top + bottom) / 2;
+  assert.ok(Math.abs(shared.center - header.center) < 1 && Math.abs(middle(shared) - middle(header)) < 1, JSON.stringify({ shared, header }));
+});
+
+test('story validate accepts pinHeaders on a sequence and rejects it on other view types', async () => {
+  const dir = scratch();
+  multiViewFixtures(dir);
+  const validate = (view, spare = []) => {
+    fs.writeFileSync(path.join(dir, 'story.json'), JSON.stringify({
+      schema_version: 1, views: [{ id: 'view', pinHeaders: true, ...view }, ...spare], steps: [{ view: 'view', title: 'One', body: 'One step.' }],
+    }));
+    return run(['story', 'validate', path.join(dir, 'story.json'), '--json'], dir);
+  };
+  const accepted = await validate({ type: 'sequence', input: 'seq2.json' });
+  assert.equal(accepted.status, 0, accepted.stdout || accepted.stderr);
+  const rejected = await validate({ type: 'architecture', input: 'arch1.json' });
+  assert.notEqual(rejected.status, 0);
+  assert.equal(JSON.parse(rejected.stdout).diagnostics[0].code, 'story/pin-headers-type');
+  const unused = await validate({ type: 'sequence', input: 'seq2.json' }, [{ id: 'spare', type: 'architecture', input: 'arch1.json', pinHeaders: true }]);
+  assert.notEqual(unused.status, 0, 'a view that no step shows is checked too');
+  assert.equal(JSON.parse(unused.stdout).diagnostics[0].code, 'story/pin-headers-type');
+});
+
+test('camera framing respects timed focus ops, wide targets, detail backdrop, delayed entrance and single edge dim', async () => {
   const dir = scratch();
   multiViewFixtures(dir);
   const wideArch = {
@@ -1193,7 +1478,7 @@ test('camera framing respects timed focus ops, wide targets, detail backdrop, de
   };
   fs.writeFileSync(path.join(dir, 'wide-arch.json'), `${JSON.stringify(wideArch, null, 2)}\n`);
   const wideHtml = path.join(dir, 'wide-arch.html');
-  assert.equal(run(['render', 'architecture', path.join(dir, 'wide-arch.json'), wideHtml], dir).status, 0);
+  assert.equal((await run(['render', 'architecture', path.join(dir, 'wide-arch.json'), wideHtml], dir)).status, 0);
   const styles = loadViewerStyles();
   const baked = bakeSvg(extractCanonicalSvg(fs.readFileSync(wideHtml, 'utf8')), { theme: 'light', preset: 'classic', styles });
   const bakedViews = new Map([['arch', new Map([['light', baked]])]]);

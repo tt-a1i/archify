@@ -78,13 +78,13 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
       assert.equal(layout.lang, lang === 'zh' ? 'zh-Hans' : 'en');
       assert.equal(layout.h1, 1);
       assert.equal(layout.rows, 9, 'header plus eight comparison dimensions');
-      assert.equal(layout.toc, 5);
+      assert.equal(layout.toc, 6);
       assert.ok(layout.pageOverflow <= 0, `${lang} ${width}: the page must not overflow`);
       if (width === 320) assert.ok(layout.tableOverflow > 0, `${lang}: the wide table scrolls inside its own box`);
       else assert.ok(layout.tableOverflow <= 1, `${lang}: the table fits the desktop column`);
 
       await evaluate('document.querySelector(".article-toc a").click()');
-      await new Promise(resolve => setTimeout(resolve, 250));
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
       const anchor = await evaluate(`(() => {
         const heading = document.querySelector('article h2');
         const box = heading.getBoundingClientRect();
@@ -104,6 +104,7 @@ test('real Chrome: comparison page answers first, keeps the table scrollable, an
     }
   } finally {
     if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    server.closeAllConnections?.();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 });

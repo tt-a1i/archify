@@ -221,12 +221,31 @@ test('GitLab rechecks both revisions after upload before publishing a comment', 
   }
 });
 
-test('GitLab rejects a story pack before contacting the MR', async () => {
+test('GitLab publishes an animated story walkthrough like a static view', async () => {
   const { glab, state } = fakeGlab();
   const receipt = fixture();
   const pack = JSON.parse(fs.readFileSync(receipt, 'utf8'));
-  pack.assets[0].animated = true;
+  Object.assign(pack.assets[0], { animated: true, story: 'walkthrough' });
   fs.writeFileSync(receipt, JSON.stringify(pack));
-  await assert.rejects(attachPrPack({ pullRequest: MR, receipt, glab }), (error) => error.code === 'pr-attach/gitlab-static-pack-required');
-  assert.equal(state.calls.length, 0);
+  assert.equal((await attachPrPack({ pullRequest: MR, receipt, glab })).ok, true);
+  assert.equal(state.uploads, 1);
+  assert.match(state.notes[0].body, new RegExp(`/uploads/${'a'.repeat(32)}/topology-light\\.svg`));
+});
+
+test('GitLab rejects a pack built for another platform or with a non-SVG asset before contacting the MR', async () => {
+  // The renamed asset keeps its receipt-verified bytes, so only the guard can reject it.
+  const asPng = (pack) => {
+    const svg = pack.assets[0].path;
+    pack.assets[0].path = svg.replace(/\.svg$/, '.png');
+    fs.copyFileSync(svg, pack.assets[0].path);
+  };
+  for (const mutate of [(pack) => { pack.platform = 'github'; }, asPng]) {
+    const { glab, state } = fakeGlab();
+    const receipt = fixture();
+    const pack = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+    mutate(pack);
+    fs.writeFileSync(receipt, JSON.stringify(pack));
+    await assert.rejects(attachPrPack({ pullRequest: MR, receipt, glab }), (error) => error.code === 'pr-attach/gitlab-static-pack-required');
+    assert.equal(state.calls.length, 0);
+  }
 });

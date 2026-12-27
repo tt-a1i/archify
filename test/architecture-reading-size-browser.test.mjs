@@ -5,9 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
+const chromePath = Object.hasOwn(process.env, 'ARCHIFY_CHROME') ? findChrome() : null;
+const pool = createSharedVisualBrowser(chromePath);
+test.after(() => pool.close());
 
 test('short architecture cards keep all text inside their authored borders', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
@@ -26,7 +30,7 @@ test('short architecture cards keep all text inside their authored borders', asy
     connections: [{ from: 'short', to: 'brand', fromSide: 'right', toSide: 'left', via: [[145, 82]], label: 'sync', labelAt: [150, 68] }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output, '--quality', 'showcase']);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
   const observed = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
@@ -40,14 +44,20 @@ test('short architecture cards keep all text inside their authored borders', asy
         const rows = [...card.querySelectorAll(':scope > text')].map(text => {
           const css = getComputedStyle(text);
           ctx.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily;
-          ctx.textAlign = 'center';
+          ctx.textAlign = css.textAnchor;
           const ink = ctx.measureText(text.textContent);
+          const scale = text.getComputedTextLength() / ink.width;
           const cx = Number(text.getAttribute('x')), cy = Number(text.getAttribute('y'));
-          return { text: text.textContent, l: cx - ink.actualBoundingBoxLeft, r: cx + ink.actualBoundingBoxRight,
+          return { text: text.textContent, anchor: css.textAnchor, l: cx - scale * ink.actualBoundingBoxLeft, r: cx + scale * ink.actualBoundingBoxRight,
             t: cy - ink.actualBoundingBoxAscent, b: cy + ink.actualBoundingBoxDescent };
         });
-        const badge = card.querySelector(':scope > [data-change-badge] rect')?.getBBox();
-        return { bounds: [x, y, width, height], rows, badge: badge && [badge.x, badge.y, badge.width, badge.height] };
+        const marks = [...card.querySelectorAll('.sigil-badge, .brand-mark-badge, [data-change-badge] rect.c-mask, .archify-drilldown-mark')].map(el => {
+          const rect = el.getBBox();
+          const m = card.getCTM().inverse().multiply(el.getCTM());
+          const { x, y } = new DOMPoint(rect.x, rect.y).matrixTransform(m);
+          return [x, y, rect.width * m.a, rect.height * m.d];
+        });
+        return { bounds: [x, y, width, height], rows, marks };
       }) };
   })()` }, await browser.sessionPromise);
   assert.equal(observed.exceptionDetails, undefined);
@@ -57,21 +67,51 @@ test('short architecture cards keep all text inside their authored borders', asy
   assert.deepEqual(points.split(';'), ['114,82', '145,82', '185,82']);
   assert.ok(marker);
   assert.deepEqual(pin, [150, 68]);
-  assert.ok(cards[0].badge, 'the compact marked card keeps its change badge');
-  for (const { bounds: [x, y, width, height], rows, badge } of cards) rows.forEach((row, index) => {
+  assert.deepEqual(cards.map(card => card.marks.length), [2, 2, 2], 'each icon tile has a companion change, brand or drilldown mark');
+  for (const { bounds: [x, y, width, height], rows, marks } of cards) rows.forEach((row, index) => {
+    assert.equal(row.anchor, 'start');
     assert.ok(row.l >= x && row.r <= x + width && row.t >= y && row.b <= y + height, JSON.stringify(row));
     assert.ok(rows.slice(index + 1).every(other => row.r <= other.l || row.l >= other.r || row.b <= other.t || row.t >= other.b), JSON.stringify(rows));
-    if (badge) {
-      const [left, top, width, height] = badge;
-      assert.ok(row.r <= left || row.l >= left + width || row.b <= top || row.t >= top + height, `change badge covers ${row.text}`);
+    for (const [left, top, width, height] of marks) {
+      assert.ok(row.r <= left || row.l >= left + width || row.b <= top || row.t >= top + height, `mark covers ${row.text}`);
     }
   });
 });
 
+test('compact automatic architecture keeps its notes on the first desktop screen', async t => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-architecture-notes-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, 'input.json'), artifactPath = path.join(dir, 'output.html');
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Local service', quality_profile: 'showcase', output: 'output.html' },
+    components: ['app', 'service', 'store'].map(id => ({ id, type: 'backend', label: id, sublabel: 'Local component' })),
+    connections: [{ from: 'app', to: 'service', label: 'Read' }, { from: 'service', to: 'store', label: 'Fetch' }],
+    cards: [
+      { dot: 'cyan', title: 'Lookup', items: ['Read the cached state first.', 'Refresh after each update.'] },
+      { dot: 'amber', title: 'Failure', items: ['Keep the last good result.', 'Report the failed request.'] },
+    ],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, artifactPath]);
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const height = 820;
+  const metrics = await browser.inspect({ artifactPath, width: 1280, height, theme: 'light' });
+  const bounds = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+    const stage = document.querySelector('.diagram-container').getBoundingClientRect();
+    return [...document.querySelectorAll('.cards .card')].map(card => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return stage.bottom <= top && bottom > top && bottom <= innerHeight;
+    });
+  })()` }, await browser.sessionPromise);
+  assert.deepEqual(bounds.result.value, [true, true]);
+  assert.ok(metrics.minimumProjectedNodeTextPx >= 6);
+});
+
 test('automatic architectures preserve primary reading size when fitting the full page would shrink text', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
-  const chrome = findChrome();
-  assert.ok(chrome);
+  assert.ok(chromePath);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-primary-reading-size-'));
   const spec = JSON.parse(fs.readFileSync(path.join(root, 'examples/web-app.architecture.json'), 'utf8'));
   spec.meta.title = 'Service map';
@@ -80,7 +120,7 @@ test('automatic architectures preserve primary reading size when fitting the ful
   const output = path.join(dir, 'output.html');
   fs.writeFileSync(input, JSON.stringify(spec));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = await pool.acquire();
   try {
     const session = await browser.sessionPromise;
     const send = (method, params = {}) => browser.cdp.send(method, params, session);
@@ -162,7 +202,7 @@ test('a narrow tall architecture fits the first screen without enlarging the oth
     connections: [{ from: 'client', to: 'api' }, { from: 'api', to: 'db' }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   try {
     const metrics = await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
     const session = await browser.sessionPromise;
@@ -215,7 +255,7 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     connections: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'db', label: 'persist' }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   try {
     await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
     const session = await browser.sessionPromise;
@@ -263,4 +303,89 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('wide automatic cards cap reader font scaling to card height and boundary masks stay inside checked clearance', async (t) => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-wide-reading-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  // Case 1: Wide automatic diagram with pinned positions and inferred card sizes
+  // (title + sublabel + tag must stay inside the card border without overlapping).
+  const cardInput = path.join(dir, 'wide-cards.json');
+  const cardOutput = path.join(dir, 'wide-cards.html');
+  fs.writeFileSync(cardInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Wide card check', output: 'wide-cards.html' },
+    components: [
+      { id: 'gw', type: 'backend', label: 'Gateway', sublabel: 'Sync jobs', tag: 'Primary', pos: [50, 80] },
+      { id: 'rec', type: 'database', label: 'Records', pos: [2600, 80] },
+    ],
+    connections: [{ from: 'gw', to: 'rec', label: 'write' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', cardInput, cardOutput]);
+
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath: cardOutput, width: 1440, height: 900, theme: 'light' });
+  const observed = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+    const card = document.querySelector('.diagram-container > svg g[data-node-id="gw"]');
+    const box = card.querySelector(':scope > rect.c-mask').getBBox();
+    const rows = [...card.querySelectorAll(':scope > text')].map(el => {
+      const b = el.getBBox();
+      return { text: el.textContent, top: b.y, bottom: b.y + b.height, font: Number(el.getAttribute('font-size')) };
+    }).sort((a, b) => a.top - b.top);
+    return { top: box.y, bottom: box.y + box.height, rows };
+  })()` }, await browser.sessionPromise);
+  assert.equal(observed.exceptionDetails, undefined);
+  const { top, bottom, rows } = observed.result.value;
+  assert.equal(rows.length, 3, JSON.stringify(rows));
+  for (let i = 0; i < rows.length; i++) {
+    assert.ok(rows[i].top >= top && rows[i].bottom <= bottom, `row ${rows[i].text} escaped card [${top}, ${bottom}]: ${JSON.stringify(rows[i])}`);
+    if (i > 0) {
+      assert.ok(rows[i].top >= rows[i - 1].bottom - 0.5, `rows overlapped: ${JSON.stringify(rows)}`);
+    }
+  }
+
+  // Case 2: Wide automatic Showcase diagram with a boundary title directly below a straight connector
+  // (the painted mask must stay strictly below the connector stroke).
+  const maskInput = path.join(dir, 'wide-mask.json');
+  const maskOutput = path.join(dir, 'wide-mask.html');
+  fs.writeFileSync(maskInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Wide mask check', output: 'wide-mask.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'left', type: 'frontend', label: 'Left', pos: [50, 128] },
+      { id: 'worker', type: 'backend', label: 'Worker', pos: [350, 200] },
+      { id: 'right', type: 'external', label: 'Right', pos: [4100, 128] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Worker cluster', wraps: ['worker'] }],
+    connections: [{ from: 'left', to: 'right' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', maskInput, maskOutput, '--quality', 'showcase']);
+  const maskHtml = fs.readFileSync(maskOutput, 'utf8');
+  const maskRect = maskHtml.match(/<rect data-graph-role="structural-frame-label-mask"[^>]* y="([^"]+)"[^>]* height="([^"]+)"/);
+  const pathPoints = maskHtml.match(/data-edge-from="left"[^>]*data-composition-points="([^"]+)"/);
+  assert.ok(maskRect && pathPoints, 'expected rendered boundary label mask and connector');
+  const maskTop = Number(maskRect[1]);
+  const connectorY = Number(pathPoints[1].split(';')[0].split(',')[1]);
+  assert.ok(maskTop > connectorY + 1, `boundary mask top (${maskTop}) must stay clear below connector y=${connectorY}`);
+
+  // Case 3: Wide Showcase delivery with nonzero y positions must enlarge card-local
+  // titles past the 6px desktop readability floor instead of clamping against card.y.
+  const deliverInput = path.join(dir, 'wide-deliver.json');
+  const deliverOutput = path.join(dir, 'wide-deliver.html');
+  fs.writeFileSync(deliverInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Wide delivery check', output: 'wide-deliver.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'gw', type: 'backend', label: 'Gateway', pos: [50, 80] },
+      { id: 'rec', type: 'database', label: 'Records', pos: [3150, 80] },
+    ],
+    connections: [{ from: 'gw', to: 'rec' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'deliver', 'architecture', deliverInput, deliverOutput, '--quality', 'showcase']);
+  const deliverHtml = fs.readFileSync(deliverOutput, 'utf8');
+  const titleFont = Number(deliverHtml.match(/data-node-id="gw"[\s\S]*?data-node-label=""[^>]*font-size="([^"]+)"/)?.[1]);
+  assert.ok(titleFont > 14, `Gateway title font (${titleFont}) must enlarge in card-local coordinates on a 3150px wide canvas`);
 });
