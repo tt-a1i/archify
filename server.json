@@ -3,7 +3,7 @@
   "name": "io.github.tt-a1i/archify-mcp",
   "title": "Archify MCP",
   "description": "Local diagram renderer, Excalidraw/PPTX exporter, diff & code analysis MCP server.",
-  "version": "3.4.1-dev.1",
+  "version": "3.5.1-dev.1",
   "websiteUrl": "https://archify.si",
   "repository": {
     "url": "https://github.com/tt-a1i/archify",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "@tt-a1i/archify-mcp",
-      "version": "3.4.1-dev.1",
+      "version": "3.5.1-dev.1",
       "transport": {
         "type": "stdio"
       }
