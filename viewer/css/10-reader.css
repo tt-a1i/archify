@@ -19,6 +19,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Korean prose wraps between words instead of breaking Hangul syllables.
+   Keep `overflow-wrap: anywhere` above as the fallback for unbreakable text;
+   scoping to :lang(ko) leaves Chinese and Japanese wrapping unchanged. */
+.card:lang(ko) {
+  word-break: keep-all;
+}
+
 html[data-preset="signal-flow"] .card {
   background: linear-gradient(145deg, rgba(10, 24, 43, 0.86), rgba(5, 12, 24, 0.92));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);

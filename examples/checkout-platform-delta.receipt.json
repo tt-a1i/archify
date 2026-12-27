@@ -219,8 +219,8 @@
     "Renaming a boundary without a stable id is reported as removal and addition."
   ],
   "artifact": {
-    "sha256": "1166e99f7bb89be56b33c99173017ce1840d43c7966ba20d0e77e37c10aeb99b",
-    "bytes": 2485576
+    "sha256": "f19e0aca87cae855d6987536ae3b8850975eaf170bdf18cc26bfbb6ca211dfb5",
+    "bytes": 2485681
   },
   "validation": {
     "checksPassed": 28,
