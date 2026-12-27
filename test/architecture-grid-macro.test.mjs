@@ -529,3 +529,56 @@ test('compact four-row macro-grids stay within canvas bounds so grid routing kee
   }
   assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
 });
+
+test('component tone decouples visual color from semantic type and legend grouping', () => {
+  const spec = diagram([
+    { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
+    { id: 'worker', type: 'backend', tone: 'amber', icon: 'terminal', label: 'Local CLI Worker', sublabel: 'Subprocess runner', row: 0, col: 1 },
+    { id: 'helper', type: 'backend', tone: 'amber', icon: 'tool', label: 'Task Shim', sublabel: 'Child process', row: 1, col: 1 },
+  ], [
+    { from: 'api', to: 'worker', label: 'Spawn', variant: 'emphasis' },
+    { from: 'worker', to: 'helper', label: 'Exec' },
+  ], [
+    region('Local workers', 'worker', 'helper'),
+  ]);
+  const plan = compileArchitecture(spec);
+  plan.validateArchitecture();
+  const svg = plan.renderSvg();
+  const workerBlock = svg.match(/<g[^>]*data-node-id="worker"[\s\S]*?<\/g>\s*<\/g>|<g[^>]*data-node-id="worker"[\s\S]*?<\/g>/)?.[0] ?? '';
+  assert.match(workerBlock, /data-node-kind="backend"/, 'semantic kind stays honest backend');
+  assert.match(workerBlock, /class="c-cloud"/, 'amber tone paints cloud palette');
+  assert.match(workerBlock, /class="semantic-sigil s-cloud"/, 'sigil badge matches amber tone');
+  assert.doesNotMatch(svg, /data-legend-semantic-kind="cloud"/, 'legend groups by honest semantic type, not visual tone');
+  assert.match(svg, /data-legend-semantic-kind="backend"/);
+  assert.match(svg, /data-composition-frame-kind="region"[^>]*data-frame-tone="cloud"/, 'region frame respects majority amber tone');
+});
+
+test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {
+  const pair = (colA, colB) => [
+    { id: 'a', type: 'backend', icon: 'server', label: 'A', sublabel: 'Service A', row: 0, col: colA },
+    { id: 'b', type: 'database', icon: 'database', label: 'B', sublabel: 'Store B', row: 0, col: colB },
+  ];
+  const withVia = {
+    meta: { title: 'Partial via tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(0, 1),
+    connections: [{ from: 'a', to: 'b', fromSide: 'right', toSide: 'left', via: [[180, 110]] }],
+  };
+  const withLabelAt = {
+    meta: { title: 'Partial labelAt tweak', locale: 'en' },
+    layout: { mode: 'grid' },
+    components: pair(1, 2),
+    connections: [{ from: 'a', to: 'b', label: 'Call', labelAt: [340, 104] }],
+  };
+  for (const [spec, expected] of [
+    [withVia, [[40, 80], [200, 80]]],
+    [withLabelAt, [[200, 80], [360, 80]]],
+  ]) {
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    assert.deepEqual(plan.buildLayoutReport().components.map(c => [c.x, c.y]), expected);
+    const svg = plan.renderSvg();
+    assert.match(svg, /data-grid-craft=""/, 'studio craft CSS remains active on partial grid edge tweaks');
+    assert.match(svg, /\.sigil-badge/);
+  }
+});

@@ -131,6 +131,18 @@
         "external"
       ]
     },
+    "nodeTone": {
+      "description": "Optional visual palette override. Omit to use the type's default color. Does not change semantic type or legend grouping.",
+      "enum": [
+        "cyan",
+        "emerald",
+        "violet",
+        "amber",
+        "rose",
+        "orange",
+        "slate"
+      ]
+    },
     "nodeIcon": {
       "description": "Decorative icon. Omit the icon field for the type default. Use none to hide it. Does not change type, color, or legend grouping.",
       "enum": [

@@ -333,6 +333,9 @@
           "icon": {
             "$ref": "common.schema.json#/$defs/nodeIcon"
           },
+          "tone": {
+            "$ref": "common.schema.json#/$defs/nodeTone"
+          },
           "brand": {
             "$ref": "common.schema.json#/$defs/brandMark"
           },

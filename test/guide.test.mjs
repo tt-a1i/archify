@@ -123,6 +123,8 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
     if (type === 'architecture' || type === 'workflow') {
       assert.match(index, /componentType.*frontend\|backend\|database.*external/);
       assert.match(index, /variant.*default\|emphasis\|security\|dashed/);
+      assert.match(index, /\bicon\?: nodeIcon\b/);
+      assert.match(index, /\btone\?: nodeTone\b/);
     }
     if (type === 'architecture') {
       const openingParagraphs = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');

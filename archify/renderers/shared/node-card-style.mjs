@@ -77,3 +77,48 @@ ${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-bad
           ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
         </style>`;
 }
+
+export const WORKFLOW_CRAFT_ATTR = 'data-workflow-craft=""';
+
+// Studio visual-craft rules scoped exclusively to unpinned v2 showcase
+// workflow grids so legacy, fixed-layout, auto-reflow, and golden SVGs
+// remain byte-for-byte intact.
+export function workflowCraftStyle() {
+  const root = 'svg[data-node-ui][data-workflow-craft]';
+  const modern = `${root}:is([data-preset="classic"], [data-preset="signal-flow"])`;
+  const dark = `:is([data-theme="dark"] ${root}, ${root}[data-theme="dark"])`;
+  const light = `:is([data-theme="light"] ${root}, ${root}[data-theme="light"])`;
+  const darkModern = `:is([data-theme="dark"] ${modern}, ${modern}[data-theme="dark"])`;
+  const lightModern = `:is([data-theme="light"] ${modern}, ${modern}[data-theme="light"])`;
+  const edgePill = 'g[data-edge-from] > rect.c-pill';
+  return `        <style>
+          ${darkModern} { --frontend-stroke: #38bdf8; --cloud-stroke: #f59e0b; --security-stroke: #fb7185; --canvas-dot: rgba(148,163,184,0.09); }
+          ${modern} .c-lane { fill: color-mix(in srgb, var(--lane-stroke) 8%, transparent); stroke: color-mix(in srgb, var(--lane-stroke) 86%, transparent); stroke-width: 1.1px; }
+          ${lightModern} .c-lane { fill: color-mix(in srgb, var(--lane-stroke) 14%, var(--mask)); }
+          ${modern} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4.5%, transparent); stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.2px; }
+          ${lightModern} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4%, var(--mask)); }
+          ${modern} .wf-lane-pill { rx: 6px; fill: color-mix(in srgb, var(--lane-stroke) 28%, var(--mask)); stroke: color-mix(in srgb, var(--lane-stroke) 68%, var(--mask)); stroke-width: .9px; }
+          ${lightModern} .wf-lane-pill { fill: color-mix(in srgb, var(--lane-stroke) 18%, var(--mask)); }
+          ${modern} .wf-lane-pill-exception { fill: color-mix(in srgb, var(--security-stroke) 16%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 54%, var(--mask)); }
+          ${darkModern} text.wf-lane-title { fill: #cbd5e1; }
+          ${darkModern} text.wf-lane-title-exception { fill: #fda4af; }
+${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 78%, var(--mask)); stroke-width: 1.3px; }`).join('\n')}
+          ${darkModern} [data-node-card] > text[data-node-label] { fill: #f1f5f9; }
+          ${darkModern} [data-node-card] > text[data-detail="context"] { fill: #a6b7cc; }
+          ${root} [data-node-card] .semantic-sigil { stroke-width: 1.45; }
+${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 24%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 58%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 15%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 38%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
+          ${modern} .a-emphasis { stroke-width: 1.85px; }
+          ${modern} .a-default { stroke-width: 1.25px; opacity: .88; }
+          ${modern} .a-security { stroke-width: 1.55px; stroke-dasharray: 5 4; }
+          ${modern} .a-dashed { stroke-width: 1.4px; stroke-dasharray: 4 4; }
+          ${modern} ${edgePill} { rx: 11px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
+          ${modern} ${edgePill}[data-pill-multiline] { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
+          ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .64; }
+          ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .66; }
+          ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .62; }
+          ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #e2e8f0; }
+          ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; font-size: 11.5px; }
+          ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
+        </style>`;
+}

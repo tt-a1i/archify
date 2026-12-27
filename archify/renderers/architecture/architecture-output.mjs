@@ -45,6 +45,7 @@ import {
   routePointsValue,
   authoredStraightRouteAttrs,
   componentFill,
+  nodeVisualKind,
   arrowClassMap,
   edgeLabelAccent,
 } from '../shared/geometry.mjs';
@@ -57,10 +58,16 @@ export function createArchitectureOutput({
 }) {
   const { titles: { boundaries }, labels: connectionLabels, viewBox } = composition;
   const adaptiveGrid = Boolean(grid?.columns);
-  const toneRegions = grid && (adaptiveGrid || boundaries.filter(b => b.kind === 'region').length > 1);
+  const studioCraft = adaptiveGrid || (
+    grid?.mode === 'grid'
+    && !arch.meta?.viewBox
+    && !asArray(arch.components).some(c => c.pos !== undefined)
+    && ['cellW', 'cellH', 'gapX', 'gapY'].some(key => arch.layout?.[key] === undefined)
+  );
+  const toneRegions = grid && (studioCraft || boundaries.filter(b => b.kind === 'region').length > 1);
   function regionTone(b) {
     if (!toneRegions || b.kind !== 'region') return '';
-    const types = b.wraps.map(id => components.get(id)?.type);
+    const types = b.wraps.map(id => nodeVisualKind(components.get(id)));
     const majority = types.length / 2;
     const tone = types.filter(type => type === 'database').length > majority ? 'database'
       : types.filter(type => type === 'external' || type === 'messagebus').length > majority ? 'external'
@@ -421,10 +428,10 @@ export function createArchitectureOutput({
       && viewBox[1] <= DESKTOP_READABILITY_VIEWPORT.height / 2 && !boundaries.length
       && (rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) === 'showcase' && automaticGeometry(arch)
       ? ' data-reader-fit-cards=""' : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${adaptiveGrid ? ` ${GRID_CRAFT_ATTR}` : ''}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${studioCraft ? ` ${GRID_CRAFT_ATTR}` : ''}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
-${nodeCardStyle()}${adaptiveGrid ? `\n${adaptiveGridStyle()}` : toneRegions ? `
+${nodeCardStyle()}${studioCraft ? `\n${adaptiveGridStyle()}` : toneRegions ? `
         <style>
           svg[data-node-ui] [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
           svg[data-node-ui] [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
