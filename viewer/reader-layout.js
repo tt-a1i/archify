@@ -219,8 +219,17 @@
       function fitBottomCards() {
         return fitCards && visible(cards);
       }
+      function pendingNoticeHeight() {
+        var notice = feedback && feedback.querySelector('.archify-update-notice:not([data-header])');
+        if (!visible(notice)) return 0;
+        var gap = feedback ? number(window.getComputedStyle(feedback).rowGap) : 0;
+        return outerHeight(notice) + gap;
+      }
       function belowFold() {
-        return html.getAttribute('data-onescreen') === 'true' ? 0 : outerHeight(feedback);
+        var oneScreen = html.getAttribute('data-onescreen') === 'true';
+        if (oneScreen) return pendingNoticeHeight();
+        var notes = readerFit === 'intrinsic-height' && hasCards() ? outerHeight(cards) : 0;
+        return outerHeight(feedback) + notes;
       }
       function chromeMetrics() {
         var bodyStyle = window.getComputedStyle(body);
@@ -295,8 +304,9 @@
           settleFrame = 0;
           if (!eligible() || !lastWidth) return;
           var oneScreen = html.getAttribute('data-onescreen') === 'true';
+          var noticeReserve = oneScreen ? pendingNoticeHeight() : 0;
           if (oneScreen && ((hasCards() && outerHeight(cards) > MAX_ONESCREEN_CARDS_HEIGHT) ||
-              Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) > window.innerHeight + 1)) {
+              Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - noticeReserve > window.innerHeight + 1)) {
             oneScreenRejected = true;
             setOneScreen(false);
             schedule();
@@ -326,6 +336,7 @@
           return null;
         }
         var chrome = chromeMetrics();
+        hasCards();
         var viewportCap = Math.max(0, window.innerWidth - chrome.bodyX);
         // Sequence first-screen fitting preserves source text sizes instead
         // of shrinking to the shared hard readability floor.
@@ -359,7 +370,7 @@
         if (primaryWidth > 0) minWidth = Math.max(minWidth, Math.min(maxWidth, primaryWidth + chrome.diagramX));
         chrome = chromeMetrics();
         var cardsHeight = wantOneScreen && hasCards() ? outerHeight(cards) : 0;
-        var feedbackHeight = wantOneScreen ? outerHeight(feedback) : 0;
+        var feedbackHeight = wantOneScreen ? Math.max(0, outerHeight(feedback) - pendingNoticeHeight()) : 0;
         var shellGap = wantOneScreen ? number(window.getComputedStyle(shell).rowGap || window.getComputedStyle(shell).gap) : 0;
         var fixedHeight = wantOneScreen
           ? chrome.bodyY + chrome.diagramY + outerHeight(header) + shellGap +
@@ -457,10 +468,14 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        [header, cards].forEach(function (element) { if (element) resizeObserver.observe(element); });
+        [header, cards, feedback].forEach(function (element) { if (element) resizeObserver.observe(element); });
       }
       if (typeof MutationObserver === 'function') {
-        var contentObserver = new MutationObserver(function () {
+        var contentObserver = new MutationObserver(function (records) {
+          var external = records.some(function (record) {
+            return !(record.target === cards && record.type === 'attributes' && record.attributeName === 'hidden');
+          });
+          if (!external) return;
           oneScreenRejected = false;
           schedule();
         });

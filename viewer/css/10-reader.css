@@ -92,7 +92,8 @@ html[data-preset="editorial"] .card::before {
 }
 html[data-preset="editorial"] .card-dot { border-radius: 0; transform: rotate(45deg) scale(0.78); }
 
-.cards:empty { display: none; }
+.cards:empty,
+.cards[hidden] { display: none; }
 
 .card-header {
   display: flex;

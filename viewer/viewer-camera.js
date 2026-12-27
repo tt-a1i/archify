@@ -16,6 +16,9 @@
       var cameraTransaction = null;
       var clipFrame = 0;
       var resizeFrame = 0;
+      var lastClampedSvgWidth = 0;
+      var lastClampedSvgHeight = 0;
+      var lastClampedContainerWidth = 0;
       var autoScrollUntil = 0;
       var originalFlowHeight = container.style.getPropertyValue('height');
       var originalFlowHeightPriority = container.style.getPropertyPriority('height');
@@ -199,6 +202,9 @@
       }
       function apply() {
         clamp();
+        lastClampedSvgWidth = svg.clientWidth || 0;
+        lastClampedSvgHeight = svg.clientHeight || 0;
+        lastClampedContainerWidth = container.clientWidth || 0;
         svg.style.transform = 'translate(' + state.x + 'px,' + state.y + 'px) scale(' + state.scale + ')';
         svg.setAttribute('data-view-scale', String(state.scale));
         syncViewportClip();
@@ -597,7 +603,23 @@
       // Observe their resulting sizes; the SVG remains intrinsically sized, so
       // the outer flow height cannot feed back into its camera base.
       if (typeof ResizeObserver === 'function') {
-        var flowObserver = new ResizeObserver(function () { syncPageFlow(sampleRenderedState()); });
+        var flowObserver = new ResizeObserver(function () {
+          if (state.scale < 1 && (
+            (svg.clientWidth || 0) !== lastClampedSvgWidth ||
+            (svg.clientHeight || 0) !== lastClampedSvgHeight ||
+            (container.clientWidth || 0) !== lastClampedContainerWidth
+          )) {
+            if (!resizeFrame) {
+              resizeFrame = requestAnimationFrame(function () {
+                resizeFrame = 0;
+                if (state.mode === 'semantic') syncSemantic();
+                else apply();
+              });
+            }
+            return;
+          }
+          syncPageFlow(sampleRenderedState());
+        });
         flowObserver.observe(svg);
         flowObserver.observe(container);
       }
