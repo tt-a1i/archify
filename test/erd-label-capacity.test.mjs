@@ -52,7 +52,7 @@ async function invoke(t, document, command = 'render') {
 function boxes(html, label) {
   const number = '(-?[\\d.]+)';
   const rect = `x="${number}" y="${number}" width="${number}" height="${number}"`;
-  return [...html.matchAll(new RegExp(`<rect ${rect}[^>]*class="${label ? 'c-mask' : 'c-database er-table'}"[^>]*>${label ? `\\s*<text[^>]*>${label}<\\/text>` : ''}`, 'g'))]
+  return [...html.matchAll(new RegExp(`<rect ${rect}[^>]*class="${label ? 'c-mask(?: [^"]*)?' : 'c-database er-table'}"[^>]*>${label ? `\\s*<text[^>]*>${label}<\\/text>` : ''}`, 'g'))]
     .map(match => ({ x: +match[1], y: +match[2], width: +match[3], height: +match[4] }));
 }
 

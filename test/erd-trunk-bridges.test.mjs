@@ -51,7 +51,7 @@ function fixture({ horizontal = false, conflict, dashed = false, offset = 0, wid
   return document;
 }
 
-function render(t, document) {
+function render(t, document, { requireTrunk = true } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-erd-bridge-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'input.erd.json');
@@ -80,8 +80,9 @@ function render(t, document) {
   });
   const trunks = paths.filter(route => Object.hasOwn(route.attrs, 'data-er-trunk'));
   const relationships = paths.filter(route => route.attrs['data-edge-id']);
-  assert.ok(trunks.length, '安全的主干段仍然绘制');
+  if (requireTrunk) assert.ok(trunks.length, '安全的主干段仍然绘制');
   assert.equal(relationships.length, document.relationships.length, '所有关系及其基数均须保留');
+  const junctions = [...svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="[^"]+"[^>]*>/g)].map(match => attributes(match[0]));
   for (const authored of document.relationships) {
     const route = relationships.find(candidate => candidate.attrs['data-edge-id'] === authored.id);
     assert.deepEqual([route.attrs['data-edge-from'], route.attrs['data-edge-to']], [authored.from, authored.to]);
@@ -90,7 +91,7 @@ function render(t, document) {
     assert.equal(route.attrs.class, authored.identifying === false ? 'a-dashed' : 'a-default');
     if (authored.via) assert.deepEqual(route.points.slice(1, -1), authored.via, '显式途经点不能为了总线而移动');
   }
-  return { trunks, relationships };
+  return { svg, trunks, relationships, junctions };
 }
 
 // 总线为轴对齐直线；从实际 d 的直线和曲线采样判断交叉、端点接触及正长度重叠。
@@ -178,3 +179,26 @@ for (const horizontal of [false, true]) {
     }
   });
 }
+
+test('ERD shared-trunk branch joints get haloed junction dots without port dots', t => {
+  const { svg, relationships, junctions } = render(t, fixture());
+  assert.equal(relationships.length, 2);
+  assert.equal(junctions.length, 4);
+  assert.deepEqual(junctions.map(dot => dot['data-connector-junction']).sort(), ['branch', 'branch', 'merge', 'merge']);
+  assert.equal(new Set(junctions.map(dot => `${dot.cx},${dot.cy}`)).size, 4);
+  for (const dot of junctions) {
+    assert.equal(dot['data-junction-keys'], '0 1');
+    assert.equal(dot['data-er-junction'], '');
+    assert.equal(dot.class, 'm-default');
+  }
+  assert.doesNotMatch(svg, /data-connector-port|edge-port-/);
+});
+
+test('ERD unbundled relationships do not get trunk junction dots', t => {
+  const document = fixture();
+  document.relationships = [document.relationships[0]];
+  const { svg, trunks, junctions } = render(t, document, { requireTrunk: false });
+  assert.equal(trunks.length, 0);
+  assert.equal(junctions.length, 0);
+  assert.doesNotMatch(svg, /data-connector-port|edge-port-/);
+});

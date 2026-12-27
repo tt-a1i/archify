@@ -92,6 +92,19 @@ function relationshipRoutes(html) {
   return routes;
 }
 
+function quadraticRadii(d) {
+  const tokens = (d || '').match(/[A-Za-z]|-?\d+(?:\.\d+)?/g) ?? [];
+  const radii = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index] !== 'Q') continue;
+    const radius = Math.hypot(Number(tokens[index + 3]) - Number(tokens[index + 1]),
+      Number(tokens[index + 4]) - Number(tokens[index + 2]));
+    radii.push(Math.round(radius * 100) / 100);
+    index += 4;
+  }
+  return radii;
+}
+
 function crossingsOfUnrelatedEntities(html) {
   const boxes = entityBoxes(html);
   const crossings = [];
@@ -129,6 +142,19 @@ test('ERD fields are visible at the default read level', async () => {
   assert.match(html, /<div class="diagram-container" data-detail-level="read"/);
   assert.match(html, /<g data-detail="context" data-er-row="0">/);
   assert.doesNotMatch(html, /<g data-detail="fine" data-er-row=/);
+});
+
+test('ERD relationship bends use the shared 12px connector corner', async () => {
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-er-corners-'));
+  const { status, output } = await render(example, directory);
+  assert.equal(status, 0, 'renderer should exit cleanly');
+  const route = relationshipRoutes(fs.readFileSync(output, 'utf8'))
+    .find(candidate => attrs(candidate.raw)['data-edge-id'] === 'order_customer');
+  assert.ok(route, 'the example relationship is drawn');
+  const radii = quadraticRadii(attrs(route.raw).d);
+  assert.ok(radii.length >= 2, 'the route has at least two bends');
+  assert.ok(radii.every(radius => radius <= 12.01), 'corners do not exceed the shared radius');
+  assert.ok(radii.some(radius => radius > 11.5), 'a long relationship bend keeps the 12px corner');
 });
 
 test('an entity between two aligned anchors is routed around, never through', async () => {
@@ -323,7 +349,7 @@ test('a labeled ERD top-row bypass keeps its mask clear of domain captions', asy
   assert.equal(points.length, 4);
   assert.equal(points[0][1], boxes.get('origin').y);
   assert.equal(points.at(-1)[1], boxes.get('finish').y);
-  const [, mask] = html.match(/<g\b[^>]*data-edge-id="link"[^>]*>\s*(<rect\b[^>]*class="c-mask"[^>]*>)/);
+  const [, mask] = html.match(/<g\b[^>]*data-edge-id="link"[^>]*>\s*(<rect\b[^>]*class="c-mask[^"]*"[^>]*>)/);
   const captions = [...html.matchAll(/<rect\b[^>]*class="er-band-pill"[^>]*>/g)].map(([rect]) => rectOfTag(rect));
   assert.equal(captions.length, 3);
   for (const caption of captions) assert.equal(rectsOverlap(rectOfTag(mask), caption), false);
@@ -1006,10 +1032,13 @@ test('relationship labels are drawn and checked with one measured box', async ()
   // let the first key glyph's font-size answer for the label.
   const label = html.match(/<g data-detail="context"[^>]*data-edge-id="right_left"[^>]*>[\s\S]*?<\/g>/);
   assert.ok(label, 'the label is drawn');
-  const mask = label[0].match(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)" rx="3" class="c-mask"/);
+  const mask = label[0].match(/<rect x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)" rx="([\d.]+)" class="([^"]*)"/);
+  assert.ok(mask, 'the label has a measured pill');
   const text = label[0].match(/<text(?=[^>]*text-anchor="middle")(?=[^>]*font-size="([\d.]+)")[^>]*>settles by<\/text>/);
   assert.ok(text, 'the label text carries the label wording');
   assert.equal(Number(text[1]), 9, 'relationship labels are set at the declared size');
+  assert.equal(Number(mask[5]), Number(mask[4]) / 2, 'the relationship label is a full pill');
+  assert.match(mask[6], /\bc-pill\b/);
   // 10 text units at 9 units of type with the label's own advance, plus padding.
   assert.equal(Number(mask[3]), Math.max(30, 10 * 9 * 0.62 + 10), 'the drawn mask is the measured box');
 });

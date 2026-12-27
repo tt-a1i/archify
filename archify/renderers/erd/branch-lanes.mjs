@@ -1,5 +1,6 @@
 import { closeParallelRuns, relationshipsShareEndpoint } from '../architecture/routing-geometry.mjs';
-import { properSegmentIntersection, roundedPath } from '../shared/geometry.mjs';
+import { properSegmentIntersection } from '../shared/geometry.mjs';
+import { connectorPath } from '../shared/connector-style.mjs';
 
 // A solid line painted over a dashed line changes the meaning of a key.
 // Only branches of the same kind at a common table may share a bus.
@@ -124,7 +125,7 @@ export function nestBranchLanes(plan, relationships, { styleOf, glyph, step }) {
   const moved = new Map();
   function move({ edge, end, side }, path, nextSide = side) {
     const points = end === 'target' ? path : path.reverse();
-    moved.set(edge, { end, side: nextSide, path: { points, d: roundedPath(points, 8) } });
+    moved.set(edge, { end, side: nextSide, path: { points, d: connectorPath(points) } });
   }
   const free = items => items.length >= 2 && items.every(item => !moved.has(item.edge));
   for (const items of faces.values()) if (free(items)) nestFace(items, move, glyph, step);

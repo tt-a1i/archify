@@ -12,6 +12,7 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeItemAttrs, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 
 import { arrowClassMap, collectLabelCanvasOverflow, routePointsValue, variantAccent } from '../shared/geometry.mjs';
+import { edgeLabelPillAttrs, renderConnectorJunctions } from '../shared/connector-style.mjs';
 
 export function createErdSvg({ er, discoverFixes, layoutState, getRouting, getValidation, getRelationshipPlan }) {
   const { grid, readerMinimumTextPx, layout, KEY_ACCENT, ROW_CHANGE_BADGE_FONT, keyRoles, renderKeyGlyphs, metrics, gridOwnsGeometry, entityDiffGutter, RELATIONSHIP_LABEL_FONT, bands, entities, relationships, domainGroups, domainBandBox, rectContains, DOMAIN_HUES, hueClassOf, renderDomainBands, entitySteps, markerStyleOf, cardinalityMarkerId, MARKER_TOE_X, cardinalityGlyphParts, renderCardinalityDefs, KEY_KINDS, relationshipEnds, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, autoViewBox, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx } = layoutState;
@@ -80,12 +81,58 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}" data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${cls}"${animateAttr(er.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-start="url(#${cardinalityMarkerId(relationship, 'from')})" marker-end="url(#${cardinalityMarkerId(relationship, 'to')})"/>`;
   }
 
+  // The bundled trunk is drawn as its own bus path, so its branches meet it at
+  // trunk-run endpoints rather than at two coincident route endpoints. Put the
+  // shared haloed dot at each of those bus joints. The trunk is not redrawn by
+  // the Sketch surface, so keep the dot anchored to that geometry there.
+  function renderJunctions() {
+    const plan = getRelationshipPlan();
+    const indexes = new Map(relationships.map((relationship, index) => [relationship, index]));
+    const junctions = new Map();
+    const add = (relationship, point, end) => {
+      if (!getValidation().renderableRelationship(relationship)) return;
+      const group = plan.trunkAssignments.get(relationship);
+      if (!group) return;
+      const keys = new Set();
+      for (const member of group.members) {
+        const index = indexes.get(member);
+        if (index !== undefined) keys.add(String(index));
+      }
+      if (!keys.size) return;
+      const key = point.map((value) => Math.round(value * 100) / 100).join(',');
+      const tone = markerStyleOf(relationship);
+      const existing = junctions.get(key);
+      if (existing) {
+        for (const memberKey of keys) existing.keys.add(memberKey);
+        existing.tones.add(tone);
+        return;
+      }
+      junctions.set(key, {
+        point, vertex: point, back: [0, 0], limit: 0,
+        keys, tones: new Set([tone]), end, attrs: 'data-er-junction=""',
+      });
+    };
+    for (const relationship of relationships) {
+      if (!getValidation().renderableRelationship(relationship)) continue;
+      const { points } = plan.pathFor(relationship);
+      for (const run of plan.trunkRunsFor(relationship)) {
+        add(relationship, points[run.startIndex], 'start');
+        add(relationship, points[run.endIndex], 'end');
+      }
+    }
+    return renderConnectorJunctions([...junctions.values()].map(({ tones, ...junction }) => ({
+      ...junction,
+      tone: tones.size === 1 ? [...tones][0] : 'default',
+    })));
+  }
+
   function renderRelationshipLabel(relationship, index) {
     if (!relationship.label) return '';
     const [lx, ly] = getRelationshipPlan().erLabelPoint(relationship);
     const box = getRouting().relationshipLabelBox(relationship, [lx, ly]);
+    const pill = edgeLabelPillAttrs(box.height, relationship.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}">
-          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="3" class="c-mask"/>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
           <text x="${lx}" y="${box.y + 10}" class="${variantAccent(relationship.variant)}" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${lineSpans(layoutState.captionLines(relationship.label), lx, 16, renderChangeEdgePrefix(relationship))}</text>
         </g>`;
   }
@@ -207,6 +254,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     // authoritative and keeps the established Viewer contract.
     const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
     const readerMinimumText = er.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
+    const junctions = renderJunctions();
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${layoutState.degradationRung ? ` data-degradation-rung="${layoutState.degradationRung}"` : ''}${readerFit}${readerMinimumText}>
 ${svgAccessibleText(er.meta, 'erd')}
 ${renderDefinitions(renderCardinalityDefs())}
@@ -262,6 +310,10 @@ ${getRouting().bundledTrunkPaths()}
 
         <!-- Relationship paths (before entities for correct z-order) -->
 ${relationships.map((relationship, index) => (getValidation().renderableRelationship(relationship) ? renderRelationshipPath(relationship, index) : '')).filter(Boolean).join('\n')}
+
+${junctions ? `        <!-- Connector junctions at bundled-trunk branch joints -->
+${junctions}
+` : ''}
 
         <!-- Entities -->
 ${[...entities.values()].map(renderEntity).join('\n\n')}
