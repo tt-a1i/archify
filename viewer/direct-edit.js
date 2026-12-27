@@ -750,7 +750,6 @@
         restore(node.el, 'aria-label', describe(node.description.aria));
         restore(node.el, 'data-source-evidence-original-label', describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);
-        Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
         // Showing a renamed caption must retain its current mask geometry.
@@ -827,7 +826,6 @@
           if (before.hidden !== after.hidden) setHidden(owner, after.hidden);
           if (before.tone !== after.tone) {
             setTone(owner, before.tone, after.tone);
-            if (!descriptions.has(owner)) Archify.outline.refreshNode?.(owner.el);
             repaint = true;
           }
           if (before.dashed !== after.dashed) {
@@ -1161,8 +1159,7 @@
         const clone = document.documentElement.cloneNode(true);
         [
           'data-direct-edit', 'data-edit-pan', 'data-theme-resolved', 'data-present',
-          'data-guide-open', 'data-reader-layout', 'data-reader-overflow',
-          'data-reader-rail', 'data-reader-rail-collapsed', 'data-reader-rail-placement',
+          'data-guide-open', 'data-reader-layout', 'data-reader-overflow', 'data-onescreen',
           'data-nav-stage-rail', 'data-motion', 'data-motion-owner', 'data-motion-capable',
           'data-ambient-motion', 'data-ambient-entry', 'data-diagram-shape', 'data-document-hidden',
           'data-last-export-format', 'data-last-export-canonical', 'data-last-export-bytes'
@@ -1195,7 +1192,7 @@
           });
           svgClone.querySelectorAll(
             '[data-edit-overlay], [data-ambient-flow-overlay], [data-intent-trace-overlay], ' +
-            '[data-route-probe-overlay], [data-route-journey-overlay], [data-legend-bridge-runtime], ' +
+            '[data-legend-bridge-runtime], ' +
             '[data-relationship-pulse-overlay], [data-relationship-hit-overlay], [data-source-evidence-beacon]'
           ).forEach(el => el.remove());
           svgClone.style.removeProperty('transform');
@@ -1204,8 +1201,7 @@
           [
             'data-view-scale', 'data-focus-active', 'data-reach-active', 'data-legend-preview-active',
             'data-relationship-preview-active', 'data-relationship-direct-active', 'data-relationship-pin-active',
-            'data-intent-trace-active', 'data-route-picking', 'data-route-active', 'data-route-journey',
-            'data-share-route', 'data-share-reach', 'data-tree-any-collapsed'
+            'data-intent-trace-active', 'data-share-reach', 'data-tree-any-collapsed'
           ].forEach(attr => svgClone.removeAttribute(attr));
           svgClone.querySelectorAll('[data-reader-legend-corner]').forEach(el => {
             el.removeAttribute('data-reader-legend-corner');
@@ -1228,8 +1224,6 @@
             '[data-legend-preview-match], [data-legend-preview-selected], [data-legend-preview-peer], ' +
             '[data-relationship-preview], [data-relationship-preview-node], [data-relationship-preview-source], [data-relationship-preview-target], ' +
             '[data-intent-trace-match], [data-intent-trace-selected], ' +
-            '[data-route-match], [data-route-start], [data-route-end], [data-route-step], [data-route-candidate], [data-route-journey-state], [data-route-journey-current], ' +
-            '[data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle], ' +
             '[data-share-reach-match], [data-share-reach-origin], [data-share-reach-depth], ' +
             '[data-tree-hidden], [data-tree-collapsed]'
           ).forEach(el => {
@@ -1238,12 +1232,9 @@
               'data-legend-preview-match', 'data-legend-preview-selected', 'data-legend-preview-peer',
               'data-relationship-preview', 'data-relationship-preview-node', 'data-relationship-preview-source', 'data-relationship-preview-target',
               'data-intent-trace-match', 'data-intent-trace-selected',
-              'data-route-match', 'data-route-start', 'data-route-end', 'data-route-step', 'data-route-candidate', 'data-route-journey-state', 'data-route-journey-current',
-              'data-share-route-match', 'data-share-route-step', 'data-share-route-start', 'data-share-route-end', 'data-share-route-middle',
               'data-share-reach-match', 'data-share-reach-origin', 'data-share-reach-depth',
               'data-tree-hidden', 'data-tree-collapsed'
             ].forEach(attr => el.removeAttribute(attr));
-            el.style.removeProperty('--route-step');
             if (!el.style.length) el.removeAttribute('style');
           });
           svgClone.querySelectorAll('[data-node-id][aria-pressed]').forEach(el => el.setAttribute('aria-pressed', 'false'));
@@ -1266,15 +1257,15 @@
           const el = q(sel);
           if (el) el.setAttribute('aria-expanded', 'false');
         });
-        ['#btn-route-probe', '#btn-direct-edit', '#btn-present'].forEach(sel => {
+        ['#btn-direct-edit', '#btn-present'].forEach(sel => {
           const el = q(sel);
           if (el) el.setAttribute('aria-pressed', 'false');
         });
         [
           '#direct-edit-bar', '#edit-locked', '#direct-edit-input', '#direct-edit-node', '#direct-edit-edge',
           '#direct-edit-align', '#direct-edit-draft', '#direct-edit-help', '#direct-edit-hint', '#direct-edit-status',
-          '#edit-swatches', '#diagram-guide', '#node-finder', '#focus-chip', '#route-probe',
-          '#overview-map', '#overview-map-feedback', '#node-outline', '#btn-direct-edit'
+          '#edit-swatches', '#diagram-guide', '#node-finder', '#focus-chip',
+          '#overview-map', '#overview-map-feedback', '#btn-direct-edit'
         ].forEach(sel => {
           const el = q(sel);
           if (!el) return;
@@ -1292,7 +1283,7 @@
         if (doneEl) doneEl.removeAttribute('data-secondary');
         const inputEl = q('#direct-edit-input');
         if (inputEl) inputEl.removeAttribute('value');
-        ['#edit-swatches', '#overview-map-surface', '#node-finder-results', '#node-outline-list', '#relationship-lens-list', '#direct-edit-status', '#direct-edit-hint'].forEach(sel => {
+        ['#edit-swatches', '#overview-map-surface', '#node-finder-results', '#relationship-lens-list', '#direct-edit-status', '#direct-edit-hint'].forEach(sel => {
           const el = q(sel);
           if (el) el.textContent = '';
         });
@@ -2028,7 +2019,6 @@
         if (Archify.guide.isOpen()) Archify.guide.close(close);
         if (Archify.finder.isOpen()) Archify.finder.close(close);
         if (Archify.radar.isOpen()) Archify.radar.close(close);
-        if (Archify.routeProbe.active()) Archify.routeProbe.clear(close);
         if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         Archify.focus.clear({ preserveView: true, updateUrl: !!Archify.focus.active() });
         if (!nodes.size) indexDiagram();

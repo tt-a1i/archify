@@ -166,26 +166,19 @@ html[data-share-playback="true"] .diagram-container::before {
   opacity: 0;
 }
 html[data-motion="still"] .intent-trace-flow,
-html[data-motion="still"] .route-probe-flow,
-html[data-motion="still"] .route-journey-flow,
 html[data-motion="still"] .diagram-guide,
 html[data-motion="still"] .overview-map-live,
 html[data-document-hidden="true"] .intent-trace-flow,
-html[data-document-hidden="true"] .route-probe-flow,
-html[data-document-hidden="true"] .route-journey-flow,
 html[data-document-hidden="true"] .diagram-guide,
 html[data-document-hidden="true"] .overview-map-live {
   animation: none !important;
 }
 
-html[data-motion="still"] .intent-trace-flow,
-html[data-motion="still"] .route-probe-flow {
+html[data-motion="still"] .intent-trace-flow {
   stroke-dasharray: none;
   stroke-dashoffset: 0;
   opacity: 0.72;
 }
-html[data-motion="still"] .route-journey-overlay,
-html[data-document-hidden="true"] .route-journey-overlay { display: none !important; }
 html[data-motion="still"] .relationship-pulse-overlay { display: none !important; }
 
 html[data-motion="still"] svg [data-node-id],
@@ -273,7 +266,6 @@ svg {
 .diagram-nav button[hidden] { display: none; }
 .diagram-container:not(.is-pannable) #btn-overview-map:not([data-radar-requested]):not(:focus) { display: none; }
 .diagram-nav button:disabled:hover { background: transparent; }
-.diagram-nav #btn-route-probe,
 .diagram-nav #btn-overview-map {
   min-width: auto;
   padding-inline: 0.6rem;
@@ -351,14 +343,12 @@ svg {
   line-height: 1;
 }
 /* Mode buttons carry a small glyph so the dock reads as one icon language. */
-.diagram-nav #btn-route-probe,
 .diagram-nav #btn-overview-map {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
   padding-inline: 0.55rem 0.65rem;
 }
-.diagram-nav #btn-route-probe::before,
 .diagram-nav #btn-overview-map::before {
   flex: none;
   width: 0.95rem;
@@ -369,7 +359,6 @@ svg {
   -webkit-mask: var(--nav-glyph) center / contain no-repeat;
   mask: var(--nav-glyph) center / contain no-repeat;
 }
-.diagram-nav #btn-route-probe { --nav-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='4.8' cy='14.8' r='2.2'/%3E%3Ccircle cx='15.2' cy='5.2' r='2.2'/%3E%3Cpath d='M6.9 13.9c3.8-1.4 2.6-6.3 6.2-7.8'/%3E%3C/g%3E%3C/svg%3E"); }
 .diagram-nav #btn-overview-map { --nav-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M2.8 5.4 7.4 3.5l5.2 2 4.6-1.9v11l-4.6 1.9-5.2-2-4.6 1.9z'/%3E%3Cpath d='M7.4 3.5v11M12.6 5.5v11'/%3E%3C/g%3E%3C/svg%3E"); }
 /* Zoom out / level / zoom in join into one stepper well. */
 .diagram-nav [data-view="out"],

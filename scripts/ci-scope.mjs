@@ -7,7 +7,7 @@ import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventor
 // Renderer-local checks exercise the output, layout and export surfaces. Shared
 // Viewer interactions and unrelated products stay in the full browser inventory.
 const commonBrowser = ['packaged-examples-browser', 'visual-check', 'reader-layout-browser', 'motion-governor-browser'];
-const desktopBrowser = ['desktop-reader-browser', 'export-browser', 'viewer-camera-browser', 'route-probe-browser'];
+const desktopBrowser = ['desktop-reader-browser', 'export-browser', 'viewer-camera-browser'];
 const rendererBrowser = {
   architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
     'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
@@ -73,7 +73,7 @@ const storyPresentationFiles = new Set([
 // Story's offline renderer uses authored SVG, styles and the motion governor.
 // Native reader interactions are still tested by the ordinary Story browser
 // suite when only the Viewer recording and artifact checks need FFmpeg.
-const viewerInteraction = /^viewer\/(?:focus|intent-trace|legend-preview|node-finder|node-outline|route-probe)\.js$/;
+const viewerInteraction = /^viewer\/(?:focus|intent-trace|legend-preview|node-finder)\.js$/;
 const viewerWithoutMedia = new Set(['viewer/README.md', 'viewer/tree-branches.js']);
 const viewerMediaFixtures = new Set([
   'archify/examples/production-deployment.architecture.json', 'examples/checkout-platform-delta.html',

@@ -58,7 +58,6 @@ export async function assertLocalizedViewer(locale, expected) {
       const sessionId = await loadArtifact(browser, result.output);
       const state = await evaluate(browser, sessionId, `(function () {
         var finderButton = document.getElementById('btn-node-finder');
-        var routeButton = document.getElementById('btn-route-probe');
         var exportButton = document.getElementById('btn-export');
         finderButton.click();
         var finder = {
@@ -67,13 +66,6 @@ export async function assertLocalizedViewer(locale, expected) {
           searchLabel: document.getElementById('node-finder-input').getAttribute('aria-label')
         };
         document.getElementById('node-finder-close').click();
-        routeButton.click();
-        var route = {
-          hidden: document.getElementById('route-probe').hidden,
-          title: document.getElementById('route-probe-title').textContent.trim(),
-          label: routeButton.getAttribute('aria-label')
-        };
-        routeButton.click();
         exportButton.click();
         var exportMenu = document.getElementById('export-menu');
         function pseudoContent(selector) {
@@ -94,7 +86,6 @@ export async function assertLocalizedViewer(locale, expected) {
           heading: (document.querySelector('h1') || {}).textContent,
           toolbarLabel: document.querySelector('.diagram-nav').getAttribute('aria-label'),
           finder: finder,
-          route: route,
           exportMenuOpen: exportMenu.classList.contains('open'),
           exportLabel: exportButton.getAttribute('aria-label'),
           exportMenuLabel: exportMenu.getAttribute('aria-label'),
@@ -109,7 +100,6 @@ export async function assertLocalizedViewer(locale, expected) {
       assert.equal(state.heading, authoredTitle, `${locale}/${type}: authored heading changed`);
       assert.equal(state.toolbarLabel, expected.toolbarLabel, `${locale}/${type}`);
       assert.deepEqual(state.finder, expected.finder, `${locale}/${type}`);
-      assert.deepEqual(state.route, expected.route, `${locale}/${type}`);
       assert.equal(state.exportMenuOpen, true, `${locale}/${type}`);
       assert.equal(state.exportLabel, expected.exportLabel, `${locale}/${type}`);
       assert.equal(state.exportMenuLabel, expected.exportMenuLabel, `${locale}/${type}`);
@@ -121,9 +111,9 @@ export async function assertLocalizedViewer(locale, expected) {
         HTMLCanvasElement.prototype.getContext = function () { return null; };
         try {
           var edge = document.querySelector('.diagram-container svg [data-edge-from][data-edge-to]');
-          Archify.routeProbe.begin({ source: edge.getAttribute('data-edge-from'), focusNode: false });
-          Archify.routeProbe.choose(edge.getAttribute('data-edge-to'), { updateUrl: false });
-          await Archify.exportMenu.shareCard({ variant: 'route' });
+          Archify.focus.set(edge.getAttribute('data-edge-from'), { toggle: false, updateUrl: false });
+          Archify.focus.reach('downstream', { toggle: false, updateUrl: false, reveal: false });
+          await Archify.exportMenu.shareCard({ variant: 'reach' });
           return { rejected: false, message: '' };
         } catch (error) {
           return { rejected: true, message: String(error && error.message || error) };

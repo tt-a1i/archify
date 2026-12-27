@@ -18,7 +18,7 @@ export async function checkReadLabelClip(browser, id, expected) {
       };
       const read = shape();
       const reveals = {};
-      for (const state of ['focus', 'reach', 'legend-preview', 'intent-trace', 'route', 'relationship-preview']) {
+      for (const state of ['focus', 'reach', 'legend-preview', 'intent-trace', 'relationship-preview']) {
         const active = 'data-' + state + '-active';
         const match = 'data-' + state + (state === 'relationship-preview' ? '' : '-match');
         svg.setAttribute(active, '');

@@ -6,9 +6,8 @@
         Array.prototype.forEach.call(clone.querySelectorAll('[data-ambient-flow-overlay], [data-edit-overlay]'), function (el) {
           el.remove();
         });
-        // Route interaction rewrites CSS declarations through CSSOM. Normalize
-        // authored motion delays on the clone so exported bytes do not depend
-        // on whether the reader traced a route before downloading.
+        // Normalize authored motion delays on the clone so exported bytes do
+        // not depend on reader interaction state before downloading.
         Array.prototype.forEach.call(clone.querySelectorAll('[data-animate]'), function (el) {
           var step = el.style.getPropertyValue('--step');
           if (step) el.setAttribute('style', el.style.cssText);
@@ -25,22 +24,12 @@
         clone.removeAttribute('data-relationship-direct-active');
         clone.removeAttribute('data-relationship-pin-active');
         clone.removeAttribute('data-intent-trace-active');
-        clone.removeAttribute('data-route-picking');
-        clone.removeAttribute('data-route-active');
-        clone.removeAttribute('data-route-journey');
-        clone.removeAttribute('data-share-route');
         clone.removeAttribute('data-share-reach');
         Array.prototype.forEach.call(clone.querySelectorAll('[data-reader-legend-corner]'), function (el) {
           el.removeAttribute('data-reader-legend-corner');
           el.style.removeProperty('--archify-reader-legend-transform');
         });
         Array.prototype.forEach.call(clone.querySelectorAll('[data-intent-trace-overlay]'), function (el) {
-          el.remove();
-        });
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-route-probe-overlay]'), function (el) {
-          el.remove();
-        });
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-route-journey-overlay]'), function (el) {
           el.remove();
         });
         Array.prototype.forEach.call(clone.querySelectorAll('[data-legend-bridge-runtime]'), function (el) {
@@ -109,23 +98,6 @@
           el.removeAttribute('data-intent-trace-match');
           el.removeAttribute('data-intent-trace-selected');
         });
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-route-match], [data-route-start], [data-route-end], [data-route-step], [data-route-candidate], [data-route-journey-state], [data-route-journey-current]'), function (el) {
-          el.removeAttribute('data-route-match');
-          el.removeAttribute('data-route-start');
-          el.removeAttribute('data-route-end');
-          el.removeAttribute('data-route-step');
-          el.removeAttribute('data-route-candidate');
-          el.removeAttribute('data-route-journey-state');
-          el.removeAttribute('data-route-journey-current');
-          el.style.removeProperty('--route-step');
-        });
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle]'), function (el) {
-          el.removeAttribute('data-share-route-match');
-          el.removeAttribute('data-share-route-step');
-          el.removeAttribute('data-share-route-start');
-          el.removeAttribute('data-share-route-end');
-          el.removeAttribute('data-share-route-middle');
-        });
         Array.prototype.forEach.call(clone.querySelectorAll('[data-share-reach-match], [data-share-reach-origin], [data-share-reach-depth]'), function (el) {
           el.removeAttribute('data-share-reach-match');
           el.removeAttribute('data-share-reach-origin');
@@ -156,13 +128,9 @@
           !clone.hasAttribute('data-relationship-preview-active') &&
           !clone.hasAttribute('data-relationship-direct-active') &&
           !clone.hasAttribute('data-intent-trace-active') &&
-          !clone.hasAttribute('data-route-picking') &&
-          !clone.hasAttribute('data-route-active') &&
-          !clone.hasAttribute('data-route-journey') &&
-          !clone.hasAttribute('data-share-route') &&
           !clone.hasAttribute('data-share-reach') &&
           !clone.hasAttribute('data-tree-any-collapsed') &&
           !clone.style.getPropertyValue('transform') &&
           !clone.style.getPropertyValue('clip-path') &&
-          clone.querySelectorAll('[data-ambient-flow-overlay], [data-reader-legend-corner], [data-focus-match], [data-focus-selected], [data-reach-match], [data-reach-origin], [data-reach-depth], [data-legend-bridge], [data-legend-kind], [data-legend-bridge-runtime], [data-legend-count], [data-legend-zero], [data-legend-preview-match], [data-legend-preview-selected], [data-legend-preview-peer], [data-relationship-hit-overlay], [data-relationship-pulse-overlay], [data-relationship-preview], [data-relationship-preview-node], [data-relationship-preview-source], [data-relationship-preview-target], [data-intent-trace-overlay], [data-intent-trace-match], [data-intent-trace-selected], [data-route-probe-overlay], [data-route-journey-overlay], [data-route-match], [data-route-start], [data-route-end], [data-route-step], [data-route-candidate], [data-route-journey-state], [data-route-journey-current], [data-share-route-match], [data-share-route-step], [data-share-route-start], [data-share-route-end], [data-share-route-middle], [data-share-reach-match], [data-share-reach-origin], [data-share-reach-depth], [data-source-evidence-beacon], [data-source-evidence-count], [data-source-evidence-original-label], [data-archify-suppressed-title], [data-archify-title-holder], [data-detail], [data-detail-anchor], [data-tree-hidden], [data-tree-collapsed]').length === 0;
+          clone.querySelectorAll('[data-ambient-flow-overlay], [data-reader-legend-corner], [data-focus-match], [data-focus-selected], [data-reach-match], [data-reach-origin], [data-reach-depth], [data-legend-bridge], [data-legend-kind], [data-legend-bridge-runtime], [data-legend-count], [data-legend-zero], [data-legend-preview-match], [data-legend-preview-selected], [data-legend-preview-peer], [data-relationship-hit-overlay], [data-relationship-pulse-overlay], [data-relationship-preview], [data-relationship-preview-node], [data-relationship-preview-source], [data-relationship-preview-target], [data-intent-trace-overlay], [data-intent-trace-match], [data-intent-trace-selected], [data-share-reach-match], [data-share-reach-origin], [data-share-reach-depth], [data-source-evidence-beacon], [data-source-evidence-count], [data-source-evidence-original-label], [data-archify-suppressed-title], [data-archify-title-holder], [data-detail], [data-detail-anchor], [data-tree-hidden], [data-tree-collapsed]').length === 0;
       }

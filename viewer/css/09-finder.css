@@ -16,12 +16,6 @@
   backdrop-filter: blur(16px);
 }
 .node-finder[hidden] { display: none; }
-.node-finder[data-context="route-source"] {
-  border-color: color-mix(in srgb, var(--frontend-stroke) 68%, var(--toolbar-border));
-}
-.node-finder[data-context="route-target"] {
-  border-color: color-mix(in srgb, var(--security-stroke) 68%, var(--toolbar-border));
-}
 html[data-preset="blueprint"] .node-finder { border-radius: 0.3rem; }
 .node-finder-head {
   display: flex;
@@ -36,8 +30,6 @@ html[data-preset="blueprint"] .node-finder { border-radius: 0.3rem; }
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.node-finder[data-context="route-source"] .node-finder-head strong { color: var(--frontend-stroke); }
-.node-finder[data-context="route-target"] .node-finder-head strong { color: var(--security-stroke); }
 .node-finder-close {
   width: 1.75rem;
   height: 1.75rem;
@@ -177,16 +169,6 @@ html[data-preset="blueprint"] .node-finder-results { border-radius: 0.18rem; }
 }
 /* A zero count is absence, not information — let it recede. */
 .node-finder-result em[data-zero] { color: var(--text-faint); }
-.node-finder[data-context^="route-"] .node-finder-result em {
-  padding: 0.1rem 0.3rem;
-  border: 1px solid color-mix(in srgb, currentColor 52%, transparent);
-  border-radius: 999px;
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-.node-finder[data-context="route-target"] .node-finder-result em { color: var(--security-stroke); }
 .node-finder-empty {
   padding: 1.1rem 0.75rem 1.25rem;
   color: var(--text-faint);
@@ -204,12 +186,10 @@ html[data-preset="blueprint"] .node-finder-results { border-radius: 0.18rem; }
    floor in some light themes. Resolve a darker --reader-accent where the
    preset defines one; the diagram's --frontend-stroke itself is untouched,
    as are dark themes and presets that already pass. Zero counts stay faint
-   on purpose, so they are excluded from the darker rule. Route-target
-   finders keep their --security-stroke status color, so they are excluded
-   too. */
+   on purpose, so they are excluded from the darker rule. */
 html[data-theme="light"] .focus-chip[data-focus-tone="frontend"] .semantic-passport-meta [data-passport="kind"],
 html[data-theme="light"] .focus-chip:not([data-focus-tone]) .semantic-passport-meta [data-passport="kind"],
-html[data-theme="light"] .node-finder:not([data-context="route-target"]) .node-finder-result em:not([data-zero]) {
+html[data-theme="light"] .node-finder .node-finder-result em:not([data-zero]) {
   color: var(--reader-accent, var(--frontend-stroke));
 }
 

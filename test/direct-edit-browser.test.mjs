@@ -401,8 +401,6 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await key('ArrowRight', shift);
     await change(frame, 'Production');
     assert.equal(await run(`document.querySelector('${api}').dataset.nodeContext`), 'Production › sg-api :443/:8000');
-    assert.equal(await run(`document.querySelector('[data-outline-node="api"]').style.getPropertyValue('--outline-tone')`),
-      'var(--security-stroke)');
     await click(await screenPoint(848, 330));
     await click('#edit-style');
     await click('#edit-reset-edge');
@@ -763,7 +761,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
   });
   await t.test('a new edge label and a solid override stay attached through sketch repaint and reset', async () => {
-    await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
+    await run("document.fonts.ready.then(() => { Archify.preset.apply('sketch'); return Archify.layoutStability.whenStable(); })");
     const sketch = await download('svg');
     await click(await screenPoint(420, 330));
     await key('Enter');

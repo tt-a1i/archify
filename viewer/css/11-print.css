@@ -102,16 +102,12 @@
   [data-legend-bridge-runtime] { display: none !important; }
   .relationship-hit-overlay { display: none !important; }
   .relationship-pulse-overlay { display: none !important; }
-  .route-probe-overlay, .route-journey-overlay { display: none !important; }
   .diagram-container svg[data-focus-active] [data-node-id],
   .diagram-container svg[data-focus-active] [data-edge-from],
   .diagram-container svg[data-focus-active] [data-graph-role="automatic-crossover-underlay"],
   .diagram-container svg[data-reach-active] [data-node-id],
   .diagram-container svg[data-reach-active] [data-edge-from],
-  .diagram-container svg[data-reach-active] [data-graph-role="automatic-crossover-underlay"],
-  .diagram-container svg[data-route-active] [data-node-id],
-  .diagram-container svg[data-route-active] [data-edge-from],
-  .diagram-container svg[data-route-active] [data-graph-role="automatic-crossover-underlay"] {
+  .diagram-container svg[data-reach-active] [data-graph-role="automatic-crossover-underlay"] {
     opacity: 1 !important;
     filter: none !important;
     animation: none !important;
