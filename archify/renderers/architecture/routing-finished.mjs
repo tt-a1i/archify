@@ -30,7 +30,7 @@ export function createFinishedRouteRepairs({
 }) {
   // Work on the finished plan. Changing a port during the greedy pass can
   // steal a later route's corridor or change an authored route's fallback.
-  function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true) {
+  function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true, { repeat = false } = {}) {
     const entries = routedEntries();
     // A long vertical bypass that continues beyond the side wall needs
     // room for its caption. Keep the ordinary gap for internal lanes.
@@ -51,11 +51,15 @@ export function createFinishedRouteRepairs({
     const compositionBudget = 48;
     const maxCompositionsPerRoute = 8;
     let compositions = compositionBudget;
-    for (const entry of entries) {
-      const { conn, points } = entry;
-      if (!compositions) break;
-      if (!shouldConsider(entry) || conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
-          || [conn.fromSide, conn.toSide].some(side => side && side !== 'auto')) continue;
+    const passes = repeat ? 2 : 1;
+    for (let pass = 0; pass < passes && compositions; pass += 1) {
+      let changed = false;
+      for (const entry of entries) {
+        const { conn, points } = entry;
+        if (!compositions) break;
+        if (pass > 0 && points.length <= 2) continue;
+        if (!shouldConsider(entry) || conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
+            || [conn.fromSide, conn.toSide].some(side => side && side !== 'auto')) continue;
       const runs = frameRuns(points, Boolean(conn.label));
       const detached = points.length === 2 ? detachedLabels?.get(conn) : null;
       if (detachedLabels ? !detached : points.length <= 2 && !runs.length) continue;
@@ -173,8 +177,11 @@ export function createFinishedRouteRepairs({
         if (!accept(conn, routed, sides, runs.length > 0, Boolean(detached))) continue;
         cachePath(conn, routed, sides);
         entry.points = next;
+        changed = true;
         break;
       }
+      }
+      if (!changed) break;
     }
   }
 
@@ -405,6 +412,7 @@ export function createFinishedRouteRepairs({
       return candidates.sort((a, b) => b.gain - a.gain || a.points.length - b.points.length || a.length - b.length);
     }
 
+    let repaired = false;
     function install(candidates) {
       if (!compositions) return false;
       compositions -= 1;
@@ -415,6 +423,7 @@ export function createFinishedRouteRepairs({
         entries.find(entry => entry.conn === conn).points = routed.points;
         budgets.set(conn, candidates[index].metrics);
       }
+      repaired = true;
       return true;
     }
 
@@ -505,7 +514,7 @@ export function createFinishedRouteRepairs({
       }
     }
 
-    if (!tryIncidentRepairs) return;
+    if (!tryIncidentRepairs) return repaired;
     const maxIncidentRouteProbes = 1_000;
     probes = incidentProbeBudget;
     compositions = incidentCompositionBudget;
@@ -532,6 +541,7 @@ export function createFinishedRouteRepairs({
         }
       }
     }
+    return repaired;
   }
 
   // Keep the current plan unless a bounded search can expose a masked

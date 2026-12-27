@@ -1050,3 +1050,51 @@ test('automatic layout finds room for a long handoff label without changing the 
   const layout = await inferredLayout(t, components, connections);
   assert.deepEqual(layout.connections.map(({ from, to, label }) => ({ from, to, label })), connections);
 });
+
+test('general router straightens facing Z-bends and pairs reciprocal neighbors in shared corridors', () => {
+  const spec = {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'General router facing alignment', locale: 'zh-CN', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    components: [
+      { id: 'system', type: 'external', row: 0, col: 0, label: '通知中心', sublabel: '投递提醒' },
+      { id: 'alert', type: 'backend', row: 0, col: 1, label: '提醒判定', sublabel: '余量阈值' },
+      { id: 'prefs', type: 'database', row: 0, col: 2, label: '配置存储', sublabel: '快照缓存' },
+      { id: 'ui', type: 'frontend', row: 1, col: 0, label: '菜单栏弹窗', sublabel: '支持手动刷新', size: [228, 80] },
+      { id: 'app', type: 'backend', row: 1, col: 1, label: 'AppContainer', sublabel: '定时调度', size: [228, 80] },
+      { id: 'store', type: 'backend', row: 1, col: 2, label: '快照管理', sublabel: '去重退避', size: [228, 80] },
+      { id: 'local', type: 'backend', row: 2, col: 0, label: '本地用量状态', sublabel: '合并两路结果', size: [228, 80] },
+      { id: 'scan', type: 'backend', row: 2, col: 1, label: '本地用量采集器', sublabel: '按日汇总', size: [228, 80] },
+      { id: 'probe', type: 'backend', row: 2, col: 2, label: '探针分派', sublabel: '按类型选择', size: [228, 80] },
+      { id: 'files', type: 'database', row: 3, col: 0, label: '本机工具数据', sublabel: '日志与快照' },
+      { id: 'disk', type: 'database', row: 3, col: 1, label: '扫描缓存', sublabel: '进度文件' },
+    ],
+    // Set an explicit width on one unrelated edge so tryGridRoutes yields to the general router.
+    connections: [
+      { id: 'system-ui', from: 'system', to: 'ui', label: '点击打开', variant: 'dashed', width: 1.6 },
+      { id: 'ui-app', from: 'ui', to: 'app', label: '手动刷新' },
+      { id: 'app-store', from: 'app', to: 'store', label: '按批刷新', variant: 'emphasis' },
+      { id: 'store-ui', from: 'store', to: 'ui', label: '账户指标', variant: 'emphasis' },
+      { id: 'app-local', from: 'app', to: 'local', label: '定时检查', variant: 'dashed' },
+      { id: 'local-scan', from: 'local', to: 'scan', label: '到期并行采集' },
+      { id: 'scan-local', from: 'scan', to: 'local', label: '历史与额度', variant: 'emphasis' },
+      { id: 'local-ui', from: 'local', to: 'ui', label: '本地读数', variant: 'emphasis' },
+      { id: 'scan-probe', from: 'scan', to: 'probe', label: '补入历史' },
+      { id: 'files-scan', from: 'files', to: 'scan', label: '增量读取' },
+      { id: 'scan-disk', from: 'scan', to: 'disk', label: '更新缓存' },
+      { id: 'app-alert', from: 'app', to: 'alert', label: '评估阈值', variant: 'dashed' },
+      { id: 'alert-system', from: 'alert', to: 'system', label: '获授权', variant: 'dashed' },
+      { id: 'prefs-app', from: 'prefs', to: 'app', label: '账户布局' },
+      { id: 'store-prefs', from: 'store', to: 'prefs', label: '保存快照' },
+    ],
+  };
+  const plan = compileArchitecture(spec, { discoverFixes: false });
+  plan.validateArchitecture();
+  assert.ok(plan.composition.routes.every(route => !route.station), 'expected general router path');
+  const byId = new Map(plan.composition.routes.map(route => [route.relation.id, route.points]));
+  assert.equal(byId.get('ui-app').length, 2, `ui-app should straighten: ${JSON.stringify(byId.get('ui-app'))}`);
+  assert.equal(byId.get('local-scan').length, 2, `local-scan should stay straight: ${JSON.stringify(byId.get('local-scan'))}`);
+  assert.equal(byId.get('scan-local').length, 2, `scan-local should stay straight: ${JSON.stringify(byId.get('scan-local'))}`);
+  assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
+});
