@@ -440,6 +440,7 @@
   "viewer.edit.savedFirst": "{name}에 저장됨 · 이후 ⌘S를 누르면 바로 덮어씁니다",
   "viewer.edit.savedUpdate": "{name} 업데이트됨",
   "viewer.edit.savedDownload": "수정한 HTML을 다운로드했습니다 (이 브라우저는 원본 파일 직접 덮어쓰기를 지원하지 않습니다)",
+  "viewer.edit.saveFailed": "저장에 실패했습니다. 다시 시도하세요",
   "viewer.edit.guide.movable": "카드를 끌어 이동 · 더블클릭으로 텍스트 수정 · 클릭해 색상 변경 · ⌘S로 저장",
   "viewer.edit.guide.locked": "더블클릭으로 텍스트 수정 · 클릭해 색상 변경 · ⌘S로 저장",
   "viewer.edit.keptInPage": "현재 페이지에 유지됨 · 바로 이미지를 내보내거나 편집을 다시 열어 HTML을 저장하세요",

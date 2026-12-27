@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "Saved to {name} · Press ⌘S again to overwrite directly",
   "viewer.edit.savedUpdate": "Updated {name}",
   "viewer.edit.savedDownload": "Downloaded updated HTML (this browser cannot overwrite the original file directly)",
+  "viewer.edit.saveFailed": "Save failed — please try again",
   "viewer.edit.guide.movable": "Drag cards to move · Double-click to edit text · Click to recolor · ⌘S to save",
   "viewer.edit.guide.locked": "Double-click to edit text · Click to recolor · ⌘S to save",
   "viewer.edit.keptInPage": "Kept on this page · Export an image now, or reopen Edit to save HTML",

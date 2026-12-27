@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "已保存到 {name} · 后续按 ⌘S 将直接覆盖",
   "viewer.edit.savedUpdate": "已更新 {name}",
   "viewer.edit.savedDownload": "已下载修改后的 HTML（当前浏览器不支持直接覆盖原文件）",
+  "viewer.edit.saveFailed": "保存失败，请重试",
   "viewer.edit.guide.movable": "拖动卡片调整位置 · 双击修改文字 · 点击改颜色 · ⌘S 保存",
   "viewer.edit.guide.locked": "双击修改文字 · 点击改颜色 · ⌘S 保存",
   "viewer.edit.keptInPage": "已保留到当前页 · 可直接导出图片，或重新进入「编辑」保存 HTML",

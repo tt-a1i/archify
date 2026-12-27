@@ -108,6 +108,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.errors = [];
     addEventListener('error', event => errors.push(event.message));
+    addEventListener('unhandledrejection', event => errors.push(String(event.reason)));
     window.alert = message => { throw new Error(message); };
     window.downloads = [];
     document.addEventListener('click', event => {
@@ -560,6 +561,35 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.match(reopened.suppressedTitle || '', /Gateway <v2>/);
     assert.equal(reopened.directEditReady, true);
     assert.deepEqual(reopened.errors, []);
+
+    // Reopened saved HTML: dragging again must compose with the baked edge plate transform instead of jumping back.
+    await key('E', shift);
+    const savedSqlPlate = await point(sql);
+    await drag(12, 8, alt, title);
+    const movedSqlPlate = await point(sql);
+    const reopenScale = await run("document.querySelector('.diagram-container > svg').getScreenCTM().a");
+    assert.ok(movedSqlPlate.x > savedSqlPlate.x + 2 * reopenScale, 'edge plate advances cumulatively from saved position');
+    assert.ok(movedSqlPlate.y > savedSqlPlate.y + 1 * reopenScale, 'edge plate keeps cumulative vertical offset');
+    assert.match(
+      await run(`document.querySelector('g[data-edge-id="api-sql"]').getAttribute('transform') || ''`),
+      /translate\([^)]+\)\s+translate\([^)]+\)/,
+      'reopened edge plate composes new transform with baked plateTransform',
+    );
+    // Save failure (non-AbortError) must not throw an unhandled rejection, must keep dirty state, and must notify the user.
+    await run(`window.showSaveFilePicker = async () => ({
+      name: 'direct-edit.html',
+      async createWritable() {
+        return {
+          async write() { throw new Error('disk full'); },
+          async close() {},
+        };
+      },
+    }); void 0`);
+    assert.equal(await run('Archify.directEdit.save()'), false);
+    assert.equal(await run('Archify.directEdit.isDirty()'), true, 'failed save preserves dirty state');
+    assert.match(await run("document.getElementById('direct-edit-status').textContent"), /Save failed/);
+    assert.deepEqual(await run('errors'), [], 'failed save produces no unhandled rejection');
+    await click('#edit-reset');
 
     // Tier 3 fallback download when showSaveFilePicker is absent + Done with unsaved edits keeps changes with toast.
     await open();

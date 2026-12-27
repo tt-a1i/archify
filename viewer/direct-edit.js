@@ -90,7 +90,10 @@
         });
         svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
           const node = nodes.get(toggle.dataset.treeToggle);
-          if (node) node.toggle = toggle;
+          if (node) {
+            node.toggle = toggle;
+            node.toggleTransform = toggle.getAttribute('transform');
+          }
         });
         svg.querySelectorAll('[data-edge-from][data-edge-to]').forEach(el => {
           // Paths and their plates can live in different painting layers.
@@ -426,7 +429,8 @@
         const from = edge.frame?.offset || endpoint(edge.from), to = endpoint(edge.to);
         const dx = round(from.dx + (to.dx - from.dx) * edge.anchor.dx);
         const dy = round(from.dy + (to.dy - from.dy) * edge.anchor.dy);
-        restore(edge.plate, 'transform', dx || dy ? 'translate(' + dx + ' ' + dy + ')' : edge.plateTransform);
+        const translate = 'translate(' + dx + ' ' + dy + ')';
+        restore(edge.plate, 'transform', dx || dy ? translate + (edge.plateTransform ? ' ' + edge.plateTransform : '') : edge.plateTransform);
       }
       function drawRoute(edge) {
         if (!edge.path) return;
@@ -471,7 +475,7 @@
         const offset = endpoint(node);
         const translate = 'translate(' + offset.dx + ', ' + offset.dy + ')';
         restore(node.el, 'transform', offset === origin ? node.transform : translate + (node.transform ? ' ' + node.transform : ''));
-        if (node.toggle) restore(node.toggle, 'transform', offset === origin ? null : translate);
+        if (node.toggle) restore(node.toggle, 'transform', offset === origin ? node.toggleTransform : translate + (node.toggleTransform ? ' ' + node.toggleTransform : ''));
       }
 
       function registerLabel(owner, key, text) {
@@ -1097,27 +1101,41 @@
           return false;
         }
       }
+      async function refreshPreviewToken() {
+        if (location.protocol !== 'http:' || (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost')) {
+          return null;
+        }
+        try {
+          const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
+          if (!response.ok) return null;
+          const text = await response.text();
+          const match = text.match(/<meta\s+name="archify-preview-save"\s+content="([^"]+)"/i);
+          if (!match) return null;
+          updatePreviewToken(match[1]);
+          return match[1];
+        } catch (_) {
+          return null;
+        }
+      }
       async function resolvePreviewToken() {
         if (previewToken) return previewToken;
         if (isPreviewFrame()) {
           previewToken = readPreviewMeta(window.top.document);
           if (previewToken) return previewToken;
         }
-        if (location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost') &&
-          location.pathname === '/artifact.html') {
-          try {
-            const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
-            if (response.ok) {
-              const text = await response.text();
-              const match = text.match(/<meta\s+name="archify-preview-save"\s+content="([^"]+)"/i);
-              if (match) {
-                previewToken = match[1];
-                return previewToken;
-              }
-            }
-          } catch (_) {}
-        }
+        if (location.pathname === '/artifact.html') return refreshPreviewToken();
         return null;
+      }
+      function postPreviewSave(htmlText, token) {
+        return fetch('/__archify/save', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-Archify-Save-Token': token,
+          },
+          body: htmlText,
+        });
       }
       function updatePreviewToken(next) {
         previewToken = next || null;
@@ -1305,16 +1323,18 @@
           const htmlText = buildSavedHtml();
           const token = await resolvePreviewToken();
           if (token) {
-            const response = await fetch('/__archify/save', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: {
-                'Content-Type': 'text/html; charset=utf-8',
-                'X-Archify-Save-Token': token,
-              },
-              body: htmlText,
-            });
-            if (!response.ok) throw new Error('Preview save failed (' + response.status + ')');
+            let response = await postPreviewSave(htmlText, token);
+            if (response.status === 403) {
+              previewToken = null;
+              const refreshed = await refreshPreviewToken();
+              if (refreshed && refreshed !== token) {
+                response = await postPreviewSave(htmlText, refreshed);
+              }
+            }
+            if (!response.ok) {
+              notify(message('saveFailed'), 3600);
+              return false;
+            }
             let data = null;
             try { data = await response.json(); } catch (_) {}
             if (data && data.nextToken) updatePreviewToken(data.nextToken);
@@ -1350,6 +1370,10 @@
               return true;
             } catch (err) {
               if (err && err.name === 'AbortError') return false;
+              if (!err || err.name !== 'SecurityError') {
+                notify(message('saveFailed'), 3600);
+                return false;
+              }
             }
           }
           const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
@@ -1364,6 +1388,9 @@
           markSaved();
           notify(message('savedDownload'), 3600);
           return true;
+        } catch (_) {
+          notify(message('saveFailed'), 3600);
+          return false;
         } finally {
           saving = false;
           if (active()) updateBar(false);

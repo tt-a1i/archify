@@ -449,6 +449,7 @@
   "viewer.edit.savedFirst": "Guardado en {name} · Pulsa ⌘S de nuevo para sobrescribir directamente",
   "viewer.edit.savedUpdate": "{name} actualizado",
   "viewer.edit.savedDownload": "HTML actualizado descargado (este navegador no puede sobrescribir el archivo original directamente)",
+  "viewer.edit.saveFailed": "Error al guardar — inténtalo de nuevo",
   "viewer.edit.guide.movable": "Arrastra tarjetas para moverlas · Doble clic para editar texto · Clic para cambiar el color · ⌘S para guardar",
   "viewer.edit.guide.locked": "Doble clic para editar texto · Clic para cambiar el color · ⌘S para guardar",
   "viewer.edit.keptInPage": "Conservado en esta página · Exporta una imagen ahora o vuelve a abrir Editar para guardar el HTML",

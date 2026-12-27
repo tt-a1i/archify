@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "تم الحفظ في {name} · اضغط ⌘S لاحقًا للاستبدال مباشرة",
   "viewer.edit.savedUpdate": "تم تحديث {name}",
   "viewer.edit.savedDownload": "تم تنزيل ملف HTML المعدَّل (لا يدعم هذا المتصفح استبدال الملف الأصلي مباشرة)",
+  "viewer.edit.saveFailed": "فشل الحفظ — يرجى المحاولة مرة أخرى",
   "viewer.edit.guide.movable": "اسحب البطاقات للتحريك · انقر مرتين لتعديل النص · انقر لتغيير اللون · ⌘S للحفظ",
   "viewer.edit.guide.locked": "انقر مرتين لتعديل النص · انقر لتغيير اللون · ⌘S للحفظ",
   "viewer.edit.keptInPage": "تم الإبقاء على التعديلات في هذه الصفحة · يمكنك تصدير صورة الآن أو إعادة فتح التحرير لحفظ HTML",

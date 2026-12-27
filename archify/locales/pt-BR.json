@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "Salvo em {name} · Pressione ⌘S novamente para sobrescrever diretamente",
   "viewer.edit.savedUpdate": "{name} atualizado",
   "viewer.edit.savedDownload": "HTML atualizado baixado (este navegador não suporta sobrescrever o arquivo original diretamente)",
+  "viewer.edit.saveFailed": "Falha ao salvar — tente novamente",
   "viewer.edit.guide.movable": "Arraste os cartões para mover · Clique duas vezes para editar texto · Clique para mudar a cor · ⌘S para salvar",
   "viewer.edit.guide.locked": "Clique duas vezes para editar texto · Clique para mudar a cor · ⌘S para salvar",
   "viewer.edit.keptInPage": "Mantido nesta página · Exporte uma imagem agora ou reabra Editar para salvar o HTML",

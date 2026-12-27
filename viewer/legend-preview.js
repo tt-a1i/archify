@@ -175,7 +175,7 @@
 
       if (decorate()) {
         legendBridge.addEventListener('pointerover', function (event) {
-          if (event.pointerType === 'touch' || (finePointerQuery && !finePointerQuery.matches)) return;
+          if (event.pointerType === 'touch' || (event.pointerType !== 'mouse' && finePointerQuery && !finePointerQuery.matches)) return;
           var entry = event.target.closest('[data-legend-kind]:not([data-legend-zero])');
           if (!entry || entry === activeEntry || (event.relatedTarget && entry.contains(event.relatedTarget))) return;
           preview(entry);

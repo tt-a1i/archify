@@ -387,6 +387,7 @@
   "viewer.edit.savedFirst": "Salvato in {name} · Premi di nuovo ⌘S per sovrascrivere direttamente",
   "viewer.edit.savedUpdate": "{name} aggiornato",
   "viewer.edit.savedDownload": "HTML aggiornato scaricato (questo browser non può sovrascrivere direttamente il file originale)",
+  "viewer.edit.saveFailed": "Salvataggio non riuscito — riprova",
   "viewer.edit.guide.movable": "Trascina le schede per spostarle · Doppio clic per modificare il testo · Clic per cambiare colore · ⌘S per salvare",
   "viewer.edit.guide.locked": "Doppio clic per modificare il testo · Clic per cambiare colore · ⌘S per salvare",
   "viewer.edit.keptInPage": "Mantenuto in questa pagina · Esporta subito un’immagine oppure riapri Modifica per salvare l’HTML",

@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "已儲存到 {name} · 後續按 ⌘S 將直接覆寫",
   "viewer.edit.savedUpdate": "已更新 {name}",
   "viewer.edit.savedDownload": "已下載修改後的 HTML（目前瀏覽器不支援直接覆寫原檔案）",
+  "viewer.edit.saveFailed": "儲存失敗，請重試",
   "viewer.edit.guide.movable": "拖曳卡片調整位置 · 雙擊修改文字 · 點擊改顏色 · ⌘S 儲存",
   "viewer.edit.guide.locked": "雙擊修改文字 · 點擊改顏色 · ⌘S 儲存",
   "viewer.edit.keptInPage": "已保留在目前頁面 · 可直接匯出圖片，或重新進入「編輯」儲存 HTML",

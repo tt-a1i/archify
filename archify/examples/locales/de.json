@@ -387,6 +387,7 @@
   "viewer.edit.savedFirst": "In {name} gespeichert · Erneutes ⌘S überschreibt direkt",
   "viewer.edit.savedUpdate": "{name} aktualisiert",
   "viewer.edit.savedDownload": "Geändertes HTML heruntergeladen (dieser Browser kann die Originaldatei nicht direkt überschreiben)",
+  "viewer.edit.saveFailed": "Speichern fehlgeschlagen — bitte erneut versuchen",
   "viewer.edit.guide.movable": "Karten zum Verschieben ziehen · Doppelklick für Text · Klick für Farbe · ⌘S zum Speichern",
   "viewer.edit.guide.locked": "Doppelklick für Text · Klick für Farbe · ⌘S zum Speichern",
   "viewer.edit.keptInPage": "Auf dieser Seite behalten · Jetzt als Bild exportieren oder „Bearbeiten“ erneut öffnen, um HTML zu speichern",

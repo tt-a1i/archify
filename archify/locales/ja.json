@@ -437,6 +437,7 @@
   "viewer.edit.savedFirst": "{name} に保存しました · 次回からは ⌘S で直接上書きします",
   "viewer.edit.savedUpdate": "{name} を更新しました",
   "viewer.edit.savedDownload": "編集した HTML をダウンロードしました（このブラウザは元ファイルの直接上書きに非対応です）",
+  "viewer.edit.saveFailed": "保存に失敗しました。もう一度お試しください",
   "viewer.edit.guide.movable": "カードをドラッグして移動 · ダブルクリックで文字を編集 · クリックで色を変更 · ⌘S で保存",
   "viewer.edit.guide.locked": "ダブルクリックで文字を編集 · クリックで色を変更 · ⌘S で保存",
   "viewer.edit.keptInPage": "このページに保持しました · そのまま画像を書き出すか、もう一度「編集」から HTML を保存できます",
