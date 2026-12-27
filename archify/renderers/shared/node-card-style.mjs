@@ -86,6 +86,8 @@ export const WORKFLOW_CRAFT_ATTR = 'data-workflow-craft=""';
 export function workflowCraftStyle() {
   const root = 'svg[data-node-ui][data-workflow-craft]';
   const modern = `${root}:is([data-preset="classic"], [data-preset="signal-flow"])`;
+  const blueprint = `${root}[data-preset="blueprint"]`;
+  const editorial = `${root}[data-preset="editorial"]`;
   const dark = `:is([data-theme="dark"] ${root}, ${root}[data-theme="dark"])`;
   const light = `:is([data-theme="light"] ${root}, ${root}[data-theme="light"])`;
   const darkModern = `:is([data-theme="dark"] ${modern}, ${modern}[data-theme="dark"])`;
@@ -95,11 +97,13 @@ export function workflowCraftStyle() {
           ${darkModern} { --frontend-stroke: #38bdf8; --cloud-stroke: #f59e0b; --security-stroke: #fb7185; --canvas-dot: rgba(148,163,184,0.09); }
           ${modern} .c-lane { fill: color-mix(in srgb, var(--lane-stroke) 8%, transparent); stroke: color-mix(in srgb, var(--lane-stroke) 86%, transparent); stroke-width: 1.1px; }
           ${lightModern} .c-lane { fill: color-mix(in srgb, var(--lane-stroke) 14%, var(--mask)); }
-          ${modern} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4.5%, transparent); stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.2px; }
-          ${lightModern} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4%, var(--mask)); }
-          ${modern} .wf-lane-pill { rx: 6px; fill: color-mix(in srgb, var(--lane-stroke) 28%, var(--mask)); stroke: color-mix(in srgb, var(--lane-stroke) 68%, var(--mask)); stroke-width: .9px; }
-          ${lightModern} .wf-lane-pill { fill: color-mix(in srgb, var(--lane-stroke) 18%, var(--mask)); }
-          ${modern} .wf-lane-pill-exception { fill: color-mix(in srgb, var(--security-stroke) 16%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 54%, var(--mask)); }
+          ${root} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4.5%, transparent); stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke)); stroke-dasharray: 5 4; stroke-width: 1.2px; }
+          ${light} .c-lane-exception { fill: color-mix(in srgb, var(--security-stroke) 4%, var(--mask)); }
+          ${root} .wf-lane-pill { rx: 6px; fill: color-mix(in srgb, var(--lane-stroke) 28%, var(--mask)); stroke: color-mix(in srgb, var(--lane-stroke) 68%, var(--mask)); stroke-width: .9px; }
+          ${light} .wf-lane-pill { fill: color-mix(in srgb, var(--lane-stroke) 18%, var(--mask)); }
+          ${root} .wf-lane-pill-exception { fill: color-mix(in srgb, var(--security-stroke) 16%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 54%, var(--mask)); }
+          ${blueprint} .wf-lane-pill { rx: 2px; }
+          ${editorial} .wf-lane-pill { rx: 3px; }
           ${darkModern} text.wf-lane-title { fill: #cbd5e1; }
           ${darkModern} text.wf-lane-title-exception { fill: #fda4af; }
 ${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > rect.c-${tone}:not(.c-mask) { fill: color-mix(in srgb, var(--${tone}-stroke) 11%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 78%, var(--mask)); stroke-width: 1.3px; }`).join('\n')}

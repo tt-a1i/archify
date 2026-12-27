@@ -132,7 +132,7 @@
       ]
     },
     "nodeTone": {
-      "description": "Optional visual palette override. Omit to use the type's default color. Does not change semantic type or legend grouping.",
+      "description": "Optional visual palette override. Omit to use the type's default color. Updates rendered card/icon palette and visual legend grouping while preserving semantic type (data-node-kind).",
       "enum": [
         "cyan",
         "emerald",

@@ -76,25 +76,27 @@ export function resolveLegend(config, catalog, presentKinds) {
 }
 
 export function resolveVisualLegend(config, catalog, items, { visualKindOf = (item) => item.type } = {}) {
-  const semanticCounts = new Map();
   const visualCounts = new Map();
+  const mismatchedKinds = new Set();
   for (const item of items || []) {
-    if (item?.type) semanticCounts.set(item.type, (semanticCounts.get(item.type) || 0) + 1);
+    const semantic = item?.type;
     const visual = visualKindOf(item);
     if (visual) visualCounts.set(visual, (visualCounts.get(visual) || 0) + 1);
+    if (semantic && visual && semantic !== visual) {
+      mismatchedKinds.add(semantic);
+      mismatchedKinds.add(visual);
+    }
   }
   const entries = resolveLegend(config, catalog, new Set(visualCounts.keys()));
   return entries.map((entry) => {
-    const visualCount = visualCounts.get(entry.kind) || 0;
-    const semanticCount = semanticCounts.get(entry.kind) || 0;
-    if (visualCount === semanticCount) return entry;
+    if (!mismatchedKinds.has(entry.kind)) return entry;
     // Tone overrides decouple rendered palette color from semantic data-node-kind.
-    // Emit the exact visual card count statically so the legend swatch and count
-    // stay honest without conflicting with the viewer's data-node-kind lens.
+    // Emit the exact visual card count statically whenever set membership differs
+    // (including equal-count tone swaps) so legend swatches and hover highlights never lie.
     return {
       ...entry,
       interactive: false,
-      staticCount: visualCount,
+      staticCount: visualCounts.get(entry.kind) || 0,
     };
   });
 }

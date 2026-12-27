@@ -555,6 +555,20 @@ test('component tone decouples visual color from semantic type while keeping leg
   assert.match(cloudLegend, /CLI workers/, 'amber legend swatch uses custom label');
   assert.match(cloudLegend, /data-legend-static-count="2"/, 'amber legend swatch reflects 2 rendered amber cards');
   assert.match(svg, /data-composition-frame-kind="region"[^>]*data-frame-tone="cloud"/, 'region frame respects majority amber tone');
+
+  // Equal-count tone swaps still disable interactive data-node-kind hover so
+  // legend swatches never highlight the wrong colored cards.
+  const swapped = diagram([
+    { id: 'svc', type: 'backend', tone: 'amber', icon: 'server', label: 'Local CLI', sublabel: 'Subprocess', row: 0, col: 0 },
+    { id: 'fn', type: 'cloud', tone: 'emerald', icon: 'cloud', label: 'Edge Fn', sublabel: 'Serverless', row: 0, col: 1 },
+  ], [{ from: 'svc', to: 'fn', label: 'Invoke' }]);
+  const swappedPlan = compileArchitecture(swapped);
+  swappedPlan.validateArchitecture();
+  const swappedSvg = swappedPlan.renderSvg();
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="backend" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.match(swappedSvg, /<g data-legend-semantic-kind="cloud" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="backend"/);
+  assert.doesNotMatch(swappedSvg, /data-legend-kind="cloud"/);
 });
 
 test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {

@@ -2371,6 +2371,7 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   assert.match(svg, /class="c-lane c-lane-exception"/);
   assert.doesNotMatch(svg, /data-composition-frame-kind="exception-lane"/, 'EX lane uses one clean dashed frame');
   assert.match(svg, /class="wf-lane-pill wf-lane-pill-exception"/);
+  assert.match(svg, /svg\[data-node-ui\]\[data-workflow-craft\] \.wf-lane-pill \{/, 'lane header pill fill applies across all visual presets');
   assert.match(svg, /rx="10" class="c-frontend"/);
   assert.doesNotMatch(svg, /data-sigil-anchor=""/);
   assert.doesNotMatch(svg, /marker-start="url\(#edge-port-/);
@@ -2420,6 +2421,32 @@ test('workflow craft widens vertical counterflow tracks to 28px for clear error/
   const retEdge = receipt.edges.find(e => e.from === 'hold' && e.to === 'summarize');
   assert.ok(errEdge && retEdge);
   assert.equal(Math.abs(errEdge.points[0][0] - retEdge.points[0][0]), 28);
+});
+
+test('workflow craft single-column vertical stacks reserve full 72px card height and >=28px gap', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Vertical Craft Stack', locale: 'en', quality_profile: 'showcase', output: 'vertical-craft.html' },
+    lanes: [{ id: 'pipe', label: 'Pipeline' }],
+    mainPath: ['s1', 's2', 's3'],
+    nodes: [
+      { id: 's1', lane: 'pipe', col: 0, type: 'frontend', icon: 'clock', label: 'Start', sublabel: 'Trigger run' },
+      { id: 's2', lane: 'pipe', col: 0, type: 'backend', icon: 'filter', label: 'Verify', sublabel: 'Check policy' },
+      { id: 's3', lane: 'pipe', col: 0, type: 'database', icon: 'database', label: 'Commit', sublabel: 'Write state' },
+    ],
+    edges: [
+      { id: 'e1', from: 's1', to: 's2', label: 'Submit', role: 'main', variant: 'emphasis' },
+      { id: 'e2', from: 's2', to: 's3', label: 'Approved', role: 'main', variant: 'emphasis' },
+    ],
+  };
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  const byId = new Map(receipt.nodes.map(n => [n.id, n]));
+  const gap1 = byId.get('s2').y - (byId.get('s1').y + byId.get('s1').height);
+  const gap2 = byId.get('s3').y - (byId.get('s2').y + byId.get('s2').height);
+  assert.equal(byId.get('s1').height, 72);
+  assert.ok(gap1 >= 28, `expected >=28px vertical stack gap between s1 and s2, got ${gap1}`);
+  assert.ok(gap2 >= 28, `expected >=28px vertical stack gap between s2 and s3, got ${gap2}`);
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

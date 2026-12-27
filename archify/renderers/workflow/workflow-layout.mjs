@@ -142,13 +142,14 @@ export function workflowEdgeStrokeWidth(edge) {
   return edge.width || (edge.variant === 'emphasis' ? 1.8 : 1.4);
 }
 
-export function automaticStackGap(edge) {
-  const arrowheadLength = ARROWHEAD_BACK_LENGTH * workflowEdgeStrokeWidth(edge);
+export function automaticStackGap(edge, craft = false) {
+  const strokeWidth = craft && edge.variant === 'emphasis' ? 2.15 : workflowEdgeStrokeWidth(edge);
+  const arrowheadLength = ARROWHEAD_BACK_LENGTH * strokeWidth;
   const visibleStem = HARD_ROUTE_RHYTHM.endpoint + 1; // Leave room for the source box stroke.
   if (!edge.label) return Math.max(HARD_ROUTE_RHYTHM.direct, Math.ceil(arrowheadLength + visibleStem));
   // A midpoint label mask covers more of the incoming shaft than the
   // outgoing shaft. Keep both the incoming stem and the complete arrowhead.
-  const { y, height } = edgeCaptionBox(edge, [0, 0]);
+  const { y, height } = craft ? workflowEdgeCaptionBox(edge, [0, 0], { craft: true }) : edgeCaptionBox(edge, [0, 0]);
   return Math.ceil(2 * Math.max(visibleStem - y, height + y + arrowheadLength + 2));
 }
 
@@ -187,15 +188,15 @@ export function singleColumnChain(workflow, byId = new Map(workflow.nodes.map(no
   return ordered.length === stages.length && id === undefined ? { nodes: ordered, next, exits } : null;
 }
 
-function singleColumnOffsets(chain) {
+function singleColumnOffsets(chain, craft = false) {
   if (!chain) return null;
   const { nodes, next } = chain;
   if (nodes.every(node => node.yOffset === undefined)) {
     let bottom = 0;
     const centers = nodes.map((node, index) => {
       const incoming = index > 0 ? next.get(nodes[index - 1].id) : null;
-      const top = bottom + (incoming ? automaticStackGap(incoming) : 0);
-      const height = authoredNodeHeight(node);
+      const top = bottom + (incoming ? automaticStackGap(incoming, craft) : 0);
+      const height = authoredNodeHeight(node, craft);
       bottom = top + height;
       return top + height / 2;
     });
@@ -208,7 +209,7 @@ function singleColumnOffsets(chain) {
   let top = Infinity;
   let bottom = -Infinity;
   for (const [index, node] of nodes.entries()) {
-    const halfHeight = authoredNodeHeight(node) / 2;
+    const halfHeight = authoredNodeHeight(node, craft) / 2;
     top = Math.min(top, centers[index] - halfHeight);
     bottom = Math.max(bottom, centers[index] + halfHeight);
   }
@@ -795,7 +796,7 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
     || preservesWorkflowAbsoluteGeometry(workflow)
     || layoutFeedback.keepLaneTitleShift) return false;
   const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
-  const offsets = singleColumnOffsets(singleColumnChain(workflow, nodesById));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow, nodesById), usesWorkflowCraft(workflow));
   const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
   return asArray(workflow.edges).some((edge) => (
     !(Array.isArray(edge.via) || edge.channelX !== undefined)
@@ -1035,7 +1036,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const nodes = asArray(workflow.nodes);
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const chain = singleColumnChain(workflow, nodesById);
-  const nodeOffsets = singleColumnOffsets(chain);
+  const nodeOffsets = singleColumnOffsets(chain, craft);
   const stackExits = chain?.exits ?? [];
   const canPackFirstColumn = Boolean(nodeOffsets) && !stackExits.length && nodes[0].col === 0
     && !asArray(workflow.phases).length
@@ -1043,8 +1044,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     && !workflow.edges.some(edge => {
       if (!edge.label) return false;
       const centerDistance = nodeOffsets.get(edge.to) - nodeOffsets.get(edge.from);
-      const combinedHalfHeights = (authoredNodeHeight(nodesById.get(edge.from))
-        + authoredNodeHeight(nodesById.get(edge.to))) / 2;
+      const combinedHalfHeights = (authoredNodeHeight(nodesById.get(edge.from), craft)
+        + authoredNodeHeight(nodesById.get(edge.to), craft)) / 2;
       // Keep the established width when a short authored gap needs space for
       // a detour and its label outside the stack.
       return centerDistance - combinedHalfHeights + 0.0001 < HARD_ROUTE_RHYTHM.direct;
