@@ -3,7 +3,7 @@ import { normalizeCardDot, throwDiagnosticError } from './diagnostics.mjs';
 
 const DIAGRAM_TYPES_WITH_CARDS = new Set([
   'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle',
-  'erd', 'class', 'tree', 'timeline', 'waterfall',
+  'erd', 'class', 'tree', 'timeline', 'waterfall', 'canvas',
 ]);
 
 // "/nodes/3/label" reads much better as "/nodes/3 (id: "router") /label" for the

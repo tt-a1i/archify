@@ -598,5 +598,7 @@
   "viewer.nav.back": "뒤로",
   "viewer.nav.back.title": "상위 다이어그램으로 돌아가기",
   "viewer.tooltips.label": "호버 툴팁",
-  "viewer.tooltips.toggle": "호버 툴팁 전환"
+  "viewer.tooltips.toggle": "호버 툴팁 전환",
+  "diagram.description.canvas": "Archify에서 생성한 개방형 시맨틱 SVG 캔버스 다이어그램입니다.",
+  "viewer.export.excalidraw.unsupportedCanvas": "Open Canvas 다이어그램은 Excalidraw 내보내기를 지원하지 않습니다. 대신 SVG 또는 PNG로 내보내세요."
 }

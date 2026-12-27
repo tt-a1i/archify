@@ -113,7 +113,7 @@ html[data-preset="classic"] .diagram-container > svg [data-node-id] {
   transition: opacity 0.18s ease, fill-opacity 0.18s ease, stroke-opacity 0.18s ease,
               filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg:not([data-diagram-type="canvas"]) [data-node-id]:hover {
   transform: translateY(-1.5px);
 }
 
@@ -277,7 +277,7 @@ svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"],
 svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) [data-node-id] {
   transition: opacity 0.18s ease, filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]):not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]):not([data-motion="still"]) .diagram-container > svg:not([data-diagram-type="canvas"]) [data-node-id]:hover {
   transform: translateY(-1.5px);
 }
 
@@ -1006,3 +1006,18 @@ svg[data-preset="editorial"] [data-route-step],
 svg[data-preset="editorial"] .route-probe-flow,
 svg[data-preset="editorial"] .route-journey-flow { filter: none; }
 
+
+/* Open Canvas draws free geometry right to the bottom edge of its viewBox.
+   Reserve the navigation dock rail in CSS from first paint so headless
+   screenshots, slow frames, and no-JS views never paint the dock over SVG text. */
+.diagram-container:has(> svg[data-diagram-type="canvas"]) {
+  --archify-nav-reserve: 56px;
+}
+html[data-embed="true"] .diagram-container:has(> svg[data-diagram-type="canvas"]) {
+  --archify-nav-reserve: 0px;
+}
+@media print {
+  .diagram-container:has(> svg[data-diagram-type="canvas"]) {
+    --archify-nav-reserve: 0px;
+  }
+}

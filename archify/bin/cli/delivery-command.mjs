@@ -85,6 +85,13 @@ function parseDeliveryArguments(args, capabilities) {
     supportedFixes: ['use: archify deliver <type> <input.json> [output.html] [options]'],
   });
   const renderer = rendererPath(type);
+  if (type === 'canvas' && repoArgs.repoRoot) {
+    rejectCliArgument('--repo-root is not supported for canvas diagrams.', {
+      code: 'cli/unsupported-option',
+      subject: { command: 'deliver', option: '--repo-root', type },
+      supportedFixes: ['remove --repo-root for canvas, or use a native diagram type for repository evidence'],
+    });
+  }
   return { qualityArgs, repoArgs, writingArgs, json, open, noUpdateNotice, type, input, requestedOutput, renderer };
 }
 

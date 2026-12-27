@@ -22,7 +22,7 @@
         "minLength": 1,
         "maxLength": 400
       },
-      "maxProperties": 600
+      "maxProperties": 700
     },
     "animation": {
       "enum": [

@@ -70,7 +70,7 @@ export {
 } from '../shared/desktop-readability.mjs';
 
 export { createSpatialGrid } from '../shared/spatial-grid.mjs';
-export { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../shared/diagram-types.mjs';
+export { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES, SVG_DIAGRAM_TYPES } from '../shared/diagram-types.mjs';
 export { NODE_COLLECTIONS } from '../shared/node-collections.mjs';
 export { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 export { gridLayout, resolveComponentPos } from '../architecture/grid.mjs';

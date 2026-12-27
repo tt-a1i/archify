@@ -8,8 +8,8 @@ import { ChromeVisualBrowser, findChrome } from '../bin/visual-check.mjs';
 import { withoutCardMessage, withoutCardRepairs } from '../renderers/shared/diagnostics.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 import {
-  EXPORT_TYPES as NATIVE_EXPORT_TYPES,
   SvgExportError,
   exportOutputPaths as resolveExportOutputPaths,
   renderDiagramHtml,
@@ -36,7 +36,7 @@ import { compileStorySvg, createCompiledStoryTheme } from './story-svg.mjs';
 import { BAKE_PRESETS, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
 import { buildStory, draftStory, readStoryView, scanStory } from './tool.mjs';
 
-const EXPORT_TYPES = new Set(NATIVE_EXPORT_TYPES);
+const EXPORT_TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 const LEGACY_ACTIONS = new Set(['scan', 'draft', 'attach']);
 const CHOREO_ACTIONS = new Set(['validate', 'svg', 'stage', 'video', 'pptx']);
 const PPTX_USAGE = 'archify story pptx <story.json|choreography.json> <output.pptx> [--theme light|dark] [--preset name] [--repo-root path] [--json]\n'

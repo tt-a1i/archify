@@ -598,5 +598,7 @@
   "viewer.nav.back": "กลับ",
   "viewer.nav.back.title": "กลับไปยังไดอะแกรมหลัก",
   "viewer.tooltips.label": "คำแนะนำเมื่อวางเมาส์",
-  "viewer.tooltips.toggle": "สลับคำแนะนำเมื่อวางเมาส์"
+  "viewer.tooltips.toggle": "สลับคำแนะนำเมื่อวางเมาส์",
+  "diagram.description.canvas": "แผนภาพแคนวาส SVG เชิงความหมายแบบเปิดที่สร้างโดย Archify",
+  "viewer.export.excalidraw.unsupportedCanvas": "แผนภาพ Open Canvas ไม่รองรับการส่งออกเป็น Excalidraw โปรดส่งออกเป็น SVG หรือ PNG แทน"
 }

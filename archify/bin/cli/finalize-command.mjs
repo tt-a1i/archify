@@ -114,6 +114,13 @@ async function commandFinalize(rawArgs, cliPath) {
     supportedFixes: ['use: archify finalize <type> <input.json> <output.html> [options]'],
   });
   rendererPath(type);
+  if (type === 'canvas' && repoArgs.repoRoot) {
+    rejectCliArgument('--repo-root is not supported for canvas diagrams.', {
+      code: 'cli/unsupported-option',
+      subject: { command: 'finalize', option: '--repo-root', type },
+      supportedFixes: ['remove --repo-root for canvas, or use a native diagram type for repository evidence'],
+    });
+  }
 
   let runFinalize;
   try {

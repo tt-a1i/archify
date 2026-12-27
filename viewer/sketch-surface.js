@@ -275,6 +275,7 @@
       function applyToSvg(svg, preset, theme) {
         if (!svg) return;
         teardown(svg);
+        if (svg.getAttribute('data-diagram-type') === 'canvas') return;
         if (!isHandDrawn(preset)) return;
 
         var cfg = CONFIGS[preset];

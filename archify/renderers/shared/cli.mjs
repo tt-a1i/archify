@@ -20,7 +20,7 @@ import {
 } from './atomic-output.mjs';
 import { registerLocale, localeDiagnostics } from './i18n.mjs';
 import { prepareDiagramBrandMarks } from './brand-marks.mjs';
-import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
+import { SVG_DIAGRAM_TYPES } from './diagram-types.mjs';
 import {
   collectExplanations,
   collectPayloads,
@@ -136,7 +136,7 @@ export async function loadDiagramWithBrandMarks(options) {
   return loaded;
 }
 
-const START_TYPES = new Set(NATIVE_DIAGRAM_TYPES);
+const START_TYPES = new Set(SVG_DIAGRAM_TYPES);
 
 function isFilesystemError(error) {
   return typeof error?.code === 'string'
@@ -255,7 +255,7 @@ function stageRenderedHtml(outputPath, html, mode) {
   throw error;
 }
 
-export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null }) {
+export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sourceEvidence = null, diagram = null, canvasSourceMap = null }) {
   return applyTemplate(template, {
     title: meta.title,
     subtitle: meta.subtitle,
@@ -269,6 +269,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
     sourceEvidence,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
+    canvasSourceMap,
   });
 }
 

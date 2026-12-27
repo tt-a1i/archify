@@ -21,6 +21,7 @@ const examples = [
   ['class', 'payments.class.json', 'types'],
   ['timeline', 'payment-incident.timeline.json', 'events'],
   ['waterfall', 'checkout-request.waterfall.json', 'spans'],
+  ['canvas', 'radial.canvas.json', null],
   ['explainer', 'delivery.explainer.json', 'panels'],
 ];
 
@@ -65,6 +66,14 @@ function assertDiagram(output, document, collection) {
   assert.equal(viewBox?.length, 4, 'SVG must have a usable viewBox');
   assert.ok(viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0);
   const contents = descendants(svg);
+  if (document.diagram_type === 'canvas') {
+    assert.equal(attribute(svg, 'data-diagram-type'), 'canvas');
+    const nodes = contents.filter((entry) => attribute(entry, 'data-node-id'));
+    const edges = contents.filter((entry) => attribute(entry, 'data-edge-from') && attribute(entry, 'data-edge-to'));
+    assert.ok(nodes.length > 0, 'canvas SVG must preserve semantic nodes');
+    assert.ok(edges.length > 0, 'canvas SVG must preserve semantic edges');
+    return;
+  }
   for (const item of document[collection]) {
     const node = contents.find((entry) => attribute(entry, 'data-node-id') === item.id);
     assert.ok(node, `SVG is missing authored ${document.diagram_type} node ${item.id}`);

@@ -27,7 +27,7 @@ test('the native node collections match the schemas and serve all three readers'
   for (const file of fs.readdirSync(schemas).filter(name => name.endsWith('.schema.json'))) {
     const schema = readJson(schemas, file);
     const family = schema.properties?.diagram_type?.const;
-    if (!family || family === 'explainer') continue;
+    if (!family || family === 'explainer' || family === 'canvas') continue;
     // The required node array is the one whose items carry IDs and source references.
     const collections = schema.required.filter(key => {
       const fields = schema.properties[key].items?.properties;

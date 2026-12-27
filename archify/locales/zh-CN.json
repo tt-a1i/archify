@@ -598,5 +598,7 @@
   "viewer.nav.back": "返回",
   "viewer.nav.back.title": "返回父级图",
   "viewer.tooltips.label": "悬停提示",
-  "viewer.tooltips.toggle": "切换悬停提示"
+  "viewer.tooltips.toggle": "切换悬停提示",
+  "diagram.description.canvas": "由 Archify 生成的开放语义 SVG 画布图。",
+  "viewer.export.excalidraw.unsupportedCanvas": "开放画布图不支持导出为 Excalidraw，请改用 SVG 或 PNG 导出。"
 }

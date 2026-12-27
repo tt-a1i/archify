@@ -3,7 +3,8 @@
     Archify.directEdit = (function () {
       const html = document.documentElement;
       const svg = document.querySelector('.diagram-container > svg');
-      const fixedLayout = svg.matches('[data-sequence-column-fit], [data-timeline-ui], [data-waterfall-ui]');
+      const canvasMode = svg.matches('[data-diagram-type="canvas"]');
+      const fixedLayout = canvasMode || svg.matches('[data-sequence-column-fit], [data-timeline-ui], [data-waterfall-ui]');
       const byId = id => document.getElementById(id);
       const message = name => viewerText('viewer.edit.' + name);
       const button = byId('btn-direct-edit');
@@ -74,17 +75,27 @@
       function hasRoute(edge) { return edge?.path && Array.isArray(edge.points); }
       function indexDiagram() {
         svg.querySelectorAll('g[data-node-id]').forEach(el => {
-          const card = el.querySelector(':scope > rect[data-animate="node"], :scope > rect[class*="c-"]:not(.c-mask)');
-          const tone = tones.find(name => card?.classList.contains('c-' + name));
+          const card = canvasMode ? null : el.querySelector(':scope > rect[data-animate="node"], :scope > rect[class*="c-"]:not(.c-mask)');
+          const tone = canvasMode ? undefined : tones.find(name => card?.classList.contains('c-' + name));
           const node = {
             id: el.dataset.nodeId, el, card: card || el, transform: el.getAttribute('transform'),
             links: [], base: { ...origin, ...(tone && { tone }) }
           };
           nodes.set(node.id, node);
-          registerLabel(node, 'label', el.querySelector(':scope > text[data-node-label]'));
-          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]:not([data-node-step])'));
-          if (!node.sublabel && !el.hasAttribute('data-node-sublabel')) prepareSecondLine(node);
+          const primaryLabel = el.querySelector(':scope > text[data-node-label]');
+          if (!canvasMode || (primaryLabel && !primaryLabel.querySelector('tspan'))) {
+            registerLabel(node, 'label', primaryLabel);
+          }
+          if (!canvasMode) {
+            registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]:not([data-node-step])'));
+            if (!node.sublabel && !el.hasAttribute('data-node-sublabel')) prepareSecondLine(node);
+          }
         });
+        if (canvasMode) {
+          for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
+          draftKey = storageKey();
+          return;
+        }
         svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
           const node = nodes.get(toggle.dataset.treeToggle);
           if (node) node.toggle = toggle;

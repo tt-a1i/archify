@@ -172,6 +172,7 @@ const SOURCE_EVIDENCE_PLACEHOLDER = '    <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->';
 const I18N_PLACEHOLDER = '    <!-- ARCHIFY:I18N_DATA -->';
 const EXPLANATIONS_PLACEHOLDER = '    <!-- ARCHIFY:EXPLANATIONS_DATA -->';
 const PAYLOADS_PLACEHOLDER = '    <!-- ARCHIFY:PAYLOADS_DATA -->';
+const CANVAS_SOURCE_MAP_PLACEHOLDER = '    <!-- ARCHIFY:CANVAS_SOURCE_MAP_DATA -->';
 
 function serializeScriptJson(value) {
   return JSON.stringify(value)
@@ -200,6 +201,7 @@ export function applyTemplate(template, {
   sourceEvidence = null,
   explanations = null,
   payloads = null,
+  canvasSourceMap = null,
 }) {
   if (!SVG_SLOT_RE.test(template)) {
     throw new Error('applyTemplate: template missing ARCHIFY:SVG_SLOT sentinel');
@@ -248,6 +250,7 @@ export function applyTemplate(template, {
   const sourceEvidenceJson = serializeScriptJson(sourceEvidence);
   const explanationsJson = serializeScriptJson(hasExplanations ? explanations : null);
   const payloadsJson = serializeScriptJson(hasPayloads ? payloads : null);
+  const canvasSourceMapJson = canvasSourceMap ? serializeScriptJson(canvasSourceMap) : null;
   const resolvedLocale = resolveLocale(locale);
   const i18nJson = serializeScriptJson({ locale: resolvedLocale, messages: viewerCatalog(resolvedLocale) });
   const renderedSubtitle = typeof subtitle === 'string' && subtitle.trim()
@@ -281,6 +284,9 @@ export function applyTemplate(template, {
       : '')
     .replace(PAYLOADS_PLACEHOLDER, () => hasPayloads
       ? `    <script id="archify-payloads-data" type="application/json">${payloadsJson}</script>`
+      : '')
+    .replace(CANVAS_SOURCE_MAP_PLACEHOLDER, () => canvasSourceMapJson
+      ? `    <script id="archify-canvas-source-map" type="application/json">${canvasSourceMapJson}</script>`
       : '');
 }
 

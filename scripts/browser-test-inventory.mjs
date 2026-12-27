@@ -63,6 +63,7 @@ export const browserTestFiles = [
   'code-analysis-browser.test.mjs',
   'explainer-browser.test.mjs',
   'explainer-embeds-browser.test.mjs',
+  'canvas-browser.test.mjs',
   'bottom-node-index-browser.test.mjs',
   'update-notice-browser.test.mjs',
   'code-analysis-boundary-browser.test.mjs',

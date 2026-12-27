@@ -11,7 +11,12 @@ export const NATIVE_DIAGRAM_TYPES = Object.freeze([
   'waterfall',
 ]);
 
-export const ALL_DIAGRAM_TYPES = Object.freeze([
+export const SVG_DIAGRAM_TYPES = Object.freeze([
   ...NATIVE_DIAGRAM_TYPES,
+  'canvas',
+]);
+
+export const ALL_DIAGRAM_TYPES = Object.freeze([
+  ...SVG_DIAGRAM_TYPES,
   'explainer',
 ]);

@@ -76,7 +76,7 @@ ${commands.join('\n')}
   (finalize --out-dir relocates browser-check and default finalize receipts; HTML and its delivery receipt stay at the requested output path)
 
 Types:
-  architecture, workflow, sequence, dataflow, lifecycle, erd, tree, class, timeline, waterfall, explainer
+  architecture, workflow, sequence, dataflow, lifecycle, erd, tree, class, timeline, waterfall, canvas, explainer
   Repository draft and inspect --question accept the ten native diagram types.
   Use inspect architecture <input.json> to inspect an existing layout.
   For layout JSON outside architecture, use validate <native-type> <input.json> --layout-json.

@@ -36,11 +36,20 @@ export async function commandExport(args, exportExcalidraw) {
     } else positional.push(arg);
   }
   const { EXPORT_TYPES, exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
-  const artifact = excalidraw && positional.length === 2 && !EXPORT_TYPES.includes(positional[0]);
+  const { NATIVE_DIAGRAM_TYPES } = await import('../../renderers/shared/diagram-types.mjs');
+  const typeList = excalidraw ? NATIVE_DIAGRAM_TYPES : EXPORT_TYPES;
+  const artifact = excalidraw && positional.length === 2 && !typeList.includes(positional[0]) && positional[0] !== 'canvas';
   const [type, source, target] = artifact ? [undefined, ...positional] : positional;
   if ((!artifact && !type) || !source || !target || positional.length > 3) {
     const expected = excalidraw ? '<type> <input.json> <output.excalidraw> or <artifact.html> <output.excalidraw>' : '<type> <input.json> <output.svg|stem>';
     rejectCliArgument(`${command} expects ${expected}.\n\n${usage()}`, { code: 'cli/invalid-arguments', subject: { command } });
+  }
+  if (type === 'canvas' && repoArgs.repoRoot) {
+    rejectCliArgument('--repo-root is not supported for canvas diagrams.', {
+      code: 'cli/unsupported-option',
+      subject: { command, option: '--repo-root', type },
+      supportedFixes: ['remove --repo-root for canvas'],
+    });
   }
   const input = path.resolve(cliCwd(), source);
   const output = path.resolve(cliCwd(), target);

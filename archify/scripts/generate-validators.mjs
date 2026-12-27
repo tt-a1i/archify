@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const schemasDir = path.join(root, 'schemas');
 const outputDir = path.join(root, 'renderers/shared');
-const otherTypes = ['workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall', 'explainer', 'storyChoreography', 'prPack'];
+const otherTypes = ['workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall', 'canvas', 'explainer', 'storyChoreography', 'prPack'];
 // Export names must be identifiers; hyphenated schema files map through here.
 const SCHEMA_FILES = { storyChoreography: 'story-choreography', prPack: 'pr-pack' };
 

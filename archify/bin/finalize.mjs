@@ -184,6 +184,35 @@ function validBrowserEvidence(receipt) {
       && print.every(row => row?.ok === true && widths.includes(row.width))
       && widths.every(width => print.some(row => row.width === width));
   }
+  if (receipt.family === 'canvas') {
+    const allViewports = [
+      ...VISUAL_CHECK_VIEWPORTS.map((viewport) => ({ ...viewport, theme: 'light' })),
+      ...CAPTURE_VIEWPORTS.map((viewport) => ({ ...viewport, theme: 'dark' })),
+    ];
+    const withRequestedTheme = (entries) => Array.isArray(entries)
+      ? entries.map((entry) => ({ ...entry, requestedTheme: entry?.requestedTheme || entry?.theme }))
+      : [];
+    const validCanvasGeom = (entry) => {
+      const geom = entry?.canvasGeometry;
+      if (!isReceiptObject(geom)) return false;
+      if (geom.status !== 'checked' && geom.status !== 'not-applicable') return false;
+      if (geom.unverifiedRequiredTextCount !== 0) return false;
+      const checks = geom.checks;
+      if (!isReceiptObject(checks)) return false;
+      return ['clipping', 'overlap', 'bounds', 'readability', 'contrast']
+        .every((key) => checks[key] === 'pass' || checks[key] === 'not-applicable');
+    };
+    return exactViewportCoverage(withRequestedTheme(receipt.containment?.viewports), allViewports, (entry) => entry.ok === true)
+      && exactViewportCoverage(withRequestedTheme(receipt.readability?.viewports), allViewports, (entry) => (
+        entry.ok === true && entry.readabilityOk === true && validCanvasGeom(entry)
+      ))
+      && exactViewportCoverage(withRequestedTheme(receipt.viewerChrome?.viewports), allViewports, (entry) => (
+        entry.ok === true && entry.viewerChromeOk === true
+      ))
+      && exactViewportCoverage(receipt.themeStates?.viewports, allViewports, (entry, expected) => (
+        entry.ok === true && entry.requestedTheme === expected.theme && entry.resolvedTheme === expected.theme
+      ));
+  }
   return exactViewportCoverage(receipt.containment?.viewports, VISUAL_CHECK_VIEWPORTS, (entry) => (
     entry.theme === 'light' && entry.ok === true
   ))
@@ -347,9 +376,13 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
     }
     return null;
   }
-  if (stage === 'browser-check' && ((type === 'explainer') !== (receipt.family === 'explainer'))) {
-    return { code: 'finalize/browser-family-mismatch', severity: 'error', message: 'Browser evidence covers a different artifact family.',
-      subject: {stage, artifact: output}, evidence: {expectedType:type, actualFamily:receipt.family}, supportedFixes:['Rerun browser-check for the delivered artifact.'] };
+  if (stage === 'browser-check') {
+    const expectedFamily = type === 'explainer' ? 'explainer' : type === 'canvas' ? 'canvas' : 'native';
+    const actualFamily = receipt.family === 'explainer' ? 'explainer' : receipt.family === 'canvas' ? 'canvas' : 'native';
+    if (expectedFamily !== actualFamily) {
+      return { code: 'finalize/browser-family-mismatch', severity: 'error', message: 'Browser evidence covers a different artifact family.',
+        subject: {stage, artifact: output}, evidence: {expectedType:type, actualFamily}, supportedFixes:['Rerun browser-check for the delivered artifact.'] };
+    }
   }
   if (stage === 'check' && deliveryValidation?.checkCount !== receipt.checks.length) {
     return {

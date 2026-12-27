@@ -80,13 +80,14 @@ async function commandDoctor() {
     ['Core template', 'assets/template.html'],
     ['Shared artifact runtime',
       'shared/markdown.mjs', 'shared/diagram-markup.mjs', 'shared/github-artifacts.mjs', 'shared/vendor/html-parser.mjs',
-      'renderers/shared/svg-output.mjs', 'renderers/shared/check-html.mjs', 'renderers/shared/native-output-check.mjs'],
+      'renderers/shared/svg-output.mjs', 'renderers/shared/svg-policy.mjs', 'renderers/shared/check-html.mjs', 'renderers/shared/native-output-check.mjs',
+      'renderers/canvas/sanitize.mjs', 'renderers/canvas/check-canvas.mjs'],
     ['MCP server', 'mcp/server.mjs'],
     ['PR changes audit runtime',
       'bin/cli/changes-command.mjs', 'pr/preflight.mjs', 'pr/checks-touched.mjs', 'pr/errors.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],
     ['Visual-check runtime',
-      'bin/visual-check.mjs', 'bin/visual-check-browser.mjs', 'bin/visual-check-constants.mjs',
+      'bin/visual-check.mjs', 'bin/visual-check-browser.mjs', 'bin/visual-check-canvas.mjs', 'bin/visual-check-constants.mjs',
       'bin/visual-check-diagnostics.mjs', 'bin/visual-check-failure.mjs', 'bin/visual-check-metrics.mjs',
       'bin/visual-check-observation.mjs', 'bin/visual-check-paths.mjs', 'bin/visual-check-run.mjs',
       'bin/visual-check-state.mjs', 'bin/visual-check-transaction.mjs'],
@@ -98,7 +99,7 @@ async function commandDoctor() {
     ['Portable path contract runtime', 'renderers/shared/portable-path.mjs'],
     ['Scenario recipe guide', 'recipes/scenarios.mjs'],
     ['Progressive authoring references',
-      'references/authoring-contract.md', 'references/viewer-runtime.md', 'references/delivery-contract.md'],
+      'references/authoring-contract.md', 'references/viewer-runtime.md', 'references/delivery-contract.md', 'references/open-canvas.md'],
     ['Architecture compare runtime and proof fixtures', 'delta/architecture-delta.mjs',
       'examples/checkout-platform.base.architecture.json', 'examples/checkout-platform.head.architecture.json'],
   ];
@@ -118,9 +119,11 @@ async function commandDoctor() {
     class: 'payments.class.json',
     timeline: 'payment-incident.timeline.json',
     waterfall: 'checkout-request.waterfall.json',
+    canvas: 'radial.canvas.json',
     explainer: 'delivery.explainer.json',
   };
-  const expectedNativeTypes = Object.keys(examples).filter((type) => type !== 'explainer');
+  const expectedNativeTypes = Object.keys(examples).filter((type) => type !== 'explainer' && type !== 'canvas');
+  const expectedSvgTypes = Object.keys(examples).filter((type) => type !== 'explainer');
   const expectedAllTypes = Object.keys(examples);
 
   // Verify the example renderer and its target manifest syntax/contents.
@@ -197,7 +200,7 @@ async function commandDoctor() {
     }
   }
 
-  // Verify the shared diagram type registry exports the expected 10 native and 11 total types.
+  // Verify the shared diagram type registry exports the expected 10 native, 11 svg, and 12 total types.
   const diagramTypesFile = path.join(skillRoot, 'renderers/shared/diagram-types.mjs');
   if (!fs.existsSync(diagramTypesFile)) {
     recordMissingPath(diagramTypesFile);
@@ -206,13 +209,16 @@ async function commandDoctor() {
     try {
       const typesModule = await import(`${pathToFileURL(diagramTypesFile).href}?doctor=${Date.now()}`);
       const native = typesModule.NATIVE_DIAGRAM_TYPES;
+      const svgTypes = typesModule.SVG_DIAGRAM_TYPES;
       const all = typesModule.ALL_DIAGRAM_TYPES;
       const hasExactSet = (actual, expected) => Array.isArray(actual)
         && actual.length === expected.length
         && new Set(actual).size === expected.length
         && expected.every((item) => actual.includes(item));
-      if (!hasExactSet(native, expectedNativeTypes) || !hasExactSet(all, expectedAllTypes)) {
-        throw new Error('diagram type registry does not match the expected 10 native / 11 total types');
+      if (!hasExactSet(native, expectedNativeTypes)
+        || !hasExactSet(svgTypes, expectedSvgTypes)
+        || !hasExactSet(all, expectedAllTypes)) {
+        throw new Error('diagram type registry does not match the expected 10 native / 11 svg / 12 total types');
       }
       checks.push({ label: 'Shared diagram type registry', ok: true, missing: 0 });
     } catch (error) {

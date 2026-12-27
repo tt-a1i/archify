@@ -9,7 +9,8 @@ import { publishOutputAtomically } from '../../renderers/shared/cli.mjs';
 import { identity, matchesCheckout } from '../investigation/snapshot.mjs';
 import { coverage, inspect } from '../investigation/inspect.mjs';
 import { compileAnswers } from '../investigation/answers.mjs';
-import { cliConsole, cliCwd, cliEnv, setCliExitCode, skillRoot, TYPES } from './runtime.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../../renderers/shared/diagram-types.mjs';
+import { cliConsole, cliCwd, cliEnv, setCliExitCode, skillRoot } from './runtime.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const absolute = name => path.resolve(cliCwd(), name);
@@ -23,7 +24,7 @@ function sessionDirectory(outDir, type) {
   return directory(absolute('.archify'), type);
 }
 const evidenceOnly = ['sequence', 'dataflow', 'lifecycle'];
-const types = [...TYPES].filter(type => type !== 'explainer');
+const types = [...NATIVE_DIAGRAM_TYPES];
 
 function options(command, args) {
   const result = { cover: [], resolve: [] };
