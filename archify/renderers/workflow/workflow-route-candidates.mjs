@@ -7,8 +7,9 @@ import {
 } from '../shared/geometry.mjs';
 import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP,
-  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT, hardRouteSegmentMinimum,
-  recoveryPortSpacing, workflowLabelWidth, workflowLaneInset,
+  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT,
+  WORKFLOW_CRAFT_EDGE_ASCENT, WORKFLOW_CRAFT_EDGE_HEIGHT,
+  hardRouteSegmentMinimum, recoveryPortSpacing, workflowEdgeCaptionBox, workflowEdgeStrokeWidth, workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
@@ -301,9 +302,12 @@ export function createWorkflowRouteCandidates(scene, {
     return routingEdge;
   }
 
+  const craft = Boolean(layout.craft);
+  const edgeLabelH = craft ? WORKFLOW_CRAFT_EDGE_HEIGHT : EDGE_LABEL_HEIGHT;
+  const edgeLabelAscent = craft ? WORKFLOW_CRAFT_EDGE_ASCENT : EDGE_LABEL_ASCENT;
   function captionBox(edge, point) {
     // A fixed-v1 labelAt pins the original single-line mask to this baseline.
-    return edgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt });
+    return workflowEdgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt, craft });
   }
 
   function candidateLabelRect(edge, points) {
@@ -1391,6 +1395,19 @@ export function createWorkflowRouteCandidates(scene, {
     if (parallel) {
       addParallelTracks(rawCandidates, edge, from, to, start, end, fromSide, toSide, topY, bottomY);
     }
+    if (craft && from.col === to.col && from.lane !== to.lane && independentAutomaticRoute(edge)) {
+      const span = Math.abs(scene.laneIndex.get(from.lane) - scene.laneIndex.get(to.lane));
+      if (edge.role === 'return' || (edge.role !== 'error' && span <= 3)) {
+        const colLeft = Math.min(from.x, to.x);
+        const colRight = Math.max(from.x + from.width, to.x + to.width);
+        for (const offset of [interior, 2 * interior]) {
+          rawCandidates.push(
+            { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, colLeft - offset) },
+            { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, colRight + offset) },
+          );
+        }
+      }
+    }
     const entry = nodes.get(layoutFeedback.joinProbe?.returns?.get(from.id));
     if (entry && from.lane === to.lane && fromSide === 'top' && toSide === 'top') {
       rawCandidates.push({ family: 'top-corridor',
@@ -1521,15 +1538,15 @@ export function createWorkflowRouteCandidates(scene, {
     const middle = points.length / 2;
     const [x, y1] = points[middle - 1], [x2, y2] = points[middle];
     if (x !== x2 || (x > from.x && x < from.x + from.width)) return false;
-    const half = workflowLabelWidth(edge.label, edge) / 2;
+    const half = workflowLabelWidth(edge.label, edge, true, craft) / 2;
     const side = Math.sign(x - from.cx);
     const offset = side * (half + 8);
     const gap = y2 > y1 ? from.y + from.height + HARD_ROUTE_RHYTHM.interior : from.y - HARD_ROUTE_RHYTHM.interior;
-    const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
+    const baseline = edgeLabelAscent - edgeLabelH / 2;
     for (const [lx, cy] of [[x + offset, (y1 + y2) / 2], [x - offset, gap]]) {
       // Leave the source's centre port open for a later direct continuation.
       if ((lx - from.cx) * side < half + 4) continue;
-      if (cy - EDGE_LABEL_HEIGHT / 2 < Math.min(y1, y2) + 6 || cy + EDGE_LABEL_HEIGHT / 2 > Math.max(y1, y2) - 6
+      if (cy - edgeLabelH / 2 < Math.min(y1, y2) + 6 || cy + edgeLabelH / 2 > Math.max(y1, y2) - 6
         || lx - half < 8 || lx + half > layout.laneX + layout.laneW - 8) continue;
       candidateLabels.set(points, [lx, cy + baseline]);
       if (fits()) return true;
@@ -1545,10 +1562,10 @@ export function createWorkflowRouteCandidates(scene, {
     const [x1, y1] = points[segment], [x2, y2] = points[segment + 1];
     if (y1 === y2) {
       const gap = 6;
-      const y = offset > 0 ? y1 + EDGE_LABEL_ASCENT + gap : y1 - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT) - gap;
+      const y = offset > 0 ? y1 + edgeLabelAscent + gap : y1 - (edgeLabelH - edgeLabelAscent) - gap;
       candidateLabels.set(points, [(x1 + x2) / 2, y]);
     } else {
-      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge) / 2 + 8);
+      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge, true, craft) / 2 + 8);
       candidateLabels.set(points, [x, (y1 + y2) / 2]);
     }
   }
@@ -1587,11 +1604,11 @@ export function createWorkflowRouteCandidates(scene, {
   function singleLaneChange(edge, [start, first, , , last, end], { fromSide, toSide }) {
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     const x = (start[0] + end[0]) / 2;
-    if (edge.label && workflowLabelWidth(edge.label, edge) + 8 > Math.abs(end[0] - start[0])) return null;
+    if (edge.label && workflowLabelWidth(edge.label, edge, true, craft) + 8 > Math.abs(end[0] - start[0])) return null;
     for (const y of [first[1], last[1]]) {
       const points = [start, [start[0], y], [end[0], y], end];
-      const above = y - EDGE_LABEL_HEIGHT + EDGE_LABEL_ASCENT - 8;
-      const below = y + EDGE_LABEL_ASCENT + 8;
+      const above = y - edgeLabelH + edgeLabelAscent - 8;
+      const below = y + edgeLabelAscent + 8;
       const positions = y < (start[1] + end[1]) / 2 ? [below, above] : [above, below];
       for (const baseline of edge.label ? positions : [null]) {
         if (edge.label) candidateLabels.set(points, [x, baseline]);
@@ -1602,10 +1619,18 @@ export function createWorkflowRouteCandidates(scene, {
   }
 
   function directLabelPoint(edge, points) {
-    const preferred = labelPoint(edge, points);
+    let preferred = labelPoint(edge, points);
+    if (craft && !edge.labelAt && points[0][1] === points[1][1]) {
+      const dir = Math.sign(points[1][0] - points[0][0]);
+      const arrowShift = dir * Math.max(0, Math.ceil((9 * workflowEdgeStrokeWidth(edge) - 10) / 2));
+      preferred = [
+        (points[0][0] + points[1][0]) / 2 - arrowShift + (edge.labelDx || 0),
+        points[0][1] + (edgeLabelAscent - edgeLabelH / 2) + (edge.labelDy || 0),
+      ];
+    }
     if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
       || points[0][1] !== points[1][1]) return preferred;
-    const width = workflowLabelWidth(edge.label, edge);
+    const width = workflowLabelWidth(edge.label, edge, true, craft);
     const room = (Math.abs(points[1][0] - points[0][0]) - width) / 2 - 8;
     if (room < TRACK_PITCH_PX) return preferred;
     const [cx, y] = preferred;
@@ -1614,8 +1639,8 @@ export function createWorkflowRouteCandidates(scene, {
       // The overlap check adds 4px. Reserve the remaining 4px of the
       // preferred 8px clearance before comparing against bent alternatives.
       const rect = {
-        x: x - width / 2 - 4, y: y - EDGE_LABEL_ASCENT - 4,
-        width: width + 8, height: EDGE_LABEL_HEIGHT + 8,
+        x: x - width / 2 - 4, y: y - edgeLabelAscent - 4,
+        width: width + 8, height: edgeLabelH + 8,
       };
       if (!routeClearsPlacedLabels(edge, points, rect) || !routeLabelClearsNodes(rect)
         || !routeClearsSceneLabelObstacles(points, rect)) continue;
@@ -1675,8 +1700,8 @@ export function createWorkflowRouteCandidates(scene, {
         if (incoming.length && incoming.every(value => value < x)) labelSide = 1;
         else if (incoming.length && incoming.every(value => value > x)) labelSide = -1;
       }
-      return [x + labelSide * (workflowLabelWidth(edge.label, edge) / 2 + 8),
-        (points[0][1] + points[1][1]) / 2];
+      return [x + labelSide * (workflowLabelWidth(edge.label, edge, true, craft) / 2 + 8),
+        (points[0][1] + points[1][1]) / 2 + (craft ? edgeLabelAscent - edgeLabelH / 2 + 2 : 0)];
     }
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment) && points.length === 2) {
       return directLabelPoint(edge, points);
@@ -1698,7 +1723,8 @@ export function createWorkflowRouteCandidates(scene, {
     ));
     const pointOn = (labelSegment) => {
       const point = labelPoint({ ...edge, labelSegment }, points);
-      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
+      if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += craft ? 10 + (edgeLabelAscent - edgeLabelH / 2) : 10;
+      else if (craft) point[1] += 10 + (edgeLabelAscent - edgeLabelH / 2);
       else if (layout.automaticSpacing && !layout.columnFrames && nodes.get(edge.from).lane === nodes.get(edge.to).lane) {
         // On a skip above the row, leave room for both the frame and
         // pill strokes while keeping the mask at least 4px off its line.

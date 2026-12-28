@@ -1,8 +1,9 @@
 import { sideChannels, pairedChannels, refineTracks } from '../shared/side-channels.mjs';
+import { textUnits } from '../shared/utils.mjs';
 import { stationLines } from '../shared/wrapped-lines.mjs';
 import { rankWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import {
-  INLINE_LABEL_INSET, LANE_LABEL_GAP, SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, measureChannelCard, measureSemanticCard,
+  INLINE_LABEL_INSET, LANE_LABEL_GAP, SUBLABEL_CANVAS_LIMIT, laneHeaderText, measureChannelCard, measureSemanticCard,
   shiftLaneRanks, workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 
@@ -11,6 +12,13 @@ export function channelStation(edge, units) {
   const height = 14 + 11 * Math.max(0, parts.length - 1);
   const measured = Math.ceil(Math.max(0, ...parts.map(line => workflowLabelWidth(line, edge, false)))) + 8;
   return { parts, height, width: Math.max(measured, height * 2, parts.length > 1 ? 96 : 0) };
+}
+
+// Folded and rescue layouts use the original caption allowance to position
+// their rails. Sizing these tracks from the Showcase pill moves automatic cards.
+export function channelHeadingReserve(lanes, first = 0) {
+  const units = lanes.map((lane, index) => textUnits(laneHeaderText(lane, index)));
+  return Math.ceil(Math.max(...units.slice(first)) * 5.6) + 20;
 }
 
 // A vertical rail crosses the heading of each lane it enters. Reserve
@@ -24,8 +32,8 @@ export function leftChannelExtent({ nodes, lanes }, channels, extent) {
     }
   }
   if (!distance) return extent;
-  const heading = Math.max(...lanes.map(laneHeaderWidth).slice(1));
-  return Math.max(extent, distance + 14 + Math.ceil(heading) + LANE_LABEL_GAP);
+  const heading = channelHeadingReserve(lanes, 1);
+  return Math.max(extent, distance + 14 + heading + LANE_LABEL_GAP);
 }
 
 // After folding, logical ranks no longer determine horizontal positions.
@@ -65,7 +73,7 @@ export function laneChannels(workflow, layout, paired = false, stepped = false) 
     track.distance += track.sign < 0 ? offset : run - offset;
   }
   const content = extents[0] + cardWidth + run + extents[1];
-  const header = Math.max(0, Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) - content);
+  const header = Math.max(0, channelHeadingReserve(workflow.lanes) - content);
   const center = layout.laneX + header + extents[0] + cardWidth / 2;
   layout.laneW = header + content;
   layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
@@ -99,7 +107,7 @@ export function wrapLaneRanks(workflow, layout, limit) {
   const labelGap = Math.max(72, ...workflow.edges.map(edge => workflowLabelWidth(edge.label, edge) + 40));
   const maximumGap = limit === 3 ? 112 : layout.automaticSpacing ? 92 : 72;
   const pitch = width + Math.min(labelGap, maximumGap);
-  const left = layout.laneX + Math.max(...workflow.lanes.map(laneHeaderWidth)) + 36 + width / 2;
+  const left = layout.laneX + channelHeadingReserve(workflow.lanes) + 36 + width / 2;
   layout.colXs = layout.colXs.map((_, rank) => left + (Math.floor(rank / columns) % 2 ? columns - 1 - rank % columns : rank % columns) * pitch);
   layout.laneW = left + (columns - 1) * pitch + width / 2 + 40 - layout.laneX;
   layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
@@ -276,7 +284,7 @@ export function laneGrid(workflow, layout, mode, exitColumns) {
   const size = columns || compact || mode === 'staggered' ? 1 : native ? RUN_SIZE : 2;
   const rows = gridRows(workflow, size, key);
   const width = Math.max(...workflow.nodes.map(n => n.width));
-  const header = Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) + 24;
+  const header = channelHeadingReserve(workflow.lanes) + 24;
   const start = layout.laneX;
   let centers, gap;
   if (key) {

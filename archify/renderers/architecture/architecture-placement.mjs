@@ -92,7 +92,8 @@ export function createPlacementPasses({
 }) {
   const { components } = state;
   const { canRoute, pathFor, routePlacement, makeRouter } = routing;
-  const { automaticPositions, placementInput, sizedComponents, measureComponent } = measurements;
+  const { grid, automaticPositions, placementInput, sizedComponents, measureComponent } = measurements;
+  const adaptiveGrid = Boolean(grid?.columns);
   const {
     resolveConnectionComposition, finishAutomaticLabels, routeArrowheads, drawnLabelProblems,
   } = sceneTools;
@@ -636,7 +637,7 @@ export function createPlacementPasses({
         if (slots && !slots.length) return false;
         const requiresSlot = slots ? rect => slots.some(slot => labelFitsShaft(rect, slot)) : undefined;
         const labels = blocked ? before.labels.map((rect, i) => i === index
-          ? { ...rect, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, next.points)) } : rect) : before.labels;
+          ? { ...rect, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, next.points), { spacious: adaptiveGrid }) } : rect) : before.labels;
         const candidate = finishAutomaticLabels({ ...before, labels, routes, arrowheads }, true, blocked ? {
           canMove: rect => rect.relation === label.relation, sideOnly: true, requiresSlot,
         } : undefined);
@@ -735,7 +736,7 @@ export function createPlacementPasses({
         if (protectedEndpoints.has(route.relationIndex)) protectedEndpoints.set(route.relationIndex, endpointLabelZones(route));
       }
       const labels = current.labels.map(label => updates.has(label.relation)
-        ? { ...label, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, updates.get(label.relation).routed.points)) }
+        ? { ...label, ...connectionLabelBoxAt(label.relation, labelPoint(label.relation, updates.get(label.relation).routed.points), { spacious: adaptiveGrid }) }
         : label);
       const proposed = { ...current, routes, labels, titles, arrowheads, protectedEndpoints };
       const candidate = changes.some(({ conn }) => conn.label) ? finishAutomaticLabels(proposed, true, {
@@ -769,7 +770,7 @@ export function createPlacementPasses({
     }
     if (!tryIncidentRepairs) {
       sceneRouter.simplifyFinishedRoutes(initial.viewBox, borders, (conn, routed, sides, clearsFrame) =>
-        acceptRoutes([{ conn, routed, sides }], clearsFrame));
+        acceptRoutes([{ conn, routed, sides }], clearsFrame), undefined, undefined, { repeat: !auto });
       const labelsByRelation = new Map(current.labels.map(label => [label.relation, label]));
       for (const route of current.routes) {
         if (route.points.length !== 2) continue;
@@ -791,9 +792,13 @@ export function createPlacementPasses({
       }
       routeBounds[1] = Math.min(routeBounds[1], bottom);
     }
-    sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, {
+    const repaired = sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, {
       tryIncidentRepairs, checkBypasses: tryIncidentRepairs && inferredStructure,
     });
+    if (repaired && (!auto || tryIncidentRepairs)) {
+      sceneRouter.simplifyFinishedRoutes(current.viewBox, borders, (conn, routed, sides, clearsFrame) =>
+        acceptRoutes([{ conn, routed, sides }], clearsFrame), undefined, entry => entry.points.length >= 4, { repeat: true });
+    }
     return tryIncidentRepairs && inferredStructure ? improveCaptions(current, boxes, borders) : current;
   }
 

@@ -101,12 +101,11 @@ html[data-preset="blueprint"] .diagram-guide { border-radius: 0.28rem; }
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
 }
-.diagram-guide-action[data-guide-action="route"] { --guide-accent: var(--backend-stroke); }
 .diagram-guide-action[data-guide-action="map"] { --guide-accent: var(--database-stroke); }
-.diagram-guide-action[data-guide-action="lens"] { --guide-accent: var(--messagebus-stroke); }
 
 .diagram-guide-action[data-guide-action="present"] {
   --guide-accent: var(--cloud-stroke);
+  grid-column: 1 / -1;
 }
 .diagram-guide-action:hover,
 .diagram-guide-action:focus-visible {

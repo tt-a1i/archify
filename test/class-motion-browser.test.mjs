@@ -58,26 +58,17 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
     Archify.intentTrace.show('card_gateway');
     const intent = document.querySelector('.intent-trace-flow').getAttribute('d');
     Archify.intentTrace.clear();
-    Archify.semanticLens.select('class');
-    const lens = [...document.querySelectorAll('.semantic-lens-flow')].some(path => path.getAttribute('d') === semantic);
-    Archify.semanticLens.clear();
-    Archify.routeProbe.begin(); Archify.routeProbe.choose('card_gateway'); Archify.routeProbe.choose('payment_gateway');
-    const route = document.querySelector('.route-probe-flow').getAttribute('d');
-    Archify.routeProbe.selectJourneyIndex(1);
-    const journey = document.querySelector('.route-journey-flow').getAttribute('d');
     const motion = measure(semantic);
     return { visual, semantic, visualEnds: measure(visual).ends, semanticEnds: motion.ends, semanticLength: motion.length,
-      token: token.querySelector('animateMotion').getAttribute('path'), pulse, animatedToken, intent, lens, route, journey,
+      token: token.querySelector('animateMotion').getAttribute('path'), pulse, animatedToken, intent,
       original: edge.getAttribute('d'), marker: edge.getAttribute('marker-start') };
   })()`);
   assert.notEqual(result.visual, result.semantic);
   assert.deepEqual(result.visualEnds, [...result.semanticEnds].reverse());
-  for (const mode of ['token', 'animatedToken', 'pulse', 'intent', 'route', 'journey']) assert.equal(result[mode], result.semantic, mode);
-  assert.equal(result.lens, true);
+  for (const mode of ['token', 'animatedToken', 'pulse', 'intent']) assert.equal(result[mode], result.semantic, mode);
   assert.equal(result.original, result.visual);
   assert.equal(result.marker, 'url(#cl-triangle-start)');
   const recording = await run(`(async () => {
-    Archify.routeProbe.clear();
     const original = SVGGeometryElement.prototype.getPointAtLength;
     const samples = [];
     SVGGeometryElement.prototype.getPointAtLength = function (distance) {

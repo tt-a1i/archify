@@ -6,7 +6,7 @@ import { detailGuidance, textBudgets } from './text-budgets.mjs';
 // Native examples can contain pins. Use the checklist for fresh drafts.
 const examples = {
   architecture: 'web-app-grid',
-  workflow: 'agent-tool-call',
+  workflow: 'tool-approval',
   sequence: 'cache-miss-request',
   dataflow: 'product-analytics',
   lifecycle: 'deployment-release',
@@ -87,7 +87,7 @@ const advancedFields = new Set(`
   pos size pad origin gapX gapY cellW cellH entityW headerH rowH nodeW nodeMaxW typeW typeMaxW
   via channelX channelY labelAt labelDx labelDy labelSegment fromSide toSide route bias width height
   yOffset viewBox column_fit subtitle animation visual_preset legend feedback_links return views
-  parentHref translations engineering_profile href drilldowns brand icon change emphasis previousType
+  parentHref translations engineering_profile href drilldowns brand icon tone change emphasis previousType
   base_revision semanticChecks
 `.trim().split(/\s+/));
 
@@ -95,7 +95,31 @@ function bounds(min, max) {
   return min == null && max == null ? '' : `[${min ?? ''}..${max ?? ''}]`;
 }
 
-function schemaSummary({ schema, definitions }) {
+// The field index describes what to write on a first pass. The complete
+// schema returned by --json still accepts older layouts and supplied pins.
+function firstDraftFields({ type, schema }) {
+  if (type !== 'architecture' && type !== 'workflow') return schema;
+  const draft = structuredClone(schema);
+  const fields = draft.properties;
+  if (type === 'architecture') {
+    draft.required.push('layout');
+    fields.layout.properties.mode = { const: 'grid' };
+    fields.components.items.required.push('row', 'col');
+    fields.components.items.properties.col.maximum = fields.layout.properties.cols.maximum - 1;
+  } else {
+    fields.schema_version = { const: 2 };
+    delete fields.layout;
+    delete fields.phases.items.properties.nodeIds;
+    fields.phases.items.required.push('fromCol', 'toCol');
+    fields.nodes.items.required.push('col');
+    fields.nodes.items.properties.col.maximum = fields.phases.items.properties.toCol.maximum;
+  }
+  return draft;
+}
+
+function schemaSummary(guide) {
+  const { type, definitions } = guide;
+  const schema = firstDraftFields(guide);
   // Queue each referenced shape once, including references inside other definitions.
   const used = new Map();
   function shape(node, defs) {
@@ -111,7 +135,7 @@ function schemaSummary({ schema, definitions }) {
       const fields = [];
       for (const [key, child] of Object.entries(node.properties)) {
         const required = node.required?.includes(key);
-        if (!required && advancedFields.has(key)) continue;
+        if (!required && advancedFields.has(key) && !(key === 'icon' && (type === 'architecture' || type === 'workflow')) && !(key === 'tone' && type === 'architecture')) continue;
         const value = shape(child, defs);
         if (value || required) fields.push(`${key}${required ? '' : '?'}: ${value || 'object'}`);
       }
@@ -130,7 +154,7 @@ function schemaSummary({ schema, definitions }) {
     return node.type + bounds(node.minimum, node.maximum) + (node.multipleOf ? ` step ${node.multipleOf}` : '');
   }
   const lines = [
-    'Core fields (? optional unless conditional, | alternatives, [min..max] value/length/count)',
+    'Core fields for fresh native drafts (? optional unless conditional, | alternatives, [min..max] value/length/count)',
     shape(schema, schema.$defs),
   ];
   for (const [name, defs] of used) {
@@ -145,14 +169,14 @@ function firstDraft({ instructions, type }) {
   const core = instructions.split(/^## |^### Deployment ownership$/m, 1)[0].trimEnd();
   const notes = [core];
   if (type === 'architecture') notes.push('For deployment ownership and README diagrams see references/authoring-defaults.md#architecture.');
-  if (type === 'workflow') notes.push('Without layout, nodes require col (0..5) and phases require fromCol/toCol. Edge condition is accepted in all workflow modes; only auto v2 requires phases[].nodeIds instead of fromCol/toCol and omits groups.');
   if (type === 'erd') notes.push('For identifying: false, omit variant or use dashed.');
   return [
     ...notes,
-    `Use fresh IDs and the reader’s language. Set meta.locale (bundled: ${SUPPORTED_LOCALES.join(', ')}), meta.output (portable relative .html) and meta.quality_profile (default showcase). Space CJK and ASCII apart. Count CJK as two text units.`,
+    `Use fresh IDs and the reader’s language. Set meta.locale (bundled: ${SUPPORTED_LOCALES.join(', ')}). Space CJK and ASCII apart. Count CJK as two text units.`,
     'Preserve supplied geometry. Otherwise omit pixel pins, sizes, routing and canvas overrides. Omit animation, presets and subtitle unless requested. Override the legend only if needed for meaning.',
     'Trace default behavior, guards, bypasses and errors to the caller’s outcome. Show directions and conditions on canvas. A card alone cannot qualify an otherwise unconditional arrow. Never delete meaningful edge labels for spacing. At 1440px aim for 7.5px text or larger (6px floor) with no horizontal overflow.',
-    'Pin meta.repository to a credential-free URL and 40-character revision for repository diagrams. Give each primary element 1–3 inspected sources (relative path, line, optional verified end_line). Use citations on relationships, no sources on cards. Run finalize directly on complete JSON, adding --repo-root for repositories.',
+    'For repository diagrams use sources on primary elements and citations on relationships. Keep 1–3 inspected references per array, including after edits. Never cite cards. For compact patches follow the evidence book and run build. The session supplies repository, output and quality.',
+    'For full native JSON set meta.output (portable relative .html) and meta.quality_profile (default showcase). For repositories pin meta.repository to a credential-free URL and 40-character revision, citing relative path, line and optional verified end_line. Run finalize directly, adding --repo-root for repositories.',
   ].join('\n\n');
 }
 
