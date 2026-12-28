@@ -28,7 +28,6 @@
       var upstreamCount = document.getElementById('focus-reach-upstream-count');
       var downstreamCount = document.getElementById('focus-reach-downstream-count');
       var relationshipList = document.getElementById('relationship-lens-list');
-      var routeBtn = document.getElementById('btn-focus-route');
       var copyBtn = document.getElementById('btn-focus-copy');
       var explainBtn = document.getElementById('btn-focus-explain');
       var explanationFace = document.getElementById('focus-explanation');
@@ -619,33 +618,7 @@
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
-      // One read-only preview for keyboard and pointer exploration. The
-      // selected claim remains scrollable in the passport after activation.
-      var detailPreview;
-      function previewDetail(element) {
-        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail') || element.getAttribute('aria-description'));
-        if (!value) {
-          if (detailPreview) detailPreview.hidden = true;
-          return;
-        }
-        if (!detailPreview) {
-          detailPreview = document.createElement('div');
-          detailPreview.className = 'claim-preview';
-          detailPreview.setAttribute('aria-hidden', 'true');
-          document.body.appendChild(detailPreview);
-        }
-        detailPreview.textContent = value;
-        detailPreview.hidden = false;
-      }
       if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
-        ['pointerover', 'focusin'].forEach(function (event) {
-          svg.addEventListener(event, function (e) {
-            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
-          });
-        });
-        ['pointerout', 'focusout'].forEach(function (event) {
-          svg.addEventListener(event, function () { previewDetail(null); });
-        });
         nodes().forEach(function (node) {
           if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
         });
@@ -680,22 +653,11 @@
         if (rawKind === 'external' || rawKind === 'neutral' || rawKind === 'node') return 'external';
         return 'default';
       }
-      function hasOutgoingRoute(id) {
-        return edges().some(function (edge) {
-          var from = edge.getAttribute('data-edge-from');
-          var to = edge.getAttribute('data-edge-to');
-          return from === id && to && to !== id;
-        });
-      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
         chip.setAttribute('data-focus-tone', resolveNodeTone(node));
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
-        if (routeBtn) {
-          var hasRouteProbe = !!document.getElementById('route-probe') && html.getAttribute('data-embed') !== 'true';
-          routeBtn.hidden = !(hasRouteProbe && hasOutgoingRoute(id));
-        }
         showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
@@ -1165,7 +1127,6 @@
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
-        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -1215,7 +1176,6 @@
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
-        if (button.hasAttribute('aria-description')) previewDetail(button);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -1229,9 +1189,7 @@
         return html.getAttribute('data-embed') === 'true' ||
           html.getAttribute('data-guide-open') === 'true' ||
           container.classList.contains('is-panning') ||
-          (activeIds.length > 0 && !pinnedRelationshipKey) ||
-          svg.hasAttribute('data-route-picking') ||
-          svg.hasAttribute('data-route-active');
+          (activeIds.length > 0 && !pinnedRelationshipKey);
       }
       function scheduleDirectRelationshipPreview(target) {
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
@@ -1289,7 +1247,6 @@
         });
         revealPinnedRelationship(record);
         renderPayload(record);
-        previewDetail(null);
         showClaim(null, record.edge);
         var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
         renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
@@ -1769,7 +1726,6 @@
         edges().forEach(function (edge) { edge.removeAttribute('data-focus-match'); });
         closeExplanation({ restoreFocus: false });
         if (explainBtn) explainBtn.hidden = true;
-        if (routeBtn) routeBtn.hidden = true;
         chip.removeAttribute('data-focus-tone');
         chip.hidden = true;
         label.textContent = '';
@@ -1824,9 +1780,6 @@
       function setMany(ids, options) {
         options = options || {};
         if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
-        if (options.preserveRoute !== true && Archify.routeProbe && typeof Archify.routeProbe.clear === 'function') {
-          Archify.routeProbe.clear({ updateUrl: false, restoreFocus: false });
-        }
         var nodeList = nodes();
         var byId = Object.create(null);
         nodeList.forEach(function (node) { byId[node.getAttribute('data-node-id')] = node; });
@@ -1974,13 +1927,6 @@
       });
       moveBtn.addEventListener('keydown', moveLensWithKeyboard);
       clearBtn.addEventListener('click', function () { clear({ restoreFocus: true }); });
-      if (routeBtn) {
-        routeBtn.addEventListener('click', function () {
-          if (activeIds.length === 1 && Archify.routeProbe && typeof Archify.routeProbe.startFrom === 'function') {
-            Archify.routeProbe.startFrom(activeIds[0]);
-          }
-        });
-      }
       copyBtn.addEventListener('click', copyFocusLink);
       if (explainBtn) explainBtn.addEventListener('click', function (event) { event.stopPropagation(); toggleExplanation(); });
       if (explanationBack) {

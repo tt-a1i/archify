@@ -619,23 +619,7 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
     await snapshot('hidden-call-fixture');
   });
 
-  await t.test('actual Route, Finder and Radar callers retain camera ownership', async () => {
-    await load('trace');
-    const route = await run(`(() => {
-      Archify.motionGovernor.resume();
-      Archify.routeProbe.begin({ source: 'users' });
-      Archify.routeProbe.choose('db');
-      const played = Archify.routeProbe.playJourney();
-      const before = Archify.routeProbe.result();
-      Archify.view.zoomIn();
-      const after = Archify.routeProbe.result();
-      return { played, before, after };
-    })()`);
-    assert.equal(route.played, true); assert.equal(route.before.playing, true); assert.equal(route.after.playing, false);
-    assert.deepEqual(route.after.nodes, route.before.nodes);
-    assert.equal(route.after.journey, route.before.journey);
-    await stable();
-    await snapshot('route-takeover');
+  await t.test('actual Finder and Radar callers retain camera ownership', async () => {
     await load('architecture', { height: 600 });
     await run(`Archify.finder.select('api')`);
     await stable();

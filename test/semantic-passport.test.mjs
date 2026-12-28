@@ -108,7 +108,7 @@ test('Relationship Lens renders one Semantic Passport and copyable stable focus 
   const html = render('workflow', CASES.workflow);
   assert.doesNotMatch(html, /class="relationship-lens-eyebrow"/);
   assert.match(html, /class="inspector-tone-dot"/);
-  assert.match(html, /id="btn-focus-route"[^>]+aria-label="Trace path from here"/);
+  assert.doesNotMatch(html, /id="btn-focus-route"/);
   assert.match(html, /id="focus-detail" hidden/);
   assert.match(html, /id="focus-kind" data-passport="kind"/);
   assert.match(html, /id="focus-context" data-passport="context" hidden/);

@@ -106,7 +106,6 @@
       function blocked() {
         return !svg || html.getAttribute('data-present') === 'true' || html.hasAttribute('data-direct-edit') ||
           svg.hasAttribute('data-focus-active') || svg.hasAttribute('data-intent-trace-active') ||
-          svg.hasAttribute('data-route-picking') || svg.hasAttribute('data-route-active') ||
           svg.hasAttribute('data-relationship-preview-active');
       }
       function preview(entry) {

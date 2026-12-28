@@ -183,12 +183,12 @@ svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"],
 svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) path.sk-edge:not([data-change]):not([data-emphasis]):not([stroke-width]) {
   stroke-width: var(--sketch-edge-width, 2.05px);
 }
-svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
+svg:is([data-focus-active], [data-reach-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-reach]) [data-sketch-edge-pass] {
   opacity: 0;
 }
 /* Junction dots belong to several routes. A reader focus on one of them
    cannot tell which, so they step back with the unfocused ink. */
-svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-graph-role="connector-junctions"] {
+svg:is([data-focus-active], [data-reach-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-reach]) [data-graph-role="connector-junctions"] {
   opacity: 0.2;
 }
 svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
@@ -392,7 +392,7 @@ svg [data-detail-anchor] {
   }
 }
 
-/* Focus, lens, preview, route, and story states are stronger reader intent than
+/* Focus, lens, preview, and story states are stronger reader intent than
    the global zoom level. Reveal only their exact semantic matches. */
 svg[data-focus-active] [data-focus-match][data-detail],
 svg[data-focus-active] [data-focus-match] [data-detail],
@@ -402,8 +402,6 @@ svg[data-legend-preview-active] [data-legend-preview-match][data-detail],
 svg[data-legend-preview-active] [data-legend-preview-match] [data-detail],
 svg[data-intent-trace-active] [data-intent-trace-match][data-detail],
 svg[data-intent-trace-active] [data-intent-trace-match] [data-detail],
-svg[data-route-active] [data-route-match][data-detail],
-svg[data-route-active] [data-route-match] [data-detail],
 svg[data-relationship-preview-active] [data-relationship-preview][data-detail],
 svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
 svg [data-node-id]:hover [data-detail],
@@ -417,7 +415,6 @@ svg[data-focus-active] [data-focus-match] [data-detail-anchor],
 svg[data-reach-active] [data-reach-match] [data-detail-anchor],
 svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
 svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
-svg[data-route-active] [data-route-match] [data-detail-anchor],
 svg[data-relationship-preview-active] [data-relationship-preview] [data-detail-anchor],
 svg [data-node-id]:hover [data-detail-anchor],
 svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
@@ -676,9 +673,7 @@ svg[data-relationship-direct-active] [data-graph-role="automatic-crossover"] > [
 svg[data-relationship-direct-active] [data-relationship-preview],
 svg[data-relationship-direct-active] [data-relationship-preview-node] { opacity: 1; }
 svg[data-relationship-direct-active] [data-graph-role="automatic-crossover"]:has(> [data-relationship-preview]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
-svg[data-focus-active]:not([data-relationship-pin-active]) .relationship-hit-rail,
-svg[data-route-picking] .relationship-hit-rail,
-svg[data-route-active] .relationship-hit-rail { pointer-events: none; }
+svg[data-focus-active]:not([data-relationship-pin-active]) .relationship-hit-rail { pointer-events: none; }
 html[data-embed="true"] .relationship-hit-overlay { display: none; }
 @media (hover: none), (pointer: coarse) {
   .relationship-hit-rail { stroke-width: 24; }
@@ -844,85 +839,4 @@ svg[data-preset="editorial"] .intent-trace-flow { filter: none; }
   white-space: nowrap;
   border: 0;
 }
-
-/* Route Probe separates a durable two-point query from selection and
-   one-hop hover. Only the chosen shortest directed path stays prominent;
-   the traveling signal is cloned viewer geometry and never authored SVG. */
-svg[data-route-picking="target"] [data-node-id] { opacity: 0.24; }
-svg[data-route-picking="target"] [data-route-candidate],
-svg[data-route-picking="target"] [data-route-start] { opacity: 1; }
-svg[data-route-picking] [data-node-id] { cursor: crosshair; }
-svg[data-route-picking] [data-route-start] {
-  filter: drop-shadow(0 0 10px var(--frontend-stroke));
-}
-svg[data-route-active] [data-node-id],
-svg[data-route-active] [data-edge-from] { opacity: 0.11; }
-svg[data-route-active] [data-graph-role="automatic-crossover"] > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.11; }
-svg[data-route-active] [data-route-match] { opacity: 1; }
-svg[data-route-active] [data-graph-role="automatic-crossover"]:has(> [data-route-match]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
-svg[data-route-active] [data-route-start] {
-  filter: drop-shadow(0 0 11px var(--frontend-stroke));
-}
-svg[data-route-active] [data-route-end] {
-  filter: drop-shadow(0 0 11px var(--security-stroke));
-}
-svg[data-route-active] [data-route-step]:not([data-route-start]):not([data-route-end]) {
-  filter: drop-shadow(0 0 7px var(--backend-stroke));
-}
-svg[data-route-journey] [data-route-match][data-route-journey-state="past"] { opacity: 0.62; }
-svg[data-route-journey] [data-route-match][data-route-journey-state="future"] { opacity: 0.34; }
-svg[data-route-journey] [data-route-match][data-route-journey-state="current"] { opacity: 1; }
-svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="past"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.62; }
-svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="future"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 0.34; }
-svg[data-route-journey] [data-graph-role="automatic-crossover"]:has(> [data-route-match][data-route-journey-state="current"]) > [data-graph-role="automatic-crossover-underlay"] { opacity: 1; }
-svg[data-route-journey] [data-node-id][data-route-journey-current] {
-  filter: drop-shadow(0 0 10px var(--backend-stroke));
-}
-svg[data-route-journey] [data-edge-from][data-route-journey-current] {
-  opacity: 1;
-  filter: drop-shadow(0 0 6px var(--backend-stroke));
-}
-.route-probe-overlay { pointer-events: none; }
-.route-journey-overlay { pointer-events: none; }
-.route-probe-flow {
-  fill: none;
-  stroke: var(--backend-stroke);
-  stroke-width: 3.25;
-  stroke-linecap: round;
-  stroke-dasharray: 0.085 0.915;
-  stroke-dashoffset: 0;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.96;
-  filter: drop-shadow(0 0 5px var(--backend-stroke));
-  animation: archify-route-probe-flow 1.1s cubic-bezier(0.22, 1, 0.36, 1) 1 both;
-  animation-delay: calc(var(--route-step, 0) * 0.16s);
-}
-.route-journey-flow {
-  fill: none;
-  stroke: var(--backend-stroke);
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  stroke-dasharray: 0.1 0.9;
-  stroke-dashoffset: 0;
-  vector-effect: non-scaling-stroke;
-  opacity: 0;
-  filter: drop-shadow(0 0 6px var(--backend-stroke));
-  animation: archify-route-journey-flow 780ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
-}
-svg[data-preset="blueprint"] [data-route-start],
-svg[data-preset="blueprint"] [data-route-end],
-svg[data-preset="blueprint"] [data-route-step],
-svg[data-preset="blueprint"] .route-probe-flow {
-  filter: none;
-  stroke-linecap: square;
-}
-svg[data-preset="blueprint"] .route-journey-flow {
-  filter: none;
-  stroke-linecap: square;
-}
-svg[data-preset="editorial"] [data-route-start],
-svg[data-preset="editorial"] [data-route-end],
-svg[data-preset="editorial"] [data-route-step],
-svg[data-preset="editorial"] .route-probe-flow,
-svg[data-preset="editorial"] .route-journey-flow { filter: none; }
 

@@ -561,7 +561,6 @@
         return readerPaused || reducedMotion() || hasSuspension();
       }
       function ownerLabel(value) {
-        if (value === 'route') return viewerText('viewer.owner.route');
         if (value === 'lens') return viewerText('viewer.owner.lens');
         if (value === 'relationship') return viewerText('viewer.owner.relationship');
         if (value === 'intent') return viewerText('viewer.owner.intent');
@@ -578,11 +577,7 @@
         btn.setAttribute('aria-pressed', paused ? 'false' : 'true');
         btn.disabled = systemPaused;
         label.textContent = viewerText(paused ? 'viewer.motion.still' : 'viewer.motion.live');
-        if (paused && lastEffectivePaused !== true && Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
-          Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: systemPaused ? 'reduced-motion' : (hasSuspension() ? 'hidden' : 'still') });
-        }
         lastEffectivePaused = paused;
-        if (Archify.routeProbe && typeof Archify.routeProbe.syncMotion === 'function') Archify.routeProbe.syncMotion();
         if (systemPaused) {
           btn.setAttribute('aria-label', viewerText('viewer.motion.reduced'));
           btn.title = viewerText('viewer.motion.reduced');
@@ -616,7 +611,6 @@
       }
       function deriveOwner() {
         if (!svg) return '';
-        if (svg.hasAttribute('data-route-picking') || svg.hasAttribute('data-route-active')) return 'route';
         if (svg.hasAttribute('data-relationship-preview-active')) return 'relationship';
         if (svg.hasAttribute('data-intent-trace-active')) return 'intent';
         if (svg.hasAttribute('data-focus-active')) return 'focus';
@@ -716,7 +710,6 @@
         ownerObserver.observe(svg, {
           attributes: true,
           attributeFilter: [
-            'data-route-picking', 'data-route-active',
             'data-relationship-preview-active', 'data-intent-trace-active',
             'data-focus-active', 'data-legend-preview-active'
           ]

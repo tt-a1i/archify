@@ -94,13 +94,6 @@ test('valid identifiers preserve Viewer selection, routes and relationship links
         assert.equal(await run('Archify.view.reveal([], {instant:true})'), false);
         assert.deepEqual(await run('Archify.view.state()'), before);
       });
-      await t.test('Route Probe follows the authored edge and exposes the target', async () => {
-        await load(output);
-        await run(`Archify.routeProbe.begin({source:'constructor'})`);
-        assert.ok((await run('Archify.routeProbe.finderContext().allowedIds')).includes('hasOwnProperty'));
-        assert.equal(await run(`Archify.routeProbe.choose('hasOwnProperty')`), true);
-        assert.deepEqual((await run('Archify.routeProbe.result()')).nodes, ['constructor', 'hasOwnProperty']);
-      });
       await t.test('a unique relationship ID restores from a share link', async () => {
         await load(output, '#relation=toString');
         assert.equal((await run('Archify.focus.relationship()'))?.id, 'toString');

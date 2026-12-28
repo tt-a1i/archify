@@ -1846,8 +1846,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const vertical = points[i - 1][0] === x ? points[i - 1] : points[i + 1];
       return segmentIntersectsRect({ start: points[i], end: vertical }, rect);
     });
-    const crowded = rect => automatic && (masksTurn(rect)
-      || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001)));
+    // A small overlap tolerated by validation can hide the entire run
+    // from the source to its first bend. Repair it after routing.
+    const crowded = rect => automatic
+      ? masksTurn(rect) || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001))
+      : layout.craft && rectsOverlap(rect, nodes.get(rect.relation.from)) && masksTurn(rect);
     if (!labels.some(label => coversFrame(label) || crowded(label)
         || routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
     const adjusted = placeAutomaticLabels({
@@ -1858,7 +1861,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       maxOwnRouteDistance: layout.craft ? WORKFLOW_CRAFT_EDGE_HEIGHT : EDGE_LABEL_HEIGHT,
       ownershipMargin: 2, fallbackRing: false,
       canMove: label => independentAutomaticRoute(label.relation) && !hasAuthoredLabelPlacement(label.relation),
-      preferredPositions({ relationIndex, lx, ly, y: top, width, height }) {
+      preferredPositions(label) {
+        const { relationIndex, lx, ly, y: top, width, height } = label;
         const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
         const ascent = ly - top;
         if (layout.columnFrames && automatic && points.length > 2) {
@@ -1869,7 +1873,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
               ? [[x, (y + startY) / 2 + ascent - height / 2]] : [];
           });
         }
-        if (automatic && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
+        if ((automatic || crowded(label)) && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
           // Put a drop caption beside the shaft, centered in the nearest
           // crossed gutter. The anchor is a text baseline, not a center.
           const inline = [], beside = [], inset = [];

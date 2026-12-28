@@ -115,7 +115,7 @@ test('Intent Trace preserves input handoffs, transient geometry and cleanup', {
         overlays:svg.querySelectorAll('[data-intent-trace-overlay]').length,
         directions:[...svg.querySelectorAll('.intent-trace-flow')].map(n=>n.getAttribute('data-direction')),
         status:document.getElementById('intent-trace-status').textContent,
-        focus:Archify.focus.active(),route:Archify.routeProbe.active(),owner:Archify.motionGovernor.owner(),
+        focus:Archify.focus.active(),owner:Archify.motionGovernor.owner(),
         errors:intentErrors,external:performance.getEntriesByType('resource').map(e=>e.name).filter(n=>/^https?:/.test(n))};
     })()`);
     assert.deepEqual(state.errors, [], scenario); assert.deepEqual(state.external, [], scenario);
@@ -290,7 +290,6 @@ test('Intent Trace preserves input handoffs, transient geometry and cleanup', {
     assert.ok(blockers.slice(0, 3).every(row => row.before === 'api'));
     for (const [name, action, release] of [
       ['focus', `Archify.focus.set('api',{toggle:false})`, `Archify.focus.clear({updateUrl:false})`],
-      ['route', `Archify.routeProbe.begin({source:'users'})`, `Archify.routeProbe.clear({updateUrl:false})`],
     ]) {
       await load(); await move('db'); await run(`intentWait(()=>Archify.intentTrace.active()==='db')`);
       await run(action); await snapshot(name + '-handoff');

@@ -221,7 +221,6 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
   flex: none;
 }
 .relationship-lens-actions button { white-space: nowrap; }
-.relationship-lens-actions #btn-focus-route,
 .relationship-lens-actions #btn-focus-copy,
 .relationship-lens-actions #btn-focus-clear {
   display: grid;
@@ -233,8 +232,6 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
   color: var(--text-muted);
   transition: background 0.14s ease, color 0.14s ease;
 }
-.relationship-lens-actions #btn-focus-route:hover,
-.relationship-lens-actions #btn-focus-route:focus-visible,
 .relationship-lens-actions #btn-focus-copy:hover,
 .relationship-lens-actions #btn-focus-copy:focus-visible,
 .relationship-lens-actions #btn-focus-clear:hover,
@@ -244,9 +241,7 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
-.relationship-lens-actions #btn-focus-route[hidden],
 .relationship-lens-actions #btn-focus-explain[hidden] { display: none; }
-.relationship-lens-actions #btn-focus-route::before,
 .relationship-lens-actions #btn-focus-copy::before {
   content: "";
   display: block;
@@ -259,10 +254,6 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
   mask-position: center;
   mask-repeat: no-repeat;
   mask-size: contain;
-}
-.relationship-lens-actions #btn-focus-route::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='3.5' cy='12.5' r='2'/%3E%3Ccircle cx='12.5' cy='3.5' r='2'/%3E%3Cpath d='M5.5 12.5h3a2.5 2.5 0 0 0 0-5h-1a2.5 2.5 0 0 1 0-5h3'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='3.5' cy='12.5' r='2'/%3E%3Ccircle cx='12.5' cy='3.5' r='2'/%3E%3Cpath d='M5.5 12.5h3a2.5 2.5 0 0 0 0-5h-1a2.5 2.5 0 0 1 0-5h3'/%3E%3C/svg%3E");
 }
 .relationship-lens-actions #btn-focus-copy {
   font-size: 0;
@@ -866,8 +857,7 @@ html[data-preset="blueprint"] .semantic-passport-reach-actions button { border-r
   text-align: center;
 }
 
-.semantic-passport-detail.has-claim,
-.claim-preview {
+.semantic-passport-detail.has-claim {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   color: var(--text);
@@ -875,16 +865,4 @@ html[data-preset="blueprint"] .semantic-passport-reach-actions button { border-r
   line-height: 1.5;
   max-height: 30vh;
   overflow: auto;
-}
-.claim-preview {
-  position: fixed;
-  inset-inline-end: 1rem;
-  bottom: 1rem;
-  max-width: min(32rem, 85vw);
-  padding: 0.75rem;
-  background: var(--panel);
-  border: 1px solid var(--text-muted);
-  border-radius: 0.6rem;
-  z-index: 50;
-  pointer-events: none;
 }

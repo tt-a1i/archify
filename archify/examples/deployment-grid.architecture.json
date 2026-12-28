@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Photo service in production",
+    "locale": "en",
+    "output": "deployment-grid.html",
+    "quality_profile": "showcase",
+    "engineering_profile": "deployment-ownership",
+    "legend": {
+      "entries": {
+        "external": { "label": "Clients" },
+        "cloud": { "label": "Platform team" },
+        "backend": { "label": "Media team" },
+        "database": { "label": "Storage team" }
+      }
+    }
+  },
+  "layout": { "mode": "grid" },
+  "components": [
+    { "id": "author", "type": "external", "icon": "mobile", "label": "Photographer", "sublabel": "Mobile app", "row": 0, "col": 0 },
+    { "id": "ingress", "type": "cloud", "icon": "gateway", "label": "Upload gateway", "sublabel": "Public endpoint", "tag": "Platform", "row": 0, "col": 1 },
+    { "id": "api", "type": "backend", "icon": "upload", "label": "Upload API", "sublabel": "Accepts JPEG only", "tag": "Media", "row": 0, "col": 2 },
+    { "id": "source", "type": "database", "icon": "bucket", "label": "JPEG originals", "sublabel": "Private bucket", "tag": "Storage", "row": 0, "col": 3 },
+    { "id": "worker", "type": "backend", "icon": "server", "label": "Image worker", "sublabel": "Builds previews", "tag": "Media", "row": 1, "col": 3 },
+    { "id": "preview", "type": "database", "icon": "bucket", "label": "WebP previews", "sublabel": "Private bucket", "tag": "Storage", "row": 1, "col": 2 },
+    { "id": "cdn", "type": "cloud", "icon": "cache", "label": "Edge cache", "sublabel": "Fetches on miss", "tag": "Platform", "row": 1, "col": 1 },
+    { "id": "reader", "type": "external", "icon": "globe", "label": "Gallery visitor", "sublabel": "Web browser", "row": 1, "col": 0 }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "US West", "wraps": ["ingress", "api", "source", "worker", "preview", "cdn"] },
+    { "kind": "security-group", "label": "Private media network", "wraps": ["api", "source", "worker", "preview"] }
+  ],
+  "connections": [
+    { "id": "upload", "from": "author", "to": "ingress", "label": "HTTPS 443", "variant": "emphasis" },
+    { "id": "forward", "from": "ingress", "to": "api", "label": "mTLS 8443", "variant": "emphasis" },
+    { "id": "store", "from": "api", "to": "source", "label": "PUT JPEG", "variant": "emphasis" },
+    { "id": "notify", "from": "source", "to": "worker", "label": "New object", "variant": "dashed" },
+    { "id": "read", "from": "worker", "to": "source", "label": "GET JPEG" },
+    { "id": "publish", "from": "worker", "to": "preview", "label": "PUT WebP", "variant": "emphasis" },
+    { "id": "fetch", "from": "reader", "to": "cdn", "label": "HTTPS 443" },
+    { "id": "miss", "from": "cdn", "to": "preview", "label": "HTTPS GET" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Upload timing", "items": ["The API confirms the upload once it saves the JPEG. It does not wait for the worker to create the preview."] },
+    { "dot": "violet", "title": "Public access", "items": ["The edge cache can fetch WebP previews only. Visitors have no direct access to either bucket."] }
+  ]
+}

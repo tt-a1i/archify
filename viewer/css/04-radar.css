@@ -234,8 +234,4 @@ html[data-preset="blueprint"] .overview-map-surface { border-radius: 0.1rem; }
 }
 .overview-map-feedback[hidden] { display: none; }
 .focus-chip[data-radar-yielded="true"] { display: none !important; }
-.diagram-nav #btn-route-probe[aria-pressed="true"] {
-  color: var(--backend-stroke);
-  background: color-mix(in srgb, var(--backend-stroke) 11%, transparent);
-}
 

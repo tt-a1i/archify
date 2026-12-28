@@ -18,7 +18,7 @@ fact has supporting source evidence.
 
 Use a compact graph patch with `build --session … --patch` for Architecture, Workflow, Sequence, Lifecycle and Dataflow. Write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Supply edge IDs when you need stable relationship IDs.
 
-In a compact Architecture patch without `layout`, supply integer `row` and `col` on every component (without `pos` or `meta.viewBox`) so the compiler supplies `{ "mode": "grid" }`, matching native authoring (`boundaries`, distinct `icon` values and `tone` pass through unchanged); omitting `row` and `col` is reserved for legacy engine-internal compatibility. In a compact Workflow v2 patch without `layout`, supplying integer `col` on every node (without `phases[].nodeIds`) preserves explicit `lane` + `col` placement, while omitting `col` lets the compiler supply `{ "mode": "auto" }`. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments. For full native JSON passed directly to `finalize`, follow [Author from evidence](#author-from-evidence).
+In a compact Architecture patch without `layout`, supply integer `row` and `col` on every component (without `pos` or `meta.viewBox`) so the compiler supplies `{ "mode": "grid" }`, matching native authoring (`boundaries`, distinct `icon` values and `tone` pass through unchanged). In a compact Workflow v2 patch without `layout`, give each node a `lane` and integer `col` (0–5). If you include phases, specify `fromCol` and `toCol`. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments. For full native JSON passed directly to `finalize`, follow [Author from evidence](#author-from-evidence).
 
 Cite every primary element in `sources` and every relationship in `citations`. Give one to three references each. Use `"E12"` for a complete block, `"E12:31-34"` for continuous printed source lines, or `"E12:31"` for one line. Expand folded lines before using them. For separately inspected code use `"src/orders.ts:20-24"` or a native reference object in the array. In Architecture, group real ownership or trust borders with `boundaries`. Use the selected type's schema for other grouping fields.
 
@@ -230,8 +230,8 @@ routing. A library need not acquire filesystem nodes from an example.
 
 For full native JSON passed to `finalize`, preserve supplied geometry. Otherwise
 start Architecture with `layout.mode: "grid"` and integer `row` and `col` on each
-component. For Workflow v2 give each node an explicit `lane` and `col` and omit
-`layout.mode: "auto"`. Supply `y` on every Sequence message.
+component. For Workflow v2 give each node an explicit `lane` and `col` and omit `layout`.
+Supply `y` on every Sequence message.
 
 Include repository identity, the mode's primary elements and their relationships.
 Give each primary element supporting source references. Add boundaries or cards

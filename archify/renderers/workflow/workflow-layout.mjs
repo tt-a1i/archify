@@ -7,7 +7,9 @@ import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../sha
 import { asArray, nodeVisualKind } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { legendFootprint, resolveVisualLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
+import {
+  availableNodeTextWidth, cardTextWidth, conservativeHeaderTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText,
+} from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -45,6 +47,7 @@ export const EDGE_LABEL_HEIGHT = 14;
 export const WORKFLOW_CRAFT_EDGE_HEIGHT = 22;
 export const WORKFLOW_CRAFT_EDGE_ASCENT = 14;
 export const WORKFLOW_CRAFT_TILE_SIZE = 34;
+export const WORKFLOW_CRAFT_LANE_TITLE = Object.freeze({ fontSize: 11.5, inset: 10 });
 export const WORKFLOW_CRAFT_FONTS = Object.freeze({
   labelPreferred: 13.5, labelMinimum: 11,
   sublabelPreferred: 11, sublabelMinimum: 8,
@@ -804,11 +807,16 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
   ));
 }
 
-export function laneHeaderWidth(lane, index, craft = false) {
+export function laneHeaderText(lane, index) {
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
-  return craft
-    ? Math.ceil(textUnits(`${prefix} / ${lane.label}`) * 5.6) + 20
-    : textUnits(`${prefix} / ${lane.label}`) * 6.2;
+  return `${prefix} / ${lane.label}`;
+}
+
+export function laneHeaderWidth(lane, index, craft = false) {
+  const text = laneHeaderText(lane, index);
+  if (!craft) return textUnits(text) * 6.2;
+  const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
+  return Math.ceil(conservativeHeaderTextWidth(text, fontSize)) + 2 * inset;
 }
 
 // A straight handoff between neighbouring lanes crosses the lower
@@ -1541,7 +1549,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
   const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane, index) => {
-    const width = textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * 6.2 + 30;
+    const width = laneHeaderWidth(lane, index, craft) + (craft ? 20 : 30);
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
