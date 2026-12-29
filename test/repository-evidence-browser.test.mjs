@@ -250,6 +250,85 @@ test('reordered Workflow arrows show only their authored detail and verified cit
   }
 });
 
+test('Finder locates verified nodes and parallel arrows by file or line, even after routing reorders them', {
+  skip: !process.env.ARCHIFY_CHROME,
+  timeout: 30000,
+}, async t => {
+  const { root, diagram } = fixture();
+  fs.writeFileSync(path.join(root, 'store.js'), 'export { store } from "./src/store.js";\n');
+  git(root, 'add', 'store.js');
+  git(root, 'commit', '-m', 'Add a second store.js at the root');
+  const revision = git(root, 'rev-parse', 'HEAD');
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Parallel requests', output: 'parallel.html', repository: { ...diagram.meta.repository, revision } },
+    lanes: [{ id: 'main', label: 'Requests' }],
+    nodes: [
+      { id: 'start', lane: 'main', col: 0, type: 'frontend', label: 'Start', sources: [diagram.components[0].sources[0]] },
+      { id: 'end', lane: 'main', col: 2, type: 'backend', label: 'Finish', sources: [{ path: 'store.js', line: 1 }] },
+    ],
+    // The second authored arrow is drawn first. Neither has an ID.
+    edges: [
+      { from: 'start', to: 'end', label: 'Queued', detail: 'See also src/router.js:4' },
+      { from: 'start', to: 'end', label: 'Direct', citations: [{ path: 'src/router.js', line: 2 }, { path: 'src/store.js', line: 1 }] },
+    ],
+  };
+  const input = path.join(root, 'parallel.workflow.json');
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  const artifactPath = path.join(root, workflow.meta.output);
+  const delivered = run(['deliver', 'workflow', input, artifactPath, '--repo-root', root, '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+  const browser = new ChromeVisualBrowser(findChrome());
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath, width: 1440, height: 900, theme: 'light' });
+  const { result, exceptionDetails } = await browser.cdp.send('Runtime.evaluate', {
+    expression: '(' + inspect.toString() + ')()', returnByValue: true,
+  }, await browser.sessionPromise);
+  assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+  const { middle, end, outside, reversed, file, store, names, picked, queued, links, drawn, bare, atRoot } = result.value;
+  assert.equal(drawn, '0');
+  assert.deepEqual(queued, ['#2']);
+  assert.deepEqual(middle, ['start', '#1']);
+  assert.match(names[0], /start.+src\/router\.js.+L1–3/);
+  assert.match(names[1], /start → end.+#1.+src\/router\.js.+L2/);
+  assert.deepEqual(picked, ['start']);
+  assert.deepEqual(end, ['start']);
+  assert.deepEqual(outside, []); // The detail mentions this line but no source spans it.
+  assert.deepEqual(reversed, []);
+  assert.deepEqual(file, ['#1']);
+  assert.deepEqual(bare, ['end', '#1']);
+  assert.deepEqual(atRoot, ['end']);
+  assert.deepEqual(store, ['#1']);
+  assert.deepEqual(links, ['src/router.js#L2', 'src/store.js#L1'].map(path => `https://github.com/example/evidence-repo/blob/${revision}/${path}`));
+
+  function inspect() {
+    const input = document.getElementById('node-finder-input');
+    const rows = () => [...document.querySelectorAll('#node-finder-results button')];
+    function search(query) {
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      return rows().map(b => b.dataset.nodeId);
+    }
+    Archify.finder.open({ context: { allowedIds: ['start'] } });
+    const picked = search('router.js:2');
+    Archify.finder.open();
+    const middle = search('src/router.js:2');
+    const names = rows().map(b => b.getAttribute('aria-label'));
+    const queued = search('queued');
+    const end = search('router.js:3-4');
+    const outside = search('src/router.js:4');
+    const reversed = search('router.js:3-1');
+    const file = search('src/store.js');
+    const bare = search('store.js:1');
+    const atRoot = search('./store.js:1');
+    const store = search('./src/store.js:1');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const links = [...document.querySelectorAll('#focus-evidence-links a[href]')].map(a => a.href);
+    const drawn = document.querySelector('.diagram-container svg').dataset.relationshipPinActive;
+    return { middle, end, outside, reversed, file, store, names, picked, queued, links, drawn, bare, atRoot };
+  }
+});
+
 test('pinning an arrow shows its own claim and pinned links, then clears them on an uncited arrow', {
   skip: !process.env.ARCHIFY_CHROME,
   timeout: 90000,

@@ -16,15 +16,22 @@
       var empty = document.getElementById('node-finder-empty');
       var status = document.getElementById('node-finder-status');
       var visibleItems = [];
+      var repository = Archify.sourceEvidence.repository();
+      if (repository) {
+        var finderName = viewerText('viewer.finder.repository.title');
+        trigger.setAttribute('aria-label', finderName);
+        trigger.title = finderName + ' (/)';
+        input.setAttribute('aria-label', viewerText('viewer.finder.repository.placeholder'));
+      }
 
       function defaultContext() {
         return {
           kind: 'focus',
-          title: viewerText('viewer.finder.title'),
-          placeholder: viewerText('viewer.finder.placeholder'),
-          empty: viewerText('viewer.finder.empty'),
-          resultsLabel: viewerText('viewer.finder.results'),
-          availableNoun: viewerText('viewer.finder.noun.nodes'),
+          title: repository ? viewerText('viewer.finder.repository.title') : viewerText('viewer.finder.title'),
+          placeholder: repository ? viewerText('viewer.finder.repository.placeholder') : viewerText('viewer.finder.placeholder'),
+          empty: repository ? viewerText('viewer.finder.repository.empty') : viewerText('viewer.finder.empty'),
+          resultsLabel: repository ? viewerText('viewer.finder.repository.title') : viewerText('viewer.finder.results'),
+          availableNoun: repository ? viewerText('viewer.finder.repository.noun') : viewerText('viewer.finder.noun.nodes'),
           allowedIds: null,
           badges: null
         };
@@ -83,16 +90,70 @@
       }
 
       var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
-      var detailedEdges = new Map();
-      svg.querySelectorAll('[data-edge-key][data-edge-detail]').forEach(function (edge) {
+      var relationships = new Map();
+      var endpointCounts = new Map();
+      svg.querySelectorAll('[data-edge-key][data-edge-from][data-edge-to]').forEach(function (edge) {
         var key = edge.getAttribute('data-edge-key');
+        var value = edge.getAttribute('data-edge-detail');
+        // Focus pins the rendered key. Evidence is indexed before routing reorders the arrows.
+        var authoredKey = edge.getAttribute('data-edge-authored-index') || key;
+        var sources = Archify.sourceEvidence.relationship(authoredKey);
+        if (!value && !sources.length) return;
         var endpoints = edge.getAttribute('data-edge-from') + ' → ' + edge.getAttribute('data-edge-to');
         var label = edge.getAttribute('data-edge-label') || endpoints;
         var id = '#' + (edge.getAttribute('data-edge-id') || (Number(key) + 1));
-        var value = edge.getAttribute('data-edge-detail');
-        detailedEdges.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1,
+        // An arrow and its caption can carry the same relationship attributes.
+        if (relationships.has(id)) return;
+        endpointCounts.set(endpoints, (endpointCounts.get(endpoints) || 0) + 1);
+        relationships.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1, sources: sources,
           sublabel: value, context: endpoints, search: [label, id, endpoints, value].join(' ').toLowerCase() });
       });
+
+      function sourceMatches(query, available) {
+        var hits = new Map();
+        if (!query) return { hits: hits };
+        // Only interpret a numeric suffix as a location for a known path.
+        var range = /^(.+):([1-9][0-9]*)(?:-([1-9][0-9]*))?$/.exec(query);
+        var rawPath = range ? range[1] : query;
+        var path = rawPath.replace(/^\.\//, '');
+        var basename = !rawPath.includes('/');
+        var start = range && Number(range[2]);
+        var end = range && Number(range[3] || range[2]);
+        var known = false;
+        available.forEach(function (item) {
+          var matches = item.sources.filter(function (source) {
+            if (source.path !== path && !(basename && source.path.endsWith('/' + path))) return false;
+            known = true;
+            return !range || (source.line && start <= end && source.line <= end && (source.endLine || source.line) >= start);
+          });
+          if (matches.length) hits.set(item, matches);
+        });
+        return { hits: hits, location: known && range };
+      }
+
+      function showSource(item, matches, button, links, meta) {
+        var source = matches[0];
+        var range = source.line ? 'L' + source.line + (source.endLine && source.endLine !== source.line ? '–' + source.endLine : '') : '';
+        // Prefer the route over an auto-generated ID. Parallel arrows still need both.
+        var identity = item.context;
+        if (item.node || endpointCounts.get(item.context) > 1) {
+          identity = [item.context, item.id].filter(Boolean).join(' · ');
+        }
+        var path = source.path;
+        if (repository.baseRevision) path += ' @ ' + (source.revision || repository.revision).slice(0, 7);
+        var location = range + (matches.length > 1 ? ' +' + (matches.length - 1) : '');
+        var description = [item.context, item.id, path, location].filter(Boolean).join(' · ');
+        button.setAttribute('aria-label', button.getAttribute('aria-label') + ' · ' + description);
+        if (location) {
+          links.textContent = location;
+          links.title = description;
+          links.removeAttribute('data-zero');
+        }
+        meta.className = 'finder-source';
+        meta.textContent = (identity === item.label ? '' : identity + '\n') + path;
+        meta.title = description;
+      }
+
       function refreshNode(node) {
         var index = items.findIndex(item => item.node === node);
         if (index < 0) return;
@@ -113,7 +174,7 @@
       }
 
       function availableItems() {
-        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(detailedEdges.values())) : items.slice();
+        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(relationships.values())) : items.slice();
         return items.filter(function (item) { return context.allowedIds.indexOf(item.id) !== -1; });
       }
 
@@ -126,7 +187,7 @@
       }
 
       function select(id) {
-        var edge = detailedEdges.get(id);
+        var edge = relationships.get(id);
         if (edge && context.kind === 'focus') {
           close({ restoreFocus: false });
           return Archify.focus.inspectRelationship(edge.key, { toggle: false });
@@ -144,9 +205,16 @@
       }
 
       function render(query) {
-        query = (query || '').trim().toLowerCase();
+        query = (query || '').trim();
         var available = availableItems();
-        visibleItems = available.filter(function (item) { return !query || item.search.indexOf(query) !== -1; });
+        var matches = sourceMatches(repository && context.kind === 'focus' ? query : '', available);
+        var lower = query.toLowerCase();
+        visibleItems = Array.from(matches.hits.keys());
+        if (!matches.location) {
+          visibleItems = visibleItems.concat(available.filter(function (item) {
+            return !matches.hits.has(item) && item.search.includes(lower);
+          }));
+        }
         results.textContent = '';
         visibleItems.forEach(function (item) {
           var button = document.createElement('button');
@@ -170,6 +238,7 @@
           var meta = document.createElement('small');
           meta.textContent = [viewerKindLabel(item.type), item.id, item.sublabel, item.tag].filter(Boolean).join(' \u00b7 ');
           meta.title = [viewerKindLabel(item.type), item.id, item.context, item.sublabel, item.tag].filter(Boolean).join(' \u00b7 ');
+          if (matches.hits.has(item)) showSource(item, matches.hits.get(item), button, links, meta);
           button.appendChild(name);
           button.appendChild(links);
           button.appendChild(meta);

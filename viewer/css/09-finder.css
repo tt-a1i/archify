@@ -161,6 +161,13 @@ html[data-preset="blueprint"] .node-finder-results { border-radius: 0.18rem; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.node-finder-result small.finder-source {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .node-finder-result em {
   align-self: center;
   color: var(--frontend-stroke);

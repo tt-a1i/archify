@@ -457,10 +457,17 @@ position. Its interface is `open`, `close`, `toggle`, `select`, `isOpen`,
   Source Evidence supplies search metadata; Finder does not verify repositories.
   Route Probe and Semantic Lens initialize later, so their references remain
   runtime `Archify.*` lookups with the existing availability checks.
-- Search preserves authored DOM order and the existing ID, label, type, text,
-  metadata, brand and source-reference matching. Queries are trimmed and
-  lowercased for substring matching. Connections are counted by distinct
-  directed from/to pairs, not edge keys or distinct neighbors.
+- Text search trims and lowercases the query for substring matching in DOM
+  order, with nodes first and relationships with detail or verified citations
+  next. Connections are counted by distinct directed from/to pairs.
+- In a verified repository diagram, press `/` and enter a case-sensitive path
+  or filename. Use `./package.json` for the root file and `package.json` for
+  every matching filename. Source matches precede text matches. Add a line or
+  range (`src/router.js:2`, `router.js:2-4`) to restrict a known file to overlapping
+  citations, including both endpoints. Each result shows its first matching
+  source, with `+N` for additional matches. Selecting it opens the existing
+  focus panel with all its sources. Relationship citations use authored
+  indices, while focus follows the rendered key after routing.
 - Context comes from explicit `options.context`, otherwise the current Route
   Probe picker, otherwise focus defaults. Requested fields shallowly override
   defaults. `allowedIds: null` leaves all items available; `[]` leaves none.
