@@ -8,8 +8,8 @@
     "url": null,
     "language": "py",
     "adapter": "pyright-parser@1.1.414/python-3.14",
-    "adapterRevision": 18,
-    "snapshotId": "f1c9bfd491749465032c6b9299dd131d39314bfd3bf4c6874ec3f06bfa494ad2"
+    "adapterRevision": 19,
+    "snapshotId": "14b708e47a50d5522ea4020b9795a853912ab6e71e6ea6159d35d8f71901a404"
   },
   "rules": [
     "coupling/import-cycle",
@@ -17,6 +17,7 @@
     "coupling/hub",
     "coupling/concentration",
     "coupling/internal-leak",
+    "coupling/low-resolution",
     "architecture/boundary",
     "complexity/function"
   ],
@@ -33,7 +34,7 @@
     },
     "language": "py",
     "adapter": "pyright-parser@1.1.414/python-3.14",
-    "adapterRevision": 18,
+    "adapterRevision": 19,
     "configDigest": "599882652663586cb0e066002b72326f877ae1c90d9e48907e424e422a98f502",
     "ruleVersions": {
       "architecture/boundary": 1,
@@ -42,7 +43,8 @@
       "coupling/cycle": 2,
       "coupling/hub": 1,
       "coupling/import-cycle": 3,
-      "coupling/internal-leak": 1
+      "coupling/internal-leak": 1,
+      "coupling/low-resolution": 1
     },
     "coverage": {
       "files": 9,

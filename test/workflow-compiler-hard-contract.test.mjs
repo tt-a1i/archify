@@ -331,8 +331,13 @@ test('readable-v2 expands an outside corridor without moving the lane geometry',
   const route = first.receipt.edges.find(({ id }) => id === 'e3')?.points;
   assert.ok(route);
   assertOrthogonal(route);
-  assert.ok(Math.max(...route.map(([x]) => x)) > 1200, JSON.stringify(route));
-  assert.ok(first.receipt.viewBox[0] < 1400, JSON.stringify(first.receipt.viewBox));
+  const unconnected = compileWorkflow({ workflow: { ...document, edges: [] }, qualityProfile: 'showcase' });
+  assert.deepEqual(first.receipt.nodes, unconnected.receipt.nodes);
+  const lane = first.svg.match(/<rect\b[^>]+data-composition-frame-id="lane-0"[^>]*>/)[0];
+  const laneRight = Number(lane.match(/\bx="([\d.]+)"/)[1]) + Number(lane.match(/\bwidth="([\d.]+)"/)[1]);
+  const right = Math.max(...route.map(([x]) => x));
+  assert.ok(right > laneRight && right < first.receipt.viewBox[0]);
+  assert.ok(first.receipt.viewBox[0] <= 1240, JSON.stringify(first.receipt.viewBox));
 });
 
 test('readable-v2 may expand an unlabeled edge around already placed labels', () => {

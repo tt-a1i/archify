@@ -493,8 +493,23 @@ export function createArchitectureValidator({
       problems.push(message);
     }
 
-    // Boundaries: every wrapped id must exist; the computed box must stay in view.
+    // Boundaries: every explicit id must be unique; every wrapped id must exist; the computed box must stay in view.
+    const seenBoundaryIds = new Map();
     for (const [boundaryIndex, boundary] of asArray(arch.boundaries).entries()) {
+      if (boundary.id !== undefined) {
+        if (seenBoundaryIds.has(boundary.id)) {
+          const message = `Boundary id "${boundary.id}" duplicates /boundaries/${seenBoundaryIds.get(boundary.id)}/id.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'architecture/duplicate-boundary-id', severity: 'error', message,
+            subject: { diagramType: 'architecture', boundary: boundary.id, path: `/boundaries/${boundaryIndex}/id` },
+            evidence: { id: boundary.id, firstPath: `/boundaries/${seenBoundaryIds.get(boundary.id)}/id`, duplicatePath: `/boundaries/${boundaryIndex}/id` },
+            supportedFixes: [`Set /boundaries/${boundaryIndex}/id to a unique boundary id.`],
+          });
+        } else {
+          seenBoundaryIds.set(boundary.id, boundaryIndex);
+        }
+      }
       for (const [wrapIndex, id] of asArray(boundary.wraps).entries()) {
         if (components.has(id)) continue;
         const message = `Boundary "${boundary.label}" wraps unknown component "${id}".`;
@@ -517,7 +532,13 @@ export function createArchitectureValidator({
           + 'shorten the boundary label, increase pad, or widen the wrapped component layout.',
         );
       }
-      if (!rectContains(boundary, boundary.title)) {
+      const titleFitsFrame = boundary.title.straddlesTop
+        ? boundary.title.x >= boundary.x - 1e-9
+          && boundary.title.x + boundary.title.width <= boundary.x + boundary.width + 1e-9
+          && boundary.title.y >= boundary.y - boundary.title.height / 2 - 1e-9
+          && boundary.title.y + boundary.title.height <= boundary.y + boundary.height + 1e-9
+        : rectContains(boundary, boundary.title);
+      if (!titleFitsFrame) {
         problems.push(
           `Boundary label "${boundary.label}" extends outside its final frame — shorten the label or increase boundary pad.`,
         );

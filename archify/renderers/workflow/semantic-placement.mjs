@@ -2,7 +2,9 @@ import { throwDiagnosticError } from '../shared/diagnostics.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
-import { compareWorkflowEdges, measureAutomaticCards, stableCompare, workflowLabelWidth } from './workflow-layout.mjs';
+import { compareWorkflowEdges, effectiveCaption, measureAutomaticCards, stableCompare, workflowLabelWidth } from './workflow-layout.mjs';
+
+export { effectiveCaption };
 
 // Pick the earliest authored node belonging to a source SCC of `pending`
 // (an SCC with no incoming edges from any other remaining node outside it).
@@ -336,10 +338,6 @@ function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes,
     }
   }
   return ordered;
-}
-
-function effectiveCaption({ label, condition }) {
-  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
 }
 
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },

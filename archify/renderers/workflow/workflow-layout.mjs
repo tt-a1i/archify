@@ -4,10 +4,12 @@ import {
   changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
 } from '../shared/change-marks.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
-import { asArray } from '../shared/geometry.mjs';
+import { asArray, nodeVisualKind } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
-import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
+import { legendFootprint, resolveVisualLegend } from '../shared/legend.mjs';
+import {
+  availableNodeTextWidth, cardTextWidth, conservativeHeaderTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText,
+} from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -42,6 +44,37 @@ const GROUP_LABEL_GAP = 4;
 const GROUP_NODE_INSET = 4;
 export const EDGE_LABEL_ASCENT = 10;
 export const EDGE_LABEL_HEIGHT = 14;
+export const WORKFLOW_CRAFT_EDGE_HEIGHT = 22;
+export const WORKFLOW_CRAFT_EDGE_ASCENT = 14;
+export const WORKFLOW_CRAFT_TILE_SIZE = 34;
+export const WORKFLOW_CRAFT_LANE_TITLE = Object.freeze({ fontSize: 11.5, inset: 10 });
+export const WORKFLOW_CRAFT_FONTS = Object.freeze({
+  labelPreferred: 13.5, labelMinimum: 11,
+  sublabelPreferred: 11, sublabelMinimum: 8,
+  tagPreferred: 9.5, tagMinimum: 7.5,
+});
+
+export function usesWorkflowCraft(workflow, qualityProfile = workflow?.meta?.quality_profile) {
+  return workflow?.schema_version === 2
+    && qualityProfile === 'showcase'
+    && !workflow.layout
+    && !workflow.meta?.viewBox
+    && !preservesWorkflowAbsoluteGeometry(workflow)
+    && !asArray(workflow.nodes).some(node => (
+      Number.isFinite(node.width) || Number.isFinite(node.height) || node.yOffset !== undefined
+    ))
+    && !asArray(workflow.edges).some(edge => (
+      (edge.route && edge.route !== 'auto') || edge.fromSide || edge.toSide
+    ))
+    && ((Array.isArray(workflow.mainPath) && workflow.mainPath.length >= 2)
+      || asArray(workflow.nodes).some(node => Boolean(node.icon || node.tone)));
+}
+
+export function workflowEdgeCaptionBox(edge, point, { wrap = true, craft = false } = {}) {
+  return craft
+    ? edgeCaptionBox(edge, point, { wrap, spacious: true, wrapUnits: 14, preferredUnits: 12 })
+    : edgeCaptionBox(edge, point, { wrap });
+}
 
 // Shared arrow markers end at refX=9 in stroke-width units.
 const ARROWHEAD_BACK_LENGTH = 9;
@@ -112,13 +145,14 @@ export function workflowEdgeStrokeWidth(edge) {
   return edge.width || (edge.variant === 'emphasis' ? 1.8 : 1.4);
 }
 
-export function automaticStackGap(edge) {
-  const arrowheadLength = ARROWHEAD_BACK_LENGTH * workflowEdgeStrokeWidth(edge);
+export function automaticStackGap(edge, craft = false) {
+  const strokeWidth = craft && edge.variant === 'emphasis' ? 2.15 : workflowEdgeStrokeWidth(edge);
+  const arrowheadLength = ARROWHEAD_BACK_LENGTH * strokeWidth;
   const visibleStem = HARD_ROUTE_RHYTHM.endpoint + 1; // Leave room for the source box stroke.
   if (!edge.label) return Math.max(HARD_ROUTE_RHYTHM.direct, Math.ceil(arrowheadLength + visibleStem));
   // A midpoint label mask covers more of the incoming shaft than the
   // outgoing shaft. Keep both the incoming stem and the complete arrowhead.
-  const { y, height } = edgeCaptionBox(edge, [0, 0]);
+  const { y, height } = craft ? workflowEdgeCaptionBox(edge, [0, 0], { craft: true }) : edgeCaptionBox(edge, [0, 0]);
   return Math.ceil(2 * Math.max(visibleStem - y, height + y + arrowheadLength + 2));
 }
 
@@ -157,15 +191,15 @@ export function singleColumnChain(workflow, byId = new Map(workflow.nodes.map(no
   return ordered.length === stages.length && id === undefined ? { nodes: ordered, next, exits } : null;
 }
 
-function singleColumnOffsets(chain) {
+function singleColumnOffsets(chain, craft = false) {
   if (!chain) return null;
   const { nodes, next } = chain;
   if (nodes.every(node => node.yOffset === undefined)) {
     let bottom = 0;
     const centers = nodes.map((node, index) => {
       const incoming = index > 0 ? next.get(nodes[index - 1].id) : null;
-      const top = bottom + (incoming ? automaticStackGap(incoming) : 0);
-      const height = authoredNodeHeight(node);
+      const top = bottom + (incoming ? automaticStackGap(incoming, craft) : 0);
+      const height = authoredNodeHeight(node, craft);
       bottom = top + height;
       return top + height / 2;
     });
@@ -178,7 +212,7 @@ function singleColumnOffsets(chain) {
   let top = Infinity;
   let bottom = -Infinity;
   for (const [index, node] of nodes.entries()) {
-    const halfHeight = authoredNodeHeight(node) / 2;
+    const halfHeight = authoredNodeHeight(node, craft) / 2;
     top = Math.min(top, centers[index] - halfHeight);
     bottom = Math.max(bottom, centers[index] + halfHeight);
   }
@@ -208,9 +242,95 @@ function nodeWidthContributor(node) {
   return `node ${node.id} width ${authoredNodeWidth(node)}px`;
 }
 
-function authoredNodeHeight(node) {
+function authoredNodeHeight(node, craft = false) {
   if (Number.isFinite(node?.height)) return node.height;
+  if (craft) return node?.tag ? 82 : node?.sublabel ? 72 : 58;
   return node?.tag ? 68 : 52;
+}
+
+function craftCardWidth(node, { denseCols = false } = {}) {
+  const rich = Boolean(node.sublabel || node.tag);
+  const drilldown = Boolean(node.href || node.drilldowns?.length);
+  const chrome = rich ? (drilldown ? 74 : 62) : (drilldown ? 56 : 44);
+  const richFloor = denseCols ? 156 : 172;
+  const maxWidth = denseCols ? 176 : 212;
+  const titleMin = cardTextWidth(node.label, WORKFLOW_CRAFT_FONTS.labelMinimum) + (node.brand ? chrome + 20 : chrome);
+  const widthCap = Math.max(maxWidth, Math.min(232, Math.ceil(titleMin / 4) * 4));
+  const titleW = cardTextWidth(node.label, WORKFLOW_CRAFT_FONTS.labelPreferred) + (node.brand ? chrome + 20 : chrome);
+  const subW = node.sublabel ? cardTextWidth(node.sublabel, WORKFLOW_CRAFT_FONTS.sublabelPreferred) : 0;
+  const tagW = node.tag ? cardTextWidth(node.tag, WORKFLOW_CRAFT_FONTS.tagPreferred) + chrome : 0;
+  const natural = Math.max(
+    rich ? richFloor : 120,
+    titleW,
+    Math.min(maxWidth, subW + chrome),
+    subW / 2 + chrome,
+    tagW,
+  );
+  return Math.min(widthCap, Math.ceil(natural / 4) * 4);
+}
+
+function assignCraftNodeWidths(workflow) {
+  const nodes = asArray(workflow.nodes);
+  const colCount = new Set(nodes.map(n => n.col).filter(Number.isInteger)).size;
+  const denseCols = colCount >= 6;
+  const maxWidth = denseCols ? 176 : 212;
+  const colRichWidth = new Map();
+  const natural = new Map();
+  for (const node of nodes) {
+    const w = craftCardWidth(node, { denseCols });
+    natural.set(node, w);
+    if (node.sublabel || node.tag) {
+      colRichWidth.set(node.col, Math.max(colRichWidth.get(node.col) ?? 0, w));
+    }
+  }
+  const richCols = [...colRichWidth.entries()];
+  if (richCols.length > 1) {
+    const target = Math.min(maxWidth, Math.max(...richCols.map(([, w]) => w)));
+    for (const [col, w] of richCols) {
+      if (w < target && target - w <= 20) colRichWidth.set(col, target);
+    }
+  }
+  for (const node of nodes) {
+    const w = colRichWidth.has(node.col) ? Math.max(colRichWidth.get(node.col), natural.get(node)) : natural.get(node);
+    automaticNodeWidths.set(node, w);
+  }
+}
+
+export function workflowCraftCardRows(node) {
+  const layout = nodeLabelLayout(node, WORKFLOW_CRAFT_FONTS, { spaciousTile: WORKFLOW_CRAFT_TILE_SIZE });
+  const { rows, sigil, lines } = layout;
+  if (lines === 3 && rows.tag?.font >= 9.5) rows.tag.y += 1;
+  if (!sigil.titleAnchor && node.height >= 68) {
+    const details = [rows.sublabel, rows.tag].filter(Boolean);
+    if (details.length) {
+      const row = details.reduce((a, b) => a.preferredWidth / a.limit > b.preferredWidth / b.limit ? a : b);
+      if (row.preferredWidth > row.limit && row.preferredWidth <= 2.4 * row.limit) {
+        const font = row === rows.tag ? WORKFLOW_CRAFT_FONTS.tagPreferred : WORKFLOW_CRAFT_FONTS.sublabelPreferred;
+        const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
+        if (cjk) cardWords ??= new Intl.Segmenter('und', { granularity: 'word' });
+        const parts = balancedLines(row.text, row.limit, font, cjk ? cardWords : undefined);
+        if (parts.length === 2) {
+          const fittedFont = Math.max(
+            row === rows.tag ? WORKFLOW_CRAFT_FONTS.tagMinimum : WORKFLOW_CRAFT_FONTS.sublabelMinimum,
+            Math.floor(Math.min(font, ...parts.map(part => row.limit / cardTextWidth(part, 1))) * 10) / 10,
+          );
+          const advance = Math.max(...parts.map(part => cardTextWidth(part, fittedFont)));
+          const leading = Math.ceil(fittedFont * 1.25);
+          const shift = Math.min(leading / 2, rows.title.y - Math.min(18, node.height / 2 - 16));
+          rows.title.y -= shift;
+          if (row === rows.tag && rows.sublabel) rows.sublabel.y -= shift;
+          if (row === rows.sublabel && rows.tag) rows.tag.y += shift;
+          Object.assign(row, {
+            parts, leading, font: fittedFont, advance,
+            length: advance > row.limit ? row.limit : null,
+          });
+        }
+      }
+    }
+  }
+  layout.measuredHeight = node.height;
+  layout.craft = true;
+  return layout;
 }
 
 const nodeTextFit = Object.freeze({
@@ -511,7 +631,7 @@ function preferredCardWidths(workflow) {
 }
 
 export function fitWorkflowCards(workflow, probe) {
-  if (!probe || !usesAutomaticCards(workflow)) return;
+  if (!probe || !usesAutomaticCards(workflow) || usesWorkflowCraft(workflow)) return;
   // Reuse the widths across route-order feedback and sizing clones.
   probe.widths ??= preferredCardWidths(workflow);
   probe.used = probe.widths.size > 0;
@@ -522,9 +642,9 @@ export function fitWorkflowCards(workflow, probe) {
   }
 }
 
-export function workflowLabelWidth(label, edge = null, wrap = true) {
+export function workflowLabelWidth(label, edge = null, wrap = true, craft = false) {
   // Phase headings and individual lines inside channel stations never wrap again.
-  return edge && wrap ? edgeCaptionBox(edge, [0, 0]).width
+  return edge && wrap ? workflowEdgeCaptionBox(edge, [0, 0], { craft }).width
     : Math.max(30, textUnits(label) * 4.8 + 10) + changeEdgeLabelExtraWidth(edge);
 }
 
@@ -679,7 +799,7 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
     || preservesWorkflowAbsoluteGeometry(workflow)
     || layoutFeedback.keepLaneTitleShift) return false;
   const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
-  const offsets = singleColumnOffsets(singleColumnChain(workflow, nodesById));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow, nodesById), usesWorkflowCraft(workflow));
   const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
   return asArray(workflow.edges).some((edge) => (
     !(Array.isArray(edge.via) || edge.channelX !== undefined)
@@ -687,9 +807,16 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
   ));
 }
 
-export function laneHeaderWidth(lane, index) {
+export function laneHeaderText(lane, index) {
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
-  return textUnits(`${prefix} / ${lane.label}`) * 6.2;
+  return `${prefix} / ${lane.label}`;
+}
+
+export function laneHeaderWidth(lane, index, craft = false) {
+  const text = laneHeaderText(lane, index);
+  if (!craft) return textUnits(text) * 6.2;
+  const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
+  return Math.ceil(conservativeHeaderTextWidth(text, fontSize)) + 2 * inset;
 }
 
 // A straight handoff between neighbouring lanes crosses the lower
@@ -896,16 +1023,19 @@ function foldLaneRuns(workflow, layout, laneOrder, nodesById, sideExtent, rightI
 
 export function createReadableLayout(workflow, layoutFeedback = {}) {
   const semantic = workflow.layout?.mode === 'auto';
+  const craft = usesWorkflowCraft(workflow);
   const automatic = semantic && Boolean(layoutFeedback.rankPitch !== undefined || layoutFeedback.wrap || layoutFeedback.grid);
   const columnCount = semantic
     ? Math.max(1, ...workflow.nodes.map(node => node.col + 1)) : 6;
   const pack = automatic && layoutFeedback.rankPitch === 0;
   // Keep distinct phase headings separated even when handoffs can align.
   const pitch = pack && workflow.phases?.length ? 64 : layoutFeedback.rankPitch ?? baselinePitch;
-  const laneInset = automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
+  const laneInset = craft ? AUTOMATIC_LANE_INSET : (automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET);
   const columnStart = 94;
   const maxLayoutIterations = 3;
-  const channelDetourBudgetPx = layoutFeedback.compactLabels ? HARD_ROUTE_RHYTHM.direct : 4 * HARD_ROUTE_RHYTHM.direct;
+  const channelDetourBudgetPx = craft ? 4 * HARD_ROUTE_RHYTHM.direct
+    : (!layoutFeedback.compactLabels ? 4 * HARD_ROUTE_RHYTHM.direct
+      : semantic ? HARD_ROUTE_RHYTHM.direct : HARD_ROUTE_RHYTHM.interior);
   const constraints = [];
   const feedbackConstraints = [];
   const channelLabelEdgeKeys = new Set();
@@ -914,7 +1044,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const nodes = asArray(workflow.nodes);
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const chain = singleColumnChain(workflow, nodesById);
-  const nodeOffsets = singleColumnOffsets(chain);
+  const nodeOffsets = singleColumnOffsets(chain, craft);
   const stackExits = chain?.exits ?? [];
   const canPackFirstColumn = Boolean(nodeOffsets) && !stackExits.length && nodes[0].col === 0
     && !asArray(workflow.phases).length
@@ -922,8 +1052,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     && !workflow.edges.some(edge => {
       if (!edge.label) return false;
       const centerDistance = nodeOffsets.get(edge.to) - nodeOffsets.get(edge.from);
-      const combinedHalfHeights = (authoredNodeHeight(nodesById.get(edge.from))
-        + authoredNodeHeight(nodesById.get(edge.to))) / 2;
+      const combinedHalfHeights = (authoredNodeHeight(nodesById.get(edge.from), craft)
+        + authoredNodeHeight(nodesById.get(edge.to), craft)) / 2;
       // Keep the established width when a short authored gap needs space for
       // a detour and its label outside the stack.
       return centerDistance - combinedHalfHeights + 0.0001 < HARD_ROUTE_RHYTHM.direct;
@@ -981,6 +1111,24 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
 
   for (let col = 0; col < columnCount - 1; col += 1) {
     constraints.push({ from: col, to: col + 1, minimum: pitch });
+  }
+  if (craft) {
+    const colHalf = new Map();
+    for (const node of nodes) {
+      if (Number.isInteger(node.col)) {
+        colHalf.set(node.col, Math.max(colHalf.get(node.col) ?? 0, authoredNodeWidth(node) / 2));
+      }
+    }
+    for (let col = 0; col < columnCount - 1; col += 1) {
+      if (colHalf.has(col) && colHalf.has(col + 1)) {
+        constraints.push({
+          from: col,
+          to: col + 1,
+          minimum: colHalf.get(col) + 24 + colHalf.get(col + 1),
+          contributors: [`rank ${col}→${col + 1} craft column separation`],
+        });
+      }
+    }
   }
   for (const [key, minimum] of Object.entries(layoutFeedback.rankGapMinimums || {}).sort()) {
     const [from, to] = key.split(':').map(Number);
@@ -1048,8 +1196,11 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (fromNode.lane !== toNode.lane) {
       // A shared recovery exits beside its incoming arrow. Its inset
       // departure already supplies the padding for a vertical caption.
-      const gap = (recoveryReturn || recoveryExit) && edge.label
-        ? Math.max(nodeClearance, workflowLabelWidth(edge.label, edge) + (recoveryExit ? 0 : 2 * inset)) : nodeClearance;
+      let gap = (recoveryReturn || recoveryExit) && edge.label
+        ? Math.max(nodeClearance, workflowLabelWidth(edge.label, edge, true, craft) + (recoveryExit ? 0 : 2 * inset)) : nodeClearance;
+      if (craft && edge.label && !edge.labelAt && later.col - earlier.col === 1) {
+        gap = Math.max(gap, workflowLabelWidth(edge.label, edge, true, craft) + 30);
+      }
       constraints.push({
         from: earlier.col, to: later.col,
         minimum: authoredNodeWidth(earlier) / 2 + gap + authoredNodeWidth(later) / 2,
@@ -1059,8 +1210,9 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
     // The measured mask includes the rounded pill's padding. Leave stems
     // beside it for the departure dot and the incoming chevron.
+    const craftStems = Math.max(26, Math.ceil(9 * (edge.variant === 'emphasis' ? 2.15 : workflowEdgeStrokeWidth(edge))) + 12);
     const labeledDirectClearance = edge.label && !edge.labelAt
-      ? Math.max(28, workflowLabelWidth(edge.label, edge) + (automatic ? 2 * inset : 8))
+      ? Math.max(28, workflowLabelWidth(edge.label, edge, true, craft) + (craft ? craftStems : automatic ? 2 * inset : 8))
       : 28;
     const branch = forkRows?.get(edge.from);
     if (branch?.join === edge.to) {
@@ -1397,7 +1549,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
   const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane, index) => {
-    const width = textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * 6.2 + 30;
+    const width = laneHeaderWidth(lane, index, craft) + (craft ? 20 : 30);
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
@@ -1429,8 +1581,9 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     for (const node of nodes) {
       if (laneId !== undefined && node.lane !== laneId) continue;
       const yOffset = verticalCenter(node);
-      const extent = authoredNodeHeight(node) / 2 + Math.abs(yOffset);
-      const contributor = `node ${node.id} height ${authoredNodeHeight(node)}px${yOffset ? ` with yOffset ${yOffset}px` : ''}`;
+      const nodeH = authoredNodeHeight(node, craft);
+      const extent = nodeH / 2 + Math.abs(yOffset);
+      const contributor = `node ${node.id} height ${nodeH}px${yOffset ? ` with yOffset ${yOffset}px` : ''}`;
       if (extent > maximum + 0.0001) {
         maximum = extent;
         contributors.clear();
@@ -1449,11 +1602,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const dense = automatic && workflow.lanes.length >= denseLaneCount && !workflow.groups?.length
     && !workflow.phases?.length && !keepsAbsoluteGeometry;
   const compactLanes = automatic && layoutFeedback.compact && workflow.lanes.length >= 5 && !workflow.groups?.length;
-  const laneTitleH = dense ? 22 : compactLanes ? 24 : semantic ? 28 : 30;
-  const lanePadding = dense ? 2 * HARD_ROUTE_RHYTHM.endpoint : semantic ? 2 * HARD_ROUTE_RHYTHM.interior : 8;
-  const heightFor = extent => laneTitleH + Math.max(dense ? 68 : 74, Math.ceil(extent.maximum * 2 + lanePadding));
+  const craftCompact = craft && workflow.lanes.length >= 5;
+  const laneTitleH = craft ? (craftCompact ? 28 : 30) : (dense ? 22 : compactLanes ? 24 : semantic ? 28 : 30);
+  const lanePadding = craft ? (craftCompact ? 14 : 18) : (dense ? 2 * HARD_ROUTE_RHYTHM.endpoint : semantic ? 2 * HARD_ROUTE_RHYTHM.interior : 8);
+  const heightFor = extent => laneTitleH + Math.max(craft ? 76 : (dense ? 68 : 74), Math.ceil(extent.maximum * 2 + lanePadding));
   const laneH = heightFor(sharedVerticalExtent);
-  const independentLaneMeasurement = semantic || Boolean(nodeOffsets || rowOffsets) || usesIndependentLaneMeasurement(workflow);
+  const independentLaneMeasurement = craft || semantic || Boolean(nodeOffsets || rowOffsets) || usesIndependentLaneMeasurement(workflow);
   const laneBaseHeights = asArray(workflow.lanes).map((lane) => {
     if (!independentLaneMeasurement) return laneH;
     const ownVerticalExtent = verticalExtent(lane.id);
@@ -1524,8 +1678,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);
   const groupFooterHeights = groupLaneReserves.map(({ footer }) => footer);
   const laneHeights = groupLaneReserves.map(({ header, footer }, index) => laneBaseHeights[index] + header + footer);
-  const laneGap = Math.max(automatic ? EDGE_LABEL_HEIGHT + (compactLanes ? 1 : 2) * LANE_LABEL_GAP : 20,
-    Math.ceil(layoutFeedback.laneGapMin || 0));
+  const laneGap = Math.max(
+    craft ? (craftCompact ? 34 : 36) : (automatic ? EDGE_LABEL_HEIGHT + (compactLanes ? 1 : 2) * LANE_LABEL_GAP : 20),
+    Math.ceil(layoutFeedback.laneGapMin || 0),
+  );
   for (const [index, reserve] of groupHeaderHeights.entries()) {
     if (!reserve) continue;
     const lane = asArray(workflow.lanes)[index];
@@ -1548,10 +1704,13 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
 
   const layout = {
     contract: 'readable-v2',
+    craft,
     foldedPhase,
     automaticSpacing: automatic,
     laneX,
-    laneY: dense ? LANE_RIGHT_MARGIN : automatic && !workflow.phases?.length ? 24 : 52,
+    laneY: craft
+      ? (workflow.phases?.length ? 48 : (craftCompact ? 14 : 16))
+      : (dense ? LANE_RIGHT_MARGIN : automatic && !workflow.phases?.length ? 24 : 52),
     laneW,
     laneH,
     laneHeights,
@@ -1638,14 +1797,37 @@ export function canonicalWorkflowGroups(workflow) {
   ));
 }
 
+export function effectiveCaption({ label, condition }) {
+  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
+}
+
+export function withWorkflowCaptions(workflow) {
+  if (workflow.layout?.mode === 'auto' || !asArray(workflow.edges).some(edge => edge.condition)) return workflow;
+  const edges = workflow.edges.map(edge => {
+    if (!edge.condition) return edge;
+    // Repair probes may recompile this copy. Consume the condition once.
+    const { condition, ...copy } = edge;
+    copy.label = effectiveCaption(edge);
+    return copy;
+  });
+  return { ...workflow, edges };
+}
+
 export function canonicalReadableWorkflow(workflow, widthOverrides) {
-  if (workflow.schema_version !== 2) return workflow;
-  for (const node of asArray(workflow.nodes)) {
-    const width = !preservesWorkflowAbsoluteGeometry(workflow)
-      && !Number.isFinite(node.width)
-      && Math.max(automaticNodeWidth(node) || 0, widthOverrides?.get(node.id) || 0);
-    if (width) automaticNodeWidths.set(node, width);
-    else automaticNodeWidths.delete(node);
+  if (workflow.schema_version !== 2) return withWorkflowCaptions(workflow);
+  const captioned = withWorkflowCaptions(workflow);
+  const edges = [...asArray(captioned.edges)].sort(compareWorkflowEdges);
+  const craft = usesWorkflowCraft(workflow);
+  if (craft && !widthOverrides?.size) {
+    assignCraftNodeWidths(workflow);
+  } else {
+    for (const node of asArray(workflow.nodes)) {
+      const width = !preservesWorkflowAbsoluteGeometry(workflow)
+        && !Number.isFinite(node.width)
+        && Math.max(automaticNodeWidth(node) || 0, widthOverrides?.get(node.id) || 0);
+      if (width) automaticNodeWidths.set(node, width);
+      else automaticNodeWidths.delete(node);
+    }
   }
   const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   const nodes = [...asArray(workflow.nodes)].sort((left, right) => (
@@ -1653,7 +1835,6 @@ export function canonicalReadableWorkflow(workflow, widthOverrides) {
     || left.col - right.col
     || stableCompare(left.id, right.id)
   ));
-  const edges = [...asArray(workflow.edges)].sort(compareWorkflowEdges);
   const phases = workflow.phases === undefined ? undefined : [...asArray(workflow.phases)].sort((left, right) => (
     left.fromCol - right.fromCol || left.toCol - right.toCol
     || stableCompare(left.id, right.id)
@@ -1706,12 +1887,13 @@ export function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
     'cloud',
     'external',
   ].map((kind) => ({ kind, label: i18nText(workflow.meta.locale, `legend.workflow.${kind}`) }));
-  const presentLegendKinds = new Set(asArray(workflow.nodes).map((node) => node.type));
   const workflowLegendEntries = [
-    ...reviewLegendEntries(changeReview, resolveLegend(workflow.meta?.legend, LEGEND_CATALOG, presentLegendKinds), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
+    ...reviewLegendEntries(changeReview, resolveVisualLegend(workflow.meta?.legend, LEGEND_CATALOG, asArray(workflow.nodes), { visualKindOf: nodeVisualKind }), workflow.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, workflow.meta?.legend, workflow.meta.locale),
   ];
-  const legendFootprintOptions = { fontSize: 7, itemGap: 7 };
+  const legendFootprintOptions = layout.craft
+    ? { fontSize: 9.5, itemGap: 14, inlineTitleWidth: 62 }
+    : { fontSize: 7, itemGap: 7 };
   const oneRowLegendFootprint = legendFootprint(workflowLegendEntries, {
     ...legendFootprintOptions,
     width: Number.MAX_SAFE_INTEGER,
@@ -1735,7 +1917,7 @@ export function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
   const minimumCanvasWidth = layout.compactFirstColumn ? layout.defaultViewBoxWidth : naturalCanvasWidth;
   const legendPackingWidth = Math.max(
     1,
-    layout.compactFirstColumn ? layout.laneW : (workflow.schema_version === 2
+    layout.compactFirstColumn || layout.craft ? layout.laneW : (workflow.schema_version === 2
       ? minimumCanvasWidth
       : (workflow.meta?.viewBox?.[0] ?? minimumCanvasWidth)) - 40,
   );
@@ -1761,21 +1943,22 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   const laneIndex = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   const laneLabels = new Map(asArray(workflow.lanes).map((lane) => [lane.id, lane.label]));
   const gaps = Array.from({ length: laneIndex.size - 1 }, () => layout.laneGap);
-  if (layout.automaticSpacing && !layout.columnFrames && !layout.channels) {
+  if ((layout.automaticSpacing || layout.craft) && !layout.columnFrames && !layout.channels) {
     // Only the crossed gutter needs to grow for a multi-line condition.
     const lanes = new Map(workflow.nodes.map(node => [node.id, laneIndex.get(node.lane)]));
     for (const edge of workflow.edges) {
       const from = lanes.get(edge.from), to = lanes.get(edge.to);
       if (!edge.label || Math.abs(from - to) !== 1) continue;
       const index = Math.min(from, to);
-      gaps[index] = Math.max(gaps[index], edgeCaptionBox(edge, [0, 0]).height + 2 * LANE_LABEL_GAP);
+      const pill = workflowEdgeCaptionBox(edge, [0, 0], { craft: Boolean(layout.craft) });
+      gaps[index] = Math.max(gaps[index], pill.height + (layout.craft ? 12 : 2 * LANE_LABEL_GAP));
     }
   }
   const tops = [layout.laneY];
   for (const [index, gap] of gaps.entries()) tops.push(tops[index] + laneHeight(index) + gap);
   // The automatic legend baseline sits 44px below the last lane. Match
   // the top margin below it and let the measured bounds expand as needed.
-  const autoHeight = lastLaneBottom() + (layout.automaticSpacing ? 68 : AUTO_HEIGHT_ALLOWANCE_PX) + legendExtraHeight;
+  const autoHeight = lastLaneBottom() + (layout.craft ? 60 : layout.automaticSpacing ? 68 : AUTO_HEIGHT_ALLOWANCE_PX) + legendExtraHeight;
   const initialViewBox = workflow.meta?.viewBox || [minimumCanvasWidth, autoHeight];
 
   function nodeContext(node) {
@@ -1813,8 +1996,9 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
 
   // Keep the original space for pinned tracks above an automatic legend.
   // Its checked heading starts 14px above the baseline (previously 10px).
-  const legendGap = workflow.schema_version === 2 && !workflow.meta?.viewBox && hasAbsoluteWorkflowPins(workflow)
-    ? 48 : 44;
+  const legendGap = layout.craft ? 44
+    : (workflow.schema_version === 2 && !workflow.meta?.viewBox && hasAbsoluteWorkflowPins(workflow)
+      ? 48 : 44);
   function legendY() {
     return lastLaneBottom() + legendGap + legendExtraHeight + (layout.returnGap ?? 0);
   }
@@ -1839,7 +2023,7 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
   const { laneHeight, laneGroupHeaderH, laneGroupFooterH, laneTop } = laneGeometry;
   function measureNode(node) {
     const width = node.width || (workflow.schema_version === 2 && automaticNodeWidths.get(node)) || layout.nodeW;
-    const height = node.height || (node.tag ? 68 : layout.nodeH);
+    const height = authoredNodeHeight(node, Boolean(layout.craft));
     const center = layout.gridCenters?.get(node.id);
     const cx = center?.[0] ?? (layout.colXs[node.col] + (layout.spineOffsets?.get(node.id) ?? 0));
     const groupHeaderH = laneGroupHeaderH(node.lane);
@@ -1847,7 +2031,7 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
       - groupHeaderH - laneGroupFooterH(node.lane);
     const y = center ? laneTop(node.lane) + center[1] - height / 2 : laneTop(node.lane) + layout.laneTitleH + groupHeaderH
       + (contentH - height) / 2 + ((layout.nodeOffsets ?? layout.rowOffsets)?.get(node.id) ?? node.yOffset ?? 0);
-    return {
+    const measured = {
       ...node,
       width,
       height,
@@ -1856,11 +2040,13 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
       cx,
       cy: y + height / 2
     };
+    if (layout.craft) measured[semanticRows] = workflowCraftCardRows(measured);
+    return measured;
   }
 
   const nodes = new Map(asArray(workflow.nodes).map((node) => [node.id, measureNode(node)]));
 
-  return { nodeTextFit, nodes };
+  return { nodeTextFit: layout.craft ? WORKFLOW_CRAFT_FONTS : nodeTextFit, nodes };
 }
 
 export function workflowTextLines(node, key) {
@@ -1871,7 +2057,38 @@ export function measureWorkflowNodeText(node, nodeTextFit) {
   const problems = [];
   const secondaryProblems = [];
   const overflows = [];
-  const rows = node[semanticRows]?.rows;
+  const cached = node[semanticRows];
+  const rows = cached?.rows;
+  if (cached?.craft) {
+    let ordinaryRequiredWidthPx = node.width;
+    const brandRail = measureBrandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
+    if (brandRail) {
+      problems.push(brandRail.message);
+    } else if (rows.title.length) {
+      const need = Math.ceil(cardTextWidth(node.label, nodeTextFit.labelMinimum) + (node.width - rows.title.limit));
+      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, need);
+      const message = `Label "${node.label}" (~${need}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`;
+      problems.push(message);
+      overflows.push({ field: 'label', message, requiredWidthPx: need });
+    }
+    for (const [field, value, minimum] of [
+      ['Sublabel', node.sublabel, nodeTextFit.sublabelMinimum],
+      ['Tag', node.tag, nodeTextFit.tagMinimum],
+    ]) {
+      if (!value) continue;
+      const key = field.toLowerCase();
+      const row = rows[key];
+      if (!row?.length) continue;
+      const longestLine = Math.max(...(row.parts ?? [value]).map(line => cardTextWidth(line, minimum)));
+      const requiredWidth = Math.ceil(longestLine + (node.width - row.limit));
+      ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, requiredWidth);
+      const message = `${field} "${value}" needs ~${Math.ceil(longestLine)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${Math.floor(row.limit)}px — shorten the ${key} or increase node.width.`;
+      problems.push(message);
+      secondaryProblems.push(message);
+      if (!brandRail) overflows.push({ field: key, message, requiredWidthPx: requiredWidth });
+    }
+    return { problems, secondaryProblems, overflows, brandRail, ordinaryRequiredWidthPx: Math.ceil(ordinaryRequiredWidthPx) };
+  }
   const estLabelW = Math.max(...workflowTextLines(node, 'title').map(line => textUnits(line) * 6.8),
     rows ? rows.title.preferredWidth + node.width - rows.title.limit + 6 : 0);
   let ordinaryRequiredWidthPx = estLabelW - 6;

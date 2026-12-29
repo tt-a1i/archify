@@ -201,7 +201,7 @@ test('independent browser test edits run the exact suites once with their owned 
 });
 
 test('Viewer interaction changes keep artifact coverage and use Chrome for Story', () => {
-  const source = 'viewer/route-probe.js';
+  const source = 'viewer/intent-trace.js';
   const template = 'archify/assets/template.html';
   const storyGolden = 'examples/workflow-agent-tool-call-rendered.html';
   const rebuilt = [source, template, storyGolden, 'examples/checkout-platform-delta.html'];
@@ -1349,7 +1349,7 @@ test('renderer families select registered Chrome suites and preserve shared and 
   assert.equal(workflowWithStoryMedia.webm, true);
   assert.equal(workflowWithStoryMedia.browserTests.includes('test/story-browser.test.mjs'), false);
   const mixed = devPr(source('workflow'), source('sequence'), 'test/i18n-browser.test.mjs');
-  for (const name of ['workflow-edge-label-contrast-browser', 'sequence-note-export-browser', 'route-probe-browser', 'i18n-browser']) {
+  for (const name of ['workflow-edge-label-contrast-browser', 'sequence-note-export-browser', 'viewer-camera-browser', 'i18n-browser']) {
     assert.ok(mixed.browserTests.includes(`test/${name}.test.mjs`));
   }
   assert.ok(!mixed.browserTests.includes('test/tree-branches-browser.test.mjs'));

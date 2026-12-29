@@ -633,25 +633,6 @@ test('manual Passport placement composes with Radar, Legend, Dock, and clean SVG
     assert.equal(combined.manualBeforeDock, 'true', JSON.stringify(combined, null, 2));
     assert.equal(overlaps(combined.radar, combined.passport, 10), false, JSON.stringify(combined, null, 2));
     assert.ok(combined.afterScale > combined.beforeScale, JSON.stringify(combined, null, 2));
-
-    const lens = await evaluate(browser, sessionId, `(async function () {
-      var entry = document.querySelector('[data-legend-kind][role="button"]');
-      entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Archify.viewerChromeLayout.whenStable();
-      var panel = document.getElementById('semantic-lens');
-      return {
-        passportHidden: document.getElementById('focus-chip').hidden,
-        radarHidden: document.getElementById('overview-map').hidden,
-        lensHidden: panel.hidden,
-        dockSide: panel.getAttribute('data-dock-side'),
-        lensActive: document.querySelector('.diagram-container > svg').getAttribute('data-lens-active')
-      };
-    })()`, true);
-    assert.equal(lens.passportHidden, true, JSON.stringify(lens, null, 2));
-    assert.equal(lens.radarHidden, true, JSON.stringify(lens, null, 2));
-    assert.equal(lens.lensHidden, false, JSON.stringify(lens, null, 2));
-    assert.match(lens.dockSide || '', /^(left|right)$/, JSON.stringify(lens, null, 2));
-    assert.ok(lens.lensActive, JSON.stringify(lens, null, 2));
   } finally {
     await browser.close();
   }

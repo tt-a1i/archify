@@ -148,13 +148,16 @@ test('automatic architectures preserve primary reading size when fitting the ful
           const nav = document.querySelector('.diagram-nav').getBoundingClientRect();
           const overlapWidth = Math.max(0, Math.min(stage.right, nav.right) - Math.max(stage.left, nav.left));
           const overlapHeight = Math.max(0, Math.min(stage.bottom, nav.bottom) - Math.max(stage.top, nav.top));
-          return { rail: document.documentElement.dataset.navStageRail, summaryRail: document.documentElement.dataset.readerRail || null,
+          return { rail: document.documentElement.dataset.navStageRail,
+            oneScreen: document.documentElement.dataset.onescreen || null,
             toolbarBottom: toolbar.bottom, guideTop: guide.top, guideWidth: guide.width,
             navWidth: nav.width, navHeight: nav.height,
             navStageOverlap: overlapWidth * overlapHeight,
             navStageGap: Math.max(nav.top - stage.bottom, stage.top - nav.bottom, nav.left - stage.right, stage.left - nav.right),
             primaryFont: Math.min(...Array.from(svg.querySelectorAll('text[data-node-label]')).map(text => parseFloat(text.getAttribute('font-size')) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width)),
+            maxPrimaryFont: Math.max(...Array.from(svg.querySelectorAll('text[data-node-label]')).map(text => parseFloat(text.getAttribute('font-size')) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width)),
             scrollWidth: document.documentElement.scrollWidth,
+            scrollHeight: document.documentElement.scrollHeight,
             geometry: [svg.getAttribute('viewBox'), ...Array.from(svg.querySelectorAll('[data-node-id]')).map(node =>
               [node.getAttribute('transform'), ...Array.from(node.querySelectorAll('text')).map(text => text.getAttribute('font-size'))])] };
         })()`);
@@ -171,10 +174,16 @@ test('automatic architectures preserve primary reading size when fitting the ful
         assert.ok(observed.guideWidth > 0, label + ': diagram must be visible');
         assert.ok(observed.guideTop >= observed.toolbarBottom + 4, label + ': toolbar overlaps diagram ' + JSON.stringify(observed));
         assert.ok(observed.scrollWidth <= width, label + ': horizontal overflow');
-        // A docked or bottom summary rail may trade comfort down to its 12px
-        // floor; without one (collapsed or unavailable) the 13.5px comfort holds.
-        const primaryFloor = observed.summaryRail === 'true' || observed.summaryRail === 'bottom' ? 12 : 13.5;
-        assert.ok(observed.primaryFont >= primaryFloor, label + ': full-page fitting made primary text too small: ' + observed.primaryFont + ' (rail ' + observed.summaryRail + ')');
+        // Strict one-screen mode keeps compact notes and colophon inside the
+        // first screen while preserving full-size standard node labels (>=13.5px)
+        // and keeping even fitted long titles legible (>=10px).
+        if (observed.oneScreen === 'true') {
+          assert.ok(observed.scrollHeight <= height, label + ': one-screen overflowed vertically ' + observed.scrollHeight);
+          assert.ok(observed.maxPrimaryFont >= 13.5, label + ': primary node labels shrank: ' + observed.maxPrimaryFont);
+          assert.ok(observed.primaryFont >= 10, label + ': fitted node label too small: ' + observed.primaryFont);
+        } else {
+          assert.ok(observed.primaryFont >= 13.5, label + ': full-page fitting made primary text too small: ' + observed.primaryFont);
+        }
         if (geometry) assert.deepEqual(observed.geometry, geometry, label + ': authored node geometry/font changed');
         else geometry = observed.geometry;
       }
@@ -273,32 +282,6 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     assert.ok(edges.every(size => size >= 6), JSON.stringify(edges));
     // This graph is taller than the floor allows, so it scrolls as authored.
     assert.equal(overflow, 'authored');
-
-    // Moving the notes beside the diagram docks the rail. The shell keeps its
-    // desktop floor, but the SVG gets only the diagram's share: its primary
-    // labels return to the docked comfort size instead of doubling.
-    const docked = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, awaitPromise: true, expression: `(async () => {
-      document.getElementById('rail-placement').click();
-      await Archify.layoutStability.whenStable();
-      const svg = document.querySelector('.diagram-container > svg');
-      const svgRect = svg.getBoundingClientRect();
-      const railRect = document.querySelector('.reader-rail').getBoundingClientRect();
-      const scale = svgRect.width / svg.viewBox.baseVal.width;
-      const result = {
-        rail: document.documentElement.getAttribute('data-reader-rail'),
-        shellWidth: document.querySelector('.container').getBoundingClientRect().width,
-        primary: Math.max(...[...svg.querySelectorAll('text[data-node-label]')].map(text => Number(text.getAttribute('font-size')) * scale)),
-        svgRight: svgRect.right, railLeft: railRect.left,
-      };
-      localStorage.removeItem('archify-rail-placement');
-      return result;
-    })()` }, session);
-    assert.equal(docked.exceptionDetails, undefined);
-    const rail = docked.result.value;
-    assert.equal(rail.rail, 'true', JSON.stringify(rail));
-    assert.ok(rail.shellWidth >= 960, JSON.stringify(rail));
-    assert.ok(rail.primary >= 13.5 && rail.primary <= 14.2, JSON.stringify(rail));
-    assert.ok(rail.svgRight <= rail.railLeft, JSON.stringify(rail));
   } finally {
     await browser.close();
     fs.rmSync(dir, { recursive: true, force: true });

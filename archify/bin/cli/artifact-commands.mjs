@@ -515,7 +515,7 @@ async function commandValidate(args, invocation = {}) {
             type,
             input: path.resolve(cliCwd(), input),
             error: 'Final artifact check failed.',
-            diagnostics: checkerDiagnostics(checker),
+            diagnostics: checkerDiagnostics(checker, { type, specification }),
             checker,
             status: check.status ?? 1,
           });

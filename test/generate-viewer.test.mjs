@@ -20,15 +20,13 @@ const cameraMarker = '/* ARCHIFY:CAMERA */';
 const radarMarker = '/* ARCHIFY:RADAR */';
 const motionMarker = '/* ARCHIFY:MOTION_GOVERNOR */';
 const finderMarker = '/* ARCHIFY:NODE_FINDER */';
-const outlineMarker = '/* ARCHIFY:NODE_OUTLINE */';
 const treeMarker = '/* ARCHIFY:TREE_BRANCHES */';
 const intentMarker = '/* ARCHIFY:INTENT_TRACE */';
-const lensMarker = '/* ARCHIFY:SEMANTIC_LENS */';
-const routeMarker = '/* ARCHIFY:ROUTE_PROBE */';
+const legendMarker = '/* ARCHIFY:LEGEND_PREVIEW */';
 const focusMarker = '/* ARCHIFY:FOCUS */';
 const sketchMarker = '/* ARCHIFY:SKETCH_SURFACE */';
 const editMarker = '/* ARCHIFY:DIRECT_EDIT */';
-const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, excalidraw: excalidrawMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker, edit: editMarker };
+const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, excalidraw: excalidrawMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, tree: treeMarker, intent: intentMarker, legend: legendMarker, focus: focusMarker, sketch: sketchMarker, edit: editMarker };
 const exportChildren = { cleanup: cleanupMarker, excalidraw: excalidrawMarker };
 const scriptSlots = Object.values(fragments).filter(slot => ![cleanupMarker, excalidrawMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
 const fragmentFiles = (f, name) => Array.isArray(f[name]) ? f[name] : [f[name]];
@@ -68,11 +66,9 @@ function fixture(t) {
     radar: path.join(root, 'viewer/semantic-radar.js'),
     motion: path.join(root, 'viewer/motion-governor.js'),
     finder: path.join(root, 'viewer/node-finder.js'),
-    outline: path.join(root, 'viewer/node-outline.js'),
     tree: path.join(root, 'viewer/tree-branches.js'),
     intent: path.join(root, 'viewer/intent-trace.js'),
-    lens: path.join(root, 'viewer/semantic-lens.js'),
-    route: path.join(root, 'viewer/route-probe.js'),
+    legend: path.join(root, 'viewer/legend-preview.js'),
     focus: path.join(root, 'viewer/focus.js'),
     sketch: path.join(root, 'viewer/sketch-surface.js'),
     edit: path.join(root, 'viewer/direct-edit.js'),

@@ -16,7 +16,9 @@ fact has supporting source evidence.
 
 ## Compact graphs
 
-For Architecture, Workflow, Sequence, Lifecycle and Dataflow, write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Omit layout and edge IDs unless you need stable relationship IDs. Use native lanes for automatic Workflow without columns. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments.
+Use a compact graph patch with `build --session … --patch` for Architecture, Workflow, Sequence, Lifecycle and Dataflow. Write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Supply edge IDs when you need stable relationship IDs.
+
+In a compact Architecture patch without `layout`, supply integer `row` and `col` on every component (without `pos` or `meta.viewBox`) so the compiler supplies `{ "mode": "grid" }`, matching native authoring (`boundaries`, distinct `icon` values and `tone` pass through unchanged). In a compact Workflow v2 patch without `layout`, give each node a `lane` and integer `col` (0–5). If you include phases, specify `fromCol` and `toCol`. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments. For full native JSON passed directly to `finalize`, follow [Author from evidence](#author-from-evidence).
 
 Cite every primary element in `sources` and every relationship in `citations`. Give one to three references each. Use `"E12"` for a complete block, `"E12:31-34"` for continuous printed source lines, or `"E12:31"` for one line. Expand folded lines before using them. For separately inspected code use `"src/orders.ts:20-24"` or a native reference object in the array. In Architecture, group real ownership or trust borders with `boundaries`. Use the selected type's schema for other grouping fields.
 
@@ -26,9 +28,9 @@ Compact graphs preserve `cards`, `detail` and Sequence `activations`. In this ex
 {
   "meta": {"title":"Order persistence"},
   "components": [
-    {"id":"client","type":"external","label":"Storefront","sublabel":"Web & mobile","sources":["E1:1-12"]},
-    {"id":"api","type":"backend","label":"Order API","sublabel":"Validates & writes","tag":"core","sources":["E2"]},
-    {"id":"store","type":"database","label":"Orders","sublabel":"Primary ledger","tag":"storage","sources":["E6:12-17"]}
+    {"id":"client","type":"external","label":"Storefront","sublabel":"Web & mobile","icon":"globe","row":0,"col":0,"sources":["E1:1-12"]},
+    {"id":"api","type":"backend","label":"Order API","sublabel":"Validates & writes","tag":"core","icon":"server","row":0,"col":1,"sources":["E2"]},
+    {"id":"store","type":"database","label":"Orders","sublabel":"Primary ledger","tag":"storage","icon":"database","row":0,"col":2,"sources":["E6:12-17"]}
   ],
   "boundaries": [
     {"kind":"region","label":"Order service","wraps":["api","store"]}
@@ -226,15 +228,19 @@ routing. A library need not acquire filesystem nodes from an example.
 
 ## Author from evidence
 
-For full native authoring, use the mode's complete JSON shape, including repository identity,
-components, and connections; every repository-backed component needs supporting source
-references, while boundaries or cards are added only when they
-answer a real reader question. Let automatic routes and automatic
+For full native JSON passed to `finalize`, preserve supplied geometry. Otherwise
+start Architecture with `layout.mode: "grid"` and integer `row` and `col` on each
+component. For Workflow v2 give each node an explicit `lane` and `col` and omit `layout`.
+Supply `y` on every Sequence message.
+
+Include repository identity, the mode's primary elements and their relationships.
+Give each primary element supporting source references. Add boundaries or cards
+when they answer a real reader question. Let automatic routes and automatic
 viewBox sizing work first. Keep the primary path readable, put exception paths
 beside their owner, and leave filesystem stores outside a control boundary when
 the source shows a separate responsibility.
 
-For `meta.repository`, `sources` and `citations`, check the draft guide's
+For `meta.repository`, `sources` and `citations`, check `guide --draft <type> --json` for the
 `repository` and `sourceReferences` definitions.
 Use repository-relative `path`, `line` and optional `end_line` for code evidence.
 
