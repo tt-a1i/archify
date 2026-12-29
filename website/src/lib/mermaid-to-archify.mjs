@@ -2760,9 +2760,12 @@ function splitTimelineColonParts(line) {
   for (let i = 0; i < line.length; i += 1) {
     if (line[i] !== ':') continue;
     const before = line.slice(Math.max(0, i - 6), i);
+    const prefix = line.slice(0, i);
     const after = line.slice(i + 1, i + 4);
     if (/\d{2}T\d{2}$/.test(before) || /T\d{2}:\d{2}$/.test(before) || /:\d{2}$/.test(before)) continue;
-    if (/\+\d{2}$/.test(before) || /-\d{2}$/.test(before)) continue;
+    // A compact date separator also ends in `-NN`, so only protect colons
+    // that follow a complete ISO time and signed timezone hour.
+    if (/T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?[+-]\d{2}$/.test(prefix)) continue;
     if (/https?$/i.test(before) && after.startsWith('//')) continue;
     if (/^\d{2}(?:[:.Z+\-\s]|$)/.test(after) && /\d{2}$/.test(before)) continue;
     parts.push(line.slice(start, i).trim());
