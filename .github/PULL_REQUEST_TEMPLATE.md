@@ -4,7 +4,7 @@
 
 - Related issue / agreed discussion, or why this is a purely mechanical documentation correction:
 - Actual problem on the current base, intended outcome, and why it is worth maintaining:
-- Before/after evidence entry point: <!-- Link the PR evidence comment (before/after comparison, PR Artifact, or archify-pr pack) or an existing report; explain when not applicable. -->
+- Before/after evidence entry point: <!-- Link the PR evidence comment (which may link an existing report, PR Artifact, or archify-pr pack); explain when not applicable. -->
 
 ## AI assistance and accountability
 
