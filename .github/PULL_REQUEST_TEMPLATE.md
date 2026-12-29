@@ -4,7 +4,7 @@
 
 - Related issue / agreed discussion, or why this is a purely mechanical documentation correction:
 - Actual problem on the current base, intended outcome, and why it is worth maintaining:
-- Before/after evidence entry point: <!-- Link the relevant evidence below or an existing report; explain when not applicable. -->
+- Before/after evidence entry point: <!-- Link the PR evidence comment (before/after comparison, PR Artifact, or archify-pr pack) or an existing report; explain when not applicable. -->
 
 ## AI assistance and accountability
 
@@ -37,7 +37,7 @@ Comparison base and candidate head; applicable commands/results or evidence link
 
 Omit this section for non-visual changes.
 
-- Evidence provided: <!-- screenshots, recordings, or reproducible steps; intended and unexpected differences -->
+- Evidence provided: <!-- screenshots, recordings, or reproducible steps (post visual comparisons, PR Artifact links, or archify-pr packs in a PR comment); intended and unexpected differences -->
 - Comparison conditions: <!-- same input, viewport, theme, preset, mode, zoom, page state -->
 - Automated or browser checks:
 - Perceptual visual review: passed / failed / skipped / Not applicable
