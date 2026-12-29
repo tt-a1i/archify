@@ -99,6 +99,16 @@ function recoverSiblingDraft(artifactPath, previous) {
   return {searched};
 }
 
+// Pages made before lists kept their first number have no `start` in their
+// document, but their draft now parses with one.
+function withoutUnrecordedStarts(document, recorded) {
+  const comparable = structuredClone(document);
+  comparable.panels.forEach((panel, panelIndex) => panel.blocks.forEach((block, blockIndex) => {
+    if (block.type === 'list' && recorded?.panels?.[panelIndex]?.blocks?.[blockIndex]?.start === undefined) delete block.start;
+  }));
+  return comparable;
+}
+
 /** Replace an authored stable panel while retaining immutable resources outside that panel. */
 export async function preparePanelPatch(options) {
   return preparePanelPatchCandidate(options);
@@ -143,7 +153,7 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   // The original snapshot establishes the patch range, including drafts saved
   // before the current quality checks. Validate the assembled draft below.
   const oldParsed = parseValidatedExplainer(draft.sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:'off',quality:'standard'});
-  if(JSON.stringify(oldParsed.document)!==JSON.stringify(previous.document)) fail('payload','The original draft and normalized document disagree.',artifactPath,panelId,'Rebuild the original artifact before patching.');
+  if(JSON.stringify(withoutUnrecordedStarts(oldParsed.document,previous.document))!==JSON.stringify(previous.document)) fail('payload','The original draft and normalized document disagree.',artifactPath,panelId,'Rebuild the original artifact before patching.');
   const index = oldParsed.document.panels.findIndex(panel=>panel.id===panelId);
   if(index<0) fail('target','The requested panel does not exist.',artifactPath,panelId,'Choose a stable panel id from the original artifact.');
   const range=oldParsed.sourceMap[`/panels/${index}`];
