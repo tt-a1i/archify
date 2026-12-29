@@ -78,7 +78,6 @@ const BROWSER_LOCALES = {
     title: (type) => `浏览器本地化-${type}`,
     toolbarLabel: '图表视图控制',
     finder: { hidden: false, title: '查找节点', searchLabel: '搜索图表节点' },
-    route: { hidden: false, title: '点击路径的起点', label: '清除已追踪路径' },
     exportLabel: '导出图表',
     exportMenuLabel: '导出',
     exportMenuText: /复制图表/,
@@ -93,7 +92,6 @@ const BROWSER_LOCALES = {
     title: (type) => `Localización del navegador-${type}`,
     toolbarLabel: 'Controles de vista del diagrama',
     finder: { hidden: false, title: 'Buscar un nodo', searchLabel: 'Buscar nodos del diagrama' },
-    route: { hidden: false, title: 'Haz clic donde empieza la ruta', label: 'Borrar la ruta trazada' },
     exportLabel: 'Exportar diagrama',
     exportMenuLabel: 'Exportar',
     exportMenuText: /Copiar diagrama/,
@@ -108,7 +106,6 @@ const BROWSER_LOCALES = {
     title: (type) => `브라우저 로케일-${type}`,
     toolbarLabel: '다이어그램 보기 제어',
     finder: { hidden: false, title: '노드 찾기', searchLabel: '다이어그램 노드 검색' },
-    route: { hidden: false, title: '시작 노드 선택', label: '추적된 경로 지우기' },
     exportLabel: '다이어그램 내보내기',
     exportMenuLabel: '내보내기',
     exportMenuText: /다이어그램 복사/,
@@ -121,19 +118,19 @@ const BROWSER_LOCALES = {
   },
 };
 
-test('real Chrome keeps zh-CN Finder, Route, Export, and accessibility UI localized in all five modes', {
+test('real Chrome keeps zh-CN Finder, Export, and accessibility UI localized in all five modes', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser localization regression.',
 }, async () => {
   await assertLocalizedViewer('zh-CN', BROWSER_LOCALES['zh-CN']);
 });
 
-test('real Chrome keeps es Finder, Route, Export, and accessibility UI localized in all five modes', {
+test('real Chrome keeps es Finder, Export, and accessibility UI localized in all five modes', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser localization regression.',
 }, async () => {
   await assertLocalizedViewer('es', BROWSER_LOCALES.es);
 });
 
-test('real Chrome keeps ko Finder, Route, Export, and accessibility UI localized in all five modes', {
+test('real Chrome keeps ko Finder, Export, and accessibility UI localized in all five modes', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser localization regression.',
 }, async () => {
   await assertLocalizedViewer('ko', BROWSER_LOCALES.ko);

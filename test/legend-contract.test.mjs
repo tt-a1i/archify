@@ -295,7 +295,8 @@ test('label overrides preserve stable kinds and exact Semantic Legend boundaries
   assert.deepEqual(attrValues(svg, 'data-legend-semantic-kind'), ['frontend', 'database', 'external']);
   assert.deepEqual(attrValues(svg, 'data-legend-kind'), ['frontend', 'database']);
   assert.match(svg, /data-legend-kind="frontend"[^>]+data-legend-label="Reader &lt;UI&gt; &amp; &quot;ops&quot;"/);
-  assert.match(architecture, /entry\.getAttribute\('data-legend-label'\)/);
+  assert.match(architecture, /Archify\.legendPreview\s*=/);
+  assert.match(architecture, /el\.removeAttribute\('data-legend-label'\)/);
 
   for (const type of ['sequence', 'dataflow']) {
     const kind = type === 'sequence' ? 'emphasis' : 'default';

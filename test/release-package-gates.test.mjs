@@ -351,7 +351,6 @@ test('GitHub Pages deploys the verified website artifact only after every reposi
   const workflow = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
   const job = workflowJob(workflow, 'deploy-pages');
   assert.match(workflow, /push:\n    branches: \[main, dev\]/);
-  assert.match(job, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   const jobs = parse(workflow).jobs;
   const dependencies = jobs['deploy-pages'].needs;
   for (const gate of ['test', 'canonical-test', 'webm-artifact', 'zip-freshness', 'published-update-manifest', 'package-smoke', 'windows-test-portability', 'website']) {

@@ -13,16 +13,16 @@ with the bundled standalone validator. No dependency installation is required.
 If `output.html` is omitted, the renderer uses the required `meta.output` value
 from the JSON file.
 
-For semantic placement, use schema version 2 and `"layout": {"mode": "auto"}`.
-Specify lanes, node lane membership, the ordered `mainPath`, edge roles and
-optional edge `condition` text. Each ordered phase lists its `nodeIds` once.
-Unassigned nodes follow the phases. The engine derives columns and wraps
-measured card text before routing. It ignores legacy edge geometry and
-recomputes any generated node columns. Omit canvas, node size and offset
-pins, column ranges and groups. Without this opt-in, native column limits
-and route pins still apply. The Workflow schema covers both modes. It requires
-`nodes[].col` from 0 through 5 for column-based layouts and makes it optional
-for automatic placement.
+For new workflows, use schema version 2. Omit `layout` and give each node a
+`lane` and integer `col` from 0 through 5. Specify the ordered `mainPath`,
+edge roles and any edge `condition` text. Optional phases use `fromCol` and
+`toCol`. See the [tool approval example](../../examples/tool-approval.workflow.json).
+
+The schema also accepts existing documents with automatic placement. In
+that mode, phases list `nodeIds` once each and unassigned nodes follow the
+phases. The engine derives columns, wraps measured card text before routing
+and ignores legacy edge geometry. Canvas, node size and offset pins, column
+ranges and groups are incompatible with this mode.
 
 Showcase compares routed layouts with lane order, path direction and caption
 clearance intact. It tries compact cards again if widening blocks routing.

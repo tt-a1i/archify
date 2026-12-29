@@ -649,7 +649,7 @@ async function commandDeliver(args, { prepare = false, capabilities = {} } = {})
         input: inputPath,
         output: outputPath,
         error: 'Final artifact check failed; the previous artifact was preserved.',
-        diagnostics: checkerDiagnostics(checker),
+        diagnostics: checkerDiagnostics(checker, { type, specification }),
         status: check.status ?? 1,
         checker,
       });

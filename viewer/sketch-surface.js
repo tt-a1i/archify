@@ -210,7 +210,8 @@
             else textWidth = text.getComputedTextLength();
           } catch (error) { return; }
           if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
-          var need = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
+          var rawNeed = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
+          var need = rawNeed > width ? Math.ceil(rawNeed) : width;
           var fitX = (x + width / 2 - need / 2).toFixed(2);
           var fitWidth = need.toFixed(2);
           pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
@@ -219,7 +220,7 @@
         });
       }
 
-      function teardown(svg) {
+      function teardown(svg, sourceSvg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
           node.remove();
@@ -257,7 +258,7 @@
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
           node.removeAttribute('data-sk-orig-sw');
         });
-        var backup = markerBackups && markerBackups.get(svg);
+        var backup = markerBackups && (markerBackups.get(svg) || (sourceSvg && markerBackups.get(sourceSvg)));
         if (backup) {
           Array.prototype.forEach.call(svg.querySelectorAll('defs marker'), function (m) {
             var saved = backup[m.id];

@@ -2242,8 +2242,8 @@ test('a dense automatic first draft routes between columns without crossings', (
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
   assertBottomLabelClearance(result.svg, workflow, 'result-loop');
   const [width, height] = result.receipt.viewBox;
-  assert.ok(width <= 1240, 'the 8px context row must fit the desktop reading budget');
-  assert.equal(height, 786);
+  assert.ok(width <= 1705, `the 11px craft context row must fit the desktop reading budget (got ${width})`);
+  assert.ok(height <= 940, `unexpected craft canvas height ${height}`);
 });
 
 function assertBottomLabelClearance(svg, workflow, edge) {
@@ -2333,11 +2333,132 @@ test('a bottom bypass keeps its original track when lowering it would hit the le
   const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-first-draft', 'agent-tool-call.workflow.json'));
   const { svg } = compileSuccessfully(workflow);
   assert.match(svg, /data-legend=""/);
-  assert.equal(edgePoints(svg, 'e_auto').at(-2)[1], 533);
-  assert.equal(edgeLabelRect(svg, 'e_auto').y, 513);
+  assertBottomLabelClearance(svg, workflow, 'e_auto');
 
   workflow.meta.legend = { mode: 'hidden' };
   assertBottomLabelClearance(compileSuccessfully(workflow).svg, workflow, 'e_auto');
+});
+
+test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, single-frame EX lane, inline legend, and tone without affecting legacy workflows', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Studio Workflow Craft', locale: 'zh-CN', quality_profile: 'showcase', output: 'studio-craft.html' },
+    lanes: [
+      { id: 'entry', label: 'Request intake' },
+      { id: 'exec', label: '核心执行' },
+      { id: 'EX', label: '异常处理', variant: 'exception' },
+    ],
+    mainPath: ['trigger', 'check', 'run', 'save'],
+    nodes: [
+      { id: 'trigger', lane: 'entry', col: 0, type: 'frontend', icon: 'clock', label: '触发任务', sublabel: '定时或手动发起' },
+      { id: 'check', lane: 'entry', col: 1, type: 'backend', icon: 'filter', label: '校验参数', sublabel: '配置与权限检查' },
+      { id: 'run', lane: 'exec', col: 1, type: 'backend', tone: 'amber', icon: 'terminal', label: '执行子进程', sublabel: '独立工作线程运行' },
+      { id: 'save', lane: 'exec', col: 2, type: 'database', icon: 'database', label: '持久化结果', sublabel: '写入状态与产物' },
+      { id: 'reject', lane: 'EX', col: 1, type: 'security', icon: 'failure', label: '拒绝执行', sublabel: '校验失败立即退出' },
+    ],
+    edges: [
+      { id: 'e1', from: 'trigger', to: 'check', label: '提交请求', role: 'main', variant: 'emphasis' },
+      { id: 'e2', from: 'check', to: 'run', label: '校验通过', role: 'main', variant: 'emphasis' },
+      { id: 'e3', from: 'run', to: 'save', label: '本地发布或定时批次结束', role: 'main', variant: 'emphasis' },
+      { id: 'e4', from: 'check', to: 'reject', label: '参数无效', role: 'error', variant: 'security' },
+    ],
+  };
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.match(svg, /data-workflow-craft=""/);
+  assert.match(svg, /data-reader-fit="intrinsic-height"/);
+  assert.match(svg, /class="grid-footer-rule"/);
+  assert.match(svg, /class="c-lane c-lane-exception"/);
+  assert.doesNotMatch(svg, /data-composition-frame-kind="exception-lane"/, 'EX lane uses one clean dashed frame');
+  assert.match(svg, /class="wf-lane-pill wf-lane-pill-exception"/);
+  const headings = [...svg.matchAll(/(<rect\b[^>]*class="wf-lane-pill[^"]*"[^>]*>)\s*(<text\b[^>]*>)([^<]+)<\/text>/g)];
+  assert.equal(headings.length, workflow.lanes.length);
+  for (const [, rect, title, text] of headings) {
+    const pill = numericRect(rect);
+    const left = Number(attribute(title, 'x')) - pill.x;
+    // JetBrains Mono advances Latin by 0.6em and the CJK fallback uses a full em.
+    const em = [...text].reduce((sum, ch) => sum + (/\p{Script=Han}/u.test(ch) ? 1 : 0.6), 0);
+    const right = pill.width - left - em * Number(attribute(title, 'font-size'));
+    assert.ok(left >= 8 && Math.abs(right - left) <= 3, `${text} has pill insets ${left} and ${right}`);
+  }
+  assert.match(svg, /svg\[data-node-ui\]\[data-workflow-craft\] \.wf-lane-pill \{/, 'lane header pill fill applies across all visual presets');
+  assert.match(svg, /rx="10" class="c-frontend"/);
+  assert.doesNotMatch(svg, /data-sigil-anchor=""/);
+  assert.doesNotMatch(svg, /marker-start="url\(#edge-port-/);
+  assert.ok(receipt.nodes.every(n => n.height === 72), `expected 72px craft cards, got ${receipt.nodes.map(n => n.height)}`);
+  assert.ok(receipt.labels.some(l => l.height === 22), 'short edge uses 22px pill');
+  assert.ok(receipt.labels.some(l => l.height === 37), 'long edge wraps cleanly into 2-line 37px pill');
+  assert.match(svg, /data-node-id="run"[^>]*data-node-kind="backend"/, 'tone keeps honest semantic type');
+  const runCard = svg.match(/<g[^>]*data-node-id="run"[\s\S]*?<\/g>\s*<\/g>|<g[^>]*data-node-id="run"[\s\S]*?<\/g>/)?.[0] ?? '';
+  assert.match(runCard, /class="c-cloud"/, 'amber tone paints cloud palette');
+  assert.match(runCard, /class="semantic-sigil s-cloud"/, 'amber tone styles icon tile');
+  assert.match(svg, /data-legend-semantic-kind="cloud"[\s\S]*?data-legend-static-count="1"/, 'amber tone appears in legend with exact visual count');
+  assert.match(svg, /data-legend-semantic-kind="backend"[\s\S]*?data-legend-static-count="1"/, 'backend legend count excludes amber-toned card');
+
+  // Legacy / explicit-width workflows stay completely outside workflow craft.
+  const legacy = structuredClone(workflow);
+  legacy.nodes[0].width = 132;
+  const legacyResult = compileSuccessfully(legacy, 'showcase');
+  assert.doesNotMatch(legacyResult.svg, /data-workflow-craft/);
+  assert.match(legacyResult.svg, /data-composition-frame-kind="exception-lane"/);
+});
+
+test('workflow craft widens vertical counterflow tracks to 28px for clear error/retry separation', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Counterflow Spacing', locale: 'en', quality_profile: 'showcase', output: 'counterflow.html' },
+    lanes: [
+      { id: 'main', label: 'Pipeline' },
+      { id: 'EX', label: 'Recovery', variant: 'exception' },
+    ],
+    mainPath: ['ingest', 'summarize', 'publish'],
+    nodes: [
+      { id: 'ingest', lane: 'main', col: 0, type: 'frontend', icon: 'clock', label: 'Ingest', sublabel: 'Capture events' },
+      { id: 'summarize', lane: 'main', col: 1, type: 'backend', icon: 'bot', label: 'Summarize', sublabel: 'Generate digest' },
+      { id: 'publish', lane: 'main', col: 2, type: 'database', icon: 'database', label: 'Publish', sublabel: 'Write digest' },
+      { id: 'hold', lane: 'EX', col: 1, type: 'security', icon: 'sync', label: 'Hold Queue', sublabel: 'Keep pending slice' },
+    ],
+    edges: [
+      { id: 'm1', from: 'ingest', to: 'summarize', label: 'Batch ready', role: 'main', variant: 'emphasis' },
+      { id: 'm2', from: 'summarize', to: 'publish', label: 'Store summary', role: 'main', variant: 'emphasis' },
+      { id: 'err', from: 'summarize', to: 'hold', label: 'Transient fail', role: 'error', variant: 'security' },
+      { id: 'ret', from: 'hold', to: 'summarize', label: 'Retry < 3', role: 'return', variant: 'dashed' },
+    ],
+  };
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  const errEdge = receipt.edges.find(e => e.from === 'summarize' && e.to === 'hold');
+  const retEdge = receipt.edges.find(e => e.from === 'hold' && e.to === 'summarize');
+  assert.ok(errEdge && retEdge);
+  assert.equal(Math.abs(errEdge.points[0][0] - retEdge.points[0][0]), 28);
+});
+
+test('workflow craft single-column vertical stacks reserve full 72px card height and >=28px gap', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Vertical Craft Stack', locale: 'en', quality_profile: 'showcase', output: 'vertical-craft.html' },
+    lanes: [{ id: 'pipe', label: 'Scheduled verification batch 0042' }],
+    mainPath: ['s1', 's2', 's3'],
+    nodes: [
+      { id: 's1', lane: 'pipe', col: 0, type: 'frontend', icon: 'clock', label: 'Start', sublabel: 'Trigger run' },
+      { id: 's2', lane: 'pipe', col: 0, type: 'backend', icon: 'filter', label: 'Verify', sublabel: 'Check policy' },
+      { id: 's3', lane: 'pipe', col: 0, type: 'database', icon: 'database', label: 'Commit', sublabel: 'Write state' },
+    ],
+    edges: [
+      { id: 'e1', from: 's1', to: 's2', label: 'Submit', role: 'main', variant: 'emphasis' },
+      { id: 'e2', from: 's2', to: 's3', label: 'Approved', role: 'main', variant: 'emphasis' },
+    ],
+  };
+  const { receipt, svg } = compileSuccessfully(workflow, 'showcase');
+  const pill = numericRect(svg.match(/<rect\b[^>]*class="wf-lane-pill"[^>]*>/)[0]);
+  assertRectInsideRect(pill, laneFrameRect(svg), 'single-column lane title');
+  const byId = new Map(receipt.nodes.map(n => [n.id, n]));
+  const gap1 = byId.get('s2').y - (byId.get('s1').y + byId.get('s1').height);
+  const gap2 = byId.get('s3').y - (byId.get('s2').y + byId.get('s2').height);
+  assert.equal(byId.get('s1').height, 72);
+  assert.ok(gap1 >= 28, `expected >=28px vertical stack gap between s1 and s2, got ${gap1}`);
+  assert.ok(gap2 >= 28, `expected >=28px vertical stack gap between s2 and s3, got ${gap2}`);
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

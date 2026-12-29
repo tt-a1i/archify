@@ -157,7 +157,6 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
   assert.equal(preview.find((relation) => relation.id === 'horizontal').preview, true);
 
   await load();
-  await run(`Archify.routeProbe.begin({ source: 'left', focusNode: false }); Archify.routeProbe.choose('right', { updateUrl: false })`);
   async function shareExport(method) {
     return run(`(async () => {
     const original = URL.createObjectURL;
@@ -191,19 +190,12 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
     };
   })()`, true);
   }
-  const exported = await shareExport('downloadRouteShareCard');
-  assert.deepEqual({ semanticEdges: exported.semanticEdges, wrappers: exported.wrappers, underlays: exported.underlays },
-    { semanticEdges: 2, wrappers: 2, underlays: 2 });
-  assert.match(exported.style, /automatic-crossover-underlay/);
-  assert.match(exported.style, /data-share-route-match/);
-  assert.deepEqual(exported.rendered, [
-    { id: 'horizontal', edge: 1, underlay: 1 },
-    { id: 'vertical', edge: 0.18, underlay: 0.18 },
-  ]);
-
-  await load();
   await run(`Archify.focus.set('left', { toggle: false, updateUrl: false }); Archify.focus.reach('downstream', { toggle: false, updateUrl: false, reveal: false })`);
   const reachExported = await shareExport('downloadReachShareCard');
+  assert.deepEqual({ semanticEdges: reachExported.semanticEdges, wrappers: reachExported.wrappers, underlays: reachExported.underlays },
+    { semanticEdges: 2, wrappers: 2, underlays: 2 });
+  assert.match(reachExported.style, /automatic-crossover-underlay/);
+  assert.match(reachExported.style, /data-share-reach-match/);
   assert.deepEqual(reachExported.rendered, [
     { id: 'horizontal', edge: 1, underlay: 1 },
     { id: 'vertical', edge: 0.14, underlay: 0.14 },

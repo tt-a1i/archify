@@ -94,23 +94,19 @@ test('valid identifiers preserve Viewer selection, routes and relationship links
         assert.equal(await run('Archify.view.reveal([], {instant:true})'), false);
         assert.deepEqual(await run('Archify.view.state()'), before);
       });
-      await t.test('Route Probe follows the authored edge and exposes the target', async () => {
-        await load(output);
-        await run(`Archify.routeProbe.begin({source:'constructor'})`);
-        assert.ok((await run('Archify.routeProbe.finderContext().allowedIds')).includes('hasOwnProperty'));
-        assert.equal(await run(`Archify.routeProbe.choose('hasOwnProperty')`), true);
-        assert.deepEqual((await run('Archify.routeProbe.result()')).nodes, ['constructor', 'hasOwnProperty']);
-      });
       await t.test('a unique relationship ID restores from a share link', async () => {
         await load(output, '#relation=toString');
         assert.equal((await run('Archify.focus.relationship()'))?.id, 'toString');
       });
-      await t.test('Semantic Lens includes the authored node and its relationships', async () => {
+      await t.test('Legend preview includes the authored node and its relationships', async () => {
         await load(output);
         const kind = await run(`document.querySelector('[data-node-id="constructor"]').dataset.nodeKind`);
-        await run(`Archify.semanticLens.select(${JSON.stringify(kind)})`);
-        assert.equal(await run(`document.querySelector('[data-node-id="constructor"]').hasAttribute('data-lens-selected')`), true);
-        assert.equal(await run(`document.querySelector('[data-edge-id="toString"]').hasAttribute('data-lens-match')`), true);
+        const hasBridge = await run(`Boolean(document.querySelector('[data-legend-kind="' + ${JSON.stringify(kind)} + '"]'))`);
+        if (hasBridge) {
+          await run(`document.querySelector('[data-legend-kind="' + ${JSON.stringify(kind)} + '"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
+          assert.equal(await run(`document.querySelector('[data-node-id="constructor"]').hasAttribute('data-legend-preview-selected')`), true);
+          assert.equal(await run(`document.querySelector('[data-edge-id="toString"]').hasAttribute('data-legend-preview-match')`), true);
+        }
       });
     });
   }

@@ -106,9 +106,6 @@
 
       function resolveContext(options) {
         var requested = options && options.context ? options.context : null;
-        if (!requested && Archify.routeProbe && typeof Archify.routeProbe.finderContext === 'function') {
-          requested = Archify.routeProbe.finderContext();
-        }
         if (!requested) return defaultContext();
         var resolved = defaultContext();
         Object.keys(requested).forEach(function (key) { resolved[key] = requested[key]; });
@@ -136,19 +133,6 @@
         }
         var item = items.find(function (candidate) { return candidate.id === id; });
         if (!item) return false;
-        // The Node Index also calls select() while the Finder is closed.
-        // Only the live Route phase determines whether this picks an endpoint.
-        var routeProbe = Archify.routeProbe;
-        var routeMode = routeProbe && routeProbe.active();
-        if (routeMode === 'source' || routeMode === 'target') {
-          if (!routeProbe.choose(id)) return false;
-          if (routeProbe.active() === 'target' && Archify.view && typeof Archify.view.reveal === 'function') {
-            Archify.view.reveal([id], { includeNeighbors: true, reason: 'route-pick' });
-          }
-          close({ restoreFocus: false });
-          try { item.node.focus({ preventScroll: true }); } catch (_) { try { item.node.focus(); } catch (_) {} }
-          return true;
-        }
         if (Archify.view && typeof Archify.view.reset === 'function') Archify.view.reset({ automatic: true });
         Archify.focus.set(id, { toggle: false });
         if (Archify.view && typeof Archify.view.reveal === 'function') {
@@ -174,11 +158,7 @@
             : context.kind === 'focus'
               ? viewerCount('viewer.finder.link', item.links)
               : String(item.links);
-          var action = context.kind === 'route-source'
-            ? viewerText('viewer.finder.result.routeStart', { label: item.label })
-            : context.kind === 'route-target'
-              ? viewerText('viewer.finder.result.routeTarget', { label: item.label, links: badge })
-              : viewerCount('viewer.finder.result.focus', item.links, { label: item.label });
+          var action = viewerCount('viewer.finder.result.focus', item.links, { label: item.label });
           button.setAttribute('aria-label', action);
 
           var name = document.createElement('strong');
@@ -208,16 +188,12 @@
 
       function open(options) {
         if (html.getAttribute('data-embed') === 'true') return false;
-        if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         if (Archify.exportMenu && Archify.exportMenu.isOpen()) Archify.exportMenu.close(false);
-        if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
         context = resolveContext(options || {});
         applyContext();
         panel.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
-        if (context.kind.indexOf('route-') === 0 && Archify.routeProbe && typeof Archify.routeProbe.finderOpening === 'function') {
-          Archify.routeProbe.finderOpening();
-        }
         input.value = '';
         render('');
         requestAnimationFrame(function () { input.focus(); });
@@ -226,13 +202,10 @@
 
       function close(options) {
         options = options || {};
-        var routeContext = context.kind.indexOf('route-') === 0;
         panel.hidden = true;
         trigger.setAttribute('aria-expanded', 'false');
         input.value = '';
-        if (routeContext && Archify.routeProbe && typeof Archify.routeProbe.finderClosed === 'function') {
-          Archify.routeProbe.finderClosed({ restoreFocus: options.restoreFocus !== false });
-        } else if (options.restoreFocus !== false) {
+        if (options.restoreFocus !== false) {
           trigger.focus();
         }
       }
