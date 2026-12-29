@@ -554,6 +554,11 @@ test('compact four-row macro-grids stay within canvas bounds so grid routing kee
   assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
 });
 
+function legendLabels(svg) {
+  const entries = svg.matchAll(/data-legend-semantic-kind="([^"]+)"[\s\S]*?<text[^>]*>([^<]+)<\/text>/g);
+  return Object.fromEntries([...entries].map(([, kind, label]) => [kind, label]));
+}
+
 test('component tone decouples visual color from semantic type while keeping legend swatches and counts visually honest', () => {
   const spec = diagram([
     { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
@@ -593,6 +598,29 @@ test('component tone decouples visual color from semantic type while keeping leg
   assert.match(swappedSvg, /<g data-legend-semantic-kind="cloud" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
   assert.doesNotMatch(swappedSvg, /data-legend-kind="backend"/);
   assert.doesNotMatch(swappedSvg, /data-legend-kind="cloud"/);
+  assert.deepEqual(legendLabels(swappedSvg), { backend: '云服务', cloud: '后端' });
+
+  swapped.meta.legend = { mode: 'all' };
+  const full = legendLabels(compileArchitecture(swapped).renderSvg());
+  assert.equal(full.backend, '后端');
+  assert.equal(full.cloud, '云服务');
+});
+
+test('an automatic grid legend names every role sharing a color, even in a narrow translated grid', () => {
+  const spec = diagram([
+    { id: 'ui', type: 'frontend', label: 'Portal web', row: 0, col: 0 },
+    { id: 'api', type: 'backend', tone: 'cyan', label: 'Processar pagamentos', row: 1, col: 0 },
+    { id: 'worker', type: 'backend', tone: 'violet', label: 'Worker', row: 2, col: 0 },
+  ]);
+  spec.meta.locale = 'pt-BR';
+  spec.meta.legend = { mode: 'auto' };
+  const svg = compileArchitecture(spec).renderSvg();
+  const labels = legendLabels(svg);
+  assert.match(labels.frontend, /Frontend.*Backend/);
+  assert.equal(labels.database, 'Backend');
+  spec.meta.legend.entries = {};
+  assert.deepEqual(legendLabels(compileArchitecture(spec).renderSvg()), labels);
+  assert.deepEqual([...svg.matchAll(/data-legend-static-count="(\d+)"/g)].map(match => match[1]), ['2', '1']);
 });
 
 test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {
