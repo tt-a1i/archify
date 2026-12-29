@@ -386,6 +386,8 @@ const ZH_CN = {
   "Hub modules": "高耦合模块",
   "Concentration": "代码集中度",
   "Internal imports": "内部实现依赖",
+  "Unresolved internal imports": "未解析的内部导入",
+  "Find the directory the cited import names start in and analyze that directory. Until then, read an otherwise clean result as incomplete.": "找出所引导入名称起始所在的目录，并分析该目录。在此之前，即使结果看似没有其他问题，也应视为不完整。",
   "Complex functions": "高复杂度函数",
   "Duplicate code": "重复代码",
   "Needs attention": "有待核查的信号",

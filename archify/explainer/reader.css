@@ -115,9 +115,8 @@ h1{font:700 26px/1.35 var(--sans);color:var(--ink);letter-spacing:-.015em;max-wi
 .text-list li{position:relative;padding-left:16px}
 .text-list li+li{margin-top:6px}
 ul.text-list li::before{content:"";position:absolute;left:2px;top:.72em;width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.55}
-ol.text-list{counter-reset:item}
-ol.text-list li{counter-increment:item;padding-left:24px}
-ol.text-list li::before{content:counter(item) ".";position:absolute;left:0;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+ol.text-list li{padding-left:24px}
+ol.text-list li::before{content:counter(list-item) ".";display:inline-block;box-sizing:border-box;min-width:24px;margin-left:-24px;padding-right:2px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .checklist{list-style:none;padding:0}
 .checklist li+li{border-top:1px dashed var(--rule)}
 .checklist label{display:flex;gap:10px;align-items:flex-start;padding:7px 0;cursor:pointer}
