@@ -1,5 +1,6 @@
 import { channelRoute } from '../shared/side-channels.mjs';
 import { chevronArrowhead, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
@@ -1786,10 +1787,29 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     if (chosen.size && !workflow.meta?.viewBox) clearLabelObstacles(chosen);
   }
 
+  // Aligned stubs can travel past the turn and double back on the same
+  // vertical track. Keep the ports and the settled caption on that track.
+  function trimVerticalOvershoot(edge, points) {
+    if (!isReadableAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined) return;
+    const [start, first, turn, last, end] = points;
+    if (start[1] !== first[1] || end[1] !== last[1] || first[0] !== turn[0] || last[0] !== turn[0]) return;
+    const top = Math.min(first[1], last[1]), bottom = Math.max(first[1], last[1]);
+    if (bottom - top < HARD_ROUTE_RHYTHM.interior || (turn[1] >= top && turn[1] <= bottom)) return;
+    const label = labelRectFor(edge, edgeIndexByEdge.get(edge));
+    if (label && (label.lx !== first[0] || label.y < top + CONNECTOR_CORNER_RADIUS
+      || label.y + label.height > bottom - CONNECTOR_CORNER_RADIUS)) return;
+    const shorter = [start, first, last, end];
+    pathCache.set(edge, { points: shorter, d: polylinePath(shorter) });
+  }
+
   // Wait until every other edge has a route. Taking a shorter turn during
   // initial placement can force a later edge to go around a whole lane.
   function simplifyLaneChanges(chosen) {
     for (const [edge, { points }] of pathCache) {
+      if (points.length === 5) {
+        trimVerticalOvershoot(edge, points);
+        continue;
+      }
       if (points.length !== 6 || !independentAutomaticRoute(edge)
         || edge.labelSegment !== undefined || edge.bias !== undefined) continue;
       const [start, first, , , last, end] = points;
