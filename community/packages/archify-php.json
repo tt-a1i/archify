@@ -1,0 +1,34 @@
+{
+  "name": "archify-php",
+  "type": "wrapper",
+  "summary": {
+    "en": "Folder-level architecture diagrams and raw facts from PHP sources, tokenized by the installed PHP; the analyzed code is never executed.",
+    "zh": "用本机 PHP 分词器分析 PHP 源码，生成文件夹级架构图与原始事实数据，从不执行被分析的代码。"
+  },
+  "author": {
+    "name": "Graf63",
+    "url": "https://github.com/Graf63"
+  },
+  "repository": "https://github.com/Graf63/archify-php",
+  "archify": "3.4.0",
+  "schemaVersions": [1],
+  "tags": ["php", "code-analysis", "dependencies", "architecture"],
+  "evidence": [
+    {
+      "label": "Package source at the tested commit",
+      "url": "https://github.com/Graf63/archify-php/tree/1c9e453ca1b66a16afcd15bb28a40a8d341e5ea7"
+    },
+    {
+      "label": "phpMyAdmin folder diagram (architecture IR)",
+      "url": "https://github.com/Graf63/archify-php/blob/1c9e453ca1b66a16afcd15bb28a40a8d341e5ea7/examples/phpmyadmin.architecture.json"
+    },
+    {
+      "label": "phpMyAdmin benchmark and Archify 3.4.0 checks",
+      "url": "https://github.com/Graf63/archify-php/blob/1c9e453ca1b66a16afcd15bb28a40a8d341e5ea7/README.md#example-phpmyadmin"
+    },
+    {
+      "label": "Proposal and maintainer guidance",
+      "url": "https://github.com/tt-a1i/archify/issues/1661"
+    }
+  ]
+}

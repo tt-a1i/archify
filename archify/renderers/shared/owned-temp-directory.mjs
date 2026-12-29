@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { sameEntry } from './path-semantics.mjs';
 
 const retryable = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
+const OVERLAYFS_MAGIC = 0x794c7630;
 
 function directoryIdentity(directory) {
   const stat = fs.lstatSync(directory, { bigint: true });
@@ -19,6 +20,21 @@ function verifyIdentity(expected) {
   if (current.dev !== expected.dev || current.ino !== expected.ino
     || current.birthtimeNs !== expected.birthtimeNs) {
     throw new Error(`Temporary directory identity changed: ${expected.directory}`);
+  }
+}
+
+// On Linux overlayfs, the first write below an image directory copies it and its
+// ancestors into the writable layer. Each keeps its dev and ino but gets a new
+// birthtimeNs. Accept only that change, once, right after our own mkdtemp.
+// directoryIdentity still rejects symlinks at every level.
+function acceptOverlayCopyUp(expected) {
+  if (process.platform !== 'linux') return;
+  const { directory } = expected;
+  const current = directoryIdentity(directory);
+  if (current.birthtimeNs !== expected.birthtimeNs
+    && current.dev === expected.dev && current.ino === expected.ino
+    && fs.statfsSync?.(directory).type === OVERLAYFS_MAGIC) {
+    expected.birthtimeNs = current.birthtimeNs;
   }
 }
 
@@ -60,6 +76,7 @@ export function createOwnedTempDirectory(prefix, { parent = os.tmpdir() } = {}) 
   };
   verifyAncestors();
   const directory = fs.mkdtempSync(path.join(canonicalParent, prefix));
+  for (const ancestor of [...ancestors].reverse()) acceptOverlayCopyUp(ancestor);
   verifyAncestors();
   const identity = directoryIdentity(directory);
 
