@@ -349,7 +349,7 @@ test('story messages and stage chrome cover every bundled locale without collaps
   registerLocale('ru',{
     'viewer.feedback.trigger':trickyTrigger,
     'viewer.common.copied':trickyCopied,
-    'viewer.route.pause.label':trickyPause,
+    'viewer.common.pause':trickyPause,
   });
   try{
     const html=buildStoryStageHtml({

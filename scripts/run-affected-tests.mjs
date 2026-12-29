@@ -231,7 +231,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     // This consumer reads the README directly; the other cases need an Astro build.
     run(['--test', '--test-name-pattern=README entry points', 'website/test/agent-diagrams.test.mjs']);
     run(['--test', '--test-name-pattern=READMEs', 'test/automatic-port-spread.test.mjs',
-      'test/reach-share-card.test.mjs', 'test/route-share-card.test.mjs']);
+      'test/reach-share-card.test.mjs']);
     run(['--test', '--test-name-pattern=README install tables', 'integrations/hermes-agent/test/plugin-contract.test.mjs']);
   }
   if (owners.some(owner => ['readme', 'dsh-docs'].includes(owner))) {

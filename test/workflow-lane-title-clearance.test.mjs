@@ -104,13 +104,15 @@ test('a wrapped studio heading fits its pill and keeps the whole background clea
 test('a short title fits without changing the existing drawing and v1 rejects the wrap option', () => {
   const workflow = structuredClone(laneTitleWorkflow);
   workflow.lanes[1].label = 'Review';
-  const plain = compile(workflow);
-  workflow.lanes[1].labelMaxWidth = 96;
-  const result = compile(workflow);
-  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
-  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-  assert.equal(result.svg, plain.svg);
-  assert.deepEqual(result.receipt, plain.receipt);
+  for (const example of [workflow, withoutSides(workflow, ['handoff'])]) {
+    const plain = compile(example);
+    example.lanes[1].labelMaxWidth = 96;
+    const result = compile(example);
+    assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.receipt, plain.receipt);
+    assert.equal(result.svg, plain.svg);
+  }
 
   workflow.schema_version = 1;
   const v1 = compile(workflow);

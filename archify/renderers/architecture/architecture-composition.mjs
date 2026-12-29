@@ -8,7 +8,7 @@ import {
   parallelFrameRunLength, closeReciprocalLanes, READABLE_PORT_GAP, MIN_PARALLEL_DEPARTURE,
   parallelRunMeasures, READABLE_FRAME_GAP,
 } from './routing.mjs';
-import { fixedArrowheadScales, arrowheadTriangle, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { fixedArrowheadScales, arrowheadTriangle, chevronArrowhead, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor, changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
@@ -503,7 +503,7 @@ export function createArchitectureComposition({
 
   let fixedConnectionMarkerScales;
 
-  function routeArrowheads(routes, useRenderedScale = false) {
+  function routeArrowheads(routes, useRenderedScale = false, markerFor = arrowheadTriangle) {
     if (useRenderedScale) fixedConnectionMarkerScales ??= fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     return routes.map(({ relation, relationIndex, points }) => {
       const stroke = routeStrokeWidth(relation);
@@ -516,7 +516,7 @@ export function createArchitectureComposition({
         }
       }
       return {
-        relationIndex, marker: arrowheadTriangle(points.at(-1), distinctNeighbor(points, 'end'), scale),
+        relationIndex, marker: markerFor(points.at(-1), distinctNeighbor(points, 'end'), scale),
       };
     });
   }
@@ -603,7 +603,8 @@ export function createArchitectureComposition({
       labels,
       routes,
       protectedEndpoints,
-      arrowheads,
+      // The wider planning envelope would push clear grid captions off their shafts.
+      arrowheads: showcase && adaptiveGrid && labels.length ? routeArrowheads(routes, true, chevronArrowhead) : arrowheads,
       ownershipMargin: auto && !whollyInferred && !arch.meta?.viewBox ? automaticLabelOwnershipMargin : 0,
       onlyProtectedEndpoints: !showcase,
       components: [...boxes.values()],

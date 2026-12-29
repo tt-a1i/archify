@@ -174,7 +174,8 @@ test('Architecture drafts default to semantic macro-grid, clean domain boundarie
   assert.match(arch, /"layout":\s*\{"mode":\s*"grid"\}/);
   assert.match(arch, /2–3 clean, non-overlapping rectangular `boundaries`/i);
   assert.match(arch, /leave external actors outside/i);
-  assert.match(arch, /`layout:\s*\{"mode":\s*"auto"\}` only as a fallback/i);
+  assert.doesNotMatch(arch, /mode: "auto"/i);
+  assert.doesNotMatch(arch, /in compact `build` patches that omit `layout`, omit `row`\/`col`/i);
   assert.match(arch, /long route paths or extra qualifiers into `detail`/i);
   const composition = section(defaults, '## Composition and meaning');
   assert.doesNotMatch(composition, /runtime, or persistence facts/i);
@@ -199,7 +200,7 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /`evidence\.verifiedRepair`[^.]*before[^.]*route/i);
   assert.match(workflow, /only if[^.]*positions can change/i);
   assert.match(workflow, /keep clean grid `col` alignment and entry-first lane order/i);
-  assert.match(workflow, /omit `layout\.mode: "auto"`/i);
+  assert.match(workflow, /omit `layout`/i);
   assert.match(workflow, /aligning each failure under its triggering step/i);
   assert.match(workflow, /validation.*authentication.*authorization.*rate limiting.*policy checks.*normal path.*`backend`.*`external`.*IdP/i);
   assert.match(workflow, /never mark a normal check as `type: "security"`/i);
@@ -208,13 +209,15 @@ test('Workflow drafts and repairs keep phase lanes and automatic vertical spacin
   assert.match(workflow, /Semantic Honesty Rule.*NEVER move a normal step \(such as progress reporting or normal completion\) into the `EX` exception lane or rename a lane to evade a geometry crossing\./);
 });
 
-test('repository layout defaults distinguish compact build patches from native finalize inputs', () => {
+test('repository layout defaults unify Architecture macro-grid across compact and native authoring', () => {
   const compact = section(repositoryAuthoring, '## Compact graphs');
-  assert.match(compact, /compact Architecture patch.*"mode": "auto".*omit `row` and `col`/i);
-  assert.match(compact, /compact Workflow v2 patch without `layout`.*integer `col`.*preserves explicit `lane` \+ `col`.*omitting `col`.*"mode": "auto"/i);
+  assert.match(compact, /compact Architecture patch without `layout`.*integer `row` and `col`.*"mode": "grid"/i);
+  assert.doesNotMatch(compact, /compact Architecture patch.*omit `row` and `col`/i);
+  assert.match(compact, /compact Workflow v2 patch without `layout`.*`lane`.*integer `col`/i);
+  assert.doesNotMatch(compact, /"mode": "auto"/);
   const native = section(repositoryAuthoring, '## Author from evidence');
   assert.match(native, /full native JSON.*`finalize`.*Architecture.*`layout.mode: "grid"`.*`row`.*`col`/i);
-  assert.match(native, /Workflow v2.*`lane`.*`col`.*omit `layout.mode: "auto"`/i);
+  assert.match(native, /Workflow v2.*`lane`.*`col`.*omit `layout`/i);
 });
 
 test('repository guidance follows task identity through the recipient’s read', () => {

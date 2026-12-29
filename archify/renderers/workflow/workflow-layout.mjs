@@ -7,7 +7,9 @@ import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../sha
 import { asArray, nodeVisualKind } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { legendFootprint, resolveVisualLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
+import {
+  availableNodeTextWidth, cardTextWidth, conservativeHeaderTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText,
+} from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -43,14 +45,10 @@ const GROUP_NODE_INSET = 4;
 export const EDGE_LABEL_ASCENT = 10;
 export const EDGE_LABEL_HEIGHT = 14;
 export const LANE_TITLE = Object.freeze({ inset: 14, baseline: 22, fontSize: 10, lineHeight: 14, advance: 6.2 });
-// Unconfigured studio headings retain the upstream width estimate. Opted-in
-// headings use the same monospace advance as frameTitleBox at the rendered size.
-const CRAFT_LANE_TITLE_ADVANCE = 5.6;
-export const CRAFT_LANE_TITLE_SIZE = 11.5;
-const CRAFT_LANE_TITLE_PADDING = 20;
 export const WORKFLOW_CRAFT_EDGE_HEIGHT = 22;
 export const WORKFLOW_CRAFT_EDGE_ASCENT = 14;
 export const WORKFLOW_CRAFT_TILE_SIZE = 34;
+export const WORKFLOW_CRAFT_LANE_TITLE = Object.freeze({ fontSize: 11.5, inset: 10 });
 export const WORKFLOW_CRAFT_FONTS = Object.freeze({
   labelPreferred: 13.5, labelMinimum: 11,
   sublabelPreferred: 11, sublabelMinimum: 8,
@@ -831,42 +829,41 @@ function laneTitleTokens(segmenter, text) {
   return tokens;
 }
 
-function wrapLaneTitle(text, maxWidth, advance) {
-  if (maxWidth !== undefined) text = text.replace(/\s+/gu, ' ').trim();
-  const limit = maxWidth === undefined ? Infinity : Math.floor(maxWidth / advance);
-  const totalUnits = textUnits(text);
-  if (totalUnits <= limit) return [{ text, width: totalUnits * advance }];
+function wrapLaneTitle(text, maxWidth, measure) {
+  const width = measure(text);
+  if (maxWidth === undefined || width <= maxWidth) return [{ text, width }];
+  text = text.replace(/\s+/gu, ' ').trim();
+  const spaceWidth = measure(' ');
   laneTitleWords ??= new Intl.Segmenter('en', { granularity: 'word' });
   const lines = [];
   let line = '';
-  let lineUnits = 0;
+  let lineWidth = 0;
   let pendingSpace = false;
   function finishLine() {
     // Preserve a word separator for copying without counting it as visible ink.
-    lines.push({ text: pendingSpace ? line + ' ' : line, width: lineUnits * advance });
+    lines.push({ text: pendingSpace ? line + ' ' : line, width: lineWidth });
     line = '';
-    lineUnits = 0;
+    lineWidth = 0;
   }
   for (const token of laneTitleTokens(laneTitleWords, text)) {
     if (token === ' ') {
       pendingSpace = true;
       continue;
     }
-    const units = textUnits(token);
     let parts = [token];
-    if (units > limit) {
+    if (measure(token) > maxWidth) {
       laneTitleGraphemes ??= new Intl.Segmenter('en', { granularity: 'grapheme' });
       parts = laneTitleTokens(laneTitleGraphemes, token);
     }
     for (const part of parts) {
-      const partUnits = textUnits(part);
-      if (line && lineUnits + Number(pendingSpace) + partUnits > limit) finishLine();
+      const partWidth = measure(part);
+      if (line && lineWidth + (pendingSpace ? spaceWidth : 0) + partWidth > maxWidth) finishLine();
       if (line && pendingSpace) {
         line += ' ';
-        lineUnits += 1;
+        lineWidth += spaceWidth;
       }
       line += part;
-      lineUnits += partUnits;
+      lineWidth += partWidth;
       pendingSpace = false;
     }
   }
@@ -874,21 +871,22 @@ function wrapLaneTitle(text, maxWidth, advance) {
   return lines;
 }
 
-function laneTitleText(lane, index) {
+export function laneHeaderText(lane, index) {
   const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
   return `${prefix} / ${lane.label}`;
 }
 
 function measureLaneTitle(lane, index, craft) {
-  const text = laneTitleText(lane, index);
-  const advance = craft
-    ? (lane.labelMaxWidth === undefined ? CRAFT_LANE_TITLE_ADVANCE : CRAFT_LANE_TITLE_SIZE * 0.62)
-    : LANE_TITLE.advance;
-  const textWidthLimit = craft && lane.labelMaxWidth !== undefined
-    ? Math.floor(lane.labelMaxWidth) - CRAFT_LANE_TITLE_PADDING : lane.labelMaxWidth;
-  const lines = wrapLaneTitle(text, textWidthLimit, advance);
+  const text = laneHeaderText(lane, index);
+  const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
+  const measure = craft
+    ? value => conservativeHeaderTextWidth(value, fontSize)
+    : value => textUnits(value) * LANE_TITLE.advance;
+  const limit = craft && lane.labelMaxWidth !== undefined
+    ? Math.floor(lane.labelMaxWidth) - 2 * inset : lane.labelMaxWidth;
+  const lines = wrapLaneTitle(text, limit, measure);
   const textWidth = lines.reduce((max, line) => Math.max(max, line.width), 0);
-  const width = craft ? Math.ceil(textWidth) + CRAFT_LANE_TITLE_PADDING : textWidth;
+  const width = craft ? Math.ceil(textWidth) + 2 * inset : textWidth;
   return { text, lines, width, extraHeight: (lines.length - 1) * LANE_TITLE.lineHeight };
 }
 
@@ -897,14 +895,7 @@ function measureLaneTitles(workflow, craft) {
 }
 
 export function laneHeaderWidth(lane, index, craft = false) {
-  if (lane.labelMaxWidth !== undefined) {
-    const title = measureLaneTitle(lane, index, craft === true);
-    if (craft === true || title.extraHeight) return title.width;
-  }
-  const units = textUnits(laneTitleText(lane, index));
-  // Preserve the established estimate when map passes its array as the third argument.
-  return craft ? Math.ceil(units * CRAFT_LANE_TITLE_ADVANCE) + CRAFT_LANE_TITLE_PADDING
-    : units * LANE_TITLE.advance;
+  return measureLaneTitle(lane, index, craft).width;
 }
 
 // A straight handoff between neighbouring lanes crosses the lower
@@ -1487,8 +1478,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     const lane = workflow.lanes[lanePosition];
     if (!lane) return;
     const title = laneTitles.get(lane.id);
-    // Preserve the original rank clearance for unconfigured studio headings.
-    const width = keepsAbsoluteGeometry || (craft && lane.labelMaxWidth === undefined)
+    // Preserve the original column positions until the heading actually wraps.
+    const width = keepsAbsoluteGeometry || !title.extraHeight
       ? textUnits(title.text) * LANE_TITLE.advance : title.width;
     const laneHeaderRight = LANE_LEFT_MARGIN + LANE_TITLE.inset + width;
     const requiredShift = laneHeaderRight + gap - routeX;
@@ -1641,12 +1632,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       for (const contributor of groupContributors) rightmostContributors.add(contributor);
     }
   }
-  const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane, index) => {
-    const title = laneTitles.get(lane.id);
-    const labelWidth = lane.labelMaxWidth === undefined
-      ? textUnits(`${String(index + 1).padStart(2, '0')} / ${lane.label}`) * LANE_TITLE.advance
-      : title.width;
-    const width = labelWidth + 30;
+  const widestLaneLabel = asArray(workflow.lanes).reduce((widest, lane) => {
+    const width = laneTitles.get(lane.id).width + (craft ? 20 : 30);
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;

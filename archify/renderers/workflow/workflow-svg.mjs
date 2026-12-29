@@ -24,7 +24,7 @@ import { NODE_CARD_ATTR, WORKFLOW_CRAFT_ATTR, nodeCardStyle, workflowCraftStyle 
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
-  CRAFT_LANE_TITLE_SIZE, GROUP_FRAME_BOTTOM_INSET, LANE_TITLE,
+  GROUP_FRAME_BOTTOM_INSET, LANE_TITLE, WORKFLOW_CRAFT_LANE_TITLE,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
   exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
   phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
@@ -171,21 +171,22 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       const laneCls = isException ? 'c-lane c-lane-exception' : 'c-lane';
       const pillCls = isException ? 'wf-lane-pill wf-lane-pill-exception' : 'wf-lane-pill';
       const titleCls = isException ? 't-security wf-lane-title-exception' : 't-heading wf-lane-title';
+      const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
       const pillX = laneX + 10;
       const pillY = y + 6;
-      const titleX = pillX + 10;
+      const titleX = pillX + inset;
       const titleY = pillY + 14;
       const pillHeight = 20 + extraHeight;
-      const badgeTitle = lane.labelMaxWidth === undefined
-        ? frameTitleBox(titleX, titleY, CRAFT_LANE_TITLE_SIZE, text)
-        : { x: pillX, y: pillY, width, height: pillHeight };
+      const badgeTitle = wrapped
+        ? { x: pillX, y: pillY, width, height: pillHeight }
+        : frameTitleBox(titleX, titleY, fontSize, text);
       const badge = renderChangeBadge(lane, frameChangeBadgePos(
         badgeTitle,
         { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
       ));
       return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${isException ? ' data-lane-variant="exception"' : ''}${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="${laneCls}" stroke-width="1"/>
         <rect x="${pillX}" y="${pillY}" width="${width}" height="${pillHeight}" rx="6" class="${pillCls}"/>
-        <text${changeAttrs}${titleAttributes} x="${titleX}" y="${titleY}" class="${titleCls}" font-size="${CRAFT_LANE_TITLE_SIZE}" font-weight="650">${captionAt(titleX)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs}${titleAttributes} x="${titleX}" y="${titleY}" class="${titleCls}" font-size="${fontSize}" font-weight="650">${captionAt(titleX)}</text>${badge ? `\n        ${badge}` : ''}`;
     }
 
     const labelClass = isException ? 't-security' : 't-heading';

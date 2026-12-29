@@ -7,8 +7,8 @@
       inset: 0;
       display: none;
       flex-direction: column;
-      gap: 0.35rem;
-      padding: 0.7rem 0.75rem;
+      gap: 0.45rem;
+      padding: 0.9rem 0.875rem 0.8rem;
       overflow: hidden;
       scrollbar-width: thin;
       color: var(--text);
@@ -20,24 +20,25 @@
     .semantic-passport-explanation > :not(.semantic-passport-explanation-body) { flex: none; }
     .semantic-passport-explanation-eyebrow {
       display: block;
-      color: var(--reader-accent, var(--text));
-      font-size: 0.5rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      color: var(--focus-kind-color, var(--reader-accent, var(--text)));
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
     }
-    .semantic-passport-explanation-title { display: block; font-size: 0.8rem; line-height: 1.35; }
-    .semantic-passport-explanation-body { display: grid; align-content: start; flex: 1 1 auto; min-height: 0; gap: 0.35rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    .semantic-passport-explanation-title { display: block; font-size: 0.9375rem; font-weight: 650; line-height: 1.35; letter-spacing: -0.015em; }
+    .semantic-passport-explanation-body { display: grid; align-content: start; flex: 1 1 auto; min-height: 0; gap: 0.45rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
     .semantic-passport-explanation-body:focus-visible { outline: 2px solid var(--reader-accent, var(--text)); outline-offset: 2px; }
-    .semantic-passport-explanation-body p { margin: 0; color: var(--text-muted); font-size: 0.6875rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .semantic-passport-explanation-body p { margin: 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.55; overflow-wrap: anywhere; }
     .semantic-passport-explanation-back {
       align-self: flex-start;
       margin-top: auto;
-      padding: 0.15rem 0;
+      padding: 0.2rem 0;
       border: 0;
       background: none;
-      color: var(--reader-accent, var(--text));
+      color: var(--focus-kind-color, var(--reader-accent, var(--text)));
       font: inherit;
-      font-size: 0.625rem;
+      font-size: 0.72rem;
+      font-weight: 600;
       text-decoration: underline;
       cursor: pointer;
     }

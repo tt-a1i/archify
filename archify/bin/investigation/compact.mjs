@@ -123,9 +123,16 @@ export function compactGraph(session, input) {
     && candidate.phases.some(phase => Array.isArray(phase?.nodeIds));
   const explicitColumns = !autoPhases && Array.isArray(candidate.nodes) && candidate.nodes.length > 0
     && candidate.nodes.every(node => Number.isInteger(node?.col) && node.col >= 0 && node.col <= 5);
-  if (candidate.layout === undefined && (type === 'architecture'
-      || (type === 'workflow' && candidate.schema_version === 2 && !explicitColumns))) {
-    candidate.layout = { mode: 'auto' };
+  const explicitArchGrid = candidate.meta?.viewBox === undefined
+    && Array.isArray(candidate.components) && candidate.components.length > 0
+    && candidate.components.every(comp => Number.isInteger(comp?.row) && comp.row >= 0
+      && Number.isInteger(comp?.col) && comp.col >= 0 && comp.pos === undefined);
+  if (candidate.layout === undefined) {
+    if (type === 'architecture') {
+      candidate.layout = { mode: explicitArchGrid ? 'grid' : 'auto' };
+    } else if (type === 'workflow' && candidate.schema_version === 2 && !explicitColumns) {
+      candidate.layout = { mode: 'auto' };
+    }
   }
   expandReferences(session, candidate);
   const edges = candidate[RELATIONSHIP_COLLECTIONS[type]];

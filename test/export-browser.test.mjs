@@ -113,7 +113,6 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     return { scratch: laneScratch, input, file, browser, session, send, run, load, key, click, record };
   }
   const errorToastReady = `(()=>{const el=document.querySelector('.archify-toast');return Boolean(el&&el.getAttribute('role')==='alert'&&el.getAttribute('data-tone')==='error'&&el.classList.contains('show')&&el.textContent.trim().length>0);})()`;
-  const route = `Archify.routeProbe.begin({source:'users',focusNode:false});if(!Archify.routeProbe.choose('db',{updateUrl:false}))throw new Error('route fixture failed');`;
   const reach = `Archify.focus.set('api',{toggle:false,updateUrl:false});if(!Archify.focus.reach('downstream',{toggle:false,updateUrl:false,reveal:false}))throw new Error('reach fixture failed');`;
 
   const runMenuAndStaticLane = async (st) => {
@@ -134,7 +133,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     await st.test('native menu input skips unavailable entries and preserves focus and mutual exclusion', async () => {
     for (const width of [390, 720, 1440]) {
       await load({ width, extra: '&fault=unsupported' });
-      assert.deepEqual(await run('Object.keys(Archify.exportMenu).sort()'), ['close','downloadReachShareCard','downloadRouteShareCard','isOpen','open','run','shareCard','syncReachShare','syncRouteShare'].sort());
+      assert.deepEqual(await run('Object.keys(Archify.exportMenu).sort()'), ['close','downloadReachShareCard','isOpen','open','run','shareCard','syncReachShare'].sort());
       assert.deepEqual(await run('Object.keys(Archify.motion).sort()'), ['canRecord','recordWebm']);
       assert.deepEqual(await run(`[...document.querySelectorAll('#export-menu [data-format="jpeg"],#export-menu [data-format="webp"],#export-menu [data-format="webm"],#export-menu [data-action="copy"]')].map(e=>e.disabled)`), [true,true,true,true]);
       const controls = await run(`(() => {
@@ -178,8 +177,6 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       assert.equal(await run('Archify.exportMenu.isOpen()'), false);
       await run('Archify.preset.open();Archify.exportMenu.open()');
       assert.equal(await run('Archify.preset.isOpen()'), false);
-      await run('Archify.semanticLens.open();Archify.exportMenu.open()');
-      assert.equal(await run('Archify.semanticLens.isOpen()'), false);
       const menu = await run(`(() => { const r = document.getElementById('export-menu').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: innerWidth, height: innerHeight }; })()`);
       assert.ok(menu.left >= -1 && menu.right <= menu.width + 1 && menu.top >= -1 && menu.bottom <= menu.height + 1, JSON.stringify(menu));
       const state = await record('menu-' + width);
@@ -231,36 +228,36 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   });
 
     await st.test('semantic card downloads retain snapshots, receipts and URL lifetime', async () => {
-    for (const variant of ['route', 'reach']) {
-      await load();await run(variant === 'route' ? route : reach);
+    for (const variant of ['reach']) {
+      await load();await run(reach);
       await run(`Archify.exportMenu.open();document.querySelector('[data-action="${variant}-share-card"]').focus()`);
-      const result = await run(`(async()=>{let triggerFocus=0;const trigger=document.getElementById('btn-export');const onFocus=()=>triggerFocus++;trigger.addEventListener('focus',onFocus);const blob=await Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();const image=await createImageBitmap(blob);const dimensions=[image.width,image.height];image.close();trigger.removeEventListener('focus',onFocus);return {dimensions,triggerFocus,type:blob.type};})()`);
+      const result = await run(`(async()=>{let triggerFocus=0;const trigger=document.getElementById('btn-export');const onFocus=()=>triggerFocus++;trigger.addEventListener('focus',onFocus);const blob=await Archify.exportMenu.downloadReachShareCard();const image=await createImageBitmap(blob);const dimensions=[image.width,image.height];image.close();trigger.removeEventListener('focus',onFocus);return {dimensions,triggerFocus,type:blob.type};})()`);
       assert.deepEqual(result, { dimensions: [1200,630], triggerFocus: 0, type: 'image/png' });
       const live = await record(variant + '-download');
       assert.equal(live.receipt['data-last-export-variant'], variant);
       assert.equal(live.receipt['data-last-export-canonical'], 'false');
       assert.equal(live.receipt['data-last-export-' + variant + '-state-clean'], 'true');
-      assert.ok(live.downloads[0].name.endsWith(variant === 'route' ? '-route-share-card.png' : '-downstream-reach-share-card.png'));
+      assert.ok(live.downloads[0].name.endsWith('-downstream-reach-share-card.png'));
       assert.deepEqual(live.urls.map(u=>u.revoked), [true,false]);
       assert.equal(await run(`document.querySelectorAll('a[download]').length`), 0);
       await run('exportWait(()=>[...exportUrls.values()].every(u=>u.revoked))');
       assert.deepEqual((await record(variant + '-released')).urls.map(u=>u.revoked), [true,true]);
-      await run(`Archify.exportMenu.open();${variant === 'route' ? 'Archify.routeProbe.clear()' : 'Archify.focus.clearReach()'};`);
+      await run(`Archify.exportMenu.open();Archify.focus.clearReach();`);
       assert.equal(await run(`document.querySelector('[data-action="${variant}-share-card"]').hidden`), true);
-      await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}()`);
+      await run(`Archify.exportMenu.downloadReachShareCard()`);
       await run(`exportWait(()=>${errorToastReady})`);
       const missing = await record(variant + '-invalidated');
       assert.equal(missing.receipt['data-last-export-error-format'], 'share-card');
       assert.equal(missing.receipt['data-last-export-variant'], undefined);
       assert.deepEqual(missing.alerts, []);
       // Verify rapid consecutive error toasts keep the latest message and dismiss after display.
-      await run(`Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();Archify.exportMenu.${variant === 'route' ? 'downloadRouteShareCard' : 'downloadReachShareCard'}();`);
+      await run(`Archify.exportMenu.downloadReachShareCard();Archify.exportMenu.downloadReachShareCard();`);
       await run(`exportWait(()=>${errorToastReady})`);
       assert.equal(await run(`document.querySelector('.archify-toast').classList.contains('show')`), true);
       await run(`exportWait(()=>!document.querySelector('.archify-toast').classList.contains('show')&&document.querySelector('.archify-toast').textContent.length>0)`);
-      // An invalid provider snapshot must not be sanitized into a different route.
-      await run(variant === 'route' ? route : reach);
-      await run(`(()=>{const provider=${variant === 'route' ? 'Archify.routeProbe' : 'Archify.focus'};const method=${JSON.stringify(variant === 'route' ? 'exportSnapshot' : 'reachabilitySnapshot')};const snapshot=provider[method]();snapshot.nodeIds=['missing'];provider[method]=()=>snapshot;})()`);
+      // An invalid provider snapshot must not be sanitized into a different reach snapshot.
+      await run(reach);
+      await run(`(()=>{const provider=Archify.focus;const method='reachabilitySnapshot';const snapshot=provider[method]();snapshot.nodeIds=['missing'];provider[method]=()=>snapshot;})()`);
       assert.equal(await run(`Archify.exportMenu.shareCard({variant:${JSON.stringify(variant)}}).then(()=>false,()=>true)`), true);
       assert.equal((await record(variant + '-malformed')).downloads.length, 1);
     }
