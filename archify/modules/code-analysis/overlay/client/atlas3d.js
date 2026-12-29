@@ -30,7 +30,7 @@
     const unit = tr(`unit:${one}`);
     return unit !== `unit:${one}` ? fmt(n) + unit : `${fmt(n)} ${n === 1 ? one : many || `${one}s`}`;
   };
-  const NAMES = { 'complexity/function': tr('Complex functions'), 'coupling/import-cycle': tr('Import cycles'), 'coupling/cycle': tr('Module cycles'), 'coupling/hub': tr('Hub modules'), 'coupling/concentration': tr('Concentration'), 'coupling/internal-leak': tr('Internal imports'), 'architecture/boundary': tr('Boundary violations'), 'redundancy/duplicate-block': tr('Duplicate code') };
+  const NAMES = { 'complexity/function': tr('Complex functions'), 'coupling/import-cycle': tr('Import cycles'), 'coupling/cycle': tr('Module cycles'), 'coupling/hub': tr('Hub modules'), 'coupling/concentration': tr('Concentration'), 'coupling/internal-leak': tr('Internal imports'), 'coupling/low-resolution': tr('Unresolved internal imports'), 'architecture/boundary': tr('Boundary violations'), 'redundancy/duplicate-block': tr('Duplicate code') };
 
   function loadThree() {
     if (window.THREE) return window.THREE;
