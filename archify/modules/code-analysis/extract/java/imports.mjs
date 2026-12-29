@@ -1,4 +1,5 @@
 import { children, descendants, TYPE_DECLARATIONS, typeName } from './parse.mjs';
+import { mayDeclare } from '../shared/jvm-names.mjs';
 const TYPE_REFERENCES = new Set(['classType', 'unannClassType', 'typeName']);
 // Types declared in any block are local (JLS 14.3), including interface method
 // bodies and switch-rule blocks inside field initializers.
@@ -45,11 +46,12 @@ export function describeUnit(unit) {
           || ['normalInterfaceDeclaration', 'annotationInterfaceDeclaration'].includes(enclosing?.kind);
         const supertypeRefs = supertypes(node);
         if (local) { shadowed.add(name); uncertainScopes.push(node.location); }
-        else types.push({ name, fullName: [packageName, ...owners, name].filter(Boolean).join('.'), file: unit.file, owners,
+        else types.push({ name, packageName, fullName: [packageName, ...owners, name].filter(Boolean).join('.'), file: unit.file, owners,
           startOffset: node.location.startOffset, endOffset: node.location.endOffset,
           line: node.location.startLine, column: node.location.startColumn,
           inheritable,
           private: modifiers.some(modifier => modifier.children.Private),
+          public: inheritable && !modifiers.some(modifier => modifier.children.Protected),
           memberScopeStartOffset: body?.location.startOffset ?? node.location.startOffset,
           implementsRange: node.children.classImplements?.[0]?.location,
           classSuperclass: node.children.classExtends?.length ? supertypeRefs[0] : null,
@@ -103,7 +105,7 @@ function typeUse(node, qualifiedCreations) {
   return parts.every(Boolean) ? { node: type, name: parts.join('.') } : null;
 }
 
-export function resolveImports(units, sourceSetVisible = () => true) {
+export function resolveImports(units, sourceSetVisible = () => true, unparsed = new Set()) {
   const described = units.map(unit => unit.references ? unit : describeUnit(unit));
   const index = new Map();
   for (const unit of described) for (const type of unit.types) {
@@ -145,7 +147,7 @@ export function resolveImports(units, sourceSetVisible = () => true) {
     for (const supertype of type.supertypes) {
       // A supertype name is bound in the scope of its declaration header.
       const unit = unitOf.get(type.file);
-      const targets = referenceTargets(unit, supertype, supertype.name, index, lookup, inheritedMembers);
+      const targets = referenceTargets(unit, supertype, supertype.name, index, lookup, inheritedMembers, unparsed);
       if (targets.length !== 1) {
         const jdk = targets.length ? null : jdkSupertype(unit, supertype);
         if (jdk) for (const name of JDK_MEMBERS.get(jdk)) inherit(name, false);
@@ -233,8 +235,8 @@ export function resolveImports(units, sourceSetVisible = () => true) {
           if (owners.length === 1 && owners[0].staticMembers.has(imp.name.slice(split + 1))) candidates = owners;
         }
       }
-      // An on-demand declaration is not an edge to every file in a package.
-      // Without a classpath we cannot exclude external/inherited competitors.
+      // An on-demand declaration is not an edge to every file in a package;
+      // the references that use it are.
       add(unit, `${imp.name}${imp.wildcard ? '.*' : ''}`, imp.line, candidates, importReason(imp));
     }
     const seen = new Set();
@@ -243,7 +245,7 @@ export function resolveImports(units, sourceSetVisible = () => true) {
       const key = `${ref.startOffset}:${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const candidates = referenceTargets(unit, ref, name, index, lookup, inheritedMembers);
+      const candidates = referenceTargets(unit, ref, name, index, lookup, inheritedMembers, unparsed);
       add(unit, name, ref.line, candidates, candidates === INHERITED ? 'unknown' : referenceReason(unit, name));
     }
   }
@@ -254,7 +256,7 @@ export function resolveImports(units, sourceSetVisible = () => true) {
   for (const { reason } of entries) if (reason) unresolved[reason] += 1;
   return { imports: entries.map(entry => entry.record), unresolved,
     resolveType: (unit, reference) => {
-      const candidates = referenceTargets(unit, reference, reference.name, index, lookup, inheritedMembers);
+      const candidates = referenceTargets(unit, reference, reference.name, index, lookup, inheritedMembers, unparsed);
       return visibleCandidates(unit, candidates);
     },
     qualifierAncestry: (unit, reference, first) => {
@@ -277,7 +279,7 @@ function enclosingTypes(unit, node) {
 
 // `index` decides which declaration binds a name; `lookup` decides whether
 // that binding is certain enough to become an edge.
-function referenceTargets(unit, node, name, index, lookup, inheritedMembers) {
+function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unparsed) {
   if (node.uncertain) return [];
   const first = name.split('.')[0];
   if (unit.shadowed.has(first)) return [];
@@ -296,7 +298,7 @@ function referenceTargets(unit, node, name, index, lookup, inheritedMembers) {
   const header = unit.types.find(type => type.implementsRange?.startOffset <= node.startOffset
     && type.implementsRange.endOffset >= node.endOffset);
   if (header?.classSuperclass) {
-    const bases = referenceTargets(unit, header.classSuperclass, header.classSuperclass.name, index, lookup, inheritedMembers);
+    const bases = referenceTargets(unit, header.classSuperclass, header.classSuperclass.name, index, lookup, inheritedMembers, unparsed);
     if (bases.length === 1) {
       const base = inheritedMembers(bases[0]);
       if (base.complete) {
@@ -347,12 +349,24 @@ function referenceTargets(unit, node, name, index, lookup, inheritedMembers) {
     // A project type named like the first package segment would make the
     // qualified name's meaning uncertain; do not guess its interpretation.
     if (index.has(inPackage(first))) return [];
-    // So would a type imported on demand under that name, which obscures the
-    // package (JLS 6.5.2); on-demand imports are not expanded.
-    if (unit.imports.some(i => i.wildcard && index.has(`${i.name}.${first}`))) return [];
-    return lookup(name);
   }
-  return [];
+  // A type imported on demand comes last, and obscures a package of the same
+  // name (JLS 6.4.1, 6.5.2).
+  if (mayDeclare(unparsed, unit.packageName, first)) return [];
+  const onDemand = onDemandTypes(unit, first, index);
+  if (onDemand.length) return onDemand.length === 1 ? lookup(onDemand[0] + name.slice(first.length)) : [];
+  return name.includes('.') ? lookup(name) : [];
+}
+
+// Full names of the analyzed types that on-demand imports supply for a simple
+// name. No classpath is needed to trust a single match: if another on-demand
+// import, or java.lang, supplied the name too, the reference would be ambiguous
+// and not compile (JLS 6.5.5.1). Inaccessible types are not imported.
+function onDemandTypes(unit, first, index) {
+  const accessible = type => type.public || (!type.private && type.packageName === unit.packageName);
+  const names = unit.imports.filter(i => i.wildcard
+    && (!i.isStatic || index.get(i.name)?.some(owner => owner.staticTypes.has(first)))).map(i => `${i.name}.${first}`);
+  return [...new Set(names)].filter(name => index.get(name)?.some(accessible));
 }
 
 // Supertypes named in an extends/implements clause, as references that are
@@ -365,7 +379,7 @@ function supertypes(type) {
 }
 
 function memberNames(type) {
-  const names = new Set(), values = new Set();
+  const names = new Set(), values = new Set(), staticTypes = new Set();
   const ownerIsInterface = type.name === 'normalInterfaceDeclaration' || type.name === 'annotationInterfaceDeclaration';
   // Member enums, records and interfaces, and every member type of an
   // interface, are implicitly static (JLS 8.5.1, 9.5); member classes need
@@ -375,12 +389,12 @@ function memberNames(type) {
     if (node.name === 'classDeclaration' || node.name === 'interfaceDeclaration') {
       const declaration = children(node).find(child => TYPE_DECLARATIONS.has(child.name));
       const explicit = [...(node.children.classModifier || []), ...(node.children.interfaceModifier || [])].some(m => m.children.Static);
-      if (declaration && (explicit || implicitlyStatic(declaration))) names.add(typeName(declaration));
+      if (declaration && (explicit || implicitlyStatic(declaration))) { names.add(typeName(declaration)); staticTypes.add(typeName(declaration)); }
       return;
     }
     // Records rewritten from a misparsed method have no wrapping node.
     if (node !== type && TYPE_DECLARATIONS.has(node.name)) {
-      if (implicitlyStatic(node)) names.add(typeName(node));
+      if (implicitlyStatic(node)) { names.add(typeName(node)); staticTypes.add(typeName(node)); }
       return;
     }
     if (node.name === 'methodDeclaration' || node.name === 'interfaceMethodDeclaration') {
@@ -403,5 +417,5 @@ function memberNames(type) {
     for (const child of children(node)) visit(child);
   };
   visit(type);
-  return { staticMembers: names, valueMembers: values };
+  return { staticMembers: names, staticTypes, valueMembers: values };
 }

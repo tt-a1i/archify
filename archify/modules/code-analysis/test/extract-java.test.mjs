@@ -304,6 +304,60 @@ class Use<T> { T t; Target target; Missing absent; }`,
   assert.equal(imports.find(e => e.specifier === 'demo.Constants.VALUE').resolved, false);
 });
 
+test('java: on-demand imports resolve the one accessible analyzed type they supply', t => {
+  // Each expectation was checked with javac.
+  const root = fixture(t, {
+    'p/T.java': 'package p; public class T {}', 'o/T.java': 'package o; public class T {}', 'h/T.java': 'package h; class T {}',
+    'n/Outer.java': 'package n; public class Outer { public static class T {} }',
+    'same/T.java': 'package same; class T {}',
+    'u/One.java': 'package u; import p.*; import java.util.*; class One { T field; List<T> list; }',
+    'u/Hidden.java': 'package u; import h.*; import o.*; class Hidden { T field; }',
+    'u/Nested.java': 'package u; import n.Outer.*; class Nested { T field; }',
+    'n/Fields.java': 'package n; public class Fields { public static int T; public class T {} }',
+    'u/Field.java': 'package u; import static n.Fields.*; class Field { T field; }',
+    'u/Two.java': 'package u; import p.*; import o.*; class Two { T field; }',
+    'u/Single.java': 'package u; import p.*; import o.T; class Single { T field; }',
+    'same/Base.java': 'package same; class Base { static class V {} }', 'p/V.java': 'package p; public class V {}',
+    'same/Child.java': 'package same; import p.*; class Child extends Base { V field; }',
+    'same/Use.java': 'package same; import p.*; class Use { T field; }',
+  });
+  const { imports } = resolveImports(parseSources(root, config()).units);
+  const find = from => imports.find(i => i.from === from && i.specifier === 'T');
+  assert.equal(find('u/One.java').to, 'p/T.java');
+  assert.equal(find('u/Hidden.java').to, 'o/T.java', 'a package-private type is not imported');
+  assert.equal(find('u/Nested.java').to, 'n/Outer.java');
+  assert.equal(find('u/Field.java').resolved, false, 'a static import does not supply an inner class');
+  assert.equal(find('u/Two.java').resolved, false, 'two suppliers are ambiguous');
+  assert.equal(find('u/Single.java').to, 'o/T.java', 'a single-type import wins');
+  assert.ok(!imports.some(i => i.from === 'same/Child.java' && i.to === 'p/V.java'), 'an inherited member type wins');
+  assert.equal(find('same/Use.java').to, 'same/T.java', 'a same-package type wins');
+});
+
+test('java: a same-package file that did not parse keeps on-demand names unresolved', t => {
+  const root = fixture(t, {
+    'p/T.java': 'package p; public class T {}', 'p/V.java': 'package p; public class V {}', 'p/W.java': 'package p; public class W {}',
+    'u/Comment.java': 'package /* u */ u; class W { void broken( }',
+    'u/Broken.java': 'package u; class T { void broken( }',
+    'u/Use.java': 'package u; import p.*; class Use { T guarded; W alsoGuarded; V free; }',
+  });
+  const { facts: { imports, parse_errors } } = extractFacts(root, { language: 'java', config: config() });
+  assert.deepEqual(parse_errors.map(error => error.path), ['u/Broken.java', 'u/Comment.java']);
+  const find = specifier => imports.find(i => i.from === 'u/Use.java' && i.specifier === specifier);
+  assert.equal(find('T').resolved, false);
+  assert.equal(find('W').resolved, false, 'an unreadable package line could be any package');
+  assert.equal(find('V').to, 'p/V.java');
+});
+
+test('java: a module cycle through on-demand imports is reported', t => {
+  const root = fixture(t, {
+    'model/User.java': 'package model; import service.*; public class User { UserService service; }',
+    'service/UserService.java': 'package service; import model.*; public class UserService { User user; }',
+  });
+  const { facts } = extractFacts(root, { language: 'java', config: config() });
+  const { diagnostics } = evaluateGraph(buildGraph(facts, config()), config(), facts);
+  assert.ok(diagnostics.some(finding => finding.code === 'coupling/cycle'));
+});
+
 test('java: wildcard declarations do not manufacture dependencies on unused package members', t => {
   const root = fixture(t, { 'A.java': 'package lib; class A {}', 'B.java': 'package lib; class B {}', 'Use.java': 'import lib.*; class Use {}' });
   const { imports } = resolveImports(parseSources(root, config()).units);
@@ -822,7 +876,8 @@ test('java: modules follow Maven/Gradle modules, or packages in a single-module 
 });
 
 test('java: qualified names start at a package or an in-scope type, never at a subpackage', t => {
-  // javac: p.A for `p.A` in package x, and q.r.R for `r.R` under `import q.*`.
+  // javac: p.A for `p.A` in package x, q.r.R for `r.R` under `import q.*`,
+  // and q.B2.r.R under `import static q.B2.*`.
   const root = fixture(t, {
     'p/A.java': 'package p; public class A {}',
     'x/p/A.java': 'package x.p; public class A {}',
@@ -837,7 +892,8 @@ test('java: qualified names start at a package or an in-scope type, never at a s
   const { imports } = resolveImports(parseSources(root, config()).units);
   const find = (from, specifier) => imports.find(i => i.from === from && i.specifier === specifier);
   assert.equal(find('x/C.java', 'p.A')?.to, 'p/A.java');
-  for (const from of ['u/Use.java', 'u/UseStatic.java']) assert.equal(find(from, 'r.R')?.resolved, false, `${from}: a type imported on demand obscures the package`);
+  assert.equal(find('u/Use.java', 'r.R')?.to, 'q/r.java', 'a type imported on demand obscures the package');
+  assert.equal(find('u/UseStatic.java', 'r.R')?.to, 'q/B2.java', 'so does a member type imported on demand');
   assert.equal(find('u/Plain.java', 'r.R')?.to, 'r/R.java');
 });
 

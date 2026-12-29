@@ -2,21 +2,24 @@
 //
 // Kotlin classifier resolution, simplified for source-only analysis:
 //   1. type parameters and local classifiers shadow (never project types)
-//   2. nested classifiers of enclosing classifiers are in scope — but never
-//      inherited ones: Kotlin does not inherit nested classifiers, so no
-//      Java-style supertype guard is needed at all
+//   2. nested classifiers of enclosing classifiers are in scope. Ones a class
+//      inherits from its superclasses are not resolved; they only keep star
+//      imports from binding the name
 //   3. explicit imports (the alias, when present, is the bound name)
 //   4. same-package classifiers
-//   5. star imports cannot be expanded without a classpath: names they might
-//      supply stay external or unknown, never guessed
+//   5. star imports, when exactly one analyzed classifier matches. No classpath
+//      is needed: a second star import supplying the name would be ambiguous
+//      and not compile, and default imports rank lower
 //
 // Member imports (import pkg.Type.member or a top-level member) resolve
 // through the owner type or the package member index. Objects are both types
 // and values, so constructor-candidate references resolve through the same
 // classifier index.
+import { mayDeclare } from '../shared/jvm-names.mjs';
+
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
-export function resolveImports(described, sourceSetVisible = () => true) {
+export function resolveImports(described, sourceSetVisible = () => true, unparsed = new Set(), sameModule = () => true) {
   // fullName → declarations (duplicate declarations stay ambiguous)
   const index = new Map();
   for (const unit of described) {
@@ -27,6 +30,7 @@ export function resolveImports(described, sourceSetVisible = () => true) {
   }
   const lookup = name => index.get(name) || [];
   const packages = new Set(described.map(unit => unit.packageName).filter(Boolean));
+  const unitOf = new Map(described.map(unit => [unit.file, unit]));
 
   // Package member index: pkg.simpleName → files declaring that top-level
   // member exactly once per file. Used for member imports only.
@@ -110,15 +114,64 @@ export function resolveImports(described, sourceSetVisible = () => true) {
       const packageRelative = inPackage(first);
       if (lookup(packageRelative).length) return lookup(inPackage(name));
       if (index.has(inPackage(name))) return lookup(inPackage(name));
+    }
+
+    if (mayDeclare(unparsed, unit.packageName, first) || mayNest(unit, ref, first)) return [];
+    const starred = starImported(unit, first);
+    if (starred.length) return starred.length === 1 ? lookup(starred[0] + name.slice(first.length)) : [];
+    if (name !== first) {
       // A fully qualified path whose first segment opens a project package
       // or matches a declaration root.
       if (inProject(name)) return lookup(name);
-      return [];
     }
 
     // Simple name below every scope: nothing found. The reference stays
     // unresolved; the caller decides the counter from project shape.
     return [];
+  }
+
+  // Full names of the visible classifiers that star imports supply for a name.
+  function starImported(unit, first) {
+    const visible = type => !type.modifiers.includes('private') && !type.modifiers.includes('protected')
+      && (!type.modifiers.includes('internal') || sameModule(unit.file, type.file)) && sourceSetVisible(unit.file, type.file);
+    const names = unit.imports.filter(i => i.wildcard).map(i => `${i.name}.${first}`);
+    return [...new Set(names)].filter(name => lookup(name).some(visible));
+  }
+
+  // A class also sees its own nested classifiers in its primary constructor, and
+  // those of its companion and superclasses throughout; all outrank star
+  // imports. An unresolved superclass (Thread, say, with Thread.State) may supply any name.
+  const mayNest = (unit, ref, first) => (unit.classScopes || []).some(scope => {
+    if (scope.startOffset > ref.startOffset || scope.endOffset < ref.endOffset) return false;
+    if (scope.fullName && [scope.fullName, ...(companions.get(scope.fullName) || [])].some(owner => lookup(`${owner}.${first}`).length)) return true;
+    if (scope.supertypeOffsets.has(ref.startOffset)) return false;
+    const { owners, complete } = superclasses(unit, scope);
+    return !complete || owners.some(owner => lookup(`${owner}.${first}`).length);
+  });
+  const companions = new Map();
+  for (const type of described.flatMap(unit => unit.types)) if (type.companion) {
+    const owner = type.fullName.slice(0, -type.name.length - 1);
+    companions.set(owner, [...(companions.get(owner) || []), type.fullName]);
+  }
+  const ancestry = new Map();
+  function superclasses(unit, scope) {
+    if (ancestry.has(scope)) return ancestry.get(scope);
+    // A cyclic chain is reported as incomplete.
+    ancestry.set(scope, { owners: [], complete: false });
+    const owners = [];
+    let complete = true;
+    for (const ref of scope.superclasses) {
+      const targets = referenceTargets(unit, ref);
+      if (targets.length === 1 && targets[0].kind === 'interface') continue;
+      const home = targets.length === 1 && unitOf.get(targets[0].file);
+      const parent = home && home.classScopes?.find(candidate => candidate.fullName === targets[0].fullName);
+      if (!parent) { complete = false; continue; }
+      const deeper = superclasses(home, parent);
+      owners.push(parent.fullName, ...deeper.owners);
+      complete &&= deeper.complete;
+    }
+    ancestry.set(scope, { owners, complete });
+    return ancestry.get(scope);
   }
 
   // Whether a name may denote an analyzed type at all (the Java adapter's

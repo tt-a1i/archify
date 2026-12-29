@@ -170,3 +170,90 @@ test('kotlin-basic fixture: extraction facts, graph and evaluation agree', () =>
   const findings = evaluateGraph(graph, cfg, facts);
   assert.ok(findings.diagnostics.every(diag => diag.severity));
 });
+
+test('kotlin: star imports resolve the one visible analyzed classifier they supply', t => {
+  // Each expectation was checked with kotlinc.
+  const root = fixture(t, {
+    'p/T.kt': 'package p\nclass T\nclass Result', 'o/T.kt': 'package o\nclass T', 'h/T.kt': 'package h\nprivate class T',
+    'same/T.kt': 'package same\nclass T',
+    'u/One.kt': 'package u\nimport p.*\nclass One(val field: T, val result: Result)',
+    'u/Hidden.kt': 'package u\nimport h.*\nimport o.*\nclass Hidden(val field: T)',
+    'u/Two.kt': 'package u\nimport p.*\nimport o.*\nclass Two(val field: T)',
+    'u/Single.kt': 'package u\nimport p.*\nimport o.T\nclass Single(val field: T)',
+    'same/Use.kt': 'package same\nimport p.*\nclass Use(val field: T)',
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  const find = (from, specifier = 'T') => imports.find(i => i.from === from && i.specifier === specifier);
+  assert.equal(find('u/One.kt').to, 'p/T.kt');
+  assert.equal(find('u/One.kt', 'Result').to, 'p/T.kt', 'a star import outranks the default kotlin.Result');
+  assert.equal(find('u/Hidden.kt').to, 'o/T.kt', 'a private classifier is not imported');
+  assert.equal(find('u/Two.kt').resolved, false, 'two suppliers are ambiguous');
+  assert.equal(find('u/Single.kt').to, 'o/T.kt', 'an explicit import wins');
+  assert.equal(find('same/Use.kt').to, 'same/T.kt', 'a same-package classifier wins');
+});
+
+test('kotlin: classifiers that outrank a star import keep it from binding', t => {
+  // kotlinc binds T to the nested classifier in every Shadowed file, and to
+  // p.T in every Free file.
+  const use = body => `package u\nimport p.*\n${body}`;
+  const root = fixture(t, {
+    'p/T.kt': 'package p\nclass T\nclass V\nclass State',
+    'u/Base.kt': 'package u\nopen class Base { class T }\ninterface Face { class T }\ntypealias Alias = Base',
+    'u/ShadowedOwn.kt': use('class ShadowedOwn(val field: T) { class T }'),
+    'u/ShadowedCompanion.kt': use('open class ShadowedCompanion { companion object { class T }\n val field: T? = null }'),
+    'u/ShadowedNamed.kt': use('class ShadowedNamed { companion object Factory { class T }\n val field: T? = null }'),
+    'u/ShadowedBody.kt': use('open class ShadowedBody : Base() { val field: T? = null }'),
+    'u/ShadowedDeep.kt': use('class ShadowedDeep : ShadowedBody() { inner class In { val field: T? = null } }'),
+    'u/ShadowedHeader.kt': use('class ShadowedHeader(val field: T?) : Base()'),
+    'u/ShadowedSecondary.kt': use('class ShadowedSecondary : Base { constructor() : super(); val field: T? = null }'),
+    'u/ShadowedAlias.kt': use('class ShadowedAlias : Alias() { val field: T? = null }'),
+    'u/ShadowedObject.kt': use('class ShadowedObject { val field = object : Base() { fun make(): T? = null }.make() }'),
+    'u/ShadowedJdk.kt': use('class ShadowedJdk : Thread() { val field: State? = null }'),
+    'u/FreeFace.kt': use('class FreeFace : Face { val field: T? = null }'),
+    'u/FreeOther.kt': use('class FreeOther : Base() { val field: V? = null }'),
+    'u/FreeRunnable.kt': use('class FreeRunnable : Runnable { override fun run() {}\n val field: T? = null }'),
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  for (const file of fs.readdirSync(path.join(root, 'u'))) if (file !== 'Base.kt') {
+    assert.equal(imports.some(i => i.from === `u/${file}` && i.to === 'p/T.kt'), file.startsWith('Free'), file);
+  }
+});
+
+test('kotlin: star imports skip classifiers the file cannot see', t => {
+  // kotlinc binds every one of these to kotlin.Result.
+  const root = fixture(t, {
+    'lib/build.gradle.kts': '', 'app/build.gradle.kts': '',
+    'lib/src/main/kotlin/p/R.kt': 'package p\ninternal class Result\nopen class Outer { protected class Result }',
+    'app/src/main/kotlin/u/Internal.kt': 'package u\nimport p.*\nclass Internal(val field: Result<Int>)',
+    'app/src/main/kotlin/u/Protected.kt': 'package u\nimport p.Outer.*\nclass Protected(val field: Result<Int>)',
+    'lib/src/main/kotlin/v/Same.kt': 'package v\nimport p.*\nclass Same(val field: Result)',
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  const target = file => imports.find(i => i.from.endsWith(file) && i.specifier === 'Result').to;
+  assert.equal(target('Internal.kt'), undefined);
+  assert.equal(target('Protected.kt'), undefined);
+  assert.equal(target('Same.kt'), 'lib/src/main/kotlin/p/R.kt', 'the same module sees an internal classifier');
+});
+
+test('kotlin: a same-package file that did not parse keeps star-imported names unresolved', t => {
+  const root = fixture(t, {
+    'p/T.kt': 'package p\nclass T\nclass V',
+    'u/Broken.kt': 'package u\nclass V { fun broken( }',
+    'u/Use.kt': 'package u\nimport p.*\nclass Use(val guarded: V, val free: T)',
+  });
+  const { facts: { imports, parse_errors } } = extractFacts(root, { language: 'kotlin', config: config() });
+  assert.deepEqual(parse_errors.map(error => error.path), ['u/Broken.kt']);
+  const find = specifier => imports.find(i => i.from === 'u/Use.kt' && i.specifier === specifier);
+  assert.equal(find('V').resolved, false);
+  assert.equal(find('T').to, 'p/T.kt');
+});
+
+test('kotlin: a module cycle through star imports is reported', t => {
+  const root = fixture(t, {
+    'model/User.kt': 'package model\nimport service.*\nclass User(val service: UserService)',
+    'service/UserService.kt': 'package service\nimport model.*\nclass UserService(val user: User)',
+  });
+  const { facts } = extractFacts(root, { language: 'kotlin', config: config() });
+  const { diagnostics } = evaluateGraph(buildGraph(facts, config()), config(), facts);
+  assert.ok(diagnostics.some(finding => finding.code === 'coupling/cycle'));
+});

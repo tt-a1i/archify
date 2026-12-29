@@ -6,11 +6,12 @@ import { parseSources, PARSER, isJavaSource } from './parse.mjs';
 import { resolveImports, describeUnit } from './imports.mjs';
 import { collectFunctionsAndCalls, resolveQualifiedCalls, CALL_MODEL } from './calls.mjs';
 import { enrichCallsWithJdk } from './semantic.mjs';
+import { unparsedTypeNames } from '../shared/jvm-names.mjs';
 import { fail } from '../shared/diagnostics.mjs';
 
 export const id = 'java';
 // Extraction logic revision; see extract/ts/index.mjs and docs/TECH-GUIDE.md.
-export const REVISION = 14;
+export const REVISION = 15;
 export const detect = (root, config, files = listFiles(root, config)) => files.some(isJavaSource);
 export const countSources = (root, config, files = listFiles(root, config)) => files.filter(isJavaSource).length;
 
@@ -30,7 +31,7 @@ export function extract(root, config, { onCapture } = {}) {
     ...describeUnit(unit), ...collectFunctionsAndCalls(unit),
   }));
   const projects = projectScope(metadataContents,packageMarkers);
-  const { imports, unresolved, resolveType, qualifierAncestry } = resolveImports(units,projects.sourceSetVisible);
+  const { imports, unresolved, resolveType, qualifierAncestry } = resolveImports(units,projects.sourceSetVisible,unparsedTypeNames(files,parse_errors));
   resolveQualifiedCalls(units, resolveType, qualifierAncestry, projects.evidence);
   const semantic = config.java?.semantic ? enrichCallsWithJdk(units, projects, files, config.java.release ?? null) : null;
   const callModel = semantic ? 'java-static-lexical-v6' : CALL_MODEL;

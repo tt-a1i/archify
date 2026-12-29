@@ -543,7 +543,10 @@ export function createTokenParser(tokens, start = 0, end = tokens.length) {
     for (;;) {
       const before = out.length;
       if (!parseTypeBase(out)) break;
-      if (at('(')) skipBalancedGroup();
+      if (at('(')) {
+        if (out[before]) out[before].constructed = true;
+        skipBalancedGroup();
+      }
       if (atSoft('by')) {
         next();
         skipDelegateExpression();
