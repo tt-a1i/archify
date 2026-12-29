@@ -202,8 +202,31 @@
         "ordered": {
           "type": "boolean"
         },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        },
         "checklist": {
           "type": "boolean"
+        }
+      },
+      "if": {
+        "properties": {
+          "start": {}
+        },
+        "required": [
+          "start"
+        ]
+      },
+      "then": {
+        "required": [
+          "ordered"
+        ],
+        "properties": {
+          "ordered": {
+            "const": true
+          }
         }
       }
     },
