@@ -123,3 +123,42 @@ test('Cloudflare destination rejects invalid values without evaluating them as s
     assert.notEqual(run(value).status, 0, value);
   }
 });
+
+test('main deploys tolerate skipped ancestors but require every direct gate to succeed', () => {
+  for (const job of [workflow.jobs['deploy-pages'], cloudflare]) {
+    // A status function replaces the implicit success() over all ancestors.
+    const conditions = job.if.split(/\s*&&\s*/);
+    assert.deepEqual(conditions.sort(), [
+      "github.event_name == 'push'", "github.ref == 'refs/heads/main'", '!cancelled()',
+      ...job.needs.map(name => `needs.${name}.result == 'success'`),
+      ...(job === cloudflare ? ["vars.CLOUDFLARE_PAGES_PROJECT != ''"] : []),
+    ].sort());
+  }
+});
+
+test('both live feeds must converge on the exact checked manifest after deployment', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-feed-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const file = 'docs/skill-updates/archify/stable.json';
+  fs.mkdirSync(path.join(cwd, path.dirname(file)), { recursive: true });
+  fs.writeFileSync(path.join(cwd, file), '{"version":"3.5.0","digest":"expected"}\n');
+  for (const [job, base] of [[workflow.jobs['deploy-pages'], 'https://tt-a1i.github.io/archify'], [cloudflare, 'https://archify.si']]) {
+    const verify = job.steps.at(-1);
+    assert.equal(job.steps.at(-2).id, 'deployment');
+    assert.equal(verify.if, "steps.deployment-head.outputs.current == 'true'");
+    assert.equal(verify.env.MANIFEST_URL, base + '/skill-updates/archify/stable.json');
+    const run = mode => spawnSync('bash', ['-e', '-c', `
+      attempt=0
+      sleep() { :; }
+      curl() {
+        [[ "\${@: -1}" == "$MANIFEST_URL" ]] || return 9
+        attempt=$((attempt + 1))
+        if [[ "$MODE" == offline ]]; then return 22; fi
+        if [[ "$MODE" == converge && "$attempt" -gt 1 ]]; then cat ${file}
+        else echo '{"version":"3.5.0","digest":"wrong"}'; fi
+      }
+      ${verify.run}`], { cwd, env: { ...process.env, ...verify.env, MODE: mode, GITHUB_SHA: "test" }, encoding: 'utf8' });
+    assert.equal(run('converge').status, 0);
+    for (const mode of ['mismatch', 'offline']) assert.equal(run(mode).status, 1);
+  }
+});
