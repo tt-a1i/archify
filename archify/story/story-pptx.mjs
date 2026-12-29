@@ -58,6 +58,7 @@ const OPC = 'http://schemas.openxmlformats.org/package/2006';
 const NS = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${OFFICE}"`;
 const MIME = 'application/vnd.openxmlformats-officedocument.';
 const COLOR_MAP = '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
+const LINE_END_TYPES = new Set(['none', 'triangle', 'stealth', 'diamond', 'oval', 'arrow']);
 const xml = value => escapeXml(String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\uFFFD'));
 const solid = color => color ? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` : '<a:noFill/>';
 
@@ -103,13 +104,13 @@ function themeXml(colors, preset) {
       <a:lnStyleLst>${lines}</a:lnStyleLst>
       <a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst>
       <a:bgFillStyleLst>${fill.repeat(3)}</a:bgFillStyleLst>
-    </a:fmtScheme></a:themeElements></a:theme>`;
+    </a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`;
 }
 
 function slideData(content = '', background, title = '') {
   const bg = background ? `<p:bg><p:bgPr>${solid(background)}<a:effectLst/></p:bgPr></p:bg>` : '';
   return `<p:cSld name="${xml(title)}">${bg}<p:spTree>
-    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
     ${content}</p:spTree></p:cSld>`;
 }
 
@@ -117,7 +118,17 @@ function packageSlides(slides, colors, preset, feedbackLinks) {
   const files = new Map(), overrides = [];
   const master = 'ppt/slideMasters/slideMaster1.xml', layout = 'ppt/slideLayouts/slideLayout1.xml';
   const notesMaster = 'ppt/notesMasters/notesMaster1.xml', theme = 'ppt/theme/theme1.xml';
+  const notesTheme = 'ppt/theme/theme2.xml', tableStyles = 'ppt/tableStyles.xml';
   const presentation = 'ppt/presentation.xml';
+  const clrMapOvr = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>';
+  const txStyles = '<p:txStyles>'
+    + '<p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>'
+    + '<p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:bodyStyle>'
+    + '<p:otherStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr><a:lvl1pPr algn="l"><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:otherStyle>'
+    + '</p:txStyles>';
+  const defaultTextStyle = '<p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr>'
+    + '<a:lvl1pPr algn="l"><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr>'
+    + '</p:defaultTextStyle>';
   // Generate paths, relationship targets and content types from the same parts.
   function relationships(owner, links) {
     const dir = path.dirname(owner);
@@ -145,13 +156,13 @@ function packageSlides(slides, colors, preset, feedbackLinks) {
       + `</cp:coreProperties>`);
     overrides.push(`<Override PartName="/${coreProps}" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>`);
   }
-  const links = [['slideMaster', master], ['notesMaster', notesMaster], ['presProps', 'ppt/presProps.xml'], ['viewProps', 'ppt/viewProps.xml']];
+  const links = [['slideMaster', master], ['notesMaster', notesMaster], ['presProps', 'ppt/presProps.xml'], ['viewProps', 'ppt/viewProps.xml'], ['tableStyles', tableStyles]];
   const ids = slides.map((slide, index) => {
     const file = `ppt/slides/slide${index + 1}.xml`;
     const notes = `ppt/notesSlides/notesSlide${index + 1}.xml`;
-    add(file, 'slide', `<p:sld ${NS}>${slide.data}<p:transition spd="fast"><p:fade/></p:transition></p:sld>`,
+    add(file, 'slide', `<p:sld ${NS}>${slide.data}${clrMapOvr}<p:transition spd="fast"><p:fade/></p:transition></p:sld>`,
       [['slideLayout', layout], ['notesSlide', notes]]);
-    add(notes, 'notesSlide', `<p:notes ${NS}>${notesData(slide.notes)}</p:notes>`,
+    add(notes, 'notesSlide', `<p:notes ${NS}>${notesData(slide.notes)}${clrMapOvr}</p:notes>`,
       [['notesMaster', notesMaster], ['slide', file]]);
     links.push(['slide', file]);
     return `<p:sldId id="${256 + index}" r:id="rId${links.length}"/>`;
@@ -160,17 +171,20 @@ function packageSlides(slides, colors, preset, feedbackLinks) {
     <p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
     <p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst>
     <p:sldIdLst>${ids.join('')}</p:sldIdLst>
-    <p:sldSz cx="${emu(960)}" cy="${emu(540)}" type="screen16x9"/>
-    <p:notesSz cx="${emu(540)}" cy="${emu(720)}"/></p:presentation>`, links);
+    <p:sldSz cx="${emu(960)}" cy="${emu(540)}"/>
+    <p:notesSz cx="${emu(540)}" cy="${emu(720)}"/>${defaultTextStyle}</p:presentation>`, links);
   add('ppt/presProps.xml', 'presProps', `<p:presentationPr ${NS}/>`);
   add('ppt/viewProps.xml', 'viewProps', `<p:viewPr ${NS}/>`);
+  add(tableStyles, 'tableStyles', '<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>');
   add(master, 'slideMaster', `<p:sldMaster ${NS}>${slideData('', colors.bg)}${COLOR_MAP}
-    <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
+    <p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>${txStyles}</p:sldMaster>`,
     [['slideLayout', layout], ['theme', theme]]);
-  add(layout, 'slideLayout', `<p:sldLayout ${NS} type="blank" preserve="1">${slideData()}</p:sldLayout>`,
+  add(layout, 'slideLayout', `<p:sldLayout ${NS} type="blank" preserve="1">${slideData()}${clrMapOvr}</p:sldLayout>`,
     [['slideMaster', master]]);
-  add(notesMaster, 'notesMaster', `<p:notesMaster ${NS}>${notesData([])}${COLOR_MAP}</p:notesMaster>`, [['theme', theme]]);
-  add(theme, 'theme', themeXml(colors, preset));
+  add(notesMaster, 'notesMaster', `<p:notesMaster ${NS}>${notesData([])}${COLOR_MAP}</p:notesMaster>`, [['theme', notesTheme]]);
+  const themeDoc = themeXml(colors, preset);
+  add(theme, 'theme', themeDoc);
+  add(notesTheme, 'theme', themeDoc);
   files.set('[Content_Types].xml', `<Types xmlns="${OPC}/content-types">
     <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
     <Default Extension="xml" ContentType="application/xml"/>${overrides.join('')}</Types>`);
@@ -210,11 +224,12 @@ function notesData(lines) {
 }
 
 function connector(id, name, [x, y], [u, v], { color, weight, arrow, dashed, ports = '' }) {
+  if (arrow && !LINE_END_TYPES.has(arrow)) throw Error(`Invalid Story connector arrow "${arrow}".`);
   const box = { x: Math.min(x, u), y: Math.min(y, v), width: Math.abs(x - u), height: Math.abs(y - v) };
   const flips = (x > u ? ' flipH="1"' : '') + (y > v ? ' flipV="1"' : '');
   return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${xml(name)}"/><p:cNvCxnSpPr>${ports}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>`
     + `<p:spPr>${transform(box, flips)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${emu(weight)}" cap="rnd">${solid(color)}`
-    + `${dashed ? '<a:prstDash val="dash"/>' : ''}<a:round/>${arrow ? `<a:tailEnd type="${arrow}"/>` : ''}</a:ln></p:spPr></p:cxnSp>`;
+    + `${dashed ? '<a:prstDash val="dash"/>' : ''}<a:round/>${arrow ? `<a:tailEnd type="${arrow}" w="med" len="med"/>` : ''}</a:ln></p:spPr></p:cxnSp>`;
 }
 
 // Attach matching endpoints to roundRect's standard top, left, bottom and
@@ -635,7 +650,7 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
       if (i === 1) ports += connection('stCxn', nodeIds.get(edge.from), byId.get(edge.from), edge.points[0]);
       if (last) ports += connection('endCxn', nodeIds.get(edge.to), byId.get(edge.to), edge.points.at(-1));
       line(`Edge ${edge.id}`, points[i - 1], points[i], {
-        color, weight: selected ? 2.6 : 1.15, arrow: edge.arrow && last, dashed: edge.dashed, ports,
+        color, weight: selected ? 2.6 : 1.15, arrow: last ? edge.arrow : null, dashed: edge.dashed, ports,
       });
     }
     if (edge.kind || edge.cardinality) endpointGlyphs(edge, points, color, colors.bg, labels);
