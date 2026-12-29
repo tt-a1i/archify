@@ -1,0 +1,303 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Checkout fulfillment platform",
+    "locale": "en",
+    "output": "output.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "client",
+      "type": "external",
+      "label": "Storefront",
+      "sublabel": "Web and mobile"
+    },
+    {
+      "id": "edge",
+      "type": "cloud",
+      "label": "Global Edge",
+      "sublabel": "CDN + WAF"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "API Gateway",
+      "sublabel": "TLS termination"
+    },
+    {
+      "id": "auth",
+      "type": "backend",
+      "label": "Identity",
+      "sublabel": "Sessions and tokens"
+    },
+    {
+      "id": "catalog",
+      "type": "backend",
+      "label": "Catalog API",
+      "sublabel": "Product reads"
+    },
+    {
+      "id": "cart",
+      "type": "backend",
+      "label": "Cart service",
+      "sublabel": "Basket state"
+    },
+    {
+      "id": "checkout",
+      "type": "backend",
+      "label": "Checkout API",
+      "sublabel": "Order orchestration"
+    },
+    {
+      "id": "payments",
+      "type": "backend",
+      "label": "Payments",
+      "sublabel": "Authorization"
+    },
+    {
+      "id": "orders",
+      "type": "backend",
+      "label": "Orders",
+      "sublabel": "Order lifecycle"
+    },
+    {
+      "id": "inventory",
+      "type": "backend",
+      "label": "Inventory",
+      "sublabel": "Stock reservations"
+    },
+    {
+      "id": "pricing",
+      "type": "backend",
+      "label": "Pricing",
+      "sublabel": "Promotions and tax"
+    },
+    {
+      "id": "ledger",
+      "type": "database",
+      "label": "Ledger DB",
+      "sublabel": "RDS PostgreSQL"
+    },
+    {
+      "id": "catalog_db",
+      "type": "database",
+      "label": "Catalog DB",
+      "sublabel": "Read replica"
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "Catalog cache"
+    },
+    {
+      "id": "events",
+      "type": "messagebus",
+      "label": "Event Bus",
+      "sublabel": "orders.v1"
+    },
+    {
+      "id": "fulfillment",
+      "type": "backend",
+      "label": "Fulfillment",
+      "sublabel": "Shipment worker"
+    },
+    {
+      "id": "mail",
+      "type": "external",
+      "label": "Mail provider",
+      "sublabel": "Transactional email"
+    },
+    {
+      "id": "observability",
+      "type": "external",
+      "label": "Observability",
+      "sublabel": "Traces and metrics"
+    }
+  ],
+  "connections": [
+    {
+      "id": "e1",
+      "from": "client",
+      "to": "edge",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "edge",
+      "to": "gateway",
+      "label": "mTLS",
+      "variant": "security"
+    },
+    {
+      "id": "e3",
+      "from": "gateway",
+      "to": "auth",
+      "label": "Verify session",
+      "variant": "security"
+    },
+    {
+      "id": "e4",
+      "from": "gateway",
+      "to": "catalog",
+      "label": "Read catalog"
+    },
+    {
+      "id": "e5",
+      "from": "gateway",
+      "to": "cart",
+      "label": "Manage cart",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e6",
+      "from": "cart",
+      "to": "catalog",
+      "label": "Refresh items",
+      "variant": "dashed"
+    },
+    {
+      "id": "e7",
+      "from": "cart",
+      "to": "pricing",
+      "label": "Quote basket",
+      "variant": "dashed"
+    },
+    {
+      "id": "e8",
+      "from": "cart",
+      "to": "checkout",
+      "label": "Begin checkout",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e9",
+      "from": "checkout",
+      "to": "payments",
+      "label": "Authorize",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e10",
+      "from": "checkout",
+      "to": "orders",
+      "label": "Create order"
+    },
+    {
+      "id": "e11",
+      "from": "checkout",
+      "to": "inventory",
+      "label": "Reserve stock",
+      "variant": "security"
+    },
+    {
+      "id": "e12",
+      "from": "checkout",
+      "to": "pricing",
+      "label": "Final total",
+      "variant": "dashed"
+    },
+    {
+      "id": "e13",
+      "from": "checkout",
+      "to": "events",
+      "label": "Emit order",
+      "variant": "dashed"
+    },
+    {
+      "id": "e14",
+      "from": "catalog",
+      "to": "catalog_db",
+      "label": "SQL read"
+    },
+    {
+      "id": "e15",
+      "from": "catalog",
+      "to": "cache",
+      "label": "Cache lookup",
+      "variant": "dashed"
+    },
+    {
+      "id": "e16",
+      "from": "pricing",
+      "to": "catalog_db",
+      "label": "Price rules"
+    },
+    {
+      "id": "e17",
+      "from": "payments",
+      "to": "events",
+      "label": "Payment events",
+      "variant": "dashed"
+    },
+    {
+      "id": "e18",
+      "from": "payments",
+      "to": "ledger",
+      "label": "Post capture",
+      "variant": "security"
+    },
+    {
+      "id": "e19",
+      "from": "orders",
+      "to": "ledger",
+      "label": "Persist order",
+      "variant": "security"
+    },
+    {
+      "id": "e20",
+      "from": "orders",
+      "to": "events",
+      "label": "Order changed",
+      "variant": "dashed"
+    },
+    {
+      "id": "e21",
+      "from": "inventory",
+      "to": "ledger",
+      "label": "Reserve stock"
+    },
+    {
+      "id": "e22",
+      "from": "events",
+      "to": "fulfillment",
+      "label": "Shipment job",
+      "variant": "dashed"
+    },
+    {
+      "id": "e23",
+      "from": "fulfillment",
+      "to": "mail",
+      "label": "Send receipt"
+    },
+    {
+      "id": "e24",
+      "from": "fulfillment",
+      "to": "ledger",
+      "label": "Track shipment"
+    },
+    {
+      "id": "e25",
+      "from": "fulfillment",
+      "to": "observability",
+      "label": "OTLP",
+      "variant": "dashed"
+    },
+    {
+      "id": "e26",
+      "from": "gateway",
+      "to": "observability",
+      "label": "Access logs",
+      "variant": "dashed"
+    }
+  ]
+}
