@@ -71,84 +71,6 @@
        * - theme=light|dark — locks the standalone SVG to the requested
        *   theme, independently of its source Viewer and host OS themes.
        */
-      function applyRouteSnapshot(clone, snapshot) {
-        if (!snapshot || !Array.isArray(snapshot.nodeIds) || !Array.isArray(snapshot.edges) ||
-            snapshot.nodeIds.length < 2 || snapshot.edges.length !== snapshot.nodeIds.length - 1 ||
-            snapshot.hops !== snapshot.edges.length ||
-            !snapshot.source || !snapshot.target ||
-            snapshot.source.id !== snapshot.nodeIds[0] ||
-            snapshot.target.id !== snapshot.nodeIds[snapshot.nodeIds.length - 1]) return false;
-
-        clone.removeAttribute('data-animation');
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-animate]'), function (element) {
-          element.removeAttribute('data-animate');
-          element.style.removeProperty('--step');
-        });
-
-        var cloneNodes = Array.prototype.slice.call(clone.querySelectorAll('[data-node-id]'));
-        var cloneEdges = Array.prototype.slice.call(clone.querySelectorAll('[data-edge-key]'));
-        var nodeIds = Object.create(null);
-        var edgeKeys = Object.create(null);
-        var nodeMatches = [];
-        var edgeMatches = [];
-
-        for (var nodeIndex = 0; nodeIndex < snapshot.nodeIds.length; nodeIndex++) {
-          var nodeId = snapshot.nodeIds[nodeIndex];
-          if (typeof nodeId !== 'string' || !nodeId || nodeIds[nodeId]) return false;
-          var matchedNodes = cloneNodes.filter(function (candidate) {
-            return candidate.getAttribute('data-node-id') === nodeId;
-          });
-          if (matchedNodes.length !== 1) return false;
-          nodeIds[nodeId] = true;
-          nodeMatches.push(matchedNodes);
-        }
-
-        for (var edgeIndex = 0; edgeIndex < snapshot.edges.length; edgeIndex++) {
-          var edge = snapshot.edges[edgeIndex];
-          var fromId = snapshot.nodeIds[edgeIndex];
-          var toId = snapshot.nodeIds[edgeIndex + 1];
-          if (!edge || typeof edge.key !== 'string' || !edge.key || edgeKeys[edge.key] ||
-              edge.from !== fromId || edge.to !== toId) return false;
-          var matchedEdges = cloneEdges.filter(function (candidate) {
-            return candidate.getAttribute('data-edge-key') === edge.key;
-          });
-          var drawableMatches = matchedEdges.filter(hasDrawableGeometry);
-          if (!matchedEdges.length || drawableMatches.length !== 1 || !matchedEdges.every(function (candidate) {
-            return candidate.getAttribute('data-edge-from') === edge.from &&
-              candidate.getAttribute('data-edge-to') === edge.to &&
-              (candidate.getAttribute('data-edge-id') || '') === (edge.id || '');
-          })) return false;
-          edgeKeys[edge.key] = true;
-          edgeMatches.push(matchedEdges);
-        }
-
-        clone.setAttribute('data-share-route', '');
-        nodeMatches.forEach(function (matches, step) {
-          matches.forEach(function (element) {
-            element.setAttribute('data-share-route-match', '');
-            element.setAttribute('data-share-route-step', String(step));
-            if (step === 0) element.setAttribute('data-share-route-start', '');
-            else if (step === snapshot.nodeIds.length - 1) element.setAttribute('data-share-route-end', '');
-            else element.setAttribute('data-share-route-middle', '');
-          });
-        });
-        edgeMatches.forEach(function (matches, step) {
-          matches.forEach(function (element) {
-            element.setAttribute('data-share-route-match', '');
-            element.setAttribute('data-share-route-step', String(step));
-          });
-        });
-
-        return clone.hasAttribute('data-share-route') &&
-          !clone.hasAttribute('data-animation') &&
-          !clone.hasAttribute('data-route-active') &&
-          !clone.hasAttribute('data-route-journey') &&
-          clone.querySelectorAll('[data-animate], [data-route-match], [data-route-step], [data-route-start], [data-route-end], [data-route-journey-state], [data-route-journey-current], [data-route-journey-overlay]').length === 0 &&
-          clone.querySelectorAll('[data-share-route-match]').length ===
-            nodeMatches.reduce(function (count, matches) { return count + matches.length; }, 0) +
-            edgeMatches.reduce(function (count, matches) { return count + matches.length; }, 0);
-      }
-
       function applyReachSnapshot(clone, snapshot) {
         if (!snapshot || (snapshot.direction !== 'upstream' && snapshot.direction !== 'downstream') ||
             !snapshot.origin || typeof snapshot.origin.id !== 'string' || !snapshot.origin.id ||
@@ -308,11 +230,8 @@
         var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
-        var routeStateClean = opts.routeSnapshot
-          ? canonicalStateClean && finiteSvgDimensions && applyRouteSnapshot(clone, opts.routeSnapshot)
-          : null;
         var reachStateClean = opts.reachSnapshot
-          ? canonicalStateClean && finiteSvgDimensions && !opts.routeSnapshot && applyReachSnapshot(clone, opts.reachSnapshot)
+          ? canonicalStateClean && finiteSvgDimensions && applyReachSnapshot(clone, opts.reachSnapshot)
           : null;
         // Scale width/height so the browser rasterizes the vectors at target
         // resolution directly. viewBox stays unchanged so coordinates don't
@@ -460,13 +379,6 @@
           bgRect.setAttribute('fill', (resolvedTheme ? resolvedTheme.background : computed.getPropertyValue('--bg').trim()) || '#ffffff');
         }
 
-        if (opts.routeSnapshot) {
-          style.textContent += "\nsvg[data-share-route] [data-node-id], svg[data-share-route] [data-edge-from], svg[data-share-route] [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 0.18; }\n" +
-            "svg[data-share-route] [data-share-route-match], svg[data-share-route] [data-graph-role=\"automatic-crossover\"]:has(> [data-share-route-match]) > [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 1; }\n" +
-            "svg[data-share-route] [data-share-route-start] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-start] > [data-sketch-art] > path.sk-outline { stroke-width: 3; stroke-dasharray: 5 3; }\n" +
-            "svg[data-share-route] [data-share-route-middle] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-middle] > [data-sketch-art] > path.sk-outline { stroke-width: 2.2; }\n" +
-            "svg[data-share-route] [data-share-route-end] > :is(rect, circle, polygon):not(.c-mask), svg[data-share-route] [data-share-route-end] > [data-sketch-art] > path.sk-outline { stroke-width: 3.4; stroke-dasharray: 1 0; }\n";
-        }
         if (opts.reachSnapshot) {
           style.textContent += "\nsvg[data-share-reach] [data-node-id], svg[data-share-reach] [data-edge-from], svg[data-share-reach] [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 0.14; }\n" +
             "svg[data-share-reach] [data-share-reach-match], svg[data-share-reach] [data-graph-role=\"automatic-crossover\"]:has(> [data-share-reach-match]) > [data-graph-role=\"automatic-crossover-underlay\"] { opacity: 1; }\n" +
@@ -490,7 +402,6 @@
           width: vb.width * scale,
           height: vb.height * scale,
           canonicalStateClean: canonicalStateClean,
-          routeStateClean: routeStateClean,
           reachStateClean: reachStateClean
         };
       }
@@ -758,15 +669,12 @@
       }
 
       function renderShareCard(options) {
-        var routeSnapshot = options.routeSnapshot || null;
         var reachSnapshot = options.reachSnapshot || null;
-        if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
         var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
-        var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
+        var data = serializeSvg(sourceScale, { reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
-        if (routeSnapshot && !data.routeStateClean) return Promise.reject(exportError('viewer.export.error.routeState'));
         if (reachSnapshot && !data.reachStateClean) return Promise.reject(exportError('viewer.export.error.reachState'));
         var svgBlob = new Blob([data.svgString], { type: 'image/svg+xml;charset=utf-8' });
         var svgUrl = URL.createObjectURL(svgBlob);
@@ -793,23 +701,14 @@
               var directionLabel = reachSnapshot
                 ? viewerText('viewer.export.direction.' + reachSnapshot.direction)
                 : '';
-              var subtitle = routeSnapshot
-                ? viewerCount('viewer.export.card.routeSummary', routeSnapshot.hops, {
-                    source: routeSnapshot.source.label,
-                    target: routeSnapshot.target.label
-                  })
-                : viewerText('viewer.export.card.reachSummary', {
-                    direction: directionLabel,
-                    origin: reachSnapshot.origin.label,
-                    nodes: viewerCount('viewer.export.card.node', reachSnapshot.nodeIds.length - 1),
-                    links: viewerCount('viewer.export.card.link', reachSnapshot.edges.length),
-                    hops: viewerCount('viewer.export.card.hop', reachSnapshot.maxDepth)
-                  });
-              var cardLabel = routeSnapshot
-                ? viewerText('viewer.export.card.routeBadge', {
-                    hops: viewerCount('viewer.export.card.hop', routeSnapshot.hops).toUpperCase()
-                  })
-                : viewerText('viewer.export.card.reachBadge', { direction: directionLabel.toUpperCase() });
+              var subtitle = viewerText('viewer.export.card.reachSummary', {
+                direction: directionLabel,
+                origin: reachSnapshot.origin.label,
+                nodes: viewerCount('viewer.export.card.node', reachSnapshot.nodeIds.length - 1),
+                links: viewerCount('viewer.export.card.link', reachSnapshot.edges.length),
+                hops: viewerCount('viewer.export.card.hop', reachSnapshot.maxDepth)
+              });
+              var cardLabel = viewerText('viewer.export.card.reachBadge', { direction: directionLabel.toUpperCase() });
 
               var family = titleNode ? getComputedStyle(titleNode).fontFamily : 'sans-serif';
               var panelFill = bg;
@@ -879,13 +778,8 @@
 
       function rasterizeShareCard(options) {
         options = options || {};
-        if (options.variant !== 'route' && options.variant !== 'reach') {
+        if (options.variant !== 'reach') {
           return Promise.reject(exportError('viewer.export.unknownVariant', { variant: options.variant }));
-        }
-        if (options.variant === 'route') {
-          var routeSnapshot = Archify.routeProbe && Archify.routeProbe.exportSnapshot();
-          if (!routeSnapshot) return Promise.reject(exportError('viewer.export.routeRequired'));
-          return renderShareCard({ routeSnapshot: routeSnapshot });
         }
         var snapshot = Archify.focus && typeof Archify.focus.reachabilitySnapshot === 'function'
           ? Archify.focus.reachabilitySnapshot()
@@ -1236,20 +1130,10 @@
       var menu = document.getElementById('export-menu');
       var btn = document.getElementById('btn-export');
       var shortcutOrigin = null;
-      var routeShareItem = menu.querySelector('button[data-action="route-share-card"]');
       var reachShareItem = menu.querySelector('button[data-action="reach-share-card"]');
       var items = function () {
         return Array.prototype.slice.call(menu.querySelectorAll('button[role="menuitem"]'));
       };
-
-      function syncRouteShareItem() {
-        var snapshot = Archify.routeProbe && typeof Archify.routeProbe.exportSnapshot === 'function'
-          ? Archify.routeProbe.exportSnapshot()
-          : null;
-        routeShareItem.hidden = !snapshot;
-        routeShareItem.disabled = !snapshot;
-        return snapshot;
-      }
 
       function syncReachShareItem() {
         var snapshot = Archify.focus && typeof Archify.focus.reachabilitySnapshot === 'function'
@@ -1347,9 +1231,7 @@
       function open(focusLast, origin) {
         shortcutOrigin = origin || null;
         if (Archify.preset && Archify.preset.isOpen()) Archify.preset.close(false);
-        if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
-        if (Archify.semanticLens && Archify.semanticLens.isOpen()) Archify.semanticLens.close({ restoreFocus: false });
-        syncRouteShareItem();
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         syncReachShareItem();
         syncToolbarBottom();
         window.addEventListener('scroll', syncToolbarBottom, { passive: true });
@@ -1380,11 +1262,6 @@
         btn.focus({ preventScroll: true });
       }
       function isOpen() { return menu.classList.contains('open'); }
-
-      document.getElementById('edit-patch').addEventListener('click', function () {
-        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
-        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
-      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -1483,28 +1360,6 @@
         });
       }
 
-      function runRouteShareCard() {
-        close(false);
-        clearExportReceipt();
-        var snapshot = Archify.routeProbe && Archify.routeProbe.exportSnapshot();
-        var blobPromise = snapshot
-          ? renderShareCard({ routeSnapshot: snapshot })
-          : Promise.reject(exportError('viewer.export.routeRequired'));
-        return blobPromise.then(function (blob) {
-          recordExportReceipt('share-card', blob, false, { width: SHARE_CARD_WIDTH, height: SHARE_CARD_HEIGHT }, 'route', true);
-          download(blob, diagramFilename() + '-route-share-card.png');
-          toast(viewerText('viewer.export.downloadedRoute'));
-          return blob;
-        }).catch(function (err) {
-          console.error(err);
-          var technicalMessage = err && err.message ? err.message : 'share-card';
-          var message = exportMessage(err);
-          document.documentElement.setAttribute('data-last-export-error-format', 'share-card');
-          document.documentElement.setAttribute('data-last-export-error', technicalMessage);
-          toastError(viewerText('viewer.export.routeFailed', { message: message }));
-        });
-      }
-
       function runReachShareCard() {
         close(false);
         clearExportReceipt();
@@ -1515,7 +1370,7 @@
           ? renderShareCard({ reachSnapshot: snapshot })
           : Promise.reject(exportError('viewer.export.reachRequired'));
         return blobPromise.then(function (blob) {
-          recordExportReceipt('share-card', blob, false, { width: SHARE_CARD_WIDTH, height: SHARE_CARD_HEIGHT }, 'reach', false, true);
+          recordExportReceipt('share-card', blob, false, { width: SHARE_CARD_WIDTH, height: SHARE_CARD_HEIGHT }, 'reach', true);
           download(blob, diagramFilename() + '-' + snapshot.direction + '-reach-share-card.png');
           toast(viewerText('viewer.export.downloadedReach'));
           return blob;
@@ -1532,7 +1387,7 @@
       // A compact, machine-readable receipt for local QA and generated proof
       // galleries. It exposes no diagram contents, only the completed format,
       // byte count, and whether temporary viewer state was excluded.
-      function recordExportReceipt(format, blob, canonical, dimensions, variant, routeStateClean, reachStateClean) {
+      function recordExportReceipt(format, blob, canonical, dimensions, variant, reachStateClean) {
         document.documentElement.setAttribute('data-last-export-format', format);
         document.documentElement.setAttribute('data-last-export-bytes', String(blob.size));
         document.documentElement.setAttribute('data-last-export-canonical', canonical ? 'true' : 'false');
@@ -1540,11 +1395,6 @@
           document.documentElement.setAttribute('data-last-export-variant', variant);
         } else {
           document.documentElement.removeAttribute('data-last-export-variant');
-        }
-        if (routeStateClean === true) {
-          document.documentElement.setAttribute('data-last-export-route-state-clean', 'true');
-        } else {
-          document.documentElement.removeAttribute('data-last-export-route-state-clean');
         }
         if (reachStateClean === true) {
           document.documentElement.setAttribute('data-last-export-reach-state-clean', 'true');
@@ -1567,7 +1417,6 @@
         document.documentElement.removeAttribute('data-last-export-width');
         document.documentElement.removeAttribute('data-last-export-height');
         document.documentElement.removeAttribute('data-last-export-variant');
-        document.documentElement.removeAttribute('data-last-export-route-state-clean');
         document.documentElement.removeAttribute('data-last-export-reach-state-clean');
         document.documentElement.removeAttribute('data-last-export-error-format');
         document.documentElement.removeAttribute('data-last-export-error');
@@ -1605,9 +1454,6 @@
       }
 
       menu.addEventListener('click', function (e) {
-        var routeShareCardBtn = e.target.closest('button[data-action="route-share-card"]');
-        if (routeShareCardBtn && !routeShareCardBtn.disabled && !routeShareCardBtn.hidden) { runRouteShareCard(); return; }
-
         var reachShareCardBtn = e.target.closest('button[data-action="reach-share-card"]');
         if (reachShareCardBtn && !reachShareCardBtn.disabled && !reachShareCardBtn.hidden) { runReachShareCard(); return; }
 
@@ -1625,9 +1471,7 @@
         isOpen: isOpen,
         run: runExport,
         shareCard: rasterizeShareCard,
-        downloadRouteShareCard: runRouteShareCard,
         downloadReachShareCard: runReachShareCard,
-        syncRouteShare: syncRouteShareItem,
         syncReachShare: syncReachShareItem
       };
 

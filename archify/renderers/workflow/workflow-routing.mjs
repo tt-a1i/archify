@@ -12,7 +12,8 @@ import {
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, canonicalWorkflowGroups, groupFrame,
+  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP, WORKFLOW_CRAFT_EDGE_HEIGHT,
+  canonicalWorkflowGroups, groupFrame,
   resolvedNodeGroup, stableValueKey, workflowEdgeName, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
@@ -256,7 +257,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const horizontal = from.cy === to.cy;
     const axis = horizontal ? 1 : 0;
     const direction = Math.sign(horizontal ? to.cx - from.cx : to.cy - from.cy);
-    const gap = Math.max(HARD_ROUTE_RHYTHM.interior,
+    const gap = Math.max(layout.craft && !horizontal ? 28 : HARD_ROUTE_RHYTHM.interior,
       3.5 * (workflowEdgeStrokeWidth(edge) + workflowEdgeStrokeWidth(other)));
     function plan(relation, a, b, offset) {
       const fromSide = defaultFromSide(a, b);
@@ -364,7 +365,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (y <= lastLaneBottom || y !== endY || points[i - 1][1] >= y || points[i + 2][1] >= y) continue;
       const label = candidateLabelRect(edge, points);
       const [lx, ly] = labelPoint({ labelSegment: i }, points);
-      if (lx !== label.lx || ly !== label.ly) continue;
+      const craftCentered = layout.craft && lx === label.lx && ly + 13 === label.ly;
+      if (!craftCentered && (lx !== label.lx || ly !== label.ly)) continue;
 
       const clearTop = lastLaneBottom + (workflow.layout?.mode === 'auto' ? 10 : 4);
       const delta = Math.max(0, clearTop - label.y);
@@ -819,6 +821,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // track between the incoming arrow and the departing shaft.
       if (layout.automaticSpacing && scene.edgeSteps.get(left) < workflow.mainPath?.length
           && scene.edgeSteps.get(right) < workflow.mainPath?.length) return HARD_ROUTE_RHYTHM.interior;
+      if (layout.craft && (nodes.get(left.from)?.lane !== nodes.get(left.to)?.lane
+          || nodes.get(right.from)?.lane !== nodes.get(right.to)?.lane)) return 28;
       return 14;
     },
     sideFor: (edge, endpoint) => allocatedPortSides(portOriginals.get(edge) || edge)[endpoint === 'source' ? 'fromSide' : 'toSide'],
@@ -1828,9 +1832,9 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }));
     const automatic = workflow.layout?.mode === 'auto';
     const components = [...nodes.values()];
-    const frames = automatic ? scene.workflowCompositionFrames().filter(frame => frame.kind !== 'group') : [];
+    const frames = (automatic || layout.craft) ? scene.workflowCompositionFrames().filter(frame => frame.kind !== 'group') : [];
     const lanes = frames.filter(frame => frame.kind === 'lane');
-    const gap = LANE_LABEL_GAP;
+    const gap = layout.craft ? 4 : LANE_LABEL_GAP;
     const coversFrame = rect => frames.some(frame => rectsOverlap(rect, frame, gap)
       && (rect.x < frame.x + gap || rect.y < frame.y + gap
         || rect.x + rect.width > frame.x + frame.width - gap
@@ -1842,8 +1846,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const vertical = points[i - 1][0] === x ? points[i - 1] : points[i + 1];
       return segmentIntersectsRect({ start: points[i], end: vertical }, rect);
     });
-    const crowded = rect => automatic && (masksTurn(rect)
-      || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001)));
+    // A small overlap tolerated by validation can hide the entire run
+    // from the source to its first bend. Repair it after routing.
+    const crowded = rect => automatic
+      ? masksTurn(rect) || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001))
+      : layout.craft && rectsOverlap(rect, nodes.get(rect.relation.from)) && masksTurn(rect);
     if (!labels.some(label => coversFrame(label) || crowded(label)
         || routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
     const adjusted = placeAutomaticLabels({
@@ -1851,9 +1858,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       requiresPlacement: crowded, allowsPlacement: rect => !crowded(rect),
       titles: [...sceneLabelObstacles(), ...scene.workflowLegendRects()],
       viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
-      maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
+      maxOwnRouteDistance: layout.craft ? WORKFLOW_CRAFT_EDGE_HEIGHT : EDGE_LABEL_HEIGHT,
+      ownershipMargin: 2, fallbackRing: false,
       canMove: label => independentAutomaticRoute(label.relation) && !hasAuthoredLabelPlacement(label.relation),
-      preferredPositions({ relationIndex, lx, ly, y: top, width, height }) {
+      preferredPositions(label) {
+        const { relationIndex, lx, ly, y: top, width, height } = label;
         const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
         const ascent = ly - top;
         if (layout.columnFrames && automatic && points.length > 2) {
@@ -1864,7 +1873,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
               ? [[x, (y + startY) / 2 + ascent - height / 2]] : [];
           });
         }
-        if (automatic && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
+        if ((automatic || crowded(label)) && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
           // Put a drop caption beside the shaft, centered in the nearest
           // crossed gutter. The anchor is a text baseline, not a center.
           const inline = [], beside = [], inset = [];

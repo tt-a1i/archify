@@ -71,8 +71,6 @@ test('Export downloads name files from the authored heading, then the complete p
   // Without a heading, suffix-like words in the page title are authored text.
   await run(`document.querySelector('.header h1').remove(); document.title = 'Checkout Diagram'`);
   await download(`Archify.exportMenu.run('png')`, 'checkout-diagram.png');
-  await run(`Archify.routeProbe.begin({ source: 'users', focusNode: false }); Archify.routeProbe.choose('db', { updateUrl: false })`);
-  await download('Archify.exportMenu.downloadRouteShareCard()', 'checkout-diagram-route-share-card.png');
   await run(`document.title = ''`);
   await download(`Archify.exportMenu.run('svg-light')`, 'diagram-light.svg');
 });

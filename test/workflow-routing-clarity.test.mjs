@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { workflowEdgeCaptionBox } from '../archify/renderers/workflow/workflow-layout.mjs';
 
 function workflowFixture() {
   return JSON.parse(fs.readFileSync(
@@ -199,6 +200,20 @@ test('readable-v2 keeps clear adjacent routes straight without moving nodes or e
     { from: 'turn', to: 'tool', pointCount: 2 },
     { from: 'commit', to: 'project', pointCount: 2 },
   ], 'clear adjacent forward relationships should not take channel detours');
+});
+
+test('a wrapped return label leaves the short run out of its source visible', () => {
+  const result = compileWorkflow({ workflow: workflowFixture(), qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+  const { edges, labels } = result.receipt;
+  const { points } = edges.find(edge => edge.from === 'resume' && edge.to === 'commit');
+  const label = labels.find(item => item.label === 'replay evidence');
+  const [[start, y], [turn, turnY]] = points;
+  assert.equal(y, turnY);
+  assert.ok(Math.abs(turn - start) < label.width, 'the caption cannot fit on the first run');
+  const mask = workflowEdgeCaptionBox(label, [label.x, label.y], { craft: true });
+  assert.ok(y < mask.y || y > mask.y + mask.height,
+    'the caption must leave the exit and its first bend visible');
 });
 
 test('readable-v2 separates opposing routes that meet at a shared node', () => {
