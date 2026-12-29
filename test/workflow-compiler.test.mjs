@@ -2403,6 +2403,28 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   assert.match(legacyResult.svg, /data-composition-frame-kind="exception-lane"/);
 });
 
+test('a dense Workflow card fits two readable lines without shortening the sublabel', () => {
+  const mainPath = ['read', 'check', 'plan', 'run', 'collect', 'review'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', mainPath,
+    meta: { title: 'Review', output: 'review.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'main', label: 'Review' }],
+    nodes: mainPath.map((id, col) => ({ id, label: id, type: 'backend', lane: 'main', col })),
+    edges: mainPath.slice(1).map((to, i) => ({ id: 'step' + i, from: mainPath[i], to, role: 'main' })),
+  };
+  const check = workflow.nodes[1];
+  check.sublabel = 'Names and read_only support';
+  const { svg } = compileSuccessfully(workflow, 'showcase');
+  assert.match(svg, /<tspan[^>]*>Names and <\/tspan><tspan[^>]*>read_only support<\/tspan>/);
+
+  // The extra line would overlap the drilldown mark on this card.
+  check.href = 'details.html';
+  check.sublabel = 'Names and read_only mapping';
+  const linked = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(linked.ok, false);
+  assert.ok(linked.diagnostics.some(d => d.code === 'workflow/node-sublabel-overflow'));
+});
+
 test('workflow craft widens vertical counterflow tracks to 28px for clear error/retry separation', () => {
   const workflow = {
     schema_version: 2,
