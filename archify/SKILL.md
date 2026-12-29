@@ -10,7 +10,7 @@ description: >-
   [archify explainer: proactive].
 license: Apache-2.0
 metadata:
-  version: "3.4"
+  version: "3.5"
   author: tt-a1i
 ---
 
@@ -20,6 +20,10 @@ Show a complete behavior within the requested scope. Put the decisive guard or f
 and outcome on canvas. Distinguish roles with semantic types and clarify ambiguous nodes with
 short `sublabel`s. Keep citations and Focus `detail`. Consider 1–3 reader `cards` for verified
 exceptions, constraints, timing caveats or interpretation.
+
+Preserve supplied geometry. For new Architecture, give every component an integer `row` and `col`.
+Set `layout.mode` to `"grid"` in native JSON. Compact `build` infers it from those fields.
+For new Workflow v2, give each node a `lane` and `col` (0–5) and omit `layout`.
 
 ## Choose the artifact
 
@@ -158,8 +162,8 @@ Never install or update on your own initiative.
 
 | Type | Use for | Schema | Example |
 |---|---|---|---|
-| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-grid.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
-| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
+| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-grid.architecture.json`; deployments: `examples/deployment-grid.architecture.json` |
+| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/tool-approval.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
 | `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |
 | `lifecycle` | State/status transitions, retries, waiting and terminal states; where an application or order stands | `schemas/lifecycle.schema.json` | `examples/deployment-release.lifecycle.json` |

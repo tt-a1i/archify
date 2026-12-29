@@ -282,7 +282,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
   assert.deepEqual(observed.clean, { detail: '', links: [], visible: false });
   assert.equal(observed.node.links.length, 2);
   assert.ok(observed.node.detail.endsWith(node.detail));
-  assert.equal(observed.hover, node.detail);
+  assert.equal(observed.hoverBubble, false);
   assert.equal(observed.nodeMatches, 1);
   assert.equal(observed.matches, 1);
   assert.deepEqual(observed.found, observed.pinned);
@@ -315,7 +315,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
     const clean = clickArrow(1);
     const selected = svg.querySelector('[data-node-detail]');
     selected.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
-    const hover = document.querySelector('.claim-preview').textContent;
+    const hoverBubble = Boolean(document.querySelector('.claim-preview'));
     Archify.focus.set(selected.dataset.nodeId, { toggle: false });
     const node = passport();
     Archify.finder.open();
@@ -345,7 +345,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
           .map(el => el.textContent).join('') });
     }
     await Archify.exportMenu.run('png');
-    return { node, pinned, clean, found, hover, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
+    return { node, pinned, clean, found, hoverBubble, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
   }
 });
 

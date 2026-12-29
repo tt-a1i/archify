@@ -3,7 +3,7 @@ name: archify-pr
 description: "Explain git branch changes, diffs, GitHub pull requests and GitLab merge requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Offer optional diagrams for material architecture, flow, schema or async-state changes. Build local packs by default. Publish stories or static diagrams only with authorization. Requires the core archify Skill."
 license: Apache-2.0
 metadata:
-  version: "3.4"
+  version: "3.5"
   author: tt-a1i
 ---
 

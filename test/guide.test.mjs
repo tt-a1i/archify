@@ -16,8 +16,8 @@ import {
 
 test('draft instructions, checklists and evidence books surface type-specific choices in the first 600 characters', () => {
   const cues = {
-    architecture: [/"mode":\s*"grid"/, /`row`.*`col`/i],
-    workflow: [/mainPath/, /`lane`.*`col`/i, /exception.*step/i],
+    architecture: [/"mode":\s*"grid"/, /`row`.*`col`/i, /A → B.*poll.*B → A.*status/i],
+    workflow: [/mainPath/, /`lane`.*`col`/i, /exception.*step/i, /send.*delivery/i],
     sequence: [/28[–-]30.*labels/i, /notes.*phase/i, /preserve supplied times/i],
     dataflow: [/omit.*`row`/i, /contributor.*join.*input/i, /bypass.*crossing/i],
     lifecycle: [/transition guards/i, /terminal outcome/i, /same attempt/i, /new attempt/i, /never invent retries/i],
@@ -56,6 +56,11 @@ test('draft schemas resolve every local and transitive common $ref from the guid
     if (type === 'architecture') {
       assert.deepEqual(example.layout, { mode: 'grid' });
       assert.ok(example.components.every(c => Number.isInteger(c.row) && Number.isInteger(c.col)));
+    } else if (type === 'workflow') {
+      assert.equal(example.schema_version, 2);
+      assert.equal(example.layout, undefined);
+      assert.ok(example.nodes.every(n => n.lane && Number.isInteger(n.col) && n.col >= 0 && n.col <= 5));
+      assert.ok(example.mainPath.every(id => example.nodes.some(n => n.id === id && n.type !== 'security')));
     }
   }
 });
@@ -86,8 +91,8 @@ test('full text and JSON drafts include each shared authoring section exactly on
 
 test('compact drafts keep the opening, semantic fields, complete example and full lookup within budget', () => {
   const fields = {
-    architecture: [/mode: grid\|auto/, /row.*col/, /kind: region\|security-group.*wraps/, /connections.*from: id.*to: id/],
-    workflow: [/mainPath/, /lane: id.*col/, /role.*main\|branch\|async\|return\|error/, /normal\|exception/],
+    architecture: [/^layout: \{mode: "grid"/m, /row: integer.*col: integer\[0\.\.11\]/, /kind: region\|security-group.*wraps/, /connections.*from: id.*to: id/],
+    workflow: [/^schema_version: 2$/m, /mainPath/, /lane: id.*col: integer\[0\.\.5\]/, /role.*main\|branch\|async\|return\|error/, /normal\|exception/],
     sequence: [/y: number\[160\.\./, /variant.*dashed\|return/, /payloadValue.*object.*array.*string/],
     dataflow: [/stages.*2\.\.5/, /stage: integer/, /flows.*classification/],
     lifecycle: [/mainPath/, /start\|active\|waiting.*failure/, /transitions.*from: id.*to: id/],
@@ -99,7 +104,9 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
   };
   for (const type of nativeTypes) {
     const guide = draftGuide(skillRoot, type);
+    const fullSchema = structuredClone(guide.schema);
     const text = formatDraftGuide(guide);
+    assert.deepEqual(guide.schema, fullSchema, 'the quick index must preserve the full schema');
     const bytes = Buffer.byteLength(text);
     const fullBytes = Buffer.byteLength(formatDraftGuide(guide, { full: true }));
     assert.ok(bytes <= 12_000 && bytes <= fullBytes * 0.5, `${type}: ${bytes} of ${fullBytes} bytes`);
@@ -124,15 +131,19 @@ test('compact drafts keep the opening, semantic fields, complete example and ful
       assert.match(index, /componentType.*frontend\|backend\|database.*external/);
       assert.match(index, /variant.*default\|emphasis\|security\|dashed/);
       assert.match(index, /\bicon\?: nodeIcon\b/);
+      // Only the complete schema needs to describe legacy placement.
+      for (const output of [text, guide.instructions, guide.checklist]) {
+        assert.doesNotMatch(output, /\bmode["`]?:\s*"auto"|grid\|auto|omit `row`\/`col`/i);
+      }
     }
     if (type === 'architecture') {
       assert.match(index, /\btone\?: nodeTone\b/);
-      const openingParagraphs = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
-      assert.match(openingParagraphs, /compact `build` patches that omit `layout`, omit `row`\/`col`/);
+      assert.match(guide.checklist, /compact `build` selects `"grid"` when every component has integer `row`\/`col`/);
     }
     if (type === 'workflow') {
-      assert.doesNotMatch(text, /Only auto v2 accepts edge condition/i);
-      assert.match(text, /Edge condition is accepted in all workflow modes; only auto v2 requires phases\[\]\.nodeIds/);
+      assert.doesNotMatch(index, /\bnodeIds\??:|\blayout\??:/);
+      assert.match(index, /phases.*fromCol: integer.*toCol: integer/);
+      assert.match(index, /edges.*condition\?: string/);
       // MCP minimal returns only the first two paragraphs of checklist.
       const mcpMinimalOpening = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
       assert.match(mcpMinimalOpening, /normal validation\/auth checks.*`backend`.*reserving `type: "security"` strictly for rejections and failures in `EX`/i);

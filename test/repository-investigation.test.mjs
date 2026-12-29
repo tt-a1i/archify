@@ -1922,6 +1922,61 @@ test('compactGraph expands repo-relative path:line-end shorthand and still rejec
   }
 });
 
+test('compactGraph selects grid mode for Architecture patches with integer row/col and preserves auto fallback without them', async () => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const session = {
+    type: 'architecture', question: 'System', evidence: [],
+    repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) },
+  };
+  const gridInput = {
+    meta: { title: 'System' },
+    components: [
+      { id: 'client', type: 'external', label: 'Client', icon: 'globe', row: 0, col: 0, sources: 'app.ts:1' },
+      { id: 'api', type: 'backend', label: 'API', icon: 'server', tone: 'amber', row: 0, col: 1, sources: 'api.ts:2' },
+      { id: 'db', type: 'database', label: 'DB', icon: 'database', row: 1, col: 1, sources: 'db.ts:3' },
+    ],
+    boundaries: [{ kind: 'region', label: 'Backend', wraps: ['api', 'db'] }],
+    connections: [
+      { from: 'client', to: 'api', label: 'HTTPS', citations: 'app.ts:4' },
+      { from: 'api', to: 'db', label: 'SQL', citations: 'api.ts:5' },
+    ],
+  };
+  const gridGraph = compactGraph(session, gridInput);
+  assert.deepEqual(gridGraph.layout, { mode: 'grid' });
+  assert.deepEqual(gridGraph.components.map(c => [c.id, c.row, c.col, c.icon, c.tone]), [
+    ['client', 0, 0, 'globe', undefined],
+    ['api', 0, 1, 'server', 'amber'],
+    ['db', 1, 1, 'database', undefined],
+  ]);
+  assert.deepEqual(gridGraph.boundaries, gridInput.boundaries);
+
+  const autoInput = {
+    meta: { title: 'System' },
+    components: gridInput.components.map(({ row, col, ...rest }) => rest),
+    connections: gridInput.connections,
+  };
+  assert.deepEqual(compactGraph(session, autoInput).layout, { mode: 'auto' });
+
+  const explicitAuto = { ...structuredClone(autoInput), layout: { mode: 'auto' } };
+  assert.deepEqual(compactGraph(session, explicitAuto).layout, { mode: 'auto' });
+
+  const explicitGrid = { ...structuredClone(gridInput), layout: { mode: 'grid' } };
+  assert.deepEqual(compactGraph(session, explicitGrid).layout, { mode: 'grid' });
+
+  const partial = structuredClone(gridInput);
+  delete partial.components[2].row;
+  delete partial.components[2].col;
+  assert.throws(() => compactGraph(session, partial), /row|col|auto|invalid/i);
+
+  const withPos = structuredClone(gridInput);
+  withPos.components[0].pos = [40, 40];
+  assert.throws(() => compactGraph(session, withPos), /row|col|auto|invalid/i);
+
+  const withViewBox = structuredClone(gridInput);
+  withViewBox.meta.viewBox = [960, 540];
+  assert.throws(() => compactGraph(session, withViewBox), /row|col|auto|invalid/i);
+});
+
 test('explicit entries, scopes and inventory paths survive discovery preferences', async t => {
   const { root, invoke, inspect } = project(t, {
     'docs/prototypes/build.mjs': 'export function buildReport() { return 42; }',

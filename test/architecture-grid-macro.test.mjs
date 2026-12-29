@@ -3,7 +3,8 @@ import test from 'node:test';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { architectureRouteAdvisories } from '../archify/renderers/architecture/architecture-validation.mjs';
 import { gridLayout, resolveComponentPos, validateGridPlacement } from '../archify/renderers/architecture/grid.mjs';
-import { frameBorderSegments, polylineSegments, rectsOverlap, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { frameBorderSegments, labelPoint, polylineSegments, rectsOverlap, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { checkNativeOutputHtml } from '../archify/renderers/shared/native-output-check.mjs';
 
 function card(id, row, col, type = 'backend') {
   return { id, type, row, col, label: id, sublabel: '处理请求与返回结果' };
@@ -128,6 +129,29 @@ test('wrapped replies reserve two straight lanes even between short single-lette
   assert.ok(b.y - a.y - a.height > c.y - b.y - b.height);
   assert.ok(edges.every(e => e.points.length === 2));
   assert.ok(!rectsOverlap(edges[0].label_rect, edges[1].label_rect, 4));
+});
+
+test('grid labels clear the drawn chevron while preserving pinned labels and clear inline captions', () => {
+  function render(edge) {
+    const spec = diagram([card('cache', 0, 0, 'database'), card('worker', 0, 1)], [
+      { from: 'worker', to: 'cache', label: '仅写入最新状态', ...edge },
+    ]);
+    const plan = compileArchitecture(spec);
+    plan.validateArchitecture();
+    return { plan, ...plan.buildLayoutReport({ format: 'v2' }).edges[0] };
+  }
+
+  const straight = render({ route: 'straight' });
+  const { ok, composition } = checkNativeOutputHtml(straight.plan.renderSvg());
+  assert.ok(ok && straight.label_rect);
+  assert.ok(!composition.issues.some(issue => issue.code === 'composition/label-arrowhead-mask'));
+  const pinned = render({ route: 'straight', labelDy: 0 });
+  assert.deepEqual(straight.points, pinned.points);
+  assert.deepEqual(pinned.label_rect.anchor, labelPoint({ labelDy: 0 }, pinned.points));
+
+  // The wider legacy triangle would displace this centered caption.
+  const { points, label_rect: pill } = render({ variant: 'emphasis' });
+  assert.ok(pill.y < points[0][1] && points[0][1] < pill.y + pill.height);
 });
 
 test('different authored sizes keep facing ports aligned in measured tracks', () => {
