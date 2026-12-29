@@ -176,7 +176,8 @@ export function describe(session, result) {
       'For compact graphs, keep meta.title and native content'
         + (session.type === 'architecture' ? ' (supply integer row/col, boundaries and distinct icons so build selects grid mode)' : '')
         + (session.type === 'workflow' ? ' (give each node a lane and integer col from 0 to 5)' : '')
-        + '. Omit schema_version, diagram_type, default metadata, layout and edge IDs. '
+        + '. Omit schema_version, diagram_type, default metadata and layout. '
+        + 'Give edges named in coverage distinct IDs. '
         + 'Cite printed lines in sources and citations with "E12" (complete block) or "E12:20-24".',
       'Run ' + command + ' build --session ' + quote(file) + ' --patch ' + session.type + '.json');
     lines.push('For full native JSON with path and line sources: ' + command + ' finalize ' + session.type
