@@ -152,9 +152,65 @@ export function* parallelOutlineRuns({ segments }, points, outlines, gap, minOve
   }
 }
 
+// Route coordinates are finite after normalization, so equal numbers produce
+// the same hash and string-key deduplication can compare values directly.
+export function routePointHash(points) {
+  let hash = points.length;
+  for (let i = 0; i < points.length; i += 1) {
+    const point = points[i];
+    hash = (Math.imul(hash ^ (point[0] * 8191 | 0), 0x9e3779b1)
+      + Math.imul((point[1] * 8191 | 0) + i, 0x85ebca6b)) | 0;
+  }
+  return hash;
+}
+
+export function sameRoutePoints(left, right) {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i][0] !== right[i][0] || left[i][1] !== right[i][1]) return false;
+  }
+  return true;
+}
+
+// Add a route to a Map-backed set of point sequences; false means duplicate.
+export function addRoutePoints(seen, points) {
+  const hash = routePointHash(points);
+  const bucket = seen.get(hash);
+  if (bucket === undefined) {
+    seen.set(hash, points);
+    return true;
+  }
+  if (Array.isArray(bucket[0]?.[0])) {
+    for (let i = 0; i < bucket.length; i += 1) {
+      if (sameRoutePoints(bucket[i], points)) return false;
+    }
+    bucket.push(points);
+    return true;
+  }
+  if (sameRoutePoints(bucket, points)) return false;
+  seen.set(hash, [bucket, points]);
+  return true;
+}
+
 export function* closeParallelRuns(points, otherPoints, gap) {
-  for (const run of parallelSegmentRuns(points, polylineSegments(otherPoints), gap - NUMERIC_CLEARANCE_PX)) {
-    yield { ...run, gap };
+  const maxSeparation = gap - NUMERIC_CLEARANCE_PX;
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const start = points[index];
+    const end = points[index + 1];
+    const axis = start[1] === end[1] ? 0 : 1;
+    const across = 1 - axis;
+    if (start[across] !== end[across]) continue;
+    for (let peerIndex = 0; peerIndex + 1 < otherPoints.length; peerIndex += 1) {
+      const peerStart = otherPoints[peerIndex];
+      const peerEnd = otherPoints[peerIndex + 1];
+      const separation = start[across] - peerStart[across];
+      if (peerStart[across] !== peerEnd[across] || Math.abs(separation) >= maxSeparation) continue;
+      const overlap = Math.min(Math.max(start[axis], end[axis]), Math.max(peerStart[axis], peerEnd[axis]))
+        - Math.max(Math.min(start[axis], end[axis]), Math.min(peerStart[axis], peerEnd[axis]));
+      if (overlap > NUMERIC_CLEARANCE_PX) {
+        yield { index, across, separation, overlap, peer: { start: peerStart, end: peerEnd }, gap };
+      }
+    }
   }
 }
 

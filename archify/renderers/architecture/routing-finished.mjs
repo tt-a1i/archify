@@ -3,7 +3,7 @@ import {
   normalizeRoutePointsTransient, portHasCornerClearance, routeBudgetMetrics, routeHonorsEndpointSides,
 } from '../shared/geometry.mjs';
 import {
-  AUTOMATIC_PORT_CORNER_GUTTER, BYPASS_CLEARANCE, READABLE_FRAME_GAP, SIDE_ORDER, clearsBypass, closeParallelRuns, facingPortCorridor,
+  AUTOMATIC_PORT_CORNER_GUTTER, BYPASS_CLEARANCE, READABLE_FRAME_GAP, SIDE_ORDER, addRoutePoints, clearsBypass, closeParallelRuns, facingPortCorridor,
   hasAuthoredRouteGeometry, outwardStub, parallelFrameRunLength, portLaneLimits, relationshipsShareEndpoint,
   routeLength, routeStrokeWidth, withCoordinate,
 } from './routing-geometry.mjs';
@@ -243,14 +243,8 @@ export function createFinishedRouteRepairs({
         && oldSides.fromSide === inferred.fromSide && oldSides.toSide === inferred.toSide
         && !routeClearsComponents(conn,
           routedForGeometryWithoutGrid(conn, [], connectionGeometry(conn, oldSides)).points, 2, []);
-      const routePointsKey = pts => {
-        let key = '';
-        for (let i = 0, len = pts.length; i < len; i += 1) {
-          key += `${pts[i][0]},${pts[i][1]};`;
-        }
-        return key;
-      };
-      const seen = new Set([routePointsKey(before)]);
+      const seen = new Map();
+      addRoutePoints(seen, before);
       const candidates = [];
       function consider(raw, sides, from, to) {
         if (!limit || !probes) return;
@@ -274,9 +268,7 @@ export function createFinishedRouteRepairs({
         // Budget, jog and frame checks depend only on the normalized
         // coordinates. A duplicate fails them identically. Record the
         // first occurrence before testing its particular endpoint sides.
-        const key = routePointsKey(points);
-        if (seen.has(key)) return;
-        seen.add(key);
+        if (!addRoutePoints(seen, points)) return;
         if (!routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)) return;
         const metrics = budget(idempotent ? { points, normalized: true } : { points });
         const bendGain = bends - metrics.routesOverSuggestedBends;

@@ -32,6 +32,7 @@ class MinHeap {
   constructor() {
     this.keys = [];
     this.distances = [];
+    this.distance = 0;
   }
 
   push(key, distance) {
@@ -54,10 +55,10 @@ class MinHeap {
     const lastIndex = this.keys.length - 1;
     if (lastIndex < 0) return null;
     const firstKey = this.keys[0];
-    const firstDistance = this.distances[0];
+    this.distance = this.distances[0];
     const lastKey = this.keys.pop();
     const lastDistance = this.distances.pop();
-    if (lastIndex === 0) return [firstKey, firstDistance];
+    if (lastIndex === 0) return firstKey;
     let index = 0;
     const len = this.keys.length;
     while (true) {
@@ -73,7 +74,7 @@ class MinHeap {
     }
     this.keys[index] = lastKey;
     this.distances[index] = lastDistance;
-    return [firstKey, firstDistance];
+    return firstKey;
   }
 }
 
@@ -491,11 +492,15 @@ export function shortestOrthogonalGridRoute({
         ? relevantAvoidedSegments.filter(seg => spansCoord(seg.start[coordIndex], seg.end[coordIndex]))
         : relevantAvoidedSegments;
       const lineBorders = relevantBorderSegments.filter(seg => spansCoord(seg.start[coordIndex], seg.end[coordIndex]));
+      const left = [0, 0];
+      const right = [0, 0];
       for (let index = 0; index < line.length - 1; index += 1) {
         const leftId = line[index];
         const rightId = line[index + 1];
-        const left = [nodeX[leftId], nodeY[leftId]];
-        const right = [nodeX[rightId], nodeY[rightId]];
+        left[0] = nodeX[leftId];
+        left[1] = nodeY[leftId];
+        right[0] = nodeX[rightId];
+        right[1] = nodeY[rightId];
         if (segmentBlocked(left, right, lineObstacles)) continue;
         if (segmentConflictsWithAvoided(
           left,
@@ -556,9 +561,8 @@ export function shortestOrthogonalGridRoute({
     let targetState = -1;
     let targetDistance = Infinity;
     while (queue.keys.length) {
-      const next = queue.pop();
-      const current = next[0];
-      const currentDistance = next[1];
+      const current = queue.pop();
+      const currentDistance = queue.distance;
       if (currentDistance !== distances[current]) continue;
       visitedNodeCount += 1;
       const currentNode = Math.floor(current / 4);

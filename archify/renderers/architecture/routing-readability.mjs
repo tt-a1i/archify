@@ -4,7 +4,7 @@ import {
 } from '../shared/geometry.mjs';
 import {
   AUTOMATIC_PORT_CORNER_GUTTER, LABEL_CLEARANCE, MIN_PARALLEL_DEPARTURE, READABLE_FRAME_GAP, READABLE_PORT_GAP,
-  closeParallelRuns, closeReciprocalLanes, connectionLabelBoxAt, facingSides, hasAuthoredRouteGeometry,
+  addRoutePoints, closeParallelRuns, closeReciprocalLanes, connectionLabelBoxAt, facingSides, hasAuthoredRouteGeometry,
   labelFollowsRoute, parallelGap, reciprocalPair, routeLabelDistance, routeLength, withCoordinate,
 } from './routing-geometry.mjs';
 
@@ -39,6 +39,14 @@ export function improveReadability(resolvedRoutes, {
     if (y > bounds.bottom) bounds.bottom = y;
   }
   const withinScene = ([x, y]) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+  const withinScenePoints = (points) => {
+    for (let i = 0; i < points.length; i += 1) {
+      const point = points[i];
+      if (!(point[0] >= bounds.left && point[0] <= bounds.right
+        && point[1] >= bounds.top && point[1] <= bounds.bottom)) return false;
+    }
+    return true;
+  };
   const jointlyImproved = new Set();
   const labelClears = (rect, owner, entries, labels, inBounds = withinScene) => {
     if (!rect) return !owner.label;
@@ -135,7 +143,7 @@ export function improveReadability(resolvedRoutes, {
             const firstRoute = { conn, ...direct(firstGeometry, firstLane) };
             const secondRoute = { conn: second.conn, ...direct(secondGeometry, secondLane) };
             const candidates = [firstRoute, secondRoute];
-            if (!candidates.every((entry) => entry.points.every(withinScene))) continue;
+            if (!candidates.every((entry) => withinScenePoints(entry.points))) continue;
             if (!endpointSlotsClear(candidates, others, pairSides)) continue;
             if (!candidates.every((entry, index) => {
               const geometry = entry.conn === conn ? firstGeometry : secondGeometry;
@@ -249,7 +257,7 @@ export function improveReadability(resolvedRoutes, {
         const from = components.get(conn.from);
         const to = components.get(conn.to);
         const neighbors = routes.filter((entry) => entry !== lane);
-        if (!points.every(withinScene) || !portHasCornerClearance(from, sides.fromSide, start)
+        if (!withinScenePoints(points) || !portHasCornerClearance(from, sides.fromSide, start)
             || !portHasCornerClearance(to, sides.toSide, end)
             || !routeIsClear(conn, lane, { ...sides, from, to }, neighbors, labels)
             || crossingCount(conn, points, neighbors) > 0) return false;
@@ -343,7 +351,7 @@ export function improveReadability(resolvedRoutes, {
         }
         for (const routed of candidates) {
           planningMetrics.readabilityCandidateCount += 1;
-          if (!routed.points.every(withinScene) || !routeIsClear(conn, routed, geometry, others)) continue;
+          if (!withinScenePoints(routed.points) || !routeIsClear(conn, routed, geometry, others)) continue;
           if (onlyCrossings && crossingCount(conn, routed.points, others) >= crossingsBefore) continue;
           const cost = readabilityCost(conn, routed, others, bestCost);
           if (cost < bestCost) {
@@ -437,7 +445,7 @@ export function improveReadability(resolvedRoutes, {
           points[0][axis] = lane;
           points[1][axis] = lane;
           const routed = { conn, points, d: roundedRoute(points) };
-          if (!points.every(withinScene)
+          if (!withinScenePoints(points)
               || !portHasCornerClearance(from, sides.fromSide, points[0])
               || !portHasCornerClearance(to, sides.toSide, points[1])
               || !endpointSlotsClear([routed], others, sidesOf)
@@ -587,7 +595,7 @@ export function improveReadability(resolvedRoutes, {
           remaining -= 1;
           planningMetrics.residualCandidateCount += 1;
           const span = routeLength(points);
-          if (span > length + pathLengthTolerancePx || !points.every(withinScene)) return;
+          if (span > length + pathLengthTolerancePx || !withinScenePoints(points)) return;
           const labelGap = pinned ? routeLabelDistance(points,
             { x: pinned.lx, y: pinned.ly, width: 0, height: 0 }, Infinity) : 0;
           const order = best ? points.length - best.points.length
@@ -698,7 +706,7 @@ export function improveReadability(resolvedRoutes, {
           const routes = [...others, ...candidates];
           const clear = candidates.every(({ conn, points }, entryIndex) => {
             const geometry = connectionGeometry(conn, selectedSides.get(conn));
-            if (!points.every(withinScene)
+            if (!withinScenePoints(points)
                 || !routeIsClear(conn, { points }, { ...geometry, start: points[0], end: points.at(-1), crowded: false },
                   routes.filter(entry => entry.conn !== conn), labels)
                 || others.some(entry => crossingPoints(points, entry)
@@ -770,7 +778,7 @@ export function improveReadability(resolvedRoutes, {
             || routeLength(next) > routeLength(points) + 8 || !routeMeetsCompositionFloors(next)
             || !portHasCornerClearance(components.get(conn.from), sides.fromSide, next[0])
             || !portHasCornerClearance(components.get(conn.to), sides.toSide, next.at(-1))
-            || !next.every(withinScene)
+            || !withinScenePoints(next)
             || !endpointSlotsClear([{ conn, points: next }], others, other => selectedSides.get(other))
             || !routeIsClear(conn, { points: next }, { ...geometry, crowded: false }, others, labels)
             || others.some(other => crossingPoints(next, other) > crossingPoints(points, other))) continue;
@@ -793,13 +801,29 @@ export function improveReadability(resolvedRoutes, {
     const maxRunsPerRoute = 6;
     const maxCompositionsPerRoute = 4;
     const runLengthTolerancePx = 0.0001;
+    const frameSegments = frameBorders.map(border => [border.start, border.end]);
     const measure = (entry, others) => {
-      const runs = others.flatMap(other => [...closeParallelRuns(entry.points, other.points, parallelGap(entry.conn, other.conn))]);
-      const borders = frameBorders.flatMap(border => [...closeParallelRuns(entry.points, [border.start, border.end], READABLE_FRAME_GAP)])
-        .filter(run => run.overlap >= 24);
-      return { runs, borders, parallel: runs.reduce((sum, run) => sum + run.overlap, 0),
-        frame: borders.reduce((sum, run) => sum + run.overlap, 0),
-        debt: runs.reduce((sum, run) => sum + run.overlap * (1 - Math.abs(run.separation) / run.gap), 0) };
+      const runs = [];
+      let parallel = 0;
+      let debt = 0;
+      for (const other of others) {
+        const gap = parallelGap(entry.conn, other.conn);
+        for (const run of closeParallelRuns(entry.points, other.points, gap)) {
+          runs.push(run);
+          parallel += run.overlap;
+          debt += run.overlap * (1 - Math.abs(run.separation) / run.gap);
+        }
+      }
+      const borders = [];
+      let frame = 0;
+      for (const segment of frameSegments) {
+        for (const run of closeParallelRuns(entry.points, segment, READABLE_FRAME_GAP)) {
+          if (run.overlap < 24) continue;
+          borders.push(run);
+          frame += run.overlap;
+        }
+      }
+      return { runs, borders, parallel, frame, debt };
     };
     const ranked = resolvedRoutes.map(entry => ({ entry, ...measure(entry, resolvedRoutes.filter(other => other !== entry)) }))
       .sort((a, b) => b.debt + b.frame - a.debt - a.frame);
@@ -853,14 +877,13 @@ export function improveReadability(resolvedRoutes, {
           }
         }
       }
-      const seen = new Set();
+      const seen = new Map();
       const feasible = [];
       for (const { points: next, sides } of moves) {
-        const key = JSON.stringify(next);
-        if (seen.has(key) || next.length < 2 || !next.every(withinScene)
+        if (next.length < 2 || !withinScenePoints(next)
             || routeLength(next) > maxLength || next.length > Math.max(4, points.length)
-            || approach(next) < Math.min(approach(points), 16)) continue;
-        seen.add(key);
+            || approach(next) < Math.min(approach(points), 16)
+            || !addRoutePoints(seen, next)) continue;
         const after = measure({ conn, points: next }, others);
         if (after.parallel > before.parallel + runLengthTolerancePx || after.frame > before.frame + runLengthTolerancePx
             || after.debt > before.debt + runLengthTolerancePx
@@ -946,7 +969,7 @@ export function improveReadability(resolvedRoutes, {
             const peers = [...others, candidates[1 - i]];
             const previous = measure(pair[i], [...others, pair[1 - i]]);
             const next = measure(entry, peers);
-            return points.every(withinScene) && next.frame <= previous.frame + runLengthTolerancePx
+            return withinScenePoints(points) && next.frame <= previous.frame + runLengthTolerancePx
               && next.parallel <= previous.parallel + runLengthTolerancePx && next.debt < previous.debt
               && routeIsClear(conn, entry, connectionGeometry(conn, sidesOf(conn)), peers, [])
               && others.every(other => crossingPoints(points, other) <= crossingPoints(pair[i].points, other));
@@ -1007,7 +1030,7 @@ export function improveReadability(resolvedRoutes, {
             state.honourReservedLabels = true;
           }
           planningMetrics.labelRelocationCandidateCount += 1;
-          if (!clear || !routed.points.every(withinScene)) continue;
+          if (!clear || !withinScenePoints(routed.points)) continue;
           const cost = readabilityCost(conn, routed, others, bestCost);
           if (cost >= bestCost || crossingCount(conn, routed.points, others) > crossingCount(conn, entry.points, others)
               || !endpointSlotsClear([{ conn, points: routed.points }], others,
@@ -1058,7 +1081,7 @@ export function improveReadability(resolvedRoutes, {
           for (const end of slots(geometry.to, sides.toSide, geometry.end)) {
             const corner = horizontal(sides.fromSide) ? [end[0], start[1]] : [start[0], end[1]];
             const points = normalizeRoutePoints([start, corner, end]);
-            if (points.length !== 3 || !points.every(withinScene)) continue;
+            if (points.length !== 3 || !withinScenePoints(points)) continue;
             const routed = { points };
             if (!routeIsClear(conn, routed, { ...geometry, start, end, crowded: false }, others)
                 || !endpointSlotsClear([{ conn, points }], others,
