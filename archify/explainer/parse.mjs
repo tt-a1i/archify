@@ -339,8 +339,11 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     function assessment(text) {
       // Citations may follow the assessment; they stay with the cell text.
       const match = text.match(/^(.*?)\s*\{(good|caution|bad)(?::([^}]+))?\}((?:\s*\[[^\]]*\]\([^)\s]*\))*)\s*$/u);
+      if (!match) return {text};
+      const before = match[1].trim(), after = match[4].trim(), verdict = match[3]?.trim();
+      const separator = before && after && !after.startsWith('[](') ? ' ' : '';
       // A cell holding only a badge ({bad:Drop}) shows the badge; its label doubles as the cell text.
-      return match?{text:`${match[1].trim()}${match[4].trim()}`||match[3]?.trim()||'',assessment:match[2],...(match[3]?{verdict:match[3].trim()}:{})}:{text};
+      return {text:`${before}${separator}${after}`||verdict||'',assessment:match[2],...(match[3]?{verdict}:{})};
     }
     while(cursor<lines.length) {
       const at=cursor, trimmed=lines[at].trim();

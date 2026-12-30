@@ -357,6 +357,13 @@ test('a comparison assessment may be followed by a citation',()=>{
   assert.equal(cell.assessment,'bad');
   assert.equal(cell.verdict,'Lose both');
   assert.equal(cell.text,'Can be ended[](source:law)');
+
+  const labeled=parse('# T\n\nA.\n\n@source s1 title="Spec" url=https://example.com/1\n@source s2 title="Notes" url=https://example.com/2\n\n## Q {#q}\n\n| Item | Status |\n| --- | --- |\n| Single | Done {good:OK} [doc](source:s1) |\n| Multiple | Ready {good:OK} [a](source:s1) [b](source:s2) |\n| Badge only | {bad:Drop} [doc](source:s1) |\n| Mixed | Can be ended {bad:Lose both} [](source:s1) [doc](source:s2) |').document;
+  const rows=labeled.panels[0].blocks[0].rows;
+  assert.equal(rows[0].cells[0].text,'Done [doc](source:s1)');
+  assert.equal(rows[1].cells[0].text,'Ready [a](source:s1) [b](source:s2)');
+  assert.equal(rows[2].cells[0].text,'[doc](source:s1)');
+  assert.equal(rows[3].cells[0].text,'Can be ended[](source:s1) [doc](source:s2)');
 });
 
 test('a source cell ties a shorthand node to a declared source without entering the native spec',()=>{
