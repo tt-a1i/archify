@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { addVerifiedStepEdgeDeduplication, assertExplainerSourceBudget, parseValidatedExplainer, rebindPreparedBundle, replacementDiagnostic, validatePreparedTargets } from './prepare.mjs';
-import { parseExplainer } from './parse.mjs';
+import { parseExplainer, withPriorAssessmentSpacing } from './parse.mjs';
 import { findExplainerMarkup } from './check.mjs';
 import { resolveExplainerSources, validateRetainedExplainerCharts } from './sources.mjs';
 import { prepareExplainerDiagrams, retainedDiagramShowcaseDiagnostics } from './diagrams.mjs';
@@ -153,7 +153,7 @@ async function preparePanelPatchCandidate(options, replacementOverride) {
   // The original snapshot establishes the patch range, including drafts saved
   // before the current quality checks. Validate the assembled draft below.
   const oldParsed = parseValidatedExplainer(draft.sourceText,{inputPath:draft.sourcePath || artifactPath,writingMode:'off',quality:'standard'});
-  if(JSON.stringify(withoutUnrecordedStarts(oldParsed.document,previous.document))!==JSON.stringify(previous.document)) fail('payload','The original draft and normalized document disagree.',artifactPath,panelId,'Rebuild the original artifact before patching.');
+  if(JSON.stringify(withoutUnrecordedStarts(withPriorAssessmentSpacing(oldParsed.document,previous.document),previous.document))!==JSON.stringify(previous.document)) fail('payload','The original draft and normalized document disagree.',artifactPath,panelId,'Rebuild the original artifact before patching.');
   const index = oldParsed.document.panels.findIndex(panel=>panel.id===panelId);
   if(index<0) fail('target','The requested panel does not exist.',artifactPath,panelId,'Choose a stable panel id from the original artifact.');
   const range=oldParsed.sourceMap[`/panels/${index}`];
