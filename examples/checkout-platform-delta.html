@@ -4863,13 +4863,14 @@ link.className=&#39;semantic-passport-source&#39;;
 var lineRange=source.line
 ?&#39;L&#39;+source.line+(source.endLine&amp;&amp;source.endLine!==source.line?&#39;–&#39;+source.endLine:&#39;&#39;)
 :&#39;&#39;;
-link.title=repoPrefix+source.path+(lineRange?&#39; (&#39;+lineRange+&#39;)&#39;:&#39;&#39;);
+var sourceLocation=source.path+(lineRange?&#39; (&#39;+lineRange+&#39;)&#39;:&#39;&#39;);
+link.title=repoPrefix+sourceLocation;
 if(source.href){
 link.href=source.href;
 link.target=&#39;_blank&#39;;
 link.rel=&#39;noopener noreferrer&#39;;
 link.referrerPolicy=&#39;no-referrer&#39;;
-link.setAttribute(&#39;aria-label&#39;,viewerText(&#39;viewer.passport.source.open&#39;,{path:source.path,revision:shortRevision}));
+link.setAttribute(&#39;aria-label&#39;,viewerText(&#39;viewer.passport.source.open&#39;,{path:sourceLocation,revision:shortRevision}));
 }
 var sourcePath=document.createElement(&#39;small&#39;);
 sourcePath.textContent=source.path;
@@ -16899,13 +16900,14 @@ link.className=&#39;semantic-passport-source&#39;;
 var lineRange=source.line
 ?&#39;L&#39;+source.line+(source.endLine&amp;&amp;source.endLine!==source.line?&#39;–&#39;+source.endLine:&#39;&#39;)
 :&#39;&#39;;
-link.title=repoPrefix+source.path+(lineRange?&#39; (&#39;+lineRange+&#39;)&#39;:&#39;&#39;);
+var sourceLocation=source.path+(lineRange?&#39; (&#39;+lineRange+&#39;)&#39;:&#39;&#39;);
+link.title=repoPrefix+sourceLocation;
 if(source.href){
 link.href=source.href;
 link.target=&#39;_blank&#39;;
 link.rel=&#39;noopener noreferrer&#39;;
 link.referrerPolicy=&#39;no-referrer&#39;;
-link.setAttribute(&#39;aria-label&#39;,viewerText(&#39;viewer.passport.source.open&#39;,{path:source.path,revision:shortRevision}));
+link.setAttribute(&#39;aria-label&#39;,viewerText(&#39;viewer.passport.source.open&#39;,{path:sourceLocation,revision:shortRevision}));
 }
 var sourcePath=document.createElement(&#39;small&#39;);
 sourcePath.textContent=source.path;

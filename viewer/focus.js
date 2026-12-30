@@ -377,13 +377,14 @@
           var lineRange = source.line
             ? 'L' + source.line + (source.endLine && source.endLine !== source.line ? '–' + source.endLine : '')
             : '';
-          link.title = repoPrefix + source.path + (lineRange ? ' (' + lineRange + ')' : '');
+          var sourceLocation = source.path + (lineRange ? ' (' + lineRange + ')' : '');
+          link.title = repoPrefix + sourceLocation;
           if (source.href) {
             link.href = source.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: sourceLocation, revision: shortRevision }));
           }
           var sourcePath = document.createElement('small');
           sourcePath.textContent = source.path;
