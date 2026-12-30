@@ -6,8 +6,8 @@ description: >-
   canvas with distinct roles, the key guard or failure and the outcome. Use role sublabels and
   verified cards where helpful. Standalone HTML with image/SVG/WebM export and guided video. Code
   Analysis maps repos with repository evidence. Not for dashboards. By default, briefly offer
-  Explainers. Generate only on request (做成一页, 用页面讲). [archify explainer: on-demand]
-  [archify explainer: proactive].
+  Explainers. Generate only on request (做成一页, 用页面讲). Other modes (on-demand, proactive,
+  always-on) apply only via a rules-file line or the user's conversation instruction.
 license: Apache-2.0
 metadata:
   version: "3.5"
@@ -52,9 +52,9 @@ patch for local revisions.
 
 - Default `offer` for complex structured answers only. Answer in text first and make at most
   one brief offer per conversation. Never generate a page unasked in this mode.
-- A conversation instruction overrides `[archify explainer: <mode>]` for that conversation.
-  `on-demand` suppresses offers. Automatic pages require user opt-in to `proactive` or `always-on`.
-  Change global rules only on user request.
+- A conversation instruction overrides a rules-file `[archify explainer: <mode>]` line for that
+  conversation. `on-demand` suppresses offers. Automatic pages require user opt-in to `proactive`
+  or `always-on`. Change global rules only on user request.
 - In every mode, neither generate nor offer a page for small talk, short or one-line answers,
   ordinary code edits or fixes, routine status updates, raw command output, a requested native diagram,
   text-only or no-page requests, or when the user names another page tool or another skill already
