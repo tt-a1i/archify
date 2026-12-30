@@ -521,8 +521,15 @@ export function compileTimeline(tl, {
   function wallClockTicks(start, end, interval) {
     // 日探测只收集时区偏移，不把一天当成固定长度的当地日历日。
     // 即使时间段两端的偏移相同，也不能漏掉段内先进入、再退出的夏令时。
-    const offsets = new Set([zoneOffset(start), zoneOffset(end)]);
-    for (let probe = start + DAY; probe < end; probe += DAY) offsets.add(zoneOffset(probe));
+    // UTC 的偏移恒为 0：直接使用，跳过对长区间的逐日扫描；其他时区保持原探测逻辑。
+    const offsets = new Set();
+    if (timezone === 'UTC') {
+      offsets.add(0);
+    } else {
+      offsets.add(zoneOffset(start));
+      offsets.add(zoneOffset(end));
+      for (let probe = start + DAY; probe < end; probe += DAY) offsets.add(zoneOffset(probe));
+    }
     const candidates = new Set();
     for (const offset of offsets) {
       const firstTick = Math.ceil((start + offset) / interval) * interval - offset;
