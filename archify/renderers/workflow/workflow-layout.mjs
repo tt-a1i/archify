@@ -23,6 +23,7 @@ const LANE_RIGHT_MARGIN = 16;
 const AUTOMATIC_LANE_INSET = 14;
 const MINIMUM_LANE_INSET = 8;
 export const SPARE_LANE_MARGIN = LANE_LEFT_MARGIN - LANE_RIGHT_MARGIN;
+export const SPARE_LANE_PADDING = 2 * (AUTOMATIC_LANE_INSET - MINIMUM_LANE_INSET);
 export const BASE_READABLE_LANE_HEIGHT_PX = 104;
 const baselinePitch = 120;
 export const WORKFLOW_CARD_WIDTH = 128;
@@ -495,7 +496,6 @@ export function rankedWorkflowCards(workflow, feedback) {
   const pitches = feedback.joinProbe?.rising ? narrowPitches : [spaced ? WORKFLOW_CARD_WIDTH + 64 : baselinePitch, ...narrowPitches];
   // Keep the descending stem clear of side cards in the preceding rank.
   const compactPitches = feedback.joinProbe?.bottomBypass ? narrowPitches : [0];
-  const sparePadding = 2 * (AUTOMATIC_LANE_INSET - MINIMUM_LANE_INSET);
   const tiers = [{ singleLine: 'all', uniformWidth }];
   if (uniformWidth) {
     // Preserve some breathing room around short titles, then try the
@@ -547,7 +547,7 @@ export function rankedWorkflowCards(workflow, feedback) {
       if (width <= limit) return { nodes, feedback: { ...plan, balanceMargins: true } };
       // Spend spare padding before breaking a line. Remeasure because
       // a heading or an inset exception frame can still set the width.
-      if (compact && tier.singleLine === 'rows' && width <= limit + sparePadding) {
+      if (compact && tier.singleLine === 'rows' && width <= limit + SPARE_LANE_PADDING) {
         const tight = { ...plan, balanceMargins: true, tightMargins: true };
         if (createReadableLayout({ ...workflow, nodes }, tight).defaultViewBoxWidth <= SUBLABEL_CANVAS_LIMIT) {
           return { nodes, feedback: tight };
@@ -1030,7 +1030,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const pack = automatic && layoutFeedback.rankPitch === 0;
   // Keep distinct phase headings separated even when handoffs can align.
   const pitch = pack && workflow.phases?.length ? 64 : layoutFeedback.rankPitch ?? baselinePitch;
-  const laneInset = craft ? AUTOMATIC_LANE_INSET : (automatic && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET);
+  const laneInset = (craft || automatic) && !layoutFeedback.tightMargins ? AUTOMATIC_LANE_INSET : MINIMUM_LANE_INSET;
   const columnStart = 94;
   const maxLayoutIterations = 3;
   const channelDetourBudgetPx = craft ? 4 * HARD_ROUTE_RHYTHM.direct
