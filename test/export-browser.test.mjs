@@ -208,6 +208,27 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     }
   });
 
+    await st.test('SVG detail lines preserve commands, whitespace and oversized identifiers', async () => {
+      await load();
+      const command = '--verify_repository';
+      const identifier = 'long_identifier_'.repeat(10);
+      const detail = (command + '  ').repeat(6) + '\n\n' + identifier;
+      const lines = await run(`(async () => {
+        const svg = document.querySelector('.diagram-container svg');
+        svg.viewBox.baseVal.width = 320;
+        svg.querySelector('[data-node-id="api"]').setAttribute('data-node-detail', ${JSON.stringify(detail)});
+        await Archify.exportMenu.run('svg');
+        const text = await exportDownloads[0].blob.text();
+        const root = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+        return [...root.querySelectorAll(':scope > text')].map(t => t.textContent);
+      })()`);
+      assert.ok(lines.join('').endsWith(detail.replaceAll('\n', '')));
+      assert.equal(lines.reduce((n, line) => n + line.split(command).length - 1, 0), 6);
+      const blank = lines.indexOf('');
+      assert.ok(blank > 0 && lines.length > blank + 2, 'keep the blank line and wrap the long name');
+      assert.equal(lines.slice(blank + 1).join(''), identifier);
+    });
+
     await st.test('Excalidraw export keeps label edits when an edge plate has an empty transform', async () => {
     await load();
     const result = await run(`(async () => {

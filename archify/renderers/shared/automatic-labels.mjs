@@ -1,5 +1,5 @@
 import { cachedNormalizedRoutePoints } from './route-shape-cache.mjs';
-import { hasAuthoredLabelPlacement, rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
+import { hasAuthoredLabelPlacement, NUMERIC_CLEARANCE_PX, rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
 import { indexSegments } from './spatial-grid.mjs';
 
@@ -308,9 +308,11 @@ export function placeAutomaticLabels({
       const anchorAlong = horizontal ? anchorX : anchorY;
       const anchorAcross = horizontal ? anchorY : anchorX;
       const markers = [];
-      const nearZones = [];
-      const nearby = [];
       const bandBorders = [];
+      const blockedLo = [];
+      const blockedHi = [];
+      const alongKey = horizontal ? 'x' : 'y';
+      const alongSizeKey = horizontal ? 'width' : 'height';
       for (const offset of offsets) {
         const across = offset + thickness / 2 - anchorAcross;
         const acrossSquared = across * across;
@@ -333,17 +335,30 @@ export function placeAutomaticLabels({
           const entry = arrowheads[i];
           if (entry.marker && rectsOverlap(band, entry.marker.bounds)) markers.push(entry.marker);
         }
-        nearZones.length = 0;
+        blockedLo.length = 0;
+        blockedHi.length = 0;
         for (let i = 0; i < zones.length; i += 1) {
-          if (rectsOverlap(band, zones[i])) nearZones.push(zones[i]);
+          const z = zones[i];
+          if (rectsOverlap(band, z)) {
+            blockedLo.push(z[alongKey] - span + NUMERIC_CLEARANCE_PX);
+            blockedHi.push(z[alongKey] + z[alongSizeKey] - NUMERIC_CLEARANCE_PX);
+          }
         }
         for (let i = 0; i < shafts.length; i += 1) {
-          if (rectsOverlap(band, shafts[i])) nearZones.push(shafts[i]);
+          const z = shafts[i];
+          if (rectsOverlap(band, z)) {
+            blockedLo.push(z[alongKey] - span + NUMERIC_CLEARANCE_PX);
+            blockedHi.push(z[alongKey] + z[alongSizeKey] - NUMERIC_CLEARANCE_PX);
+          }
         }
-        nearby.length = 0;
         for (let i = 0; i < blockers.length; i += 1) {
-          if (rectsOverlap(band, blockers[i], 2)) nearby.push(blockers[i]);
+          const b = blockers[i];
+          if (rectsOverlap(band, b, 2)) {
+            blockedLo.push(b[alongKey] - span - 2 + NUMERIC_CLEARANCE_PX);
+            blockedHi.push(b[alongKey] + b[alongSizeKey] + 2 - NUMERIC_CLEARANCE_PX);
+          }
         }
+        const blockedCount = blockedLo.length;
         const rawMaskSegments = segmentGrid.query({
           minX: band.x - 4, maxX: band.x + band.width + 4,
           minY: band.y - 4, maxY: band.y + band.height + 4,
@@ -371,17 +386,21 @@ export function placeAutomaticLabels({
           const position = run[r];
           if (pureBandChecks && !bestMasksShaft && bestGap === 0 && bestCardGap === 0) {
             const along = position + span / 2 - anchorAlong;
-            if (along * along + acrossSquared >= bestDistance) continue;
+            if (along * along + acrossSquared >= bestDistance) {
+              if (preferRouteMidpoint) {
+                remainingBandProbes -= Math.min(remainingBandProbes, run.length - r - 1);
+                if (!remainingBandProbes) return best;
+                break;
+              }
+              continue;
+            }
+          }
+          for (let i = 0; i < blockedCount; i += 1) {
+            if (position > blockedLo[i] && position < blockedHi[i]) continue stationsInRow;
           }
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
           if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
-          for (let i = 0; i < nearby.length; i += 1) {
-            if (rectsOverlap(sample, nearby[i], 2)) continue stationsInRow;
-          }
-          for (let i = 0; i < nearZones.length; i += 1) {
-            if (rectsOverlap(sample, nearZones[i])) continue stationsInRow;
-          }
           for (let i = 0; i < markers.length; i += 1) {
             if (maskCoversArrowhead(sample, markers[i])) continue stationsInRow;
           }

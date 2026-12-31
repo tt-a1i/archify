@@ -36,9 +36,17 @@ export function isBundledStage(script) {
   }
 }
 
+const HOST_ENV_KEYS = [
+  'ARCHIFY_BRAND_ALLOW_PRIVATE',
+  'ARCHIFY_BRAND_CAPTURE_TIMEOUT_MS',
+  'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
+  'ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS',
+];
+
 export function canInlineStage(script, env) {
   // Native renderers also import the HTML checker for layout and repair probes.
   return !env.NODE_OPTIONS && !env.ARCHIFY_CHECK_MAX_BUFFER && env.ARCHIFY_CLI_SUBPROCESS !== '1'
+    && HOST_ENV_KEYS.every(key => (env[key] ?? undefined) === (process.env[key] ?? undefined))
     && !process.execArgv.some(arg => /^(--import|--require|-r|--(experimental-)?loader)(=|$)/.test(arg))
     && isBundledStage(checkerPath) && (script === checkerPath || isBundledStage(script));
 }
