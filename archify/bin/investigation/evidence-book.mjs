@@ -21,7 +21,11 @@ function indexNotes({ completeness, architecture, handoffs, sites, scope }) {
     for (const d of architecture.dependencies) lines.push('- ' + d.from + ' imports ' + d.to + ' (' + d.evidence + ')');
     for (const w of architecture.wiring) lines.push('- ' + w.kind + ' ' + w.evidence + ' line ' + w.line);
   }
-  for (const s of sites) lines.push('- ' + s.kind + ' ' + (s.literal ?? '') + ' in ' + s.evidence + ' line ' + s.line);
+  for (const s of sites) {
+    const symbol = s.kind === 'boundary' ? s.literal : s.symbol;
+    const label = symbol ? 'Text match ' + symbol : s.kind + ' ' + (s.literal ?? '');
+    lines.push('- ' + label + ' in ' + s.evidence + ' line ' + s.line + (symbol ? '' : ' (pattern only)'));
+  }
   for (const h of handoffs) lines.push('- Possible ' + h.kind + ' ' + h.key + ' from ' + h.from + ':' + h.line
     + ' to ' + h.to + ':' + h.targetLine + ' (unverified)');
   return lines.join('\n');

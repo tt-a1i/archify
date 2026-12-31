@@ -962,6 +962,28 @@ test('batched expansion returns only unseen committed lines and preserves both s
   assert.equal((await expand(delta.session)).ok, false);
 });
 
+test('workflow static coverage distinguishes operations from paths, topics and status values', async t => {
+  const { pack } = await proposal(t, 'workflow', 'How are orders handled?', {
+    'api/orders.ts': [
+      'const path = resolve("orders");',
+      'if (topic === "dispatch") send();',
+      '// subscribe("unused", onOrder);',
+      'const help = "See the delivery route. Use \'dispatch\' below.";',
+      'pi.registerTool(orderTool);',
+      'const tag = "other"; subscribe("orders.created", onOrder);',
+      'db.exec("UPDATE orders SET status = \'active\'");',
+      'const name = path.join("orders", "active");',
+    ].join('\n'),
+  }, '--scope', 'api');
+  const book = fs.readFileSync(pack.evidenceFile, 'utf8');
+  assert.match(book, /if \(topic === "dispatch"\)/);
+  assert.match(book, /- Text match registerTool in E\d+ line 5/);
+  assert.match(book, /- registration orders\.created in E\d+ line 6 \(pattern only\)/);
+  assert.match(book, /- Text match db\.exec in E\d+ line 7/);
+  assert.match(book, /- storage orders in E\d+ line 7/);
+  assert.doesNotMatch(book, /^- (?:storage|registration) .* line [1-4]\b/m);
+});
+
 test('dossier follows four callees and two callers across unmentioned symbols and scopes all evidence', async t => {
   const { pack, invoke } = await proposal(t, 'workflow', 'invoiceSubmit, orders.created', {
     'billing/handlers.ts': [
