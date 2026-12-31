@@ -14,7 +14,6 @@ function installClickObserver() {
       enabled: !!el && !el.matches(':disabled,[aria-disabled="true"]'),
       hit: describe(hit), matches: !!el && (el === hit || el.contains(hit)),
       camera: document.querySelector('.diagram-container')?.getAttribute('data-camera-transaction'),
-      dock: document.getElementById('route-probe')?.getAttribute('data-route-dock'),
     };
   };
   let listener, observation;

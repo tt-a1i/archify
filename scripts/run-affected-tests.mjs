@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // test/run-affected-tests.test.mjs accounts for full-only and dedicated CI suites.
 const shared = [
   'gallery', 'generated-artifact-xml',
-  /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
+  /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-(?:rules|report)|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/,
   'automatic-label-slots', 'crossing-broad-phase', 'joint-repairs', 'return-link', 'path-boundary-contract',
 ];
 // These cross-mode suites have different fixture inventories.
@@ -58,7 +58,7 @@ const testsByOwner = {
   cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
     'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
-    'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
+    'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract', 'layout-report',
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
   'viewer-artifacts': ['gallery', 'generated-artifact-xml', 'readme-showcase', 'architecture-delta'],
   atlas: ['code-analysis', 'action-mirror-bundle'],
@@ -75,6 +75,7 @@ const testsByOwner = {
   readme: ['readme-showcase', 'readme-support', 'cursor-onboarding', 'llms-txt', 'skill-metadata', 'preview-contract',
     'community-proof-intake', 'real-repository-proof', 'release-identity', 'docs-contract'],
   llms: ['llms-txt'],
+  locales: ['i18n', 'erd-i18n', 'new-type-translations', 'architecture-delta-translations', 'action-mirror-bundle'],
   'release-identity': ['release-identity'],
   explainer: [/^explainer-/, 'feedback-links'],
   changelog: ['release-identity'],
@@ -230,7 +231,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     // This consumer reads the README directly; the other cases need an Astro build.
     run(['--test', '--test-name-pattern=README entry points', 'website/test/agent-diagrams.test.mjs']);
     run(['--test', '--test-name-pattern=READMEs', 'test/automatic-port-spread.test.mjs',
-      'test/reach-share-card.test.mjs', 'test/route-share-card.test.mjs']);
+      'test/reach-share-card.test.mjs']);
     run(['--test', '--test-name-pattern=README install tables', 'integrations/hermes-agent/test/plugin-contract.test.mjs']);
   }
   if (owners.some(owner => ['readme', 'dsh-docs'].includes(owner))) {

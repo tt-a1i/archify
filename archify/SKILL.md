@@ -10,7 +10,7 @@ description: >-
   [archify explainer: proactive].
 license: Apache-2.0
 metadata:
-  version: "3.4"
+  version: "3.5"
   author: tt-a1i
 ---
 
@@ -20,6 +20,10 @@ Show a complete behavior within the requested scope. Put the decisive guard or f
 and outcome on canvas. Distinguish roles with semantic types and clarify ambiguous nodes with
 short `sublabel`s. Keep citations and Focus `detail`. Consider 1–3 reader `cards` for verified
 exceptions, constraints, timing caveats or interpretation.
+
+Preserve supplied geometry. For new Architecture, give every component an integer `row` and `col`.
+Set `layout.mode` to `"grid"` in native JSON. Compact `build` infers it from those fields.
+For new Workflow v2, give each node a `lane` and `col` (0–5) and omit `layout`.
 
 ## Choose the artifact
 
@@ -105,9 +109,9 @@ Read branch references only when their trigger applies. Inspect implementation o
 if diagnostics remain unactionable after focused repairs.
 
 1. Choose a type from the [Type router](#type-router).
-2. Run `node bin/archify.mjs guide --draft <type>` once for the complete first-draft reference.
-   It includes shared and type-specific guidance, text budgets, an example, the schema and all referenced definitions.
-   Check new fields, enums and constrained text there.
+2. Run `node bin/archify.mjs guide --draft <type>` once for core rules and text budgets. For the complete first-draft reference, add `--json`.
+   The default includes an example and a schema summary. JSON includes all referenced definitions and full guidance.
+   Check new fields, enums and constrained text against the full schema as needed.
    Read raw files only if the CLI is unavailable, output is truncated, a `$ref` is missing or you are investigating a diagnostic.
    Look up only what you need in [Authoring defaults](references/authoring-defaults.md), the Type router's schema and example, or `schemas/common.schema.json`.
 3. With the requested scope and required [source evidence](references/repository-authoring.md),
@@ -158,8 +162,8 @@ Never install or update on your own initiative.
 
 | Type | Use for | Schema | Example |
 |---|---|---|---|
-| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-auto.architecture.json`; deployments: `examples/deployment-auto.architecture.json` |
-| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
+| `architecture` | System parts, services, infrastructure and trust boundaries | `schemas/architecture.schema.json` | Systems and code: `examples/web-app-grid.architecture.json`; deployments: `examples/deployment-grid.architecture.json` |
+| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/tool-approval.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
 | `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |
 | `lifecycle` | State/status transitions, retries, waiting and terminal states; where an application or order stands | `schemas/lifecycle.schema.json` | `examples/deployment-release.lifecycle.json` |

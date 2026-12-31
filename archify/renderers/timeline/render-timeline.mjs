@@ -2,6 +2,7 @@ import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
+import { identifierLines } from '../shared/wrapped-lines.mjs';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
 import {
   animateAttr,
@@ -38,7 +39,6 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, referenceCandidates,
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
-let graphemeSegmenter;
 const STEM_CLEARANCE = 4;
 const MAX_STEM_LANE_SIZE = 64;
 const SOURCE_BADGE_INSET = 28;
@@ -541,32 +541,24 @@ export function compileTimeline(tl, {
 
   function wrapTitle(text, maxWidth) {
     const limit = Math.max(6, Math.floor(maxWidth / (layout.titleFont * ADVANCE * 1.05)));
-    const words = String(text).split(/(\s+)/);
+    if (textUnits(text) <= limit) return [text.trim()];
+    // Keep the existing left-to-right packing of space-delimited titles.
+    // Balance the whole title when a break can fall inside a run.
+    const words = text.match(/\S+\s*/gu) ?? [];
+    if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)
+        || words.some(word => textUnits(word.trimEnd()) > limit)) {
+      return identifierLines(text, limit, Infinity).map(line => line.trim()).filter(Boolean);
+    }
     const lines = [];
     let current = '';
     for (const word of words) {
-      if (textUnits((current + word).trim()) <= limit) { current += word; continue; }
-      if (current.trim()) lines.push(current.trim());
-      current = word.trimStart();
-      if (textUnits(current) > limit) {
-        graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-        let piece = '';
-        let pieceUnits = 0;
-        for (const { segment } of graphemeSegmenter.segment(current)) {
-          const segUnits = textUnits(segment);
-          if (piece && pieceUnits + segUnits > limit) {
-            lines.push(piece);
-            piece = segment;
-            pieceUnits = segUnits;
-          } else {
-            piece += segment;
-            pieceUnits += segUnits;
-          }
-        }
-        current = piece;
+      if (textUnits((current + word).trimEnd()) > limit) {
+        lines.push(current.trimEnd());
+        current = '';
       }
+      current += word;
     }
-    if (current.trim()) lines.push(current.trim());
+    if (current) lines.push(current.trimEnd());
     return lines;
   }
 

@@ -88,7 +88,7 @@ test('Reach variant decorates only a finite canonical clone with static authored
   assert.match(applyBlock, /clone\.setAttribute\('data-share-reach',\s*snapshot\.direction\)/);
   assert.doesNotMatch(applyBlock, /setAttribute\('data-reach-(?:active|match|origin|depth)/);
   assert.doesNotMatch(applyBlock, /animation:|setTimeout|requestAnimationFrame/);
-  assert.match(html, /canonicalStateClean\s*&&\s*finiteSvgDimensions\s*&&\s*!opts\.routeSnapshot\s*&&\s*applyReachSnapshot\(clone,\s*opts\.reachSnapshot\)/);
+  assert.match(html, /canonicalStateClean\s*&&\s*finiteSvgDimensions\s*&&\s*applyReachSnapshot\(clone,\s*opts\.reachSnapshot\)/);
   assert.ok(html.search(/var canonicalStateClean\s*=/) < html.search(/applyReachSnapshot\(clone,\s*opts\.reachSnapshot\)/), 'canonical cleanup must precede reach decoration');
 });
 
@@ -105,7 +105,7 @@ test('Reach styling preserves context, direction, and Blueprint restraint withou
 
 test('Reach Share Card reuses the 1200x630 seam and publishes a truthful scoped receipt', () => {
   const html = render('architecture', CASES.architecture);
-  assert.match(html, /options\.variant\s*!==\s*'route'\s*&&\s*options\.variant\s*!==\s*'reach'/);
+  assert.match(html, /options\.variant\s*!==\s*'reach'/);
   assert.match(html, /Archify\.focus\.reachabilitySnapshot\(\)/);
   assert.match(html, /renderShareCard\(\{\s*reachSnapshot:\s*snapshot\s*\}\)/);
   assert.doesNotMatch(html, /function rasterizeReachShareCard|reachShareCard:/);
@@ -115,7 +115,7 @@ test('Reach Share Card reuses the 1200x630 seam and publishes a truthful scoped 
   assert.match(html, /reachSnapshot\.nodeIds\.length\s*-\s*1/);
   assert.match(html, /reachSnapshot\.edges\.length/);
   assert.match(html, /reachSnapshot\.maxDepth/);
-  assert.match(html, /recordExportReceipt\('share-card',\s*blob,\s*false,\s*\{\s*width:\s*SHARE_CARD_WIDTH,\s*height:\s*SHARE_CARD_HEIGHT\s*\},\s*'reach',\s*false,\s*true\)/);
+  assert.match(html, /recordExportReceipt\('share-card',\s*blob,\s*false,\s*\{\s*width:\s*SHARE_CARD_WIDTH,\s*height:\s*SHARE_CARD_HEIGHT\s*\},\s*'reach',\s*true\)/);
   assert.match(html, /'-'\s*\+\s*snapshot\.direction\s*\+\s*'-reach-share-card\.png'/);
   assert.match(html, /data-last-export-reach-state-clean/);
   assert.match(html, /Trace authored reach before exporting a Reach Share Card/);

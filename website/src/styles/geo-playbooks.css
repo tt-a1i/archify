@@ -9,3 +9,20 @@
 .playbook-card p { margin:0 0 .65rem; font-size:.875rem; line-height:1.6; color:var(--text-2); }
 .playbook-card code { word-break:break-word; }
 @media(max-width:960px) { .playbook-grid { grid-template-columns:1fr; } }
+.agent-guide--wide-tables { max-width:1340px; }
+.agent-guide--wide-tables .article-grid { grid-template-columns:200px minmax(0,1fr); gap:36px; }
+.agent-guide--wide-tables .article-body { max-width:none; }
+.agent-guide--wide-tables .article-body table { font-size:.78rem; line-height:1.45; }
+.agent-guide--wide-tables .article-body th,
+.agent-guide--wide-tables .article-body td { min-width:0; padding:.48rem .5rem; overflow-wrap:normal; word-break:normal; }
+.agent-guide--wide-tables .article-body th { font-size:.73rem; line-height:1.35; }
+.agent-guide--wide-tables .article-body td code { font-size:.74rem; white-space:nowrap; }
+.agent-guide--wide-tables .article-body td:first-child { min-width:7.5rem; }
+/* Let long benchmark file paths wrap at separators before the table scrolls. */
+.agent-guide--wide-tables .article-body td:first-child code { white-space:normal; }
+@media(max-width:960px) {
+  .agent-guide--wide-tables .article-grid { grid-template-columns:1fr; gap:2rem; }
+  .agent-guide--wide-tables .article-body th,
+  .agent-guide--wide-tables .article-body td { min-width:4.5rem; }
+  .agent-guide--wide-tables .article-body td:first-child { min-width:8.5rem; }
+}

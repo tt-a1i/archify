@@ -1122,11 +1122,19 @@ jobs:
         shell: pwsh
         run: scripts/windows-path-fixtures.ps1 -NodeVersion '${{ matrix.node-version }}' -Cleanup
 
+  # PR-only case admission skips on main. Check direct gates explicitly in both jobs
+  # so the default success() does not propagate that ancestor skip through canonical-test.
   deploy-pages:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !cancelled() &&
+      needs.test.result == 'success' && needs.canonical-test.result == 'success' &&
+      needs.webm-artifact.result == 'success' && needs.zip-freshness.result == 'success' &&
+      needs.published-update-manifest.result == 'success' && needs.package-smoke.result == 'success' &&
+      needs.windows-test-portability.result == 'success' && needs.website.result == 'success'
     needs: [test, canonical-test, webm-artifact, zip-freshness, published-update-manifest, package-smoke, windows-test-portability, website]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     concurrency:
       group: github-pages
       cancel-in-progress: false
@@ -1173,14 +1181,39 @@ jobs:
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Verify public stable update manifest
+        if: steps.deployment-head.outputs.current == 'true'
+        env:
+          MANIFEST_URL: https://tt-a1i.github.io/archify/skill-updates/archify/stable.json
+        run: &verify-public-manifest |
+          set -euo pipefail
+          actual="$(mktemp)"
+          trap 'rm -f "$actual"' EXIT
+          expected=docs/skill-updates/archify/stable.json
+          # Allow propagation of the production URL, including its shared cache.
+          for attempt in {1..21}; do
+            if curl -fsS --max-time 10 --max-filesize 65536 "$MANIFEST_URL" > "$actual" && cmp -s "$expected" "$actual"; then
+              echo "Verified $MANIFEST_URL at $GITHUB_SHA"
+              exit 0
+            fi
+            if (( attempt < 21 )); then sleep 15; fi
+          done
+          echo "::error::$MANIFEST_URL did not serve the verified stable manifest for $GITHUB_SHA"
+          exit 1
 
   # Enable after configuring a Pages project with production branch main.
   # Disable Git-connected automatic deployments so they cannot bypass these gates.
   deploy-cloudflare:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != '' &&
+      !cancelled() &&
+      needs.test.result == 'success' && needs.canonical-test.result == 'success' &&
+      needs.webm-artifact.result == 'success' && needs.zip-freshness.result == 'success' &&
+      needs.published-update-manifest.result == 'success' && needs.package-smoke.result == 'success' &&
+      needs.windows-test-portability.result == 'success' && needs.website.result == 'success'
     needs: [test, canonical-test, webm-artifact, zip-freshness, published-update-manifest, package-smoke, windows-test-portability, website]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     concurrency:
       group: cloudflare-pages
       cancel-in-progress: false
@@ -1235,3 +1268,8 @@ jobs:
           wranglerVersion: '4.148.0'
           packageManager: npm
           command: pages deploy website/dist-cloudflare --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }}
+      - name: Verify public stable update manifest
+        if: steps.deployment-head.outputs.current == 'true'
+        env:
+          MANIFEST_URL: https://archify.si/skill-updates/archify/stable.json
+        run: *verify-public-manifest

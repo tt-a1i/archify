@@ -9,6 +9,10 @@ import { inSubtree, tree, words } from './snapshot.mjs';
 
 export const graphs = ['architecture', 'workflow', 'sequence', 'lifecycle', 'dataflow'];
 
+export function supportsExpansion(type) {
+  return type !== 'timeline' && type !== 'waterfall';
+}
+
 function inventoryCandidate(session, result) {
   const rename = id => id.replace(/^I/, 'N');
   function candidate({ inferred, ...row }) {

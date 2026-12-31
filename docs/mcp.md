@@ -89,21 +89,22 @@ An MCP client with zero prior knowledge of Archify's JSON format can produce a v
 
 1. **Fetch a template** — Call `archify_get_template` with `{ "type": "workflow" }` (`detail: "minimal"`, the default) to receive a compact valid starting JSON specimen, text budgets, opening authoring tips, and next-step call hints. Pass `"detail": "full"` whenever you need the full draft guide, checklist, JSON schema, and shared `$defs`.
 2. **Validate your draft** — Edit the specimen (or author JSON following the template and budgets) and call `archify_validate` with either `diagram` (inline object) **or** `inputPath` (file path) — never both.
-3. **Render or export** — Call `archify_render` to write standalone interactive HTML (plus optional SVG for native types), or `archify_export_excalidraw` for an editable `.excalidraw` scene.
+3. **Render, finalize, or export** — Call `archify_render` to write standalone interactive HTML (plus optional SVG for native types), `archify_finalize` for the full verified delivery pipeline with JSON receipt (including browser check for native types or opt-in for `explainer`), or `archify_export_excalidraw` for an editable `.excalidraw` scene.
 
 For repository-backed architecture diagrams, run `archify_code_analysis` on `repoPath` first to gather deterministic module-graph and findings evidence, call `archify_get_template` with `{ "type": "architecture" }`, author evidence-backed IR JSON, validate/render it, and optionally pass `irPath` back to `archify_code_analysis` to verify alignment.
 
-> **Path semantics & mutual exclusivity:** Relative paths resolve against the MCP server process working directory (`cwd`), and file-writing tools return resolved absolute artifact paths (`outputPath`, plus `artifacts` for `archify_render`, and `receiptPath` for receipt-only `archify_compare`). For tools that accept both a file path and an inline object (`inputPath`/`diagram`, `inputPath`/`story`, `basePath`/`base`, `headPath`/`head`), provide **exactly one** of each pair.
+> **Path semantics & mutual exclusivity:** Relative paths resolve against the MCP server process working directory (`cwd`), and file-writing tools return resolved absolute artifact paths (`outputPath`, plus `artifacts` for `archify_render`, `artifact.path` / `evidence.receipt` for `archify_finalize`, and `receiptPath` for receipt-only `archify_compare`). For tools that accept both a file path and inline content (`inputPath`/`diagram`, `inputPath`/`diagram`/`markdown`, `inputPath`/`story`, `basePath`/`base`, `headPath`/`head`), provide **exactly one** from each group.
 
 ## Exposed Tools
 
-All 7 tools validate inputs strictly, never invoke a shell, and return structured JSON text content (with `isError: true` on validation or CLI failure).
+All 8 tools validate inputs strictly, never invoke a shell, and return structured JSON text content (with `isError: true` on validation or CLI failure).
 
 | Tool | Description | Key Parameters |
 | --- | --- | --- |
 | `archify_get_template` | Return a valid starting JSON specimen, text budgets, authoring tips, and next-step hints for a native diagram type (default `detail: "minimal"`; `"full"` returns full guide, checklist, schema, and `$defs`) | `type`, `detail?` (`"minimal"` \| `"full"`) |
 | `archify_validate` | Validate diagram JSON against the official schema and layout/render checks | `type`, `inputPath` \| `diagram`, `withLayout?`, `quality?`, `repoRoot?` |
 | `archify_render` | Render validated diagram JSON to standalone interactive HTML (and optional SVG for native types) | `type`, `inputPath` \| `diagram`, `outputPath`, `svgOutputPath?`, `theme?`, `preset?`, `animateFlow?`, `quality?`, `repoRoot?` |
+| `archify_finalize` | Run the full verified delivery pipeline (validate, deliver, artifact check, and browser check) and return the structured JSON delivery receipt | `type`, `inputPath` \| `diagram` \| `markdown` (`explainer` only), `outputPath`, `quality?`, `repoRoot?`, `outDir?`, `receiptPath?`, `candidateSha256?`, `browserCheck?`, `writing?` (`explainer` only), `updateNotice?` |
 | `archify_export_excalidraw` | Export diagram JSON or rendered Archify HTML to editable native `.excalidraw` | `type?`, `inputPath` \| `diagram`, `outputPath`, `theme?`, `preset?`, `style?`, `quality?`, `repoRoot?` |
 | `archify_code_analysis` | Run deterministic local static Code Analysis (`ts`/`py`/`go`/`java`/`kotlin`/`rust`/`c`/`cpp`; `ts` covers JS) | `repoPath`, `language?`, `irPath?`, `mapPath?`, `configPath?`, `outDir?`, `failOn?` (default `"never"`) |
 | `archify_story_pptx` | Export an Archify Story/choreography JSON (or native HTML + brief/plan JSON) to editable `.pptx` | `inputPath` \| `story`, `nativeHtmlPath?`, `outputPath`, `theme?`, `preset?`, `repoRoot?` |
@@ -112,7 +113,7 @@ All 7 tools validate inputs strictly, never invoke a shell, and return structure
 ### Supported Diagram Types
 
 - **Native (10):** `architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `tree`, `class`, `timeline`, `waterfall`
-- **Explainer (1):** `explainer` (`archify_validate` and `archify_render` HTML mode)
+- **Explainer (1):** `explainer` (`archify_validate`, `archify_render` HTML mode, and `archify_finalize`)
 
 ## MCP Registry Manifest (`server.json`)
 

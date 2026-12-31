@@ -2038,6 +2038,20 @@ export function labelPoint(item, points) {
   return [(a[0] + b[0]) / 2 + (item.labelDx || 0), (a[1] + b[1]) / 2 - 10 + (item.labelDy || 0)];
 }
 
+export const NODE_TONE_KIND = Object.freeze({
+  cyan: 'frontend',
+  emerald: 'backend',
+  violet: 'database',
+  amber: 'cloud',
+  rose: 'security',
+  orange: 'messagebus',
+  slate: 'external',
+});
+
+export function nodeVisualKind(node) {
+  return (node?.tone && NODE_TONE_KIND[node.tone]) || node?.type;
+}
+
 export const componentFill = {
   frontend: 'c-frontend',
   backend: 'c-backend',

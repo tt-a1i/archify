@@ -879,7 +879,9 @@ test('Workflow and Dataflow publish an exact branded label width only if it reco
     const verified = await validate(repaired);
     assert.equal(verified.ok, true, JSON.stringify(verified.diagnostics));
 
-    original.nodes[2].label = 'Unrelated destination label width problem '.repeat(3);
+    // Must exceed the 1240px implicit workflow budget so the competing width
+    // cannot compile as a verified bundled repair.
+    original.nodes[2].label = 'Unrelated destination label width problem '.repeat(4);
     original.nodes[2].width = 48;
     const competing = await validate(original);
     const blocked = competing.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');

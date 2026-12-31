@@ -590,6 +590,39 @@ test('render output check: crossover halos fail closed when sibling adjacency is
   }
 });
 
+test('render output check: explicitly hidden crossover underlays do not resolve a proper X', () => {
+  const underlay = (d, attrs = '') => `<path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none" ${attrs}/>`;
+  const route = (d, id, from, to) => `<path data-edge-id="${id}" data-edge-from="${from}" data-edge-to="${to}" data-composition-crossover="halo" d="${d}" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>`;
+  const horizontal = 'M 20 60 L 200 60';
+  const vertical = 'M 100 20 L 100 120';
+  const fixture = attrs => `${underlay(horizontal)}${route(horizontal, 'left', 'a', 'b')}
+    ${underlay(vertical, attrs)}${route(vertical, 'right', 'c', 'd')}`;
+
+  for (const [attrs, visible] of [
+    ['', true],
+    ['opacity="1" stroke-opacity="100%" display="inline" visibility="visible"', true],
+    ['opacity="0"', false],
+    ['opacity="0%"', false],
+    ['opacity="0 %"', true],
+    ['stroke-opacity="0 %"', true],
+    ['opacity="0."', true],
+    ['opacity="  0%  "', false],
+    ['stroke-opacity="0.0"', false],
+    ['stroke-opacity="0%"', false],
+    ['display="none"', false],
+    ['visibility="hidden"', false],
+    ['visibility="collapse"', false],
+  ]) {
+    for (const profile of ['standard', 'showcase']) {
+      const { code, result } = checkHtml(fixture(attrs), profile);
+      assert.equal(code === 0, visible || profile === 'standard', `${profile}: ${attrs}`);
+      assert.equal(result.composition.metrics.resolvedCrossovers, visible ? 1 : 0, attrs);
+      assert.equal(result.composition.metrics.properCrossings, visible ? 0 : 1, attrs);
+      assert.equal(result.composition.issues.some(issue => issue.code === 'composition/proper-crossing'), !visible, attrs);
+    }
+  }
+});
+
 test('render output check: a crossover marker without a matching underlay fails closed', () => {
   const { code, result } = checkHtml(`
     <path data-graph-role="automatic-crossover-underlay" d="M 20 61 L 200 61" fill="none" stroke="var(--mask)" stroke-width="5.5" pointer-events="none"/>

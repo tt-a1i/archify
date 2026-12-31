@@ -1,0 +1,32 @@
+---
+import GeoPlaybook from '../layouts/GeoPlaybook.astro';
+import * as English from '../content/ai-uml-diagram-generator.en.md';
+import * as Chinese from '../content/ai-uml-diagram-generator.zh.md';
+const { lang = 'en' } = Astro.props;
+const zh = lang === 'zh';
+const { Content, getHeadings } = zh ? Chinese : English;
+const kpis = zh ? [
+  ['5 种视图', '从问题选择图型', '含 ER 图'],
+  ['60 次渲染', 'Docker 基准', '5 个工具 × 12 项任务'],
+  ['0.00', 'PlantUML 平均交叉数', '按每张 SVG 计算'],
+  ['Shift+E', '离线微调', '时序图仅改标签'],
+] : [
+  ['5 views', 'Pick by question', 'Including ERDs'],
+  ['60 renders', 'Docker benchmark', '5 tools × 12 tasks'],
+  ['0.00', 'PlantUML crossings', 'Mean per SVG'],
+  ['Shift+E', 'Offline edits', 'Sequence labels only'],
+];
+---
+<GeoPlaybook page="ai-uml-diagram-generator" lang={lang} headings={getHeadings()} kpis={kpis}
+  sectionIds={['verdict', 'types', 'benchmark', 'workflow', 'editing']}
+  title={zh ? '建模指南 · AI UML 图生成器' : 'Modeling guide · AI UML diagram generator'}
+  summary={zh ? '从类的结构到运行时的消息顺序。' : 'From class structure to the order of messages at runtime.'}
+  badges={[zh ? '实测版本 3.4.1-dev.1' : 'Measured build 3.4.1-dev.1', 'PlantUML · Mermaid · D2 · Graphviz']}>
+  <Content />
+  <Fragment slot="related">
+    <a href="plantuml-alternative.html">{zh ? 'PlantUML 替代方案 →' : 'PlantUML alternative →'}</a>
+    <a href="ai-sequence-diagram.html">{zh ? 'AI 时序图 →' : 'AI sequence diagrams →'}</a>
+    <a href="ai-er-diagram-generator.html">{zh ? 'AI ER 图 →' : 'AI ER diagrams →'}</a>
+    <a href="benchmark.html">{zh ? '完整基准 →' : 'Full benchmark →'}</a>
+  </Fragment>
+</GeoPlaybook>

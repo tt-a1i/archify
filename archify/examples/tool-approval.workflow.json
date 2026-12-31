@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Tool approval for a CSV export",
+    "locale": "en",
+    "output": "tool-approval.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "Chat UI" },
+        "backend": { "label": "Agent steps" },
+        "security": { "label": "Early exits" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "ui", "label": "Chat" },
+    { "id": "agent", "label": "Agent runtime" },
+    { "id": "EX", "label": "Exceptions", "variant": "exception" }
+  ],
+  "mainPath": ["ask", "plan", "policy", "approval", "run", "result", "reply"],
+  "nodes": [
+    { "id": "ask", "lane": "ui", "col": 0, "type": "frontend", "icon": "person", "label": "Request CSV", "sublabel": "Sales report" },
+    { "id": "plan", "lane": "agent", "col": 0, "type": "backend", "icon": "bot", "label": "Plan export", "sublabel": "Select columns" },
+    { "id": "policy", "lane": "agent", "col": 1, "type": "backend", "icon": "lock", "label": "Check access", "sublabel": "Export policy" },
+    { "id": "approval", "lane": "agent", "col": 2, "type": "backend", "icon": "eye", "label": "Get approval", "sublabel": "Show columns" },
+    { "id": "run", "lane": "agent", "col": 3, "type": "backend", "icon": "tool", "label": "Run tool", "sublabel": "Write CSV" },
+    { "id": "result", "lane": "agent", "col": 4, "type": "backend", "icon": "doc", "label": "Create link", "sublabel": "Saved file" },
+    { "id": "reply", "lane": "ui", "col": 4, "type": "frontend", "icon": "download", "label": "CSV ready", "sublabel": "Download link" },
+    { "id": "blocked", "lane": "EX", "col": 1, "type": "security", "icon": "lock", "label": "Access denied", "sublabel": "No prompt" },
+    { "id": "cancelled", "lane": "EX", "col": 2, "type": "security", "icon": "stop", "label": "Cancelled", "sublabel": "No tool call" },
+    { "id": "failed", "lane": "EX", "col": 3, "type": "security", "icon": "failure", "label": "Export failed", "sublabel": "No download" }
+  ],
+  "edges": [
+    { "id": "submit", "from": "ask", "to": "plan", "label": "Submit", "variant": "emphasis" },
+    { "id": "inspect", "from": "plan", "to": "policy", "label": "Check fields", "variant": "emphasis" },
+    { "id": "allowed", "from": "policy", "to": "approval", "label": "Allowed", "variant": "emphasis" },
+    { "id": "approved", "from": "approval", "to": "run", "label": "Approved", "variant": "emphasis" },
+    { "id": "saved", "from": "run", "to": "result", "label": "Saved", "variant": "emphasis" },
+    { "id": "answer", "from": "result", "to": "reply", "label": "Send link", "variant": "emphasis" },
+    { "id": "deny", "from": "policy", "to": "blocked", "label": "Restricted", "role": "error", "variant": "security" },
+    { "id": "decline", "from": "approval", "to": "cancelled", "label": "User declines", "role": "error", "variant": "security" },
+    { "id": "error", "from": "run", "to": "failed", "label": "Write error", "role": "error", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Approval scope", "items": ["Approval applies to the displayed columns for this export only. A change to the selection starts a new request."] }
+  ]
+}

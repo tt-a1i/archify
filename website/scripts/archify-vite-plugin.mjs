@@ -43,6 +43,9 @@ const SHARED_SHIMS = new Map([
 
 const LIFECYCLE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'lifecycle', 'render-lifecycle.mjs'));
 const SEQUENCE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'sequence', 'render-sequence.mjs'));
+const ERD_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'erd', 'render-erd.mjs'));
+const CLASS_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'class', 'render-class.mjs'));
+const TIMELINE_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'timeline', 'render-timeline.mjs'));
 const DIAGNOSTICS_PATH = toPosix(path.join(ARCHIFY_RENDERERS, 'shared', 'diagnostics.mjs'));
 const ARCHIFY_RENDERERS_POSIX = `${toPosix(ARCHIFY_RENDERERS)}/`;
 const ARCHIFY_SHARED_POSIX = `${toPosix(ARCHIFY_SHARED)}/`;
@@ -202,6 +205,26 @@ export function archifyBrowserRendererPlugin() {
           .replace("fs.readFileSync(new URL('../../assets/template.html', import.meta.url), 'utf8')", "''");
         return {
           code: stripped,
+          map: null,
+        };
+      }
+      if (cleanId === ERD_PATH || cleanId === TIMELINE_PATH) {
+        const stripped = code.replace(
+          /if\s*\(sameEntry\(process\.argv\[1\][\s\S]*?\n\}\s*$/,
+          '',
+        );
+        return {
+          code: stripped,
+          map: null,
+        };
+      }
+      if (cleanId === CLASS_PATH) {
+        const stripped = code.replace(
+          /if\s*\(sameEntry\(process\.argv\[1\][\s\S]*?\n\}\s*$/,
+          '',
+        );
+        return {
+          code: `${stripped}\nexport { compileClass };\n`,
           map: null,
         };
       }

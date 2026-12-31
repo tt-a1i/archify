@@ -72,6 +72,7 @@ import {
 import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
+const GENERALIZATION = new Set(['inheritance', 'realization']);
 
 function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap, foldLabels = false }) {
   const locale = cd.meta.locale;
@@ -363,11 +364,13 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     const gapY = layout.minRelationshipLength + 2 * MARKER_HEIGHT;
     const wider = inputTypes.map(type => measureType(type, typeMaxW));
     const [cells] = placementCandidates(wider, edges, { ...grid, typeMaxW, gapY }, layout.stereotypeFont, 10);
-    if (!cells) return;
+    if (cells) return verifyShorterGrid(cells, height, { ...cd, layout: { ...cd.layout, typeMaxW, gapY } });
+  }
+
+  function verifyShorterGrid(cells, height, diagram = cd) {
     try {
       return withIsolatedDiagnosticRecording(() => {
-        const candidate = compileClass({ ...cd, layout: { ...cd.layout, typeMaxW, gapY } },
-          { template, sourceEvidence, cells, discoverFixes: false });
+        const candidate = compileClass(diagram, { template, sourceEvidence, cells, discoverFixes: false });
         if (!candidate.automaticGridFits() || candidate.buildLayoutReport().viewBox[1] + grid.gapY > height) return;
         const routes = inspectGridRoutes(candidate.plan, candidate.relationships);
         if (!routes || routes.crossings || routes.maxBends > 4 || routes.maxStretch > 1.6) return;
@@ -401,6 +404,22 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     const selected = selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
     const wider = widerMemberPlan(selected, edges);
     if (wider) return wider;
+    if (!foldLabels && selected.gridConflicts() && edges.length >= inputTypes.length
+        && canSearchGrid(inputTypes.length + 2, edges) && selected.automaticGridFits()) {
+      // A packed hierarchy can leave no room for a branch to turn. Reserve
+      // one vacant cell per bank during the search only, never in the scene.
+      const { viewBox: [, height] } = selected.buildLayoutReport();
+      const vacant = { width: 0, height: 0 };
+      const alternatives = placementCandidates([...measuredTypes, vacant, vacant], edges, grid, 9.5, 10);
+      for (const proposal of alternatives) {
+        const cells = proposal.slice(0, inputTypes.length);
+        if (cells.every(cell => cell.col <= 1)) continue;
+        const rows = new Map(inputTypes.map((type, i) => [type.id, cells[i].row]));
+        if (edges.some(edge => GENERALIZATION.has(edge.kind) && rows.get(edge.from) <= rows.get(edge.to))) continue;
+        const candidate = verifyShorterGrid(cells, height);
+        if (candidate) return candidate;
+      }
+    }
     if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
         && (edges.some(edge => textUnits(edge.label || '') > 28)
           || measuredTypes.some(node => node.width >= grid.typeMaxW))
@@ -499,7 +518,6 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     aggregation: { dashed: false, start: 'diamond-hollow' },
   };
   const RELATIONSHIP_KINDS = Object.keys(NOTATION);
-  const GENERALIZATION = new Set(['inheritance', 'realization']);
 
   // Marker glyphs, in marker space. The path end sits on the type border at refX,
   // so a triangle's tip and a diamond's point touch the type they describe.
@@ -2219,7 +2237,13 @@ ${renderLegend()}
       && meetsDesktopReadabilityFloor(viewBox, minimumClassSourceTextPx(labelPlacement.labels), readerMinimumTextPx)
       && repairSceneFits();
   }
-  return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships, automaticGridFits };
+  // Keep a readable two-column stack as a fallback, but let the selector
+  // compare the remaining candidates at the same crossing count.
+  function gridConflicts() {
+    return Number(qualityProfile === 'showcase' && viewBox[1] > viewBox[0]
+      && placedTypes.length >= 6 && placedTypes.every(type => type.col <= 1));
+  }
+  return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships, automaticGridFits, gridConflicts };
 }
 
 export async function renderFile() {
