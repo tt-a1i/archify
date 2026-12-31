@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { decodeHtmlAttr, decodeHtmlText, scanDomDiagramMarkup } from '../../shared/diagram-markup.mjs';
 import { analyzeSvgPath, isDiagonalSegment } from './svg-path-analysis.mjs';
+import { CONNECTOR_CORNER_RADIUS } from './connector-style.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from './route-crossings.mjs';
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from './arrowhead.mjs';
 import {
@@ -8,7 +9,11 @@ import {
   parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from './svg-tags.mjs';
 import { textUnits } from './utils.mjs';
-import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, properSegmentIntersection, routeBudgetMetrics } from './geometry.mjs';
+import {
+  collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance,
+  collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance,
+  normalizeRoutePoints, NUMERIC_CLEARANCE_PX, polylineSegments, properSegmentIntersection, routeBudgetMetrics, segmentsContinueForward,
+} from './geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -770,6 +775,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       borderSegments,
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
+      roundedTurns: useActualPoints && subpaths?.length === 1 ? workflowTurnMetrics(subpaths[0]) : null,
       from: attrs['data-edge-from'] || attrs['data-composition-edge-from'],
       to: attrs['data-edge-to'] || attrs['data-composition-edge-to'],
       id: attrs['data-edge-id'] || attrs['data-composition-edge-id'],
@@ -837,6 +843,34 @@ function collectLabelArrowheadMasks(labels, arrows, svg) {
   )));
 }
 
+// A rounded workflow connector is one open L (Q L)+ path. Count a turn
+// only where the Q trims both legs of a right angle equally and continues
+// both visible runs forward. A straight-through via can also emit a Q.
+function workflowTurnMetrics({ commands, closed }) {
+  if (closed || commands.length < 3 || commands.length % 2 === 0) return null;
+  const points = [commands[0].start];
+  for (let i = 1; i < commands.length; i += 2) {
+    const { start, control, end } = commands[i];
+    const before = commands[i - 1], after = commands[i + 1];
+    if (!control || before.control || after.control) return null;
+    if (!segmentsContinueForward(before.start, start, start, control)
+        || !segmentsContinueForward(control, end, end, after.end)) return null;
+    if (segmentsContinueForward(start, control, control, end)) continue;
+    const dx = Math.abs(end[0] - start[0]), dy = Math.abs(end[1] - start[1]);
+    if (dx < 1 - NUMERIC_CLEARANCE_PX || dx > CONNECTOR_CORNER_RADIUS + NUMERIC_CLEARANCE_PX
+        || Math.abs(dx - dy) > NUMERIC_CLEARANCE_PX) return null;
+    const rightAngle = (start[0] === control[0] && end[1] === control[1])
+      || (start[1] === control[1] && end[0] === control[0]);
+    if (!rightAngle) return null;
+    points.push(control);
+  }
+  if (points.length === 1) return null;
+  points.push(commands.at(-1).end);
+  const { maxBends, maxStretch, routesOverSuggestedBends, routesOverSuggestedStretch } =
+    routeBudgetMetrics({ routedRelations: [{ points }] });
+  return { maxBends, maxStretch, routesOverSuggestedBends, routesOverSuggestedStretch };
+}
+
 function continuousRoutePoints(segments) {
   const parts = [];
   for (const { start, end } of segments) {
@@ -878,6 +912,8 @@ function subpathBudgetMetrics(entries) {
     // A relationship may exceed a budget in several pieces; count its identity once.
     metrics.routesOverSuggestedBends = Number(metrics.maxBends > 2);
     metrics.routesOverSuggestedStretch = Number(metrics.routesOverSuggestedStretch > 0);
+    // Keep all segment lengths and rhythm checks on the actual straight runs.
+    if (entry.relation.roundedTurns) Object.assign(metrics, entry.relation.roundedTurns);
     for (const [key, value] of Object.entries(metrics)) {
       if (key.startsWith('max')) total[key] = value == null ? total[key] : Math.max(total[key] ?? value, value);
       else if (key.startsWith('min')) total[key] = value == null ? total[key] : Math.min(total[key] ?? value, value);
