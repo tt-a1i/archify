@@ -8,16 +8,16 @@ export const softwareNoticesHtml = `<script type="application/json" id="archify-
 
 const svgNoticeBase = [
   `NOTICE\n${readText('NOTICE')}`,
+  `LICENSE\n${readText('LICENSE')}`,
   `LICENSE-MIT\n${readText('LICENSE-MIT')}`,
   'SPDX-License-Identifier: Apache-2.0 AND MIT',
-  'Apache-2.0 license text: https://www.apache.org/licenses/LICENSE-2.0',
   'Full third-party notices: https://github.com/tt-a1i/archify/blob/main/THIRD_PARTY_NOTICES.md',
 ].join('\n\n');
 
 // Standalone SVGs embed only the notices applicable to what is inside the file
-// (keeping full NOTICE + historical LICENSE-MIT and embedded font attributions,
-// without unrelated HTML/3D/parser notices). Full OFL 1.1 text for embedded
-// fonts lives in the SVG <style> header.
+// (keeping full NOTICE, verbatim Apache-2.0 LICENSE per §4(a), historical
+// LICENSE-MIT, and embedded font attributions, without unrelated HTML/3D/parser
+// notices). Full OFL 1.1 text for embedded fonts lives in the SVG <style> header.
 export function svgSoftwareNotices({ includeExcalifont = false, includeBrandMarks = false } = {}) {
   const fonts = includeExcalifont
     ? 'Embedded fonts: JetBrains Mono (SIL Open Font License 1.1, https://github.com/JetBrains/JetBrainsMono); Excalifont (SIL Open Font License 1.1, https://github.com/excalidraw/excalifont). Full OFL 1.1 text is in this SVG\'s <style> header.'

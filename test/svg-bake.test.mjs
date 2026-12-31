@@ -523,8 +523,15 @@ test('standalone SVG omits unused font subsets, Excalifont, dead viewer CSS, and
   assert.ok(asciiCss.includes(oflLicense), 'embedded JetBrains Mono retains full OFL 1.1 text');
   assert.doesNotMatch(asciiCss, /Excalifont|data-focus-active|data-reach-active|data-route-active|data-lens-active|data-change|\.t-change-added|svg\[data-theme="light"\]\s*\{/, 'dead viewer/diff/unused-preset CSS and variable blocks are omitted');
   const notices = ascii.match(/<metadata id="archify-software-notices">([\s\S]*?)<\/metadata>/)[1];
+  const apacheLicense = fs.readFileSync(path.join(skillRoot, 'LICENSE'), 'utf8').trimEnd();
   assert.match(notices, /Copyright \(c\) 2025 Cocoon AI/);
-  assert.match(notices, /Apache License/);
+  const unescapedNotices = notices
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+  assert.ok(unescapedNotices.includes(`LICENSE\n${apacheLicense}`), 'standalone SVG must embed verbatim Apache-2.0 LICENSE text per §4(a)');
   assert.match(notices, /LICENSE-MIT/);
   assert.doesNotMatch(notices, /three\.js|OASIS SARIF|Pele 1\.3\.0|Excalifont/i);
 
