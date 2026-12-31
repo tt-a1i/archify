@@ -16,13 +16,13 @@ const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? 
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
 const kpis = lang === 'zh'
   ? [
-      { value: '6 工具', label: '确定性 stdio MCP', sub: 'validate · render · export · pptx · compare' },
+      { value: '8 工具', label: '确定性 stdio MCP', sub: 'template · validate · render · finalize · export · analysis · pptx · compare' },
       { value: '0 依赖', label: '纯 Node.js >=18', sub: '无云端、无 API Key、无 shell' },
       { value: 'Apache-2.0', label: '本地开源可审计', sub: 'node <skill-dir>/bin/archify.mjs mcp' },
       { value: '未发布 npm', label: '@tt-a1i/archify-mcp 规划中', sub: 'npm archify@0.0.4 与本项目无关' },
     ]
   : [
-      { value: '6 tools', label: 'Deterministic stdio MCP', sub: 'validate · render · export · pptx · compare' },
+      { value: '8 tools', label: 'Deterministic stdio MCP', sub: 'template · validate · render · finalize · export · analysis · pptx · compare' },
       { value: '0 deps', label: 'Pure Node.js >=18', sub: 'No cloud, no API key, no shell' },
       { value: 'Apache-2.0', label: 'Local & auditable', sub: 'node <skill-dir>/bin/archify.mjs mcp' },
       { value: 'Not on npm', label: '@tt-a1i/archify-mcp planned', sub: 'npm archify@0.0.4 is unrelated' },

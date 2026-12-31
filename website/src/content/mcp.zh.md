@@ -1,6 +1,6 @@
 # Archify MCP Server：Claude Code、Codex 与 Cursor 的本地 stdio 架构图工具
 
-**先说结论——Archify 提供 MCP Server 吗？** 提供。官方 **Archify（`tt-a1i/archify`，`Apache-2.0`）** 内置**零运行时依赖、纯 Node.js（`>=18`）的 stdio JSON-RPC 2.0 MCP Server**（`archify/mcp/server.mjs`），基于 Model Context Protocol（`2025-03-26` 与 `2024-11-05`）暴露 **6 个确定性工具**。今天即可通过 `node <skill-dir>/bin/archify.mjs mcp`（仓库源码目录为 `node archify/mcp/server.mjs`）在本地离线启动——**无需云端后端、API Key 或数据库**。
+**先说结论——Archify 提供 MCP Server 吗？** 提供。官方 **Archify（`tt-a1i/archify`，`Apache-2.0`）** 内置**零运行时依赖、纯 Node.js（`>=18`）的 stdio JSON-RPC 2.0 MCP Server**（`archify/mcp/server.mjs`），基于 Model Context Protocol（`2025-03-26` 与 `2024-11-05`）暴露 **8 个确定性工具**。今天即可通过 `node <skill-dir>/bin/archify.mjs mcp`（仓库源码目录为 `node archify/mcp/server.mjs`）在本地离线启动——**无需云端后端、API Key 或数据库**。
 
 > **包发布状态（诚实说明）：** 本地 stdio 运行在 `v3.5.0` 已可用。仓库根目录 `server.json`（`io.github.tt-a1i/archify-mcp`）对应规划中的 npm 包 **`@tt-a1i/archify-mcp`**，**目前尚未发布到 npm**；`@tt-a1i/archify` 与 Homebrew 公式同样尚未发布。npm 上同名的 **`archify@0.0.4`** 与本项目**无关**。
 
@@ -11,7 +11,7 @@
 MCP Server **不会替代** Archify Agent Skill——两者共享同一份本地安装目录，均可完全离线运行：
 
 - **Agent Skill（`archify` + `archify-pr`）：** 负责语义级图表规划、图型选型、编写规则与多步代码仓调查。
-- **MCP Server（`archify-mcp`）：** 面向 MCP 客户端提供结构化协议互通，确定性调用 `validate`、`render`、`export-excalidraw`、`code-analysis`、`story pptx` 与 `compare`，严格校验参数且不启动任何 shell。
+- **MCP Server（`archify-mcp`）：** 面向 MCP 客户端提供结构化协议互通，确定性调用 `get_template`、`validate`、`render`、`finalize`、`export-excalidraw`、`code-analysis`、`story pptx` 与 `compare`，严格校验参数且不启动任何 shell。
 
 | 属性 | 说明（核对自 `docs/mcp.md`） |
 | --- | --- |
@@ -91,22 +91,24 @@ args = ["/path/to/archify/archify/bin/archify.mjs", "mcp"]
 
 <span id="tools" class="section-anchor" aria-hidden="true"></span>
 
-## 暴露的全部 6 个确定性工具
+## 暴露的全部 8 个确定性工具
 
 所有工具均严格校验输入、**绝不调用 shell**，并返回结构化 JSON 文本内容（校验或 CLI 失败时返回 `isError: true`）。
 
 | 工具名 | 功能说明 | 关键参数 |
 | --- | --- | --- |
+| `archify_get_template` | 返回指定原生图型的合法起始 JSON 示例、字数预算、编写提示与下一步调用指引 | `type`、`detail?`（`"minimal"` \| `"full"`） |
 | `archify_validate` | 按官方 Schema 与布局/渲染规则校验图表 JSON | `type`、`inputPath` \| `diagram`、`withLayout?`、`quality?`、`repoRoot?` |
 | `archify_render` | 将通过校验的图表 JSON 渲染为独立可交互 HTML（原生图可选同时导出 SVG） | `type`、`inputPath` \| `diagram`、`outputPath`、`svgOutputPath?`、`theme?`、`preset?`、`animateFlow?`、`quality?`、`repoRoot?` |
+| `archify_finalize` | 运行完整交付校验流水线（校验、交付、产物核查与浏览器检查）并返回 JSON 回执 | `type`、`inputPath` \| `diagram` \| `markdown`、`outputPath`、`quality?`、`repoRoot?`、`outDir?`、`receiptPath?`、`candidateSha256?`、`browserCheck?`、`writing?`、`updateNotice?` |
 | `archify_export_excalidraw` | 将图表 JSON 或已渲染 Archify HTML 导出为原生可编辑 `.excalidraw` | `type?`、`inputPath` \| `diagram`、`outputPath`、`theme?`、`preset?`、`style?`、`quality?`、`repoRoot?` |
 | `archify_code_analysis` | 执行确定性本地静态代码分析（`ts`/`py`/`go`/`java`/`kotlin`/`rust`/`c`/`cpp`；`ts` 覆盖 JS） | `repoPath`、`language?`、`irPath?`、`mapPath?`、`configPath?`、`outDir?`、`failOn?`（默认 `"never"`） |
 | `archify_story_pptx` | 将 Archify Story/编排 JSON（或原生 HTML + brief/plan JSON）导出为可编辑 `.pptx` | `inputPath` \| `story`、`nativeHtmlPath?`、`outputPath`、`theme?`、`preset?`、`repoRoot?` |
 | `archify_compare` | 对比两个架构图快照（`base` 与 `head`），可选生成可交互差异 HTML | `basePath` \| `base`、`headPath` \| `head`、`outputPath?`、`receiptPath?`、`quality?`、`repoRoot?` |
 
-**支持图型：** 全部 10 种原生图型（`architecture`、`workflow`、`sequence`、`dataflow`、`lifecycle`、`erd`、`tree`、`class`、`timeline`、`waterfall`）及 `explainer`（`archify_validate` 与 `archify_render` HTML 模式）。
+**支持图型：** 全部 10 种原生图型（`architecture`、`workflow`、`sequence`、`dataflow`、`lifecycle`、`erd`、`tree`、`class`、`timeline`、`waterfall`）及 `explainer`（`archify_validate`、`archify_render` 与 `archify_finalize` HTML 模式）。
 
-*关于 `.pptx` 与 Viewer 补丁的边界说明：* 可编辑 `.pptx` 演示稿仅通过 CLI（`story draft` → 填写 `intro`/`text` → `story pptx`）以及 **`archify_story_pptx`** MCP 工具提供——浏览器查看器 Export 菜单中没有 `.pptx` 按钮。浏览器查看器导出的 `.patch.json` 仅用于浏览器覆盖层（**Apply patch**），不同于 CLI 的 `build --patch`。
+*关于 `.pptx` 与 Direct Edit 持久化的边界说明：* 可编辑 `.pptx` 演示稿仅通过 CLI（`story draft` → 填写 `intro`/`text` → `story pptx`）以及 **`archify_story_pptx`** MCP 工具提供——浏览器查看器 Export 菜单中没有 `.pptx` 按钮。在 `v3.5.0` 中，Viewer Direct Edit（`Shift+E`）已改用 **Save（`Ctrl`/`⌘` + `S`）** 直接保存独立 HTML（替代了早期版本的 `.patch.json` / **Apply patch** 按钮）。CLI 的 `build --patch` 会将 `candidate.json`（及 facts/evidence）写入新的构建目录，不会修改既有源 JSON。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 

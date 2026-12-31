@@ -43,8 +43,8 @@ const descriptions = {
     zh: ['免费在线 Mermaid 转交互 HTML 与 Excalidraw 转换器 — Archify', '免费免登录、零上传、Apache-2.0 开源的在线 Mermaid 转交互 HTML、SVG 与 .excalidraw 转换器：浏览器本地运行 Archify 原生确定性引擎，支持 flowchart、时序图、状态机、ER 与类图，支持 Shift+E 拖拽微调及 8 套预设。'],
   },
   mcp: {
-    en: ['Archify MCP Server — Local Stdio Diagram Tools | Archify', 'Zero-dependency Node.js stdio MCP server (Apache-2.0) for Claude Code, Codex & Cursor: 6 deterministic tools incl. render, .excalidraw, .pptx & compare.'],
-    zh: ['Archify MCP Server — Claude Code / Codex / Cursor 本地 stdio 绘图工具', '零依赖纯 Node.js stdio MCP Server（Apache-2.0）：为 Claude Code、Codex 与 Cursor 提供 validate、render、.excalidraw、静态分析、.pptx 与 compare 六大确定性工具。'],
+    en: ['Archify MCP Server — Local Stdio Diagram Tools | Archify', 'Zero-dependency Node.js stdio MCP server (Apache-2.0) for Claude Code, Codex & Cursor: 8 deterministic tools incl. finalize, .excalidraw, .pptx & compare.'],
+    zh: ['Archify MCP Server — Claude Code / Codex / Cursor 本地 stdio 绘图工具', '零依赖纯 Node.js stdio MCP Server（Apache-2.0）：为 Claude Code、Codex 与 Cursor 提供模板获取、校验、渲染、交付、.excalidraw、静态分析、.pptx 与 compare 八大确定性工具。'],
   },
   'drawio-alternative': {
     en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json export, .excalidraw & drift checks.'],

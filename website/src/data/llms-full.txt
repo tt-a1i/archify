@@ -267,10 +267,12 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 - **Repository diagrams** start with `$CLI draft <type> --repo-root <checkout> --brief "<question>"`.
   Review the committed excerpts in `EVIDENCE.md` and cite them for nodes and
   arrows in a diagram patch. Run `$CLI build --session <latest-file> --patch patch.json`
-  to compile the diagram and run showcase checks. This patch describes the
-  diagram and its sources. Direct Edit `.patch.json` files belong to the browser
-  Viewer (**Apply patch** overlay only, distinct from CLI `build --patch`). Use
-  `inspect` for an existing repository inspection session.
+  to compile the diagram and run showcase checks (writes `candidate.json`,
+  `facts.json`, and evidence into a new build directory without modifying the
+  existing source JSON). In `v3.5.0`, Viewer Direct Edit (`Shift+E`) saves
+  edited standalone HTML directly via **Save** (`Ctrl`/`⌘` + `S`, replacing
+  earlier browser `.patch.json` / **Apply patch** controls). Use `inspect` for
+  an existing repository inspection session.
 - **Architecture Diagnosis (Code Analysis)** runs deterministic static analysis
   locally. Dependency extraction uses no LLM tokens. The command
   `$CLI code-analysis prepare <repo> --out <dir>` writes
@@ -306,10 +308,11 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 
 Archify ships a zero-runtime-dependency pure-Node (`>=18`) stdio JSON-RPC 2.0
 MCP server (`archify-mcp`, protocol `2025-03-26` and `2024-11-05`) at
-`archify/mcp/server.mjs` (started via `$CLI mcp`). It exposes 6 deterministic
-tools with zero shell execution: `archify_validate`, `archify_render`,
-`archify_export_excalidraw`, `archify_code_analysis`, `archify_story_pptx`, and
-`archify_compare`. It complements (does not replace) the Agent Skill.
+`archify/mcp/server.mjs` (started via `$CLI mcp`). It exposes 8 deterministic
+tools with zero shell execution: `archify_get_template`, `archify_validate`,
+`archify_render`, `archify_finalize`, `archify_export_excalidraw`,
+`archify_code_analysis`, `archify_story_pptx`, and `archify_compare`. It
+complements (does not replace) the Agent Skill.
 
 Registry manifest `server.json` (`io.github.tt-a1i/archify-mcp`) prepares the
 planned `@tt-a1i/archify-mcp` npm package, which is **not yet published on
@@ -592,8 +595,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/claude-code-codex-diagrams — verified install matrix for Claude Code, Codex CLI, and Cursor plus 3 end-to-end workflows (flowcharts, source-cited codebase maps, PR/MR diffs with archify-action and GitLab Story SVGs), draw.io vs Excalidraw vs Mermaid vs Archify comparison, and troubleshooting.
 - https://archify.si/zh/claude-code-codex-diagrams — 中文 Claude Code、Codex 与 Cursor 画架构图及流程图实战指南（安装矩阵、archify / archify-pr 分工、三大工作流、draw.io/Excalidraw/Mermaid 对比与排障清单）。
 - https://archify.si/offline-edit-excalidraw-pptx — single-tool v3.5.0 offline Shift+E Direct Edit (7 movable types, 3 locked layout), 8 SVG presets (4 hand-drawn: sketch, pastel, playbook, notebook), native .excalidraw export (Viewer + CLI), and CLI-only editable .pptx Story decks (archify story pptx) plus archify_story_pptx MCP tool; no third-party editor fork needed.
-- https://archify.si/mcp — local stdio MCP server (`archify-mcp`, Node >=18, Apache-2.0): Claude Code / Codex CLI / Cursor configs, 6 deterministic tools, honest comparison vs Draw.io / Excalidraw / Diagrams.so MCP, and planned `@tt-a1i/archify-mcp` status.
-- https://archify.si/zh/mcp — 中文 Archify MCP Server 指南（本地 stdio 配置、6 个确定性工具、对比 Draw.io / Excalidraw / Diagrams.so MCP 及包发布状态说明）。
+- https://archify.si/mcp — local stdio MCP server (`archify-mcp`, Node >=18, Apache-2.0): Claude Code / Codex CLI / Cursor configs, 8 deterministic tools, honest comparison vs Draw.io / Excalidraw / Diagrams.so MCP, and planned `@tt-a1i/archify-mcp` status.
+- https://archify.si/zh/mcp — 中文 Archify MCP Server 指南（本地 stdio 配置、8 个确定性工具、对比 Draw.io / Excalidraw / Diagrams.so MCP 及包发布状态说明）。
 - https://archify.si/zh/offline-edit-excalidraw-pptx — 中文离线拖拽微调（Shift+E）、4 套手绘风预设（共 8 套）、Viewer+CLI 原生 .excalidraw 与仅 CLI 可编辑 .pptx Story 演示稿全链路指南。
 - https://archify.si/pr-diff-ci-drift — official tt-a1i/archify archify-action (integrations/github-action/action.yml; no official archify-pr-action repo) copy-pasteable YAML with analysis-path: ., fail-on-drift, ts/py/java/kotlin vs 8 local CLI languages, sticky PR comments, preview-base-url, and GitLab MR animated Story SVGs.
 - https://archify.si/zh/pr-diff-ci-drift — 中文官方 archify-action CI 防漂移门禁（无官方 archify-pr-action）：可复制 YAML、analysis-path: .、fail-on-drift、黏性 PR 评论与 GitLab MR 动态 Story SVG 指南。

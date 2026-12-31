@@ -10,13 +10,13 @@
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互、可编辑 HTML 图表，支持离线 <code>Shift+E</code> Direct Edit（7 种图型可拖拽；<code>sequence</code>、<code>timeline</code> 与 <code>waterfall</code> 保持 <code>labels</code> 模式；存储可用时支持恢复 <code>localStorage</code> 草稿与导出 <code>.patch.json</code>）；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互、可编辑 HTML 图表，支持离线 <code>Shift+E</code> Direct Edit（7 种图型可拖拽；<code>sequence</code>、<code>timeline</code> 与 <code>waterfall</code> 保持 <code>labels</code> 模式；支持 <code>Ctrl</code>/<code>⌘</code>+<code>S</code> 直接保存独立 HTML）；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
 <p align="center"><strong>10 种原生图型 · 离线 Shift+E Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与仅 CLI .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
 
 <p align="center"><strong>浏览器免安装体验：</strong> <a href="https://archify.si/zh/mermaid-editor"><strong>打开免费在线 Mermaid 转换器 →</strong></a> —— 粘贴 Mermaid 图表（<code>flowchart</code>、<code>sequenceDiagram</code>、<code>stateDiagram-v2</code>、<code>erDiagram</code>、<code>classDiagram</code>、<code>timeline</code>），全程纯前端本地转为可编辑 HTML、确定性 SVG 与 <code>.excalidraw</code>（免登录、零上传）。</p>
 
-<p align="center"><strong>本地 stdio MCP Server：</strong> 运行 <code>node &lt;skill-dir&gt;/bin/archify.mjs mcp</code>（暴露 6 个确定性工具：<code>archify_validate</code>、<code>archify_render</code>、<code>archify_export_excalidraw</code>、<code>archify_code_analysis</code>、<code>archify_story_pptx</code>、<code>archify_compare</code>）—— <a href="docs/mcp.md">docs/mcp.md</a> · <a href="https://archify.si/zh/mcp">archify.si/zh/mcp</a>（<code>@tt-a1i/archify-mcp</code> 规划中，尚未发布到 npm）。</p>
+<p align="center"><strong>本地 stdio MCP Server：</strong> 运行 <code>node &lt;skill-dir&gt;/bin/archify.mjs mcp</code>（暴露 8 个确定性工具：<code>archify_get_template</code>、<code>archify_validate</code>、<code>archify_render</code>、<code>archify_finalize</code>、<code>archify_export_excalidraw</code>、<code>archify_code_analysis</code>、<code>archify_story_pptx</code>、<code>archify_compare</code>）—— <a href="docs/mcp.md">docs/mcp.md</a> · <a href="https://archify.si/zh/mcp">archify.si/zh/mcp</a>（<code>@tt-a1i/archify-mcp</code> 规划中，尚未发布到 npm）。</p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 

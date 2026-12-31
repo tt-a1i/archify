@@ -38,7 +38,7 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 | `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree` | `movable`（可拖拽 + 改样式） | 磁吸对齐参考线拖拽节点、框选多选、行内样式调整、撤销/重置、复制或下载 `.patch.json` |
 | `sequence`、`timeline`、`waterfall` | `labels`（锁定布局几何） | 修改标签与样式，同时锁定等比时间轴与时序图列坐标几何 |
 
-**诚实的持久化边界：** 点击 **Done** 会把当前修改保留在浏览器会话草稿中供复核或恢复，**不会**静默覆写磁盘上的原始 HTML 文件或 JSON 源文件。如需保存微调，请点击 **Patch（`.json`）** 下载 `<diagram>.patch.json`（或复制补丁），之后在 Direct Edit 中通过 **Apply patch** 重新加载。**重要区分：** Viewer `.patch.json` 仅作用于**浏览器覆盖层**，不同于 CLI 的 **`build --patch`**（用于编译仓库证据补丁并写回源 JSON）。Direct Edit 定位为生成后的快速排版微调，并不试图替代 draw.io 那样从零画任意图形的完整自由手绘 GUI 画布。
+**诚实的持久化边界（`v3.5.0`）：** 在 `v3.5.0` 中，Direct Edit 已改用 **Save（`Ctrl`/`⌘` + `S`）** 直接保存独立 HTML（通过 `archify preview` 原子覆写、支持时的 Chromium File System Access API 或下载回退），替代了早期版本的浏览器 `.patch.json` / **Apply patch** 按钮。点击 **Done** 会退出编辑模式并在当前会话内保留修改。**重要区分：** CLI 的 **`build --patch`** 属于仓库证据工作流，会将 `candidate.json`（及 `facts.json` 和证据）写入新的构建目录，**不会**原地修改既有源 JSON。Direct Edit 定位为生成后的快速排版微调，并不试图替代 draw.io 那样从零画任意图形的完整自由手绘 GUI 画布。
 
 <span id="presets-export" class="section-anchor" aria-hidden="true"></span>
 

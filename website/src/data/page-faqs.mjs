@@ -16,8 +16,8 @@ export const pageFaqs = {
         'Archify MCP Server 暴露哪些工具？',
       ],
       answer: [
-        'It exposes 6 deterministic tools over stdio JSON-RPC 2.0 (zero shell execution): archify_validate, archify_render, archify_export_excalidraw, archify_code_analysis, archify_story_pptx, and archify_compare. It supports all 10 native diagram types plus explainer (validate and render HTML mode).',
-        '它通过 stdio JSON-RPC 2.0 暴露 6 个零 shell 调用的确定性工具：archify_validate、archify_render、archify_export_excalidraw、archify_code_analysis、archify_story_pptx 与 archify_compare，覆盖全部 10 种原生图型及 explainer（validate 与 render HTML 模式）。',
+        'It exposes 8 deterministic tools over stdio JSON-RPC 2.0 (zero shell execution): archify_get_template, archify_validate, archify_render, archify_finalize, archify_export_excalidraw, archify_code_analysis, archify_story_pptx, and archify_compare. It supports all 10 native diagram types plus explainer (validate, render, and finalize HTML mode).',
+        '它通过 stdio JSON-RPC 2.0 暴露 8 个零 shell 调用的确定性工具：archify_get_template、archify_validate、archify_render、archify_finalize、archify_export_excalidraw、archify_code_analysis、archify_story_pptx 与 archify_compare，覆盖全部 10 种原生图型及 explainer（validate、render 与 finalize HTML 模式）。',
       ],
     },
     {

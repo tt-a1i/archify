@@ -1,6 +1,6 @@
 # Archify MCP Server: Local Stdio Diagram Tools for Claude Code, Codex & Cursor
 
-**Short answer — does Archify ship an MCP server?** Yes. Official **Archify (`tt-a1i/archify`, `Apache-2.0`)** ships a **zero-runtime-dependency pure-Node (`>=18`) stdio JSON-RPC 2.0 MCP server** (`archify/mcp/server.mjs`) exposing **6 deterministic tools** over the Model Context Protocol (`2025-03-26` and `2024-11-05`). Run it locally today via `node <skill-dir>/bin/archify.mjs mcp` (or `node archify/mcp/server.mjs` in a repository checkout) with **no cloud backend, API key, or database**.
+**Short answer — does Archify ship an MCP server?** Yes. Official **Archify (`tt-a1i/archify`, `Apache-2.0`)** ships a **zero-runtime-dependency pure-Node (`>=18`) stdio JSON-RPC 2.0 MCP server** (`archify/mcp/server.mjs`) exposing **8 deterministic tools** over the Model Context Protocol (`2025-03-26` and `2024-11-05`). Run it locally today via `node <skill-dir>/bin/archify.mjs mcp` (or `node archify/mcp/server.mjs` in a repository checkout) with **no cloud backend, API key, or database**.
 
 > **Package availability (honest status):** Local stdio execution works today in `v3.5.0`. The registry manifest `server.json` (`io.github.tt-a1i/archify-mcp`) prepares the planned npm package **`@tt-a1i/archify-mcp`**, which is **not yet published on npm**. Likewise, `@tt-a1i/archify` and a Homebrew formula are not yet published. The unrelated npm package **`archify@0.0.4`** is **not** this project.
 
@@ -11,7 +11,7 @@
 The MCP server **does not replace** the Archify Agent Skill — they share the same local installation and run completely offline:
 
 - **Agent Skill (`archify` + `archify-pr`):** Semantic diagram planning, authoring rules, type selection, and multi-step repository investigation.
-- **MCP Server (`archify-mcp`):** Structured protocol interoperability for MCP clients calling deterministic `validate`, `render`, `export-excalidraw`, `code-analysis`, `story pptx`, and `compare` tools with strict input validation and zero shell execution.
+- **MCP Server (`archify-mcp`):** Structured protocol interoperability for MCP clients calling deterministic `get_template`, `validate`, `render`, `finalize`, `export-excalidraw`, `code-analysis`, `story pptx`, and `compare` tools with strict input validation and zero shell execution.
 
 | Property | Value (from `docs/mcp.md`) |
 | --- | --- |
@@ -91,22 +91,24 @@ For air-gapped or zero-outbound environments, set `ARCHIFY_UPDATE_CHECK_DISABLED
 
 <span id="tools" class="section-anchor" aria-hidden="true"></span>
 
-## All 6 exposed deterministic tools
+## All 8 exposed deterministic tools
 
 Every tool validates inputs strictly, **never invokes a shell**, and returns structured JSON text content (`isError: true` on validation or CLI failure).
 
 | Tool | Description | Key Parameters |
 | --- | --- | --- |
+| `archify_get_template` | Return a valid starting JSON specimen, text budgets, authoring tips, and next-step hints for a native diagram type | `type`, `detail?` (`"minimal"` \| `"full"`) |
 | `archify_validate` | Validate diagram JSON against the official schema and layout/render checks | `type`, `inputPath` \| `diagram`, `withLayout?`, `quality?`, `repoRoot?` |
 | `archify_render` | Render validated diagram JSON to standalone interactive HTML (and optional SVG for native types) | `type`, `inputPath` \| `diagram`, `outputPath`, `svgOutputPath?`, `theme?`, `preset?`, `animateFlow?`, `quality?`, `repoRoot?` |
+| `archify_finalize` | Run the full verified delivery pipeline (validate, deliver, artifact check, and browser check) and return the receipt | `type`, `inputPath` \| `diagram` \| `markdown`, `outputPath`, `quality?`, `repoRoot?`, `outDir?`, `receiptPath?`, `candidateSha256?`, `browserCheck?`, `writing?`, `updateNotice?` |
 | `archify_export_excalidraw` | Export diagram JSON or rendered Archify HTML to editable native `.excalidraw` | `type?`, `inputPath` \| `diagram`, `outputPath`, `theme?`, `preset?`, `style?`, `quality?`, `repoRoot?` |
 | `archify_code_analysis` | Run deterministic local static Code Analysis (`ts`/`py`/`go`/`java`/`kotlin`/`rust`/`c`/`cpp`; `ts` covers JS) | `repoPath`, `language?`, `irPath?`, `mapPath?`, `configPath?`, `outDir?`, `failOn?` (default `"never"`) |
 | `archify_story_pptx` | Export an Archify Story/choreography JSON (or native HTML + brief/plan JSON) to editable `.pptx` | `inputPath` \| `story`, `nativeHtmlPath?`, `outputPath`, `theme?`, `preset?`, `repoRoot?` |
 | `archify_compare` | Compare two architecture diagram snapshots (`base` and `head`) and optionally render an interactive diff HTML | `basePath` \| `base`, `headPath` \| `head`, `outputPath?`, `receiptPath?`, `quality?`, `repoRoot?` |
 
-**Supported diagram types:** 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `tree`, `class`, `timeline`, `waterfall`) plus `explainer` (`archify_validate` and `archify_render` HTML mode).
+**Supported diagram types:** 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `tree`, `class`, `timeline`, `waterfall`) plus `explainer` (`archify_validate`, `archify_render`, and `archify_finalize` HTML mode).
 
-*Note on `.pptx` and Viewer patches:* Editable `.pptx` decks are available via CLI (`story draft` → fill `intro`/`text` → `story pptx`) and the **`archify_story_pptx`** MCP tool — there is no `.pptx` button in the browser Viewer Export menu. Browser Viewer `.patch.json` files are browser-overlay-only (**Apply patch**), distinct from CLI `build --patch`.
+*Note on `.pptx` and Direct Edit persistence:* Editable `.pptx` decks are available via CLI (`story draft` → fill `intro`/`text` → `story pptx`) and the **`archify_story_pptx`** MCP tool — there is no `.pptx` button in the browser Viewer Export menu. In `v3.5.0`, Viewer Direct Edit (`Shift+E`) saves standalone HTML directly via **Save** (`Ctrl`/`⌘` + `S`, replacing earlier browser `.patch.json` / **Apply patch** controls). CLI `build --patch` writes `candidate.json` (plus facts/evidence) into a new build directory without modifying existing source JSON.
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
