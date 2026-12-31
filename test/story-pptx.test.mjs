@@ -89,6 +89,28 @@ const texts = node => all(node, 'a:t').map(t => t.text);
 const shapeFor = (slide, text) => all(slide, 'p:sp').find(shape => texts(shape).includes(text));
 const stroke = shape => all(shape, 'a:ln')[0];
 const color = shape => all(shape, 'a:srgbClr')[0].attrs.val;
+const LINE_END_TYPES = new Set(['none', 'triangle', 'stealth', 'diamond', 'oval', 'arrow']);
+const LINE_END_SIZES = new Set(['sm', 'med', 'lg']);
+
+function assertGroupTransform(root, label) {
+  const grpSpPr = all(root, 'p:grpSpPr');
+  assert.ok(grpSpPr.length > 0, `${label} must include p:grpSpPr`);
+  for (const group of grpSpPr) {
+    const xfrm = group.children.find(child => child.name === 'a:xfrm');
+    assert.ok(xfrm, `${label} p:grpSpPr must include a:xfrm`);
+    assert.deepEqual(xfrm.children.map(child => child.name), ['a:off', 'a:ext', 'a:chOff', 'a:chExt'], `${label} a:xfrm child order`);
+  }
+}
+
+function assertMasterClrMapping(root, label) {
+  const names = root.children.map(child => child.name);
+  const cSldIndex = names.indexOf('p:cSld');
+  const ovrIndex = names.indexOf('p:clrMapOvr');
+  assert.ok(cSldIndex >= 0 && ovrIndex === cSldIndex + 1, `${label} must place p:clrMapOvr right after p:cSld`);
+  assert.ok(root.children[ovrIndex].children.some(child => child.name === 'a:masterClrMapping'), `${label} must use a:masterClrMapping`);
+  const transitionIndex = names.indexOf('p:transition');
+  if (transitionIndex >= 0) assert.ok(ovrIndex < transitionIndex, `${label} must place p:clrMapOvr before p:transition`);
+}
 
 function checkDeck(bytes, count, { feedbackLinks = true } = {}) {
   const files = unzip(bytes);
@@ -143,15 +165,38 @@ function checkDeck(bytes, count, { feedbackLinks = true } = {}) {
     }
   }
   const presentation = parts.get('ppt/presentation.xml');
-  const { cx, cy } = all(presentation, 'p:sldSz')[0].attrs;
+  const { cx, cy, type: slideSizeType } = all(presentation, 'p:sldSz')[0].attrs;
   assert.equal(cx * 9, cy * 16);
+  assert.notEqual(slideSizeType, 'screen16x9', '13.333x7.5 widescreen slide size must not declare screen16x9');
+  const presChildren = presentation.children.map(child => child.name);
+  assert.ok(presChildren.indexOf('p:defaultTextStyle') > presChildren.indexOf('p:notesSz'), 'presentation.xml must include p:defaultTextStyle after p:notesSz');
+  assert.equal(overrides.get('ppt/tableStyles.xml'), mime + 'tableStyles+xml');
+  assert.equal(parts.get('ppt/tableStyles.xml')?.name, 'a:tblStyleLst');
+  assert.ok([...links.get('ppt/presentation.xml').values()].includes('ppt/tableStyles.xml'), 'presentation must link tableStyles.xml');
   const ids = all(presentation, 'p:sldId');
   assert.equal(ids.length, count);
   assert.equal(new Set(ids.map(node => node.attrs.id)).size, count);
-  assert.equal(parts.get('ppt/theme/theme1.xml').name, 'a:theme');
-  assert.equal(parts.get('ppt/slideMasters/slideMaster1.xml').name, 'p:sldMaster');
-  assert.equal(parts.get('ppt/slideLayouts/slideLayout1.xml').name, 'p:sldLayout');
-  assert.equal(parts.get('ppt/notesMasters/notesMaster1.xml').name, 'p:notesMaster');
+  const slideMaster = parts.get('ppt/slideMasters/slideMaster1.xml');
+  const slideLayout = parts.get('ppt/slideLayouts/slideLayout1.xml');
+  const notesMaster = parts.get('ppt/notesMasters/notesMaster1.xml');
+  assert.equal(slideMaster.name, 'p:sldMaster');
+  assert.equal(slideLayout.name, 'p:sldLayout');
+  assert.equal(notesMaster.name, 'p:notesMaster');
+  assert.deepEqual([...links.get('ppt/slideMasters/slideMaster1.xml').values()].filter(t => t.startsWith('ppt/theme/')), ['ppt/theme/theme1.xml']);
+  assert.deepEqual([...links.get('ppt/notesMasters/notesMaster1.xml').values()].filter(t => t.startsWith('ppt/theme/')), ['ppt/theme/theme2.xml']);
+  for (const themePath of ['ppt/theme/theme1.xml', 'ppt/theme/theme2.xml']) {
+    const themePart = parts.get(themePath);
+    assert.equal(themePart?.name, 'a:theme', themePath);
+    assert.deepEqual(themePart.children.map(child => child.name), ['a:themeElements', 'a:objectDefaults', 'a:extraClrSchemeLst'], themePath);
+  }
+  const masterChildren = slideMaster.children.map(child => child.name);
+  const txStylesIndex = masterChildren.indexOf('p:txStyles');
+  assert.ok(txStylesIndex > masterChildren.indexOf('p:sldLayoutIdLst'), 'slideMaster1.xml must include p:txStyles after p:sldLayoutIdLst');
+  assert.deepEqual(slideMaster.children[txStylesIndex].children.map(child => child.name), ['p:titleStyle', 'p:bodyStyle', 'p:otherStyle']);
+  assertGroupTransform(slideMaster, 'slideMaster1.xml');
+  assertMasterClrMapping(slideLayout, 'slideLayout1.xml');
+  assertGroupTransform(slideLayout, 'slideLayout1.xml');
+  assertGroupTransform(notesMaster, 'notesMaster1.xml');
   return ids.map(({ attrs }, i) => {
     const slidePath = `ppt/slides/slide${i + 1}.xml`;
     const notesPath = `ppt/notesSlides/notesSlide${i + 1}.xml`;
@@ -163,6 +208,15 @@ function checkDeck(bytes, count, { feedbackLinks = true } = {}) {
     const slide = parts.get(slidePath), notes = parts.get(notesPath);
     assert.equal(slide.name, 'p:sld');
     assert.equal(notes.name, 'p:notes');
+    assertMasterClrMapping(slide, slidePath);
+    assertGroupTransform(slide, slidePath);
+    assertMasterClrMapping(notes, notesPath);
+    assertGroupTransform(notes, notesPath);
+    for (const tailEnd of all(slide, 'a:tailEnd')) {
+      assert.ok(LINE_END_TYPES.has(tailEnd.attrs.type), `${slidePath} invalid a:tailEnd type "${tailEnd.attrs.type}"`);
+      if (tailEnd.attrs.w !== undefined) assert.ok(LINE_END_SIZES.has(tailEnd.attrs.w), `${slidePath} invalid a:tailEnd w "${tailEnd.attrs.w}"`);
+      if (tailEnd.attrs.len !== undefined) assert.ok(LINE_END_SIZES.has(tailEnd.attrs.len), `${slidePath} invalid a:tailEnd len "${tailEnd.attrs.len}"`);
+    }
     const body = all(notes, 'p:sp').find(sp => all(sp, 'p:ph').some(ph => ph.attrs.type === 'body'));
     assert.ok(body, 'notes belong to the speaker notes placeholder');
     assert.equal(all(slide, 'p:pic').length, 0);
@@ -219,7 +273,9 @@ test('each Story shot becomes a deterministic editable slide with full notes in 
       }
       const lines = all(slide, 'p:cxnSp');
       assert.equal(lines.length, main.edges.reduce((n, edge) => n + edge.points.length - 1, 0));
-      assert.equal(all(slide, 'a:tailEnd').length, facts.edges.length, 'only one arrow per routed edge');
+      const arrows = all(slide, 'a:tailEnd');
+      assert.equal(arrows.length, facts.edges.length, 'only one arrow per routed edge');
+      assert.ok(arrows.every(end => end.attrs.type === 'triangle' && end.attrs.w === 'med' && end.attrs.len === 'med'));
       assert.ok(lines.every(line => all(line, 'a:prstGeom')[0]?.attrs.prst === 'line'));
     }
     const { slide, notes, xml } = deck[1];
@@ -420,6 +476,12 @@ test('class members survive and the reversed realization bus points to the inter
     assert.equal(color(triangle), color(all(slide, 'p:bg')[0]));
     const segments = all(slide, 'p:cxnSp').filter(sp => all(sp, 'p:cNvPr')[0].attrs.name === 'Edge card_implements');
     assert.ok(segments.length && segments.every(sp => all(sp, 'a:prstDash').length));
+    for (const edgeName of ['Edge uses_gateway', 'Edge creates_order']) {
+      const depSegments = all(slide, 'p:cxnSp').filter(sp => all(sp, 'p:cNvPr')[0].attrs.name === edgeName);
+      const depEnds = depSegments.flatMap(sp => all(sp, 'a:tailEnd'));
+      assert.equal(depEnds.length, 1, `${edgeName} should have one open arrow`);
+      assert.deepEqual(depEnds[0].attrs, { type: 'arrow', w: 'med', len: 'med' }, `${edgeName} must preserve open arrow`);
+    }
     if (slide === draft) continue;
     const target = shapeFor(slide, 'PaymentGateway');
     const y = sp => +all(sp, 'a:off')[0].attrs.y;
