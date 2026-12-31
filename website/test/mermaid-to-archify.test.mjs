@@ -1303,6 +1303,17 @@ test('regression: timeline ignores prototype keys in MONTH_INDEX and preserves H
   assert.equal(inlineClock.diagram.events[0].title, 'Event with 12:34 time');
   assert.equal(inlineClock.diagram.events[1].title, 'Follow-up');
   assertSchemaValid(validateTimelineSchema, inlineClock.diagram, 'timeline-inline-clock');
+
+  const compactDate = parseMermaidToArchify('timeline\n  2026-03-01 : Draft\n  2026-03-02: Launch\n  : Follow-up');
+  assert.equal(compactDate.ok, true);
+  assert.equal(compactDate.stats.events, 3);
+  assert.deepEqual(compactDate.diagram.events.map((event) => event.at), [
+    '2026-03-01',
+    '2026-03-02',
+    '2026-03-02',
+  ]);
+  assert.deepEqual(compactDate.diagram.events.map((event) => event.title), ['Draft', 'Launch', 'Follow-up']);
+  assertSchemaValid(validateTimelineSchema, compactDate.diagram, 'timeline-compact-date-separator');
 });
 
 test('regression: classDiagram deduplicates attributes and converts interface realization of explicit class/abstract', () => {
