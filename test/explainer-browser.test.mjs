@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import vm from 'node:vm';
 import { runBrowserCheck } from '../archify/bin/visual-check.mjs';
 import { forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
 import { checkExplainerHtml } from '../archify/explainer/check.mjs';
@@ -48,6 +49,40 @@ test('packaged image export traverses the root and preserves retained SVG geomet
  assert.match(retainedGeometry,/value && \(force \|\| value !== initial\)/);
  assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
  assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
+});
+test('mock CDP radio traversal safely evaluates special-character group names',async()=>{
+ const name='group"\'\\';
+ const radios=['0','1'].map(qaKey=>({dataset:{qaKey,qaPath:`input:nth-of-type(${Number(qaKey)+1})`},textContent:`Choice ${qaKey}`,type:'radio',name,tabIndex:0,id:'',tagName:'INPUT',getAttribute(attribute){return attribute==='aria-label'?this.textContent:null;},closest(){return null;}}));
+ let active=-1,tabbed=false,arrowRights=0;
+ const body={offsetHeight:1,dataset:{},blur(){active=-1;}};
+ const documentElement={};
+ const document={body,documentElement,fonts:{status:'loaded'},activeElement:body,querySelector(){return null;},querySelectorAll(selector){
+  if(selector==='input[type=radio][data-qa-key]'||selector==='[data-qa-key]')return radios;
+  throw new Error(`Unexpected selector: ${selector}`);
+ }};
+ const context=vm.createContext({document,window:{scrollTo(){}}});
+ const expressions=[];
+ const browser={sessionPromise:Promise.resolve('mock-session'),cdp:{subscribe(){return()=>{};},waitFor:async()=>({}),async send(method,params){
+  if(method==='Runtime.evaluate') {
+   expressions.push(params.expression);
+   if(params.expression.includes('public-html-qa-v2'))return {result:{value:{controlCount:radios.length}}};
+   try {return {result:{value:structuredClone(vm.runInContext(params.expression,context))}};}
+   catch(error){return {exceptionDetails:{exception:{description:error.message}}};}
+  }
+  if(method==='Input.dispatchKeyEvent'&&params.type==='keyDown') {
+   if(params.key==='Tab'){active=active===-1&&!tabbed?0:-1;tabbed=true;}
+   if(params.key==='ArrowRight'){arrowRights++;if(active!==-1)active=(active+1)%radios.length;}
+   document.activeElement=active===-1?body:radios[active];
+  }
+  return {};
+ }}};
+ const measured=await inspectPublicHtml(browser,{artifactPath:artifact('radio-special-name','<!doctype html><title>mock CDP</title>'),width:1280});
+ assert.deepEqual(measured.keyboardTraversal,{count:2,reached:2,missing:[],ok:true,steps:1,unkeyedStops:0,stopReason:'all-reached'});
+ assert.deepEqual(measured.consoleErrors,[]);
+ assert.equal(arrowRights,2,'ArrowRight reaches both radio siblings');
+ const siblingCount=expressions.find(expression=>expression.includes('input[type=radio][data-qa-key]'));
+ assert.ok(siblingCount?.includes(`.filter(e=>e.name===${JSON.stringify(name)})`));
+ assert.ok(!siblingCount.includes('[name='),'the raw name is not interpolated into a CSS selector');
 });
 async function formalReader(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
