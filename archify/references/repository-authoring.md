@@ -16,7 +16,7 @@ fact has supporting source evidence.
 
 ## Compact graphs
 
-Use a compact graph patch with `build --session … --patch` for Architecture, Workflow, Sequence, Lifecycle and Dataflow. Write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Supply edge IDs when you need stable relationship IDs.
+Use a compact graph patch with `build --session … --patch` for Architecture, Workflow, Sequence, Lifecycle and Dataflow. Write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Give an edge a distinct `id` to reference it in `coverage` or keep its ID stable across edits. Build generates missing edge IDs from content.
 
 In a compact Architecture patch without `layout`, supply integer `row` and `col` on every component (without `pos` or `meta.viewBox`) so the compiler supplies `{ "mode": "grid" }`, matching native authoring (`boundaries`, distinct `icon` values and `tone` pass through unchanged). In a compact Workflow v2 patch without `layout`, give each node a `lane` and integer `col` (0–5). If you include phases, specify `fromCol` and `toCol`. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments. For full native JSON passed directly to `finalize`, follow [Author from evidence](#author-from-evidence).
 
@@ -38,7 +38,7 @@ Compact graphs preserve `cards`, `detail` and Sequence `activations`. In this ex
   "connections": [
     {"from":"client","to":"api","label":"HTTPS","variant":"emphasis","citations":["E1:8"]},
     {"from":"api","to":"store","label":"ID present → insert","variant":"emphasis","detail":"The API passes the validated ID to the SQL insert.","citations":["E2:3-5","E6:14"]},
-    {"from":"api","to":"client","label":"Reject missing ID","detail":"The API returns an error before calling the store.","citations":["E2:3"]}
+    {"id":"reject","from":"api","to":"client","label":"Reject missing ID","detail":"The API returns an error before calling the store.","citations":["E2:3"]}
   ],
   "cards": [
     {"dot":"amber","title":"Retry after rejection","items":["Supply the missing ID first. Repeating the same request cannot create the order."]}
@@ -46,7 +46,7 @@ Compact graphs preserve `cards`, `detail` and Sequence `activations`. In this ex
 }
 ```
 
-Record your review in an optional top-level `coverage` object. Map each Q to delivered node or relationship IDs, an exclusion reason or an unresolved question, e.g. `{"Q1":["api","store"],"Q2":{"excluded":"Outside this checkout"},"Q3":{"unresolved":"Caller unavailable"}}`. Build checks those IDs and reports `briefCoverage` in the summary and ledger. Without decisions, every clause is marked unresolved. These are author judgments. Verify each requested clause before handoff. A successful build verifies cited locations and supported symbol checks. It cannot prove execution or completeness. Report exclusions and unresolved questions even when the artifact passes.
+Record your review in an optional top-level `coverage` object. Map each Q to delivered node or relationship IDs, an exclusion reason or an unresolved question, e.g. `{"Q1":["api","reject"],"Q2":{"excluded":"Outside this checkout"},"Q3":{"unresolved":"Caller unavailable"}}`. Build checks those IDs and reports `briefCoverage` in the summary and ledger. Without decisions, every clause is marked unresolved. These are author judgments. Verify each requested clause before handoff. A successful build verifies cited locations and supported symbol checks. It cannot prove execution or completeness. Report exclusions and unresolved questions even when the artifact passes.
 
 ## Extracted inventories
 

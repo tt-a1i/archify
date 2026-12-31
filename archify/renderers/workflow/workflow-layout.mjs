@@ -309,10 +309,17 @@ export function workflowCraftCardRows(node) {
         const font = row === rows.tag ? WORKFLOW_CRAFT_FONTS.tagPreferred : WORKFLOW_CRAFT_FONTS.sublabelPreferred;
         const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
         if (cjk) cardWords ??= new Intl.Segmenter('und', { granularity: 'word' });
-        const parts = balancedLines(row.text, row.limit, font, cjk ? cardWords : undefined);
+        const words = cjk ? cardWords : undefined;
+        const minimum = row === rows.tag ? WORKFLOW_CRAFT_FONTS.tagMinimum : WORKFLOW_CRAFT_FONTS.sublabelMinimum;
+        let parts = balancedLines(row.text, row.limit, font, words);
+        // Try a two-line fit before rejecting text that overflows even
+        // at the minimum. An extra baseline can cover a drilldown mark.
+        if (row.length && parts.length > 2 && !layout.drilldowns.length) {
+          parts = balancedLines(row.text, row.limit, minimum, words);
+        }
         if (parts.length === 2) {
           const fittedFont = Math.max(
-            row === rows.tag ? WORKFLOW_CRAFT_FONTS.tagMinimum : WORKFLOW_CRAFT_FONTS.sublabelMinimum,
+            minimum,
             Math.floor(Math.min(font, ...parts.map(part => row.limit / cardTextWidth(part, 1))) * 10) / 10,
           );
           const advance = Math.max(...parts.map(part => cardTextWidth(part, fittedFont)));

@@ -29,13 +29,21 @@ function indexLines(sourcePath, content, classify) {
   const syntax = classify && COMMENT_SYNTAX.find(([pattern]) => pattern.test(base))?.[1];
   if (!syntax) return { lines, commentOnly: () => false };
   const rust = /\.rs$/i.test(base);
+  // Match a raw prefix at a token boundary, not an identifier or a literal suffix.
+  const rawString = rust && /(?<![\p{ID_Continue}"'])[bc]?r(#*)"/uy;
   const javascript = /\.[cm]?[jt]sx?$/i.test(base);
   const [open, close] = syntax.block ?? [];
   const lastCode = new Uint32Array(lines.length + 1);
   let depth = 0;
   let quote = null;
+  let rawEnd = null;
   for (const [index, line] of lines.entries()) {
-    let code = Boolean(quote);
+    let code = Boolean((quote || rawEnd) && (!rust || /\S/.test(line)));
+    // A Rust script may start with an interpreter path containing quotes.
+    if (rust && index === 0 && /^#!\s*\/[^/*]/.test(line)) {
+      lastCode[1] = 1;
+      continue;
+    }
     let canStartRegex = true;
     for (let i = 0; i < line.length;) {
       const ch = line[i];
@@ -47,6 +55,13 @@ function indexLines(sourcePath, content, classify) {
           depth++;
           i += open.length;
         } else i++;
+        continue;
+      }
+      if (rawEnd) {
+        const end = line.indexOf(rawEnd, i);
+        if (end < 0) break;
+        i = end + rawEnd.length;
+        rawEnd = null;
         continue;
       }
       if (quote) {
@@ -63,6 +78,17 @@ function indexLines(sourcePath, content, classify) {
       }
       if (syntax.line.some(prefix => line.startsWith(prefix, i))) break;
       code = true;
+      // Rust r"..." and r#"..."# (also br and cr) close on a matching
+      // delimiter, even across lines. Backslashes do not escape quotes.
+      if (rawString && (ch === 'r' || ch === 'b' || ch === 'c')) {
+        rawString.lastIndex = i;
+        const start = rawString.exec(line);
+        if (start) {
+          rawEnd = '"' + start[1];
+          i = rawString.lastIndex;
+          continue;
+        }
+      }
       const singleQuote = ch === "'" && (!rust || line[i + 2] === "'" || line[i + 1] === '\\');
       if (syntax.strings && (ch === '"' || ch === "`" || singleQuote)) {
         quote = ch;
@@ -86,7 +112,7 @@ function indexLines(sourcePath, content, classify) {
       }
       i++;
     }
-    if (quote !== "`" || !javascript) quote = null;
+    if (!(javascript && quote === "`") && !(rust && quote === '"')) quote = null;
     lastCode[index + 1] = code ? index + 1 : lastCode[index];
   }
   return {
@@ -113,10 +139,22 @@ function evidenceFailure(code, message, { subject = {}, evidence = {}, supported
 // Derivation, verification (including batch reads) and publication must see
 // the same original objects under the caller's Git environment policy.
 export function spawnRepositoryGit(repoRoot, args, { gitEnv = process.env, maxBuffer = MAX_SOURCE_BYTES, encoding, input } = {}) {
-  return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+  return spawnSync('git', [
+    '--no-replace-objects',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'core.hooksPath=',
+    '-C', repoRoot,
+    ...args,
+  ], {
     encoding, input, maxBuffer, timeout: 60_000, windowsHide: true,
     // Older Git may ignore NO_LAZY_FETCH; no transport is needed for local reads.
-    env: { ...gitEnv, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      ...gitEnv,
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      NoDefaultCurrentDirectoryInExePath: '1',
+    },
   });
 }
 
