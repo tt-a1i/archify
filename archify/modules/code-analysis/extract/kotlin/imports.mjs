@@ -15,7 +15,7 @@
 // through the owner type or the package member index. Objects are both types
 // and values, so constructor-candidate references resolve through the same
 // classifier index.
-import { mayDeclare } from '../shared/jvm-names.mjs';
+import { mayDeclare } from '../shared/files.mjs';
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
@@ -107,7 +107,8 @@ export function resolveImports(described, sourceSetVisible = () => true, unparse
     const inPackage = part => [unit.packageName, part].filter(Boolean).join('.');
     if (name === first) {
       const samePackage = lookup(inPackage(first));
-      if (samePackage.length) return samePackage;
+      // One private to another file does not hide an imported classifier.
+      if (visibleCandidates(unit, samePackage).length) return samePackage;
     } else {
       // Qualified: navigate nested classifiers through the package type, or
       // treat the whole name as a fully qualified path.
@@ -116,8 +117,8 @@ export function resolveImports(described, sourceSetVisible = () => true, unparse
       if (index.has(inPackage(name))) return lookup(inPackage(name));
     }
 
-    if (mayDeclare(unparsed, unit.packageName, first) || mayNest(unit, ref, first)) return [];
-    const starred = starImported(unit, first);
+    // A name that something closer may supply is not a star import's to bind.
+    const starred = mayDeclare(unparsed, unit.packageName, first) || mayNest(unit, ref, first) ? [] : starImported(unit, first);
     if (starred.length) return starred.length === 1 ? lookup(starred[0] + name.slice(first.length)) : [];
     if (name !== first) {
       // A fully qualified path whose first segment opens a project package

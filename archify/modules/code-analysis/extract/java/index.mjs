@@ -1,12 +1,11 @@
 import path from 'node:path';
 import { projectScope } from './projects.mjs';
-import { listFiles } from '../shared/files.mjs';
+import { listFiles, unparsedTypeNames } from '../shared/files.mjs';
 import { describeRepository } from '../shared/git.mjs';
 import { parseSources, PARSER, isJavaSource } from './parse.mjs';
 import { resolveImports, describeUnit } from './imports.mjs';
 import { collectFunctionsAndCalls, resolveQualifiedCalls, CALL_MODEL } from './calls.mjs';
 import { enrichCallsWithJdk } from './semantic.mjs';
-import { unparsedTypeNames } from '../shared/jvm-names.mjs';
 import { fail } from '../shared/diagnostics.mjs';
 
 export const id = 'java';

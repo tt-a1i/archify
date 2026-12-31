@@ -1,11 +1,10 @@
 import { projectScope } from './projects.mjs';
-import { listFiles } from '../shared/files.mjs';
+import { listFiles, unparsedTypeNames } from '../shared/files.mjs';
 import { describeRepository } from '../shared/git.mjs';
 import { parseSources, PARSER, isKotlinSource } from './parse.mjs';
 import { describeUnit } from './describe.mjs';
 import { resolveImports } from './imports.mjs';
 import { measureFunctions } from './functions.mjs';
-import { unparsedTypeNames } from '../shared/jvm-names.mjs';
 import { collectCalls, CALL_MODEL } from './calls.mjs';
 
 export const id = 'kotlin';

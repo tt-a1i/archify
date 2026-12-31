@@ -257,3 +257,47 @@ test('kotlin: a module cycle through star imports is reported', t => {
   const { diagnostics } = evaluateGraph(buildGraph(facts, config()), config(), facts);
   assert.ok(diagnostics.some(finding => finding.code === 'coupling/cycle'));
 });
+
+test('kotlin: a class with an unanalyzed superclass still resolves fully qualified names', t => {
+  const root = fixture(t, {
+    'b/Foo.kt': 'package com.b\nclass Foo',
+    'a/Plain.kt': 'package com.a\nclass Plain : Activity() { val x: com.b.Foo? = null }',
+    'a/Star.kt': 'package com.a\nimport com.b.*\nclass Star : Activity() { val x: com.b.Foo? = null; val y: Foo? = null }',
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  const find = (from, specifier) => imports.find(i => i.from === from && i.specifier === specifier);
+  assert.equal(find('a/Plain.kt', 'com.b.Foo').to, 'b/Foo.kt');
+  assert.equal(find('a/Star.kt', 'com.b.Foo').to, 'b/Foo.kt');
+  assert.equal(find('a/Star.kt', 'Foo').resolved, false, 'the superclass may supply Foo');
+});
+
+test('kotlin: only the superclass itself decides whether a star import may bind', t => {
+  // Each expectation was checked with kotlinc.
+  const use = body => `package u\nimport p.*\n${body}`;
+  const root = fixture(t, {
+    'p/T.kt': 'package p\nclass T\nclass State',
+    'u/Base.kt': 'package u\nannotation class Ann\nopen class Base\nopen class Plain<A>\nopen class Host { companion object Factory { class T } }',
+    'u/Secondary.kt': use('class Secondary() : Base() { constructor(x: Int) : this()\n val field: T? = null }'),
+    'u/Argument.kt': use('class Argument : Plain<String> { constructor() : super()\n val field: T? = null }'),
+    'u/Annotated.kt': use('class Annotated : @Ann Thread() { val field: State? = null }'),
+    'u/Companion.kt': use('class Companion : Host() { val field: T? = null }'),
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  const bound = file => imports.some(i => i.from === `u/${file}` && i.to === 'p/T.kt');
+  assert.equal(bound('Secondary.kt'), true, 'a constructor parameter type is not a superclass');
+  assert.equal(bound('Argument.kt'), true, 'a type argument is not a superclass');
+  assert.equal(bound('Annotated.kt'), false, 'an annotated superclass may supply State');
+  assert.equal(bound('Companion.kt'), true, 'a superclass companion does not pass its nested classes on');
+});
+
+test('kotlin: a private same-package classifier does not hide a star import', t => {
+  const root = fixture(t, {
+    'b/Foo.kt': 'package com.b\nclass Foo',
+    'a/Hidden.kt': 'package com.a\nprivate class Foo {}\nprivate class Bar {}',
+    'a/Use.kt': 'package com.a\nimport com.b.*\nclass Use(val foo: Foo, val bar: Bar)',
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'kotlin', config: config() });
+  const find = specifier => imports.find(i => i.from === 'a/Use.kt' && i.specifier === specifier);
+  assert.equal(find('Foo').to, 'b/Foo.kt');
+  assert.equal(find('Bar').resolved, false);
+});

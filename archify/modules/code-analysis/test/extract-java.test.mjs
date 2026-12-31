@@ -348,6 +348,38 @@ test('java: a same-package file that did not parse keeps on-demand names unresol
   assert.equal(find('V').to, 'p/V.java');
 });
 
+test('java: comments do not hide what a file that did not parse declares', t => {
+  const root = fixture(t, {
+    'p/T.java': 'package p; public class T {}', 'p/V.java': 'package p; public class V {}',
+    'u/Broken.java': 'package u; class /* c */ T { void broken( }',
+    'v/Broken.java': 'package u /* c */ .sub; class V { String s = "/*"; void broken( }',
+    'u/Use.java': 'package u; import p.*; class Use { T guarded; V free; }',
+    'v/Use.java': 'package u.sub; import p.*; class Use { V guarded; T free; }',
+  });
+  const { facts: { imports, parse_errors } } = extractFacts(root, { language: 'java', config: config() });
+  assert.deepEqual(parse_errors.map(error => error.path), ['u/Broken.java', 'v/Broken.java']);
+  const find = (from, specifier) => imports.find(i => i.from === from && i.specifier === specifier);
+  assert.equal(find('u/Use.java', 'T').resolved, false);
+  assert.equal(find('u/Use.java', 'V').to, 'p/V.java');
+  assert.equal(find('v/Use.java', 'V').resolved, false);
+  assert.equal(find('v/Use.java', 'T').to, 'p/T.java');
+});
+
+test('java: a test-only type does not make a main on-demand import ambiguous', t => {
+  const root = fixture(t, {
+    'pom.xml': '<project/>',
+    'src/main/java/b/Foo.java': 'package b; public class Foo {}',
+    'src/main/java/c/Marker.java': 'package c; public class Marker {}',
+    'src/test/java/c/Foo.java': 'package c; public class Foo {}',
+    'src/main/java/u/Use.java': 'package u; import b.*; import c.*; class Use { Foo field; Marker marker; }',
+    'src/test/java/u/Both.java': 'package u; import b.*; import c.*; class Both { Foo field; }',
+  });
+  const { facts: { imports } } = extractFacts(root, { language: 'java', config: config() });
+  const find = from => imports.find(i => i.from.endsWith(from) && i.specifier === 'Foo');
+  assert.equal(find('Use.java').to, 'src/main/java/b/Foo.java');
+  assert.equal(find('Both.java').resolved, false, 'test code sees both');
+});
+
 test('java: a module cycle through on-demand imports is reported', t => {
   const root = fixture(t, {
     'model/User.java': 'package model; import service.*; public class User { UserService service; }',

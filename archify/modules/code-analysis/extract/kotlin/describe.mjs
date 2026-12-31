@@ -123,7 +123,7 @@ export function describeUnit(unit) {
         startOffset: decl.declStart?.startOffset ?? decl.startOffset,
         endOffset: decl.declEnd?.endOffset ?? decl.endOffset,
         supertypeOffsets: new Set(supertypes.map(ref => ref.startOffset)),
-        superclasses: supertypes.filter(ref => ref.constructed || secondary),
+        superclasses: supertypes.filter(ref => ref.supertypeHead && (ref.constructed || secondary)),
       });
       for (const ref of decl.typeBounds || []) addReference(ref);
       for (const ref of decl.annotations || []) addReference(ref);

@@ -1,5 +1,5 @@
 import { children, descendants, TYPE_DECLARATIONS, typeName } from './parse.mjs';
-import { mayDeclare } from '../shared/jvm-names.mjs';
+import { mayDeclare } from '../shared/files.mjs';
 const TYPE_REFERENCES = new Set(['classType', 'unannClassType', 'typeName']);
 // Types declared in any block are local (JLS 14.3), including interface method
 // bodies and switch-rule blocks inside field initializers.
@@ -147,7 +147,7 @@ export function resolveImports(units, sourceSetVisible = () => true, unparsed = 
     for (const supertype of type.supertypes) {
       // A supertype name is bound in the scope of its declaration header.
       const unit = unitOf.get(type.file);
-      const targets = referenceTargets(unit, supertype, supertype.name, index, lookup, inheritedMembers, unparsed);
+      const targets = referenceTargets(unit, supertype, supertype.name, index, lookup, inheritedMembers, unparsed, sourceSetVisible);
       if (targets.length !== 1) {
         const jdk = targets.length ? null : jdkSupertype(unit, supertype);
         if (jdk) for (const name of JDK_MEMBERS.get(jdk)) inherit(name, false);
@@ -245,7 +245,7 @@ export function resolveImports(units, sourceSetVisible = () => true, unparsed = 
       const key = `${ref.startOffset}:${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const candidates = referenceTargets(unit, ref, name, index, lookup, inheritedMembers, unparsed);
+      const candidates = referenceTargets(unit, ref, name, index, lookup, inheritedMembers, unparsed, sourceSetVisible);
       add(unit, name, ref.line, candidates, candidates === INHERITED ? 'unknown' : referenceReason(unit, name));
     }
   }
@@ -256,7 +256,7 @@ export function resolveImports(units, sourceSetVisible = () => true, unparsed = 
   for (const { reason } of entries) if (reason) unresolved[reason] += 1;
   return { imports: entries.map(entry => entry.record), unresolved,
     resolveType: (unit, reference) => {
-      const candidates = referenceTargets(unit, reference, reference.name, index, lookup, inheritedMembers, unparsed);
+      const candidates = referenceTargets(unit, reference, reference.name, index, lookup, inheritedMembers, unparsed, sourceSetVisible);
       return visibleCandidates(unit, candidates);
     },
     qualifierAncestry: (unit, reference, first) => {
@@ -279,7 +279,7 @@ function enclosingTypes(unit, node) {
 
 // `index` decides which declaration binds a name; `lookup` decides whether
 // that binding is certain enough to become an edge.
-function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unparsed) {
+function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unparsed, sourceSetVisible) {
   if (node.uncertain) return [];
   const first = name.split('.')[0];
   if (unit.shadowed.has(first)) return [];
@@ -298,7 +298,7 @@ function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unp
   const header = unit.types.find(type => type.implementsRange?.startOffset <= node.startOffset
     && type.implementsRange.endOffset >= node.endOffset);
   if (header?.classSuperclass) {
-    const bases = referenceTargets(unit, header.classSuperclass, header.classSuperclass.name, index, lookup, inheritedMembers, unparsed);
+    const bases = referenceTargets(unit, header.classSuperclass, header.classSuperclass.name, index, lookup, inheritedMembers, unparsed, sourceSetVisible);
     if (bases.length === 1) {
       const base = inheritedMembers(bases[0]);
       if (base.complete) {
@@ -353,7 +353,7 @@ function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unp
   // A type imported on demand comes last, and obscures a package of the same
   // name (JLS 6.4.1, 6.5.2).
   if (mayDeclare(unparsed, unit.packageName, first)) return [];
-  const onDemand = onDemandTypes(unit, first, index);
+  const onDemand = onDemandTypes(unit, first, index, sourceSetVisible);
   if (onDemand.length) return onDemand.length === 1 ? lookup(onDemand[0] + name.slice(first.length)) : [];
   return name.includes('.') ? lookup(name) : [];
 }
@@ -362,8 +362,9 @@ function referenceTargets(unit, node, name, index, lookup, inheritedMembers, unp
 // name. No classpath is needed to trust a single match: if another on-demand
 // import, or java.lang, supplied the name too, the reference would be ambiguous
 // and not compile (JLS 6.5.5.1). Inaccessible types are not imported.
-function onDemandTypes(unit, first, index) {
-  const accessible = type => type.public || (!type.private && type.packageName === unit.packageName);
+function onDemandTypes(unit, first, index, sourceSetVisible) {
+  const accessible = type => (type.public || (!type.private && type.packageName === unit.packageName))
+    && sourceSetVisible(unit.file, type.file);
   const names = unit.imports.filter(i => i.wildcard
     && (!i.isStatic || index.get(i.name)?.some(owner => owner.staticTypes.has(first)))).map(i => `${i.name}.${first}`);
   return [...new Set(names)].filter(name => index.get(name)?.some(accessible));
