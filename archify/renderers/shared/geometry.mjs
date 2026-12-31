@@ -27,21 +27,20 @@ export function isFinitePoint(...coords) {
 export const NUMERIC_CLEARANCE_PX = 0.0001;
 
 export function rectsOverlap(a, b, gap = 0) {
-  // Non-finite geometry means "unknown", not "overlapping". Every comparison
-  // below is false for NaN, so without this guard the negation reports a
-  // collision for every pair. Callers surface non-finite pos/size through their
-  // own diagnostic; reporting it again as an overlap buries that message under
-  // one bogus separation hint per pair.
-  if (!(Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.width) && Number.isFinite(a.height)
-    && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.width) && Number.isFinite(b.height))) {
-    return false;
-  }
-  return !(
+  const overlaps = !(
     a.x + a.width + gap <= b.x + NUMERIC_CLEARANCE_PX ||
     b.x + b.width + gap <= a.x + NUMERIC_CLEARANCE_PX ||
     a.y + a.height + gap <= b.y + NUMERIC_CLEARANCE_PX ||
     b.y + b.height + gap <= a.y + NUMERIC_CLEARANCE_PX
   );
+  if (!overlaps) return false;
+  // Non-finite geometry means "unknown", not "overlapping". Every comparison
+  // above is false for NaN, so without this guard the negation reports a
+  // collision for every pair. Callers surface non-finite pos/size through their
+  // own diagnostic; reporting it again as an overlap buries that message under
+  // one bogus separation hint per pair.
+  return Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.width) && Number.isFinite(a.height)
+    && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.width) && Number.isFinite(b.height);
 }
 
 export function segmentIntersectsRect(segment, rect, gap = 0) {

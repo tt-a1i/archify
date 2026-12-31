@@ -68,10 +68,74 @@ function pointAt(segment, t) {
   return interpolate(interpolate(segment.start, segment.control, t), interpolate(segment.control, segment.end, t), t);
 }
 
+function quadraticRoots(a, b, c, includeTouches = true) {
+  const norm = Math.abs(a) + Math.abs(b) + Math.abs(c);
+  if (!norm) return [];
+  const c0 = a / norm;
+  const c1 = b / norm;
+  const c2 = c / norm;
+  if (Math.abs(c2) <= ROUND_OFF) {
+    if (Math.abs(c1) <= ROUND_OFF) return [];
+    const root = -c0 / c1;
+    return inUnit(root) ? [[Math.max(0, Math.min(1, root)), true]] : [];
+  }
+  const disc = c1 * c1 - 4 * c2 * c0;
+  if (disc < -ROUND_OFF) return [];
+  if (disc <= ROUND_OFF) {
+    const root = -c1 / (2 * c2);
+    if (!inUnit(root)) return [];
+    const clamped = Math.max(0, Math.min(1, root));
+    if (includeTouches || clamped === 0 || clamped === 1) return [[clamped, false]];
+    return [];
+  }
+  const sqrtDisc = Math.sqrt(disc);
+  const q = -0.5 * (c1 + (c1 < 0 ? -sqrtDisc : sqrtDisc));
+  const r1 = q / c2;
+  const r2 = q !== 0 ? c0 / q : 0;
+  const roots = [];
+  const first = r1 <= r2 ? r1 : r2;
+  const second = r1 <= r2 ? r2 : r1;
+  if (inUnit(first)) roots.push([Math.max(0, Math.min(1, first)), true]);
+  if (inUnit(second) && Math.abs(second - first) > ROUND_OFF) {
+    roots.push([Math.max(0, Math.min(1, second)), true]);
+  }
+  return roots;
+}
+
+function pushQuadraticCuts(cuts, a, b, c) {
+  const norm = Math.abs(a) + Math.abs(b) + Math.abs(c);
+  if (!norm) return;
+  const c0 = a / norm;
+  const c1 = b / norm;
+  const c2 = c / norm;
+  if (Math.abs(c2) <= ROUND_OFF) {
+    if (Math.abs(c1) <= ROUND_OFF) return;
+    const root = -c0 / c1;
+    if (root > 0 && root < 1) cuts.push(root);
+    return;
+  }
+  const disc = c1 * c1 - 4 * c2 * c0;
+  if (disc < -ROUND_OFF) return;
+  if (disc <= ROUND_OFF) {
+    const root = -c1 / (2 * c2);
+    if (root > 0 && root < 1) cuts.push(root);
+    return;
+  }
+  const sqrtDisc = Math.sqrt(disc);
+  const q = -0.5 * (c1 + (c1 < 0 ? -sqrtDisc : sqrtDisc));
+  const r1 = q / c2;
+  const r2 = q !== 0 ? c0 / q : 0;
+  if (r1 > 0 && r1 < 1) cuts.push(r1);
+  if (r2 > 0 && r2 < 1 && Math.abs(r2 - r1) > ROUND_OFF) cuts.push(r2);
+}
+
 // Isolate real roots by partitioning at the derivative's extrema.
 // A degree-four polynomial has only a constant number of monotone intervals.
 // Endpoint roots still need the incoming and outgoing path directions below.
 function polynomialRoots(coefficients, consume, includeTouches = true) {
+  if (!consume && coefficients.length === 3) {
+    return quadraticRoots(coefficients[0], coefficients[1], coefficients[2], includeTouches);
+  }
   const norm = coefficients.reduce((sum, value) => sum + Math.abs(value), 0);
   if (!norm) return [];
   const terms = coefficients.map(value => value / norm);
@@ -81,6 +145,9 @@ function polynomialRoots(coefficients, consume, includeTouches = true) {
   if (terms.length === 2) {
     const root = -terms[0] / terms[1];
     return inUnit(root) ? [[Math.max(0, Math.min(1, root)), true]] : [];
+  }
+  if (!consume && terms.length === 3) {
+    return quadraticRoots(terms[0], terms[1], terms[2], includeTouches);
   }
 
   const derivative = terms.slice(1).map((value, index) => value * (index + 1));
@@ -190,59 +257,96 @@ export function drawnPathViolatesClearance(path, rect, clearance) {
 }
 
 export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infinity) {
-  if (bounds[0] - (rect.x + rect.width) > limit || rect.x - bounds[2] > limit
-      || bounds[1] - (rect.y + rect.height) > limit || rect.y - bounds[3] > limit) return Infinity;
-  const low = [rect.x, rect.y];
-  const high = [rect.x + rect.width, rect.y + rect.height];
-  const beyond = ([left, top, right, bottom], distance) =>
-    Math.max(low[0] - right, low[1] - bottom, left - high[0], top - high[1]) > distance;
+  const rx = rect.x;
+  const ry = rect.y;
+  const rr = rx + rect.width;
+  const rb = ry + rect.height;
+  if (bounds[0] - rr > limit || rx - bounds[2] > limit
+      || bounds[1] - rb > limit || ry - bounds[3] > limit) return Infinity;
   let nearest = Infinity;
-  for (const segment of segments) {
-    const cutoff = Math.min(nearest, limit);
-    if (beyond(segment.box, cutoff)) continue;
+  for (let s = 0; s < segments.length; s += 1) {
+    const segment = segments[s];
+    const cutoff = nearest < limit ? nearest : limit;
+    const sb = segment.box;
+    const bl = sb[0];
+    const bt = sb[1];
+    const br = sb[2];
+    const bb = sb[3];
+    if (rx - br > cutoff || ry - bb > cutoff || bl - rr > cutoff || bt - rb > cutoff) continue;
     if (!segment.control) {
-      nearest = Math.min(nearest, segmentRectClearanceWithin(segment, rect, cutoff));
+      const d = segmentRectClearanceWithin(segment, rect, cutoff);
+      if (Number.isNaN(d)) return d;
+      if (d < nearest) nearest = d;
     } else {
-      const [linear, quadratic] = curveTerms(segment);
+      const sx = segment.start[0];
+      const sy = segment.start[1];
+      const cx = segment.control[0];
+      const cy = segment.control[1];
+      const ex = segment.end[0];
+      const ey = segment.end[1];
+      const fx = cx - sx;
+      const fy = cy - sy;
+      const lx = 2 * fx;
+      const ly = 2 * fy;
+      const qx = ex - cx - fx;
+      const qy = ey - cy - fy;
       const cuts = [0, 1];
-      for (let axis = 0; axis < 2; axis++) {
-        for (const bound of [low[axis], high[axis]]) {
-          cuts.push(...polynomialRoots([segment.start[axis] - bound, linear[axis], quadratic[axis]])
-            .map(([t]) => t));
-        }
-      }
-      cuts.sort((a, b) => a - b);
-      const distanceAt = t => {
-        const firstX = segment.start[0] + (segment.control[0] - segment.start[0]) * t;
-        const firstY = segment.start[1] + (segment.control[1] - segment.start[1]) * t;
-        const secondX = segment.control[0] + (segment.end[0] - segment.control[0]) * t;
-        const secondY = segment.control[1] + (segment.end[1] - segment.control[1]) * t;
-        const x = firstX + (secondX - firstX) * t;
-        const y = firstY + (secondY - firstY) * t;
-        return Math.hypot(Math.max(0, low[0] - x, x - high[0]), Math.max(0, low[1] - y, y - high[1]));
-      };
+      if (bl <= rx + EPSILON && br >= rx - EPSILON) pushQuadraticCuts(cuts, sx - rx, lx, qx);
+      if (bl <= rr + EPSILON && br >= rr - EPSILON) pushQuadraticCuts(cuts, sx - rr, lx, qx);
+      if (bt <= ry + EPSILON && bb >= ry - EPSILON) pushQuadraticCuts(cuts, sy - ry, ly, qy);
+      if (bt <= rb + EPSILON && bb >= rb - EPSILON) pushQuadraticCuts(cuts, sy - rb, ly, qy);
+      if (cuts.length > 2) cuts.sort((a, b) => a - b);
       for (let index = 0; index < cuts.length; index++) {
         const start = cuts[index];
-        nearest = Math.min(nearest, distanceAt(start));
+        const x0 = sx + lx * start + qx * start * start;
+        const y0 = sy + ly * start + qy * start * start;
+        const d0 = Math.hypot(
+          Math.max(0, rx - x0, x0 - rr),
+          Math.max(0, ry - y0, y0 - rb),
+        );
+        if (Number.isNaN(d0)) return d0;
+        if (d0 < nearest) nearest = d0;
+        if (!nearest) return 0;
         const end = cuts[index + 1];
-        if (!(end > start) || !nearest) continue;
+        if (!(end > start)) continue;
         // Between rectangle-side intersections, the axes contributing to the
         // squared distance are fixed. Its extrema solve a cubic.
-        const derivative = [0, 0, 0, 0];
-        const midpoint = pointAt(segment, (start + end) / 2);
-        for (let axis = 0; axis < 2; axis++) {
-          const value = midpoint[axis];
-          if (value >= low[axis] && value <= high[axis]) continue;
-          const a = segment.start[axis] - (value < low[axis] ? low[axis] : high[axis]);
-          const b = linear[axis];
-          const c = quadratic[axis];
-          derivative[0] += a * b;
-          derivative[1] += b * b + 2 * a * c;
-          derivative[2] += 3 * b * c;
-          derivative[3] += 2 * c * c;
+        const mid = (start + end) * 0.5;
+        const mx = sx + lx * mid + qx * mid * mid;
+        const my = sy + ly * mid + qy * mid * mid;
+        let d0c = 0;
+        let d1c = 0;
+        let d2c = 0;
+        let d3c = 0;
+        if (mx < rx || mx > rr) {
+          const a = sx - (mx < rx ? rx : rr);
+          d0c += a * lx;
+          d1c += lx * lx + 2 * a * qx;
+          d2c += 3 * lx * qx;
+          d3c += 2 * qx * qx;
         }
-        for (const [t] of polynomialRoots(derivative)) {
-          if (t > start && t < end) nearest = Math.min(nearest, distanceAt(t));
+        if (my < ry || my > rb) {
+          const a = sy - (my < ry ? ry : rb);
+          d0c += a * ly;
+          d1c += ly * ly + 2 * a * qy;
+          d2c += 3 * ly * qy;
+          d3c += 2 * qy * qy;
+        }
+        if (d0c || d1c || d2c || d3c) {
+          const roots = polynomialRoots([d0c, d1c, d2c, d3c]);
+          for (let ri = 0; ri < roots.length; ri += 1) {
+            const t = roots[ri][0];
+            if (t > start && t < end) {
+              const xt = sx + lx * t + qx * t * t;
+              const yt = sy + ly * t + qy * t * t;
+              const dt = Math.hypot(
+                Math.max(0, rx - xt, xt - rr),
+                Math.max(0, ry - yt, yt - rb),
+              );
+              if (Number.isNaN(dt)) return dt;
+              if (dt < nearest) nearest = dt;
+            }
+          }
         }
       }
     }
