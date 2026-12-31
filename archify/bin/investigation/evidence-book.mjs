@@ -1,12 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { draftGuidance } from '../cli/draft-guide.mjs';
 import { skillRoot } from '../cli/runtime.mjs';
-import { graphs } from './draft.mjs';
+import { graphs, supportsExpansion } from './draft.mjs';
 import { block, bookLimit, location, preview } from './preview.mjs';
 
 const cli = fileURLToPath(new URL('../archify.mjs', import.meta.url));
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const list = values => values.join(', ');
+const originWarning = 'Missing or unsupported repository origin. For repository-backed delivery, run draft again in a checkout with a supported origin.';
 
 function indexNotes({ completeness, architecture, handoffs, sites, scope }) {
   const lines = ['## Static coverage', scope];
@@ -101,9 +102,9 @@ export function book(session, view, delta = false) {
     if (repository && graphs.includes(type)) parts.push('For compact build, write "meta":{"title":"…"} and native content arrays. '
       + 'Cite E blocks in sources and citations. Build adds the repository pin below and the other defaults. '
       + 'Record coverage for each Q with delivered IDs or an excluded or unresolved reason. Missing reviews remain unresolved.');
-    if (!graphs.includes(type)) parts.push('Inventory patches support semantic edits. Use full native JSON and finalize for rich cards, explicit timing, dense ERDs or representative Tree branches and Class contracts beyond the extracted scope.');
+    if (repository && !graphs.includes(type)) parts.push('Inventory patches support semantic edits. Use full native JSON and finalize for rich cards, explicit timing, dense ERDs or representative Tree branches and Class contracts beyond the extracted scope.');
     parts.push(repository ? 'Use this exact meta.repository in native JSON.\n\n```json\n' + JSON.stringify(repository, null, 2) + '\n```'
-        : 'Missing repository origin. Repository-backed delivery is blocked until the checkout has a supported origin.',
+        : originWarning,
       'Cite inspected lines only. Native references look like [{"path":"src/order.ts","line":20,"end_line":24}]. Never cite omitted code.',
       '## Brief clauses\nMatches are leads. Judge the full clause, including conditions, alternate paths, failures and returns.');
     const partial = view.evidence.filter(e => /^… omitted \d+-\d+$/m.test(e.text)).map(e => e.id);
@@ -167,11 +168,12 @@ export function describe(session, result) {
   if (!added) lines.push('Read ' + quote(evidenceFile) + ' as primary evidence. Do not parse the session.');
   if (result.startLine) lines.push('Read only the delta: tail -n +' + result.startLine + ' ' + quote(evidenceFile));
   if (summary?.expand || summary?.next) lines.push(summary.expand ?? summary.next);
-  else if (!added && unresolved.some(row => row.expand)) lines.push('Batch specific ranges for gap or doubtful clauses. Only if all leads are needed: ' + command
+  else if (!added && supportsExpansion(session.type) && unresolved.some(row => row.expand)) lines.push('Batch specific ranges for gap or doubtful clauses. Only if all leads are needed: ' + command
     + ' draft --session ' + quote(file) + ' --expand @unresolved');
-  if (session.extraction) lines.push('Next: ' + command + ' build --session ' + quote(file) + ' --patch patch.json');
+  if (!session.extraction) lines.push('Field reference: ' + command + ' guide --draft ' + session.type);
+  if (!session.repository) lines.push(originWarning);
+  else if (session.extraction) lines.push('Next: ' + command + ' build --session ' + quote(file) + ' --patch patch.json');
   else {
-    lines.push('Field reference: ' + command + ' guide --draft ' + session.type);
     if (graphs.includes(session.type)) lines.push(
       'For compact graphs, keep meta.title and native content'
         + (session.type === 'architecture' ? ' (supply integer row/col, boundaries and distinct icons so build selects grid mode)' : '')
