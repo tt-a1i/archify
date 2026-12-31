@@ -832,6 +832,31 @@ test('repository evidence preserves trailing whitespace in the Git top-level pat
   assert.equal(evidence.referenceCount, 2);
 });
 
+test('Rust multiline strings keep comment markers out of subsequent source citations', async () => {
+  const { isCommentOrBlankRange } = await import('../archify/renderers/shared/repository-evidence.mjs');
+  const source = [
+    'const HELP: &str = r##"match "# in paths',
+    'foo/**',
+    '  ',
+    '"##;',
+    'fn update() {}',
+    'const EXAMPLE: &str = "one',
+    '// literal text',
+    'two"; /* outer',
+    '/* nested */',
+    'still outer */',
+    'fn run() {}',
+  ].join('\n');
+  for (const line of [5, 7, 11]) assert.equal(isCommentOrBlankRange('src/lib.rs', source, line), false, `line ${line}`);
+  assert.equal(isCommentOrBlankRange('src/lib.rs', source, 3), true);
+  assert.equal(isCommentOrBlankRange('src/lib.rs', source, 9, 10), true);
+  const script = `#!/usr/bin/env -S rust-script --message='press " to begin'`;
+  const suffix = String.raw`accept!("one"r"say \"hi");`;
+  for (const header of [script, suffix]) {
+    assert.equal(isCommentOrBlankRange('src/lib.rs', header + '\n// note', 2), true, header);
+  }
+});
+
 test('repository evidence warns on comment-only or blank citations without blocking validation', async () => {
   const { isCommentOrBlankRange } = await import('../archify/renderers/shared/repository-evidence.mjs');
   const js = 'const marker = "/*";\n// stale doc\n/*\n * inner line\n */\nexport function run() {}\n';
