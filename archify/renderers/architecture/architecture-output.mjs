@@ -82,8 +82,6 @@ export function createArchitectureOutput({
   const fixed = Boolean(arch.meta?.viewBox);
   const fonts = (!auto && !grid?.columns) || fixed && !meetsDesktopTextFloor(composition, null)
     ? null : readingFonts(viewBox, { fixed });
-  // On wide grids the card font can exceed the measured role label width.
-  const scaleLegend = fonts && !architectureLegendEntries.some(entry => entry.roleLabel);
 
   function connectionLabelBox(conn) {
     return labelBoxes.get(conn);
@@ -437,7 +435,7 @@ ${nodeCardStyle()}${studioCraft ? `\n${adaptiveGridStyle()}` : toneRegions ? `
         <style>
           svg[data-node-ui] [data-frame-tone="database"] { --cloud-stroke: var(--database-stroke); }
           svg[data-node-ui] [data-frame-tone="external"] { --cloud-stroke: var(--messagebus-stroke); }
-        </style>` : ''}${scaleLegend ? `
+        </style>` : ''}${fonts ? `
         <style>svg[data-node-ui] [data-legend] text { font-size: ${composition.channelFont ?? fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
 
         <!-- Background Grid -->

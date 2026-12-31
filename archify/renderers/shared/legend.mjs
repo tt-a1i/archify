@@ -19,7 +19,20 @@ const DEFAULT_LINE_GAP = 22;
 const DEFAULT_SWATCH_GAP = 8;
 const TEXT_ADVANCE_EM = 0.62;
 const INTERACTIVE_BADGE_ALLOWANCE = 21;
+const STATIC_BADGE_GAP = 4;
+const STATIC_BADGE_TRAILING_PAD = 3;
 const TITLE_FONT_SIZE = 12;
+
+function staticCountBadgeWidth(count) {
+  return Math.max(14, String(count).length * 5 + 8);
+}
+
+function entryBadgeAllowance(entry) {
+  if (entry.staticCount > 0) {
+    return STATIC_BADGE_GAP + staticCountBadgeWidth(entry.staticCount) + STATIC_BADGE_TRAILING_PAD;
+  }
+  return entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0;
+}
 
 // Routing needs the rendered text extent plus the two-pixel clearance
 // used by the SVG check, including for long translated headings.
@@ -115,19 +128,17 @@ export function resolveVisualLegend(config, catalog, items, {
 
 // Labels render slightly larger than the layout font size; measure the
 // rendered size so a long label cannot run into the next entry.
-function renderedLegendFontSize(fontSize, entries) {
-  // Use the dark grid theme's size for both measurement and painting.
-  if (entries.some(entry => entry.roleLabel)) return 11.5;
+function renderedLegendFontSize(fontSize) {
   return fontSize < 8 ? fontSize + 0.5 : fontSize + 2;
 }
 
-function measuredEntryWidth(entry, fontSize, swatchGap) {
+function measuredEntryWidth(entry, renderedFontSize, swatchGap) {
   const swatchWidth = entry.swatchWidth ?? 14;
   return Math.ceil(
     swatchWidth
     + swatchGap
-    + textUnits(entry.label) * fontSize * TEXT_ADVANCE_EM
-    + (entry.interactive || entry.staticCount > 0 ? INTERACTIVE_BADGE_ALLOWANCE : 0)
+    + textUnits(entry.label) * renderedFontSize * TEXT_ADVANCE_EM
+    + entryBadgeAllowance(entry)
     + (entry.trailingWidth ?? 0),
   );
 }
@@ -146,7 +157,7 @@ export function legendFootprint(entries, {
   if (!entries.length) {
     return { measured: [], rows: [], rowCount: 0, minWidth: 0, extraHeight: 0 };
   }
-  const renderedFontSize = renderedLegendFontSize(fontSize, entries);
+  const renderedFontSize = renderedLegendFontSize(fontSize);
   const measured = entries.map((entry) => ({
     ...entry,
     width: measuredEntryWidth(entry, renderedFontSize, entry.swatchGap ?? swatchGap),
@@ -367,7 +378,7 @@ export function renderLegend({ entries, layout, renderSwatch, locale, labelClass
   const measured = measureLegend(entries, { ...layout, locale });
   if (!measured) return '';
   const hasInteractiveEntries = measured.entries.some((entry) => entry.interactive);
-  const renderedFontSize = renderedLegendFontSize(measured.fontSize, entries);
+  const renderedFontSize = renderedLegendFontSize(measured.fontSize);
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
   // Keep any full-width footer divider OUTSIDE <g data-legend> so the legend
   // bounding box stays strictly around its text/swatches and never collides
@@ -385,15 +396,13 @@ export function renderLegend({ entries, layout, renderSwatch, locale, labelClass
     const interactive = entry.interactive
       ? ` data-legend-kind="${esc(entry.kind)}" data-legend-label="${esc(entry.label)}"`
       : '';
-    let labelX = entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP);
+    const labelX = entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP);
     let staticBadge = '';
     if (entry.staticCount > 0) {
       const countText = String(entry.staticCount);
-      const badgeW = Math.max(14, countText.length * 5 + 8);
-      // Keep the total next to its color when several roles share a swatch.
-      const badgeX = entry.roleLabel ? labelX
-        : labelX + Math.ceil(textUnits(entry.label) * renderedFontSize * 0.54) + 4;
-      if (entry.roleLabel) labelX += badgeW + 5;
+      const labelTextWidth = Math.ceil(textUnits(entry.label) * renderedFontSize * 0.54);
+      const badgeW = staticCountBadgeWidth(entry.staticCount);
+      const badgeX = labelX + labelTextWidth + STATIC_BADGE_GAP;
       const badgeY = entry.baseline - 10;
       staticBadge = `\n            <g class="legend-static-badge" data-legend-static-count="${countText}" aria-hidden="true"><rect x="${badgeX}" y="${badgeY}" width="${badgeW}" height="14" rx="7" fill="rgba(148,163,184,0.14)" stroke="rgba(148,163,184,0.28)" stroke-width="0.75"/><text x="${(badgeX + badgeW / 2).toFixed(1)}" y="${entry.baseline - 0.5}" class="t-muted" font-size="9" font-weight="600" text-anchor="middle">${countText}</text></g>`;
     }
