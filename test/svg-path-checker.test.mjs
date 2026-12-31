@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
+import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -212,6 +213,46 @@ test('readable-v2 的圆角前后直线不生成虚假跨越，采样点不成�
   assert.equal(metrics.maxBends, 0);
   assert.equal(metrics.minSegmentPx, 46);
   assert.equal(metrics.microSegmentCount, 0);
+});
+
+test('readable-v2 reports rounded detours without extending the visible straight runs', () => {
+  // An authored straight-through via also emits a Q, without adding a bend.
+  const returnPath = arrow(connectorPath([[192.4, 40], [122.4, 40], [52.4, 40], [52.4, 120], [192.4, 120]]));
+  const steps = arrow('M220 40H252Q260 40 260 48V112Q260 120 268 120H336Q340 120 340 124V136', {
+    id: 'steps', from: 'c', to: 'd', extra: 'data-composition-points="220,40;340,136"',
+  });
+  // This ends inside the space cut away by the lower corner of the return path.
+  const nearCorner = arrow('M54 200V119', { id: 'other', from: 'e', to: 'f' });
+  const result = checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-quality-profile="showcase" data-layout-contract="readable-v2">
+    ${returnPath}${steps}${nearCorner}</svg>`);
+  assert.equal(result.ok, true);
+  const { metrics, routeReview, summary } = result.composition;
+  assert.deepEqual(summary, { errors: 0, warnings: 0 });
+  assert.equal(metrics.maxBends, 3);
+  assert.equal(metrics.maxStretch, 4.5);
+  assert.equal(metrics.routesOverSuggestedBends, 1);
+  assert.equal(metrics.routesOverSuggestedStretch, 1);
+  assert.deepEqual(routeReview.detours.map(({ relationship, bends, stretch }) => [relationship.id, bends, stretch]),
+    [['route', 2, 4.5], ['steps', 3, 1]]);
+  assert.equal(metrics.properCrossings, 0);
+  assert.equal(metrics.minSegmentPx, 12);
+  assert.equal(metrics.minInteriorSegmentPx, null);
+  assert.equal(metrics.shortEndpointSegmentCount, 1);
+  assert.equal(metrics.microSegmentCount, 0);
+});
+
+test('readable-v2 does not infer turns across arbitrary curves or disconnected runs', () => {
+  for (const d of [
+    'M40 40H168Q173 44 180 52V120',
+    'M40 40H168Q180 40 180 48V120',
+    'M40 40H168Q156 40 156 52V120',
+    'M40 40H168Q180 40 180 52V20',
+    'M40 40H168Q180 40 180 52M180 52V120',
+  ]) {
+    const { metrics } = checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-layout-contract="readable-v2">${arrow(d)}</svg>`).composition;
+    assert.equal(metrics.maxBends, 0, d);
+    assert.equal(metrics.maxStretch, 1, d);
+  }
 });
 
 test('readable-v2 仍检出圆角后可见直线上的真实交叉', async t => {

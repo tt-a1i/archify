@@ -41,9 +41,10 @@ function compileSuccessfully(workflow, qualityProfile) {
 function assertReadableSublabels(result, maximum = 8) {
   // The desktop contract has a 930px diagram budget and a 6px projected floor.
   const minimum = Math.max(6, Math.ceil(6 * result.receipt.viewBox[0] / 930 * 10) / 10);
-  const rows = [...result.svg.matchAll(/data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)<\/text>/g)];
+  const rows = [...result.svg.matchAll(/<text data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/gs)];
   assert.ok(rows.length);
   for (const [, font] of rows) assert.ok(Number(font) >= minimum && Number(font) <= maximum);
+  return rows.map(([, , text]) => text.replace(/<[^>]+>/g, ''));
 }
 
 function cascadeWorkflow(labelLength = 21) {
@@ -113,6 +114,29 @@ test('automatic lanes can spend spare margin before asking for shorter sublabels
   assertReadableSublabels(result);
   assert.equal(result.receipt.edges.filter(edge => edge.points.length === 2).length, workflow.edges.length);
   assert.equal(result.svg.match(/>Check borrower account balance<\/text>/g)?.length, workflow.nodes.length);
+});
+
+test('six Craft columns can use spare lane padding without dropping a caption or shrinking sublabels', () => {
+  const workflow = cascadeWorkflow();
+  workflow.meta.locale = 'zh-CN';
+  workflow.lanes[0].label = '文件归档';
+  workflow.mainPath = workflow.nodes.map(node => node.id);
+  const steps = ['接收文件', '解析文件', '校验内容', '人工审核', '合并变更', '归档文件'];
+  const labels = ['文件接收完成', '文件解析完成', '内容校验通过', '人工审核通过', '变更合并完成'];
+  workflow.nodes.forEach((node, i) => Object.assign(node, { label: steps[i], sublabel: '核对全部变更记录并签字' }));
+  workflow.edges.forEach((edge, i) => Object.assign(edge, { label: labels[i], variant: 'emphasis' }));
+
+  // At 1730px the 24px left margin alone cannot reach the 1705px limit.
+  const result = compileSuccessfully(workflow);
+  assert.deepEqual(assertReadableSublabels(result, 11), workflow.nodes.map(node => node.sublabel));
+  assert.deepEqual(
+    result.receipt.labels.map(({ edge, label }) => [edge, label]).sort(),
+    workflow.edges.map(({ id, label }) => [id, label]).sort(),
+  );
+  assert.deepEqual(result.receipt.nodes.map(node => node.col), workflow.nodes.map(node => node.col));
+
+  workflow.meta.quality_profile = 'standard';
+  assert.equal(compileSuccessfully(workflow, 'showcase').svg, result.svg);
 });
 
 test('six authored columns can lift a label to fit the sublabel reading budget', () => {
