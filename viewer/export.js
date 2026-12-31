@@ -162,7 +162,7 @@
         var seen = new Set();
         var y = vb.y + vb.height;
         var width = Math.max(vb.width, 320);
-        var measure;
+        var measure, words, graphemes;
         svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
           var node = item.hasAttribute('data-node-id');
           var prefix = node ? 'data-node-' : 'data-edge-';
@@ -172,6 +172,10 @@
           if (!measure) {
             measure = document.createElement('canvas').getContext('2d');
             measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+            if (typeof Intl.Segmenter === 'function') {
+              words = new Intl.Segmenter(undefined, { granularity: 'word' });
+              graphemes = new Intl.Segmenter();
+            }
           }
           var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
             ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
@@ -189,13 +193,34 @@
           }
           (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
             var line = '';
-            Array.from(paragraph).forEach(function (glyph) {
-              if (line && measure.measureText(line + glyph).width > width - 40) {
+            function append(part) {
+              if (line && measure.measureText(line + part).width > width - 40) {
                 addLine(line);
                 line = '';
               }
-              line += glyph;
-            });
+              line += part;
+            }
+            function flush(token) {
+              if (!token) return;
+              if (measure.measureText(token).width <= width - 40) append(token);
+              else {
+                for (var glyph of graphemes.segment(token)) append(glyph.segment);
+              }
+            }
+            // Keep prefixes like -- with their word. Adjacent words also give
+            // us wrap points in scripts that do not use spaces.
+            if (words) {
+              var pending = '', previousWord = false;
+              for (var part of words.segment(paragraph)) {
+                if (pending && (/[ \t]$/u.test(pending) || (previousWord && part.isWordLike))) {
+                  flush(pending);
+                  pending = '';
+                }
+                pending += part.segment;
+                previousWord = part.isWordLike;
+              }
+              flush(pending);
+            } else Array.from(paragraph).forEach(append);
             addLine(line);
           });
         });
