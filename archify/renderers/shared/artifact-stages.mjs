@@ -12,7 +12,7 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '9325b516f838bfdf1ab0ea630814f2e40b740a080b55a416b2f85e9f77ba8067'],
   ['renderers/architecture/render-architecture.mjs', '203d429cd0bf3137c6ceb187406129afe2bd7444378a9ebc7186db35ec257453'],
-  ['renderers/class/render-class.mjs', 'fa528274178e8f57c1d1ba093f14ccd21f71382f5cacda0507eb34e5d26c8135'],
+  ['renderers/class/render-class.mjs', 'e906238f3822ada66a425806a40eb06950997ee987d0cc7f78385fa9c8b7e5eb'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', 'd00c834c4b92ce42acb66895397ff70a563b33b91d749d2a45c9c85b9012ebe1'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
