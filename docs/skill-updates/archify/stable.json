@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "skillId": "archify",
   "channel": "stable",
-  "version": "3.4.0",
-  "publishedAt": "2026-12-18T18:39:02Z",
+  "version": "3.5.0",
+  "publishedAt": "2026-12-27T16:08:23Z",
   "source": {
     "repository": "https://github.com/tt-a1i/archify",
-    "ref": "v3.4.0",
-    "treeSha": "d30c4c1501229edfcdd598c1d9f96044c2c4e65e"
+    "ref": "v3.5.0",
+    "treeSha": "773b39bc84f300ccfeed319abd138aac99f6ac64"
   },
   "artifact": {
-    "sha256": "559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+    "sha256": "beaf5f36a6d929fcc8bde223c71ead1480236e4d7345e633d905bf366fa7d1cc"
   },
-  "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
-  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+  "summary": "Ships Macro-Grid & Workflow craft, zero-dep MCP server, browser core, PR Artifacts V1, one-screen Viewer with direct HTML save, and Node Inspector.",
+  "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.5.0",
   "severity": "normal"
 }

@@ -324,6 +324,30 @@ function writeLegacyShowcasePage(dir, frozen, diagramId) {
   return legacy;
 }
 
+test('a page made before lists kept their first number can still be patched', async t => {
+  const dir = temp(t), input = path.join(dir, 'steps.archify.md'), artifact = path.join(dir, 'steps.html');
+  const draft = '# Steps {#steps}\n\nTwo steps.\n\n## Which? {#which}\n\n1. One\n\nThen this.\n\n2. Two\n\n## Next? {#next}\n\nOpen it.\n';
+  fs.writeFileSync(input, draft);
+  const delivered = await run(['deliver', 'explainer', input, artifact, '--json']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  const replacement = path.join(dir, 'replacement.archify.md'), output = path.join(dir, 'patched.html');
+  fs.writeFileSync(replacement, '## Next? {#next}\n\nOpen the new page.\n');
+  const current = read(artifact), starts = bundle => bundle.document.panels[0].blocks.map(block => block.start);
+  assert.deepEqual(starts(current), [undefined, undefined, 2]);
+  for (const [recorded, status] of [[undefined, 0], [3, 1]]) {
+    const document = structuredClone(current.document);
+    if (recorded === undefined) delete document.panels[0].blocks[2].start;
+    else document.panels[0].blocks[2].start = recorded;
+    const preparedBundle = rebindPreparedBundle(current, { sourceText: draft, document });
+    fs.writeFileSync(artifact, renderExplainer(document, { ...preparedBundle, preparedBundle }));
+    assert.deepEqual(starts(read(artifact)), [undefined, undefined, recorded]);
+    const result = await run(['patch', 'explainer', artifact, 'next', replacement, output, '--json']);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    if (status) assert.match(JSON.parse(result.stdout).error, /draft and normalized document disagree/);
+    else assert.deepEqual(starts(read(output)), [undefined, undefined, 2]);
+  }
+});
+
 test('Showcase patch validates a frozen external schema when another panel changes', async t => {
   const dir = temp(t), doc = fixture();
   const source = 'team.tree.json', child = path.join(dir, source);

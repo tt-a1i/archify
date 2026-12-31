@@ -5,7 +5,7 @@ import path from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { draftGuide, formatDraftGuide } from '../archify/bin/cli/draft-guide.mjs';
 import { skillRoot } from '../archify/bin/cli/runtime.mjs';
-import { book } from '../archify/bin/investigation/evidence-book.mjs';
+import { book, describe } from '../archify/bin/investigation/evidence-book.mjs';
 import {
   SCENARIO_RECIPES,
   detectGuideLanguage,
@@ -16,7 +16,8 @@ import {
 
 test('draft instructions, checklists and evidence books surface type-specific choices in the first 600 characters', () => {
   const cues = {
-    workflow: [/mainPath/, /"auto"/, /exception.*step/i],
+    architecture: [/"mode":\s*"grid"/, /`row`.*`col`/i, /A → B.*poll.*B → A.*status/i],
+    workflow: [/mainPath/, /`lane`.*`col`/i, /exception.*step/i, /send.*delivery/i],
     sequence: [/28[–-]30.*labels/i, /notes.*phase/i, /preserve supplied times/i],
     dataflow: [/omit.*`row`/i, /contributor.*join.*input/i, /bypass.*crossing/i],
     lifecycle: [/transition guards/i, /terminal outcome/i, /same attempt/i, /new attempt/i, /never invent retries/i],
@@ -26,16 +27,49 @@ test('draft instructions, checklists and evidence books surface type-specific ch
     waterfall: [/end-to-end/i, /nested work|bottleneck/i, /gap|uncovered/i, /preserve measured spans/i],
   };
   for (const [type, patterns] of Object.entries(cues)) {
-    const { instructions, checklist } = draftGuide(skillRoot, type);
+    const guide = draftGuide(skillRoot, type);
+    const { instructions, checklist } = guide;
     const session = { type, revision: 'a'.repeat(40), evidence: [], coverage: [], coverageGaps: [] };
     const { markdown } = book(session, { evidence: [] });
-    for (const [field, text] of Object.entries({ instructions, checklist, markdown })) {
+    for (const [field, text] of Object.entries({ instructions, checklist, markdown, plain: formatDraftGuide(guide) })) {
       for (const pattern of patterns) assert.match(text.slice(0, 600), pattern, `${type} ${field} needs ${pattern}`);
     }
   }
 });
 
 const nativeTypes = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall'];
+
+test('draft preserves investigation steps but skips unavailable delivery commands', () => {
+  const draft = { session: 's.json', evidenceFile: 'EVIDENCE.md', clauses: [], unresolved: [] };
+  const tree = {
+    type: 'tree', revision: 'a'.repeat(40), repository: null,
+    extraction: 'tree', coverage: [], evidence: [], coverageGaps: [],
+  };
+  const next = 'draft --session s.json --expand src --offset 42';
+  const page = describe(tree, { ...draft, added: ['E2'], summary: { next } });
+  assert.ok(page.includes(next));
+  assert.doesNotMatch(book(tree, { evidence: [] }).markdown, /Use full native JSON and finalize/);
+  const graph = describe({ type: 'workflow', root: '/repo', repository: null }, draft);
+  assert.match(graph, /guide --draft workflow/);
+  for (const help of [graph, page]) {
+    assert.match(help, /origin.*draft again/i);
+    assert.doesNotMatch(help, /build --session|finalize /);
+  }
+});
+
+test('only expandable drafts offer to batch unresolved ranges', () => {
+  const repository = { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) };
+  const result = {
+    session: 's.json', evidenceFile: 'EVIDENCE.md', clauses: [],
+    unresolved: [{ reason: 'omitted function lines', expand: 'audit.ts:1-68' }],
+  };
+  for (const type of ['workflow', 'timeline', 'waterfall']) {
+    const text = describe({ type, repository, root: '/repo' }, result);
+    assert.ok(text.includes(' finalize ' + type + ' '));
+    assert.match(text, /audit\.ts:1-68/);
+    assert.equal(text.includes('--expand @unresolved'), type === 'workflow', type);
+  }
+});
 
 test('draft schemas resolve every local and transitive common $ref from the guide alone', () => {
   const readSchema = name => JSON.parse(readFileSync(path.join(skillRoot, `schemas/${name}.schema.json`), 'utf8'));
@@ -51,10 +85,19 @@ test('draft schemas resolve every local and transitive common $ref from the guid
     ajv.addSchema({ $id: common.$id, $defs: definitions });
     const validate = ajv.compile(schema);
     assert.ok(validate(example), `${type}: ${JSON.stringify(validate.errors)}`);
+    if (type === 'architecture') {
+      assert.deepEqual(example.layout, { mode: 'grid' });
+      assert.ok(example.components.every(c => Number.isInteger(c.row) && Number.isInteger(c.col)));
+    } else if (type === 'workflow') {
+      assert.equal(example.schema_version, 2);
+      assert.equal(example.layout, undefined);
+      assert.ok(example.nodes.every(n => n.lane && Number.isInteger(n.col) && n.col >= 0 && n.col <= 5));
+      assert.ok(example.mainPath.every(id => example.nodes.some(n => n.id === id && n.type !== 'security')));
+    }
   }
 });
 
-test('text and JSON drafts include each shared authoring section exactly once', () => {
+test('full text and JSON drafts include each shared authoring section exactly once', () => {
   const defaults = readFileSync(path.join(skillRoot, 'references/authoring-defaults.md'), 'utf8').replaceAll('\r\n', '\n');
   const sections = defaults.split(/(?=^## )/m);
   const shared = ['Composition and meaning', 'Evidence and schema', 'Presentation and modes'].map(title => {
@@ -65,13 +108,77 @@ test('text and JSON drafts include each shared authoring section exactly once', 
   });
   for (const type of nativeTypes) {
     const guide = draftGuide(skillRoot, type);
-    const text = formatDraftGuide(guide);
+    const text = formatDraftGuide(guide, { full: true });
+    assert.ok(text.includes(JSON.stringify(guide.schema)));
+    assert.ok(text.includes(JSON.stringify(guide.definitions)));
     const json = [guide.instructions, guide.checklist].join('\n\n');
     for (const [format, output] of Object.entries({ text, json })) {
       for (const { heading, body } of shared) {
         assert.equal(output.split(heading).length - 1, 1, `${type} ${format}: ${heading}`);
         assert.equal(output.split(body).length - 1, 1, `${type} ${format}: ${heading} body`);
       }
+    }
+  }
+});
+
+test('compact drafts keep the opening, semantic fields, complete example and full lookup within budget', () => {
+  const fields = {
+    architecture: [/^layout: \{mode: "grid"/m, /row: integer.*col: integer\[0\.\.11\]/, /kind: region\|security-group.*wraps/, /connections.*from: id.*to: id/],
+    workflow: [/^schema_version: 2$/m, /mainPath/, /lane: id.*col: integer\[0\.\.5\]/, /role.*main\|branch\|async\|return\|error/, /normal\|exception/],
+    sequence: [/y: number\[160\.\./, /variant.*dashed\|return/, /payloadValue.*object.*array.*string/],
+    dataflow: [/stages.*2\.\.5/, /stage: integer/, /flows.*classification/],
+    lifecycle: [/mainPath/, /start\|active\|waiting.*failure/, /transitions.*from: id.*to: id/],
+    erd: [/attributes.*pk\|fk\|uk.*references/, /fromCardinality: one\|many.*toCardinality/],
+    class: [/kind: class\|abstract\|interface/, /method.*parameters.*returns/, /visibility.*public.*private/],
+    tree: [/direction.*down\|right/, /nodes.*parent/],
+    timeline: [/evidence: observed\|illustrative/, /events.*at: string.*title: string/],
+    waterfall: [/evidence: measured\|illustrative/, /spans.*start: number.*end.*duration/],
+  };
+  for (const type of nativeTypes) {
+    const guide = draftGuide(skillRoot, type);
+    const fullSchema = structuredClone(guide.schema);
+    const text = formatDraftGuide(guide);
+    assert.deepEqual(guide.schema, fullSchema, 'the quick index must preserve the full schema');
+    const bytes = Buffer.byteLength(text);
+    const fullBytes = Buffer.byteLength(formatDraftGuide(guide, { full: true }));
+    assert.ok(bytes <= 12_000 && bytes <= fullBytes * 0.5, `${type}: ${bytes} of ${fullBytes} bytes`);
+    assert.equal(text.slice(0, 600), guide.instructions.slice(0, 600), type);
+    assert.match(text, /card alone cannot qualify an otherwise unconditional arrow/i);
+    assert.match(text, /never delete meaningful edge labels for spacing/i);
+    assert.match(text, /1440px.*7\.5px.*6px floor/);
+    assert.doesNotMatch(text, /--full|^## (Composition and meaning|Evidence and schema|Presentation and modes)|^### (Deployment ownership|README diagrams)/m);
+    for (const value of [guide.examplePath, JSON.stringify(guide.example), JSON.stringify(guide.textBudgets),
+      `guide --draft ${type} --json`, 'references/authoring-defaults.md', guide.schemaPath, 'schemas/common.schema.json']) {
+      assert.ok(text.includes(value), `${type}: missing ${value.slice(0, 60)}`);
+    }
+    // The example may contain pins and cannot supply fields missing from the index.
+    const index = text.split('Core fields')[1].split('Shape example (')[0];
+    assert.doesNotMatch(index, /\b(?:pos|size|via|labelAt|viewBox|width|height|legend|href|change|semanticChecks)\??:/);
+    for (const key of guide.schema.required) assert.match(index, new RegExp(`^${key}:`, 'm'), type);
+    for (const pattern of [/locale.*quality_profile/, /standard\|showcase/, /repository.*url.*revision/,
+      /sourceReferences.*1\.\.3.*path.*line.*end_line/, /cards.*dot: cyan.*rose.*title.*items/, ...fields[type]]) {
+      assert.match(index, pattern, type);
+    }
+    if (type === 'architecture' || type === 'workflow') {
+      assert.match(index, /componentType.*frontend\|backend\|database.*external/);
+      assert.match(index, /variant.*default\|emphasis\|security\|dashed/);
+      assert.match(index, /\bicon\?: nodeIcon\b/);
+      // Only the complete schema needs to describe legacy placement.
+      for (const output of [text, guide.instructions, guide.checklist]) {
+        assert.doesNotMatch(output, /\bmode["`]?:\s*"auto"|grid\|auto|omit `row`\/`col`/i);
+      }
+    }
+    if (type === 'architecture') {
+      assert.match(index, /\btone\?: nodeTone\b/);
+      assert.match(guide.checklist, /compact `build` selects `"grid"` when every component has integer `row`\/`col`/);
+    }
+    if (type === 'workflow') {
+      assert.doesNotMatch(index, /\bnodeIds\??:|\blayout\??:/);
+      assert.match(index, /phases.*fromCol: integer.*toCol: integer/);
+      assert.match(index, /edges.*condition\?: string/);
+      // MCP minimal returns only the first two paragraphs of checklist.
+      const mcpMinimalOpening = guide.checklist.split(/\r?\n\r?\n/).slice(0, 2).join('\n\n');
+      assert.match(mcpMinimalOpening, /normal validation\/auth checks.*`backend`.*reserving `type: "security"` strictly for rejections and failures in `EX`/i);
     }
   }
 });

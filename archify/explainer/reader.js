@@ -6,7 +6,7 @@
   const diagrams = prepared.preparedDiagrams.diagrams || prepared.preparedDiagrams;
   const words = read('explainer-reader-words'), {messages} = words;
   const formatMessage = (pattern,...values) => pattern.replace(/\{(\d+)\}/g,(_,index)=>values[index]);
-  const english = !root.lang.startsWith('zh');
+  const english = !/^zh/i.test(root.lang);
   const say = (en,zh) => english ? en : zh;
   const byId = id => document.getElementById(id);
   const all = (selector, within = document) => Array.from(within.querySelectorAll(selector));

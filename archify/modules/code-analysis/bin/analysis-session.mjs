@@ -64,7 +64,7 @@ export function runWorker(options, { offline = false } = {}) {
 }
 
 export const USAGE = `Usage:
-  archify code-analysis serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN]
+  archify code-analysis serve <repo-root> --out <dir> [--ir <architecture.json>] [--locale en|zh-CN|zh-TW]
                               [--pr <GitHub-URL-or-number> [--repository OWNER/REPO] [--scope path] | --base <commit> --head <commit> [--scope path]] [--language ts|py|java|kotlin|go|rust|c|cpp] [--map overlay-map.json] [--config file.json]
                               [--baseline baseline.json] [--quality standard|showcase]
 
@@ -91,7 +91,7 @@ export function parseArgs(argv) {
   }
   if (!options['--out']) throw usageError(`serve requires --out\n${USAGE}`);
   if (options['--map'] && !options['--ir']) throw usageError('--map requires --ir: mapping belongs to an authored architecture diagram.');
-  if (options['--locale'] && !['en', 'zh-CN'].includes(options['--locale'])) throw usageError('--locale must be en or zh-CN.');
+  if (options['--locale'] && !['en', 'zh-CN', 'zh-TW'].includes(options['--locale'])) throw usageError('--locale must be en, zh-CN, or zh-TW.');
   const base = options['--base'], head = options['--head'];
   if (Boolean(base) !== Boolean(head)) throw usageError('--base and --head must be provided together.');
   if (base && options['--pr']) throw usageError('Choose either --pr or --base with --head.');

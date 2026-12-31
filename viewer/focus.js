@@ -11,8 +11,11 @@
       var label = document.getElementById('focus-label');
       var detail = document.getElementById('focus-detail');
       var kind = document.getElementById('focus-kind');
+      var contextSep = document.getElementById('focus-context-sep');
       var context = document.getElementById('focus-context');
+      var badges = document.getElementById('focus-badges');
       var tag = document.getElementById('focus-tag');
+      var brand = document.getElementById('focus-brand');
       var semanticId = document.getElementById('focus-id');
       var evidence = document.getElementById('focus-evidence');
       var repositoryLink = document.getElementById('focus-repository');
@@ -191,6 +194,7 @@
         if (activeIds.length !== 1 || (direction !== 'upstream' && direction !== 'downstream')) return false;
         if (reachabilityMode === direction && options.toggle !== false) {
           clearReachability({ updateUrl: options.updateUrl !== false });
+          placeRelationshipLens(true);
           return true;
         }
         var result = reachabilityFor(activeIds[0], direction);
@@ -249,7 +253,7 @@
         if (options.reveal !== false && Archify.view && typeof Archify.view.reveal === 'function') {
           Archify.view.reveal(result.nodeIds, { includeNeighbors: false, reason: 'reachability' });
         }
-        placeRelationshipLens();
+        placeRelationshipLens(true);
         return true;
       }
       function reachabilitySnapshot() {
@@ -367,27 +371,30 @@
           repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: revision }));
         }
         evidence.title = viewerText('viewer.passport.verificationScope');
+        var repoPrefix = (repository.label ? repository.label + ' @ ' + shortRevision + ' · ' : '');
         sources.forEach(function (source) {
           var link = document.createElement(source.href ? 'a' : 'div');
           link.className = 'semantic-passport-source';
+          var lineRange = source.line
+            ? 'L' + source.line + (source.endLine && source.endLine !== source.line ? '–' + source.endLine : '')
+            : '';
+          var sourceLocation = source.path + (lineRange ? ' (' + lineRange + ')' : '');
+          link.title = repoPrefix + sourceLocation;
           if (source.href) {
             link.href = source.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: sourceLocation, revision: shortRevision }));
           }
-          var name = document.createElement('strong');
-          name.textContent = source.label || source.path.split('/').pop() || source.path;
-          var location = document.createElement('code');
-          location.textContent = source.line
-            ? 'L' + source.line + (source.endLine && source.endLine !== source.line ? '–' + source.endLine : '') + (source.href ? ' ↗' : '')
-            : source.href ? viewerText('viewer.passport.source.openLink') : '';
           var sourcePath = document.createElement('small');
           sourcePath.textContent = source.path;
-          link.appendChild(name);
-          link.appendChild(location);
+          var location = document.createElement('code');
+          location.textContent = lineRange
+            ? lineRange + (source.href ? ' ↗' : '')
+            : source.href ? viewerText('viewer.passport.source.openLink') : '';
           link.appendChild(sourcePath);
+          link.appendChild(location);
           evidenceLinks.appendChild(link);
         });
         evidence.hidden = false;
@@ -613,33 +620,7 @@
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
-      // One read-only preview for keyboard and pointer exploration. The
-      // selected claim remains scrollable in the passport after activation.
-      var detailPreview;
-      function previewDetail(element) {
-        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail') || element.getAttribute('aria-description'));
-        if (!value) {
-          if (detailPreview) detailPreview.hidden = true;
-          return;
-        }
-        if (!detailPreview) {
-          detailPreview = document.createElement('div');
-          detailPreview.className = 'claim-preview';
-          detailPreview.setAttribute('aria-hidden', 'true');
-          document.body.appendChild(detailPreview);
-        }
-        detailPreview.textContent = value;
-        detailPreview.hidden = false;
-      }
       if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
-        ['pointerover', 'focusin'].forEach(function (event) {
-          svg.addEventListener(event, function (e) {
-            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
-          });
-        });
-        ['pointerout', 'focusout'].forEach(function (event) {
-          svg.addEventListener(event, function () { previewDetail(null); });
-        });
         nodes().forEach(function (node) {
           if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
         });
@@ -653,17 +634,41 @@
         detail.scrollTop = 0;
         setPassportValue(detail, [caption, value && caption !== value && !(caption || '').endsWith(' — ' + value) ? value : ''].filter(Boolean).join('\n'));
       }
+      function resolveNodeTone(node) {
+        if (!node) return 'default';
+        var toneRe = /\bc-(frontend|backend|database|cloud|security|messagebus|external)\b/;
+        var candidates = [node].concat(Array.prototype.slice.call(
+          node.querySelectorAll('rect:not(.c-mask), circle, ellipse, polygon, path')
+        ));
+        for (var i = 0; i < candidates.length; i += 1) {
+          var cls = candidates[i].getAttribute('class') || '';
+          var match = cls.match(toneRe);
+          if (match) return match[1];
+        }
+        var rawKind = (node.getAttribute('data-node-kind') || '').toLowerCase();
+        if (rawKind === 'frontend' || rawKind === 'start' || rawKind === 'active') return 'frontend';
+        if (rawKind === 'backend' || rawKind === 'success') return 'backend';
+        if (rawKind === 'database') return 'database';
+        if (rawKind === 'cloud' || rawKind === 'decision') return 'cloud';
+        if (rawKind === 'security' || rawKind === 'failure') return 'security';
+        if (rawKind === 'messagebus' || rawKind === 'waiting') return 'messagebus';
+        if (rawKind === 'external' || rawKind === 'neutral' || rawKind === 'node') return 'external';
+        return 'default';
+      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
+        chip.setAttribute('data-focus-tone', resolveNodeTone(node));
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
         showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
+        if (contextSep) contextSep.hidden = kind.hidden || context.hidden;
         setPassportValue(tag, node.getAttribute('data-node-tag'));
-        setPassportValue(document.getElementById('focus-brand'), node.getAttribute('data-node-brand'));
+        if (brand) setPassportValue(brand, node.getAttribute('data-node-brand'));
+        if (badges) badges.hidden = tag.hidden && (!brand || brand.hidden);
         semanticId.textContent = id;
-        semanticId.hidden = false;
+        semanticId.hidden = true;
         renderDrilldowns(node);
         renderSourceEvidence(Archify.sourceEvidence.node(id));
       }
@@ -697,10 +702,6 @@
         ['theme', 'embed', 'present'].forEach(function (key) {
           if (!params.has(key) && current.has(key)) params.set(key, current.get(key));
         });
-        var tooltips = current.get('tooltips');
-        if (!params.has('tooltips') && (tooltips === 'on' || tooltips === 'off')) {
-          params.set('tooltips', tooltips);
-        }
         var query = params.toString();
         return filename + (query ? '?' + query : '') + hash;
       }
@@ -915,15 +916,19 @@
       }
       function renderRelationshipCopyAction() {
         var record = pinnedRelationshipRecord();
+        copyBtn.removeAttribute('data-copy-state');
         if (record && record.id) {
           copyBtn.textContent = viewerText('viewer.passport.copyRelation');
           copyBtn.setAttribute('aria-label', viewerText('viewer.passport.copyPinned'));
+          copyBtn.title = copyBtn.textContent;
         } else if (pinnedRelationshipKey) {
           copyBtn.textContent = viewerText('viewer.passport.copyNode');
           copyBtn.setAttribute('aria-label', viewerText('viewer.passport.copySource'));
+          copyBtn.title = copyBtn.textContent;
         } else {
           copyBtn.textContent = viewerText('viewer.passport.copy');
           copyBtn.setAttribute('aria-label', viewerText('viewer.passport.copy.focus'));
+          copyBtn.title = copyBtn.textContent;
         }
       }
       function relationshipHitGeometry(shape, className) {
@@ -1124,7 +1129,6 @@
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
-        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -1174,7 +1178,6 @@
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
-        if (button.hasAttribute('aria-description')) previewDetail(button);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -1188,10 +1191,7 @@
         return html.getAttribute('data-embed') === 'true' ||
           html.getAttribute('data-guide-open') === 'true' ||
           container.classList.contains('is-panning') ||
-          (activeIds.length > 0 && !pinnedRelationshipKey) ||
-          svg.hasAttribute('data-route-picking') ||
-          svg.hasAttribute('data-route-active') ||
-          svg.hasAttribute('data-lens-active');
+          (activeIds.length > 0 && !pinnedRelationshipKey);
       }
       function scheduleDirectRelationshipPreview(target) {
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
@@ -1249,7 +1249,6 @@
         });
         revealPinnedRelationship(record);
         renderPayload(record);
-        previewDetail(null);
         showClaim(null, record.edge);
         var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
         renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
@@ -1417,8 +1416,8 @@
         }
 
         [
-          { id: 'out', label: viewerText('viewer.passport.relationship.group.out') },
           { id: 'in', label: viewerText('viewer.passport.relationship.group.in') },
+          { id: 'out', label: viewerText('viewer.passport.relationship.group.out') },
           { id: 'loop', label: viewerText('viewer.passport.relationship.group.loop') }
         ].forEach(function (group) {
           var items = relationships.filter(function (relationship) { return relationship.direction === group.id; });
@@ -1510,6 +1509,8 @@
       }
       function applyManualLensPosition(position) {
         if (!manualLensPlacementAvailable()) return false;
+        // A drag or key nudge must not expand the list over the zoom controls.
+        chip.style.translate = '';
         var bounds = lensPlacementBounds();
         var clamped = clampLensPosition(position, bounds);
         if (!clamped) return false;
@@ -1602,8 +1603,48 @@
         });
       }
       var lensFrame = 0;
-      function placeRelationshipLens() {
+      function lensSpace(top, bottom, manual) {
+        var list = relationshipList.getBoundingClientRect();
+        var space = Math.floor(bottom - top - (chip.getBoundingClientRect().height - list.height));
+        var first = relationshipList.querySelector('.relationship-lens-row');
+        if (first && !chip.hasAttribute('data-explaining')) {
+          // Keep the heading with the first action when choosing a side. At a
+          // user-chosen position the heading may scroll out, but a row must fit.
+          var minimum = manual ? first.offsetHeight : first.getBoundingClientRect().bottom - list.top + relationshipList.scrollTop;
+          if (space >= minimum) return { bottom: bottom, listSpace: space };
+        }
+        return space >= list.height ? { bottom: bottom } : null;
+      }
+      function alternateLensSide(nodeRect, top, bottom, gap, manual) {
+        var room = lensPlacementBounds();
+        if (!room) return null;
+        var origin = room.containerRect.left + container.clientLeft;
+        // A grazing border does not justify covering the opposite side of the graph.
+        if (!manual && (nodeRect.left + Math.min(gap, nodeRect.width / 2) >= origin + chip.offsetLeft + chip.offsetWidth ||
+            nodeRect.right + gap > origin + room.maxLeft)) return null;
+
+        var right = room.maxLeft;
+        var nav = container.querySelector('.diagram-nav');
+        var bar = nav && nav.getBoundingClientRect();
+        if (!bar || !bar.height) return { shift: right - chip.offsetLeft, bottom: bottom };
+        if (!manual || manual.left + chip.offsetWidth + gap > bar.left - origin) {
+          bottom = Math.min(bottom, Math.floor(bar.top - room.containerRect.top - container.clientTop - gap));
+        }
+        var fit = lensSpace(top, bottom, manual);
+        if (manual) return fit;
+        if (fit) {
+          fit.shift = right - chip.offsetLeft;
+          return fit;
+        }
+
+        // The list cannot shrink enough to show its first action. Try beside the dock.
+        right = bar.left - origin - chip.offsetWidth - gap;
+        if (right < room.minLeft || nodeRect.right + gap > origin + right) return null;
+        return { shift: right - chip.offsetLeft, bottom: bottom };
+      }
+      function placeRelationshipLens(reflow) {
         if (lensFrame) {
+          reflow = true;
           cancelAnimationFrame(lensFrame);
           lensFrame = 0;
         }
@@ -1622,16 +1663,38 @@
         var padding = window.innerWidth <= 720 ? 8 : 16;
         var visibleTop = Math.max(padding, -containerRect.top + padding);
         var visibleBottom = Math.min(containerRect.height - padding, window.innerHeight - containerRect.top - padding);
-        var maxTop = Math.max(padding, visibleBottom - chip.offsetHeight);
-        var minTop = Math.min(visibleTop, maxTop);
         var mobile = window.innerWidth <= 720;
-        if (!manualLensPlacementAvailable()) {
-          chip.removeAttribute('data-manual-placement');
-          chip.style.removeProperty('left');
-        } else if (manualLensPosition) {
-          applyManualLensPosition(manualLensPosition);
+        var manual = manualLensPlacementAvailable() && manualLensPosition;
+        // Hover and keyboard preview must keep the row under the pointer.
+        if (manual && reflow !== true) {
+          applyManualLensPosition(manual);
           return;
         }
+        if (!manual) {
+          chip.removeAttribute('data-manual-placement');
+          chip.style.removeProperty('left');
+        }
+        var safeGap = 10;
+        var side = mobile ? null : alternateLensSide(nodeRect, visibleTop, visibleBottom, safeGap, manual);
+        // Keep the camera's layout origin and avoid resetting the scroll range on preview.
+        chip.style.translate = side && !manual ? side.shift + 'px' : '';
+        relationshipList.style.setProperty('--lens-list-space', side && side.listSpace ? side.listSpace + 'px' : '');
+        // A shorter list can clip a row that already owns keyboard focus.
+        // Scroll only this list, leaving the page and the diagram in place.
+        if (!mobile && reflow && relationshipList.contains(document.activeElement)) {
+          var row = document.activeElement.getBoundingClientRect();
+          var list = relationshipList.getBoundingClientRect();
+          if (row.bottom > list.bottom) relationshipList.scrollTop += Math.ceil(row.bottom - list.bottom);
+          else if (row.top < list.top) relationshipList.scrollTop -= Math.ceil(list.top - row.top);
+        }
+        if (manual) {
+          if (side) manual.top = Math.min(manual.top, side.bottom - chip.offsetHeight);
+          applyManualLensPosition(manual);
+          return;
+        }
+        if (side) visibleBottom = side.bottom;
+        var maxTop = Math.max(padding, visibleBottom - chip.offsetHeight);
+        var minTop = Math.min(visibleTop, maxTop);
         var nodeCenter = nodeRect.top - containerRect.top + nodeRect.height / 2;
         var previewingOnMobile = mobile && chip.getAttribute('data-relationship-previewing') === 'true';
         var compactOnMobile = mobile && chip.getAttribute('data-relations-expanded') !== 'true';
@@ -1654,9 +1717,14 @@
         } else {
           preferred = nodeCenter - chip.offsetHeight / 2;
         }
-        var top = Math.max(minTop, Math.min(maxTop, preferred));
         var chipRect = chip.getBoundingClientRect();
-        var safeGap = 10;
+        if (!mobile && (side || chipRect.left < nodeRect.right && chipRect.right > nodeRect.left)) {
+          var before = nodeRect.top - containerRect.top - chip.offsetHeight - safeGap;
+          var after = nodeRect.bottom - containerRect.top + safeGap;
+          if (before >= minTop) preferred = before;
+          else if (!side && after <= maxTop) preferred = after;
+        }
+        var top = Math.max(minTop, Math.min(maxTop, preferred));
         var protectViewerChrome = !mobile || compactOnMobile || previewingOnMobile;
         var protectedRects = (protectViewerChrome
           ? [svg.querySelector('[data-legend]'), container.querySelector('.diagram-nav')]
@@ -1699,7 +1767,7 @@
       }
       function requestLensPlacement() {
         if (lensFrame) return;
-        lensFrame = requestAnimationFrame(placeRelationshipLens);
+        lensFrame = requestAnimationFrame(function () { placeRelationshipLens(true); });
       }
       function clear(options) {
         options = options || {};
@@ -1729,16 +1797,23 @@
         edges().forEach(function (edge) { edge.removeAttribute('data-focus-match'); });
         closeExplanation({ restoreFocus: false });
         if (explainBtn) explainBtn.hidden = true;
+        chip.removeAttribute('data-focus-tone');
         chip.hidden = true;
         label.textContent = '';
         detail.textContent = '';
         detail.hidden = true;
         kind.textContent = '';
         kind.hidden = true;
+        if (contextSep) contextSep.hidden = true;
         context.textContent = '';
         context.hidden = true;
         tag.textContent = '';
         tag.hidden = true;
+        if (brand) {
+          brand.textContent = '';
+          brand.hidden = true;
+        }
+        if (badges) badges.hidden = true;
         semanticId.textContent = '';
         semanticId.hidden = true;
         evidence.hidden = true;
@@ -1752,8 +1827,10 @@
         upstreamBtn.disabled = true;
         downstreamBtn.disabled = true;
         relationshipList.textContent = '';
+        copyBtn.removeAttribute('data-copy-state');
         copyBtn.textContent = viewerText('viewer.passport.copy');
         copyBtn.setAttribute('aria-label', viewerText('viewer.passport.copy.focus'));
+        copyBtn.title = copyBtn.textContent;
         relationsBtn.textContent = viewerText('viewer.passport.relations');
         relationsBtn.setAttribute('aria-label', viewerText('viewer.passport.relations.show'));
         relationsBtn.setAttribute('aria-expanded', 'false');
@@ -1773,13 +1850,7 @@
 
       function setMany(ids, options) {
         options = options || {};
-        if (Archify.semanticLens && typeof Archify.semanticLens.clearPreview === 'function') Archify.semanticLens.clearPreview();
-        if (Archify.semanticLens && Archify.semanticLens.active()) {
-          Archify.semanticLens.clear({ updateUrl: false, preserveView: true, closePanel: true });
-        }
-        if (options.preserveRoute !== true && Archify.routeProbe && typeof Archify.routeProbe.clear === 'function') {
-          Archify.routeProbe.clear({ updateUrl: false, restoreFocus: false });
-        }
+        if (Archify.legendPreview && typeof Archify.legendPreview.clear === 'function') Archify.legendPreview.clear();
         var nodeList = nodes();
         var byId = Object.create(null);
         nodeList.forEach(function (node) { byId[node.getAttribute('data-node-id')] = node; });
@@ -1834,7 +1905,7 @@
         chip.hidden = options.hideChip === true || normalized.length !== 1 || selectionMode;
         if (!chip.hidden) {
           renderRelationshipLens(normalized[0], byId);
-          placeRelationshipLens();
+          placeRelationshipLens(true);
         }
         if (options.updateUrl !== false) {
           var key = options.urlKey || 'focus';
@@ -1858,7 +1929,9 @@
           ? 'relation=' + encodeURIComponent(relationId)
           : 'focus=' + encodeURIComponent(activeIds[0]) + (reachabilityMode ? '&reach=' + reachabilityMode : ''));
         return (value === null ? Promise.resolve(false) : copyReaderText(value)).then(function (copied) {
+          copyBtn.setAttribute('data-copy-state', copied ? 'copied' : 'failed');
           copyBtn.textContent = viewerText(copied ? 'viewer.common.copied' : 'viewer.common.copyFailed');
+          copyBtn.title = copyBtn.textContent;
           copyBtn.setAttribute('aria-label', copied
             ? viewerText(relationId ? 'viewer.passport.copy.pinned.success' : 'viewer.passport.copy.focused.success')
             : viewerText(relationId ? 'viewer.passport.copy.pinned.failed' : 'viewer.passport.copy.focused.failed'));
@@ -2025,11 +2098,12 @@
       window.addEventListener('resize', requestLensPlacement);
       container.addEventListener('scroll', requestLensPlacement, { passive: true });
       // Reader and Chrome may finish resizing the stage after window resize.
+      // Padding can change the outer bounds while the content box stays fixed.
       // The absolute Passport does not resize its container when reclamped.
       if (typeof ResizeObserver === 'function') {
         new ResizeObserver(function () {
           if (!chip.hidden) requestLensPlacement();
-        }).observe(container);
+        }).observe(container, { box: 'border-box' });
       }
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) removeRelationshipPulse();

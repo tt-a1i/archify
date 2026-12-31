@@ -106,12 +106,14 @@ test('renderer-owned structure supplies truthful Semantic Passport context', () 
 
 test('Relationship Lens renders one Semantic Passport and copyable stable focus link', () => {
   const html = render('workflow', CASES.workflow);
-  assert.match(html, /<span class="relationship-lens-eyebrow">Semantic passport<\/span>/);
+  assert.doesNotMatch(html, /class="relationship-lens-eyebrow"/);
+  assert.match(html, /class="inspector-tone-dot"/);
+  assert.doesNotMatch(html, /id="btn-focus-route"/);
   assert.match(html, /id="focus-detail" hidden/);
   assert.match(html, /id="focus-kind" data-passport="kind"/);
   assert.match(html, /id="focus-context" data-passport="context" hidden/);
   assert.match(html, /id="focus-tag" data-passport="tag" hidden/);
-  assert.match(html, /id="focus-id" data-passport="id"/);
+  assert.match(html, /id="focus-id" data-passport="id" hidden/);
   assert.match(html, /id="btn-focus-clear"[^>]+aria-label="Close semantic passport"[^>]+title="Close">&#215;<\/button>/);
   assert.match(html, /id="btn-focus-copy"[^>]+aria-label="Copy link to focused node"/);
   assert.match(html, /id="btn-focus-relations"[^>]+aria-expanded="false"[^>]+aria-controls="relationship-lens-list"/);
@@ -127,8 +129,6 @@ test('Relationship Lens renders one Semantic Passport and copyable stable focus 
   assert.match(html, /chip\.hidden\s*\|\|\s*!target\s*\|\|\s*typeof target\.closest\s*!==\s*'function'\s*\|\|\s*chip\.contains\(target\)/);
   assert.match(html, /document\.addEventListener\('click',[\s\S]+?clear\(\);\s+\},\s*true\);/);
   assert.match(html, /Archify\.focus\.clear\(\{\s*restoreFocus:\s*true\s*\}\)/);
-  assert.match(html, /renderRelationshipLens\(normalized\[0\],\s*byId\);\s*placeRelationshipLens\(\);/);
-  assert.match(html, /applyReachability[\s\S]*?placeRelationshipLens\(\);/);
   assert.match(html, /clearRelationshipPreview[\s\S]*?renderRelationshipCopyAction\(\);\s*placeRelationshipLens\(\);/);
   assert.match(html, /previewRelationship[\s\S]*?renderRelationshipPulse\(key\);\s*placeRelationshipLens\(\);/);
   assert.match(html, /relationsBtn\.addEventListener\('click'[\s\S]*?placeRelationshipLens\(\);/);

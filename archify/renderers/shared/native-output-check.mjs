@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { decodeHtmlAttr, decodeHtmlText, scanDomDiagramMarkup } from '../../shared/diagram-markup.mjs';
 import { analyzeSvgPath, isDiagonalSegment } from './svg-path-analysis.mjs';
+import { CONNECTOR_CORNER_RADIUS } from './connector-style.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from './route-crossings.mjs';
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from './arrowhead.mjs';
 import {
@@ -8,7 +9,11 @@ import {
   parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from './svg-tags.mjs';
 import { textUnits } from './utils.mjs';
-import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from './geometry.mjs';
+import {
+  collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance,
+  collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance,
+  normalizeRoutePoints, NUMERIC_CLEARANCE_PX, polylineSegments, properSegmentIntersection, routeBudgetMetrics, segmentsContinueForward,
+} from './geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -671,6 +676,23 @@ export function checkNativeOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
+// Check only the underlay's own explicit presentation attributes. A hidden
+// mask cannot separate the crossing; this is not a CSS cascade analysis.
+function explicitZeroOpacity(value) {
+  const token = decodeNumericReferences(value ?? '').replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+  const match = token.match(/^([+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)%?$/i);
+  const number = match ? Number(match[1]) : NaN;
+  return Number.isFinite(number) && number <= 0;
+}
+
+function explicitlyHiddenHalo(underlay) {
+  const keyword = value => decodeNumericReferences(value ?? '').trim().toLowerCase();
+  return keyword(underlay.display) === 'none'
+    || ['hidden', 'collapse'].includes(keyword(underlay.visibility))
+    || explicitZeroOpacity(underlay.opacity)
+    || explicitZeroOpacity(underlay['stroke-opacity']);
+}
+
 function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequence, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
@@ -709,6 +731,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       && precedingUnderlay?.fill === 'none'
       && precedingUnderlay?.stroke === 'var(--mask)'
       && precedingUnderlay?.['pointer-events'] === 'none'
+      && !explicitlyHiddenHalo(precedingUnderlay)
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
@@ -752,6 +775,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, sequ
       borderSegments,
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
+      roundedTurns: useActualPoints && subpaths?.length === 1 ? workflowTurnMetrics(subpaths[0]) : null,
       from: attrs['data-edge-from'] || attrs['data-composition-edge-from'],
       to: attrs['data-edge-to'] || attrs['data-composition-edge-to'],
       id: attrs['data-edge-id'] || attrs['data-composition-edge-id'],
@@ -819,6 +843,34 @@ function collectLabelArrowheadMasks(labels, arrows, svg) {
   )));
 }
 
+// A rounded workflow connector is one open L (Q L)+ path. Count a turn
+// only where the Q trims both legs of a right angle equally and continues
+// both visible runs forward. A straight-through via can also emit a Q.
+function workflowTurnMetrics({ commands, closed }) {
+  if (closed || commands.length < 3 || commands.length % 2 === 0) return null;
+  const points = [commands[0].start];
+  for (let i = 1; i < commands.length; i += 2) {
+    const { start, control, end } = commands[i];
+    const before = commands[i - 1], after = commands[i + 1];
+    if (!control || before.control || after.control) return null;
+    if (!segmentsContinueForward(before.start, start, start, control)
+        || !segmentsContinueForward(control, end, end, after.end)) return null;
+    if (segmentsContinueForward(start, control, control, end)) continue;
+    const dx = Math.abs(end[0] - start[0]), dy = Math.abs(end[1] - start[1]);
+    if (dx < 1 - NUMERIC_CLEARANCE_PX || dx > CONNECTOR_CORNER_RADIUS + NUMERIC_CLEARANCE_PX
+        || Math.abs(dx - dy) > NUMERIC_CLEARANCE_PX) return null;
+    const rightAngle = (start[0] === control[0] && end[1] === control[1])
+      || (start[1] === control[1] && end[0] === control[0]);
+    if (!rightAngle) return null;
+    points.push(control);
+  }
+  if (points.length === 1) return null;
+  points.push(commands.at(-1).end);
+  const { maxBends, maxStretch, routesOverSuggestedBends, routesOverSuggestedStretch } =
+    routeBudgetMetrics({ routedRelations: [{ points }] });
+  return { maxBends, maxStretch, routesOverSuggestedBends, routesOverSuggestedStretch };
+}
+
 function continuousRoutePoints(segments) {
   const parts = [];
   for (const { start, end } of segments) {
@@ -860,6 +912,8 @@ function subpathBudgetMetrics(entries) {
     // A relationship may exceed a budget in several pieces; count its identity once.
     metrics.routesOverSuggestedBends = Number(metrics.maxBends > 2);
     metrics.routesOverSuggestedStretch = Number(metrics.routesOverSuggestedStretch > 0);
+    // Keep all segment lengths and rhythm checks on the actual straight runs.
+    if (entry.relation.roundedTurns) Object.assign(metrics, entry.relation.roundedTurns);
     for (const [key, value] of Object.entries(metrics)) {
       if (key.startsWith('max')) total[key] = value == null ? total[key] : Math.max(total[key] ?? value, value);
       else if (key.startsWith('min')) total[key] = value == null ? total[key] : Math.min(total[key] ?? value, value);
@@ -1764,28 +1818,6 @@ function collectDesktopReadability(svgAttrs, fragment, contract) {
     semanticTextCount: entries.length,
   };
   return { evidence, issue: worst && hardFloorMet === false ? worst : null };
-}
-
-function properSegmentIntersection(a, b, c, d) {
-  const abC = crossProduct(a, b, c);
-  const abD = crossProduct(a, b, d);
-  const cdA = crossProduct(c, d, a);
-  const cdB = crossProduct(c, d, b);
-  const epsilon = CROSSING_EPSILON;
-  const opposite = (left, right) => (left > epsilon && right < -epsilon) || (left < -epsilon && right > epsilon);
-  if (!opposite(abC, abD) || !opposite(cdA, cdB)) return null;
-  const denominator = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
-  if (Math.abs(denominator) < epsilon) return null;
-  const ab = a[0] * b[1] - a[1] * b[0];
-  const cd = c[0] * d[1] - c[1] * d[0];
-  return [
-    (ab * (c[0] - d[0]) - (a[0] - b[0]) * cd) / denominator,
-    (ab * (c[1] - d[1]) - (a[1] - b[1]) * cd) / denominator,
-  ];
-}
-
-function crossProduct(a, b, c) {
-  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
 function segmentIntersectsBox(segment, box) {

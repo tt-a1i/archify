@@ -39,6 +39,7 @@ const IMPACT = {
   'coupling/hub': 'Changes here reach many dependents, and the module may combine several responsibilities.',
   'coupling/concentration': 'A large part of the project depends on, or lives in, this one place: changes here are harder to review and reach further than changes elsewhere.',
   'coupling/internal-leak': 'Other modules depend on this module\'s internal files, so moving, renaming or splitting any of them breaks importers; there is no single interface to keep stable.',
+  'coupling/low-resolution': 'Internal dependencies are missing from the analysis, so cycles, coupling and boundary problems can go unreported.',
   'architecture/boundary': 'Code in one layer depends on a layer the configured rule forbids, so changes in that layer can break it and the intended layering erodes.',
   'redundancy/duplicate-block': 'Similar token sequences may require parallel maintenance. The detector does not establish semantic equivalence or whether sharing an implementation is appropriate.',
 };
@@ -67,6 +68,9 @@ const PRESERVE = {
     `Every name the cited importers use from ${d.subject.module}: export it from the entry file with the same behaviour.`,
     'Runtime behaviour of the importing modules; only their import paths change.',
   ],
+  'coupling/low-resolution': () => [
+    'How the program imports these files at run time: do not rewrite imports only to satisfy the analyzer.',
+  ],
   'architecture/boundary': (d) => [
     `Behaviour of the code in layer "${d.subject.boundary.from}" that currently imports layer "${d.subject.boundary.to}".`,
     'The boundary rule itself: do not change the analysis config to make the finding disappear unless the rule is confirmed wrong.',
@@ -94,6 +98,7 @@ const ACCEPTANCE = {
   'coupling/cycle': () => ['The modules no longer depend on each other in a cycle (re-analysis no longer reports this module cycle).'],
   'coupling/hub': (d) => [`Fan-in or fan-out of the module falls below the configured threshold (fan-in ${d.evidence.threshold.fanIn}, fan-out ${d.evidence.threshold.fanOut}), or the split is explained.`],
   'coupling/concentration': (d) => [concentrationAcceptance(d)],
+  'coupling/low-resolution': () => ['Re-analysis from the directory the import names start in (for `import app.core`, the one that holds `app/`), with the importing files still included, no longer reports unresolved internal imports, or the cited names are confirmed to be third-party.'],
   'architecture/boundary': (d) => [`No import from layer "${d.subject.boundary.from}" to layer "${d.subject.boundary.to}" remains.`],
   'coupling/internal-leak': (d) => [d.evidence.entries.length
     ? `No module outside ${d.subject.module} imports its internal files; they import ${d.evidence.entries.join(', ')} instead.`
@@ -314,6 +319,7 @@ export function locationsOf(d) {
   const importLoc = (i) => ({ file: i.file, startLine: i.line, endLine: i.line, kind: 'import', targets: [`${i.to}${i.deferred || i.lazy ? ' (deferred)' : ''}${i.typeOnly ? ' (type only)' : ''}`] });
   if (d.code === 'coupling/import-cycle') return uniqueLocations((ev.pathImports?.length ? ev.pathImports : ev.imports || []).filter((i) => i.file && Number.isInteger(i.line)).map(importLoc));
   if (d.code === 'architecture/boundary' || d.code === 'coupling/cycle' || d.code === 'coupling/internal-leak') return uniqueLocations((ev.imports || []).filter((i) => i.file && Number.isInteger(i.line)).map(importLoc));
+  if (d.code === 'coupling/low-resolution') return uniqueLocations((ev.imports || []).map((i) => ({ file: i.file, startLine: i.line, endLine: i.line, kind: 'import', targets: [`${i.specifier} (unresolved)`] })));
   if (s.file && Number.isInteger(s.line)) return [{ file: s.file, startLine: s.line, endLine: Number.isInteger(s.endLine) ? s.endLine : s.line, kind: 'range' }];
   // Module-level findings without line evidence (coupling/hub): the files, no range.
   return (d.evidenceDigest?.files || []).slice(0, EXCERPT.maxLocations).map((file) => ({ file, kind: 'file' }));
@@ -420,6 +426,7 @@ function keyEvidence(d) {
     case 'coupling/concentration': return pick(['reasons', 'reach', 'size', 'loc', 'module', 'threshold']);
     case 'architecture/boundary': return { ...pick(['rule', 'totalImports', 'files']), boundary: d.subject.boundary };
     case 'coupling/internal-leak': return pick(['entries', 'entrySource', 'internalFiles', 'consumers', 'totalImports', 'threshold']);
+    case 'coupling/low-resolution': return pick(['resolved', 'unresolved', 'share', 'threshold']);
     case 'redundancy/duplicate-block': return pick(['engine', 'identifiers', 'kind', 'tokens', 'lines', 'threshold']);
     default: return pick(['threshold']);
   }
@@ -436,6 +443,7 @@ function titleOf(selected, language) {
     if (d.code === 'coupling/hub') return `Reduce the coupling of hub module ${s.module}`;
     if (d.code === 'coupling/concentration') return s.file ? `Review the size of ${s.file}` : `Review how much of the project is concentrated in module ${s.module}`;
     if (d.code === 'coupling/internal-leak') return `Give module ${s.module} one entry point and import through it`;
+    if (d.code === 'coupling/low-resolution') return 'Find where the unresolved internal imports point';
     if (d.code === 'architecture/boundary') return `Remove the "${s.boundary.from}" → "${s.boundary.to}" boundary violation`;
     if (d.code === 'redundancy/duplicate-block') return `Review duplicated code in ${(s.files || []).join(' and ')}`;
     return `Address ${d.code}`;

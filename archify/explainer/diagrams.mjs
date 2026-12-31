@@ -15,7 +15,6 @@ import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directo
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
 import { parseInline } from './inline.mjs';
 import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
-import { resolveLocale } from '../renderers/shared/i18n.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,18 +29,6 @@ const MAX_PARALLEL_SPEC_BYTES = 2 * 1024 * 1024;
 const MAX_DIAGRAM_BYTES = 32 * 1024 * 1024;
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ROLES = new Set(['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']);
-const GROUP_LENS = {
-  en: { 'viewer.lens.title': 'Compare groups', 'viewer.lens.instruction': 'Choose a group to highlight.' },
-  'zh-CN': { 'viewer.lens.title': '比较分组', 'viewer.lens.instruction': '选择一个分组以高亮对应元素。' },
-  'zh-TW': { 'viewer.lens.title': '比較分組', 'viewer.lens.instruction': '選擇一個分組以反白對應元素。' },
-  es: { 'viewer.lens.title': 'Comparar grupos', 'viewer.lens.instruction': 'Elige un grupo para resaltarlo.' },
-  ko: { 'viewer.lens.title': '그룹 비교', 'viewer.lens.instruction': '강조할 그룹을 선택하세요.' },
-  ar: { 'viewer.lens.title': 'مقارنة المجموعات', 'viewer.lens.instruction': 'اختر مجموعةً لتمييز عناصرها.' },
-  ru: { 'viewer.lens.title': 'Сравнить группы', 'viewer.lens.instruction': 'Выберите группу для подсветки.' },
-  th: { 'viewer.lens.title': 'เปรียบเทียบกลุ่ม', 'viewer.lens.instruction': 'เลือกกลุ่มเพื่อเน้นองค์ประกอบ' },
-  ja: { 'viewer.lens.title': 'グループを比較', 'viewer.lens.instruction': 'ハイライトするグループを選択してください。' },
-  'pt-BR': { 'viewer.lens.title': 'Comparar grupos', 'viewer.lens.instruction': 'Escolha um grupo para destacar.' },
-};
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const freezeBytes = bytes => ({ sha256: hash(bytes), bytes: bytes.length, contentBase64: bytes.toString('base64') });
 
@@ -1137,18 +1124,11 @@ export async function prepareExplainerDiagrams(document, {
         // input. Referenced standalone specs retain their own locale defaults.
         const translations = candidate.meta?.translations || {};
         const hasTranslations = Object.keys(translations).length > 0;
-        const customKinds = Object.keys(translations).some(key => key.startsWith('viewer.kind.'));
         const pageDefaultLocale = document.diagram_type === 'explainer' ? 'zh-CN' : 'en';
         const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (inline && hasTranslations ? pageDefaultLocale : undefined);
         const inheritedLocale = inline && candidate.meta?.locale === undefined && effectiveLocale !== undefined
           ? { locale: effectiveLocale } : {};
-        const resolvedLens = typeof effectiveLocale === 'string' && effectiveLocale ? resolveLocale(effectiveLocale) : 'en';
-        const lensLocale = resolvedLens === 'en' && typeof effectiveLocale === 'string' && effectiveLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : resolvedLens;
-        const lensDefaults = inline && customKinds
-          ? GROUP_LENS[lensLocale] || GROUP_LENS.en
-          : null;
-        const mergedTranslations = lensDefaults ? { ...lensDefaults, ...translations } : candidate.meta?.translations;
-        const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, ...(mergedTranslations ? { translations: mergedTranslations } : {}), output: 'diagram.html', quality_profile: quality } };
+        const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, output: 'diagram.html', quality_profile: quality } };
         const nativeContext = { ...specContext, blockContext, original, rendered: spec, external,
           shorthand: candidate === original ? shorthand : shorthandFor(candidate) };
         try { validateSchema(block.diagramType, spec); } catch (error) { rethrowNative(error, nativeContext, 'diagram-schema'); }

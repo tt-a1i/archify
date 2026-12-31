@@ -19,7 +19,20 @@ const DEFAULT_LINE_GAP = 22;
 const DEFAULT_SWATCH_GAP = 8;
 const TEXT_ADVANCE_EM = 0.62;
 const INTERACTIVE_BADGE_ALLOWANCE = 21;
+const STATIC_BADGE_GAP = 4;
+const STATIC_BADGE_TRAILING_PAD = 3;
 const TITLE_FONT_SIZE = 12;
+
+function staticCountBadgeWidth(count) {
+  return Math.max(14, String(count).length * 5 + 8);
+}
+
+function entryBadgeAllowance(entry) {
+  if (entry.staticCount > 0) {
+    return STATIC_BADGE_GAP + staticCountBadgeWidth(entry.staticCount) + STATIC_BADGE_TRAILING_PAD;
+  }
+  return entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0;
+}
 
 // Routing needs the rendered text extent plus the two-pixel clearance
 // used by the SVG check, including for long translated headings.
@@ -75,19 +88,57 @@ export function resolveLegend(config, catalog, presentKinds) {
   });
 }
 
+export function resolveVisualLegend(config, catalog, items, {
+  visualKindOf = (item) => item.type, describeRoles = false,
+} = {}) {
+  const groups = new Map();
+  const mismatchedKinds = new Set();
+  for (const item of items || []) {
+    const semantic = item?.type;
+    const visual = visualKindOf(item);
+    if (!visual) continue;
+    if (!groups.has(visual)) groups.set(visual, { count: 0, roles: new Set() });
+    const group = groups.get(visual);
+    group.count += 1;
+    group.roles.add(semantic);
+    if (semantic && semantic !== visual) {
+      mismatchedKinds.add(semantic);
+      mismatchedKinds.add(visual);
+    }
+  }
+  const entries = resolveLegend(config, catalog, new Set(groups.keys()));
+  return entries.map((entry) => {
+    if (!mismatchedKinds.has(entry.kind)) return entry;
+    const group = groups.get(entry.kind);
+    // Use the catalog's localized names and stable order.
+    const roleLabel = describeRoles && group
+      ? catalog.filter(({ kind }) => group.roles.has(kind)).map(({ label }) => label).join(' / ')
+      : null;
+    // Tone overrides decouple rendered palette color from semantic data-node-kind.
+    // Emit the exact visual card count statically whenever set membership differs
+    // (including equal-count tone swaps) so legend swatches and hover highlights never lie.
+    return {
+      ...entry,
+      interactive: false,
+      staticCount: group?.count || 0,
+      ...(roleLabel ? { label: roleLabel, roleLabel: true } : {}),
+    };
+  });
+}
+
 // Labels render slightly larger than the layout font size; measure the
 // rendered size so a long label cannot run into the next entry.
 function renderedLegendFontSize(fontSize) {
   return fontSize < 8 ? fontSize + 0.5 : fontSize + 2;
 }
 
-function measuredEntryWidth(entry, fontSize, swatchGap) {
+function measuredEntryWidth(entry, renderedFontSize, swatchGap) {
   const swatchWidth = entry.swatchWidth ?? 14;
   return Math.ceil(
     swatchWidth
     + swatchGap
-    + textUnits(entry.label) * renderedLegendFontSize(fontSize) * TEXT_ADVANCE_EM
-    + (entry.interactive ? INTERACTIVE_BADGE_ALLOWANCE : 0)
+    + textUnits(entry.label) * renderedFontSize * TEXT_ADVANCE_EM
+    + entryBadgeAllowance(entry)
     + (entry.trailingWidth ?? 0),
   );
 }
@@ -101,16 +152,18 @@ export function legendFootprint(entries, {
   itemGap = DEFAULT_ITEM_GAP,
   lineGap = DEFAULT_LINE_GAP,
   swatchGap = DEFAULT_SWATCH_GAP,
+  inlineTitleWidth = 0,
 } = {}) {
   if (!entries.length) {
     return { measured: [], rows: [], rowCount: 0, minWidth: 0, extraHeight: 0 };
   }
+  const renderedFontSize = renderedLegendFontSize(fontSize);
   const measured = entries.map((entry) => ({
     ...entry,
-    width: measuredEntryWidth(entry, fontSize, entry.swatchGap ?? swatchGap),
+    width: measuredEntryWidth(entry, renderedFontSize, entry.swatchGap ?? swatchGap),
   }));
   const rows = [[]];
-  let cursor = 0;
+  let cursor = inlineTitleWidth;
   for (const entry of measured) {
     const row = rows.at(-1);
     const required = (row.length ? itemGap : 0) + entry.width;
@@ -126,7 +179,7 @@ export function legendFootprint(entries, {
     measured,
     rows,
     rowCount: rows.length,
-    minWidth: measured.reduce((width, entry) => Math.max(width, entry.width), 0),
+    minWidth: measured.reduce((width, entry) => Math.max(width, entry.width), 0) + inlineTitleWidth,
     extraHeight: (rows.length - 1) * lineGap,
   };
 }
@@ -174,6 +227,10 @@ export function findReadableLegendAxisWidth({
   return { readableWidth, probes: 12 - remainingProbes };
 }
 
+export function inlineLegendTitleWidth(locale) {
+  return Math.ceil(textUnits(translateMessage(locale, 'legend.title')) * 11 * TEXT_ADVANCE_EM) + 18;
+}
+
 export function measureLegend(entries, {
   x,
   baselineY,
@@ -193,10 +250,13 @@ export function measureLegend(entries, {
   obstacles = [],
   unfit = 'error',
   diagramType = 'diagram',
+  inlineTitle = false,
+  locale,
 } = {}) {
   if (!entries.length) return { entries: [], rowCount: 0, titleY: null };
-  const footprint = legendFootprint(entries, { width, fontSize, itemGap, lineGap, swatchGap });
-  const overflowingEntries = footprint.measured.filter((entry) => entry.width > width);
+  const inlineTitleWidth = inlineTitle ? inlineLegendTitleWidth(locale) : 0;
+  const footprint = legendFootprint(entries, { width, fontSize, itemGap, lineGap, swatchGap, inlineTitleWidth });
+  const overflowingEntries = footprint.measured.filter((entry) => entry.width + (inlineTitle ? inlineTitleWidth : 0) > width);
   const [tooWide] = overflowingEntries;
   if (tooWide) {
     if (unfit === 'hide') return null;
@@ -214,8 +274,8 @@ export function measureLegend(entries, {
     }]);
   }
 
-  const titleY = baselineY - footprint.extraHeight - 20;
-  const legendTopY = titleY - 10;
+  const titleY = inlineTitle ? baselineY - footprint.extraHeight : baselineY - footprint.extraHeight - 20;
+  const legendTopY = titleY - (inlineTitle ? 12 : 10);
   // Only callers with a fixed canvas and a bottom-anchored legend opt in.
   // Placing the entire band below real routes also clears a label or segment
   // that the title would otherwise meet at the proposed height.
@@ -266,7 +326,7 @@ export function measureLegend(entries, {
 
   const positioned = [];
   footprint.rows.forEach((row, rowIndex) => {
-    let entryX = x;
+    let entryX = x + (inlineTitle && rowIndex === 0 ? inlineTitleWidth : 0);
     const baseline = baselineY - (footprint.rowCount - rowIndex - 1) * lineGap;
     for (const entry of row) {
       positioned.push({ ...entry, x: entryX, baseline, row: rowIndex });
@@ -315,23 +375,40 @@ export function measureLegend(entries, {
 // shared presentation, so callers that pass nothing keep their exact bytes.
 export function renderLegend({ entries, layout, renderSwatch, locale, labelClass = 't-muted', labelWeight = 500 }) {
   if (!entries.length) return '';
-  const measured = measureLegend(entries, layout);
+  const measured = measureLegend(entries, { ...layout, locale });
   if (!measured) return '';
   const hasInteractiveEntries = measured.entries.some((entry) => entry.interactive);
   const renderedFontSize = renderedLegendFontSize(measured.fontSize);
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
+  // Keep any full-width footer divider OUTSIDE <g data-legend> so the legend
+  // bounding box stays strictly around its text/swatches and never collides
+  // with the viewer's bottom-right floating dock.
+  const divider = layout.inlineTitle
+    ? `        <line x1="${layout.x}" y1="${measured.titleY - 28}" x2="${layout.x + layout.width}" y2="${measured.titleY - 28}" class="grid-footer-rule"/>\n`
+    : '';
+  const titleCls = layout.inlineTitle ? 't-muted' : 't-primary';
   const parts = [
-    `        <g${rootAttributes}>`,
-    `          <text x="${layout.x}" y="${measured.titleY}" class="t-primary" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
+    `${divider}        <g${rootAttributes}>`,
+    `          <text x="${layout.x}" y="${measured.titleY}" class="${titleCls}" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
   ];
 
   for (const entry of measured.entries) {
     const interactive = entry.interactive
       ? ` data-legend-kind="${esc(entry.kind)}" data-legend-label="${esc(entry.label)}"`
       : '';
+    const labelX = entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP);
+    let staticBadge = '';
+    if (entry.staticCount > 0) {
+      const countText = String(entry.staticCount);
+      const labelTextWidth = Math.ceil(textUnits(entry.label) * renderedFontSize * 0.54);
+      const badgeW = staticCountBadgeWidth(entry.staticCount);
+      const badgeX = labelX + labelTextWidth + STATIC_BADGE_GAP;
+      const badgeY = entry.baseline - 10;
+      staticBadge = `\n            <g class="legend-static-badge" data-legend-static-count="${countText}" aria-hidden="true"><rect x="${badgeX}" y="${badgeY}" width="${badgeW}" height="14" rx="7" fill="rgba(148,163,184,0.14)" stroke="rgba(148,163,184,0.28)" stroke-width="0.75"/><text x="${(badgeX + badgeW / 2).toFixed(1)}" y="${entry.baseline - 0.5}" class="t-muted" font-size="9" font-weight="600" text-anchor="middle">${countText}</text></g>`;
+    }
     parts.push(`          <g data-legend-semantic-kind="${esc(entry.kind)}"${interactive} data-legend-x="${entry.x}" data-legend-baseline="${entry.baseline}" data-legend-width="${entry.width}">`);
     parts.push(`            ${renderSwatch(entry)}`);
-    parts.push(`            <text x="${entry.x + (entry.swatchWidth ?? 14) + (entry.swatchGap ?? DEFAULT_SWATCH_GAP)}" y="${entry.baseline}" class="${labelClass}" font-size="${renderedFontSize}" font-weight="${labelWeight}">${esc(entry.label)}</text>`);
+    parts.push(`            <text x="${labelX}" y="${entry.baseline}" class="${labelClass}" font-size="${renderedFontSize}" font-weight="${labelWeight}">${esc(entry.label)}</text>${staticBadge}`);
     parts.push('          </g>');
   }
   parts.push('        </g>');

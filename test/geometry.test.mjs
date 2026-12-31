@@ -19,6 +19,7 @@ import {
   cleanEndpointSideProblems,
   cleanFlowProblems,
   cleanCrossingProblems,
+  properSegmentIntersection,
   polylineBendContacts,
   collectAmbiguousCorridors,
   cleanAmbiguousCorridorProblems,
@@ -45,9 +46,24 @@ import {
   suggestComponentSeparation,
   cleanLabelCanvasContainmentProblems,
 } from '../archify/renderers/shared/geometry.mjs';
+import { checkNativeOutputHtml } from '../archify/renderers/shared/native-output-check.mjs';
 import { textUnits, applyTemplate, renderSemanticSigil } from '../archify/renderers/shared/utils.mjs';
 
 const rect = (x, y, w, h) => ({ x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 });
+
+test('native crossing checks agree with geometry at the endpoint tolerance', () => {
+  for (const [startY, expected] of [[59.9999995, null], [20, [80, 60]]]) {
+    const points = [[20, 60], [120, 60], [80, startY], [80, 120]];
+    const intersection = properSegmentIntersection(...points);
+    assert.deepEqual(intersection, expected);
+    const path = (from, to, a, b) =>
+      `<path data-edge-from="${from}" data-edge-to="${to}" d="M ${a} L ${b}" class="a-default" marker-end="url(#arrowhead)"/>`;
+    const svg = `<svg viewBox="0 0 240 154">${path('a', 'b', ...points.slice(0, 2))}${path('c', 'd', ...points.slice(2))}</svg>`;
+    const { composition } = checkNativeOutputHtml(svg);
+    const crossings = composition.issues.filter(issue => issue.code === 'composition/proper-crossing');
+    assert.deepEqual(crossings.map(issue => issue.point), intersection ? [intersection] : []);
+  }
+});
 
 test('automaticPortRhythmBridge: near parallel ports use readable outside runs', () => {
   const points = automaticPortRhythmBridge(

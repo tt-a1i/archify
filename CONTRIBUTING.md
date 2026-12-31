@@ -37,6 +37,7 @@ Before requesting final review, explain:
 - The current-base trigger, intended outcome, and why the benefit justifies the implementation and ongoing maintenance cost.
 - The changed behavior and shared callers, existing behavior that must remain stable, and any intended compatibility changes.
 - The applicable checks, actual results, and reproducible evidence links.
+- For visual, rendering, Viewer, authoring-prompt, or cross-module architectural changes, post before/after comparisons or an `archify-pr` change pack in a PR comment and link that comment from `Before/after evidence entry point`.
 
 Use [the PR template](.github/PULL_REQUEST_TEMPLATE.md); link existing receipts or CI output instead of transcribing long logs. Classify impact by behavior and callers, not file extension or diff size.
 
@@ -179,8 +180,11 @@ and `compatibility (24)`. Even a change selecting both optional matrices
 therefore needs fresh checks after retargeting to `main`.
 
 Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
-dispatch. The scheduled workflow must be on the default branch. It resolves
-`dev` once and uses that commit for every checkout and archive check. Each
+dispatch. The scheduled workflow must be on the default branch. It dispatches
+`ci.yml` on `refs/heads/dev` via `workflow_dispatch` so scheduled runs always
+execute `dev`'s current workflow definition and scripts instead of `main`'s
+copy; `ci.yml` then resolves `dev` once and uses that commit for every
+checkout and archive check. Each
 fresh push to `dev` (`github.run_attempt == 1`) cancels the previous `dev` push
 run; manual retries stay isolated so retrying an older run never cancels the
 current `dev` tip. CI compares the new tree
@@ -276,8 +280,7 @@ external inputs can force a rerun. Renderer tests can depend on the entire
 
 Only ordinary PRs targeting `dev` can restore and reuse Node results. CI
 keeps separate keys for each root shard and for affected core tests. Pushes
-to `dev` and scheduled Nightly runs on `main` checking out `dev` seed those
-keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
+to `dev` seed those keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
 and `ARCHIFY_TEST_CACHE_WRITE_ONLY=1`, execute every selected file cold and
 save eligible results only after success. Root shards start from a fresh
 private directory; core seeds restore the prior trusted `dev`/`main` core
@@ -363,6 +366,16 @@ Test through public behavior such as `render`, `validate`, `deliver`, `visual-ch
 For geometry and layout changes, use the smallest redacted JSON reproduction, relevant checked-in examples, and frozen compatibility fixtures. Compare base and candidate with the same input and browser conditions. Identify intended changes and investigate unexpected ones; updating golden files alone does not establish visual or compatibility acceptance.
 
 A visual PR must provide enough evidence to evaluate whether the intended user value was achieved, using screenshots, recordings, or reproducible steps. Keep viewport, theme, preset, diagram mode, zoom, and page state comparable. Report automated or browser evidence separately from perceptual review. Attach PR screenshots and recordings to the pull request description/comments or CI artifacts rather than committing binary media into `docs/evidence/`. Non-visual changes may omit the Visual evidence section.
+
+### PR evidence comment and `archify-pr`
+
+Keep visual comparisons and change diagrams in one unified place—a **PR comment**—for both maintainers and external contributors, and link that comment from the PR template's `Before/after evidence entry point`:
+
+- **Visual, rendering, Viewer, or authoring-prompt changes:** post before/after comparison evidence in a PR comment (screenshots, recordings, or a GitHub PR Artifact comparison page linked from the comment).
+- **Cross-module architecture, state-machine, or contract changes:** use `archify-pr` (`--target comment`) to post a change pack in a PR comment. When the caller has repository write access, `pr attach` publishes interactive GitHub PR Artifacts and links them in the comment; for fork contributors without PR Artifact write permission, `pr attach` automatically falls back to inline static diagrams in the same PR comment.
+- **Exemptions:** purely mechanical documentation corrections, copy/translation edits, small single-point fixes, and test-only changes do not need diagrams or PR Artifacts.
+
+[archify pr: ask, target=comment]
 
 Static SVG/XML checks cannot establish browser layout, font settling, or interaction behavior. When the adaptive reader or Viewer layout changes, run the real browser test from the repository root with Chrome available:
 

@@ -393,6 +393,7 @@ args = ["-y", "@tt-a1i/archify-mcp"]
 - \`archify_get_template\` — Return a valid starting JSON specimen, text budgets, and authoring tips
 - \`archify_validate\` — Validate diagram JSON against schemas and layout checks
 - \`archify_render\` — Render standalone interactive HTML (and optional SVG for native types)
+- \`archify_finalize\` — Run the full verified delivery pipeline and return the JSON receipt
 - \`archify_export_excalidraw\` — Export diagram JSON or HTML to editable \`.excalidraw\`
 - \`archify_code_analysis\` — Run local static analysis (\`ts\`/\`py\`/\`go\`/\`java\`/\`kotlin\`/\`rust\`/\`c\`/\`cpp\`)
 - \`archify_story_pptx\` — Export Story/choreography or brief/plan JSON to editable \`.pptx\`

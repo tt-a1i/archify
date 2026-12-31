@@ -36,7 +36,7 @@
       var entryStarted = false;
       var entryPending = new Set();
       var flowCount = 0;
-      var sequencePlan = null;
+      var recordingPlan = null;
       // The authored plan runs at 1x; CSS times are stretched to the default 0.55x ambient pace.
       var AMBIENT_TIME_SCALE = 1 / 0.55;
 
@@ -473,8 +473,9 @@
         var active = records.filter(function (record) { return record.active; });
         if (!active.length && !extras.length) return;
         var cycle = Math.max(RELAY.minCycle, span + RELAY.land + RELAY.rest);
-        if (choreography === 'sequence') {
-          sequencePlan = {
+        if (choreography === 'sequence' || choreography === 'walk') {
+          recordingPlan = {
+            choreography: choreography,
             cycle: cycle,
             edges: new Map(active.map(function (record) {
               return [record.shape, { depart: record.depart, travel: record.travel }];
@@ -560,7 +561,6 @@
         return readerPaused || reducedMotion() || hasSuspension();
       }
       function ownerLabel(value) {
-        if (value === 'route') return viewerText('viewer.owner.route');
         if (value === 'lens') return viewerText('viewer.owner.lens');
         if (value === 'relationship') return viewerText('viewer.owner.relationship');
         if (value === 'intent') return viewerText('viewer.owner.intent');
@@ -577,11 +577,7 @@
         btn.setAttribute('aria-pressed', paused ? 'false' : 'true');
         btn.disabled = systemPaused;
         label.textContent = viewerText(paused ? 'viewer.motion.still' : 'viewer.motion.live');
-        if (paused && lastEffectivePaused !== true && Archify.routeProbe && Archify.routeProbe.isJourneyPlaying && Archify.routeProbe.isJourneyPlaying()) {
-          Archify.routeProbe.pauseJourney({ preserveElapsed: true, reason: systemPaused ? 'reduced-motion' : (hasSuspension() ? 'hidden' : 'still') });
-        }
         lastEffectivePaused = paused;
-        if (Archify.routeProbe && typeof Archify.routeProbe.syncMotion === 'function') Archify.routeProbe.syncMotion();
         if (systemPaused) {
           btn.setAttribute('aria-label', viewerText('viewer.motion.reduced'));
           btn.title = viewerText('viewer.motion.reduced');
@@ -615,8 +611,6 @@
       }
       function deriveOwner() {
         if (!svg) return '';
-        if (svg.hasAttribute('data-route-picking') || svg.hasAttribute('data-route-active')) return 'route';
-        if (svg.hasAttribute('data-lens-active')) return 'lens';
         if (svg.hasAttribute('data-relationship-preview-active')) return 'relationship';
         if (svg.hasAttribute('data-intent-trace-active')) return 'intent';
         if (svg.hasAttribute('data-focus-active')) return 'focus';
@@ -681,6 +675,8 @@
         html.removeAttribute('data-ambient-entry');
         return {
           capable: false,
+          recordingPlan: function () { return null; },
+          sequenceRecordingPlan: function () { return null; },
           pause: function () { return false; },
           resume: function () { return false; },
           toggle: function () { return false; },
@@ -714,8 +710,7 @@
         ownerObserver.observe(svg, {
           attributes: true,
           attributeFilter: [
-            'data-route-picking', 'data-route-active',
-            'data-lens-active', 'data-relationship-preview-active', 'data-intent-trace-active',
+            'data-relationship-preview-active', 'data-intent-trace-active',
             'data-focus-active', 'data-legend-preview-active'
           ]
         });
@@ -727,7 +722,10 @@
       return {
         capable: true,
         timeScale: AMBIENT_TIME_SCALE,
-        sequenceRecordingPlan: function () { return sequencePlan; },
+        recordingPlan: function () { return recordingPlan; },
+        sequenceRecordingPlan: function () {
+          return recordingPlan && recordingPlan.choreography === 'sequence' ? recordingPlan : null;
+        },
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
         toggle: function () { return setPaused(!readerPaused); },

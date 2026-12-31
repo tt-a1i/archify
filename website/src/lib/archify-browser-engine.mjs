@@ -4,6 +4,9 @@
 import { compileWorkflow } from '../../../archify/renderers/workflow/workflow-compiler.mjs';
 import { renderSequence } from '../../../archify/renderers/sequence/render-sequence.mjs';
 import { compileLifecycle } from '../../../archify/renderers/lifecycle/render-lifecycle.mjs';
+import { compileErd } from '../../../archify/renderers/erd/render-erd.mjs';
+import { compileClass } from '../../../archify/renderers/class/render-class.mjs';
+import { compileTimeline } from '../../../archify/renderers/timeline/render-timeline.mjs';
 import { excalidrawScene } from '../../../archify/renderers/shared/excalidraw-export.mjs';
 import {
   ARCHIFY_THEMES,
@@ -57,6 +60,33 @@ export function renderArchifyDiagram(diagram, { preset = 'signal-flow', locale =
     const compiled = compileLifecycle(localized, {
       template: '',
       qualityProfile: 'standard',
+    });
+    return { svg: compiled.renderSvg(), receipt: null, diagram: localized };
+  }
+
+  if (localized.diagram_type === 'erd') {
+    const compiled = compileErd(localized, {
+      template: '',
+      discoverFixes: false,
+    });
+    compiled.validate();
+    return { svg: compiled.renderSvg(), receipt: null, diagram: localized };
+  }
+
+  if (localized.diagram_type === 'class') {
+    const compiled = compileClass(localized, {
+      template: '',
+      discoverFixes: false,
+    });
+    compiled.validateClassDiagram();
+    return { svg: compiled.renderSvg(), receipt: null, diagram: localized };
+  }
+
+  if (localized.diagram_type === 'timeline') {
+    const compiled = compileTimeline(localized, {
+      template: '',
+      qualityProfile: 'standard',
+      discoverFixes: false,
     });
     return { svg: compiled.renderSvg(), receipt: null, diagram: localized };
   }

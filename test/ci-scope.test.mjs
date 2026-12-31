@@ -201,7 +201,7 @@ test('independent browser test edits run the exact suites once with their owned 
 });
 
 test('Viewer interaction changes keep artifact coverage and use Chrome for Story', () => {
-  const source = 'viewer/route-probe.js';
+  const source = 'viewer/intent-trace.js';
   const template = 'archify/assets/template.html';
   const storyGolden = 'examples/workflow-agent-tool-call-rendered.html';
   const rebuilt = [source, template, storyGolden, 'examples/checkout-platform-delta.html'];
@@ -378,6 +378,46 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
     const mixed = classifyPaths([...files, extra]);
     assert.equal(mixed.scope, 'full', extra);
     assert.ok(mixed.webm && mixed.windows, extra);
+  }
+});
+
+test('locale catalog changes keep i18n, golden, package and website checks without full regression', () => {
+  const browser = ['test/i18n-browser.test.mjs', 'test/i18n-locales-browser.test.mjs'];
+  for (const files of [['archify/locales/zh-CN.json'], ['archify/locales/pt-BR.json', 'archify/locales/manifest.json',
+    'archify/locales/README.md', 'test/i18n.test.mjs']]) {
+    const plan = classifyPaths(files);
+    assert.equal(plan.scope, 'core', files.join());
+    assert.deepEqual(plan.owners, ['locales']);
+    assert.ok(plan.generated && plan.browser && plan.package && plan.website, files.join());
+    for (const gate of ['webm', 'windows', 'manifest']) assert.equal(plan[gate], false, gate);
+    assert.equal(plan.browserProfile, 'changed');
+    assert.deepEqual(plan.browserTests, browser);
+  }
+  const available = ['test/i18n.test.mjs', 'test/erd-i18n.test.mjs', 'test/new-type-translations.test.mjs',
+    'test/architecture-delta-translations.test.mjs', 'test/action-mirror-bundle.test.mjs',
+    'test/code-analysis.test.mjs', 'test/architecture-layers.test.mjs'];
+  const plan = classifyPaths(['archify/locales/ja.json']);
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), available.slice(0, 5).sort());
+  const story = classifyPaths(['archify/locales/ja.json', 'test/story-browser.test.mjs']);
+  assert.equal(story.scope, 'core');
+  assert.ok(story.webm && story.webmProfile === 'story');
+  assert.deepEqual(story.browserTests, browser);
+  assert.deepEqual(story.changedTests, ['test/browser-gate.test.mjs']);
+  for (const files of [['archify/locales/en.json'], ['archify/locales/en.json', 'archify/locales/ja.json'],
+    ['archify/locales/en.json', 'test/i18n-browser.test.mjs', 'test/story-browser.test.mjs']]) {
+    const english = classifyPaths(files);
+    assert.equal(english.scope, 'core', files.join());
+    assert.deepEqual(english.owners, ['locales']);
+    assert.ok(english.generated && english.browser && english.package && english.website, files.join());
+    assert.equal(english.browserProfile, 'full', files.join());
+    assert.deepEqual(english.browserTests, []);
+    assert.deepEqual(english.changedTests, files.length === 3 ? ['test/browser-gate.test.mjs'] : []);
+  }
+  const renderer = classifyPaths(['archify/locales/ja.json', 'archify/renderers/erd/erd-svg.mjs']);
+  assert.equal(renderer.scope, 'core');
+  assert.equal(renderer.browserProfile, 'full');
+  for (const extra of ['archify/locales/nested/ja.json', 'archify/bin/archify.mjs', 'pnpm-lock.yaml']) {
+    assert.equal(classifyPaths(['archify/locales/ja.json', extra]).scope, 'full', extra);
   }
 });
 
@@ -1309,7 +1349,7 @@ test('renderer families select registered Chrome suites and preserve shared and 
   assert.equal(workflowWithStoryMedia.webm, true);
   assert.equal(workflowWithStoryMedia.browserTests.includes('test/story-browser.test.mjs'), false);
   const mixed = devPr(source('workflow'), source('sequence'), 'test/i18n-browser.test.mjs');
-  for (const name of ['workflow-edge-label-contrast-browser', 'sequence-note-export-browser', 'route-probe-browser', 'i18n-browser']) {
+  for (const name of ['workflow-edge-label-contrast-browser', 'sequence-note-export-browser', 'viewer-camera-browser', 'i18n-browser']) {
     assert.ok(mixed.browserTests.includes(`test/${name}.test.mjs`));
   }
   assert.ok(!mixed.browserTests.includes('test/tree-branches-browser.test.mjs'));

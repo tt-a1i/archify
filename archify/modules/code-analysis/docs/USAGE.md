@@ -84,7 +84,7 @@ Open the printed URL. Without `--ir`, analysis starts on page load: the left wor
 
 To align an existing authored architecture diagram, add `--ir architecture.json`. That mode still delivers the original diagram first and analyzes only after **Code Analysis** is clicked. Use **Atlas** / **Classic view** to switch views; source mapping and IR validation are preserved. `--map` requires `--ir`.
 
-In either mode choose a priority or browse all findings, copy an AI task, and inspect captured source excerpts. **Show full file** expands a snippet. The task labels its evidence status; verify source before editing. `--locale en|zh-CN` overrides the diagram locale; without an override the IR locale is used, then English. Unrecognized IR locales fall back to English.
+In either mode choose a priority or browse all findings, copy an AI task, and inspect captured source excerpts. **Show full file** expands a snippet. The task labels its evidence status; verify source before editing. `--locale en|zh-CN|zh-TW` overrides the diagram locale; without an override the IR locale is used, then English. Unrecognized IR locales fall back to English.
 
 Keep the terminal running. After changing source code or the `--config` file, click **Re-analyze** on the overview: the repository and the config are read again without restarting, the page reloads with the new result, and the overview shows what changed since the previous analysis (new, no longer detected, and findings whose code changed). A finding that is no longer detected is not necessarily fixed: if the config, the rules that ran, or the files that parsed changed between the two runs, the comparison is marked as not directly comparable and says why (see [Comparing runs](#comparing-runs)). If a re-analysis fails, the last good result stays in place and the reason is shown next to the button. Only a changed architecture JSON needs a restart.
 
@@ -136,7 +136,7 @@ Under **Recheck after edits**, copy the saved start command and run it on the ge
 
 Deliver the analysis HTML with one or two scoped conclusions; tasks may be given to a coding AI or investigated in the current conversation. Users need not learn command flags or supply a maintenance objective. Preserve a separately delivered diagram if analysis fails, and disclose the coverage/tool gap.
 
-The reader follows explicit `--locale`, then `meta.locale`: `zh-CN` uses Chinese, `en` and unrecognized locales use English. Source text, symbol names, rule identifiers, imported diagnostics and exported task evidence retain their original language. The first screen summarizes error-level diagnostics, file cycles, module dependency loops and configured layer rules. A zero is scoped to checks that ran; a rule that did not run is labelled as unchecked. Information-level signals remain available through finding filters. Select a priority card title to see its measurements and source location directly in the finding. The copy icon on the card copies the AI task without opening the finding; a check mark confirms success briefly without adding a status message. The **Copy architecture brief** icon shares the bounded hotspot and structural orientation with the headless receipt; its order is not inferred business importance.
+The reader follows explicit `--locale`, then `meta.locale`: `zh-CN` uses Simplified Chinese, `zh-TW` (`zh-Hant`, `zh-HK`, `zh-MO`) uses Traditional Chinese, `en` and unrecognized locales (including bare `zh`) use English. Source text, symbol names, rule identifiers, imported diagnostics and exported task evidence retain their original language. The first screen summarizes error-level diagnostics, file cycles, module dependency loops and configured layer rules. A zero is scoped to checks that ran; a rule that did not run is labelled as unchecked. Information-level signals remain available through finding filters. Select a priority card title to see its measurements and source location directly in the finding. The copy icon on the card copies the AI task without opening the finding; a check mark confirms success briefly without adding a status message. The **Copy architecture brief** icon shares the bounded hotspot and structural orientation with the headless receipt; its order is not inferred business importance.
 
 Atlas shows the relationship map and the four labelled repository totals in the right sidebar. **Map** and **Files** are short tabs. Map stays selected by default. Files replaces the map with a searchable captured-file list; it does not add a third column or a lower scrolling region. Hover a tab for its explanation, or use Left/Right and Home/End while a tab is focused. Choosing a file replaces the current finding and highlights its owner module when you return to Map; choosing a module/finding or clearing the selection replaces the file. The right panel previews and downloads its path, module and captured function names/lines as Markdown. This is navigation context from the saved analysis, without source content or complete diagnostic/task evidence; use a finding's source evidence and task actions for those. No fresh source or external-tool verification is implied. The complexity distribution, the scrollable module list, the dependency records and the legend are visible without expanding anything. Selecting a module smoothly expands its outer arc and dims unrelated modules; inspecting a function retains the selected module. When you leave a finding in the standalone report, Atlas restores the previous selection, zoom, tab and search. Use **Hide analysis** to free space for the star map and the left-edge grip to bring the reader back.
 
@@ -179,8 +179,8 @@ node bin/archify.mjs code-analysis drift /path/to/local/repo \
 Use two full local Git commit SHAs and a fresh output directory outside the
 source repository (with an existing parent). `--map` is optional and uses the
 same component-to-module mapping as `check --ir`. `--config` supplies one
-Code Analysis configuration for both pins. Use `--locale en` or
-`--locale zh-CN` to choose the review language. An authored IR with repository
+Code Analysis configuration for both pins. Use `--locale en`, `--locale zh-CN`, or
+`--locale zh-TW` to choose the review language. An authored IR with repository
 evidence must pin either compared commit and pass the ordinary Architecture
 delivery checks.
 
@@ -310,6 +310,14 @@ Severity follows what is known about your convention:
 Imports within one module, test and generated files, and modules under a `vendor/` or `third_party/` folder are not checked. Java is not checked: a package's public classes are its interface. If deep imports are your convention, add `"coupling/internal-leak"` to `ignore`. An invalid option stops analysis with `config/internal-leak-invalid`.
 
 In the Atlas, focusing any module marks the files other modules import, whether or not the rule fired; see [Atlas view](#atlas-view).
+
+## Unresolved internal imports
+
+For Python, `coupling/low-resolution` (warning) reports when imports name files in the analyzed tree that the search paths do not reach, typically because the code is written to run from a directory below the one analyzed. (A sibling `.py` file or regular package in a script's own directory does resolve, unless the script is inside a package or the tree also imports its directory as one.) Those imports are counted as third-party, so the dependencies, and every finding that needs them, are missing. The rule fires when at least two imports, naming at least two different modules, and at least half of all internal-looking ones, are in that state.
+
+Analyze the directory the cited import names start in: for `import app.core`, the one that holds `app/`, keeping the importing files included. If the names really are third-party packages, add `"coupling/low-resolution"` to `ignore`. A baseline entry also silences it, but like other findings it reopens when a cited importing file, or a file those names point to, changes, and when another such file appears. Standard library names and modules that only sit inside a package are not counted, and neither are imports from or to test and generated files. `from pkg import sub`, where `sub` is a file, counts as the one module `pkg.sub`.
+
+The warning is a heuristic and stays quiet for some unresolved layouts: a single unresolved import, many imports of one and the same module, less than half of the internal-looking imports unresolved, a directory without `__init__.py` imported by its own name, and names that a `sys.path` change takes from inside a package.
 
 ## Function complexity
 
