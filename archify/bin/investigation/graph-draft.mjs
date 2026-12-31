@@ -8,15 +8,25 @@ import { displayed, preview, sourceBudget } from './preview.mjs';
 const range = (path, line, end) => path + ':' + line + '-' + end;
 const comment = /^\s*(?:\/\/|\/\*|\*|#|-- )/;
 
-// The search index includes loose candidates such as "from the" or a
-// variable named path. Require an operation before labeling a site.
-function wiringSite(kind, row, literal) {
-  if (comment.test(row)) return false;
-  if (kind === 'boundary') return true;
-  if (kind === 'storage') return /\b(?:insert into|select .* from|update .* set|create table|db_table|table\s*\()/i.test(row);
-  if (!literal || !['"', "'", '`'].some(q => row.includes(q + literal + q))) return false;
-  return /\b(?:register\w*|handle\w*|route\w*|subscribe\w*|receiver|listener|consumer|on_message)\s*(?:\(|::|\.)/i.test(row)
-    || /\bpath\(\s*r?['"]/.test(row);
+// The index deliberately includes loose search hits such as "from the" or a
+// variable named path. Report the matched text when the operation is ambiguous.
+function staticSite(kind, row, literal) {
+  if (comment.test(row)) return;
+  if (kind === 'boundary') return { kind, literal };
+  if (kind === 'storage') {
+    const table = /\b(?:insert\s+into|select\b.*?\bfrom|delete\s+from|update(?=\s+[\w.]+\s+set\b)|create\s+table(?:\s+if\s+not\s+exists)?)\s+([\w.]+)/i.exec(row)
+      ?? /\b(?:db_table\s*=|table\s*\()\s*['"`]([\w.]+)['"`]/i.exec(row);
+    if (table) return { kind, literal: table[1] };
+    return;
+  }
+  // Read only the first argument. A quote in an unrelated expression on
+  // the same line is not the registration key.
+  const call = /\b(register\w*|subscribe\w*|handle\w*|route\w*|receiver|listener|consumer|on_message)(?:(?:\.|::)\w+)?\s*\(\s*/i.exec(row)
+    ?? /\b(path)\(\s*r?(?=['"])/.exec(row);
+  if (!call) return;
+  const argument = /^(['"`])([\w./:-]{2,100})\1/.exec(row.slice(call.index + call[0].length))?.[2];
+  if (argument) return { kind, literal: argument };
+  if (/^(?:register|subscribe)/i.test(call[1])) return { kind, symbol: call[1] };
 }
 
 // A 30-line window in a language without bindings may consist almost
@@ -231,10 +241,11 @@ export async function graphDraft(session) {
   const sites = [];
   for (const [fileId, line, kind, literal] of index.sites) {
     if (!seen.get(fileId)?.has(line)) continue;
-    if (results.natural && !wiringSite(kind, blobs.get(paths[fileId].oid).lines[line - 1], literal)) continue;
+    const site = staticSite(kind, blobs.get(paths[fileId].oid).lines[line - 1], literal);
+    if (!site) continue;
     const id = [...citations.keys()].find(i => docs[i].file === fileId && linesById.get(i).has(line));
     const match = citations.get(id);
-    if (match) sites.push({ kind, literal, line, evidence: match.id });
+    if (match) sites.push({ ...site, line, evidence: match.id });
     if (sites.length === 8) break;
   }
   const handoffs = [];
