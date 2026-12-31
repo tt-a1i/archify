@@ -139,10 +139,22 @@ function evidenceFailure(code, message, { subject = {}, evidence = {}, supported
 // Derivation, verification (including batch reads) and publication must see
 // the same original objects under the caller's Git environment policy.
 export function spawnRepositoryGit(repoRoot, args, { gitEnv = process.env, maxBuffer = MAX_SOURCE_BYTES, encoding, input } = {}) {
-  return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+  return spawnSync('git', [
+    '--no-replace-objects',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'core.hooksPath=',
+    '-C', repoRoot,
+    ...args,
+  ], {
     encoding, input, maxBuffer, timeout: 60_000, windowsHide: true,
     // Older Git may ignore NO_LAZY_FETCH; no transport is needed for local reads.
-    env: { ...gitEnv, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      ...gitEnv,
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      NoDefaultCurrentDirectoryInExePath: '1',
+    },
   });
 }
 
