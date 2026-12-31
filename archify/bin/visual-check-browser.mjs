@@ -425,6 +425,10 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // locked keyring shows an unlock prompt even for headless runs, and the
     // temporary profile stores no secrets.
     '--password-store=basic',
+    // Pin font hinting off so label measurement does not depend on the
+    // host's fontconfig hintstyle: hintmedium/hintfull widen glyphs enough
+    // to spill a bundled example label past its mask (#2262).
+    '--font-render-hinting=none',
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',

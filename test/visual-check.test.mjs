@@ -582,6 +582,11 @@ test('headless Chrome args use the basic password store so Linux launches skip t
   assert.ok(args.includes('--password-store=basic'));
 });
 
+test('headless Chrome args pin font hinting off so host fontconfig cannot widen measured labels', () => {
+  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
+  assert.ok(args.includes('--font-render-hinting=none'));
+});
+
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
   const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   let launches = 0;
