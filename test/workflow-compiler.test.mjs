@@ -56,6 +56,50 @@ test('Workflow compiler warns on group caption occlusion using authored group an
   }
 });
 
+test('a Workflow route repair preserves clearance at the rendered chevron', async t => {
+  const validate = fastShowcase(t, 'workflow');
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Review queue', output: 'workflow.html' },
+    lanes: [
+      { id: 'store', label: 'State' }, { id: 'worker', label: 'Worker' },
+      { id: 'EX', label: 'Recovery', variant: 'exception' },
+    ],
+    nodes: [
+      { id: 'queue', lane: 'store', col: 0, type: 'database', label: 'Queue' },
+      { id: 'ack', lane: 'worker', col: 1, type: 'backend', label: 'Claim' },
+      { id: 'lease', lane: 'store', col: 1, type: 'database', label: 'Lease' },
+      { id: 'complete', lane: 'worker', col: 2, type: 'backend', label: 'Finish' },
+      { id: 'save', lane: 'store', col: 2, type: 'database', label: 'Save' },
+      { id: 'rejected', lane: 'EX', col: 0, type: 'security', icon: 'failure', label: 'Stopped' },
+    ],
+    edges: [
+      { from: 'ack', to: 'lease', label: 'Update the status' },
+      { from: 'complete', to: 'save', label: 'Write result', variant: 'emphasis' },
+      { from: 'queue', to: 'rejected', route: 'straight' },
+    ],
+  };
+  // The straight edge hits a lane title. Its automatic alternative puts
+  // "Write result" over the old triangle's tail but clear of the drawn tip.
+  const conflict = failedDiagnostic(await validate(workflow), 'workflow/route-preset-conflict');
+  assert.deepEqual(conflict.evidence.verifiedRepair, {
+    kind: 'optional-route-preset', scope: 'complete-workflow-compile',
+    changes: [{ op: 'remove', path: '/edges/2/route' }],
+  });
+  const covered = structuredClone(workflow);
+  applyRepairChanges(workflow, conflict.evidence.verifiedRepair.changes);
+  assert.equal((await validate(workflow)).ok, true);
+
+  // CSS sets emphasis to 2.15px despite width 1. Sketch draws a
+  // fixed-size arrow. Either tip would be covered by the offset label.
+  Object.assign(covered.edges[1], { width: 1, labelDx: -38, labelDy: -33 });
+  for (const preset of ['classic', 'sketch']) {
+    covered.meta.visual_preset = preset;
+    const blocked = failedDiagnostic(await validate(covered), 'workflow/route-preset-conflict');
+    assert.equal(blocked.evidence.verifiedRepair, undefined, preset);
+    assert.deepEqual(blocked.supportedFixes, [], preset);
+  }
+});
+
 test('Workflow brand width repairs do not put an arrowhead under a label', async t => {
   const validate = fastShowcase(t, 'workflow');
   const diagram = {
@@ -2401,6 +2445,28 @@ test('workflow studio visual craft upgrades cards, 34px tiles, 22px pills, singl
   const legacyResult = compileSuccessfully(legacy, 'showcase');
   assert.doesNotMatch(legacyResult.svg, /data-workflow-craft/);
   assert.match(legacyResult.svg, /data-composition-frame-kind="exception-lane"/);
+});
+
+test('a dense Workflow card fits two readable lines without shortening the sublabel', () => {
+  const mainPath = ['read', 'check', 'plan', 'run', 'collect', 'review'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', mainPath,
+    meta: { title: 'Review', output: 'review.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'main', label: 'Review' }],
+    nodes: mainPath.map((id, col) => ({ id, label: id, type: 'backend', lane: 'main', col })),
+    edges: mainPath.slice(1).map((to, i) => ({ id: 'step' + i, from: mainPath[i], to, role: 'main' })),
+  };
+  const check = workflow.nodes[1];
+  check.sublabel = 'Names and read_only support';
+  const { svg } = compileSuccessfully(workflow, 'showcase');
+  assert.match(svg, /<tspan[^>]*>Names and <\/tspan><tspan[^>]*>read_only support<\/tspan>/);
+
+  // The extra line would overlap the drilldown mark on this card.
+  check.href = 'details.html';
+  check.sublabel = 'Names and read_only mapping';
+  const linked = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(linked.ok, false);
+  assert.ok(linked.diagnostics.some(d => d.code === 'workflow/node-sublabel-overflow'));
 });
 
 test('workflow craft widens vertical counterflow tracks to 28px for clear error/retry separation', () => {
