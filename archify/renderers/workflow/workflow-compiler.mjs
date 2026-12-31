@@ -6,7 +6,7 @@ import {
 import { semanticWorkflow, canFoldWorkflow } from './semantic-placement.mjs';
 import { orderMetrics, workflowOrderFailure } from './workflow-order.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
-import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
+import { arrowheadForPath, chevronArrowhead, fixedArrowheadScales, labelArrowheadMaskPairs, markerApproach } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
 import { MIN_PROJECTED_NODE_TEXT_PX, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
@@ -25,6 +25,7 @@ import {
 import {
   drawnPathRectClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath,
 } from '../shared/route-crossings.mjs';
+import { workflowCraftStrokeWidth } from '../shared/node-card-style.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
@@ -378,8 +379,7 @@ function compileWorkflowInternal({
   if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);
   const changeReview = workflowChangeReview(workflow);
   let markerScales;
-  function markerScaleFor(edge) {
-    const stroke = workflowEdgeStrokeWidth(edge);
+  function markerScaleFor(edge, stroke = workflowEdgeStrokeWidth(edge)) {
     if (!changeReview.active && !changeReview.fixedEmphasisMarkers) return stroke;
     markerScales ??= fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
@@ -989,7 +989,13 @@ function compileWorkflowInternal({
       const index = sourceIndexes.edges.get(edge);
       const segments = roundedPathSegments(points, workflowCornerRadius(points), CONNECTOR_CORNER_CLAMP);
       if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
-      return { relationIndex: index, marker: arrowheadForPath(segments, markerScaleFor(edge)) };
+      // Only these craft rules render the chevron at a CSS-defined
+      // width. Leave other presets (including hand-drawn tips) unchanged.
+      const stroke = layout.craft && workflowCraftStrokeWidth(edge.variant, workflow.meta?.visual_preset);
+      if (!stroke) return { relationIndex: index, marker: arrowheadForPath(segments, markerScaleFor(edge)) };
+      const approach = markerApproach(segments);
+      const marker = approach && chevronArrowhead(approach.end, approach.start, markerScaleFor(edge, stroke));
+      return { relationIndex: index, marker };
     });
     for (const [index, label] of pinnedLabels) {
       label.distance = drawnPathRectClearance(paths.get(index), label.rect);
