@@ -30,6 +30,9 @@ Archify is **not**:
 
 - the unrelated browser extension or Product Hunt listing that also uses the
   name "Archify" (for example the repository `Salah-XD/archify`);
+- the unrelated npm package `archify@0.0.4` (neither `@tt-a1i/archify` nor
+  `@tt-a1i/archify-mcp` is published on npm yet, and no Homebrew formula is
+  published yet);
 - unrelated third-party community web UIs or wrappers (for example
   `Harrison-Yuan/archify-webui`);
 - any paid hosted diagramming, collaboration, or documentation service;
@@ -248,15 +251,29 @@ visual explanation skill across technical and everyday scenarios:
 
 ### 2.4 Repository diagrams, diagnosis, Story and PR walkthroughs
 
-- **Repository diagrams** start with `archify draft <type> --repo-root <checkout> --brief "<question>"`.
+Set your CLI alias once before running local commands (installed Skill vs repo
+checkout):
+
+```bash
+CLI="node <skill-dir>/bin/archify.mjs"   # installed Skill (e.g. ~/.claude/skills/archify)
+# or inside a repository checkout:
+# CLI="node archify/bin/archify.mjs"
+# For air-gapped / zero-outbound runs, disable optional update checks:
+export ARCHIFY_UPDATE_CHECK_DISABLED=1
+```
+
+(Do not assume a global `archify` binary is on `PATH` unless you created one.)
+
+- **Repository diagrams** start with `$CLI draft <type> --repo-root <checkout> --brief "<question>"`.
   Review the committed excerpts in `EVIDENCE.md` and cite them for nodes and
-  arrows in a diagram patch. Run `archify build --session <latest-file> --patch patch.json`
+  arrows in a diagram patch. Run `$CLI build --session <latest-file> --patch patch.json`
   to compile the diagram and run showcase checks. This patch describes the
-  diagram and its sources. Direct Edit patches belong to the Viewer. Use
+  diagram and its sources. Direct Edit `.patch.json` files belong to the browser
+  Viewer (**Apply patch** overlay only, distinct from CLI `build --patch`). Use
   `inspect` for an existing repository inspection session.
 - **Architecture Diagnosis (Code Analysis)** runs deterministic static analysis
   locally. Dependency extraction uses no LLM tokens. The command
-  `archify code-analysis prepare <repo> --out <dir>` writes
+  `$CLI code-analysis prepare <repo> --out <dir>` writes
   `<dir>/analysis/repo.analysis.html` with an offline dependency Atlas, a
   rotatable 3D model and ranked findings such as cycles, coupling, complexity
   hotspots and layer violations. Inspect the linked source and copy a fix task
@@ -275,13 +292,30 @@ visual explanation skill across technical and everyday scenarios:
   need a compilation database, Python clang bindings and libclang.
 - **Story walkthroughs** add a timeline and captions to native diagrams.
   Combine diagrams on an offline Stage page with **presenter step mode**
-  (`story stage`) or export an animated SVG (`story svg`). Export 1080p WebM
+  (`$CLI story stage`) or export an animated SVG (`$CLI story svg`). Export 1080p WebM
   or MP4 at 60 fps by default. For choreography, `story video` accepts integer
   frame rates (`--fps 1..120`). Use `--start` for the offset and `--seconds`
   for the duration, both in seconds. Export an editable **PowerPoint (`.pptx`)
-  deck** with one slide per Story shot or choreography step using
-  `archify story pptx <story.json|choreography.json> <output.pptx>` or
-  `archify story pptx <native.html> <brief.json|plan.json> <output.pptx>`.
+  deck** (CLI-only, plus the `archify_story_pptx` MCP tool — not in the Viewer
+  Export menu) using the 3-step loop:
+  1. `$CLI story draft <native.html> <brief.json> --json` (writes draft + `<brief-stem>.source.json`)
+  2. Fill `intro`, `outro`, and `scenes[].points[].text` using actual IDs from `<brief-stem>.source.json`
+  3. `$CLI story pptx <native.html> <brief.json> <output.pptx> --theme light` (or `$CLI story pptx <story.json|choreography.json> <output.pptx>`)
+
+### 2.5 Archify MCP Server (local stdio)
+
+Archify ships a zero-runtime-dependency pure-Node (`>=18`) stdio JSON-RPC 2.0
+MCP server (`archify-mcp`, protocol `2025-03-26` and `2024-11-05`) at
+`archify/mcp/server.mjs` (started via `$CLI mcp`). It exposes 6 deterministic
+tools with zero shell execution: `archify_validate`, `archify_render`,
+`archify_export_excalidraw`, `archify_code_analysis`, `archify_story_pptx`, and
+`archify_compare`. It complements (does not replace) the Agent Skill.
+
+Registry manifest `server.json` (`io.github.tt-a1i/archify-mcp`) prepares the
+planned `@tt-a1i/archify-mcp` npm package, which is **not yet published on
+npm**; run locally via `node <skill-dir>/bin/archify.mjs mcp` today. Guide &
+client configs (Claude Code, Codex CLI, Cursor): https://archify.si/mcp
+(中文: https://archify.si/zh/mcp).
 - **PR walkthroughs** mark changes directly on the diagram. With approval,
   attach light and dark SVGs to a GitHub PR or a single-theme SVG per view
   to a GitLab MR. A GitLab Story view uses one animated SVG. The `archify-pr`
@@ -557,7 +591,9 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/ai-er-diagram-generator — 中文 AI 数据库 ER 图生成器：在 saas-tenancy-erd 五引擎实测中唯一达成 0/0/0/0（比 Mermaid CLI 快 5.4 倍），支持私有 Schema 零上传、Shift+E 微调与原生 .excalidraw 导出。
 - https://archify.si/claude-code-codex-diagrams — verified install matrix for Claude Code, Codex CLI, and Cursor plus 3 end-to-end workflows (flowcharts, source-cited codebase maps, PR/MR diffs with archify-action and GitLab Story SVGs), draw.io vs Excalidraw vs Mermaid vs Archify comparison, and troubleshooting.
 - https://archify.si/zh/claude-code-codex-diagrams — 中文 Claude Code、Codex 与 Cursor 画架构图及流程图实战指南（安装矩阵、archify / archify-pr 分工、三大工作流、draw.io/Excalidraw/Mermaid 对比与排障清单）。
-- https://archify.si/offline-edit-excalidraw-pptx — single-tool v3.4.0 offline Shift+E Direct Edit (7 movable types, 3 locked layout), 8 SVG presets (4 hand-drawn: sketch, pastel, playbook, notebook), native .excalidraw export (Viewer + CLI), and CLI-only editable .pptx Story decks (archify story pptx); no third-party editor fork needed.
+- https://archify.si/offline-edit-excalidraw-pptx — single-tool v3.5.0 offline Shift+E Direct Edit (7 movable types, 3 locked layout), 8 SVG presets (4 hand-drawn: sketch, pastel, playbook, notebook), native .excalidraw export (Viewer + CLI), and CLI-only editable .pptx Story decks (archify story pptx) plus archify_story_pptx MCP tool; no third-party editor fork needed.
+- https://archify.si/mcp — local stdio MCP server (`archify-mcp`, Node >=18, Apache-2.0): Claude Code / Codex CLI / Cursor configs, 6 deterministic tools, honest comparison vs Draw.io / Excalidraw / Diagrams.so MCP, and planned `@tt-a1i/archify-mcp` status.
+- https://archify.si/zh/mcp — 中文 Archify MCP Server 指南（本地 stdio 配置、6 个确定性工具、对比 Draw.io / Excalidraw / Diagrams.so MCP 及包发布状态说明）。
 - https://archify.si/zh/offline-edit-excalidraw-pptx — 中文离线拖拽微调（Shift+E）、4 套手绘风预设（共 8 套）、Viewer+CLI 原生 .excalidraw 与仅 CLI 可编辑 .pptx Story 演示稿全链路指南。
 - https://archify.si/pr-diff-ci-drift — official tt-a1i/archify archify-action (integrations/github-action/action.yml; no official archify-pr-action repo) copy-pasteable YAML with analysis-path: ., fail-on-drift, ts/py/java/kotlin vs 8 local CLI languages, sticky PR comments, preview-base-url, and GitLab MR animated Story SVGs.
 - https://archify.si/zh/pr-diff-ci-drift — 中文官方 archify-action CI 防漂移门禁（无官方 archify-pr-action）：可复制 YAML、analysis-path: .、fail-on-drift、黏性 PR 评论与 GitLab MR 动态 Story SVG 指南。

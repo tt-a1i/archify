@@ -18,7 +18,7 @@ Confirm scope first:
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
 
-   If that times out or does not list both skills, use GitHub here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
+   If that times out or does not list both skills, avoid `npx -y skills add tt-a1i/archify` on slow networks (it clones full repository history and can hang >113s). Instead download the fast Release Zip directly: `https://github.com/tt-a1i/archify/releases/latest/download/archify.zip` (extract `archify/` into `~/.claude/skills/archify` or `~/.agents/skills/archify`), or run `npx -y skills add tt-a1i/archify --list --full-depth` only when full-history clone is acceptable.
 
    Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story); `archify-pr` is the companion PR/MR Skill (requires `archify`).
 
@@ -42,8 +42,14 @@ Confirm scope first:
 
 If only asked to install, stop here.
 
+## Package disambiguation & MCP Server
+
+- **npm / Homebrew status:** `@tt-a1i/archify` and `@tt-a1i/archify-mcp` are **not yet published on npm**, and no Homebrew formula is published yet. The unrelated npm package **`archify@0.0.4`** is **not** this project.
+- **Local stdio MCP Server:** Archify ships a zero-dependency pure-Node (`>=18`) stdio MCP server (`archify-mcp`) exposing 6 deterministic tools (`archify_validate`, `archify_render`, `archify_export_excalidraw`, `archify_code_analysis`, `archify_story_pptx`, `archify_compare`). Run locally via `node <installed-path>/bin/archify.mjs mcp`. See [MCP Server guide](https://archify.si/mcp) ([docs/mcp.md](https://github.com/tt-a1i/archify/blob/main/docs/mcp.md)).
+- **Air-gapped / offline runs:** Set `ARCHIFY_UPDATE_CHECK_DISABLED=1` to disable optional delivery update checks.
+
 ## Documentation and verified examples
 
-- [Full reference](https://archify.si/llms-full.txt): Product facts, 10 diagram types, 4-style explainers, and FAQ.
-- [Compare](https://archify.si/compare) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Mermaid alt](https://archify.si/mermaid-alternative) · [draw.io alt](https://archify.si/drawio-alternative) · [Excalidraw alt](https://archify.si/excalidraw-alternative) · [Codebase diagrams](https://archify.si/codebase-architecture-diagram) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
+- [Full reference](https://archify.si/llms-full.txt): Product facts, 10 diagram types, 4-style explainers, MCP Server, and FAQ.
+- [MCP Server](https://archify.si/mcp) ([中文](https://archify.si/zh/mcp)) · [Compare](https://archify.si/compare) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Mermaid alt](https://archify.si/mermaid-alternative) · [draw.io alt](https://archify.si/drawio-alternative) · [Excalidraw alt](https://archify.si/excalidraw-alternative) · [Codebase diagrams](https://archify.si/codebase-architecture-diagram) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
 - [Cases Hub](https://archify.si/cases) ([中文](https://archify.si/zh/cases)) · [Leave](https://archify.si/cases/life/leave-plan.workflow) · [CityWalk](https://archify.si/cases/community/shanghai-citywalk) · [P99](https://archify.si/cases/explainer/p99-tail-latency) · [MCO](https://archify.si/cases/mco-runtime) · [Tour](https://www.youtube.com/watch?v=rzNSsEfVAq0) · [Dev.to](https://dev.to/tta1i)

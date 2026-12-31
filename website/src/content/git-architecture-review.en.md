@@ -87,7 +87,7 @@ In draw.io (standalone desktop/web, official MCP, or `drawio-skill`), an enginee
 
 ### 4. Archify (`archify` + `archify-pr`): code-diff-first interactive review
 
-With Archify v3.4.0, you do not need to maintain a diagram file before opening a PR. Inside Claude Code, Codex CLI, Cursor, OpenCode, GitHub Copilot, or Devin, `archify-pr` reads the pinned three-dot diff (`git merge-base` → `headSha`), checks materiality, builds a structured manifest marking added, modified, and removed components, validates geometry and browser rendering, and delivers:
+With Archify v3.5.0, you do not need to maintain a diagram file before opening a PR. Inside Claude Code, Codex CLI, Cursor, OpenCode, GitHub Copilot, or Devin, `archify-pr` reads the pinned three-dot diff (`git merge-base` → `headSha`), checks materiality, builds a structured manifest marking added, modified, and removed components, validates geometry and browser rendering, and delivers:
 
 - **Light and dark SVGs** attached to the GitHub PR comment (or an animated Story SVG for GitLab MRs built via `pr build --platform gitlab` and uploaded/posted via `pr attach`);
 - **Automated CI checks via `archify-action`** (`integrations/github-action/action.yml`: `mode: auto|compare|code-analysis`, `language: ts|py|java|kotlin`, all 8 SVG presets incl. 4 hand-drawn styles, sticky PR comments, and `fail-on-drift`; distinct from the Skills, with no Action named `archify-pr-action`);

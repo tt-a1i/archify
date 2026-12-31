@@ -40,7 +40,7 @@ All measurements come directly from `benchmarks/cross-tool/results/report.json` 
 
 ## Archify vs Mermaid `erDiagram`, D2, PlantUML & dbdiagram.io
 
-| Dimension | Archify `v3.4.0` (`Apache-2.0`) | Mermaid `erDiagram` | D2 (`v0.6.9`) | PlantUML | dbdiagram.io |
+| Dimension | Archify `v3.5.0` (`Apache-2.0`) | Mermaid `erDiagram` | D2 (`v0.6.9`) | PlantUML | dbdiagram.io |
 | --- | --- | --- | --- | --- | --- |
 | **Defects on `saas-tenancy-erd`** | **`0 / 0 / 0 / 0`** (`3.4.1-dev.1` run) | `1` cross / `55` `fo` | `1` cross / `4` ov | `1` clip | Not in Docker run |
 | **Authoring input** | Plain English, SQL, Prisma, ORM via Agent | Hand-written text | `.d2` `sql_table` | `.puml` entity DSL | DBML web editor |

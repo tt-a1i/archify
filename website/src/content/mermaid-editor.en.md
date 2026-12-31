@@ -30,4 +30,4 @@ Unsupported Mermaid headers (`gantt`, `pie`, `mindmap`, `gitGraph`, `journey`, `
 
 ## Next steps
 
-Try offline `Shift+E` Direct Edit directly in a standalone [Gallery demo](gallery.html), compare when to keep inline Mermaid versus switch on the [Mermaid Alternative guide](mermaid-alternative.html), inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), weigh Archify against draw.io, Excalidraw, and D2 on [Compare](compare.html), or explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html).
+Try offline `Shift+E` Direct Edit directly in a standalone [Gallery demo](gallery.html), configure the local stdio [Archify MCP Server](mcp.html), compare when to keep inline Mermaid versus switch on the [Mermaid Alternative guide](mermaid-alternative.html), inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), weigh Archify against draw.io, Excalidraw, and D2 on [Compare](compare.html), or explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html).

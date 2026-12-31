@@ -26,7 +26,7 @@ ER 图表达数据模型，不属于 UML 标准图型。设计表结构时可参
 
 ## 五个工具的 12 项渲染实测
 
-[Docker 报告](https://github.com/tt-a1i/archify/blob/main/benchmarks/cross-tool/results/report.json)生成于 `2026-12-23T13:28:22.468Z`，涵盖 **12 项任务、60 次真实运行**。实测 Archify 版本为 **3.4.1-dev.1**，本文功能说明以 **v3.4.0** 为准。各工具均通过全部 12 项任务。耗时与缺陷数为每张 SVG 的平均值，最后一列为桌面投影的最小字号。
+[Docker 报告](https://github.com/tt-a1i/archify/blob/main/benchmarks/cross-tool/results/report.json)生成于 `2026-12-23T13:28:22.468Z`，涵盖 **12 项任务、60 次真实运行**。实测 Archify 版本为 **3.4.1-dev.1**，本文功能说明以 **v3.5.0** 为准。各工具均通过全部 12 项任务。耗时与缺陷数为每张 SVG 的平均值，最后一列为桌面投影的最小字号。
 
 | 工具 | 渲染耗时（ms） | 交叉数 | 文字重叠数 | 裁切数 | 最小字号（px） |
 | --- | --- | --- | --- | --- | --- |

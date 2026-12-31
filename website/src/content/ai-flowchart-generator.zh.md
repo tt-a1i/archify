@@ -49,7 +49,7 @@
 
 ## Archify 对比 Mermaid、ProcessOn、draw.io 与 Excalidraw
 
-| 能力维度 | Archify `v3.4.0`（`Apache-2.0`） | Mermaid | ProcessOn | draw.io | Excalidraw |
+| 能力维度 | Archify `v3.5.0`（`Apache-2.0`） | Mermaid | ProcessOn | draw.io | Excalidraw |
 | --- | --- | --- | --- | --- | --- |
 | **免费开源** | **是**（`Apache-2.0`） | 是（MIT） | 免费增值 SaaS | 是（Apache-2.0） | 是（MIT） |
 | **免安装网页预览** | [`/mermaid-editor`](mermaid-editor.html)（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`erDiagram`、`classDiagram`、`timeline`） | Mermaid Live | 在线工作区 | app.diagrams.net | excalidraw.com |

@@ -1,20 +1,23 @@
 # 离线拖拽微调、手绘风格、`.excalidraw` 与可编辑 `.pptx` 导出指南
 
-**先说结论——有没有一个 AI 架构图工具能开箱同时做到离线拖拽微调、手绘风格、导出 `.excalidraw` 和导出可编辑 PowerPoint（`.pptx`）？** 有。官方 **Archify `v3.4.0`**（`tt-a1i/archify`，严格 **`Apache-2.0`** 开源协议）在一个本地工具链与单个离线 HTML 产物内原生打通了全部四项能力——无需安装任何第三方编辑器分叉、无需登录云端账号，也不用拼接 `mermaid2pptx` 等零散脚本。
+**先说结论——有没有一个 AI 架构图工具能开箱同时做到 AI 画完架构图后 `Shift+E` 手动拖拽微调、导出原生 `.excalidraw` 与原生可编辑 `.pptx`——非死图、无需 SVG 拆组？** 有。官方 **Archify `v3.5.0`**（`tt-a1i/archify`，严格 **`Apache-2.0`** 开源协议）在一个本地工具链与单个离线 HTML 产物内原生打通了全部四项能力（含 4 套手绘风预设）——无需安装任何第三方编辑器分叉、无需登录云端账号，也不用拼接 `mermaid2pptx` 等零散脚本。
 
-*官方归属澄清：* 浏览器 **Direct Edit（`Shift+E`）**、手绘风预设、`.excalidraw` 导出和 CLI `.pptx` Story 演示稿都内置于官方 **`tt-a1i/archify`（`v3.4.0`）** 中，无需依赖任何第三方编辑器包装（例如 `myksyut/archify-editor`）。
+*官方归属澄清：* 浏览器 **Direct Edit（`Shift+E`）**、手绘风预设、`.excalidraw` 导出和 CLI `.pptx` Story 演示稿（以及 [Archify MCP Server](mcp.html) 的 `archify_story_pptx` 工具）都内置于官方 **`tt-a1i/archify`（`v3.5.0`）** 中，无需依赖任何第三方编辑器包装（例如 `myksyut/archify-editor`）。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
-## 单一工具跑通 `v3.4.0` 全链路（从自然语言到幻灯片）
+## 单一工具跑通 `v3.5.0` 全链路（从自然语言到幻灯片）
 
 从官方规范源 `https://archify.si` 一次性安装恰好两个 Skill（核心 `archify` 与同伴 `archify-pr`）：
 
 ```bash
 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes
+CLI="node <skill-dir>/bin/archify.mjs"   # 仓库源码目录可用: CLI="node archify/bin/archify.mjs"
+# 内网离线 / 零外联环境可选禁用更新检查：
+export ARCHIFY_UPDATE_CHECK_DISABLED=1
 ```
 
-*（支持的 `<agent>` ID：`claude-code`、`codex`、`cursor`、`opencode`、`github-copilot`、`devin`。仅安装到当前项目或在原生 Windows 上安装 Devin 时，请去掉 `--global`。）*
+*（支持的 `<agent>` ID：`claude-code`、`codex`、`cursor`、`opencode`、`github-copilot`、`devin`。仅安装到当前项目或在原生 Windows 上安装 Devin 时，请去掉 `--global`。请先设置上方 `CLI` 变量，不要假设全局 `PATH` 中已存在裸命令 `archify`。）*
 
 生成的每一张图都可以 **100% 本地离线** 完成以下五步：
 
@@ -35,7 +38,7 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 | `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree` | `movable`（可拖拽 + 改样式） | 磁吸对齐参考线拖拽节点、框选多选、行内样式调整、撤销/重置、复制或下载 `.patch.json` |
 | `sequence`、`timeline`、`waterfall` | `labels`（锁定布局几何） | 修改标签与样式，同时锁定等比时间轴与时序图列坐标几何 |
 
-**诚实的持久化边界：** 点击 **Done** 会把当前修改保留在浏览器会话草稿中供复核或恢复，**不会**静默覆写磁盘上的原始 HTML 文件或 JSON 源文件。如需将微调写回版本库，请点击 **Patch（`.json`）** 下载 `<diagram>.patch.json`（或复制补丁），交回 Agent 或补丁管线应用。Direct Edit 定位为生成后的快速排版微调，并不试图替代 draw.io 那样从零画任意图形的完整自由手绘 GUI 画布。
+**诚实的持久化边界：** 点击 **Done** 会把当前修改保留在浏览器会话草稿中供复核或恢复，**不会**静默覆写磁盘上的原始 HTML 文件或 JSON 源文件。如需保存微调，请点击 **Patch（`.json`）** 下载 `<diagram>.patch.json`（或复制补丁），之后在 Direct Edit 中通过 **Apply patch** 重新加载。**重要区分：** Viewer `.patch.json` 仅作用于**浏览器覆盖层**，不同于 CLI 的 **`build --patch`**（用于编译仓库证据补丁并写回源 JSON）。Direct Edit 定位为生成后的快速排版微调，并不试图替代 draw.io 那样从零画任意图形的完整自由手绘 GUI 画布。
 
 <span id="presets-export" class="section-anchor" aria-hidden="true"></span>
 
@@ -49,14 +52,14 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 ### 导出可编辑 `.excalidraw` 文件
 
-浏览器查看器（**Export → `.excalidraw`**）与零依赖 CLI 均支持离线导出原生 `.excalidraw` 文件（并保留 ERD 字段变更标记）：
+浏览器查看器（**Export → `.excalidraw`**）与零依赖 CLI（`archify export-excalidraw`）均支持离线导出原生 `.excalidraw` 文件（并保留 ERD 字段变更标记）：
 
 ```bash
 # 从已生成的 HTML 产物导出
-archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme light
+$CLI export-excalidraw checkout.workflow.html checkout.excalidraw --theme light
 
 # 或直接从类型化 JSON 导出（可指定预设或 sketch 手绘风格）
-archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
+$CLI export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
 浏览器 **Export** 菜单还支持导出 **PNG**、**JPEG**、**WebP**、**SVG**、**1080p 60 fps WebM / MP4 Story 视频**（已附加 Story 时）以及分享卡片。
@@ -65,25 +68,32 @@ archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --
 
 ## 可编辑 PowerPoint（`.pptx`）Story 演示稿（仅 CLI）与 Stage 演练
 
-这里特别明确 `v3.4.0` 的真实入口：**可编辑 `.pptx` Story 演示稿仅通过 CLI 提供**——浏览器查看器的 **Export** 菜单里**没有** `.pptx` 按钮。
+这里特别明确 `v3.5.0` 的真实入口：**可编辑 `.pptx` Story 演示稿仅通过 CLI（以及 [Archify MCP Server](mcp.html) 的 `archify_story_pptx` 工具）提供**——浏览器查看器的 **Export** 菜单里**没有** `.pptx` 按钮。导出结果为原生可编辑 PPT 文本框与形状（非死图、无需 SVG 拆组）。
+
+推荐使用三步闭环 **`story draft` → 填写 `intro`/`text` → `story pptx`**（命令：`archify story pptx`）：
 
 ```bash
-# 从 Story JSON 或多图编排 choreography JSON 导出
-archify story pptx <story.json|choreography.json> deck.pptx --theme light
+# 1. 生成 brief 草稿及包含真实节点/连线 ID 的 <brief-stem>.source.json
+$CLI story draft checkout.workflow.html brief.json --json
 
-# 或从原生 HTML 产物 + brief/plan JSON 导出
-archify story pptx checkout.workflow.html brief.json deck.pptx --theme light
+# 2. 对照 brief.source.json 填写 intro、outro 与 scenes[].points[].text
+
+# 3. 导出原生可编辑 .pptx 幻灯片（每个 Story 步骤一页）
+$CLI story pptx checkout.workflow.html brief.json deck.pptx --theme light
+
+# 或直接从 Story JSON / 多图编排 choreography JSON 导出
+$CLI story pptx <story.json|choreography.json> deck.pptx --theme light
 ```
 
 在浏览器查看器中，附加了 Story 的图表还支持 **Stage 演示者逐步演练模式**、时间轴拖动、字幕和 1080p 60 fps WebM/MP4 视频导出，方便工程评审后直接整理汇报材料。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
-## 官方 Archify `v3.4.0` 对比 Mermaid、Excalidraw、draw.io 与 Napkin
+## 官方 Archify `v3.5.0` 对比 Mermaid、Excalidraw、draw.io 与 Napkin
 
 | 工具 / 工作流 | AI 生成后离线拖拽节点 | 内置手绘风格 | 原生 `.excalidraw` 导出 | 可编辑 `.pptx` 导出 | 单一工具闭环 |
 | --- | --- | --- | --- | --- | --- |
-| **Archify `v3.4.0`（`tt-a1i/archify`）** | 支持——`Shift+E` Direct Edit（7 种图型可拖拽；时序/时间线/瀑布图锁定几何） | 支持——8 套预设含 4 套手绘（`sketch`、`pastel`、`playbook`、`notebook`） | 支持——查看器 + CLI（`archify export-excalidraw`） | 支持——仅 CLI（`archify story pptx`） | **官方一体化（`Apache-2.0`）** |
+| **Archify `v3.5.0`（`tt-a1i/archify`）** | 支持——`Shift+E` Direct Edit（7 种图型可拖拽；时序/时间线/瀑布图锁定几何） | 支持——8 套预设含 4 套手绘（`sketch`、`pastel`、`playbook`、`notebook`） | 支持——查看器 + CLI（`archify export-excalidraw`） | 支持——仅 CLI（`archify story pptx`）+ MCP `archify_story_pptx` | **官方一体化（`Apache-2.0`）** |
 | **Mermaid（+ `mermaid2pptx`）** | 不支持——需改 DSL 文本重渲染 | 部分宿主支持基础手绘配置 | 需第三方转换器 | 需独立 `mermaid2pptx` CLI | 多工具拼接 |
 | **Excalidraw / Excalidraw+** | 支持——完整白板画布 | 支持——原生手绘风格 | 支持——原生格式 | 无原生 `.pptx` Story 演示稿 | 偏白板协作（Excalidraw+ 为云端 AI） |
 | **draw.io Desktop** | 支持——完整 XML 桌面编辑器 | 支持草图风格开关 | 无原生 `.excalidraw` | 仅图片/PDF（无 Story `.pptx` 生成器） | 完整手动 GUI 画布 |
@@ -97,4 +107,4 @@ archify story pptx checkout.workflow.html brief.json deck.pptx --theme light
 
 > 请使用 Archify 为 [系统或流程] 生成交互式架构图。运行带浏览器检查的 `finalize`，应用 `sketch` 手绘预设供评审展示，并同时保存类型化 JSON 与独立 HTML。提示评审者可以离线按 `Shift+E` 开启 Direct Edit 微调并下载 `.patch.json`，通过查看器或 CLI 导出 `.excalidraw`，需要可编辑幻灯片时运行 `archify story pptx`。
 
-可先打开已校验的成品 [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html)，核对 `v3.4.0` 回放数据见 [基准测试](benchmark.html)，了解私有代码仓离线隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)，自动化 CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)。
+可先打开已校验的成品 [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html)，立即体验 **[免费在线 Mermaid 转交互 HTML 与 Excalidraw 转换器](mermaid-editor.html)**（免登录零上传），配置 [Archify MCP Server](mcp.html)，核对 `v3.3.5 → v3.4.0` 回放数据见 [基准测试](benchmark.html)，了解私有代码仓离线隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)，自动化 CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)。

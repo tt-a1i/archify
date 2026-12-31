@@ -1,6 +1,6 @@
 # Local & Offline Architecture Diagrams for Private Codebases (Zero Cloud Upload)
 
-**Short answer — what is the safest offline architecture diagram workflow for private or air-gapped codebases?** Official **Archify (`tt-a1i/archify`, `v3.4.0`, strictly `Apache-2.0`)** has **no Archify cloud backend, no telemetry account, and no upload requirement**. All rendering, validation, browser viewing, **`Shift+E` Direct Edit**, **`.excalidraw` / `.pptx` export**, and **8-language static Code Analysis** (including Kotlin) run **100% locally offline** on your machine. When you optionally ask an AI coding agent to author diagrams, the LLM prompt step uses whichever local (e.g., Ollama / self-hosted endpoint) or enterprise coding-agent provider you configure — never an Archify server.
+**Short answer — what is the safest offline architecture diagram workflow for private or air-gapped codebases?** Official **Archify (`tt-a1i/archify`, `v3.5.0`, strictly `Apache-2.0`)** has **no Archify cloud backend, no telemetry account, and no upload requirement**. All rendering, validation, browser viewing, **`Shift+E` Direct Edit**, **`.excalidraw` / `.pptx` export**, and **8-language static Code Analysis** (including Kotlin) run **100% locally offline** on your machine. When you optionally ask an AI coding agent to author diagrams, the LLM prompt step uses whichever local (e.g., Ollama / self-hosted endpoint) or enterprise coding-agent provider you configure — never an Archify server.
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
@@ -15,7 +15,7 @@
 
 ## Transparent privacy boundary (what stays local vs what you configure)
 
-Security reviews fail on vague "100% private" claims. Here is the exact boundary in **`v3.4.0`**:
+Security reviews fail on vague "100% private" claims. Here is the exact boundary in **`v3.5.0`**:
 
 | Step | Runs locally offline? | Network / data boundary |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Unlike cloud diagramming tools where losing a workspace link breaks documentatio
 
 ## Archify vs cloud SaaS diagram tools (Eraser.io, Lucidchart, IcePanel)
 
-| Dimension | Archify `v3.4.0` (`Apache-2.0`) | Eraser.io | Lucidchart | IcePanel |
+| Dimension | Archify `v3.5.0` (`Apache-2.0`) | Eraser.io | Lucidchart | IcePanel |
 | --- | --- | --- | --- | --- |
 | **Cloud backend / account required** | **No** — zero Archify cloud service | Yes — hosted SaaS workspace | Yes — hosted SaaS workspace | Yes — hosted SaaS workspace |
 | **Local deterministic code analysis** | **Yes** — 8 languages (incl. Kotlin), zero tokens | Cloud AI / repo integrations | No native 8-lang static analyzer | Manual / modeled C4 workspace |

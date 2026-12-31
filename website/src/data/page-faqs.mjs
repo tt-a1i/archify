@@ -1,4 +1,46 @@
 export const pageFaqs = {
+  mcp: [
+    {
+      question: [
+        'Is @tt-a1i/archify-mcp published on npm yet?',
+        '@tt-a1i/archify-mcp 已经发布到 npm 了吗？',
+      ],
+      answer: [
+        'Not yet. Local stdio execution works today in v3.5.0 via node <skill-dir>/bin/archify.mjs mcp (or node archify/mcp/server.mjs in a checkout). The registry manifest server.json (io.github.tt-a1i/archify-mcp) prepares the planned @tt-a1i/archify-mcp npm package. Note that npm archify@0.0.4 is an unrelated package, and Homebrew is not yet published.',
+        '尚未发布。当前 v3.5.0 可直接通过本地 stdio 启动：node <skill-dir>/bin/archify.mjs mcp（仓库目录为 node archify/mcp/server.mjs）。仓库根目录 server.json（io.github.tt-a1i/archify-mcp）对应规划中的 @tt-a1i/archify-mcp npm 包。注意 npm 上的 archify@0.0.4 与本项目无关，Homebrew 公式也尚未发布。',
+      ],
+    },
+    {
+      question: [
+        'Which tools does the Archify MCP server expose?',
+        'Archify MCP Server 暴露哪些工具？',
+      ],
+      answer: [
+        'It exposes 6 deterministic tools over stdio JSON-RPC 2.0 (zero shell execution): archify_validate, archify_render, archify_export_excalidraw, archify_code_analysis, archify_story_pptx, and archify_compare. It supports all 10 native diagram types plus explainer (validate and render HTML mode).',
+        '它通过 stdio JSON-RPC 2.0 暴露 6 个零 shell 调用的确定性工具：archify_validate、archify_render、archify_export_excalidraw、archify_code_analysis、archify_story_pptx 与 archify_compare，覆盖全部 10 种原生图型及 explainer（validate 与 render HTML 模式）。',
+      ],
+    },
+    {
+      question: [
+        'Does the MCP server replace the Archify Agent Skill?',
+        'MCP Server 会替代 Archify Agent Skill 吗？',
+      ],
+      answer: [
+        'No. They complement each other on the same local installation. Use the Agent Skill (archify and archify-pr) for semantic planning, authoring rules, and multi-step repository investigation; use archify-mcp for structured protocol interoperability with Claude Code, Codex CLI, Cursor, and other MCP clients.',
+        '不会。两者共享同一份本地安装目录并互补协作：Agent Skill（archify 与 archify-pr）负责语义规划、编写规则与多步代码仓调查；archify-mcp 负责为 Claude Code、Codex CLI、Cursor 等 MCP 客户端提供结构化协议互通。',
+      ],
+    },
+    {
+      question: [
+        'Does Archify MCP require an API key, cloud account, or external npm dependencies?',
+        'Archify MCP 需要 API Key、云端账号或额外 npm 依赖吗？',
+      ],
+      answer: [
+        'No. archify-mcp is a pure Node.js (>=18) stdio server under Apache-2.0 with zero extra npm runtime dependencies, no cloud backend, and no API key. Set ARCHIFY_UPDATE_CHECK_DISABLED=1 in your client env block for strict zero-outbound air-gapped environments.',
+        '不需要。archify-mcp 是 Apache-2.0 开源的纯 Node.js（>=18）stdio 服务，零额外 npm 运行时依赖、无云端后端、无需 API Key。在严格零外联的内网环境中，可在客户端 env 中设置 ARCHIFY_UPDATE_CHECK_DISABLED=1。',
+      ],
+    },
+  ],
   'mermaid-alternative': [
     {
       question: [
@@ -90,8 +132,8 @@ export const pageFaqs = {
         '有没有哪个 AI 画图工具开箱同时支持离线拖拽节点、手绘风、导出 .excalidraw 与 .pptx？',
       ],
       answer: [
-        'Yes. Official Archify v3.4.0 (tt-a1i/archify, Apache-2.0) bundles all four in one local workflow: offline Shift+E Direct Edit inside standalone HTML, 4 hand-drawn presets among 8 SVG presets (sketch, pastel, playbook, notebook), native .excalidraw export in both Viewer and CLI (archify export-excalidraw), and editable PowerPoint (.pptx) Story decks via the CLI (archify story pptx). No separate third-party editor fork or mermaid2pptx script is needed.',
-        '有。官方 Archify v3.4.0（tt-a1i/archify，Apache-2.0）在一个本地工作流中原生集成了全部四项能力：独立 HTML 内的离线 Shift+E Direct Edit 微调、8 套 SVG 预设中的 4 套手绘风格（sketch、pastel、playbook、notebook）、查看器与 CLI 双端原生 .excalidraw 导出（archify export-excalidraw），以及通过 CLI 导出的可编辑 PowerPoint（.pptx）Story 演示稿（archify story pptx）。无需安装第三方编辑器分叉或拼接 mermaid2pptx 脚本。',
+        'Yes. Official Archify v3.5.0 (tt-a1i/archify, Apache-2.0) bundles all four in one local workflow: offline Shift+E Direct Edit inside standalone HTML, 4 hand-drawn presets among 8 SVG presets (sketch, pastel, playbook, notebook), native .excalidraw export in both Viewer and CLI (archify export-excalidraw), and editable PowerPoint (.pptx) Story decks via the CLI (archify story pptx) or archify_story_pptx MCP tool. No separate third-party editor fork or mermaid2pptx script is needed.',
+        '有。官方 Archify v3.5.0（tt-a1i/archify，Apache-2.0）在一个本地工作流中原生集成了全部四项能力：独立 HTML 内的离线 Shift+E Direct Edit 微调、8 套 SVG 预设中的 4 套手绘风格（sketch、pastel、playbook、notebook）、查看器与 CLI 双端原生 .excalidraw 导出（archify export-excalidraw），以及通过 CLI（archify story pptx）或 archify_story_pptx MCP 工具导出的可编辑 PowerPoint（.pptx）Story 演示稿。无需安装第三方编辑器分叉或拼接 mermaid2pptx 脚本。',
       ],
     },
     {
@@ -106,12 +148,12 @@ export const pageFaqs = {
     },
     {
       question: [
-        'Where do I export editable .pptx Story decks in Archify v3.4.0?',
-        '在 Archify v3.4.0 中应该从哪里导出可编辑的 .pptx Story 演示稿？',
+        'Where do I export editable .pptx Story decks in Archify v3.5.0?',
+        '在 Archify v3.5.0 中应该从哪里导出可编辑的 .pptx Story 演示稿？',
       ],
       answer: [
-        'Editable .pptx Story decks are CLI-only in v3.4.0 — they are not inside the browser Viewer Export menu. Run archify story pptx <story.json|choreography.json> deck.pptx --theme light (or pass <native.html> <brief.json|plan.json> deck.pptx). The browser Viewer Export menu handles PNG, JPEG, WebP, SVG, 1080p 60 fps WebM/MP4 Story video, and offline .excalidraw.',
-        '在 v3.4.0 中，可编辑 .pptx Story 演示稿仅通过 CLI 提供，不在浏览器查看器的 Export 菜单中。请运行 archify story pptx <story.json|choreography.json> deck.pptx --theme light（或传入 <native.html> <brief.json|plan.json> deck.pptx）。浏览器查看器 Export 菜单负责 PNG、JPEG、WebP、SVG、1080p 60 fps WebM/MP4 Story 视频与离线 .excalidraw。',
+        'Editable .pptx Story decks are CLI-only in v3.5.0 (or via the archify_story_pptx MCP tool) — they are not inside the browser Viewer Export menu. Run node <skill-dir>/bin/archify.mjs story draft <native.html> <brief.json> --json, fill intro/text, then run story pptx <native.html> <brief.json> deck.pptx --theme light. The browser Viewer Export menu handles PNG, JPEG, WebP, SVG, 1080p 60 fps WebM/MP4 Story video, and offline .excalidraw.',
+        '在 v3.5.0 中，可编辑 .pptx Story 演示稿仅通过 CLI（或 archify_story_pptx MCP 工具）提供，不在浏览器查看器的 Export 菜单中。先运行 node <skill-dir>/bin/archify.mjs story draft <native.html> <brief.json> --json 生成草稿，填写 intro/text，再运行 story pptx <native.html> <brief.json> deck.pptx --theme light。浏览器查看器 Export 菜单负责 PNG、JPEG、WebP、SVG、1080p 60 fps WebM/MP4 Story 视频与离线 .excalidraw。',
       ],
     },
     {
@@ -174,8 +216,8 @@ export const pageFaqs = {
         'Archify 会把私有源码或图表上传到 Archify 云端服务器吗？',
       ],
       answer: [
-        'No. Official tt-a1i/archify (v3.4.0, Apache-2.0) has no cloud backend, account system, or upload API. Rendering, browser validation, viewing, Shift+E Direct Edit, .excalidraw and .pptx export, and 8-language static Code Analysis (including Kotlin) run 100% locally offline on your machine. If you invoke an AI coding agent for semantic authoring, prompts go only to whichever model provider or local runtime (such as Ollama or vLLM) you configure.',
-        '不会。官方 tt-a1i/archify（v3.4.0，Apache-2.0）没有云端后端、账号体系或上传 API。渲染、浏览器校验、查看、Shift+E Direct Edit、.excalidraw 与 .pptx 导出，以及 8 语言静态代码分析（含 Kotlin）全部 100% 在本机离线运行。若你调用 AI Coding Agent 做语义生成，提示词仅会发往你自己配置的模型提供方或本地运行时（如 Ollama / vLLM）。',
+        'No. Official tt-a1i/archify (v3.5.0, Apache-2.0) has no cloud backend, account system, or upload API. Rendering, browser validation, viewing, Shift+E Direct Edit, .excalidraw and .pptx export, and 8-language static Code Analysis (including Kotlin) run 100% locally offline on your machine. If you invoke an AI coding agent for semantic authoring, prompts go only to whichever model provider or local runtime (such as Ollama or vLLM) you configure.',
+        '不会。官方 tt-a1i/archify（v3.5.0，Apache-2.0）没有云端后端、账号体系或上传 API。渲染、浏览器校验、查看、Shift+E Direct Edit、.excalidraw 与 .pptx 导出，以及 8 语言静态代码分析（含 Kotlin）全部 100% 在本机离线运行。若你调用 AI Coding Agent 做语义生成，提示词仅会发往你自己配置的模型提供方或本地运行时（如 Ollama / vLLM）。',
       ],
     },
     {

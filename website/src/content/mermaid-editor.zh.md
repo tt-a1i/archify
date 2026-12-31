@@ -30,4 +30,4 @@
 
 ## 下一步延伸阅读
 
-打开任意独立[作品集演示](gallery.html)即可按 `Shift+E` 体验离线 Direct Edit 微调；查看何时保留行内 Mermaid、何时切换至 Archify 的 [Mermaid 替代方案指南](mermaid-alternative.html)，核对可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)，查阅 Archify 与 draw.io / Excalidraw / D2 的 [工具对比](compare.html)，或了解 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)。
+打开任意独立[作品集演示](gallery.html)即可按 `Shift+E` 体验离线 Direct Edit 微调；查看本地 stdio [Archify MCP Server](mcp.html)；查看何时保留行内 Mermaid、何时切换至 Archify 的 [Mermaid 替代方案指南](mermaid-alternative.html)，核对可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)，查阅 Archify 与 draw.io / Excalidraw / D2 的 [工具对比](compare.html)，或了解 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)。

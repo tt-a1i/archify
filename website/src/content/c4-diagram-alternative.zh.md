@@ -14,7 +14,7 @@
 
 ## 能力对照：Archify 对比主流 C4 工具
 
-| 对比维度 | Archify `v3.4.0`（`Apache-2.0`） | Structurizr DSL | LikeC4 | C4-PlantUML | IcePanel |
+| 对比维度 | Archify `v3.5.0`（`Apache-2.0`） | Structurizr DSL | LikeC4 | C4-PlantUML | IcePanel |
 | --- | --- | --- | --- | --- | --- |
 | **原生四级 C4 元模型** | 否（`architecture` + `drilldowns`） | **是** | **是** | 宏模板（无工作区模型） | **是** |
 | **主要编写方式** | AI Coding Agent + 类型化 JSON | 手写 `.dsl` | 手写 `.c4` DSL | PlantUML 文本宏 | 云端拖拽 GUI |

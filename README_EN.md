@@ -14,7 +14,9 @@
 
 <p align="center"><strong>10 diagram types · Offline Shift+E Direct Edit · 8 presets (4 hand-drawn) · .excalidraw &amp; CLI-only .pptx export · 8-language Diagnosis (incl. Kotlin) · archify-action CI drift guard · 10 Viewer locales · One-page answers</strong></p>
 
-<p align="center"><strong>Try in browser (zero install):</strong> <a href="https://archify.si/mermaid-editor"><strong>Open the Mermaid Editor →</strong></a> — paste a Mermaid diagram (<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>) and convert it to clean, editable HTML, deterministic SVG + <code>.excalidraw</code> right in your browser with no install or upload.</p>
+<p align="center"><strong>Try in browser (zero install):</strong> <a href="https://archify.si/mermaid-editor"><strong>Open the Free Online Mermaid Converter →</strong></a> — paste a Mermaid diagram (<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>) and convert it to clean, editable HTML, deterministic SVG + <code>.excalidraw</code> right in your browser (no sign-up, zero upload).</p>
+
+<p align="center"><strong>Local stdio MCP Server:</strong> Run <code>node &lt;skill-dir&gt;/bin/archify.mjs mcp</code> (6 deterministic tools: <code>archify_validate</code>, <code>archify_render</code>, <code>archify_export_excalidraw</code>, <code>archify_code_analysis</code>, <code>archify_story_pptx</code>, <code>archify_compare</code>) — <a href="docs/mcp.md">docs/mcp.md</a> · <a href="https://archify.si/mcp">archify.si/mcp</a> (<code>@tt-a1i/archify-mcp</code> is planned, not yet published on npm).</p>
 
 <p align="center">See what the community is creating—and imagine what you could make next.</p>
 
@@ -542,7 +544,7 @@ For manual upload, download the `archify.zip` asset from the latest stable Archi
 - [Roadmap](ROADMAP.md)
 - [Generated Proof Lab](https://archify.si/gallery)
 
-Automatic Mermaid parsing, hosted sharing and a full WYSIWYG drawing suite are outside the current scope. For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
+Built-in lossless automatic Mermaid parsing inside the Skill CLI, hosted sharing, and a full WYSIWYG drawing suite are outside the current scope. For instant client-side conversion of 6 Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`), use the zero-upload browser tool at [archify.si/mermaid-editor](https://archify.si/mermaid-editor). For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
 
 ## Community
 
@@ -566,6 +568,7 @@ Connect with other users and developers, share ideas, request features, report b
 ## Official channels and third-party services
 
 - **Open-source project:** Current source and packages built from it are available under the [Apache License 2.0](LICENSE); previously published releases retain their original licenses.
+- **Package disambiguation:** `@tt-a1i/archify` and `@tt-a1i/archify-mcp` are not yet published on npm, and no Homebrew formula is published yet. The unrelated npm package `archify@0.0.4` is **not** this project.
 - **Official website:** [archify.si](https://archify.si) currently provides project information, examples, and installation guidance.
 - **Third-party services:** Pricing, data handling, and support are determined by the respective provider. A similar name or domain does not establish an official affiliation.
 

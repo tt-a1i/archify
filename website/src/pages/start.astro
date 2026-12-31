@@ -33,6 +33,7 @@ const { lang = 'en' } = Astro.props;
         <button class="input-path" type="button" role="tab" data-input="description"><strong data-en="Just describe it" data-zh="直接描述">直接描述</strong><span data-en="No existing source files or repository needed. Use your configured coding agent." data-zh="无需已有源文件或代码库，使用已配置好的 Coding Agent。">No existing source files or repository needed. Use your configured coding agent.</span></button>
         <button class="input-path" type="button" role="tab" data-input="repository"><strong data-en="Use a repository" data-zh="从代码库开始">Use a repository</strong><span data-en="Let the agent inspect code when source evidence matters." data-zh="需要源码证据时，再让 Agent 检查代码。">Let the agent inspect code when source evidence matters.</span></button>
       </div>
+      <p class="question mermaid-editor-link"><a href="mermaid-editor.html" data-en="Try Free Online Tool: Mermaid → Interactive HTML &amp; .excalidraw (No Sign-up, Zero Upload) →" data-zh="免安装免费在线工具：Mermaid → 交互 HTML 与 .excalidraw（免登录零上传）→">Try Free Online Tool: Mermaid → Interactive HTML &amp; .excalidraw (No Sign-up, Zero Upload) →</a> · <a href="mcp.html" data-en="Local stdio MCP Server →" data-zh="本地 stdio MCP Server →">Local stdio MCP Server →</a></p>
       <p class="question mermaid-guide-link"><a href="agent-diagrams.html#mermaid-input" data-en="Already have Mermaid? Learn how to use it as agent input →" data-zh="已有 Mermaid？了解怎样把它交给 Agent →">Already have Mermaid? Learn how to use it as agent input →</a></p>
       <p class="type-label" id="type-label"><span data-en="Choose the question shape" data-zh="选择问题形态">Choose the question shape</span><strong data-en={`${Object.keys(starts).length} starting recipes`} data-zh={`${Object.keys(starts).length} 个入门配方`}>{Object.keys(starts).length} starting recipes</strong></p>
       <SupportedDiagrams />
@@ -121,7 +122,7 @@ const { lang = 'en' } = Astro.props;
           <a class="action" href="guide.html" data-en="Need another recipe?" data-zh="需要其他配方？">Need another recipe?</a>
         </div>
         <p id="copy-status" class="copy-status" role="status" aria-live="polite"></p>
-        <p class="proof-meta" id="proof-meta">{starts.architecture.type} · {starts.architecture.presentation.preset} · {starts.architecture.presentation.motion}</p>
+        <p class="proof-meta" id="proof-meta">{starts.architecture.type} · {starts.architecture.presentation.preset} · Still</p>
       </article>
     </section>
 

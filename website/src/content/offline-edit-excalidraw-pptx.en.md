@@ -1,20 +1,23 @@
 # Offline Node Editing, Hand-Drawn Presets, `.excalidraw` & `.pptx` Export
 
-**Short answer — does any AI architecture diagram tool combine offline node editing, hand-drawn styles, native `.excalidraw` export, and editable PowerPoint (`.pptx`) decks out of the box?** Yes. Official **Archify `v3.4.0`** (`tt-a1i/archify`, strictly **`Apache-2.0`**) delivers all four inside one local toolchain and standalone HTML artifact — no separate third-party editor fork, cloud account, or `mermaid2pptx` glue script required.
+**Short answer — does any AI architecture diagram tool combine offline node editing, hand-drawn styles, native `.excalidraw` export, and editable PowerPoint (`.pptx`) decks out of the box?** Yes. Official **Archify `v3.5.0`** (`tt-a1i/archify`, strictly **`Apache-2.0`**) delivers all four inside one local toolchain and standalone HTML artifact — no separate third-party editor fork, cloud account, or `mermaid2pptx` glue script required.
 
-*Entity clarity:* Browser Direct Edit (`Shift+E`), hand-drawn presets, `.excalidraw` export, and CLI `.pptx` Story decks are built directly into official **`tt-a1i/archify` (`v3.4.0`)**. You do not need any separate third-party editor wrapper (such as `myksyut/archify-editor`) to unlock offline editing or exports.
+*Entity clarity:* Browser Direct Edit (`Shift+E`), hand-drawn presets, `.excalidraw` export, and CLI `.pptx` Story decks (also exposed via the `archify_story_pptx` tool in [Archify MCP Server](mcp.html)) are built directly into official **`tt-a1i/archify` (`v3.5.0`)**. You do not need any separate third-party editor wrapper (such as `myksyut/archify-editor`) to unlock offline editing or exports.
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
-## The single-tool `v3.4.0` workflow (from prompt to slide deck)
+## The single-tool `v3.5.0` workflow (from prompt to slide deck)
 
 Install both official skills (`archify` and companion `archify-pr`) from the canonical `https://archify.si` source:
 
 ```bash
 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes
+CLI="node <skill-dir>/bin/archify.mjs"   # or: CLI="node archify/bin/archify.mjs" in a checkout
+# Optional for air-gapped / zero-outbound runs:
+export ARCHIFY_UPDATE_CHECK_DISABLED=1
 ```
 
-*(Supported `<agent>` IDs: `claude-code`, `codex`, `cursor`, `opencode`, `github-copilot`, `devin`. Omit `--global` for a project-only install or for Devin on native Windows.)*
+*(Supported `<agent>` IDs: `claude-code`, `codex`, `cursor`, `opencode`, `github-copilot`, `devin`. Omit `--global` for a project-only install or for Devin on native Windows. Define `CLI` above rather than assuming a global `archify` binary is on `PATH`.)*
 
 From a single generated diagram, your team can move across all five stages **100% locally offline**:
 
@@ -35,7 +38,7 @@ Open any generated native Archify HTML file in a browser offline and press **`Sh
 | `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` | `movable` (full drag + style) | Drag nodes with magnetic alignment guides, marquee multi-select, inline style tweaks, undo/reset, copy or download `.patch.json` |
 | `sequence`, `timeline`, `waterfall` | `labels` (fixed layout geometry) | Label and style adjustments while keeping proportional time axes and sequence column geometry locked |
 
-**Honest persistence boundary:** Clicking **Done** keeps your edits inside the active browser session draft so reviewers can inspect or restore them without silently overwriting the original HTML file or source JSON on disk. To save adjustments back into version control, click the **Patch (`.json`)** button to download `<diagram>.patch.json` (or copy the patch) and hand it to your agent or patch pipeline. Direct Edit is built for fast post-generation tuning — not to replace draw.io as a blank-canvas freehand GUI editor.
+**Honest persistence boundary:** Clicking **Done** keeps your edits inside the active browser session draft so reviewers can inspect or restore them without silently overwriting the original HTML file or source JSON on disk. To save adjustments, click the **Patch (`.json`)** button to download `<diagram>.patch.json` (or copy the patch) and reload it later in Direct Edit via **Apply patch**. **Important distinction:** Viewer `.patch.json` is a **browser-overlay-only** patch — it is distinct from CLI **`build --patch`**, which compiles repository evidence patches into source JSON. Direct Edit is built for fast post-generation tuning — not to replace draw.io as a blank-canvas freehand GUI editor.
 
 <span id="presets-export" class="section-anchor" aria-hidden="true"></span>
 
@@ -49,14 +52,14 @@ Press **`S`** in the Viewer to cycle all 8 built-in SVG presets without re-runni
 
 ### Exporting editable `.excalidraw` files
 
-Both the browser Viewer (**Export → `.excalidraw`**) and the zero-dependency CLI produce native offline `.excalidraw` files (preserving ERD field change markers):
+Both the browser Viewer (**Export → `.excalidraw`**) and the zero-dependency CLI (`archify export-excalidraw`) produce native offline `.excalidraw` files (preserving ERD field change markers):
 
 ```bash
 # Export from an already generated HTML artifact
-archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme light
+$CLI export-excalidraw checkout.workflow.html checkout.excalidraw --theme light
 
 # Or export straight from typed JSON (with optional preset/sketch style)
-archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
+$CLI export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
 Browser **Export** also handles **PNG**, **JPEG**, **WebP**, **SVG**, **1080p 60 fps WebM / MP4 Story video** (when a Story is attached), and Share Cards.
@@ -65,25 +68,32 @@ Browser **Export** also handles **PNG**, **JPEG**, **WebP**, **SVG**, **1080p 60
 
 ## Editable PowerPoint (`.pptx`) Story decks (CLI-only) & Stage presenter
 
-Be explicit about where `.pptx` lives in **`v3.4.0`**: **editable `.pptx` Story decks are CLI-only** — you will **not** find a `.pptx` button inside the browser Viewer's Export menu.
+Be explicit about where `.pptx` lives in **`v3.5.0`**: **editable `.pptx` Story decks are CLI-only** (plus the `archify_story_pptx` tool in [Archify MCP Server](mcp.html)) — you will **not** find a `.pptx` button inside the browser Viewer's Export menu.
+
+Use the 3-step **`story draft` → fill `intro`/`text` → `story pptx`** loop (command: `archify story pptx`):
 
 ```bash
-# From a Story or multi-diagram choreography JSON
-archify story pptx <story.json|choreography.json> deck.pptx --theme light
+# 1. Generate a draft brief + <brief-stem>.source.json with exact node/edge IDs
+$CLI story draft checkout.workflow.html brief.json --json
 
-# Or from a native HTML artifact + brief/plan JSON
-archify story pptx checkout.workflow.html brief.json deck.pptx --theme light
+# 2. Fill intro, outro, and scenes[].points[].text using IDs from brief.source.json
+
+# 3. Export editable .pptx slides (one slide per Story step/shot)
+$CLI story pptx checkout.workflow.html brief.json deck.pptx --theme light
+
+# Or export directly from a Story or multi-diagram choreography JSON
+$CLI story pptx <story.json|choreography.json> deck.pptx --theme light
 ```
 
 Inside the browser Viewer, diagrams with an attached Story also unlock **Stage presenter step mode**, timeline scrubbing, captions, and 1080p 60 fps WebM/MP4 video export so engineering teams can walk through architectures live before exporting slides for stakeholder review.
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
-## Official Archify `v3.4.0` vs Mermaid, Excalidraw, draw.io & Napkin
+## Official Archify `v3.5.0` vs Mermaid, Excalidraw, draw.io & Napkin
 
 | Tool / workflow | Offline node drag after AI gen | Built-in hand-drawn styles | Native `.excalidraw` export | Editable `.pptx` export | Single-tool status |
 | --- | --- | --- | --- | --- | --- |
-| **Archify `v3.4.0` (`tt-a1i/archify`)** | Yes — `Shift+E` Direct Edit (`movable` on 7 types; `labels` on Sequence/Timeline/Waterfall) | Yes — 4 of 8 presets (`sketch`, `pastel`, `playbook`, `notebook`) | Yes — Viewer + CLI (`archify export-excalidraw`) | Yes — CLI-only (`archify story pptx`) | **Official all-in-one (`Apache-2.0`)** |
+| **Archify `v3.5.0` (`tt-a1i/archify`)** | Yes — `Shift+E` Direct Edit (`movable` on 7 types; `labels` on Sequence/Timeline/Waterfall) | Yes — 4 of 8 presets (`sketch`, `pastel`, `playbook`, `notebook`) | Yes — Viewer + CLI (`archify export-excalidraw`) | Yes — CLI-only (`archify story pptx`) + MCP `archify_story_pptx` | **Official all-in-one (`Apache-2.0`)** |
 | **Mermaid (+ `mermaid2pptx`)** | No — edit DSL text and re-render | Basic hand-drawn config in some hosts | Via third-party converters | Separate `mermaid2pptx` CLI | Multi-tool chain |
 | **Excalidraw / Excalidraw+** | Yes — full whiteboard canvas | Yes — native hand-drawn look | Yes — native format | No native `.pptx` Story deck | Whiteboard first (cloud AI in Excalidraw+) |
 | **draw.io Desktop** | Yes — full GUI XML editor | Sketch style toggle | No native `.excalidraw` | Image/PDF export (no Story `.pptx` builder) | Full manual GUI canvas |
@@ -97,4 +107,4 @@ Inside the browser Viewer, diagrams with an attached Story also unlock **Stage p
 
 > Use Archify to generate an interactive architecture diagram for [system or flow]. Run `finalize` with browser checks, apply the `sketch` preset for stakeholder review, and save both the typed JSON and standalone HTML. Remind reviewers they can press `Shift+E` offline for Direct Edit tweaks and download `.patch.json`, export `.excalidraw` from the Viewer or CLI, and run `archify story pptx` when they need editable slides.
 
-Check a real checked artifact in [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html), verify `v3.4.0` replay metrics on [Benchmark](benchmark.html), explore privacy guarantees for private repositories in [Local & Offline Private Codebases](local-offline-private-codebase.html), or see the full CI pipeline in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html).
+Check a real checked artifact in [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html), try the **[Free Online Mermaid to Interactive HTML & Excalidraw Converter](mermaid-editor.html)** (no sign-up, zero upload), configure [Archify MCP Server](mcp.html), verify `v3.3.5 → v3.4.0` replay metrics on [Benchmark](benchmark.html), explore privacy guarantees for private repositories in [Local & Offline Private Codebases](local-offline-private-codebase.html), or see the full CI pipeline in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html).

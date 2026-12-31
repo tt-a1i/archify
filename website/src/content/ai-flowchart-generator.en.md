@@ -49,7 +49,7 @@ All numbers below come verbatim from `benchmarks/cross-tool/results/report.json`
 
 ## Archify vs Mermaid, ProcessOn, draw.io & Excalidraw
 
-| Capability | Archify `v3.4.0` (`Apache-2.0`) | Mermaid | ProcessOn | draw.io | Excalidraw |
+| Capability | Archify `v3.5.0` (`Apache-2.0`) | Mermaid | ProcessOn | draw.io | Excalidraw |
 | --- | --- | --- | --- | --- | --- |
 | **Free & open source** | **Yes** (`Apache-2.0`) | Yes (MIT) | Freemium SaaS | Yes (Apache-2.0) | Yes (MIT) |
 | **Zero-install browser preview** | [`/mermaid-editor`](mermaid-editor.html) (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`) | Mermaid Live | Web workspace | app.diagrams.net | excalidraw.com |
