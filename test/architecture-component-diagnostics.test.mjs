@@ -1444,6 +1444,39 @@ test('connection label overlap fixes account for routes that change when the lab
   }
 });
 
+function assertLabelBesideFirstRoute(layout, fix) {
+  const route = prepareCrossingPath(roundedPathSegments(layout.connections[0].points, 8));
+  const clearance = drawnPathRectClearance(route, layout.labels[0]);
+  assert.ok(clearance >= 2 && clearance <= 20, `${fix} is ${clearance}px from its rerouted connection`);
+}
+
+test('a grid label repair checks pins and offsets on their respective routes', async t => {
+  const { cwd, input, diagram } = setup(t, [
+    { id: 'a', type: 'backend', label: 'Gateway', sublabel: 'Forward request', row: 0, col: 0 },
+    { id: 'b', type: 'backend', label: 'Worker', sublabel: 'Return results', row: 1, col: 0 },
+  ]);
+  delete diagram.meta.viewBox;
+  diagram.meta.quality_profile = 'showcase';
+  diagram.layout = { mode: 'grid' };
+  const edge = { from: 'a', to: 'b', label: 'Pass', labelDx: -25, labelDy: -70 };
+  diagram.connections = [edge];
+  rewrite(input, diagram);
+  const check = () => validate(input, cwd, '--quality', 'showcase', '--layout-json');
+  const issue = failedDiagnostic(await check(), 'architecture/connection-label-overlap');
+  const pins = [issue.message, ...issue.supportedFixes].flatMap(text =>
+    [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)].map(([, point]) => point));
+  const offset = issue.message.match(/set labelDy (-?\d+)/);
+  assert.ok(pins.length && offset, 'both the fixed and adaptive grid have room for a repair');
+  const edits = [...new Set(pins)].map(point => ({ labelAt: JSON.parse(point) }));
+  for (const edit of [...edits, { labelDy: Number(offset[1]) }]) {
+    diagram.connections = [{ ...edge, ...edit }];
+    rewrite(input, diagram);
+    const repaired = await check();
+    assert.notEqual(repaired.ok, false, JSON.stringify(repaired.diagnostics));
+    assertLabelBesideFirstRoute(repaired, JSON.stringify(edit));
+  }
+});
+
 test('an automatic architecture label repair rejects a pin detached by rerouting', async t => {
   const { cwd, input, diagram } = setup(t, [
     [84, 66], undefined, [92, 230], [320, 222],
@@ -1480,9 +1513,7 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
     rewrite(input, diagram);
     const pinned = await validate(input, cwd, '--quality', 'showcase', '--layout-json');
     assert.notEqual(pinned.ok, false, JSON.stringify(pinned.diagnostics));
-    const route = prepareCrossingPath(roundedPathSegments(pinned.connections[0].points, 8));
-    const clearance = drawnPathRectClearance(route, pinned.labels[0]);
-    assert.ok(clearance >= 2 && clearance <= 20, `[${x}, ${y}] is ${clearance}px from its rerouted connection`);
+    assertLabelBesideFirstRoute(pinned, `[${x}, ${y}]`);
   }
 });
 
