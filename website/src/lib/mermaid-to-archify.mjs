@@ -2753,18 +2753,22 @@ function inferTimelineEventKind(text) {
   return 'default';
 }
 
-function splitTimelineColonParts(line) {
+function splitTimelineColonParts(line, isContinuation) {
   // Split on `:` that are NOT part of an ISO timestamp HH:MM(:SS) or URL scheme (http://, https://).
   const parts = [];
   let start = 0;
   for (let i = 0; i < line.length; i += 1) {
     if (line[i] !== ':') continue;
-    const before = line.slice(Math.max(0, i - 6), i);
-    const after = line.slice(i + 1, i + 4);
-    if (/\d{2}T\d{2}$/.test(before) || /T\d{2}:\d{2}$/.test(before) || /:\d{2}$/.test(before)) continue;
-    if (/\+\d{2}$/.test(before) || /-\d{2}$/.test(before)) continue;
-    if (/https?$/i.test(before) && after.startsWith('//')) continue;
-    if (/^\d{2}(?:[:.Z+\-\s]|$)/.test(after) && /\d{2}$/.test(before)) continue;
+    // A complete period can end in -DD or :MM. Bound prefix checks by the longest ISO timestamp.
+    const endsPeriod = !isContinuation && parts.length === 0 && i <= 29 && parseTimelinePeriod(line.slice(0, i));
+    if (!endsPeriod) {
+      const before = line.slice(Math.max(0, i - 6), i);
+      const after = line.slice(i + 1, i + 4);
+      if (/\d{2}T\d{2}$/.test(before) || /T\d{2}:\d{2}$/.test(before) || /:\d{2}$/.test(before)) continue;
+      if (/\+\d{2}$/.test(before) || /-\d{2}$/.test(before)) continue;
+      if (/https?$/i.test(before) && after.startsWith('//')) continue;
+      if (/^\d{2}(?:[:.Z+\-\s]|$)/.test(after) && /\d{2}$/.test(before)) continue;
+    }
     parts.push(line.slice(start, i).trim());
     start = i + 1;
   }
@@ -2819,7 +2823,7 @@ function parseTimeline(lines, { title = 'Mermaid Timeline', titleOverride = fals
 
     // Continuation line starting with `: event text` inherits previous period.
     const isContinuation = text.startsWith(':');
-    const parts = splitTimelineColonParts(isContinuation ? text.slice(1) : text);
+    const parts = splitTimelineColonParts(isContinuation ? text.slice(1) : text, isContinuation);
     let periodInfo = null;
     let eventTexts = [];
 

@@ -1244,6 +1244,26 @@ test('timeline uses #2095 date-only milestones without timezone and handles sect
   assert.match(compiled.renderSvg(), /<svg\b/);
 });
 
+test('timeline accepts spaced and compact period separators without changing continuation text', () => {
+  for (const separator of [' : ', ':', ': ']) {
+    const result = parseMermaidToArchify(
+      'timeline\n  2024' + separator + 'Event\n  2026-03-02' + separator + 'Launch\n  : 2026-03-03: Follow-up',
+    );
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.diagram.events.map(({ at, title }) => [at, title]), [
+      ['2024-01-01', 'Event'],
+      ['2026-03-02', 'Launch'],
+      ['2026-03-02', '2026-03-03: Follow-up'],
+    ]);
+
+    const instant = '2026-03-02T14:30:00.007+05:30';
+    const timed = parseMermaidToArchify('timeline\n  ' + instant + separator + 'Launch at 14:30 UTC');
+    assert.equal(timed.ok, true);
+    assert.equal(timed.diagram.events[0].at, instant);
+    assert.equal(timed.diagram.events[0].title, 'Launch at 14:30 UTC');
+  }
+});
+
 test('timeline normalizes mixed date/timestamp precision and rejects impossible dates', () => {
   const mixed = parseMermaidToArchify(`timeline
     2026-03-01 : Release freeze
