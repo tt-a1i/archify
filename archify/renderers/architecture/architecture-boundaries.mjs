@@ -5,7 +5,7 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { BYPASS_CLEARANCE } from './routing-geometry.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { fitCardText } from '../shared/text-fit.mjs';
-import { legendFootprint } from '../shared/legend.mjs';
+import { inlineLegendTitleWidth, legendFootprint } from '../shared/legend.mjs';
 import { changeFrameBadgeWidth } from '../shared/change-marks.mjs';
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 
@@ -210,6 +210,10 @@ export function createBoundaryLayout({
   // refits the cards as a group before routing. Otherwise keep the anchors
   // and spend only the padding that fits above and to their left.
   const fitCanvas = !arch?.meta?.viewBox && !whollyInferred;
+  // Longer role descriptions need the same translated title allowance as
+  // final placement. Keep the established padding for other grids.
+  const inlineTitleWidth = adaptiveGrid && architectureLegendEntries.some(entry => entry.roleLabel)
+    ? inlineLegendTitleWidth(arch.meta.locale) : adaptiveGrid ? 62 : 0;
   function autoViewBoxFor(boxes, candidateBoundaries, extraRects) {
     let maxX = 0;
     let maxY = 0;
@@ -224,13 +228,13 @@ export function createBoundaryLayout({
     let width = Math.ceil(maxX + rightMargin);
     let footprint = legendFootprint(architectureLegendEntries, {
       width: Math.max(1, width - layout.margin * 2),
-      inlineTitleWidth: adaptiveGrid ? 62 : 0,
+      inlineTitleWidth,
     });
     if (footprint.minWidth > width - layout.margin * 2) {
       width = Math.ceil(footprint.minWidth + layout.margin * 2);
       footprint = legendFootprint(architectureLegendEntries, {
         width: width - layout.margin * 2,
-        inlineTitleWidth: adaptiveGrid ? 62 : 0,
+        inlineTitleWidth,
       });
     }
     const bottomReserve = adaptiveGrid && architectureLegendEntries.length

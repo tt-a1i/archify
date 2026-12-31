@@ -73,7 +73,7 @@ ${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-bad
           ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .66; }
           ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .62; }
           ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #e2e8f0; }
-          ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; font-size: 11.5px; }
+          ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; }
           ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
         </style>`;
 }
