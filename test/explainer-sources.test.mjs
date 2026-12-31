@@ -282,3 +282,93 @@ test('relative source URLs are accepted only with allow_relative_links and block
   assert.equal(verified.sources.cited.text, 'line2\nline3');
   assert.equal(verified.sources.cited.url, 'notes.md');
 });
+
+test('repository-evidence and explainer Git reads disable fsmonitor, hooksPath and lazy fetch', async t => {
+  const data = fixture(t);
+  const canary = path.join(data.root, 'fsmonitor-ran.txt');
+  const hooksDir = path.join(data.root, 'custom-hooks');
+  fs.mkdirSync(hooksDir, { recursive: true });
+  data.git('config', 'core.fsmonitor', `"${process.execPath.replace(/\\/g, '/')}" -e "require('node:fs').writeFileSync(${JSON.stringify(canary)}, 'ran')"`);
+  data.git('config', 'core.hooksPath', hooksDir);
+
+  const spawn = t.mock.method(childProcess, 'spawnSync');
+  syncBuiltinESMExports();
+  try {
+    const resolved = await resolveExplainerSources(document(data.repository), { repoRoot: data.root });
+    assert.ok(resolved.sources.router.text.includes('export function route'));
+  } finally {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.existsSync(canary), false, 'explainer Git reads must not execute repo-local core.fsmonitor');
+  const explainerGitCalls = spawn.mock.calls.map(call => call.arguments).filter(([cmd]) => cmd === 'git');
+  assert.equal(explainerGitCalls.length >= 2, true);
+  for (const [, args, options] of explainerGitCalls) {
+    assert.deepEqual(args.slice(0, 7), [
+      '--no-replace-objects',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=',
+      '-C',
+      data.root,
+    ]);
+    assert.equal(options.windowsHide, true);
+    assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
+    assert.equal(options.env.GIT_ALLOW_PROTOCOL, '');
+    assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(options.env.NoDefaultCurrentDirectoryInExePath, '1');
+  }
+
+  const trace = path.join(data.root, 'git-trace2.jsonl');
+  const script = `
+    import { readBatchObjects, runGit } from ${JSON.stringify(new URL('../archify/renderers/shared/repository-evidence.mjs', import.meta.url).href)};
+    const root = ${JSON.stringify(data.root)};
+    const rev = runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).stdout.trim();
+    const checked = readBatchObjects(root, [rev + ':src/router.js'], false);
+    const loaded = readBatchObjects(root, [rev + ':src/router.js'], true);
+    if (!checked?.get(rev + ':src/router.js') || !loaded?.get(rev + ':src/router.js')?.content?.includes('export function route')) {
+      process.exit(2);
+    }
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      ...process.env,
+      GIT_TRACE2_EVENT: trace,
+      GIT_TRACE2_ENV_VARS: 'GIT_NO_LAZY_FETCH,GIT_ALLOW_PROTOCOL,GIT_TERMINAL_PROMPT,NoDefaultCurrentDirectoryInExePath',
+      GIT_ALLOW_PROTOCOL: 'file:https',
+      GIT_TERMINAL_PROMPT: '1',
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  assert.equal(fs.existsSync(canary), false, 'repository-evidence Git reads must not execute repo-local core.fsmonitor');
+  const events = fs.readFileSync(trace, 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
+  const starts = events.filter(event => event.event === 'start');
+  assert.equal(starts.length >= 3, true);
+  assert.equal(starts.some(start => start.argv.includes('--batch-check')), true);
+  assert.equal(starts.some(start => start.argv.includes('--batch')), true);
+  for (const start of starts) {
+    assert.deepEqual(start.argv.slice(1, 8), [
+      '--no-replace-objects',
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=',
+      '-C',
+      data.root,
+    ]);
+    const params = Object.fromEntries(
+      events
+        .filter(event => event.event === 'def_param' && event.sid === start.sid)
+        .map(event => [event.param, event.value]),
+    );
+    assert.equal(params.GIT_NO_LAZY_FETCH, '1');
+    assert.equal(params.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(params.NoDefaultCurrentDirectoryInExePath, '1');
+    assert.notEqual(params.GIT_ALLOW_PROTOCOL, 'file:https');
+  }
+});
