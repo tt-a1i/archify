@@ -33,11 +33,11 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SPARE_LANE_PADDING, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, effectiveCaption, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
   harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
-  rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
+  rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, usesWorkflowCraft, verticalIntervalsOverlap,
   withWorkflowCaptions, workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
@@ -1766,14 +1766,19 @@ function compileWithStackExitFeedback(options) {
   if (first.ok || workflow?.schema_version !== 2) return first;
   const errors = layoutErrors(first);
   if (!errors.length) return first;
-  // The wider left margin allows bypasses outside a lane. Only spend it
-  // when it can cover the measured overflow, then revalidate all the routes
-  // and text at the new width. Keep the original failure if a bypass needs it.
-  if (errors.every(error => exceedsReaderWidth(error)
-      && error.evidence.canvasWidthPx - error.evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
-    && !preservesWorkflowAbsoluteGeometry(workflow)) {
+  // Free the left bypass margin first. A Craft layout can also use the
+  // minimum lane inset on both sides. Recheck routes and text together.
+  if (errors.every(exceedsReaderWidth) && !preservesWorkflowAbsoluteGeometry(workflow)) {
+    const excess = Math.max(...errors.map(({ evidence }) => evidence.canvasWidthPx - evidence.maximumCanvasWidthPx));
+    const margin = options.layoutFeedback?.balanceMargins ? 0 : SPARE_LANE_MARGIN;
+    const feedback = { ...options.layoutFeedback, balanceMargins: true };
+    if (excess > margin) {
+      if (excess > margin + SPARE_LANE_PADDING || feedback.tightMargins
+        || !usesWorkflowCraft(workflow, options.qualityProfile || workflow.meta?.quality_profile)) return first;
+      feedback.tightMargins = true;
+    }
     const balanced = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
-      ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, balanceMargins: true },
+      ...options, discoverFixes: false, layoutFeedback: feedback,
     }));
     return balanced.ok ? balanced : first;
   }
