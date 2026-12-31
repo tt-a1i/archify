@@ -328,6 +328,42 @@ test('fixed-v1 stays outside the automatic workflow routing contract', () => {
   assert.doesNotMatch(result.svg, /data-composition-routing="workflow-v2-auto"/);
 });
 
+test('an aligned exit and entry do not overshoot the turn into another edge', () => {
+  // Reversing past Cancel would cross the link from Cancel to Notify.
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Decision', output: 'decision.html' },
+    lanes: [{ id: 'input', label: 'Input' }, { id: 'stop', label: 'Stop' }],
+    nodes: [
+      { id: 'confirm', lane: 'input', col: 1, type: 'backend', label: 'Confirm' },
+      { id: 'cancel', lane: 'stop', col: 1, type: 'backend', label: 'Cancel' },
+      { id: 'review', lane: 'input', col: 0, type: 'backend', label: 'Review' },
+      { id: 'notify', lane: 'stop', col: 0, type: 'backend', label: 'Notify' },
+    ],
+    edges: [
+      { from: 'review', to: 'confirm' },
+      { from: 'confirm', to: 'cancel', label: 'Declined', fromSide: 'left', toSide: 'left' },
+      { from: 'cancel', to: 'notify' },
+    ],
+  };
+  function route(input) {
+    const result = compileWorkflow({ workflow: input, qualityProfile: 'showcase' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const { points } = result.receipt.edges.find(edge => edge.from === 'confirm');
+    const label = result.receipt.labels.find(item => item.label === 'Declined');
+    assert.ok(points.some(([x, y], i) => i && x === label.x && points[i - 1][0] === x
+      && (y - label.y) * (points[i - 1][1] - label.y) <= 0), 'the caption stays on the route');
+    return points;
+  }
+  const points = route(workflow);
+  assert.ok(points[1][0] < points[0][0] && points.at(-2)[0] < points.at(-1)[0], 'keep both left ports');
+  assert.ok(points.every(([, y], i) => !i || y >= points[i - 1][1]), 'no reversal past Cancel');
+
+  // Without the incoming edge the caption sits above Confirm. Cutting
+  // the extra segment unconditionally would leave that caption in space.
+  route({ ...workflow, nodes: workflow.nodes.filter(n => n.id !== 'review'), edges: workflow.edges.slice(1) });
+});
+
 test('a straight arrival leaves space for the return arrow on the same face', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow',

@@ -73,12 +73,18 @@ ${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-bad
           ${modern} :is(${edgePill}.c-pill-security, ${edgePill}.c-pill-security[data-pill-multiline]) { stroke: var(--arrow-security); stroke-opacity: .66; }
           ${modern} :is(${edgePill}.c-pill-dashed, ${edgePill}.c-pill-dashed[data-pill-multiline]) { stroke: var(--arrow-dashed); stroke-opacity: .62; }
           ${darkModern} g[data-edge-from] > text.t-edge-default { fill: #e2e8f0; }
-          ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; font-size: 11.5px; }
+          ${darkModern} [data-legend] g[data-legend-semantic-kind] > text { fill: #cbd5e1; }
           ${root} .grid-footer-rule { stroke: var(--panel-border); stroke-width: 1px; opacity: .85; }
         </style>`;
 }
 
 export const WORKFLOW_CRAFT_ATTR = 'data-workflow-craft=""';
+
+const WORKFLOW_STROKES = { emphasis: 2.15, default: 1.5, security: 1.7, dashed: 1.6 };
+
+export function workflowCraftStrokeWidth(variant, preset = 'classic') {
+  if (preset === 'classic' || preset === 'signal-flow') return WORKFLOW_STROKES[variant ?? 'default'];
+}
 
 // Studio visual-craft rules scoped exclusively to unpinned v2 showcase
 // workflow grids so legacy, fixed-layout, auto-reflow, and golden SVGs
@@ -112,10 +118,10 @@ ${TONES.map((tone) => `          ${darkModern} [data-node-card][data-node-id] > 
           ${root} [data-node-card] .semantic-sigil { stroke-width: 1.45; }
 ${TONES.map((tone) => `          ${dark} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 24%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 58%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
 ${TONES.map((tone) => `          ${light} [data-node-card] .s-${tone} .sigil-badge { fill: color-mix(in srgb, var(--${tone}-stroke) 15%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 38%, transparent); stroke-width: 1px; vector-effect: non-scaling-stroke; }`).join('\n')}
-          ${modern} .a-emphasis { stroke-width: 2.15px; }
-          ${modern} .a-default { stroke-width: 1.5px; opacity: .92; }
-          ${modern} .a-security { stroke-width: 1.7px; stroke-dasharray: 6 4; }
-          ${modern} .a-dashed { stroke-width: 1.6px; stroke-dasharray: 5 4; }
+          ${modern} .a-emphasis { stroke-width: ${WORKFLOW_STROKES.emphasis}px; }
+          ${modern} .a-default { stroke-width: ${WORKFLOW_STROKES.default}px; opacity: .92; }
+          ${modern} .a-security { stroke-width: ${WORKFLOW_STROKES.security}px; stroke-dasharray: 6 4; }
+          ${modern} .a-dashed { stroke-width: ${WORKFLOW_STROKES.dashed}px; stroke-dasharray: 5 4; }
           ${modern} ${edgePill} { rx: 11px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
           ${modern} ${edgePill}[data-pill-multiline] { rx: 8px; fill: color-mix(in srgb, var(--mask) 94%, var(--bg)); stroke: var(--arrow); stroke-width: .95px; stroke-opacity: .56; }
           ${modern} :is(${edgePill}.c-pill-emphasis, ${edgePill}.c-pill-emphasis[data-pill-multiline]) { stroke: var(--arrow-emphasis); stroke-opacity: .64; }
