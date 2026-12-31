@@ -533,22 +533,37 @@ test('tree: inline and subprocess delivery recover the same CJK text on a fixed 
   assert.ok(inline === child, 'delivery must produce byte-identical HTML');
 });
 
+function sublabelLines(sublabel, width = 160, measureText) {
+  const svg = compileTree({
+    ...small, layout: { nodeW: width, nodeMaxW: width },
+    nodes: [{ id: 'root', label: 'Source', sublabel }],
+  }, { measureText }).renderSvg();
+  const text = svg.match(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/)[1];
+  return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+}
+
+test('tree: unspaced Chinese sublabels keep the last word together within the measured width', () => {
+  const text = '用户登录后发送消息';
+  const lines = sublabelLines(text, 140);
+  assert.equal(lines.join(''), text);
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].endsWith('消息'));
+  const measureText = value => value.length * 1.5;
+  assert.deepEqual(sublabelLines(text, 140, measureText), [text]);
+  assert.equal(sublabelLines(text.repeat(2), 140, measureText).length, 2);
+  assert.ok(sublabelLines('将启动请求交给生命周期管理器').some(line => line.includes('周期')));
+  assert.ok(sublabelLines('下载预约数据réservation后保存', 140).some(line => line.includes('réservation')));
+});
+
 test('tree: long paths wrap at separators while preserving every segment', () => {
-  function linesFor(sublabel) {
-    const svg = compileTree({
-      ...small, layout: { nodeW: 160, nodeMaxW: 160 },
-      nodes: [{ id: 'root', label: 'Source', sublabel }],
-    }).renderSvg();
-    const text = svg.match(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/)[1];
-    return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
-  }
   for (const separator of ['/', '.', '·']) {
     const sublabel = ['packages', 'runtime', 'Serializers'].join(separator);
-    const lines = linesFor(sublabel);
+    const lines = sublabelLines(sublabel);
     assert.equal(lines.join(''), sublabel);
     assert.ok(lines.length > 1 && lines.slice(0, -1).every(line => line.endsWith(separator)), JSON.stringify(lines));
   }
-  assert.deepEqual(linesFor('Supported formats .markdown'), ['Supported formats', '.markdown']);
+  assert.deepEqual(sublabelLines('Supported formats .markdown'), ['Supported formats', '.markdown']);
+  assert.deepEqual(sublabelLines('读取 src/renderers.mjs', 120), ['读取 src/', 'renderers.mjs']);
 });
 
 test('tree: use shared column width to keep sublabel tokens intact in two lines', () => {

@@ -18,16 +18,14 @@ import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
-import { NODE_CARD_RADIUS } from '../shared/node-card.mjs';
-import { indexSegments } from '../shared/spatial-grid.mjs';
-import { parallelOutlineRuns } from './routing-geometry.mjs';
+import { OUTLINE_RUN_GAP, OUTLINE_RUN_LENGTH } from './routing-geometry.mjs';
 import { routeLabelDistance, hasAuthoredLabelPlacement, routeStrokeWidth, connectionLabelBoxAt } from './routing.mjs';
 import { labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { prepareCrossingPath, visibleCrossings, drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { cleanRouteDetourProblems } from '../shared/route-quality.mjs';
 import {
   componentTextRows, componentTextFit, readerMinimumTextPx, meetsDesktopTextFloor, frameEnclosures,
-  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths,
+  pinnedLabelsPreserved, hasAutomaticRouteGeometry, roundedRoutePaths, architectureOutlineRuns,
 } from './architecture-composition.mjs';
 import { boundaryRadius, forRouting, rectContains } from './architecture-boundaries.mjs';
 
@@ -55,35 +53,21 @@ function px(value, cutoff = 0) {
 export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
   if (!routes.length) return [];
   const proximity = 24;
-  const minOverlap = 12;
   const card = id => caption(boxes.get(id)?.label || id);
   const endpoints = edge => `${card(edge.from)} → ${card(edge.to)}`;
   const paths = roundedRoutePaths(routes);
-  const outlines = indexSegments([
-    ...[...boxes.values()].flatMap(box => frameBorderSegments({ ...box, radius: NODE_CARD_RADIUS })
-      .map(side => ({ ...side, owner: { componentId: box.id } }))),
-    ...forRouting(titles.boundaries).flatMap(frame => frameBorderSegments(frame)
-      .map(side => ({ ...side, owner: { frameLabel: frame.label, frameKind: frame.kind, frameIndex: frame.authoredIndex } }))),
-  ]);
+  const runsByRoute = new Map();
+  for (const { route, ...run } of architectureOutlineRuns({ boxes, titles, routes }, paths)) {
+    if (!runsByRoute.has(route)) runsByRoute.set(route, []);
+    runsByRoute.get(route).push(run);
+  }
   const diagnostics = [];
   const subject = ({ relation, relationIndex }) => ({
     ...relationshipSubject('architecture', 'connections', relationIndex, relation),
     path: `/connections/${relationIndex}`,
   });
-  for (const route of routes) {
-    const { relation, relationIndex, points } = route;
-    const runs = [];
-    const parallel = parallelOutlineRuns(paths.get(relationIndex), points, outlines, proximity, minOverlap);
-    for (const { peer, separation, overlap, segmentIndex, departure, arrival } of parallel) {
-      const { owner, side } = peer;
-      if (owner.componentId) {
-        if ((departure && owner.componentId === relation.from) || (arrival && owner.componentId === relation.to)) continue;
-        // Only the outside of each card edge is visible.
-        if ((side === 'top' || side === 'left') !== (separation < 0)) continue;
-      }
-      runs.push({ ...owner, side, segmentIndex, distancePx: Math.abs(separation), overlapLengthPx: overlap });
-    }
-    if (!runs.length) continue;
+  for (const [route, runs] of runsByRoute) {
+    const { relation } = route;
     const name = relation.label ? `The ${caption(relation.label)} line` : `The line ${endpoints(relation)}`;
     runs.sort((a, b) => a.distancePx - b.distancePx || b.overlapLengthPx - a.overlapLengthPx);
     const [nearest] = runs;
@@ -91,8 +75,8 @@ export function architectureRouteAdvisories({ boxes, titles, routes, labels }) {
     diagnostics.push({
       code: 'architecture/outline-run', severity: 'warning', subject: subject(route),
       message: `${name} runs ${px(nearest.distancePx)} px from the ${nearest.side} edge of ${outline}`
-        + ` for ${px(nearest.overlapLengthPx, minOverlap)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
-      evidence: { runs, thresholdPx: proximity, minimumOverlapPx: minOverlap },
+        + ` for ${px(nearest.overlapLengthPx, OUTLINE_RUN_LENGTH)} px${runs.length > 1 ? ` (closest of ${runs.length} runs)` : ''}.`,
+      evidence: { runs, thresholdPx: OUTLINE_RUN_GAP, minimumOverlapPx: OUTLINE_RUN_LENGTH },
       supportedFixes: ['If the line is hard to follow, leave more space between the cards you can move.'],
     });
   }
@@ -509,8 +493,23 @@ export function createArchitectureValidator({
       problems.push(message);
     }
 
-    // Boundaries: every wrapped id must exist; the computed box must stay in view.
+    // Boundaries: every explicit id must be unique; every wrapped id must exist; the computed box must stay in view.
+    const seenBoundaryIds = new Map();
     for (const [boundaryIndex, boundary] of asArray(arch.boundaries).entries()) {
+      if (boundary.id !== undefined) {
+        if (seenBoundaryIds.has(boundary.id)) {
+          const message = `Boundary id "${boundary.id}" duplicates /boundaries/${seenBoundaryIds.get(boundary.id)}/id.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'architecture/duplicate-boundary-id', severity: 'error', message,
+            subject: { diagramType: 'architecture', boundary: boundary.id, path: `/boundaries/${boundaryIndex}/id` },
+            evidence: { id: boundary.id, firstPath: `/boundaries/${seenBoundaryIds.get(boundary.id)}/id`, duplicatePath: `/boundaries/${boundaryIndex}/id` },
+            supportedFixes: [`Set /boundaries/${boundaryIndex}/id to a unique boundary id.`],
+          });
+        } else {
+          seenBoundaryIds.set(boundary.id, boundaryIndex);
+        }
+      }
       for (const [wrapIndex, id] of asArray(boundary.wraps).entries()) {
         if (components.has(id)) continue;
         const message = `Boundary "${boundary.label}" wraps unknown component "${id}".`;
@@ -533,7 +532,13 @@ export function createArchitectureValidator({
           + 'shorten the boundary label, increase pad, or widen the wrapped component layout.',
         );
       }
-      if (!rectContains(boundary, boundary.title)) {
+      const titleFitsFrame = boundary.title.straddlesTop
+        ? boundary.title.x >= boundary.x - 1e-9
+          && boundary.title.x + boundary.title.width <= boundary.x + boundary.width + 1e-9
+          && boundary.title.y >= boundary.y - boundary.title.height / 2 - 1e-9
+          && boundary.title.y + boundary.title.height <= boundary.y + boundary.height + 1e-9
+        : rectContains(boundary, boundary.title);
+      if (!titleFitsFrame) {
         problems.push(
           `Boundary label "${boundary.label}" extends outside its final frame — shorten the label or increase boundary pad.`,
         );
@@ -832,7 +837,10 @@ export function createArchitectureValidator({
     }));
     // Connection labels must not land on top of components.
     const labelRects = connectionLabels;
-    const labelAtChangesScene = connections.length > 1 || auto;
+    const recheckRoutes = connections.length > 1 || auto;
+    // Even with a single connection, labelAt switches an adaptive grid to
+    // fixed spacing. Offsets still use the original grid and its label size.
+    const pinReflowsGrid = connections.length === 1 && Boolean(grid?.columns);
     const labelGapAxisTolerance = 0.0001;
     let remainingLabelRouteProbes = repairLimits.labelRouteProbes;
     let renderedArrowheads;
@@ -880,8 +888,9 @@ export function createArchitectureValidator({
         }
         const ownPath = probeLabel && prepareCrossingPath(connectorPathSegments(points));
         const minimumOwnClearance = Math.max(2, routeStrokeWidth(relation) / 2);
-        const labelCandidateFits = candidate => {
-          if (!probeLabel || (labelAtChangesScene && (!probeScene || remainingLabelRouteProbes === 0))) return false;
+        const placementFits = (x, y) => {
+          if (recheckRoutes && (!probeScene || remainingLabelRouteProbes === 0)) return false;
+          const candidate = connectionLabelBoxAt(relation, [x, y], { spacious: pinReflowsGrid });
           const ownDistance = drawnPathRectClearance(ownPath, candidate, 20);
           const clearsObstacles = ownDistance >= minimumOwnClearance && ownDistance <= 20
             && rectContains(viewBoxRect, candidate)
@@ -897,35 +906,41 @@ export function createArchitectureValidator({
               return distance >= 4 && distance > ownDistance;
             });
           if (!clearsObstacles) return false;
+          if (pinReflowsGrid && boundaries.length && sceneTools.drawnLabelProblems({
+            ...originalScene, labels: [{ ...rect, ...candidate }],
+          }).size) return false;
           renderedArrowheads ??= routeArrowheads(routes, true);
           if (renderedArrowheads.some(({ marker }) => maskCoversArrowhead(candidate, marker))) return false;
 
-          if (!labelAtChangesScene) {
+          if (!recheckRoutes) {
             return !legendMustFit || legendFits(originalScene, pathFor, labelRects.map(label =>
               label === rect ? { ...candidate, relation } : label));
           }
 
+          return verifyPin([x, y]);
+        };
+        function verifyPin(labelAt) {
+          if (!probeScene || remainingLabelRouteProbes === 0) return false;
           remainingLabelRouteProbes -= 1;
-          // A pin can change placement, routing, and the final canvas. Compile
-          // from the edited input so all phases see the same pin as the CLI.
-          const labelAt = [candidate.lx, candidate.ly];
           const editedConnections = connections.map((conn, i) => i === index ? { ...conn, labelAt } : conn);
           const candidateProblems = withIsolatedDiagnosticRecording(() => {
             const proposal = compileArchitecture({ ...arch, connections: editedConnections }, { discoverFixes: false });
+            if (pinReflowsGrid && sceneTools.drawnLabelProblems(proposal.composition).size) return null;
             return proposal.labelRepairDiagnostics(index, legendMustFit);
           });
           return candidateProblems !== null && improvesValidation(candidateProblems);
         };
-        const atRoute = candidates.map(point => connectionLabelBoxAt(relation, point)).find(labelCandidateFits);
+        const atRoute = candidates.find(pinReflowsGrid ? verifyPin : ([x, y]) => placementFits(x, y));
         const labelAtFix = ([x, y]) => `set /connections/${index}/labelAt to [${x}, ${y}]`;
         for (const c of blockedComponents) {
           const obstacleFix = probeLabel
             ? measureLabelObstacleFix(rect, rect.lx, rect.ly, c, 'component', viewBox, components.values(), {
-              placementFits: (x, y) => labelCandidateFits(connectionLabelBoxAt(relation, [x, y])),
-              exactOnly: labelAtChangesScene,
+              placementFits,
+              repairFits: pinReflowsGrid ? edit => !edit.labelAt || verifyPin(edit.labelAt) : undefined,
+              exactOnly: recheckRoutes,
             }) : null;
           const placements = obstacleFix?.placements ?? [];
-          const supportedFixes = [...new Set((atRoute ? [[atRoute.lx, atRoute.ly], ...placements] : placements).map(labelAtFix))];
+          const supportedFixes = [...new Set((atRoute ? [atRoute, ...placements] : placements).map(labelAtFix))];
           const guidance = atRoute
             ? `To keep the label beside its connection, ${supportedFixes[0]}.`
             : 'Adjust labelDx/labelDy/labelSegment or set labelAt.';

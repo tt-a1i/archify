@@ -22,11 +22,14 @@ import {
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEMPLATE_HTML = fs.readFileSync(path.join(REPO_ROOT, 'archify', 'assets', 'template.html'), 'utf8');
 
-test('resolveDirectEditMode enforces movable for workflow/lifecycle and labels for sequence', () => {
+test('resolveDirectEditMode enforces movable for workflow/lifecycle/erd/class and labels for sequence/timeline', () => {
   assert.equal(resolveDirectEditMode('workflow'), 'movable');
   assert.equal(resolveDirectEditMode('lifecycle'), 'movable');
   assert.equal(resolveDirectEditMode('sequence'), 'labels');
-  assert.throws(() => resolveDirectEditMode('erd'), /Unsupported editable HTML diagram type/);
+  assert.equal(resolveDirectEditMode('erd'), 'movable');
+  assert.equal(resolveDirectEditMode('class'), 'movable');
+  assert.equal(resolveDirectEditMode('timeline'), 'labels');
+  assert.throws(() => resolveDirectEditMode('waterfall'), /Unsupported editable HTML diagram type/);
 });
 
 test('neutralizeClosingScriptTags escapes case-insensitive closing script tags', () => {

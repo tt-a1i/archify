@@ -185,6 +185,7 @@ export function importExternal({ root, config = {}, facts = null }) {
         ...(Object.keys(sourceTextHashes).length ? { sourceTextHashes } : {}),
         ...(manifest?.command ? { command: manifest.command } : {}), reportFile: source.file,
         ...(categories ? { categories } : {}),
+        ...(run.ruleOutcomes ? { ruleOutcomes: run.ruleOutcomes } : {}),
       };
       const seenRecords = new Set(), seenDuplicates = new Set(), identityCounts = new Map();
       // Sort physical occurrences so a report's output ordering does not reassign ids.

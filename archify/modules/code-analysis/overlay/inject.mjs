@@ -125,8 +125,10 @@ export function alignDiagram({ ir, graph, map = null, facts = null, findings = [
 
 export function buildOverlay({ ir, graph, html, map, facts = null, findings = [], findingsDocument = null, sourceRoot = null, run = {}, writeSnippet = null }) {
   const pr = run.pullRequest;
-  const tr = createTranslator(messagesFor(run.locale));
-  if (!ir) html = standaloneShell({ locale: run.locale, title: pr ? pr.repository + ' · ' + (pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : '#' + pr.number) : path.basename(sourceRoot || graph.repository.root || 'Repository') });
+  const locale = analysisLocale(run.locale || ir?.meta?.locale);
+  const messages = messagesFor(locale);
+  const tr = createTranslator(messages);
+  if (!ir) html = standaloneShell({ locale, title: pr ? pr.repository + ' · ' + (pr.local ? tr('Pinned local review') : pr.simulation ? tr('PR analysis · local simulation') : '#' + pr.number) : path.basename(sourceRoot || graph.repository.root || 'Repository') });
   if (ir && (!html.includes('data-node-id=') || !html.includes('class="toolbar"'))) {
     fail('overlay/not-archify-html', 'The HTML does not look like an Archify architecture artifact.', {
       evidence: { hasNodes: html.includes('data-node-id='), hasToolbar: html.includes('class="toolbar"') },
@@ -137,7 +139,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
 
   const payload = {
     generator: 'bauify',
-    ui: { mode: ir ? 'diagram' : 'standalone', locale: analysisLocale(run.locale || ir?.meta?.locale), messages: messagesFor(run.locale || ir?.meta?.locale), resume: run.resume || null, openByDefault: run.openAnalysis === true },
+    ui: { mode: ir ? 'diagram' : 'standalone', locale, messages, resume: run.resume || null, openByDefault: run.openAnalysis === true },
     repository: graph.repository,
     pullRequest: pr ? Object.fromEntries(Object.entries(pr).filter(([key]) => key !== 'headSources')) : null,
     unresolved: graph.unresolved,
@@ -155,7 +157,7 @@ export function buildOverlay({ ir, graph, html, map, facts = null, findings = []
     snippets: sourceRoot ? collectSnippets(findings, sourceRoot, components.concat(unmapped.filter((m) => listed.some((f) => (f.moduleIds || []).includes(m.id))), { fileList: [...(run.pullRequest?.changedFiles || []).map(file => ({ path: file.path })), ...(run.pullRequest?.impact?.records || []).flatMap(record => record.locations.map(item => ({ path: item.file }))), ...(pr?.componentDrift?.edges || []).flatMap(edge => [...edge.base, ...edge.head])] }), facts, findingsDocument?.externalEvidence, run.pullRequest, writeSnippet) : {},
   };
 
-  payload.architectureBrief = architectureHandoff({ overview: payload.overview, repository: graph.repository, locale: run.locale || ir?.meta?.locale, diagram: Boolean(ir) });
+  payload.architectureBrief = architectureHandoff({ overview: payload.overview, repository: graph.repository, locale, diagram: Boolean(ir) });
 
   // The Atlas view needs raw facts (files, dependencies, functions); without them only the Classic view exists.
   const atlas = buildAtlas({ graph, facts, findings, review: run.review });

@@ -111,6 +111,19 @@ test('explainer author families preserve literal values and normalize typed publ
   assert.equal(blocks.at(-1).text,"-const tag = '<old>'; // | literal\n+const tag = '<new>'; // $HOME");
 });
 
+test('parenthesized numbers parse as an ordered list like dotted numbers',()=>{
+  const items=['Stop the workers','Back up the database','Run the migration'];
+  for(const marker of ['.',')']){
+    const result=parse(draft(items.map((item,index)=>`${index+1}${marker} ${item}`).join('\n')));
+    const block=result.document.panels[0].blocks[0];
+    assert.equal(block.type,'list');assert.equal(block.ordered,true);assert.deepEqual(block.items,items);
+  }
+  const afterProse=parse(draft('Run these in order:\n1) Stop the workers\n2) Run the migration'));
+  assert.deepEqual(afterProse.document.panels[0].blocks.map(block=>block.type),['prose','list']);
+  const restarted=parse(draft('3) Three\n4) Four'));
+  assert.equal(restarted.document.panels[0].blocks[0].start,3);
+});
+
 test('automatic heading IDs survive insertion and duplicate headings offer an explicit repair',()=>{
   const original=parse('# Title\n\nAnswer.\n\n## What is A?\n\nA text.\n\n## What is B?\n\nB text.');
   const inserted=parse('# Title\n\nAnswer.\n\n## What is C?\n\nC text.\n\n## What is A?\n\nA text.\n\n## What is B?\n\nB text.');
@@ -514,4 +527,25 @@ test('the meta line turns the feedback footer off and on, and refuses another va
   const refused=parseExplainer(draft('@meta feedback_links=no'),{inputPath:'answer.md'});
   assert.equal(refused.document,null);
   assert.ok(refused.diagnostics.some(item=>/feedback_links must be true or false/.test(item.message)),JSON.stringify(refused.diagnostics));
+});
+
+test('an ordered list keeps the number it starts from',()=>{
+  const starts=content=>parse(draft(content)).document.panels[0].blocks.filter(block=>block.type==='list').map(block=>[block.start,block.items]);
+  assert.deepEqual(starts('1. One\n\n```bash\nrun\n```\n\n2. Two\n\nText.\n\n3. Three\n4. Four'),[[undefined,['One']],[2,['Two']],[3,['Three','Four']]]);
+  assert.deepEqual(starts('0. Zero\n1. One'),[[0,['Zero','One']]]);
+  // Only the first number counts, as in Markdown.
+  assert.deepEqual(starts('1. One\n1. Two'),[[undefined,['One','Two']]]);
+  assert.deepEqual(starts('- One'),[[undefined,['One']]]);
+  // The number is not part of the generated ID, so existing pages keep their IDs.
+  const id=content=>parse(draft(content)).document.panels[0].blocks[0].id;
+  assert.equal(id('2. Two'),id('1. Two'));
+  assert.deepEqual(starts('999999999. Last'),[[999999999,['Last']]]);
+  const {document}=parse(draft('3. Three'));
+  assert.equal(validateExplainer(document).ok,true);
+  const list=document.panels[0].blocks.find(block=>block.type==='list');
+  for(const change of [{ordered:false},{ordered:undefined},{start:-1},{start:1.5},{start:1000000000}]){
+    const invalid=structuredClone(document);
+    Object.assign(invalid.panels[0].blocks.find(block=>block.id===list.id),change);
+    assert.equal(validateExplainer(JSON.parse(JSON.stringify(invalid))).ok,false,JSON.stringify(change));
+  }
 });

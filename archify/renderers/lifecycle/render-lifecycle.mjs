@@ -906,9 +906,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
       const { bracket } = connector;
       const labelled = new Set();
+      const junctionMembers = new Map([...run.tops, ...run.bottoms]
+        .filter(x => x > run.lo + 0.5 && x < run.hi - 0.5).map(x => [x, new Set()]));
       for (const transition of bracket.transitions) {
         const tick = portOf(transition.from, 'bottom', connector).x;
         const dropX = portOf(transition.to, 'top', connector).x;
+        junctionMembers.get(tick)?.add(transition);
+        junctionMembers.get(dropX)?.add(transition);
         const points = Math.abs(tick - dropX) < 0.5
           ? [[tick, upper], [tick, lower]]
           : [[tick, upper], [tick, y], [dropX, y], [dropX, lower]];
@@ -916,9 +920,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         labelled.add(transition.to);
         routes.set(transition, { points, segment: points.length - 2, labelMode: owner ? 'beside' : 'none', bracket });
       }
-      for (const x of [...run.tops, ...run.bottoms]) {
-        if (x > run.lo + 0.5 && x < run.hi - 0.5) junctions.push([x, y, bracket]);
-      }
+      for (const [x, members] of junctionMembers) junctions.push([x, y, bracket, members]);
     }
     // Parallel transitions between two neighbours spread symmetrically around
     // the shared edge, left-to-right ones first; a reciprocal pair lands at ±10.
@@ -2249,7 +2251,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   function renderSvg() {
-    const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="${JUNCTION_DOT_RADIUS}" data-lifecycle-junction="" data-connector-junction="branch" class="m-default" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke" aria-hidden="true"/>`).join('\n');
+    const edgeKeys = new Map(transitions.map((transition, index) => [transition, index]));
+    const junctions = geometry.junctions.map(([x, y, , members]) => {
+      const keys = [...members].map(transition => edgeKeys.get(transition)).join(' ');
+      return `        <circle cx="${x}" cy="${y}" r="${JUNCTION_DOT_RADIUS}" data-lifecycle-junction="" data-connector-junction="branch" data-junction-keys="${keys}" class="m-default" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke" aria-hidden="true"/>`;
+    }).join('\n');
     const ports = portDotRoutes(transitions.map(transition => geometry.routes.get(transition)));
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame=""${rect.direction ? ` data-terminal-flow="${rect.direction}"` : ''} fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = !grid && lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';

@@ -13,6 +13,19 @@ const STAGE_WIDTH_CODE = 'dataflow/stage-canvas-width';
 const HORIZONTAL_BOUNDS_CODE = 'layout/constraint';
 const VERTICAL_BOUNDS_CODES = new Set(['dataflow/node-above-area', 'dataflow/node-below-area']);
 
+function hasExplicitSelfLoopDetour(via) {
+  if (!Array.isArray(via)) return false;
+  const distinct = [];
+  for (const point of via) {
+    if (!Array.isArray(point) || point.length !== 2 || !isFinitePoint(point[0], point[1])) continue;
+    if (!distinct.some(([x, y]) => Math.abs(point[0] - x) <= 0.0001 && Math.abs(point[1] - y) <= 0.0001)) {
+      distinct.push(point);
+      if (distinct.length >= 2) return true;
+    }
+  }
+  return false;
+}
+
 export { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, HORIZONTAL_BOUNDS_CODE, VERTICAL_BOUNDS_CODES };
 
 export function createDataflowValidation({
@@ -280,7 +293,9 @@ export function createDataflowValidation({
         problems.push(message);
       }
 
-      for (const [flowIndex, flow] of asArray(dataflow.flows).entries()) {
+      const flows = asArray(dataflow.flows);
+      const selfLoopFlows = new Set();
+      for (const [flowIndex, flow] of flows.entries()) {
         for (const [field, endpoint] of [['from', 'source'], ['to', 'target']]) {
           if (nodes.has(flow[field])) continue;
           const problem = `Flow "${flow.label || flow[field]}" references unknown ${endpoint} "${flow[field]}".`;
@@ -299,6 +314,27 @@ export function createDataflowValidation({
         }
         if (!flow.label) problems.push(`Flow "${flow.from}" -> "${flow.to}" must include a short data label.`);
         if (nodes.has(flow.from) && nodes.has(flow.to)) {
+          if (flow.from === flow.to && !hasExplicitSelfLoopDetour(flow.via)) {
+            selfLoopFlows.add(flow);
+            const flowId = flow.id ? ` id "${flow.id}"` : '';
+            const flowLabel = flow.label ? ` "${flow.label}"` : '';
+            const message = `Flow ${flowIndex}${flowId}${flowLabel} connects node "${flow.from}" to itself without an explicit detour — automatic Dataflow routing cannot lay out a self-loop; connect two distinct nodes, provide explicit via waypoints with fromSide/toSide around the node, or describe the internal loop in a node sublabel; alternatively, move the loop description into a card.`;
+            diagnostics.push({
+              code: 'dataflow/self-loop',
+              severity: 'error',
+              message,
+              subject: { ...relationshipSubject('dataflow', 'flows', flowIndex, flow), path: `/flows/${flowIndex}` },
+              evidence: { node: flow.from },
+              supportedFixes: [
+                `Update /flows/${flowIndex}/from or /flows/${flowIndex}/to to connect two distinct nodes.`,
+                `Add explicit via waypoints and fromSide/toSide on /flows/${flowIndex} that route outside node "${flow.from}".`,
+                `Remove /flows/${flowIndex} and describe the internal loop in a node sublabel.`,
+                `Remove /flows/${flowIndex} and describe the internal loop in a card.`,
+              ],
+            });
+            problems.push(message);
+            continue;
+          }
           const routed = pathFor(flow);
           const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
@@ -340,8 +376,13 @@ export function createDataflowValidation({
         }
       }
 
+      // Report self-loops above instead of letting downstream route and label
+      // geometry checks emit misleading port-direction or length errors.
+      const routableFlows = selfLoopFlows.size ? flows.map((flow) => (selfLoopFlows.has(flow) ? null : flow)) : flows;
+      const activeLabelRects = selfLoopFlows.size ? labelRects.filter((rect) => !selfLoopFlows.has(rect.relation)) : labelRects;
+
       problems.push(...cleanEndpointSideProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -351,7 +392,7 @@ export function createDataflowValidation({
         routeHint: 'keep automatic routing, or choose fromSide/toSide and via points whose first and final segments cross node borders perpendicularly',
       }));
       problems.push(...cleanFlowProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         obstacles: nodes.values(),
         pathFor,
         diagramType: 'dataflow',
@@ -360,7 +401,7 @@ export function createDataflowValidation({
         routeHint: 'adjust fromSide/toSide, set route/via or channelX/channelY, or move the node to another stage/row'
       }));
       problems.push(...cleanCrossingProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -371,7 +412,7 @@ export function createDataflowValidation({
         routeHint: 'adjust route/via or channelX/channelY so the flows use separate stage corridors'
       }));
       problems.push(...cleanAmbiguousCorridorProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -380,7 +421,7 @@ export function createDataflowValidation({
         routeHint: 'adjust route/via or channelX/channelY so unrelated flows do not visually merge'
       }));
       problems.push(...cleanBorderRunProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         frames: getCompositionFrames(),
         pathFor,
@@ -390,7 +431,7 @@ export function createDataflowValidation({
         routeHint: 'adjust route/via or channelX/channelY so the flow crosses the stage perpendicularly instead of following its border'
       }));
       problems.push(...cleanRouteRhythmProblems({
-        relations: dataflow.flows,
+        relations: routableFlows,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -401,7 +442,7 @@ export function createDataflowValidation({
 
       let baseline;
       const measureBaseline = () => baseline ??= referenceLabelGeometry();
-      for (const rect of labelRects) {
+      for (const rect of activeLabelRects) {
         for (const node of nodes.values()) {
           if (!rectsOverlap(rect, node, -2)) continue;
           const index = rect.relationIndex;
@@ -426,16 +467,16 @@ export function createDataflowValidation({
           problems.push(message);
         }
       }
-      for (let i = 0; i < labelRects.length; i += 1) {
-        for (let j = i + 1; j < labelRects.length; j += 1) {
-          if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
-            problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — adjust labelDx/labelDy.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
+      for (let i = 0; i < activeLabelRects.length; i += 1) {
+        for (let j = i + 1; j < activeLabelRects.length; j += 1) {
+          if (rectsOverlap(activeLabelRects[i], activeLabelRects[j], -2)) {
+            problems.push(`Labels "${activeLabelRects[i].label}" and "${activeLabelRects[j].label}" overlap — adjust labelDx/labelDy.\n${suggestLabelPairFix(activeLabelRects[i], activeLabelRects[j])}`);
           }
         }
       }
       problems.push(...cleanLabelRouteClearanceProblems({
-        relations: dataflow.flows,
-        labels: labelRects,
+        relations: routableFlows,
+        labels: activeLabelRects,
         endpointIds: new Set(nodes.keys()),
         pathFor,
         diagramType: 'dataflow',
@@ -444,7 +485,7 @@ export function createDataflowValidation({
         routeHint: 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other flow route/via/channelX/channelY'
       }));
       problems.push(...cleanLabelCanvasContainmentProblems({
-        labels: labelRects,
+        labels: activeLabelRects,
         viewBox,
         diagramType: 'dataflow',
         relationCollection: 'flows',

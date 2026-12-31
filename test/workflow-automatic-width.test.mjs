@@ -41,9 +41,10 @@ function compileSuccessfully(workflow, qualityProfile) {
 function assertReadableSublabels(result, maximum = 8) {
   // The desktop contract has a 930px diagram budget and a 6px projected floor.
   const minimum = Math.max(6, Math.ceil(6 * result.receipt.viewBox[0] / 930 * 10) / 10);
-  const rows = [...result.svg.matchAll(/data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)<\/text>/g)];
+  const rows = [...result.svg.matchAll(/<text data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/gs)];
   assert.ok(rows.length);
   for (const [, font] of rows) assert.ok(Number(font) >= minimum && Number(font) <= maximum);
+  return rows.map(([, , text]) => text.replace(/<[^>]+>/g, ''));
 }
 
 function cascadeWorkflow(labelLength = 21) {
@@ -113,6 +114,45 @@ test('automatic lanes can spend spare margin before asking for shorter sublabels
   assertReadableSublabels(result);
   assert.equal(result.receipt.edges.filter(edge => edge.points.length === 2).length, workflow.edges.length);
   assert.equal(result.svg.match(/>Check borrower account balance<\/text>/g)?.length, workflow.nodes.length);
+});
+
+test('six Craft columns can use spare lane padding without dropping a caption or shrinking sublabels', () => {
+  const workflow = cascadeWorkflow();
+  workflow.meta.locale = 'zh-CN';
+  workflow.lanes[0].label = '文件归档';
+  workflow.mainPath = workflow.nodes.map(node => node.id);
+  const steps = ['接收文件', '解析文件', '校验内容', '人工审核', '合并变更', '归档文件'];
+  const labels = ['文件接收完成', '文件解析完成', '内容校验通过', '人工审核通过', '变更合并完成'];
+  workflow.nodes.forEach((node, i) => Object.assign(node, { label: steps[i], sublabel: '核对全部变更记录并签字' }));
+  workflow.edges.forEach((edge, i) => Object.assign(edge, { label: labels[i], variant: 'emphasis' }));
+
+  // At 1730px the 24px left margin alone cannot reach the 1705px limit.
+  const result = compileSuccessfully(workflow);
+  assert.deepEqual(assertReadableSublabels(result, 11), workflow.nodes.map(node => node.sublabel));
+  assert.deepEqual(
+    result.receipt.labels.map(({ edge, label }) => [edge, label]).sort(),
+    workflow.edges.map(({ id, label }) => [id, label]).sort(),
+  );
+  assert.deepEqual(result.receipt.nodes.map(node => node.col), workflow.nodes.map(node => node.col));
+
+  workflow.meta.quality_profile = 'standard';
+  assert.equal(compileSuccessfully(workflow, 'showcase').svg, result.svg);
+});
+
+test('six authored columns can lift a label to fit the sublabel reading budget', () => {
+  const workflow = cascadeWorkflow();
+  for (const node of workflow.nodes) Object.assign(node, { width: 168, label: 'Step', sublabel: 'Entry' });
+  workflow.edges.forEach((edge, i) => { edge.label = i === 2 ? 'checked' : 'next'; });
+  // Inline captions need 1284px. Balancing the margins alone saves only 24px.
+  const baseline = compileSuccessfully(workflow, 'standard');
+  assert.ok(baseline.receipt.viewBox[0] > 1264);
+  const result = compileSuccessfully(workflow);
+  assert.ok(result.receipt.viewBox[0] <= 1240);
+  assert.deepEqual(result.receipt.nodes.map(n => [n.col, n.width]), workflow.nodes.map(n => [n.col, n.width]));
+  assert.equal(result.receipt.labels.length, workflow.edges.length);
+  assertReadableSublabels(result);
+  workflow.meta.viewBox = baseline.receipt.viewBox;
+  assert.deepEqual(compileSuccessfully(workflow).receipt.columns, baseline.receipt.columns);
 });
 
 test('a mixed document repairs automatic widths and preserves explicit widths and endpoint sides', () => {
@@ -862,6 +902,28 @@ test('sibling recoveries before a descending join leave direct drops and a local
   const retry = edges.find(e => e.from === 'n9').points;
   const source = nodes.find(n => n.id === 'n9');
   assert.ok(retry.length <= 4 && retry.every(([, y]) => y <= source.y + source.height));
+});
+
+test('a local resume stays under its shortcut while a retry clears the cross-lane descent', () => {
+  const workflow = pathWithExceptions(
+    ['desk', 'desk', 'core', 'work', 'work', 'work', 'core', 'core', 'work', 'desk', 'ex', 'ex', 'ex', 'ex'],
+    8, [[1, 3], [3, 8], [8, 4], [5, 9], [6, 2], [2, 10], [2, 11], [3, 12], [3, 13], [4, 13]]);
+  labelDenseWorkflow(workflow);
+  workflow.edges[6].label = '填写完毕并确认审核结果';
+  workflow.edges[8].label = '暂存等待审批';
+  Object.assign(workflow.edges[9], { role: 'return', label: '恢复后提交' });
+  workflow.edges[11].role = 'return';
+  workflow.edges[4].label = '审核已通过';
+
+  const result = compileStableHandoffs(workflow);
+  const { nodes, edges, viewBox: [width, height] } = result.receipt;
+  assert.ok(width > height && width <= 1240 && height <= 900);
+  assertInsideLanes(result);
+  assert.equal(edges.length, workflow.edges.length);
+  const col = id => nodes.find(node => node.id === id).col;
+  assert.ok(col('n3') < col('n8') && col('n8') < col('n4'));
+  const shortcut = edges.find(edge => edge.from === 'n1' && edge.to === 'n3');
+  assert.ok(shortcut.points.length <= 4, 'the descent should not wrap around the exception lane');
 });
 
 test('a free earlier exception slot preserves single-line cards across successive failing handoffs', () => {
@@ -2382,4 +2444,59 @@ test('ready sibling tie-break fallback avoids crossings while preserving cross-f
     const xs = new Map(compiled.receipt.nodes.map(node => [node.id, node.x]));
     assert.ok(xs.get('complete') < xs.get('resolve'), `${label}: complete should precede resolve`);
   }
+});
+
+test('multi-lane pipeline with wide inline labels lifts captions instead of collapsing to a vertical stack', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: '多泳道消息处理流程', locale: 'zh-CN', output: 'multi-lane-labels.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'l0', label: '设备接入' },
+      { id: 'l1', label: '位置处理' },
+      { id: 'l2', label: '事件与通知' },
+      { id: 'l3', label: '处理结束' },
+      { id: 'l4', label: '丢弃', variant: 'exception' },
+    ],
+    mainPath: ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'],
+    nodes: [
+      { id: 's0', lane: 'l0', label: '输入端', sublabel: '原始上报报文', type: 'external' },
+      { id: 's1', lane: 'l0', label: '分帧与协议解析', sublabel: '识别会话，解析字段', type: 'backend' },
+      { id: 's2', lane: 'l1', label: '按对象排队', sublabel: '缓冲释放后串行处理', type: 'messagebus' },
+      { id: 's3', lane: 'l1', label: '条件过滤', sublabel: '按配置检查无效点、重复点', type: 'backend' },
+      { id: 's4', lane: 'l1', label: '计算区域归属', sublabel: '标记当前记录所属区域', type: 'backend' },
+      { id: 's5', lane: 'l1', label: '写入记录', sublabel: '单条或批量，成功回填标识', type: 'database' },
+      { id: 's6', lane: 'l2', label: '检测事件', sublabel: '进出区域、超限、异常标记', type: 'backend' },
+      { id: 's7', lane: 'l2', label: '写入事件', sublabel: '逐条保存，按配置转发', type: 'database' },
+      { id: 's8', lane: 'l2', label: '筛选通知', sublabel: '时效、订阅规则与用户状态', type: 'backend' },
+      { id: 's9', lane: 'l2', label: '异步推送告警', sublabel: '调用配置的渠道，失败记日志', type: 'backend' },
+      { id: 't0', lane: 'l3', label: '处理下一条', sublabel: '最新点更新缓存与连接', type: 'backend' },
+      { id: 't1', lane: 'l3', label: '跳过通知', sublabel: '结束本次通知筛选', type: 'backend' },
+      { id: 'e0', lane: 'l4', label: '停止解析', sublabel: '不生成记录', type: 'security' },
+      { id: 'e1', lane: 'l4', label: '丢弃记录', sublabel: '跳过落库和事件，继续队列', type: 'security' },
+    ],
+    edges: [
+      { id: 'e1', from: 's0', to: 's1', label: '上报原始帧', role: 'main', variant: 'emphasis' },
+      { id: 'e2', from: 's1', to: 's2', label: '生成对象', role: 'main', variant: 'emphasis' },
+      { id: 'e3', from: 's2', to: 's3', label: '轮到该项', role: 'main', variant: 'emphasis' },
+      { id: 'e4', from: 's3', to: 's4', label: '通过', role: 'main', variant: 'emphasis' },
+      { id: 'e5', from: 's4', to: 's5', label: '完成前置处理', role: 'main', variant: 'emphasis' },
+      { id: 'e6', from: 's5', to: 's6', label: '成功或失败后', role: 'main', variant: 'emphasis' },
+      { id: 'e7', from: 's6', to: 's7', label: '每个事件', role: 'main', variant: 'emphasis' },
+      { id: 'e8', from: 's7', to: 's8', label: '写入失败也继续', role: 'main', variant: 'emphasis' },
+      { id: 'e9', from: 's8', to: 's9', label: '对象符合条件', role: 'main', variant: 'emphasis' },
+      { id: 'e10', from: 's1', to: 'e0', label: '无有效会话', role: 'error', variant: 'security' },
+      { id: 'e11', from: 's3', to: 'e1', label: '命中过滤规则', role: 'error', variant: 'security' },
+      { id: 'e12', from: 's6', to: 't0', label: '检测完毕，含无事件', role: 'branch', variant: 'default' },
+      { id: 'e13', from: 's8', to: 't1', label: '过期或无人匹配', role: 'branch', variant: 'default' },
+    ],
+  };
+  const result = compileAligned(workflow);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const [width, height] = result.receipt.viewBox;
+  assert.ok(width <= 1240 && width > height, `expected horizontal swimlanes within 1240px, got ${width}x${height}`);
+  assert.equal(result.receipt.labels.length, workflow.edges.length);
+  assertInsideLanes(result);
+  assertPillClearance(result);
 });

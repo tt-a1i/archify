@@ -22,7 +22,7 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
     assert.equal(nodes(article).filter(node => node.tagName === 'h1').length, 1);
     const visible = text(article);
     if (lang === 'en') {
-      assert.match(text(all.find(node => node.tagName === 'title')), /^Interactive Architecture Diagram Skill for AI Agents/);
+      assert.match(text(all.find(node => node.tagName === 'title')), /^Editable AI Agent Architecture Diagram Skill/);
       assert.match(text(nodes(article).find(node => node.tagName === 'h1')), /^Interactive architecture diagram skill/);
     } else {
       const zhTitle = text(all.find(node => node.tagName === 'title'));

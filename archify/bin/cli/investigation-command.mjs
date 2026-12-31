@@ -108,14 +108,14 @@ async function investigate(opts) {
 }
 
 async function propose(opts, json) {
-  const { draft, pack } = await import('../investigation/draft.mjs');
+  const { draft, pack, supportsExpansion } = await import('../investigation/draft.mjs');
   const { book, describe, evidenceView } = await import('../investigation/evidence-book.mjs');
   const resume = Boolean(opts.session);
   let session, folder;
   if (resume) {
     session = load(opts.session);
     folder = path.dirname(absolute(opts.session));
-    if (!session.draft || !session.bookDigest || ['waterfall', 'timeline'].includes(session.type)) {
+    if (!session.draft || !session.bookDigest || !supportsExpansion(session.type)) {
       throw new Error('Expand a current source or tree draft with EVIDENCE.md.');
     }
     if (opts.offset && session.type !== 'tree') throw new Error('Only tree expansion accepts --offset.');

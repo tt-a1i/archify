@@ -6,9 +6,10 @@ import {
 import { semanticWorkflow, canFoldWorkflow } from './semantic-placement.mjs';
 import { orderMetrics, workflowOrderFailure } from './workflow-order.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
-import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
+import { arrowheadForPath, chevronArrowhead, fixedArrowheadScales, labelArrowheadMaskPairs, markerApproach } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
+import { MIN_PROJECTED_NODE_TEXT_PX, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import {
   recordDiagnostic, throwDiagnosticError, withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording,
 } from '../shared/diagnostics.mjs';
@@ -24,6 +25,7 @@ import {
 import {
   drawnPathRectClearance, hasNewPinnedLabelCompetitor, prepareCrossingPath,
 } from '../shared/route-crossings.mjs';
+import { workflowCraftStrokeWidth } from '../shared/node-card-style.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
@@ -31,12 +33,12 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SPARE_LANE_PADDING, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
-  createWorkflowStepIndexes, documentExemptsInwardGap, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
+  createWorkflowStepIndexes, documentExemptsInwardGap, effectiveCaption, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
   harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
-  rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
-  workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
+  rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, usesWorkflowCraft, verticalIntervalsOverlap,
+  withWorkflowCaptions, workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
   createMappedWorkflowCandidate, intrinsicWorkflow, planningWorkflow,
@@ -349,6 +351,7 @@ function compileWorkflowInternal({
       inputDiagnostics,
     );
   }
+  qualityResolvedWorkflow = withWorkflowCaptions(qualityResolvedWorkflow);
   const workflow = canonicalReadableWorkflow(qualityResolvedWorkflow, widthOverrides);
   const semanticDiagnostics = semanticContractDiagnostics(workflow);
   if (semanticDiagnostics.length) {
@@ -376,8 +379,7 @@ function compileWorkflowInternal({
   if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);
   const changeReview = workflowChangeReview(workflow);
   let markerScales;
-  function markerScaleFor(edge) {
-    const stroke = workflowEdgeStrokeWidth(edge);
+  function markerScaleFor(edge, stroke = workflowEdgeStrokeWidth(edge)) {
     if (!changeReview.active && !changeReview.fixedEmphasisMarkers) return stroke;
     markerScales ??= fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
@@ -408,6 +410,21 @@ function compileWorkflowInternal({
   } = laneGeometry;
 
   function workflowLegendLayout(obstacles = []) {
+    if (layout.craft) {
+      return {
+        x: layout.laneX,
+        baselineY: legendY(),
+        width: layout.laneW,
+        fontSize: 9.5,
+        itemGap: 14,
+        minTitleY: lastLaneBottom() + 8,
+        obstacles,
+        unfit: workflow.meta?.legend === undefined ? 'hide' : 'error',
+        diagramType: 'workflow',
+        inlineTitle: true,
+        locale: workflow.meta.locale,
+      };
+    }
     return {
       x: layout.compactFirstColumn ? layout.laneX : 20,
       baselineY: legendY(),
@@ -455,7 +472,7 @@ function compileWorkflowInternal({
       const height = laneHeight(index);
       const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
       frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
-      if (lane.variant === 'exception') {
+      if (lane.variant === 'exception' && !layout.craft) {
         frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane',
           ...exceptionLaneBounds(x, y, width, height), radius: 8 });
       }
@@ -485,10 +502,10 @@ function compileWorkflowInternal({
       obstacles.push({
         kind: 'lane-header',
         id: lane.id,
-        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + 14,
-        y: laneTop(lane.id) + 12,
-        width: laneHeaderWidth(lane, index),
-        height: 14,
+        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + (layout.craft ? 10 : 14),
+        y: laneTop(lane.id) + (layout.craft ? 6 : 12),
+        width: laneHeaderWidth(lane, index, Boolean(layout.craft)),
+        height: layout.craft ? 20 : 14,
       });
     }
     for (const phase of asArray(workflow.phases)) {
@@ -866,7 +883,9 @@ function compileWorkflowInternal({
     }
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
-    if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
+    if (layoutFeedback.parallelTracks) layout.returnGap = 0;
+    if ((workflow.layout?.mode === 'auto' || layoutFeedback.parallelTracks || layout.craft)
+        && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       const bottom = lastLaneBottom();
       let lowest = bottom;
       let needsFooter = false;
@@ -888,7 +907,9 @@ function compileWorkflowInternal({
         layout.laneHeights[last] += extra;
         layout.groupFooterHeights[last] += extra;
       } else if (title && lowest > bottom) {
-        const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
+        const ruleTop = layout.craft ? legendY() - 28 : title.y;
+        const gap = layout.craft ? 12 : HARD_ROUTE_RHYTHM.interior;
+        const extra = Math.max(0, Math.ceil(lowest + gap - ruleTop));
         layout.returnGap = (layout.returnGap ?? 0) + extra;
       }
     }
@@ -968,7 +989,13 @@ function compileWorkflowInternal({
       const index = sourceIndexes.edges.get(edge);
       const segments = roundedPathSegments(points, workflowCornerRadius(points), CONNECTOR_CORNER_CLAMP);
       if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
-      return { relationIndex: index, marker: arrowheadForPath(segments, markerScaleFor(edge)) };
+      // Only these craft rules render the chevron at a CSS-defined
+      // width. Leave other presets (including hand-drawn tips) unchanged.
+      const stroke = layout.craft && workflowCraftStrokeWidth(edge.variant, workflow.meta?.visual_preset);
+      if (!stroke) return { relationIndex: index, marker: arrowheadForPath(segments, markerScaleFor(edge)) };
+      const approach = markerApproach(segments);
+      const marker = approach && chevronArrowhead(approach.end, approach.start, markerScaleFor(edge, stroke));
+      return { relationIndex: index, marker };
     });
     for (const [index, label] of pinnedLabels) {
       label.distance = drawnPathRectClearance(paths.get(index), label.rect);
@@ -1048,6 +1075,9 @@ function compileWorkflowInternal({
     };
   }
 
+  // Leave the footer open during track selection. Only the settled routes
+  // contribute to the legend offset and intrinsic canvas in finalizeReadableViewBox.
+  if (layoutFeedback.parallelTracks) layout.returnGap = layoutFeedback.parallelTracks * HARD_ROUTE_RHYTHM.interior;
   const router = createWorkflowRouter(scene, { acceptsFix });
   const {
     pathCache, readableSideCache, LABEL_RECT_CACHE, pathFor, registerRouted,
@@ -1147,6 +1177,7 @@ function feedbackFailure(request) {
 const ARROW_COLLISION = 'composition/arrowhead-collision';
 const ROUTE_ORDER_CODES = new Set(['composition/ambiguous-corridor', 'composition/proper-crossing', ARROW_COLLISION]);
 const MAX_ROUTE_ORDER_RETRIES = 3;
+const MAX_PARALLEL_TRACKS = 4;
 
 // Automatic routes are planned in canonical order, each against those already
 // placed, so an earlier edge can take the only clear corridor of a later one
@@ -1221,7 +1252,7 @@ function compileWithRouteOrderFeedback(options) {
   const trackProbe = {};
   const first = compileWorkflowInternal(layoutFeedback.cardGrid
     ? { ...options, layoutFeedback: { ...layoutFeedback, trackProbe } } : options);
-  if (options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
+  if (options.workflow?.schema_version !== 2 || layoutFeedback.nestStackExits || layoutFeedback.parallelTracks) return first;
   if (first.ok) {
     // A drop can leave a later route hugging it or detouring through
     // an exception lane. Give the trapped edge first pick once.
@@ -1308,13 +1339,15 @@ function compileWithRouteOrderFeedback(options) {
   // while keeping all overlap, crossing and border-run checks enforced.
   if (errorCount(best) > 0 && options.workflow.layout?.mode === 'auto'
       && !options.layoutFeedback?.relaxExceptionOutline && !options.layoutFeedback?.relaxLaneEscape) {
-    for (const relax of [{ relaxExceptionOutline: true }, { relaxExceptionOutline: true, relaxLaneEscape: true }]) {
+    // Without an exception frame, relaxing its outline repeats the same solve.
+    const hasOutline = asArray(options.workflow.lanes).some(lane => lane?.variant === 'exception');
+    for (const relaxLaneEscape of hasOutline ? [false, true] : [true]) {
       if (trialBudget && trialBudget.remaining <= 0) break;
       try {
         const relaxed = withIsolatedDiagnosticRecording(() => compileWithRouteOrderFeedback({
           ...options,
           trialBudget: trialBudget && { remaining: Math.min(trialBudget.remaining, 6) },
-          layoutFeedback: { ...options.layoutFeedback, ...relax },
+          layoutFeedback: { ...options.layoutFeedback, relaxExceptionOutline: true, relaxLaneEscape },
         }));
         if (errorCount(relaxed) < errorCount(best)) best = relaxed;
         if (errorCount(best) === 0) break;
@@ -1555,12 +1588,68 @@ function compileWorkflowWithFeedback(options) {
   return grid ?? compileRanked(options);
 }
 
+// A label can push an exterior shaft far beyond an otherwise compact
+// drawing. Replan the tracks first, then free the margin and lift expensive
+// inline labels into channels only if the measured result exceeds the budget.
+function tryColumnTracks(original, options) {
+  const { workflow, qualityProfile } = options;
+  if (workflow?.schema_version !== 2 || workflow.layout?.mode === 'auto'
+      || (qualityProfile || workflow.meta?.quality_profile) !== 'showcase'
+      || !original.receipt?.nodes || preservesWorkflowAbsoluteGeometry(workflow)) return;
+  const widthOf = result => result.receipt?.requiredViewBox?.[0] ?? result.receipt?.viewBox?.[0] ?? Infinity;
+  const heightOf = result => result.receipt?.requiredViewBox?.[1] ?? result.receipt?.viewBox?.[1] ?? Infinity;
+  const tooWide = result => widthOf(result) > SUBLABEL_CANVAS_LIMIT;
+  if (original.ok ? !tooWide(original) : !original.diagnostics.every(d =>
+    ROUTE_ORDER_CODES.has(d.code) || exceedsReaderWidth(d))) return;
+
+  const isBetter = (candidate, best) => {
+    if (!best) return true;
+    const candidateWide = tooWide(candidate);
+    const bestWide = tooWide(best);
+    if (candidateWide !== bestWide) return !candidateWide;
+    const candidateWidth = widthOf(candidate);
+    const bestWidth = widthOf(best);
+    if (candidateWidth !== bestWidth) return candidateWidth < bestWidth;
+    return heightOf(candidate) < heightOf(best);
+  };
+  const meetsFallbackReadability = candidate => {
+    if (!tooWide(candidate) || options.verifyRenderedSvg) return true;
+    const viewBoxWidth = candidate.receipt.viewBox?.[0];
+    if (!Number.isFinite(viewBoxWidth)) return false;
+    if (candidate.receipt.labels?.length || workflow.nodes.some(node => node.sublabel)) return false;
+    const labelFonts = [...candidate.svg.matchAll(/data-node-label=""[^>]*\bfont-size="([\d.]+)"/g)]
+      .map(match => Number.parseFloat(match[1]));
+    const minNodeFont = labelFonts.length ? Math.min(...labelFonts) : 11;
+    return projectedNodeTextPx(minNodeFont, viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX;
+  };
+
+  let best;
+  const consider = candidate => {
+    if (!candidate.ok || (original.ok && tooWide(candidate)) || !isBetter(candidate, best)) return;
+    if (!meetsFallbackReadability(candidate) || !verifiedWorkflowPlan(candidate, options)) return;
+    best = candidate;
+  };
+
+  const retry = feedback => withIsolatedDiagnosticRecording(() => compileWithAutomaticSizing({
+    ...options, discoverFixes: false,
+    layoutFeedback: { ...options.layoutFeedback, parallelTracks: MAX_PARALLEL_TRACKS, fanInLabelClearance: true, ...feedback },
+  }));
+  const first = retry({ cardProbe: {} });
+  consider(first);
+  if (tooWide(first) || (!first.ok && tooWide(original))) {
+    consider(retry({ balanceMargins: true, compactLabels: true }));
+  }
+  return best;
+}
+
 function compileRanked(options) {
   const diagnostics = [];
   const original = withIsolatedDiagnosticRecording(() =>
     compileWithOptionalProbe(options, 'cardProbe', compileWithBypassFeedback), { diagnostics });
   const open = withDiagnosticRecordingSuppressed(() => tryLaneEntries(original, options));
   if (open) return open;
+  const tracks = tryColumnTracks(original, options);
+  if (tracks) return tracks;
   const input = options.workflow;
   // A return spanning several ranks can lose its only corridor to a
   // shorter branch. Give that return first pick before folding the lanes.
@@ -1677,14 +1766,19 @@ function compileWithStackExitFeedback(options) {
   if (first.ok || workflow?.schema_version !== 2) return first;
   const errors = layoutErrors(first);
   if (!errors.length) return first;
-  // The wider left margin allows bypasses outside a lane. Only spend it
-  // when it can cover the measured overflow, then revalidate all the routes
-  // and text at the new width. Keep the original failure if a bypass needs it.
-  if (errors.every(error => exceedsReaderWidth(error)
-      && error.evidence.canvasWidthPx - error.evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
-    && !preservesWorkflowAbsoluteGeometry(workflow)) {
+  // Free the left bypass margin first. A Craft layout can also use the
+  // minimum lane inset on both sides. Recheck routes and text together.
+  if (errors.every(exceedsReaderWidth) && !preservesWorkflowAbsoluteGeometry(workflow)) {
+    const excess = Math.max(...errors.map(({ evidence }) => evidence.canvasWidthPx - evidence.maximumCanvasWidthPx));
+    const margin = options.layoutFeedback?.balanceMargins ? 0 : SPARE_LANE_MARGIN;
+    const feedback = { ...options.layoutFeedback, balanceMargins: true };
+    if (excess > margin) {
+      if (excess > margin + SPARE_LANE_PADDING || feedback.tightMargins
+        || !usesWorkflowCraft(workflow, options.qualityProfile || workflow.meta?.quality_profile)) return first;
+      feedback.tightMargins = true;
+    }
     const balanced = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
-      ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, balanceMargins: true },
+      ...options, discoverFixes: false, layoutFeedback: feedback,
     }));
     return balanced.ok ? balanced : first;
   }
@@ -1985,7 +2079,7 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   if (errors.length !== 1 || error.code !== 'workflow/route-preset-conflict') return;
   const { subject: { path }, evidence: { invariant, points } } = error;
   const edge = workflow.edges[Number(path.split('/')[2])];
-  if (invariant === 'edge-label node clearance' && edge.label
+  if (invariant === 'edge-label node clearance' && effectiveCaption(edge)
     && ['labelAt', 'labelDx', 'labelDy', 'labelSegment'].every(field => edge[field] === undefined)) {
     for (let value = 0; value < Math.min(points.length - 1, 3); value += 1) {
       const changes = [{ op: 'add', path: path.replace(/\/route$/u, '/labelSegment'), value }];

@@ -307,14 +307,11 @@ html[data-bauify-focus="on"] #bauify-layer g.count.focus rect { opacity: 1; }
   /* A docked reader takes width from the page. The fly-out rides on the canvas
      edge instead, so shrinking the canvas would push it off the left side. */
   html[data-bauify="on"][data-bauify-source="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) .diagram-container,
-  html[data-bauify="on"][data-bauify-source="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) #bauify-views,
-  html[data-bauify="on"][data-bauify-source="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) .reader-rail { margin-right: calc(min(760px, 54vw) + 24px); }
+  html[data-bauify="on"][data-bauify-source="on"]:not([data-bauify-reader-collapsed]):not([data-bauify-flymode]) #bauify-views { margin-right: calc(min(760px, 54vw) + 24px); }
   html[data-bauify-flymode][data-bauify-source="on"] #bauify-reader:not(.collapsed) { max-width: calc(100vw - var(--bauify-fly-right, 16px) - 16px); }
   #bauify-reader { transition: width .16s ease; }
 }
 @media (prefers-reduced-motion: reduce) { #bauify-reader { transition: none; } }
-/* The page's own reader rail sits beside the analysis column (on its left), not under it. */
-@media (min-width: 1001px) { html[data-bauify="on"]:not([data-bauify-reader-collapsed]) .reader-rail { margin-right: 444px; } }
 /* The overview is a compact read → handoff → recheck workbench. */
 #bauify-reader .health-summary { padding: 11px 12px; background: color-mix(in srgb, var(--backend-stroke, #159f88) 6%, transparent); border: 1px solid var(--panel-border); border-radius: 9px; }
 #bauify-reader .scope-line { font-size: 12px; color: var(--text-muted); margin: 5px 0 0; }
@@ -455,6 +452,10 @@ html[data-bauify-focus="on"] #bauify-layer g.count.focus rect { opacity: 1; }
 #bauify-reader .external-source .findings-heading { margin-bottom: 3px; }
 #bauify-reader .external-source details { font-size: 12px; margin-bottom: 9px; }
 #bauify-reader .external-facts { margin: 12px 0; font-size: 12px; }
+#bauify-reader .rule-outcome { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--panel-border); }
+#bauify-reader .rule-outcome code { overflow-wrap: anywhere; }
+#bauify-reader .rule-outcome span { color: var(--text-muted); }
+#bauify-reader .rule-outcome.failed .text-action { color: var(--red, #c2410c); }
 #bauify-reader .external-facts > div { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1.5fr); gap: 10px; padding: 6px 0; border-top: 1px solid var(--panel-border); }
 #bauify-reader .external-facts dt { color: var(--text-muted); }
 #bauify-reader .external-facts dd { margin: 0; overflow-wrap: anywhere; }

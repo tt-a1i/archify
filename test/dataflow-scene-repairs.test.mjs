@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { applyExactFix, applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, fastShowcase, renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
+import { withoutCardRepairs } from '../archify/renderers/shared/diagnostics.mjs';
 
 const stages = [{ label: 'Sources' }, { label: 'Processing' }];
 function flowNode(id, stage, row, extra = {}) {
@@ -695,4 +696,67 @@ test('Dataflow: a local row move cannot verify a showcase canvas with a height w
   const exact = standard.supportedFixes.find(fix => fix.startsWith('set /nodes/'));
   assert.ok(exact);
   await check(applyExactFix(diagram, exact), { viewportHeightIssues: 1 });
+});
+
+test('Dataflow reports an explicit self-loop diagnostic instead of port-direction or length errors', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const cases = [
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry' },
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry', fromSide: 'left', toSide: 'right' },
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry', fromSide: 'top', toSide: 'top' },
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry', route: 'bottom-channel' },
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry', fromSide: 'bottom', toSide: 'right', via: [] },
+    { id: 'retry', from: 'source', to: 'source', label: 'Retry', fromSide: 'bottom', toSide: 'right', via: [[100, 224], [100, 224]] },
+  ];
+  for (const profile of ['showcase', 'standard']) {
+    for (const loop of cases) {
+      const receipt = await validate({
+        stages,
+        nodes: [flowNode('source', 0, 0), flowNode('sink', 1, 0)],
+        flows: [loop, { from: 'source', to: 'sink', label: 'Forward' }],
+      }, profile);
+      const issue = failedDiagnostic(receipt, 'dataflow/self-loop');
+      assert.deepEqual(receipt.diagnostics.map(({ code }) => code), ['dataflow/self-loop']);
+      assert.deepEqual(issue.subject, {
+        diagramType: 'dataflow',
+        collection: 'flows',
+        index: 0,
+        id: 'retry',
+        from: 'source',
+        to: 'source',
+        path: '/flows/0',
+      });
+      assert.deepEqual(issue.evidence, { node: 'source' });
+      assert.match(issue.message, /source/);
+      assert.match(issue.message, /retry/);
+      assert.equal(issue.supportedFixes.length, 4);
+      const [cardless] = withoutCardRepairs([issue], 'diagram.svg');
+      assert.equal(cardless.supportedFixes.length, 3);
+      assert.ok(cardless.supportedFixes.some(fix => fix.includes('explicit via waypoints')));
+      assert.ok(cardless.supportedFixes.some(fix => fix.includes('node sublabel')));
+      assert.ok(cardless.supportedFixes.every(fix => !fix.includes('card')));
+      assert.match(cardless.message, /node sublabel/);
+      assert.doesNotMatch(cardless.message, /\bcard\b/);
+    }
+  }
+
+  // Missing endpoints keep unknown-endpoint diagnostics rather than claiming a self-loop.
+  const missing = await validate({
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('sink', 1, 0)],
+    flows: [{ id: 'ghost', from: 'missing', to: 'missing', label: 'Retry' }],
+  });
+  assert.deepEqual(missing.diagnostics.map(({ code }) => code), ['dataflow/unknown-endpoint', 'dataflow/unknown-endpoint']);
+
+  // Filtering a self-loop from downstream geometry checks preserves later flow indices.
+  const mixed = await validate({
+    stages,
+    nodes: [flowNode('source', 0, 0), flowNode('sink', 1, 0)],
+    flows: [
+      { id: 'retry', from: 'source', to: 'source', label: 'Retry' },
+      { id: 'forward', from: 'source', to: 'sink', label: 'Forward', fromSide: 'top', route: 'straight' },
+    ],
+  });
+  assert.equal(failedDiagnostic(mixed, 'dataflow/self-loop').subject.index, 0);
+  assert.equal(failedDiagnostic(mixed, 'clean-flow/endpoint-side-direction').subject.index, 1);
 });

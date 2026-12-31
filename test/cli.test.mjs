@@ -62,6 +62,9 @@ test('cli: help lists commands and diagram types', async () => {
   assert.match(result.stdout, /--draft <native-type>/);
   assert.match(result.stdout, /archify doctor/);
   assert.match(result.stdout, /archify demo \[output-directory\]/);
+  assert.match(result.stdout, /archify changes --base <sha> --head <sha> \[--first-parent\] \[--json\]/);
+  // Kotlin question mode is supported (kotlin-static-lexical-v2), so help must not exclude it.
+  assert.doesNotMatch(result.stdout, /question mode accepts Kotlin/);
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 
@@ -288,7 +291,7 @@ test('cli: doctor detects missing or invalid draft guide dependencies', () => {
     },
     {
       name: 'missing architecture draft example',
-      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-auto.architecture.json')),
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-grid.architecture.json')),
       stdout: /\[missing\] Draft guide \(architecture:/,
       stderr: /1 required file missing\./,
     },
@@ -327,7 +330,8 @@ test('cli: doctor detects missing or invalid draft guide dependencies', () => {
 });
 
 test('cli: doctor deduplicates missing shared files across checks', () => {
-  for (const relative of ['examples/agent-tool-call.workflow.json', 'schemas/workflow.schema.json']) {
+  // Sequence shares its example between the demo and first-draft guide.
+  for (const relative of ['examples/cache-miss-request.sequence.json', 'schemas/sequence.schema.json']) {
     const installedRoot = path.join(tmp, `dedup-${relative.replace(/[^a-z0-9]+/gi, '-')}`);
     copyInstalledSkill(installedRoot);
     fs.unlinkSync(path.join(installedRoot, relative));
@@ -336,8 +340,8 @@ test('cli: doctor deduplicates missing shared files across checks', () => {
       encoding: 'utf8',
     });
     assert.equal(result.status, 1, relative);
-    assert.match(result.stdout, /\[missing\] workflow renderer, schema, and example/, relative);
-    assert.match(result.stdout, /\[missing\] Draft guide \(workflow:/, relative);
+    assert.match(result.stdout, /\[missing\] sequence renderer, schema, and example/, relative);
+    assert.match(result.stdout, /\[missing\] Draft guide \(sequence:/, relative);
     assert.match(result.stderr, /Archify is not ready: 1 required file missing\./, relative);
     assert.doesNotMatch(result.stdout, /Archify is ready\./, relative);
   }
@@ -371,7 +375,7 @@ test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and re
     {
       name: 'empty object draft example',
       mutate: (root) => {
-        fs.writeFileSync(path.join(root, 'examples/web-app-auto.architecture.json'), '{}');
+        fs.writeFileSync(path.join(root, 'examples/web-app-grid.architecture.json'), '{}');
       },
       stdout: /\[invalid\] Draft guide \(architecture: invalid architecture draft example/,
       stderr: /1 runtime check failed\./,

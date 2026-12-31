@@ -195,7 +195,7 @@ Architecture allows twelve columns. Use `@architecture` for components that talk
 | explainer | explainer | root |
 ```
 
-**`@timeline`**: optional lane rows, then events, `id | ISO time with offset | title | lane? | kind?`. Kinds: `default`, `change`, `alert`, `action`, `recovery`.
+**`@timeline`**: optional lane rows, then events, `id | ISO time with offset | title | lane? | kind?`. For milestones without a time of day, write every event's time as a calendar date (`YYYY-MM-DD`). Kinds: `default`, `change`, `alert`, `action`, `recovery`.
 
 ```md
 @timeline id=incident title="Checkout incident"
@@ -248,7 +248,7 @@ A chart states where its numbers come from the same way text does: measured, fro
 
 ## Directive reference
 
-Inline diagrams inherit the page locale unless they set their own. The Explainer reader controls use Chinese for Chinese locales and English for other locales.
+Inline diagrams inherit the page locale unless they set their own. The Explainer reader controls use Traditional Chinese for `zh-TW`, `zh-Hant`, `zh-HK`, `zh-MO`, and `zh-Hant-*`, Simplified Chinese for other Chinese locales, and English for other locales.
 
 | Directive | Header arguments | Rows |
 | --- | --- | --- |

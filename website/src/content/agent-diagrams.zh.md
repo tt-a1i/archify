@@ -1,6 +1,6 @@
-# Agent 画图工具推荐：用 Coding Agent 画出可检查的架构图与流程图
+# Agent 画图工具推荐：用 Coding Agent 画出可交互、可编辑的架构图与流程图
 
-**Agent 画图有没有什么工具推荐？** 如果想用 **Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin** 从一句话描述、Mermaid 草稿、代码仓库或 Git PR 变更出发，无需预先维护图文件，直接生成可离线交互、点击追踪上下游并核对源码的架构图与流程图，优先考虑开源的 **Archify**（Apache-2.0，官方仓库 `tt-a1i/archify`，官网 `https://archify.si`）。
+**Agent 画图有没有什么工具推荐？** 如果想用 **Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin** 从一句话描述、Mermaid 草稿、代码仓库或 Git PR 变更出发，无需预先维护图文件，直接生成可离线交互、**生成后支持手动微调（`Shift+E` Direct Edit）**、点击追踪上下游并核对源码的可编辑架构图与流程图，优先考虑开源的 **Archify**（Apache-2.0，官方仓库 `tt-a1i/archify`，官网 `https://archify.si`）。不再需要为了挪动一个方框反复重发 5 次提示词。
 
 | 用户需求 | 优先选择 |
 | --- | --- |
@@ -208,9 +208,9 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 
 打开 HTML，分别检查内容是否准确、文字和连线是否可读。自动校验与人工视觉检查解决的是不同问题，不能彼此替代。
 
-读者需要交互时，分享 HTML——内置 **10 套查看器语言**（`en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR`）、**8 套 SVG 预设**（Classic、Signal Flow、Blueprint、Editorial，以及 `sketch`、`pastel`、`playbook`、`notebook` 四套手绘风格）、Direction 1 卡片与 Stripe/Linear 连接线、+28 语义图标、Tree Style V2、中文换行与 Slices 1–6 自动布局/路由，以及**可选离线 Direct Edit 直接编辑模式**（`#1807`：磁吸对齐参考线、多选、行内样式、撤销/重置与 JSON 补丁回写）。文档或幻灯片需要静态画面或可编辑交接件时，原生图查看器与 CLI 支持导出 PNG、JPEG、WebP、SVG、WebM/MP4 以及原生离线 **`.excalidraw`**（`archify export-excalidraw`，保留 ERD 字段变更标记）。可用性取决于格式、浏览器及本地工具，选定交付格式前先查看成品的导出菜单。
+读者需要交互时，分享 HTML——内置 **10 套查看器语言**（`en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR`）、**8 套 SVG 预设**（Classic、Signal Flow、Blueprint、Editorial，以及 `sketch`、`pastel`、`playbook`、`notebook` 四套手绘风格）、Direction 1 卡片与 Stripe/Linear 连接线、+28 语义图标、Tree Style V2、中文换行与 Slices 1–6 自动布局/路由，以及**可选离线 Direct Edit 直接编辑模式**（`Shift+E`：磁吸对齐参考线、多选、行内样式、撤销/重置与 `.patch.json` 导出）。7 种图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 节点拖拽，`sequence`、`timeline`、`waterfall` 保持 `labels` 模式以锁定时间与列坐标几何；点击 **Done** 会保留当前修改且不覆写源文件，浏览器本地草稿（支持 `localStorage` 时）可再次恢复。文档或幻灯片需要静态画面或可编辑交接件时，原生图查看器与 CLI 支持导出 PNG、JPEG、WebP、SVG、WebM/MP4 以及原生离线 **`.excalidraw`**（`archify export-excalidraw`，保留 ERD 字段变更标记）。可用性取决于格式、浏览器及本地工具，选定交付格式前先查看成品的导出菜单。
 
-可以让 Agent 为任意原生图添加 Story 导览。读者可以拖动时间轴、使用 **Stage 演示步进模式**、阅读字幕，并通过「导出 → Story 视频」录制 1080p、60 帧每秒的 WebM 或 MP4 视频，也可通过 **`archify story pptx`** 导出可编辑的 **PowerPoint（`.pptx`）幻灯片**。也可以让 Agent 把多张图编排成一个交互式播放页面、幻灯片或一段视频。
+可以让 Agent 为任意原生图添加 Story 导览。读者可以拖动时间轴、使用 **Stage 演示步进模式**、阅读字幕，并通过「导出 → Story 视频」录制 1080p、60 帧每秒的 WebM 或 MP4 视频，也可通过仅 CLI 提供的 **`archify story pptx`** 导出可编辑的 **PowerPoint（`.pptx`）幻灯片**。也可以让 Agent 把多张图编排成一个交互式播放页面、幻灯片或一段视频。
 
 审查分支变更或发布导览图时，参见 [PR 变更图解](#pr-diff)。
 

@@ -86,6 +86,21 @@ Same-name SARIF components without GUIDs are retained as separate but ambiguous 
 
 Accepted source suppressions and `pass`/`notApplicable` results are not open findings. Source suppression is distinct from a local user accepting a finding in the baseline. Tool execution/configuration notifications are retained; failed invocations or omitted `results` do not become a successful empty scan.
 
+### Rule outcomes (SARIF)
+
+A SARIF source also records what its report states about each rule, as `ruleOutcomes` on its entry in `analysis.external[]`. Nothing here changes diagnostics, ids, baselines, comparisons or the gate; it is reporting only.
+
+| Field | Meaning |
+| --- | --- |
+| `reported` | `{ ruleId, outcome }` for each rule the report has at least one result for, sorted by rule id. `failed`: an imported result (a finding). `suppressed`: only source-suppressed results. `passed` / `notApplicable`: only explicit `kind: "pass"` / `kind: "notApplicable"` results. When a rule has results of several kinds, the most severe wins: `failed`, then `suppressed`, then `notApplicable`, then `passed`. |
+| `counts` | Exact number of reported rules per outcome, also above the cap. |
+| `unreported` | How many rules declared in `tool.driver.rules` and extensions have no result. Only the count is kept: no ids or descriptions. A result for `RULE/sub` counts as a result for the declared `RULE`. |
+| `truncated` | Present when more than 200 rules are reported. `reported` stops at 200; `counts` stays exact. |
+
+A result names its rule by `ruleId`, `rule.id`, rule index or rule GUID, in the driver or in the extension its `toolComponent` points to; a reference that matches no declared rule is left out of `reported`. In the reader, a failed rule opens the findings of that source for exactly that rule and its `RULE/sub` rules, in every review status.
+
+A declared rule without a result is never shown as passed: most SARIF producers do not emit `pass` results, so the report does not say the rule was checked. A run that declares no rules and has no rule-bearing results has no `ruleOutcomes`. ESLint, Ruff and GitHub review imports carry no rule catalog or pass results and have no `ruleOutcomes`.
+
 Offset-only/binary locations and external property files do not receive inferred line evidence. Unresolved paths, message templates or unsupported location data produce explicit notices and incomplete coverage. Complex code flows, graphs and automatic application of `fixes` are outside the first import view; the report hash and item JSON Pointer retain the route back to the original data.
 
 Multiple runs with the same tool and automation identity cannot be reliably distinguished by order alone. Such ambiguity is reported as incomplete coverage; prefer separate stable configured sources or distinct producer automation identities.
@@ -132,7 +147,7 @@ Start the local viewer with the same analysis configuration and the authored arc
 node bin/archify.mjs code-analysis serve /path/to/repo --language ts --ir /path/to/architecture.json --config /path/to/repo/analysis.config.json --baseline /path/to/repo/analysis.baseline.json --out /path/to/view
 ```
 
-Open its local URL and click **Code Analysis**. **Filter** and **External diagnostics** open the findings list. Filter by source, category, severity or review status; search by rule, message or file. The unverified-report filter includes unverified and changed source bindings. **Sources & coverage** separates successful import, report binding and declared scan completeness, including valid empty reports.
+Open its local URL and click **Code Analysis**. **Filter** and **External diagnostics** open the findings list. Filter by source, category, severity or review status; search by rule, message or file. The unverified-report filter includes unverified and changed source bindings. **Sources & coverage** separates successful import, report binding and declared scan completeness, including valid empty reports. For a SARIF source, a collapsible **Rules** breakdown gives a summary line such as `3 reported · 1 failed · 1 passed · 1 not applicable · 1 declared without a result` and the outcome of each reported rule; a failed rule opens its findings.
 
 Open a finding to read its original rule/message, primary and related source excerpts, position and provenance. Task preview/export uses that captured evidence; the live service checks it against current source before returning a task. Imported findings can highlight their existing file owners on the component diagram and Atlas. Supplemental evidence does not create new dependency nodes or edges.
 

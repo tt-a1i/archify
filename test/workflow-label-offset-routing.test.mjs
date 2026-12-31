@@ -646,6 +646,38 @@ test('a narrow phase keeps a labelAt that compiles after the pin shrinks the spa
   }
 });
 
+test('a heading pin may move an existing label–node overlap but must not create one', () => {
+  const offset = { labelDx: 147, labelDy: -78 };
+  const bottomX = result => result.receipt.labels.find(label => label.edge === 'bottom').x;
+  const clash = /Label "ship" overlaps node "l0"/;
+  for (const qualityProfile of ['standard', 'showcase']) {
+    const compile = (labelDx, repair) => compileWorkflow({
+      workflow: narrowPhaseWorkflow({ ...offset, ...repair }, { bottom: { label: 'ship', labelDx } }),
+      qualityProfile,
+    });
+    const pins = result => {
+      const heading = diagnosticsOf(result).find(d => d.code === 'workflow/label-heading-overlap');
+      assert.ok(heading, JSON.stringify(diagnosticsOf(result)));
+      return suggestedRepairs(heading.message).filter(repair => repair.labelAt);
+    };
+
+    const before = compile(-65);
+    assert.ok(diagnosticsOf(before).some(d => clash.test(d.message)));
+    const [pin] = pins(before);
+    assert.ok(pin, 'expected an absolute heading repair');
+    const after = compile(-65, pin);
+    assert.notEqual(bottomX(after), bottomX(before));
+    assert.equal(diagnosticsOf(after).length, 1);
+    assert.match(diagnosticsOf(after)[0].message, clash);
+
+    // With less offset the lower label only hits l0 after the columns shrink.
+    const clear = compile(-20);
+    assert.equal(diagnosticsOf(clear).length, 1);
+    assert.ok(diagnosticsOf(compile(-20, pin)).some(d => clash.test(d.message)));
+    assert.ok(!pins(clear).some(({ labelAt }) => labelAt.every((v, i) => v === pin.labelAt[i])));
+  }
+});
+
 test('a narrow phase omits label moves that land on neighboring labels', () => {
   const offset = { labelDx: 147, labelDy: -78 };
   const extras = {

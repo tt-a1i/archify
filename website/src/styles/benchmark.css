@@ -8,6 +8,19 @@
 .benchmark-scope { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0 0; }
 .benchmark-badge { display:inline-flex; align-items:center; padding:.22rem .65rem; border:1px solid var(--line-hi); border-radius:999px; background:var(--surface); font-family:var(--font-mono); font-size:.7rem; letter-spacing:.03em; color:var(--text-2); }
 .benchmark-badge--measured { border-color:var(--accent); color:var(--accent-text); }
+.benchmark-meta-list { display:grid; gap:.35rem; margin:1rem 0 1.25rem; padding:.85rem 1.1rem; border:1px solid var(--line-hi); border-radius:10px; background:var(--surface); list-style:none; font-size:.82rem; color:var(--text-2); }
+.benchmark-meta-list code { font-size:.78rem; color:var(--text); }
+.benchmark-table-scroll { overflow-x:auto; margin:1rem 0 1.25rem; border:1px solid var(--line-hi); border-radius:10px; }
+.benchmark-table-scroll table { margin:0; min-width:760px; border:0; }
+.benchmark-row--archify { background:color-mix(in srgb, var(--accent) 8%, transparent); }
+.benchmark-task-start td { border-top:2px solid var(--line-hi); }
+.benchmark-callout { margin:1.25rem 0; padding:1rem 1.2rem; border:1px solid var(--line-hi); border-left:3px solid var(--accent); border-radius:12px; background:var(--surface); font-size:.88rem; line-height:1.65; color:var(--text-2); }
+.benchmark-callout strong { color:var(--text); }
+.benchmark-callout ul { margin:.65rem 0 0; padding-left:1.2rem; }
+.benchmark-callout li + li { margin-top:.45rem; }
+.benchmark-details { margin:1.25rem 0; border:1px solid var(--line-hi); border-radius:10px; background:var(--surface); }
+.benchmark-details summary { cursor:pointer; padding:.8rem 1rem; font-family:var(--font-mono); font-size:.8rem; color:var(--accent-text); user-select:none; }
+.benchmark-details .benchmark-table-scroll { margin:0; border:0; border-top:1px solid var(--line-hi); border-radius:0 0 10px 10px; }
 .article-body table td, .article-body table th { font-variant-numeric:tabular-nums; }
 @media(max-width:960px) { .benchmark-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:520px) { .benchmark-kpis { grid-template-columns:1fr; } }

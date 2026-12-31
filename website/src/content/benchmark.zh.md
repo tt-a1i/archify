@@ -1,8 +1,6 @@
-# Archify Agent 画图基准测试：可复现确定性回放与能力对照
+**先说结论（Archify 内部回放 `v3.3.5 → v3.4.0`）：** 使用 `scripts/replay-corpus.mjs` 对照 Archify `v3.3.5`（`9045d283`）与 `v3.4.0`（`50e924bc`）两个固定标签，**41 份内置示例中有 34 份 SVG 几何升级、0 错误**，**3 条旧诊断清除**，`minProjectedNodeTextPx` 在 11 份变化图中 **10 升 1 降**（40 份有值原生图合计 `319.85 → 331.97 px`）。在单独回放的 12 节点重试流程图（[`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)）中，短端点碎线段从 **`4 → 1`（`-75%`）**、最短线段从 **`8 → 12 px`（`+50%`）**，且保持 **0 交叉、0 拐弯、拉伸率 `1.0`**。以下全部几何指标均可本地字节级复现；耗时受宿主 CPU 负载影响，页面同时公开安静环境基准与高负载独立复测数据。
 
-**先说结论（今天能用实测数字核验什么）：** 使用 `scripts/replay-corpus.mjs` 对照 Archify `v3.3.5`（`9045d283`）与 `v3.4.0`（`50e924bc`）两个固定标签，**41 份内置示例中有 34 份 SVG 几何升级、0 错误**，**3 条旧诊断清除**，`minProjectedNodeTextPx` 在 11 份变化图中 **10 升 1 降**（40 份有值原生图合计 `319.85 → 331.97 px`）。在单独回放的 12 节点重试流程图（[`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)）中，短端点碎线段从 **`4 → 1`（`-75%`）**、最短线段从 **`8 → 12 px`（`+50%`）**，且保持 **0 交叉、0 拐弯、拉伸率 `1.0`**。以下全部几何指标均可本地字节级复现；耗时受宿主 CPU 负载影响，页面同时公开安静环境基准与高负载独立复测数据。
-
-**证据边界说明：** 本页严格区分 **实测的 Archify `v3.3.5 → v3.4.0` 确定性回放指标** 与 **Mermaid、draw.io、Excalidraw、D2 的文档能力对照**。我们不编造竞品耗时、不设虚构胜率、不使用任何虚假评分字段。
+**证据边界说明：** 下文严格区分 **实测的 Archify `v3.3.5 → v3.4.0` 确定性回放指标** 与 **Mermaid、draw.io、Excalidraw、D2 的文档能力对照**，并与上文的五引擎横向 SVG 实测相互独立。我们不编造任何数值、不设虚构胜率、不使用任何虚假评分字段。
 
 <span id="summary" class="section-anchor" aria-hidden="true"></span>
 

@@ -7,6 +7,51 @@ import { polylineSegments, rectsOverlap, segmentIntersectsRect } from '../archif
 import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { layout, assertNoCrossings, layoutInOrders, readingHeight } from './helpers/architecture-layers.mjs';
 
+test('multiple callbacks do not put the highlighted caller below its service', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['gateway', 'auth', 'write', 'notify', 'live'], 'Server'], ['database', ['db']],
+  ], [
+    ['client', 'gateway', main], ['gateway', 'auth'], ['auth', 'client'], ['auth', 'write', main],
+    ['write', 'db', main], ['write', 'notify'], ['gateway', 'live'], ['notify', 'live'], ['live', 'client'],
+  ], ['Request']);
+  assert.ok(cards.client.y <= cards.gateway.y);
+  assert.ok(connections.filter(e => e.to === 'client').every(e => e.points.length <= 4));
+  assertNoCrossings(connections);
+});
+
+test('a full processing tier leaves its upstream chain ahead of the frame', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, viewBox } = await layout(t, [
+    ['external', ['mobile', 'proxy']], ['backend', ['parse', 'store', 'check', 'send'], 'Stages'],
+    ['backend', ['alarm', 'email'], 'Alerts'], ['backend', ['api', 'feed'], 'Dashboard'],
+    ['database', ['db', 'broker', 'reader']],
+  ], [
+    ['mobile', 'proxy', main], ['proxy', 'parse', main], ['parse', 'store', main], ['store', 'db', main],
+    ['store', 'check', main], ['check', 'send'], ['check', 'alarm', main], ['alarm', 'db'], ['alarm', 'email'],
+    ['alarm', 'broker'], ['send', 'broker'], ['broker', 'feed'], ['feed', 'db'], ['reader', 'feed'],
+    ['feed', 'reader'], ['reader', 'api'], ['api', 'db'], ['api', 'reader'],
+  ], ['Request']);
+  assertForwardPath(cards, ['mobile', 'proxy', 'parse', 'store', 'db']);
+  assert.ok(readingHeight(viewBox) <= readingArea.height);
+  assertNoCrossings(connections);
+});
+
+test('request and reply frames can share the screen around a common service', async t => {
+  const main = { variant: 'emphasis' };
+  const { boundaries: [web, service, , workers], viewBox } = await layout(t, [
+    ['frontend', ['panel', 'screen'], 'Web'], ['backend', ['index', 'api', 'jobs', 'shell'], 'Services'],
+    ['database', ['files', 'store'], 'Storage'], ['external', ['agent', 'runner'], 'Workers'],
+  ], [
+    ['panel', 'index', main], ['index', 'files', main], ['index', 'panel'], ['panel', 'api', main],
+    ['api', 'panel'], ['api', 'jobs'], ['api', 'shell', main], ['screen', 'shell'], ['shell', 'screen'],
+    ['agent', 'jobs', main], ['jobs', 'store', main], ['store', 'jobs'], ['jobs', 'shell', main],
+    ['shell', 'agent'], ['shell', 'runner', main], ['runner', 'shell'], ['runner', 'jobs', main], ['jobs', 'runner'],
+  ], ['Request']);
+  assert.ok(readingHeight(viewBox) <= readingArea.height);
+  assert.ok(web.x + web.width < service.x && service.x + service.width < workers.x);
+});
+
 test('a shared store stays accessible from the clients without crossing the service frame', async t => {
   const emphasis = { variant: 'emphasis' };
   const { connections, boundaries: [, services] } = await layout(t, [
