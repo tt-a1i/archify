@@ -38,6 +38,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache License 2.0" /></a>
   <a href="#설치-옵션"><img src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_OpenCode_%7C_Copilot-7C3AED?style=flat-square" alt="Claude Code, Codex, Cursor, OpenCode, GitHub Copilot 지원" /></a>
   <a href="CHANGELOG.md#350--2026-12-27"><img src="https://img.shields.io/badge/version-3.5.0-0891b2?style=flat-square" alt="안정 버전 3.5.0" /></a>
+  <a href="https://www.tensorblock.co/mcp/servers/github-tt-a1i-archify-26de699d"><img src="https://mcp-index.tensorblock.co/v1/servers/github-tt-a1i-archify-26de699d/badge.svg" alt="Indexed on TensorBlock MCP Index" /></a>
 </p>
 
 <p align="center">
