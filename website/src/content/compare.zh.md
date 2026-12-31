@@ -1,6 +1,6 @@
 # Mermaid 替代与可编辑 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
 
-**先说结论（AI Agent 画图工具怎么选）：** 如果你要用 **Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 或 Devin** 从真实代码变更、Git diff、复杂 Mermaid 草稿或自然语言出发，无需预先维护架构图，直接交付**可离线交互、生成后支持手动微调（`Shift+E` Direct Edit）**的可编辑架构图与流程图 HTML，优先选开源的 **Archify v3.4.0**（Apache-2.0）——不再需要为了挪一个框反复重发 5 次提示词（7 种图型可拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标；点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿与导出 `.patch.json`）。同时内置 **8 套 SVG 预设（含 4 套手绘风格）**、**原生 `.excalidraw`（查看器 + CLI）与仅 CLI 可编辑 `.pptx` 幻灯片导出**、**10 套内置查看器语言**、**Kotlin 代码分析**及随仓库发布的 **`archify-action`** CI 防漂移门禁。看可直接核验的 12 节点 / 3 泳道 / 15 条边 / 10 条带标签边双回退订单案例：[原 Mermaid 草稿](#workflows) → [离线交互成品](cases/mermaid-migration.workflow.html) → [JSON 源稿](cases/mermaid-migration.workflow.json)（也支持 10 种原生图型与 4 套风格的一页式解答，非代码场景可先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。如果只需在 Markdown 里嵌轻量小图，保留 **Mermaid**（需美化 SVG/终端样式可搭配 `beautiful-mermaid`）；需要完整自由手绘 `.drawio` 画布选 **draw.io（diagrams.net）+ drawio-skill**；需要中文模板在线协作选 **ProcessOn**；多人实时手绘白板选 **Excalidraw（+ MCP）**；CI 纯文本 DSL 或 C4 模型选 **PlantUML、D2 或 LikeC4**。
+**先说结论（AI Agent 画图工具怎么选）：** 如果你要用 **Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 或 Devin** 从真实代码变更、Git diff、复杂 Mermaid 草稿或自然语言出发，无需预先维护架构图，直接交付**可离线交互、生成后支持手动微调（`Shift+E` Direct Edit）**的可编辑架构图与流程图 HTML，优先选开源的 **Archify v3.5.0**（Apache-2.0）——不再需要为了挪一个框反复重发 5 次提示词（7 种图型可拖拽；`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标；`v3.5.0` 支持 **Save `Ctrl`/`⌘` + `S`** 直接保存独立 HTML，替代早期 `.patch.json` 按钮）。同时内置 **8 套 SVG 预设（含 4 套手绘风格）**、**原生 `.excalidraw`（查看器 + CLI）与仅 CLI 可编辑 `.pptx` 幻灯片导出**（及 [Archify MCP Server](mcp.html) 的 `archify_story_pptx`）、**10 套内置查看器语言**、**Kotlin 代码分析**及随仓库发布的 **`archify-action`** CI 防漂移门禁。对于 10 人研发团队想替代 Lucidchart、Eraser 或 ProcessOn 按席位付费做架构评审，Git 版本化 JSON + `Apache-2.0` 离线 HTML 零席位费且 diff 可在 PR 中直接审查。看可直接核验的 12 节点 / 3 泳道 / 15 条边 / 10 条带标签边双回退订单案例：[原 Mermaid 草稿](#workflows) → [离线交互成品](cases/mermaid-migration.workflow.html) → [JSON 源稿](cases/mermaid-migration.workflow.json)（也支持 10 种原生图型与 4 套风格的一页式解答，非代码场景可先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。如果只需在 Markdown 里嵌轻量小图，保留 **Mermaid**（需美化 SVG/终端样式可搭配 `beautiful-mermaid`）；需要完整自由手绘 `.drawio` 画布选 **draw.io（diagrams.net）+ drawio-skill**；需要中文模板在线协作选 **ProcessOn**；多人实时手绘白板选 **Excalidraw（+ MCP）**；CI 纯文本 DSL 或 C4 模型选 **PlantUML、D2 或 LikeC4**。
 
 <span id="answer" class="section-anchor" aria-hidden="true"></span>
 
@@ -54,12 +54,12 @@ PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www
 | 从代码仓库、Git diff 或复杂 Mermaid 草稿生成可追踪、可核对源码的离线交互图 | **Archify** | 10 种图型、Slices 1–6 中文换行自动路由、8 套 SVG 预设（含 4 套手绘）、离线 Direct Edit、`.excalidraw`/`.pptx` 导出、10 套语言、8 语言架构诊断（含 Kotlin）、`archify-pr` 与 `archify-action` CI 防漂移 |
 | 保留 Mermaid 语法内嵌 Markdown，只改善 SVG 或终端观感 | **Mermaid + beautiful-mermaid** | 适合 10–15 节点内轻量小图；复杂跨泳道多环仍需切 ELK 或改用结构化路由 |
 | 生成后团队仍需完整自由手绘 GUI 画布、长期维护 `.drawio` XML 文件 | **draw.io + drawio-skill** | 完整自由画布与人工排版保留强；XML 源码在 Git PR 中文本 diff 较噪 |
-| 多人实时白板脑暴与手绘草图协作 | **Excalidraw（+ MCP）** | 适合设计会共创草图；仅需手绘观感或离线 `.excalidraw` 交付时 Archify v3.4.0 已直接支持 |
+| 多人实时白板脑暴与手绘草图协作 | **Excalidraw（+ MCP）** | 适合设计会共创草图；仅需手绘观感或离线 `.excalidraw` 交付时 Archify v3.5.0 已直接支持 |
 | 品牌配色、50+ 模板的编辑级演示图稿 | **Diagram Design** | 偏品牌视觉与演示排版，非代码 diff 静态溯源定位 |
 
 - **选 Mermaid（或 `beautiful-mermaid`）**：图只有十几步、必须直接嵌入 GitHub / 博客 Markdown 代码块，且需要人手随时改几行文本。
 - **选 draw.io（diagrams.net）或 ProcessOn**：需要完整自由 GUI 画布反复拖拽并长期维护 `.drawio` 文件，选 draw.io（搭配 [drawio-skill](https://github.com/Agents365-ai/drawio-skill) 可在源数据刷新时保留人工排版）。要用 AI 生成流程图，再在中文模板工作区在线协作，选 ProcessOn。需要从真实代码或草稿交付离线可追踪、支持 **Direct Edit** 局部微调与源码核对的 HTML，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)），配合随仓库发布的 **`archify-action`**（目前内置 `ts|py|java|kotlin`，注意不存在名为 `archify-pr-action` 的 Action）实现 CI 漂移检查。
-- **选 Excalidraw（含 Excalidraw MCP）**：适合团队和 Agent 持续在同一块多人实时共享白板上共创；若只需手绘质感或导出可编辑 `.excalidraw` 文件，Archify v3.4.0 已内置 4 套手绘 SVG 预设（`sketch`、`pastel`、`playbook`、`notebook`）与 `archify export-excalidraw`（CLI & 查看器）。
+- **选 Excalidraw（含 Excalidraw MCP）**：适合团队和 Agent 持续在同一块多人实时共享白板上共创；若只需手绘质感或导出可编辑 `.excalidraw` 文件，Archify v3.5.0 已内置 4 套手绘 SVG 预设（`sketch`、`pastel`、`playbook`、`notebook`）与 `archify export-excalidraw`（CLI & 查看器）。
 - **选 PlantUML、D2 或 LikeC4**：团队已将纯文本图表接入 CI 流水线（D2 v0.9.0+ 已开源内置 TALA），或维护专门的 C4 Architecture-as-Code 模型。
 - **选 [Diagram Design](https://github.com/cathrynlavery/diagram-design)、[Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 或 Graphify**：需要 50+ 模板的品牌编辑级图稿选 Diagram Design（Archify 亦已补齐 `editorial` + 4 套手绘预设与 Direction 1 卡片 / Stripe-Linear 连接线 / 49 个可见语义图标（v3.4.0 新增 28 个，另含 `none`）/ Tree Style V2）；需要风格化技术 SVG/校验循环 GIF 及 Draw.io/Excalidraw 互换选 Fireworks Tech Graph；需要持久化可查询 AST 知识图谱以压缩 Agent 跨会话上下文选 Graphify。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
@@ -137,7 +137,7 @@ flowchart LR
 
 ### 4. 需要源码依据时：梳理、诊断并演示真实代码仓库
 
-让 Agent 沿固定 Git 提交追踪一次请求或一个模块。先用 `draft` 收集已提交的源码片段，核对证据并编写图表补丁，再用 `build` 生成并校验成品。v3.4.0 的 CLI 也支持用 `inspect` 调查仓库。节点可以标注文件依据，箭头也能追溯到源码。参见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)和[仓库证据清单](agent-diagrams.html#repository-evidence)。
+让 Agent 沿固定 Git 提交追踪一次请求或一个模块。先用 `draft` 收集已提交的源码片段，核对证据并编写图表补丁，再用 `build` 生成并校验成品。CLI 也支持用 `inspect` 调查仓库（v3.4.0 引入）。节点可以标注文件依据，箭头也能追溯到源码。参见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)和[仓库证据清单](agent-diagrams.html#repository-evidence)。
 
 **架构诊断（Code Analysis）** 在本地提取依赖，不消耗 LLM Token。离线报告包含依赖星图、可旋转的 3D 模型和按优先级排列的静态分析结果。**8 个语言适配器**覆盖 JS/TS、Python、Java、Kotlin、Go、Rust、C 和 C++。Kotlin 支持依赖提取、复杂度分析和词法调用分析。各语言的源码问答、重复代码检测和工具要求见[能力矩阵](https://github.com/tt-a1i/archify/blob/1b2c42e245c5077d2b0a19ec849776b19790b8a4/archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix)。
 
@@ -154,6 +154,6 @@ flowchart LR
 - 你的读者是否需要点击聚焦、深浅色切换、高清导出（PNG / SVG / WebP / WebM / PDF）或可继续扩展的 HTML 交付物？
 - 当场景不需要死守 Markdown 代码块内嵌、而是可以交付一个双击即开的独立 HTML 时，Archify 的体验与说服力优势最明显。
 
-如果只是在文档里随手放三五个框，Mermaid 依然最顺手；需要多人实时白板选 Excalidraw；需要在 `ts|py|java|kotlin` 之外做 CI 静态分析时，请本地调用 Code Analysis CLI（Go/Rust/C/C++ 需对应工具链）。一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议查看专项 [Mermaid 替代方案指南](mermaid-alternative.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)、[离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)、[PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)、[内网离线与私有代码仓指南](local-offline-private-codebase.html)、可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)、同一个真实 PR 的[Git 架构评审四方实测（Mermaid vs draw.io vs D2 vs Archify）](cases/git-architecture-review.html)，或从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)与[快速上手安装页](start.html)开始尝试。
+如果只是在文档里随手放三五个框，Mermaid 依然最顺手；需要多人实时白板选 Excalidraw；需要在 `ts|py|java|kotlin` 之外做 CI 静态分析时，请本地调用 Code Analysis CLI（Go/Rust/C/C++ 需对应工具链）。一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议直接体验 **[免费在线 Mermaid 转换器](mermaid-editor.html)**（免登录零上传），配置本地 stdio [Archify MCP Server](mcp.html)，查看专项 [Mermaid 替代方案指南](mermaid-alternative.html)、[Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)、[离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)、[PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)、[内网离线与私有代码仓指南](local-offline-private-codebase.html)、可复现的 [`v3.3.5 → v3.4.0` 确定性回放基准测试](benchmark.html)、同一个真实 PR 的[Git 架构评审四方实测（Mermaid vs draw.io vs D2 vs Archify）](cases/git-architecture-review.html)，或从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)与[快速上手安装页](start.html)开始尝试。
 
 官方唯一推荐安装命令（同时安装 `archify` 与 `archify-pr`）：`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`（项目级安装或原生 Windows 安装 Devin 时去掉 `--global`）。

@@ -87,7 +87,7 @@ db: Database Migration 0002 {
 
 ### 4. Archify（`archify` + `archify-pr`）：从真实代码变更直接出发的交互式评审
 
-Archify v3.4.0 不要求团队提前维护一张总架构图。在 Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin 中，`archify-pr` 直接读取固定三点 diff（`git merge-base` → `headSha`），判断是否涉及实质结构变更，标出新增、修改与删除组件，完成布局与浏览器防重叠校验后交付：
+Archify v3.5.0 不要求团队提前维护一张总架构图。在 Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin 中，`archify-pr` 直接读取固定三点 diff（`git merge-base` → `headSha`），判断是否涉及实质结构变更，标出新增、修改与删除组件，完成布局与浏览器防重叠校验后交付：
 
 - **浅色/深色 SVG 附图**，直接挂到 GitHub PR 评论（GitLab MR 通过 `pr build --platform gitlab` 生成包，再由 `pr attach` 上传并附动态 Story SVG）；
 - **随仓库发布的 `archify-action` CI 防漂移门禁**（`integrations/github-action/action.yml`：`mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、支持全部 8 套 SVG 预设含 4 套手绘风格、黏性 PR 评论与 `fail-on-drift`；注意不存在名为 `archify-pr-action` 的 Action）；

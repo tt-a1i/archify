@@ -123,8 +123,8 @@
         }));
         proofLink.href = ArchifySiteLanguage.page('gallery', '#proof-' + encodeURIComponent(recipe.proof));
         proofMeta.textContent = language === 'zh'
-          ? '验证成品 · ' + recipe.presentation.preset + ' · ' + recipe.presentation.motion
-          : 'Verified proof · ' + recipe.presentation.preset + ' · ' + recipe.presentation.motion;
+          ? '验证成品 · ' + recipe.presentation.preset + ' · Still'
+          : 'Verified proof · ' + recipe.presentation.preset + ' · Still';
         copyReceipts.forEach(function (receipt, status) {
           if (receipt.text !== textForStep(receipt.step)) {
             status.textContent = '';

@@ -218,7 +218,7 @@ function esc(value) {
 
 export function renderCard(entry, index, { includeCitation = false } = {}) {
   const classes = `showcase-card${entry.featured ? ' is-featured' : ''}`;
-  const mode = entry.animation === 'trace' ? `${entry.visualPreset} + trace` : entry.visualPreset;
+  const mode = entry.visualPreset;
   const artifact = `gallery/artifacts/${entry.output}`;
   const source = `gallery/sources/${entry.input}`;
   const focusedArtifact = `${artifact}#focus=${encodeURIComponent(entry.focus)}`;

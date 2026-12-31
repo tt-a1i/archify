@@ -39,8 +39,12 @@ const descriptions = {
     zh: ['AI Agent 画图的 Mermaid 替代方案：可编辑架构图、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、生成后支持 Shift+E 手动微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
   },
   'mermaid-editor': {
-    en: ['Editable Mermaid to Archify Editor — Shift+E HTML & Excalidraw', 'Render Mermaid flowcharts, sequence, state, ER, class and timeline diagrams locally. Edit with Shift+E and export HTML, SVG or .excalidraw.'],
-    zh: ['Mermaid 转 Archify 在线编辑器（Shift+E 可编辑 HTML · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器，支持流程图、时序图、状态机、ER 图、类图与时间线。Archify 原生引擎在浏览器本地渲染，无需上传源码。用 Shift+E 拖拽节点、对齐表格或编辑标签，切换 8 套预设，导出可编辑 HTML、SVG 或 .excalidraw。'],
+    en: ['Free Online Mermaid to HTML & Excalidraw Converter — Archify', 'Free online Mermaid to interactive HTML, SVG & .excalidraw converter. No sign-up, zero upload, Apache-2.0, native layout & Shift+E Direct Edit in browser.'],
+    zh: ['免费在线 Mermaid 转交互 HTML 与 Excalidraw 转换器 — Archify', '免费免登录、零上传、Apache-2.0 开源的在线 Mermaid 转交互 HTML、SVG 与 .excalidraw 转换器：浏览器本地运行 Archify 原生确定性引擎，支持 flowchart、时序图、状态机、ER 与类图，支持 Shift+E 拖拽微调及 8 套预设。'],
+  },
+  mcp: {
+    en: ['Archify MCP Server — Local Stdio Diagram Tools | Archify', 'Zero-dependency Node.js stdio MCP server (Apache-2.0) for Claude Code, Codex & Cursor: 8 deterministic tools incl. finalize, .excalidraw, .pptx & compare.'],
+    zh: ['Archify MCP Server — Claude Code / Codex / Cursor 本地 stdio 绘图工具', '零依赖纯 Node.js stdio MCP Server（Apache-2.0）：为 Claude Code、Codex 与 Cursor 提供模板获取、校验、渲染、交付、.excalidraw、静态分析、.pptx 与 compare 八大确定性工具。'],
   },
   'drawio-alternative': {
     en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json export, .excalidraw & drift checks.'],
@@ -107,8 +111,8 @@ const descriptions = {
     zh: ['用 Claude Code、Codex、Cursor 画架构图与流程图实战指南 — Archify', '面向 Claude Code、Codex 与 Cursor 的 Archify 实战指南：对比安装路径与 archify / archify-pr 职责，串联流程图、8 语言静态架构诊断与 GitHub archify-action / GitLab MR 变更图解三大工程工作流。'],
   },
   'offline-edit-excalidraw-pptx': {
-    en: ['Offline Diagram Edit, Excalidraw & PPTX Export — Archify', 'Official Archify v3.4.0 combines offline Shift+E Direct Edit, 8 SVG presets (4 hand-drawn), .excalidraw export, and CLI-only editable .pptx Story decks.'],
-    zh: ['离线拖拽微调、手绘风格、.excalidraw 与 .pptx 导出指南 — Archify', '官方 Archify v3.4.0（Apache-2.0）单一工具内置离线 Shift+E Direct Edit、8 套 SVG 预设（4 套手绘）、原生 .excalidraw 导出与 CLI 可编辑 .pptx Story 演示稿，无需第三方编辑器分叉。'],
+    en: ['Offline Diagram Edit, Excalidraw & PPTX Export — Archify', 'Official Archify v3.5.0 combines offline Shift+E Direct Edit, 8 SVG presets (4 hand-drawn), .excalidraw export, and CLI-only editable .pptx Story decks.'],
+    zh: ['离线拖拽微调、手绘风格、.excalidraw 与 .pptx 导出指南 — Archify', '官方 Archify v3.5.0（Apache-2.0）单一工具内置离线 Shift+E Direct Edit、8 套 SVG 预设（4 套手绘）、原生 .excalidraw 导出与 CLI 可编辑 .pptx Story 演示稿，无需第三方编辑器分叉。'],
   },
   'pr-diff-ci-drift': {
     en: ['PR Diff Diagrams & CI Drift Guard — Archify Action', 'Official tt-a1i/archify integrations/github-action YAML with analysis-path: ., fail-on-drift, ts/py/java/kotlin checks, plus GitLab MR Story SVGs.'],
@@ -116,7 +120,7 @@ const descriptions = {
   },
   'local-offline-private-codebase': {
     en: ['Offline Architecture Diagrams for Private Repos — Archify', 'Apache-2.0 local-first diagramming with zero Archify cloud backend: 8-language static Code Analysis (incl. Kotlin), offline HTML & Shift+E Direct Edit.'],
-    zh: ['内网离线与私有代码仓画架构图指南（代码不上传云端）— Archify', '面向私有与隔离内网的 Archify v3.4.0（Apache-2.0）：零云端上传、8 语言零 Token 静态代码分析（含 Kotlin）、单文件离线 HTML 与 Shift+E 微调，并透明说明 Agent 模型隐私边界及 archify.zip 离线安装。'],
+    zh: ['内网离线与私有代码仓画架构图指南（代码不上传云端）— Archify', '面向私有与隔离内网的 Archify v3.5.0（Apache-2.0）：零云端上传、8 语言零 Token 静态代码分析（含 Kotlin）、单文件离线 HTML 与 Shift+E 微调，并透明说明 Agent 模型隐私边界及 archify.zip 离线安装。'],
   },
   index: {
     en: ['Archify — Interactive & Editable AI Architecture Diagrams', 'Open-source Agent Skill (Apache-2.0): editable, interactive HTML architecture diagrams with offline Shift+E Direct Edit, .excalidraw & CLI .pptx export.'],
@@ -127,8 +131,8 @@ const descriptions = {
     zh: ['Archify 场景指南 — 十种原生图型，从生活到系统都能画', '不知道该用哪种图来解释手头的问题？按生活规划、知识拆解和软件工程场景选择图型，了解架构、工作流、时序、数据流、状态、ER、类图、树图、时间线和瀑布图各自适合表达什么。复制入门提示词交给 Agent，再对照已校验的交互成品，判断它能否讲清你关心的步骤、关系或时间顺序。'],
   },
   start: {
-    en: ['Archify Start — Install & Create Visual HTML in Moments', 'Install Archify for Claude Code, Codex, Cursor, OpenCode, or GitHub Copilot. Copy a starter prompt to turn an idea or repository into interactive HTML.'],
-    zh: ['Archify 快速上手 — 几分钟装好，一句话画出交互网页', '想把一句话或一个仓库变成交互网页？先确认 Agent 能读写文件并运行 Node.js，再选 Claude Code、Codex、Cursor、OpenCode 或 GitHub Copilot，复制对应安装命令。按你的问题选一个图型和入门示例，直接用自然语言或仓库路径开始制作。'],
+    en: ['Archify Start — Free Claude Code, Codex & Cursor Diagram Skill', 'Install Archify (Apache-2.0) for Claude Code, Codex, Cursor, OpenCode, or Copilot. CLI + local MCP, or try the free zero-install /mermaid-editor converter.'],
+    zh: ['Archify 快速上手 — Claude Code、Codex 与 Cursor 免费开源画图 Skill', '几分钟安装 Apache-2.0 开源 Archify，适配 Claude Code、Codex、Cursor、OpenCode 与 Copilot，内置本地 stdio MCP Server；也可以免安装直接体验零上传、免登录的 /zh/mermaid-editor 在线转换器。'],
   },
   gallery: {
     en: ['Archify Proof Lab — Validated Diagram Gallery', 'Explore 10 diagram types and one-page explainers in interactive HTML. Inspect their sources, automated validation, and separate human visual review status.'],
@@ -171,8 +175,9 @@ const sourceCasePublishedDates = {
   'cases/vllm-paged-attention-scheduler': '2026-12-19',
   'cases/ragflow-document-chunking-pipeline': '2026-12-19',
 };
-const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'mcp', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
+  mcp: { datePublished: '2026-12-31', dateModified: '2026-12-31' },
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-25' },
   benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-25' },
@@ -222,6 +227,7 @@ const breadcrumbNames = {
   benchmark: { en: 'Benchmark', zh: '基准测试' },
   'mermaid-alternative': { en: 'Mermaid Alternative', zh: 'Mermaid 替代方案' },
   'mermaid-editor': { en: 'Mermaid Editor', zh: 'Mermaid 在线编辑器' },
+  mcp: { en: 'MCP Server', zh: 'MCP Server' },
   'drawio-alternative': { en: 'draw.io Alternative', zh: 'draw.io 替代方案' },
   'excalidraw-alternative': { en: 'Excalidraw Alternative', zh: 'Excalidraw 替代方案' },
   'diagram-design-alternative': { en: 'diagram-design Alternative', zh: 'diagram-design 替代方案' },

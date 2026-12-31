@@ -1,6 +1,6 @@
 # AI Agent 画图的 Mermaid 替代方案：可编辑架构图、离线微调与源码溯源
 
-**先说结论——AI 编程 Agent 什么时候该从 Mermaid 换到 Archify？** 如果只需要一张 5 个节点以内、直接嵌在 GitHub README 或 Markdown 里的轻量示意图，**继续用 Mermaid** 最省事。但当流程图增长到 **12 个以上节点且带跨泳道重试回路**、评审者需要**点击追踪上下游链路与源码文件/行号溯源**，或者团队成员希望**生成后支持手动微调（离线按 `Shift+E` 直接拖拽调整）**——再也不用为了挪一个方框反复重发 5 次提示词——以及导出手绘风 `.excalidraw` 白板或 CLI `.pptx` 演示稿时，切换到开源的 **Archify**（`v3.4.0`，Apache-2.0）。
+**先说结论——AI 编程 Agent 什么时候该从 Mermaid 换到 Archify？** 如果只需要一张 5 个节点以内、直接嵌在 GitHub README 或 Markdown 里的轻量示意图，**继续用 Mermaid** 最省事。但当流程图增长到 **12 个以上节点且带跨泳道重试回路**、评审者需要**点击追踪上下游链路与源码文件/行号溯源**，或者团队成员希望**生成后支持手动微调（离线按 `Shift+E` 直接拖拽调整）**——再也不用为了挪一个方框反复重发 5 次提示词——以及导出手绘风 `.excalidraw` 白板或 CLI `.pptx` 演示稿时，切换到开源的 **Archify**（`v3.5.0`，Apache-2.0）。想免安装立即转换？直接打开 **[免费在线 Mermaid 转交互 HTML 与 Excalidraw 转换器](mermaid-editor.html)**（免登录、零上传）。
 
 在真实构造的 12 节点结账重试流程案例（[`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)：**12 节点、3 泳道、15 条有向边、10 条带标签边**）中，Archify `v3.3.5 → v3.4.0` 确定性回放把短端点碎线段 `shortEndpointSegmentCount` 从 **`4 → 1`（`-75%`）**，最短线段 `minSegmentPx` 从 **`8 → 12 px`（`+50%`）**，保持 **0 交叉、0 拐弯、拉伸率 `1.0`**——同时诚实披露最小投影字号 **`8.00 → 7.37 px`** 的轻微权衡（无告警）。
 

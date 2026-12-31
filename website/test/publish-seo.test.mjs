@@ -53,7 +53,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const cardRoutes = contributors.filter(route => /^\/(?:zh\/)?c\//.test(route));
     assert.equal(indexableContributors.length, 2, 'keep /contributors and /zh/contributors in sitemap');
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + indexableContributors.length);
-    assert.equal(urls.length - indexableContributors.length, 145, '102 localized pages, 16 gallery artifacts and 27 standalone cases');
+    assert.equal(urls.length - indexableContributors.length, 147, '104 localized pages, 16 gallery artifacts and 27 standalone cases');
     for (const route of indexableContributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     for (const route of cardRoutes) assert.ok(!urls.includes(`https://archify.si${route}`), `${route} excluded from sitemap`);
     assert.equal(new Set(urls).size, urls.length);

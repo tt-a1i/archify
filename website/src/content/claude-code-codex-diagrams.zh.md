@@ -147,7 +147,7 @@ permissions:
 | **draw.io MCP** | 像素级精确手动画图与长期维护 `.drawio` XML | 完整自由手绘 GUI 画布、丰富图标库、人工版式可持久保留 | XML diff 冗长；无内置 8 语言静态代码分析或 `archify-action` CI 漂移门禁 |
 | **Excalidraw MCP** | 自由手绘风团队白板协作头脑风暴 | 实时共享画布体验，适合人与 Agent 边聊边画草图 | 不适合密集带源码溯源的架构图或自动化 PR 漂移门禁 |
 | **Mermaid** | README 或 PR 正文里的极简内嵌 Markdown 小图 | GitHub/文档平台原生内嵌渲染，零产物构建步骤 | 复杂重试回路连线易重叠；布局引擎随宿主变化；通常静态不可追踪 |
-| **Archify `v3.4.0`**（`Apache-2.0`） | 带源码溯源的交互式架构图、复杂工作流与 PR 演练 | 10 种原生图型、箭头源码溯源、8 语言本地静态诊断（含 Kotlin）、离线 `Shift+E` Direct Edit、8 套 SVG 预设（4 套手绘）、`.excalidraw` 导出、CLI `.pptx` 演示稿、`archify-action` CI 防漂移 | 输出为独立 HTML（非内嵌 Markdown）；`.pptx` 仅 CLI；非多人实时白板 |
+| **Archify `v3.5.0`**（`Apache-2.0`） | 带源码溯源的交互式架构图、复杂工作流与 PR 演练 | 10 种原生图型、箭头源码溯源、8 语言本地静态诊断（含 Kotlin）、离线 `Shift+E` Direct Edit、8 套 SVG 预设（4 套手绘）、`.excalidraw` 导出、CLI `.pptx` 演示稿、`archify-action` CI 防漂移 | 输出为独立 HTML（非内嵌 Markdown）；`.pptx` 仅 CLI；非多人实时白板 |
 
 *实用建议：* 它们完全可以互补——5 节点以内的 README 示意继续留给 **Mermaid**；需要人工长期精雕细琢的图纸交给 **draw.io / Excalidraw**；当 Claude Code 需要生成复杂流程图、代码仓架构图或 PR 变更图供评审者离线追踪与核对源码时，选 **Archify**。
 
@@ -159,7 +159,7 @@ permissions:
 | --- | --- |
 | 某仓库里 Agent 识别不到 Skill | 核对安装作用域：`--global` 写入 `~/.claude/skills/`（Claude Code）或 `~/.agents/skills/`（Codex CLI），项目级去掉 `--global`。对实际 `<installed-path>` 重新运行 `doctor`。 |
 | 从早期版本升级后缺少 `archify-pr` | 早期社区文档只装了 `archify`。请显式指定 `--skill archify --skill archify-pr` 从 `https://archify.si` 安装（若目标目录存在未托管文件，先停下来排查冲突）。 |
-| 浏览器查看器 Export 菜单里找不到 `.pptx` | 这是 `v3.4.0` 的正常设计：`.pptx` Story 演示稿**仅通过 CLI 提供**，命令为 `archify story pptx <story.json> <output.pptx>`（同样支持 `<choreography.json>`，或 `<native.html> <brief.json> <output.pptx>` / `<plan.json>`）。浏览器 Export 菜单支持 PNG、JPEG、WebP、SVG、WebM/MP4 Story 视频与 `.excalidraw`。 |
+| 浏览器查看器 Export 菜单里找不到 `.pptx` | 这是 `v3.5.0` 的正常设计：`.pptx` Story 演示稿**仅通过 CLI 提供**，命令为 `archify story pptx <story.json> <output.pptx>`（同样支持 `<choreography.json>`，或 `<native.html> <brief.json> <output.pptx>` / `<plan.json>`），也可通过 [Archify MCP Server](mcp.html) 的 `archify_story_pptx` 调用。浏览器 Export 菜单支持 PNG、JPEG、WebP、SVG、WebM/MP4 Story 视频与 `.excalidraw`。 |
 | 工作流引用 `archify-pr-action` 报错 | 该 Action 名称不存在。请改为引用 `integrations/github-action/action.yml`（即 `archify-action`）。 |
 | CI 黏性评论里没有内联 SVG 预览图 | 需将 `artifact-dir`（默认 `.archify-action`）生成的 SVG 托管到 HTTPS 地址，并配置 `preview-base-url`。 |
 | `archify-action` 不支持 Go / Rust / C++ | 当前已知边界：CI Action 内置 `ts`、`py`、`java` 与 `kotlin`。Go、Rust 与 C/C++ 请在装好对应工具链的本地环境运行 `code-analysis prepare`。 |

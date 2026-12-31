@@ -37,7 +37,8 @@ const kpis = lang === 'zh'
       <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 官方 tt-a1i/archify（Apache-2.0）开箱内置全部能力，无需第三方编辑器分叉。` : `Archify v${productVersion} · ${channel} · Built directly into official tt-a1i/archify (Apache-2.0); no third-party editor fork needed.`}</p>
       <div class="benchmark-scope">
         <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '单一工具闭环：生成 → 微调 → 导出' : 'Single tool: generate → edit → export'}</span>
-        <span class="benchmark-badge">{lang === 'zh' ? '.pptx 仅通过 CLI 提供' : '.pptx decks are CLI-only'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? '.pptx 仅通过 CLI / MCP 提供' : '.pptx via CLI / MCP only'}</span>
+        <a class="benchmark-badge" href="mermaid-editor.html">{lang === 'zh' ? '免费在线工具（免登录零上传）→' : 'Try Free Online Tool (No Sign-up, Zero Upload) →'}</a>
       </div>
       <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? '离线编辑与导出能力概览' : 'Offline editing and export capabilities'}>
         {kpis.map(item => (
@@ -60,5 +61,5 @@ const kpis = lang === 'zh'
       </article>
     </div>
   </main>
-  <footer class="article-footer"><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+  <footer class="article-footer"><a href="mermaid-editor.html">{lang === 'zh' ? '免费在线 Mermaid 工具 →' : 'Try Free Online Tool →'}</a><a href="mcp.html">{lang === 'zh' ? 'MCP Server →' : 'MCP Server →'}</a><a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a><a href="local-offline-private-codebase.html">{lang === 'zh' ? '内网离线与私有仓 →' : 'Local & offline private repos →'}</a><a href="pr-diff-ci-drift.html">{lang === 'zh' ? 'PR Diff 与 CI 门禁 →' : 'PR diff & CI drift →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
 </SiteLayout>

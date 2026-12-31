@@ -26,7 +26,7 @@ An ERD describes a data model and sits outside the UML catalog. Use [the ER diag
 
 ## Five renderers on 12 tasks
 
-The [Docker report](https://github.com/tt-a1i/archify/blob/main/benchmarks/cross-tool/results/report.json) at `2026-12-23T13:28:22.468Z` records **60 real runs** across **12 tasks**. The measured Archify build was **3.4.1-dev.1**. The feature guide uses **v3.4.0**. Each tool passed all 12 tasks. Times and defect counts are means per SVG. The last column is the minimum projected desktop font size.
+The [Docker report](https://github.com/tt-a1i/archify/blob/main/benchmarks/cross-tool/results/report.json) at `2026-12-23T13:28:22.468Z` records **60 real runs** across **12 tasks**. The measured Archify build was **3.4.1-dev.1**. The feature guide uses **v3.5.0**. Each tool passed all 12 tasks. Times and defect counts are means per SVG. The last column is the minimum projected desktop font size.
 
 | Tool | Render (ms) | Crossings | Text overlaps | Clips | Min font (px) |
 | --- | --- | --- | --- | --- | --- |

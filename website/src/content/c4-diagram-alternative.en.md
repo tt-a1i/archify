@@ -14,7 +14,7 @@
 
 ## Feature comparison: Archify vs C4 tools
 
-| Dimension | Archify `v3.4.0` (`Apache-2.0`) | Structurizr DSL | LikeC4 | C4-PlantUML | IcePanel |
+| Dimension | Archify `v3.5.0` (`Apache-2.0`) | Structurizr DSL | LikeC4 | C4-PlantUML | IcePanel |
 | --- | --- | --- | --- | --- | --- |
 | **Native C4 4-level metamodel** | No (`architecture` + `drilldowns`) | **Yes** | **Yes** | Macros (no workspace model) | **Yes** |
 | **Primary authoring model** | AI coding agent + typed JSON | Hand-written `.dsl` | Hand-written `.c4` DSL | PlantUML text macros | Cloud drag-and-drop GUI |

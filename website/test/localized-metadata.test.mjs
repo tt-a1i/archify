@@ -102,9 +102,17 @@ test('built pages contain localized HTML and reciprocal language metadata before
     assert.ok(description?.trim(), file);
     assert.equal(attr(one('meta', 'property', 'og:description'), 'content'), description, file);
     assert.equal(attr(one('meta', 'name', 'twitter:description'), 'content'), description, file);
-    const expectedType = ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/') ? 'article' : 'website';
+    const expectedType = ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'mcp', 'drawio-alternative', 'excalidraw-alternative', 'diagram-design-alternative', 'd2-alternative', 'plantuml-alternative', 'c4-diagram-alternative', 'ai-flowchart-generator', 'ai-er-diagram-generator', 'eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator', 'codebase-architecture-diagram', 'cursor-diagrams', 'architecture-diagram-examples', 'ai-sequence-diagram', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/') ? 'article' : 'website';
     assert.equal(attr(one('meta', 'property', 'og:type'), 'content'), expectedType, file);
     assert.equal(attr(one('meta', 'property', 'og:url'), 'content'), canonicalUrl(page, lang), file);
+    if (lang === 'zh' && page === 'start') {
+      const mcpLinks = all.filter(node => node.tagName === 'a' && /mcp/.test(attr(node, 'href') || ''));
+      assert.ok(mcpLinks.length >= 1, 'zh/start must link to localized mcp page');
+      const expectedMcp = process.env.ARCHIFY_SITE_TARGET === 'cloudflare' ? 'zh/mcp' : 'zh/mcp.html';
+      for (const link of mcpLinks) {
+        assert.equal(attr(link, 'href'), expectedMcp, `zh/start mcp link should resolve to ${expectedMcp}`);
+      }
+    }
     if (page === 'index') {
       for (const [id, expected] of Object.entries({
         'beat-title': indexCopy[lang]['beat-0-t'], 'beat-body': indexCopy[lang]['beat-0-b'],

@@ -1,6 +1,6 @@
 # Archify
 
-> Turn ideas, Mermaid drafts, or code into Interactive & Editable offline HTML diagrams (10 types) or 4-style explainers — Direct Edit, 8 presets (4 hand-drawn), 10 locales, `.excalidraw`, CLI-only `.pptx` (`archify story pptx`), 1080p Story, Kotlin Code Analysis & `archify-action`. Apache-2.0.
+> Interactive & editable offline HTML diagrams (10 types) and 4-style explainers — Direct Edit (`Shift+E`, HTML Save), 8 presets, 10 locales, `.excalidraw`, CLI `.pptx`, Kotlin analysis, `archify-action`, local stdio MCP (8 tools). Apache-2.0.
 
 Version: 3.5.0
 Repository: https://github.com/tt-a1i/archify
@@ -8,7 +8,7 @@ Website: https://archify.si
 
 ## Install for the user
 
-If asked to install Archify, do only these steps. Tell the user what each command runs, then confirm the scope before you install. Do not generate a diagram, scan a repo, or update anything else.
+Do only these steps. Tell the user what each command runs, then confirm the scope before you install. Do not generate a diagram, scan a repo, or update anything else.
 
 Confirm scope first:
 - Global (`--global`) or current project only.
@@ -18,9 +18,9 @@ Confirm scope first:
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
 
-   If that times out or does not list both skills, use GitHub here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
+   If that times out or does not list both skills, switch both step 1 and step 2 to GitHub: `npx -y skills add tt-a1i/archify --list --full-depth` (note: clones full repo history, may be slow). For a manual core-only download (`archify/` only, no `archify-pr`), use `https://github.com/tt-a1i/archify/releases/latest/download/archify.zip` after confirming scope and inspecting destinations.
 
-   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story); `archify-pr` is the companion PR/MR Skill (requires `archify`).
+   Stop unless the listing contains exactly two skills, named `archify` and `archify-pr` (`archify-pr` requires `archify`).
 
 2. Before either install command, inspect every selected agent destination. If an existing `archify` or `archify-pr` destination contains unmanaged files, stop and report the conflict before running the installer; preserve those files.
 
@@ -32,18 +32,19 @@ Confirm scope first:
    All agents:
    `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes`
 
-   Omit `--global` for a project-only install. On native Windows, install Devin in its own command without `--global`. No other skills, agents, sources, or force flags.
+   If step 1 used GitHub, replace `https://archify.si` with `tt-a1i/archify` above. Omit `--global` for project-only installs or Devin on native Windows. No other skills, agents, sources, or force flags.
 
 3. Verify (`<installed-path>` is the directory reported for `archify`; `archify-pr` sits beside it):
 
    `node <installed-path>/bin/archify.mjs doctor`
 
-   Report each target and result. Ready only where install and doctor succeeded; report skipped/failed separately. Supports ten diagram types, one-page explainers, and `/archify-pr` for material PRs.
+   Report each target and result. Supports ten diagram types, one-page explainers, and `/archify-pr` for material PRs.
 
 If only asked to install, stop here.
 
-## Documentation and verified examples
+## Notes & docs
 
-- [Full reference](https://archify.si/llms-full.txt): Product facts, 10 diagram types, 4-style explainers, and FAQ.
-- [Compare](https://archify.si/compare) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Mermaid alt](https://archify.si/mermaid-alternative) · [draw.io alt](https://archify.si/drawio-alternative) · [Excalidraw alt](https://archify.si/excalidraw-alternative) · [Codebase diagrams](https://archify.si/codebase-architecture-diagram) · [Agent playbooks](https://archify.si/claude-code-codex-diagrams) · [Offline Edit & Export](https://archify.si/offline-edit-excalidraw-pptx) · [PR/CI Drift](https://archify.si/pr-diff-ci-drift) · [Private/Offline](https://archify.si/local-offline-private-codebase) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Agents](https://archify.si/agent-diagrams) · [中文对比](https://archify.si/zh/compare)
-- [Cases Hub](https://archify.si/cases) ([中文](https://archify.si/zh/cases)) · [Leave](https://archify.si/cases/life/leave-plan.workflow) · [CityWalk](https://archify.si/cases/community/shanghai-citywalk) · [P99](https://archify.si/cases/explainer/p99-tail-latency) · [MCO](https://archify.si/cases/mco-runtime) · [Tour](https://www.youtube.com/watch?v=rzNSsEfVAq0) · [Dev.to](https://dev.to/tta1i)
+- **Disambiguation:** `@tt-a1i/archify`, `@tt-a1i/archify-mcp`, and Homebrew are not yet published. npm `archify@0.0.4` is unrelated.
+- **Local stdio MCP (8 tools):** `node <installed-path>/bin/archify.mjs mcp` — [archify.si/mcp](https://archify.si/mcp) · [docs/mcp.md](https://github.com/tt-a1i/archify/blob/main/docs/mcp.md).
+- **Offline:** Set `ARCHIFY_UPDATE_CHECK_DISABLED=1` for zero-outbound runs.
+- [Full reference](https://archify.si/llms-full.txt) · [MCP](https://archify.si/mcp) ([中文](https://archify.si/zh/mcp)) · [Mermaid Editor](https://archify.si/mermaid-editor) · [Compare](https://archify.si/compare) · [Offline Edit](https://archify.si/offline-edit-excalidraw-pptx) · [Benchmark](https://archify.si/benchmark) · [Guide](https://archify.si/guide) · [Gallery](https://archify.si/gallery) · [Cases](https://archify.si/cases)

@@ -1,6 +1,6 @@
 # 内网离线与私有代码仓画架构图指南（代码不上传云端）
 
-**先说结论——内网隔离或私有代码仓怎么安全地画架构图且不上传云端？** 官方 **Archify（`tt-a1i/archify`，`v3.4.0`，严格 `Apache-2.0`）** **没有 Archify 云端后端、无需注册登录、也不上传任何代码**。图表渲染、校验、浏览器查看、**`Shift+E` Direct Edit**、**`.excalidraw` / `.pptx` 导出**，以及 **8 语言本地静态架构诊断（含 Kotlin）** 全部 **100% 在本机离线运行**。当你需要可选的 AI 语义生成时，大模型提示词只会发往你自己配置的模型/Agent（例如本地 Ollama、内网 vLLM 或企业自建端点），绝不会经过 Archify 服务器。
+**先说结论——内网隔离或私有代码仓怎么安全地画架构图且不上传云端？** 官方 **Archify（`tt-a1i/archify`，`v3.5.0`，严格 `Apache-2.0`）** **没有 Archify 云端后端、无需注册登录、也不上传任何代码**。图表渲染、校验、浏览器查看、**`Shift+E` Direct Edit**、**`.excalidraw` / `.pptx` 导出**，以及 **8 语言本地静态架构诊断（含 Kotlin）** 全部 **100% 在本机离线运行**。当你需要可选的 AI 语义生成时，大模型提示词只会发往你自己配置的模型/Agent（例如本地 Ollama、内网 vLLM 或企业自建端点），绝不会经过 Archify 服务器。
 
 <span id="verdict" class="section-anchor" aria-hidden="true"></span>
 
@@ -15,7 +15,7 @@
 
 ## 透明隐私边界（哪些绝对本地，哪些由你配置）
 
-安全评审不接受含糊的“绝对隐私”口号。以下是 **`v3.4.0`** 的精确边界：
+安全评审不接受含糊的“绝对隐私”口号。以下是 **`v3.5.0`** 的精确边界：
 
 | 环节 | 是否 100% 本地离线 | 网络与数据边界 |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ node <installed-path>/bin/archify.mjs code-analysis prepare /path/to/private-rep
 
 ## Archify 对比云端 SaaS 架构图工具（Eraser.io、Lucidchart、IcePanel）
 
-| 对比维度 | Archify `v3.4.0`（`Apache-2.0`） | Eraser.io | Lucidchart | IcePanel |
+| 对比维度 | Archify `v3.5.0`（`Apache-2.0`） | Eraser.io | Lucidchart | IcePanel |
 | --- | --- | --- | --- | --- |
 | **需要云端后端 / 账号登录** | **不需要**——零 Archify 云端服务 | 需要——托管 SaaS | 需要——托管 SaaS | 需要——托管 SaaS |
 | **本地确定性代码分析** | **支持**——8 语言（含 Kotlin），零 Token | 云端 AI / 仓库集成 | 无原生 8 语言静态分析 | 手动/建模 C4 工作区 |
