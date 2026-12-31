@@ -1,0 +1,317 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Next.js App Router: Request, RSC Flight & Multi-Layer Cache",
+    "subtitle": "vercel/next.js @ 55373fe · fixed-commit handleRequest, renderToHTMLOrFlight, tiered cache & tag revalidation",
+    "output": "docs/cases/nextjs-app-router-rsc-cache.architecture.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vercel/next.js",
+      "revision": "55373feb878d74901a7a7d3b9d8139c4c169dfe7"
+    }
+  },
+  "components": [
+    {
+      "id": "base_server",
+      "type": "frontend",
+      "label": "BaseServer Request Dispatch",
+      "sublabel": "handleRequest · handleRequestImpl · next.rsc span",
+      "pos": [
+        40,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "ingress",
+      "sources": [
+        {
+          "path": "packages/next/src/server/base-server.ts",
+          "line": 893,
+          "label": "handleRequest entry point"
+        },
+        {
+          "path": "packages/next/src/server/base-server.ts",
+          "line": 966,
+          "label": "Delegate to handleRequestImpl with RSC span"
+        },
+        {
+          "path": "packages/next/src/server/base-server.ts",
+          "line": 2487,
+          "label": "renderToResponseWithComponentsImpl"
+        }
+      ]
+    },
+    {
+      "id": "action_handler",
+      "type": "security",
+      "label": "Server Action Handler",
+      "sublabel": "handleAction · ACTION_HEADER · post-action Flight",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "mutations",
+      "sources": [
+        {
+          "path": "packages/next/src/server/app-render/action-handler.ts",
+          "line": 685,
+          "label": "handleAction executes Server Actions"
+        },
+        {
+          "path": "packages/next/src/server/app-render/action-handler.ts",
+          "line": 512,
+          "label": "Strip ACTION_HEADER from forwarded headers"
+        },
+        {
+          "path": "packages/next/src/server/app-render/action-handler.ts",
+          "line": 708,
+          "label": "Inspect content-type and serverModuleMap"
+        }
+      ]
+    },
+    {
+      "id": "rsc_renderer",
+      "type": "backend",
+      "label": "App Render & RSC Flight",
+      "sublabel": "renderToHTMLOrFlightImpl · renderToReadableStream",
+      "pos": [
+        520,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "RSC stream",
+      "sources": [
+        {
+          "path": "packages/next/src/server/app-render/app-render.tsx",
+          "line": 3153,
+          "label": "renderToHTMLOrFlightImpl entry"
+        },
+        {
+          "path": "packages/next/src/server/app-render/app-render.tsx",
+          "line": 1907,
+          "label": "Invoke ComponentMod.renderToReadableStream"
+        },
+        {
+          "path": "packages/next/src/server/app-render/app-render.tsx",
+          "line": 9912,
+          "label": "Stream Flight payload for App Router"
+        }
+      ]
+    },
+    {
+      "id": "response_cache",
+      "type": "backend",
+      "label": "ResponseCache & Batchers",
+      "sublabel": "getBatcher · revalidateBatcher · invocationID LRU",
+      "pos": [
+        520,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "dedupe",
+      "sources": [
+        {
+          "path": "packages/next/src/server/response-cache/index.ts",
+          "line": 118,
+          "label": "ResponseCache class with dual batchers"
+        },
+        {
+          "path": "packages/next/src/server/response-cache/index.ts",
+          "line": 129,
+          "label": "Separate on-demand revalidate key suffix"
+        },
+        {
+          "path": "packages/next/src/server/response-cache/index.ts",
+          "line": 137,
+          "label": "Separate revalidateBatcher for bg renders"
+        }
+      ]
+    },
+    {
+      "id": "tiered_cache",
+      "type": "backend",
+      "label": "Tiered Use-Cache Handler",
+      "sublabel": "inFlightSyncs · tee stream · reconcileFrontFromBacking",
+      "pos": [
+        1000,
+        120
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "L1 / L2 cache",
+      "sources": [
+        {
+          "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+          "line": 29,
+          "label": "createTieredCacheHandler(front, backing)"
+        },
+        {
+          "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+          "line": 45,
+          "label": "Serialize background syncs per cacheKey"
+        },
+        {
+          "path": "packages/next/src/server/use-cache/tiered-cache-handler.ts",
+          "line": 122,
+          "label": "Tee stream into front and backing tiers"
+        }
+      ]
+    },
+    {
+      "id": "incremental_cache",
+      "type": "database",
+      "label": "Incremental & Default Cache",
+      "sublabel": "LRUCache · tagsManifest · next.staticRouteInvalidator",
+      "pos": [
+        1000,
+        390
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "tags & store",
+      "sources": [
+        {
+          "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+          "line": 377,
+          "label": "revalidateTag notifies globalThis static index"
+        },
+        {
+          "path": "packages/next/src/server/lib/incremental-cache/index.ts",
+          "line": 552,
+          "label": "Check resumeDataCache before normal fetch cache"
+        },
+        {
+          "path": "packages/next/src/server/lib/cache-handlers/default.ts",
+          "line": 64,
+          "label": "LRUCache sized by entry bytes + key length"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Server ingress & Server Action mutation path",
+      "wraps": [
+        "base_server",
+        "action_handler"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "RSC Flight rendering & in-flight request deduplication",
+      "wraps": [
+        "rsc_renderer",
+        "response_cache"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Tiered use-cache & tag invalidation plane",
+      "wraps": [
+        "tiered_cache",
+        "incremental_cache"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "srv-to-rsc",
+      "from": "base_server",
+      "to": "rsc_renderer",
+      "label": "route to App Router render",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "srv-to-action",
+      "from": "base_server",
+      "to": "action_handler",
+      "label": "ACTION_HEADER POST",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "action-to-cache",
+      "from": "action_handler",
+      "to": "response_cache",
+      "label": "revalidate & Flight response",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "rsc-to-tiered",
+      "from": "rsc_renderer",
+      "to": "tiered_cache",
+      "label": "read/write use-cache entry",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "resp-to-inc",
+      "from": "response_cache",
+      "to": "incremental_cache",
+      "label": "fetch/page cache lookup",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "tiered-to-inc",
+      "from": "tiered_cache",
+      "to": "incremental_cache",
+      "label": "backing store & tag sync",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "On-demand revalidate never blocks normal reads in ResponseCache",
+      "items": [
+        "response-cache/index.ts:129-130: cacheKeyFn appends -1 vs -0 so on-demand revalidation runs separately from normal requests",
+        "response-cache/index.ts:137: revalidateBatcher deduplicates background renders independently of getBatcher"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Tiered cache serializes background syncs and tees single-use streams",
+      "items": [
+        "tiered-cache-handler.ts:45-51: inFlightSyncs chains follow-up syncs per key instead of firing parallel backing reads",
+        "tiered-cache-handler.ts:122: cloneCacheEntry tees single-use value streams before writing both front and backing tiers"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Cross-bundle invalidation uses Symbol.for globalThis hook",
+      "items": [
+        "incremental-cache/index.ts:385-390: revalidateTag calls Symbol.for('next.staticRouteInvalidator') so compiled route modules drop stale static fast paths",
+        "incremental-cache/index.ts:552-560: resumeDataCache is checked before normal fetch cache behavior"
+      ]
+    }
+  ]
+}
