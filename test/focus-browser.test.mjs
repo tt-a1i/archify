@@ -67,9 +67,9 @@ test('Focus preserves semantic selection, relationships, reachability and shared
     window.focusWait=predicate=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>12000)return reject(new Error('Focus observation timed out'));requestAnimationFrame(poll);}requestAnimationFrame(poll);});
   ` });
   let navigationId=0;
-  async function load(mode='graph', { theme='dark', reduced=true, width=1440, hash='' }={}) {
+  async function load(mode='graph', { theme='dark', reduced=true, width=1440, height=900, hash='' }={}) {
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
-    await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:reduced?'reduce':'no-preference'}]});
     const loaded=browser.cdp.waitFor('Page.loadEventFired',session);
     await send('Page.navigate',{url:pathToFileURL(files[mode]).href+'?theme='+theme+'&keep=yes&run='+(++navigationId)+hash});await loaded;
@@ -85,6 +85,17 @@ test('Focus preserves semantic selection, relationships, reachability and shared
   const hit=key=>`[data-relationship-hit-key="${key}"]`;
   const relation=key=>`#relationship-lens-list [data-relationship-key="${key}"]`;
   async function point(selector) { return run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`); }
+  async function centerHits(selector) {
+    const { x, y } = await point(selector);
+    return run(`!!document.elementFromPoint(${x}, ${y})?.closest(${JSON.stringify(selector)})`);
+  }
+  async function assertClearToolbar() {
+    assert.equal(await run(`(() => {
+      const panel = document.getElementById('focus-chip').getBoundingClientRect();
+      const nav = document.querySelector('.diagram-nav').getBoundingClientRect();
+      return panel.right <= nav.left || panel.left >= nav.right || panel.bottom <= nav.top || panel.top >= nav.bottom;
+    })()`), true, 'Passport leaves room for the zoom controls');
+  }
   async function move(selector) { await send('Input.dispatchMouseEvent',{type:'mouseMoved',...(selector?await point(selector):{x:0,y:0})}); }
   async function click(selector) {
     const p=await point(selector);await send('Input.dispatchMouseEvent',{type:'mousePressed',...p,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',...p,button:'left',clickCount:1});await stable();
@@ -114,6 +125,7 @@ test('Focus preserves semantic selection, relationships, reachability and shared
   });
   await t.test('native node input and option variants preserve selection and cleanup side effects',async()=>{
     await load();await click(node('users'));assert.equal((await snapshot('node-click')).active,'users');
+    assert.equal(await centerHits(node('users')), true, 'Passport leaves the selected node clickable');
     await focus(node('users'));await key(' ','Space',32);assert.equal(await run('Archify.focus.active()'),null);
     await focus(node('cdn'));await key('Enter','Enter',13);assert.equal(await run('Archify.focus.active()'),'cdn');
     await run(`document.querySelector('.diagram-container').setAttribute('data-just-panned','true');document.querySelector('[data-node-id="users"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);assert.equal(await run('Archify.focus.active()'),'cdn');await run(`document.querySelector('.diagram-container').removeAttribute('data-just-panned')`);
@@ -131,13 +143,63 @@ test('Focus preserves semantic selection, relationships, reachability and shared
     await click('.header-row');assert.equal(await run('Archify.focus.active()'),null);
     await click(node('api'));assert.equal(await run('Archify.focus.active()'),'api');
   });
+  await t.test('nudging Passport leaves the last relationship clickable above the toolbar', async () => {
+    await load('dataflow', { width: 900, height: 768 });
+    await click(node('edge'));
+    await focus('#btn-focus-move');
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    await click('#btn-reach-upstream');
+    await assertClearToolbar();
+    await focus('#relationship-lens-list [data-relationship-target]');
+    await key('End', 'End', 35);
+    await click('#relationship-lens-list [data-relationship-target="stream"]');
+    assert.equal(await run('Archify.focus.active()'), 'stream');
+  });
+  await t.test('resizing keeps the focused relationship in the visible part of the list', async () => {
+    await load('dataflow', { width: 1280, height: 720 });
+    await click(node('edge'));
+    await focus('#relationship-lens-list [data-relationship-target]');
+    await key('End', 'End', 35);
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 768, deviceScaleFactor: 1, mobile: false });
+    await stable();
+    const last = '#relationship-lens-list [data-relationship-target="stream"]';
+    assert.equal(await centerHits(last + ':focus'), true);
+  });
+  await t.test('manual placement adapts on resize and stays still when previewing a row', async () => {
+    await load('lifecycle', { width: 900, height: 768 });
+    await click(node('approval'));
+    await focus('#btn-focus-move');
+    await key('ArrowLeft', 'ArrowLeft', 37);
+    await send('Emulation.setDeviceMetricsOverride', { width: 940, height: 640, deviceScaleFactor: 1, mobile: false });
+    await stable();
+    await assertClearToolbar();
+
+    await load('dataflow', { width: 900, height: 768 });
+    await click(node('edge'));
+    // Moving away from the toolbar creates space. Do not expand under the pointer.
+    const start = await point('#btn-focus-move');
+    const end = { x: start.x - 310, y: start.y + 48 };
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...start, button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 });
+    await stable();
+    const first = '#relationship-lens-list [data-relationship-target="web"]';
+    const before = await point(first);
+    await move(first);
+    await stable();
+    assert.deepEqual(await point(first), before);
+  });
   await t.test('Passport rows preserve keyboard navigation, missing metadata and no-neighbor state',async()=>{
-    await load();await select('cdn');await focus('#btn-focus-relations');await key('Enter','Enter',13);
+    // The shorter canvas leaves less room for the scrollable list above the zoom controls.
+    await load('graph', { width: 900, height: 768 });await select('cdn');await focus('#btn-focus-relations');await key('Enter','Enter',13);
     assert.equal(await run(`document.querySelectorAll('#relationship-lens-list [data-relationship-target]').length`),5);
     assert.deepEqual(await run(`[...document.querySelectorAll('#relationship-lens-list [data-relationship-key]')].map(n=>n.dataset.relationshipKey)`),['a','i','b','d','e']);
     assert.equal(await run(`document.getElementById('focus-chip').getAttribute('data-focus-tone')`),'backend');
     assert.equal(await run(`document.getElementById('focus-id').hidden`),true);
-    await focus(relation('a'));await key('End','End',35);assert.equal(await run('document.activeElement.dataset.relationshipKey'),'e');await key('Home','Home',36);assert.equal(await run('document.activeElement.dataset.relationshipKey'),'a');
+    await focus(relation('a'));await key('End','End',35);assert.equal(await run('document.activeElement.dataset.relationshipKey'),'e');
+    assert.equal(await centerHits(relation('e')), true, 'End leaves the focused relationship in view');
+    await assertClearToolbar();
+    await key('Home','Home',36);assert.equal(await run('document.activeElement.dataset.relationshipKey'),'a');
     assert.deepEqual(await run(`(()=>{const before=document.activeElement.dataset.relationshipKey,event=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true,ctrlKey:true});document.activeElement.dispatchEvent(event);return {prevented:event.defaultPrevented,focus:document.activeElement.dataset.relationshipKey,before};})()`),{prevented:false,focus:'a',before:'a'});
     await focus(relation('b'));await key('ArrowDown','ArrowDown',40);assert.equal(await run('document.activeElement.dataset.relationshipKey'),'d');await key('Enter','Enter',13);assert.equal(await run('Archify.focus.active()'),'api');assert.equal(await run('document.activeElement.dataset.nodeId'),'api');
     await select('db');assert.equal(await run(`document.getElementById('focus-chip').getAttribute('data-focus-tone')`),'database');

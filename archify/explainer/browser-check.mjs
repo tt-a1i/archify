@@ -168,7 +168,7 @@ async function keyboardTraversal(browser, controlCount) {
       }
       if(state.radio&&!arrowGroups.has(state.name)) {
         arrowGroups.add(state.name);
-        const siblings=await evaluate(browser,`document.querySelectorAll('input[type=radio][name="${state.name}"][data-qa-key]').length`);
+        const siblings=await evaluate(browser,`Array.from(document.querySelectorAll('input[type=radio][data-qa-key]')).filter(e=>e.name===${JSON.stringify(state.name)}).length`);
         for(let step=0;step<siblings;step++) {
           await pressKey('ArrowRight','ArrowRight',39);
           const siblingState=await record();

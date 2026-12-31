@@ -194,6 +194,7 @@
         if (activeIds.length !== 1 || (direction !== 'upstream' && direction !== 'downstream')) return false;
         if (reachabilityMode === direction && options.toggle !== false) {
           clearReachability({ updateUrl: options.updateUrl !== false });
+          placeRelationshipLens(true);
           return true;
         }
         var result = reachabilityFor(activeIds[0], direction);
@@ -252,7 +253,7 @@
         if (options.reveal !== false && Archify.view && typeof Archify.view.reveal === 'function') {
           Archify.view.reveal(result.nodeIds, { includeNeighbors: false, reason: 'reachability' });
         }
-        placeRelationshipLens();
+        placeRelationshipLens(true);
         return true;
       }
       function reachabilitySnapshot() {
@@ -377,13 +378,14 @@
           var lineRange = source.line
             ? 'L' + source.line + (source.endLine && source.endLine !== source.line ? '–' + source.endLine : '')
             : '';
-          link.title = repoPrefix + source.path + (lineRange ? ' (' + lineRange + ')' : '');
+          var sourceLocation = source.path + (lineRange ? ' (' + lineRange + ')' : '');
+          link.title = repoPrefix + sourceLocation;
           if (source.href) {
             link.href = source.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: sourceLocation, revision: shortRevision }));
           }
           var sourcePath = document.createElement('small');
           sourcePath.textContent = source.path;
@@ -1507,6 +1509,8 @@
       }
       function applyManualLensPosition(position) {
         if (!manualLensPlacementAvailable()) return false;
+        // A drag or key nudge must not expand the list over the zoom controls.
+        chip.style.translate = '';
         var bounds = lensPlacementBounds();
         var clamped = clampLensPosition(position, bounds);
         if (!clamped) return false;
@@ -1599,8 +1603,48 @@
         });
       }
       var lensFrame = 0;
-      function placeRelationshipLens() {
+      function lensSpace(top, bottom, manual) {
+        var list = relationshipList.getBoundingClientRect();
+        var space = Math.floor(bottom - top - (chip.getBoundingClientRect().height - list.height));
+        var first = relationshipList.querySelector('.relationship-lens-row');
+        if (first && !chip.hasAttribute('data-explaining')) {
+          // Keep the heading with the first action when choosing a side. At a
+          // user-chosen position the heading may scroll out, but a row must fit.
+          var minimum = manual ? first.offsetHeight : first.getBoundingClientRect().bottom - list.top + relationshipList.scrollTop;
+          if (space >= minimum) return { bottom: bottom, listSpace: space };
+        }
+        return space >= list.height ? { bottom: bottom } : null;
+      }
+      function alternateLensSide(nodeRect, top, bottom, gap, manual) {
+        var room = lensPlacementBounds();
+        if (!room) return null;
+        var origin = room.containerRect.left + container.clientLeft;
+        // A grazing border does not justify covering the opposite side of the graph.
+        if (!manual && (nodeRect.left + Math.min(gap, nodeRect.width / 2) >= origin + chip.offsetLeft + chip.offsetWidth ||
+            nodeRect.right + gap > origin + room.maxLeft)) return null;
+
+        var right = room.maxLeft;
+        var nav = container.querySelector('.diagram-nav');
+        var bar = nav && nav.getBoundingClientRect();
+        if (!bar || !bar.height) return { shift: right - chip.offsetLeft, bottom: bottom };
+        if (!manual || manual.left + chip.offsetWidth + gap > bar.left - origin) {
+          bottom = Math.min(bottom, Math.floor(bar.top - room.containerRect.top - container.clientTop - gap));
+        }
+        var fit = lensSpace(top, bottom, manual);
+        if (manual) return fit;
+        if (fit) {
+          fit.shift = right - chip.offsetLeft;
+          return fit;
+        }
+
+        // The list cannot shrink enough to show its first action. Try beside the dock.
+        right = bar.left - origin - chip.offsetWidth - gap;
+        if (right < room.minLeft || nodeRect.right + gap > origin + right) return null;
+        return { shift: right - chip.offsetLeft, bottom: bottom };
+      }
+      function placeRelationshipLens(reflow) {
         if (lensFrame) {
+          reflow = true;
           cancelAnimationFrame(lensFrame);
           lensFrame = 0;
         }
@@ -1619,16 +1663,38 @@
         var padding = window.innerWidth <= 720 ? 8 : 16;
         var visibleTop = Math.max(padding, -containerRect.top + padding);
         var visibleBottom = Math.min(containerRect.height - padding, window.innerHeight - containerRect.top - padding);
-        var maxTop = Math.max(padding, visibleBottom - chip.offsetHeight);
-        var minTop = Math.min(visibleTop, maxTop);
         var mobile = window.innerWidth <= 720;
-        if (!manualLensPlacementAvailable()) {
-          chip.removeAttribute('data-manual-placement');
-          chip.style.removeProperty('left');
-        } else if (manualLensPosition) {
-          applyManualLensPosition(manualLensPosition);
+        var manual = manualLensPlacementAvailable() && manualLensPosition;
+        // Hover and keyboard preview must keep the row under the pointer.
+        if (manual && reflow !== true) {
+          applyManualLensPosition(manual);
           return;
         }
+        if (!manual) {
+          chip.removeAttribute('data-manual-placement');
+          chip.style.removeProperty('left');
+        }
+        var safeGap = 10;
+        var side = mobile ? null : alternateLensSide(nodeRect, visibleTop, visibleBottom, safeGap, manual);
+        // Keep the camera's layout origin and avoid resetting the scroll range on preview.
+        chip.style.translate = side && !manual ? side.shift + 'px' : '';
+        relationshipList.style.setProperty('--lens-list-space', side && side.listSpace ? side.listSpace + 'px' : '');
+        // A shorter list can clip a row that already owns keyboard focus.
+        // Scroll only this list, leaving the page and the diagram in place.
+        if (!mobile && reflow && relationshipList.contains(document.activeElement)) {
+          var row = document.activeElement.getBoundingClientRect();
+          var list = relationshipList.getBoundingClientRect();
+          if (row.bottom > list.bottom) relationshipList.scrollTop += Math.ceil(row.bottom - list.bottom);
+          else if (row.top < list.top) relationshipList.scrollTop -= Math.ceil(list.top - row.top);
+        }
+        if (manual) {
+          if (side) manual.top = Math.min(manual.top, side.bottom - chip.offsetHeight);
+          applyManualLensPosition(manual);
+          return;
+        }
+        if (side) visibleBottom = side.bottom;
+        var maxTop = Math.max(padding, visibleBottom - chip.offsetHeight);
+        var minTop = Math.min(visibleTop, maxTop);
         var nodeCenter = nodeRect.top - containerRect.top + nodeRect.height / 2;
         var previewingOnMobile = mobile && chip.getAttribute('data-relationship-previewing') === 'true';
         var compactOnMobile = mobile && chip.getAttribute('data-relations-expanded') !== 'true';
@@ -1651,9 +1717,14 @@
         } else {
           preferred = nodeCenter - chip.offsetHeight / 2;
         }
-        var top = Math.max(minTop, Math.min(maxTop, preferred));
         var chipRect = chip.getBoundingClientRect();
-        var safeGap = 10;
+        if (!mobile && (side || chipRect.left < nodeRect.right && chipRect.right > nodeRect.left)) {
+          var before = nodeRect.top - containerRect.top - chip.offsetHeight - safeGap;
+          var after = nodeRect.bottom - containerRect.top + safeGap;
+          if (before >= minTop) preferred = before;
+          else if (!side && after <= maxTop) preferred = after;
+        }
+        var top = Math.max(minTop, Math.min(maxTop, preferred));
         var protectViewerChrome = !mobile || compactOnMobile || previewingOnMobile;
         var protectedRects = (protectViewerChrome
           ? [svg.querySelector('[data-legend]'), container.querySelector('.diagram-nav')]
@@ -1696,7 +1767,7 @@
       }
       function requestLensPlacement() {
         if (lensFrame) return;
-        lensFrame = requestAnimationFrame(placeRelationshipLens);
+        lensFrame = requestAnimationFrame(function () { placeRelationshipLens(true); });
       }
       function clear(options) {
         options = options || {};
@@ -1834,7 +1905,7 @@
         chip.hidden = options.hideChip === true || normalized.length !== 1 || selectionMode;
         if (!chip.hidden) {
           renderRelationshipLens(normalized[0], byId);
-          placeRelationshipLens();
+          placeRelationshipLens(true);
         }
         if (options.updateUrl !== false) {
           var key = options.urlKey || 'focus';
@@ -2027,11 +2098,12 @@
       window.addEventListener('resize', requestLensPlacement);
       container.addEventListener('scroll', requestLensPlacement, { passive: true });
       // Reader and Chrome may finish resizing the stage after window resize.
+      // Padding can change the outer bounds while the content box stays fixed.
       // The absolute Passport does not resize its container when reclamped.
       if (typeof ResizeObserver === 'function') {
         new ResizeObserver(function () {
           if (!chip.hidden) requestLensPlacement();
-        }).observe(container);
+        }).observe(container, { box: 'border-box' });
       }
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) removeRelationshipPulse();
