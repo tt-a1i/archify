@@ -8,6 +8,7 @@ import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mj
 import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { validateSchema } from '../archify/renderers/shared/validator.mjs';
+import { legendFootprint, renderLegend } from '../archify/renderers/shared/legend.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-legend-contract-'));
 let sequence = 0;
@@ -295,7 +296,8 @@ test('label overrides preserve stable kinds and exact Semantic Legend boundaries
   assert.deepEqual(attrValues(svg, 'data-legend-semantic-kind'), ['frontend', 'database', 'external']);
   assert.deepEqual(attrValues(svg, 'data-legend-kind'), ['frontend', 'database']);
   assert.match(svg, /data-legend-kind="frontend"[^>]+data-legend-label="Reader &lt;UI&gt; &amp; &quot;ops&quot;"/);
-  assert.match(architecture, /entry\.getAttribute\('data-legend-label'\)/);
+  assert.match(architecture, /Archify\.legendPreview\s*=/);
+  assert.match(architecture, /el\.removeAttribute\('data-legend-label'\)/);
 
   for (const type of ['sequence', 'dataflow']) {
     const kind = type === 'sequence' ? 'emphasis' : 'default';
@@ -734,4 +736,40 @@ test('fixed 720px English dataflow keeps all five legend entries on one row', as
     ],
   };
   assert.deepEqual(legendKinds(await render('dataflow', implicitDoc)), allKinds);
+});
+
+test('static count badges stay on the right and reserve exact width for 1-, 2-, and 3-digit counts without leaking 11.5px', () => {
+  const entries = [
+    { kind: 'backend', label: 'Backend', staticCount: 9, interactive: false },
+    { kind: 'cloud', label: 'Backend', staticCount: 10, interactive: false, roleLabel: true },
+    { kind: 'database', label: 'Backend', staticCount: 100, interactive: false, roleLabel: true },
+  ];
+  const footprint = legendFootprint(entries, { width: 1200 });
+  const [oneDigit, twoDigit, threeDigit] = footprint.measured;
+  assert.equal(twoDigit.width - oneDigit.width, 4, '2-digit static count reserves 4px more than 1-digit');
+  assert.equal(threeDigit.width - twoDigit.width, 5, '3-digit static count reserves 5px more than 2-digit');
+
+  const svg = renderLegend({
+    entries,
+    locale: 'en',
+    layout: { x: 40, baselineY: 80, width: 1200, minTitleY: 0 },
+    renderSwatch: (entry) => `<rect x="${entry.x}" y="${entry.baseline - 9}" width="16" height="10" rx="2.5"/>`,
+  });
+
+  const entryMatches = [...svg.matchAll(/<g data-legend-semantic-kind="([^"]+)"[^>]*data-legend-x="([\d.]+)"[^>]*data-legend-width="([\d.]+)">([\s\S]*?)<\/g>\s*<\/g>/g)];
+  assert.equal(entryMatches.length, 3);
+  for (const [, kind, entryXStr, entryWStr, body] of entryMatches) {
+    const entryX = Number(entryXStr);
+    const entryW = Number(entryWStr);
+    const textMatch = body.match(/<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)<\/text>/);
+    const badgeRect = body.match(/data-legend-static-count="(\d+)"[^>]*><rect x="([\d.]+)"[^>]*width="([\d.]+)"/);
+    assert.ok(textMatch && badgeRect, `${kind} renders both label and static count badge`);
+    const labelX = Number(textMatch[1]);
+    const fontSize = Number(textMatch[2]);
+    const badgeX = Number(badgeRect[2]);
+    const badgeW = Number(badgeRect[3]);
+    assert.equal(fontSize, 10, `${kind} does not leak hardcoded dark-mode 11.5px into shared legend`);
+    assert.ok(badgeX > labelX, `${kind} places its static count badge consistently to the right of the label`);
+    assert.ok(badgeX + badgeW <= entryX + entryW, `${kind} badge right edge (${badgeX + badgeW}) fits within measured entry right edge (${entryX + entryW})`);
+  }
 });

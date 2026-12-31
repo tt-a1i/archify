@@ -1,6 +1,6 @@
-# AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源
+# AI Agent 画图的 Mermaid 替代方案：可编辑架构图、离线微调与源码溯源
 
-**先说结论——AI 编程 Agent 什么时候该从 Mermaid 换到 Archify？** 如果只需要一张 5 个节点以内、直接嵌在 GitHub README 或 Markdown 里的轻量示意图，**继续用 Mermaid** 最省事。但当流程图增长到 **12 个以上节点且带跨泳道重试回路**、评审者需要**点击追踪上下游链路与源码文件/行号溯源**，或者团队成员希望**离线按 `Shift+E` 直接微调布局**、导出手绘风 `.excalidraw` 白板或 CLI `.pptx` 演示稿而不必反复重发 AI 提示词时，切换到开源的 **Archify**（`v3.4.0`，Apache-2.0）。
+**先说结论——AI 编程 Agent 什么时候该从 Mermaid 换到 Archify？** 如果只需要一张 5 个节点以内、直接嵌在 GitHub README 或 Markdown 里的轻量示意图，**继续用 Mermaid** 最省事。但当流程图增长到 **12 个以上节点且带跨泳道重试回路**、评审者需要**点击追踪上下游链路与源码文件/行号溯源**，或者团队成员希望**生成后支持手动微调（离线按 `Shift+E` 直接拖拽调整）**——再也不用为了挪一个方框反复重发 5 次提示词——以及导出手绘风 `.excalidraw` 白板或 CLI `.pptx` 演示稿时，切换到开源的 **Archify**（`v3.4.0`，Apache-2.0）。
 
 在真实构造的 12 节点结账重试流程案例（[`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)：**12 节点、3 泳道、15 条有向边、10 条带标签边**）中，Archify `v3.3.5 → v3.4.0` 确定性回放把短端点碎线段 `shortEndpointSegmentCount` 从 **`4 → 1`（`-75%`）**，最短线段 `minSegmentPx` 从 **`8 → 12 px`（`+50%`）**，保持 **0 交叉、0 拐弯、拉伸率 `1.0`**——同时诚实披露最小投影字号 **`8.00 → 7.37 px`** 的轻微权衡（无告警）。
 
@@ -107,7 +107,7 @@ flowchart LR
 
 AI 生成 Mermaid 图的一大痛点在于：想挪动一个标签或对齐两个方框，只能重发提示词碰运气，往往改好一处又乱一片。Archify 把“初始生成”和“最终精修”解耦：
 
-- **离线 Direct Edit（`Shift+E`）：** 每份生成的 HTML 查看器都内置可选的 **Direct Edit** 开关（点击工具栏 `Direct Edit` 或按快捷键 `Shift+E`），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置以及 **JSON 补丁回写**，人工调整结果可追溯保存。它的定位是生成后微调，并不替代 draw.io 的完整自由手绘 GUI 画布。
+- **离线 Direct Edit（`Shift+E`）：** 每份生成的独立 HTML 查看器都内置可选的 **Direct Edit** 开关（点击工具栏 `Direct Edit` 或按快捷键 `Shift+E`；嵌入 iframe 时默认关闭），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置以及 **`.patch.json` 补丁导出**，人工调整结果可追溯保存。**精确边界：** 7 种图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 节点拖拽；`sequence`、`timeline`、`waterfall` 保持 `labels` 模式以锁定时间轴与列坐标。点击 **Done** 会保留当前修改且不覆写源文件，浏览器本地草稿（支持 `localStorage` 时）可再次恢复。它的定位是生成后微调，并不替代 draw.io 的完整自由手绘 GUI 画布。
 - **8 套 SVG 视觉预设（4 套工程风 + 4 套手绘风）：** 可在 `classic`、`signal-flow`、`blueprint`、`editorial` 与手绘风 `sketch`、`pastel`、`playbook`、`notebook` 间切换，无需改写拓扑数据。
 - **10 套内置查看器语言：** 原生覆盖 `en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja` 与 `pt-BR`。
 - **离线 `.excalidraw` 白板交接：** 可在查看器导出菜单或通过 CLI 导出：

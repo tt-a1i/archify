@@ -493,8 +493,23 @@ export function createArchitectureValidator({
       problems.push(message);
     }
 
-    // Boundaries: every wrapped id must exist; the computed box must stay in view.
+    // Boundaries: every explicit id must be unique; every wrapped id must exist; the computed box must stay in view.
+    const seenBoundaryIds = new Map();
     for (const [boundaryIndex, boundary] of asArray(arch.boundaries).entries()) {
+      if (boundary.id !== undefined) {
+        if (seenBoundaryIds.has(boundary.id)) {
+          const message = `Boundary id "${boundary.id}" duplicates /boundaries/${seenBoundaryIds.get(boundary.id)}/id.`;
+          problems.push(message);
+          diagnostics.push({
+            code: 'architecture/duplicate-boundary-id', severity: 'error', message,
+            subject: { diagramType: 'architecture', boundary: boundary.id, path: `/boundaries/${boundaryIndex}/id` },
+            evidence: { id: boundary.id, firstPath: `/boundaries/${seenBoundaryIds.get(boundary.id)}/id`, duplicatePath: `/boundaries/${boundaryIndex}/id` },
+            supportedFixes: [`Set /boundaries/${boundaryIndex}/id to a unique boundary id.`],
+          });
+        } else {
+          seenBoundaryIds.set(boundary.id, boundaryIndex);
+        }
+      }
       for (const [wrapIndex, id] of asArray(boundary.wraps).entries()) {
         if (components.has(id)) continue;
         const message = `Boundary "${boundary.label}" wraps unknown component "${id}".`;
@@ -517,7 +532,13 @@ export function createArchitectureValidator({
           + 'shorten the boundary label, increase pad, or widen the wrapped component layout.',
         );
       }
-      if (!rectContains(boundary, boundary.title)) {
+      const titleFitsFrame = boundary.title.straddlesTop
+        ? boundary.title.x >= boundary.x - 1e-9
+          && boundary.title.x + boundary.title.width <= boundary.x + boundary.width + 1e-9
+          && boundary.title.y >= boundary.y - boundary.title.height / 2 - 1e-9
+          && boundary.title.y + boundary.title.height <= boundary.y + boundary.height + 1e-9
+        : rectContains(boundary, boundary.title);
+      if (!titleFitsFrame) {
         problems.push(
           `Boundary label "${boundary.label}" extends outside its final frame — shorten the label or increase boundary pad.`,
         );
@@ -816,7 +837,10 @@ export function createArchitectureValidator({
     }));
     // Connection labels must not land on top of components.
     const labelRects = connectionLabels;
-    const labelAtChangesScene = connections.length > 1 || auto;
+    const recheckRoutes = connections.length > 1 || auto;
+    // Even with a single connection, labelAt switches an adaptive grid to
+    // fixed spacing. Offsets still use the original grid and its label size.
+    const pinReflowsGrid = connections.length === 1 && Boolean(grid?.columns);
     const labelGapAxisTolerance = 0.0001;
     let remainingLabelRouteProbes = repairLimits.labelRouteProbes;
     let renderedArrowheads;
@@ -864,8 +888,9 @@ export function createArchitectureValidator({
         }
         const ownPath = probeLabel && prepareCrossingPath(connectorPathSegments(points));
         const minimumOwnClearance = Math.max(2, routeStrokeWidth(relation) / 2);
-        const labelCandidateFits = candidate => {
-          if (!probeLabel || (labelAtChangesScene && (!probeScene || remainingLabelRouteProbes === 0))) return false;
+        const placementFits = (x, y) => {
+          if (recheckRoutes && (!probeScene || remainingLabelRouteProbes === 0)) return false;
+          const candidate = connectionLabelBoxAt(relation, [x, y], { spacious: pinReflowsGrid });
           const ownDistance = drawnPathRectClearance(ownPath, candidate, 20);
           const clearsObstacles = ownDistance >= minimumOwnClearance && ownDistance <= 20
             && rectContains(viewBoxRect, candidate)
@@ -881,35 +906,41 @@ export function createArchitectureValidator({
               return distance >= 4 && distance > ownDistance;
             });
           if (!clearsObstacles) return false;
+          if (pinReflowsGrid && boundaries.length && sceneTools.drawnLabelProblems({
+            ...originalScene, labels: [{ ...rect, ...candidate }],
+          }).size) return false;
           renderedArrowheads ??= routeArrowheads(routes, true);
           if (renderedArrowheads.some(({ marker }) => maskCoversArrowhead(candidate, marker))) return false;
 
-          if (!labelAtChangesScene) {
+          if (!recheckRoutes) {
             return !legendMustFit || legendFits(originalScene, pathFor, labelRects.map(label =>
               label === rect ? { ...candidate, relation } : label));
           }
 
+          return verifyPin([x, y]);
+        };
+        function verifyPin(labelAt) {
+          if (!probeScene || remainingLabelRouteProbes === 0) return false;
           remainingLabelRouteProbes -= 1;
-          // A pin can change placement, routing, and the final canvas. Compile
-          // from the edited input so all phases see the same pin as the CLI.
-          const labelAt = [candidate.lx, candidate.ly];
           const editedConnections = connections.map((conn, i) => i === index ? { ...conn, labelAt } : conn);
           const candidateProblems = withIsolatedDiagnosticRecording(() => {
             const proposal = compileArchitecture({ ...arch, connections: editedConnections }, { discoverFixes: false });
+            if (pinReflowsGrid && sceneTools.drawnLabelProblems(proposal.composition).size) return null;
             return proposal.labelRepairDiagnostics(index, legendMustFit);
           });
           return candidateProblems !== null && improvesValidation(candidateProblems);
         };
-        const atRoute = candidates.map(point => connectionLabelBoxAt(relation, point)).find(labelCandidateFits);
+        const atRoute = candidates.find(pinReflowsGrid ? verifyPin : ([x, y]) => placementFits(x, y));
         const labelAtFix = ([x, y]) => `set /connections/${index}/labelAt to [${x}, ${y}]`;
         for (const c of blockedComponents) {
           const obstacleFix = probeLabel
             ? measureLabelObstacleFix(rect, rect.lx, rect.ly, c, 'component', viewBox, components.values(), {
-              placementFits: (x, y) => labelCandidateFits(connectionLabelBoxAt(relation, [x, y])),
-              exactOnly: labelAtChangesScene,
+              placementFits,
+              repairFits: pinReflowsGrid ? edit => !edit.labelAt || verifyPin(edit.labelAt) : undefined,
+              exactOnly: recheckRoutes,
             }) : null;
           const placements = obstacleFix?.placements ?? [];
-          const supportedFixes = [...new Set((atRoute ? [[atRoute.lx, atRoute.ly], ...placements] : placements).map(labelAtFix))];
+          const supportedFixes = [...new Set((atRoute ? [atRoute, ...placements] : placements).map(labelAtFix))];
           const guidance = atRoute
             ? `To keep the label beside its connection, ${supportedFixes[0]}.`
             : 'Adjust labelDx/labelDy/labelSegment or set labelAt.';

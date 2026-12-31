@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {isSafeRelativeLink,parseInline,renderInline} from '../archify/explainer/inline.mjs';
+import {parseExplainer} from '../archify/explainer/parse.mjs';
+import {validateExplainer} from '../archify/explainer/validate.mjs';
 
 test('inline content preserves escaped literals and safe text while exposing reference semantics',()=>{
   const source='**先查** `GET <key>`，再看 [Redis](node:path.redis)、[请求路径](route:path.api~db) 和 [依据](source:trace)。\\*';
@@ -51,6 +53,28 @@ test('escaped backslashes do not consume a following closing emphasis delimiter'
   assert.deepEqual(parseInline(source).diagnostics,[]);
   assert.equal(renderInline(source),'<strong>path\\</strong>');
   assert.equal(renderInline(String.raw`**literal\* still bold**`),'<strong>literal* still bold</strong>');
+});
+
+test('spaced asterisks are reported instead of disappearing as an emphasis pair',()=>{
+  for(const [input,column] of [['requests * price * 30',10],['SELECT * FROM a; SELECT * FROM b',8],['2 ** 3 ** 4',3],['*open * still open',1]]){
+    const [first]=parseInline(input).diagnostics;
+    assert.equal(first?.code,'explainer/inline-emphasis',input);
+    assert.equal(first.subject.column,column,input);
+  }
+  assert.equal(renderInline(String.raw`requests \* price \* 30`),'requests * price * 30');
+  assert.equal(renderInline('`3 * 4 * 5`'),'<code>3 * 4 * 5</code>');
+  assert.equal(renderInline('*italic* and **bold**, 按*总量*计算, **bold *nested* text**'),'<em>italic</em> and <strong>bold</strong>, 按<em>总量</em>计算, <strong>bold <em>nested</em> text</strong>');
+});
+
+test('spaced asterisks in a table cell fail validation at their row',()=>{
+  const validate=cell=>{
+    const {document,sourceMap}=parseExplainer(`# Cost\n\nRead the formula.\n\n## How? {#how}\n\n| Item | Formula |\n| --- | --- |\n| Total | ${cell} |\n`);
+    return validateExplainer(document,{sourceMap});
+  };
+  const issues=validate('requests * price * 30').diagnostics.filter(issue=>issue.code==='explainer/inline-emphasis');
+  assert.ok(issues.length);
+  for(const issue of issues)assert.equal(issue.subject.line,9);
+  assert.deepEqual(validate(String.raw`*requests* \* **price**`).diagnostics,[]);
 });
 
 test('relative links stay rejected by default and enforce a safe whitelist when opted in',()=>{

@@ -248,7 +248,7 @@ A chart states where its numbers come from the same way text does: measured, fro
 
 ## Directive reference
 
-Inline diagrams inherit the page locale unless they set their own. The Explainer reader controls use Chinese for Chinese locales and English for other locales.
+Inline diagrams inherit the page locale unless they set their own. The Explainer reader controls use Traditional Chinese for `zh-TW`, `zh-Hant`, `zh-HK`, `zh-MO`, and `zh-Hant-*`, Simplified Chinese for other Chinese locales, and English for other locales.
 
 | Directive | Header arguments | Rows |
 | --- | --- | --- |

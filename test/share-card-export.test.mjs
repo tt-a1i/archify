@@ -38,7 +38,7 @@ test('all five renderers remove ordinary share cards while retaining other expor
     assert.doesNotMatch(html, /data-format="share-card"|data-action="copy-share-card"|copyShareCard|runCopyShareCard/, mode);
     assert.deepEqual([...html.matchAll(/<button data-format="([^"]+)"/g)].map(match => match[1]),
       ['png', 'jpeg', 'webp', 'svg', 'svg-light', 'svg-dark', 'webm'], mode);
-    for (const action of ['copy', 'route-share-card', 'reach-share-card']) {
+    for (const action of ['copy', 'reach-share-card']) {
       assert.ok(html.includes('data-action="' + action + '"'), mode);
     }
   }
@@ -62,7 +62,7 @@ test('Share Card uses contain-only canonical geometry with fixed safe areas', ()
   assert.match(html, /throw exportError\('viewer\.export\.error\.contextUnavailable'/);
   assert.match(html, /throw exportError\('viewer\.export\.error\.toBlobUnavailable'/);
   assert.match(html, /img\.onload\s*=\s*function\s*\(\)\s*\{\s*try\s*\{/);
-  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*routeSnapshot:\s*routeSnapshot,\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
+  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
   assert.match(html, /fitCanvasText\(ctx,\s*title,\s*[^)]+\)/);
   assert.doesNotMatch(svgBlock(html), /share-card|Share Card|ARCHIFY ·/);
 });
@@ -78,7 +78,7 @@ test('Share Card stays viewer-only and reuses export cleanup instead of source s
   const html = render('sequence');
   assert.match(html, /html\[data-embed="true"\]\s*\.toolbar/);
   assert.match(html, /@media print[\s\S]*?\.toolbar/);
-  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*routeSnapshot:\s*routeSnapshot,\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
+  assert.match(html, /function renderShareCard\(options\)[\s\S]*?serializeSvg\(sourceScale,\s*\{\s*reachSnapshot:\s*reachSnapshot,\s*figure:\s*true\s*\}\)/);
   assert.match(html, /if\s*\(!data\.canonicalStateClean\)\s*return Promise\.reject\(exportError\('viewer\.export\.error\.viewerState'\)\);/);
   assert.match(html, /canonicalStateClean/);
   assert.doesNotMatch(svgBlock(html), /data-last-export-|data-format="share-card"/);

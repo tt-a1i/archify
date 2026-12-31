@@ -500,7 +500,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       // A wider, multi-row legend must use its existing position when the
       // available bottom corner would overlap the navigation dock.
       fs.writeFileSync(longLegend, original.replace(marker,
-        marker + '<rect x="30" y="220" width="600" height="50" fill="none" stroke="none"/>'));
+        marker + '<rect x="30" y="220" width="720" height="50" fill="none" stroke="none"/>'));
       await load(longLegend);
       const constrained = await snapshot('compact-long-legend-fallback');
       assert.equal(constrained.readerArea, 'true');
@@ -825,8 +825,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
           assert.equal(result.visible, count, JSON.stringify(result));
           assert.ok(result.scale >= 1 && result.scale <= 1.5, JSON.stringify(result));
           assert.equal(result.editing, editing);
-          assert.equal(result.rail, rail);
-          assert.ok(result.gap >= 10 && (rail === 'true' || result.gap <= 16),
+          assert.ok(result.gap >= 10 && result.gap <= 16,
             'use the available height through the legend: ' + JSON.stringify(result));
           assert.equal(result.camera, 1);
           assert.equal(result.scrollY, 0);
@@ -843,9 +842,6 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         assert.ok(larger.scale > initial.scale);
         await evaluate('Archify.directEdit.exit()');
         await firstScreen();
-        await evaluate("document.getElementById('rail-placement').click()");
-        await firstScreen({ rail: 'true' });
-        await evaluate("document.getElementById('rail-placement').click()");
         await viewport(1280, 820);
         await evaluate("document.querySelector('.header').style.minHeight = '150px'");
         await stable();
@@ -1177,9 +1173,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         document.querySelector('.cards').innerHTML = '<div style="height:1200px">Long content</div>'`);
       await stable();
       const overflow = await snapshot('long-content');
-      // The summary rail moves cards beside the diagram, so its width joins the readable floor.
-      const rail = await evaluate(`document.documentElement.getAttribute('data-reader-rail') === 'true'`);
-      assert.equal(overflow.receipt.width, rail ? 960 + 288 + 20 : 960);
+      assert.equal(overflow.receipt.width, 960);
       assert.equal(overflow.overflow, 'authored');
       assert.ok(overflow.scrollHeight > overflow.innerHeight);
       assert.deepEqual(overflow.geometry, geometry);

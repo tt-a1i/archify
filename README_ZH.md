@@ -4,15 +4,17 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI Agent 交互式绘图工具 —— 把想法、文档或代码仓库变成经过校验的可交互 HTML 图表。</h3>
+<h3 align="center">AI Agent 可交互、可编辑的绘图工具 —— 把想法、文档或代码仓库变成支持离线 <code>Shift+E</code> Direct Edit 的可校验 HTML 图表。</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive and editable diagrams" width="960" /></p>
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互 HTML 图表，支持离线编辑与分享；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互、可编辑 HTML 图表，支持离线 <code>Shift+E</code> Direct Edit（7 种图型可拖拽；<code>sequence</code>、<code>timeline</code> 与 <code>waterfall</code> 保持 <code>labels</code> 模式；存储可用时支持恢复 <code>localStorage</code> 草稿与导出 <code>.patch.json</code>）；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
-<p align="center"><strong>10 种原生图型 · 离线 Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与 .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+<p align="center"><strong>10 种原生图型 · 离线 Shift+E Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与仅 CLI .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
+
+<p align="center"><strong>浏览器免安装体验：</strong> <a href="https://archify.si/zh/mermaid-editor"><strong>打开 Mermaid 编辑器 →</strong></a> —— 粘贴 Mermaid 图表（<code>flowchart</code>、<code>sequenceDiagram</code>、<code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>），全程纯前端本地转为可编辑 HTML、确定性 SVG 与 <code>.excalidraw</code>，无需安装、不上传代码或图表数据。</p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 
@@ -35,7 +37,7 @@
   <a href="https://skills.sh/tt-a1i/archify/archify"><img src="https://img.shields.io/badge/installs-200K%2B-0EA5E9?style=flat-square" alt="200K+ installs on skills.sh" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache License 2.0" /></a>
   <a href="#安装方式"><img src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_OpenCode_%7C_Copilot-7C3AED?style=flat-square" alt="Works with Claude Code, Codex, Cursor, OpenCode, and GitHub Copilot" /></a>
-  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.4.1--dev.1-0891b2?style=flat-square" alt="Development version 3.4.1-dev.1" /></a>
+  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.5.1--dev.1-0891b2?style=flat-square" alt="Development version 3.5.1-dev.1" /></a>
 </p>
 
 <p align="center">
@@ -247,7 +249,7 @@ Export 菜单支持复制 PNG，并下载静态或动态格式：
 
 ## 快速开始
 
-**当前开发版本：** `v3.4.1-dev.1`。详见[版本历史](CHANGELOG.md#unreleased)。
+**当前开发版本：** `v3.5.1-dev.1`。详见[版本历史](CHANGELOG.md#unreleased)。
 
 ### 1. 安装
 

@@ -269,6 +269,81 @@ for (const replacement of ['directory', 'link']) {
   });
 }
 
+// Simulate the overlayfs copy-up that the first mkdtemp in a new container causes.
+function mockCopyUp(t, { platform = 'linux', type = 0x794c7630, inode = 0n } = {}) {
+  const base = fs.realpathSync.native(fixture(t));
+  const parent = path.join(base, 'parent');
+  fs.mkdirSync(parent);
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
+  t.after(() => Object.defineProperty(process, 'platform', descriptor));
+  const { lstatSync, mkdtempSync } = fs;
+  const birthtimeShift = new Map();
+  let inodeShift = 0n;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    const stat = lstatSync(target, options);
+    if (birthtimeShift.has(target)) {
+      stat.birthtimeNs += birthtimeShift.get(target);
+      stat.ino += inodeShift;
+    }
+    return stat;
+  });
+  t.mock.method(fs, 'statfsSync', target => ({ type: typeof type === 'function' ? type(target) : type }));
+  const creation = t.mock.method(fs, 'mkdtempSync', prefix => {
+    const created = mkdtempSync(prefix);
+    birthtimeShift.set(parent, 1n).set(base, 1n);
+    inodeShift = inode;
+    return created;
+  });
+  return { base, parent, creation, shiftAgain: target => birthtimeShift.set(target, 2n) };
+}
+
+const posixOnly = { skip: process.platform === 'win32' };
+
+test('overlayfs copy-up of the parent and its ancestors is accepted during creation', posixOnly, async t => {
+  const { parent, creation } = mockCopyUp(t);
+  const owned = createOwnedTempDirectory('test-', { parent });
+  assert.equal(creation.mock.callCount(), 1, 'no extra probe directory');
+  await owned.cleanup();
+  assert.deepEqual(fs.readdirSync(parent), []);
+});
+
+for (const [name, options] of Object.entries({
+  'a changed inode on overlayfs': { inode: 1n },
+  'a changed birthtime on another Linux filesystem': { type: 0xef53 },
+  'a changed birthtime outside Linux': { platform: 'darwin' },
+  'a changed birthtime when only its ancestor is on overlayfs': { type: target => (path.basename(target) === 'parent' ? 0xef53 : 0x794c7630) },
+  'a changed ancestor birthtime when only the parent is on overlayfs': { type: target => (path.basename(target) === 'parent' ? 0x794c7630 : 0xef53) },
+})) {
+  test(`temporary creation refuses ${name}`, posixOnly, t => {
+    const { parent } = mockCopyUp(t, options);
+    assert.throws(() => createOwnedTempDirectory('test-', { parent }), /identity changed/i);
+  });
+}
+
+for (const changed of ['parent', 'base']) {
+  test(`overlayfs cleanup refuses a later birthtime change of the ${changed} directory`, posixOnly, async t => {
+    const copyUp = mockCopyUp(t);
+    const owned = createOwnedTempDirectory('test-', { parent: copyUp.parent });
+    copyUp.shiftAgain(copyUp[changed]);
+    await assert.rejects(owned.cleanup(), /identity changed/i);
+    assert.ok(fs.existsSync(owned.path));
+  });
+}
+
+test('overlayfs creation refuses a parent replaced with a symlink', posixOnly, t => {
+  const { base, parent, creation } = mockCopyUp(t);
+  const create = fs.mkdtempSync;
+  t.mock.method(fs, 'mkdtempSync', prefix => {
+    const created = create(prefix);
+    fs.renameSync(parent, path.join(base, 'moved'));
+    fs.symlinkSync(path.join(base, 'moved'), parent, 'dir');
+    return created;
+  });
+  assert.throws(() => createOwnedTempDirectory('test-', { parent }), /identity|changed/i);
+  assert.equal(creation.mock.callCount(), 1);
+});
+
 test('cleanup refuses a root symlink/junction and preserves the target', async t => {
   const parent = fixture(t);
   const owned = createOwnedTempDirectory('test-', { parent });

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import vm from 'node:vm';
 import { runBrowserCheck } from '../archify/bin/visual-check.mjs';
 import { forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
 import { checkExplainerHtml } from '../archify/explainer/check.mjs';
@@ -24,6 +25,7 @@ describe('Explainer reading and native previews',{concurrency:2},()=>{
  documentTest('public overflow uses actual clip chains and separates local scroll access from irreversible cropping', clipChains);
  documentTest('Showcase checks cropped reading blocks, visible previews and numbered footnote targets in Chrome', readingContracts);
  documentTest('public system-theme mode starts with fresh storage and stable DOM identities distinguish duplicate controls', systemTheme);
+ documentTest('keyboard traversal handles unkeyed native stops and reused floating links while catching unreachable controls and focus traps', keyboardTraversalStops);
 });
 
 async function publicHtml(artifact){
@@ -47,6 +49,40 @@ test('packaged image export traverses the root and preserves retained SVG geomet
  assert.match(retainedGeometry,/value && \(force \|\| value !== initial\)/);
  assert.match(retainedGeometry,/for \(const prop of \['width','height'\]\)/);
  assert.match(retainedGeometry,/computed\?\.get\(prop\)\?\.toString\(\) \|\| cs\.getPropertyValue\(prop\)/);
+});
+test('mock CDP radio traversal safely evaluates special-character group names',async()=>{
+ const name='group"\'\\';
+ const radios=['0','1'].map(qaKey=>({dataset:{qaKey,qaPath:`input:nth-of-type(${Number(qaKey)+1})`},textContent:`Choice ${qaKey}`,type:'radio',name,tabIndex:0,id:'',tagName:'INPUT',getAttribute(attribute){return attribute==='aria-label'?this.textContent:null;},closest(){return null;}}));
+ let active=-1,tabbed=false,arrowRights=0;
+ const body={offsetHeight:1,dataset:{},blur(){active=-1;}};
+ const documentElement={};
+ const document={body,documentElement,fonts:{status:'loaded'},activeElement:body,querySelector(){return null;},querySelectorAll(selector){
+  if(selector==='input[type=radio][data-qa-key]'||selector==='[data-qa-key]')return radios;
+  throw new Error(`Unexpected selector: ${selector}`);
+ }};
+ const context=vm.createContext({document,window:{scrollTo(){}}});
+ const expressions=[];
+ const browser={sessionPromise:Promise.resolve('mock-session'),cdp:{subscribe(){return()=>{};},waitFor:async()=>({}),async send(method,params){
+  if(method==='Runtime.evaluate') {
+   expressions.push(params.expression);
+   if(params.expression.includes('public-html-qa-v2'))return {result:{value:{controlCount:radios.length}}};
+   try {return {result:{value:structuredClone(vm.runInContext(params.expression,context))}};}
+   catch(error){return {exceptionDetails:{exception:{description:error.message}}};}
+  }
+  if(method==='Input.dispatchKeyEvent'&&params.type==='keyDown') {
+   if(params.key==='Tab'){active=active===-1&&!tabbed?0:-1;tabbed=true;}
+   if(params.key==='ArrowRight'){arrowRights++;if(active!==-1)active=(active+1)%radios.length;}
+   document.activeElement=active===-1?body:radios[active];
+  }
+  return {};
+ }}};
+ const measured=await inspectPublicHtml(browser,{artifactPath:artifact('radio-special-name','<!doctype html><title>mock CDP</title>'),width:1280});
+ assert.deepEqual(measured.keyboardTraversal,{count:2,reached:2,missing:[],ok:true,steps:1,unkeyedStops:0,stopReason:'all-reached'});
+ assert.deepEqual(measured.consoleErrors,[]);
+ assert.equal(arrowRights,2,'ArrowRight reaches both radio siblings');
+ const siblingCount=expressions.find(expression=>expression.includes('input[type=radio][data-qa-key]'));
+ assert.ok(siblingCount?.includes(`.filter(e=>e.name===${JSON.stringify(name)})`));
+ assert.ok(!siblingCount.includes('[name='),'the raw name is not interpolated into a CSS selector');
 });
 async function formalReader(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
@@ -348,6 +384,45 @@ async function systemTheme(artifact){
   const missing=system.keyboardTraversal.missing.find(e=>e.tag==='DIV');assert.ok(missing.stableComponent);assert.equal(missing.text,'Same label');assert.equal(missing.href,null);assert.equal(queried.keyboardTraversal.missing.find(e=>e.tag==='DIV').stableComponent,missing.stableComponent);assert.ok(system.keyboardIssues.every(e=>e.stableComponent));assert.ok(system.occluded.every(e=>e.stableComponent));assert.ok(system.smallText.every(e=>e.stableComponent));
   const duplicates=await pageValue(browser,"Array.from(document.querySelectorAll('button')).filter(e=>e.textContent==='Same label').map(e=>e.dataset.qaPath)");assert.equal(new Set(duplicates).size,2,'Two buttons with the same label have different generic DOM paths');
   await browser.resetPage();const disabled=await inspectPublicHtml(browser,{artifactPath:file,width:1440,theme:'dark',themeControl:'system',javascript:false,keyboard:false});assert.equal(await pageValue(browser,'Boolean(window.artifactRan)'),false);assert.equal(disabled.fontReadiness.status,'loaded');assert.equal(disabled.measurementMethod.clipCoverage,'not-measured-script-disabled');assert.equal(disabled.measurementMethod.documentExtentMeasured,true);assert.equal(disabled.background,'rgb(23, 23, 23)');
+ }finally{await browser.close();}
+}
+async function keyboardTraversalStops(artifact){
+ const browser=await pool.acquire();try {
+  const unkeyedPage=artifact('kb-unkeyed-stops',`<!doctype html><html><head>${style}<style>pre{width:120px;height:60px;overflow:auto}</style></head><body><button id="lead">Lead</button><svg width="240" height="60"><g id="g1"><rect width="40" height="40"/></g><g id="g2"><rect x="50" width="40" height="40"/></g><g id="g3"><rect x="100" width="40" height="40"/></g><g id="g4"><rect x="150" width="40" height="40"/></g></svg><pre><code>${'very_long_scrollable_code_token_'.repeat(6)}</code></pre><pre><code>${'another_long_scrollable_code_token_'.repeat(6)}</code></pre><a id="trailing" href="#lead">Trailing link</a><script>for(const id of ['g1','g2','g3','g4'])document.getElementById(id).addEventListener('focus',()=>{});</script></body></html>`);
+  const unkeyed=await inspectPublicHtml(browser,{artifactPath:unkeyedPage,width:1280,theme:'light'});
+  assert.equal(unkeyed.keyboardTraversal.ok,true,JSON.stringify(unkeyed.keyboardTraversal));
+  assert.equal(unkeyed.keyboardTraversal.reached,unkeyed.controlCount);
+  assert.ok(unkeyed.keyboardTraversal.unkeyedStops>=6,JSON.stringify(unkeyed.keyboardTraversal));
+  assert.equal(unkeyed.keyboardTraversal.stopReason,'all-reached');
+
+  await browser.resetPage();
+  const reusedCardPage=artifact('kb-reused-card',`<!doctype html><html><head>${style}</head><body>${[1,2,3,4,5].map(i=>`<a class="opener" href="#target-${i}">Cite ${i}</a>`).join('')}<button id="after-cites">After cites</button><div id="shared-card" hidden><a id="card-link-1" href="#card-1">Card 1</a><a id="card-link-2" href="#card-2">Card 2</a></div><script>const card=document.getElementById('shared-card'),links=[document.getElementById('card-link-1'),document.getElementById('card-link-2')];let opener=null;document.querySelectorAll('.opener').forEach(el=>el.addEventListener('focus',()=>{opener=el;card.hidden=false;}));document.addEventListener('keydown',event=>{if(event.key!=='Tab'||event.shiftKey||card.hidden||!opener)return;if(event.target===opener){event.preventDefault();links[0].focus();}else if(event.target===links[1]){opener.focus();card.hidden=true;}});</script></body></html>`);
+  const reused=await inspectPublicHtml(browser,{artifactPath:reusedCardPage,width:1280,theme:'light'});
+  assert.equal(reused.keyboardTraversal.ok,true,JSON.stringify(reused.keyboardTraversal));
+  assert.equal(reused.keyboardTraversal.reached,reused.controlCount);
+  assert.equal(reused.keyboardTraversal.stopReason,'all-reached');
+
+  await browser.resetPage();
+  const unreachablePage=artifact('kb-unreachable',`<!doctype html><html><head>${style}<style>pre{width:120px;height:60px;overflow:auto}</style></head><body><button>Lead</button><svg width="240" height="60"><g id="g1"><rect width="40" height="40"/></g><g id="g2"><rect x="50" width="40" height="40"/></g><g id="g3"><rect x="100" width="40" height="40"/></g><g id="g4"><rect x="150" width="40" height="40"/></g></svg><pre><code>${'very_long_scrollable_code_token_'.repeat(6)}</code></pre><button tabindex="-1">Unreachable</button><script>for(const id of ['g1','g2','g3','g4'])document.getElementById(id).addEventListener('focus',()=>{});</script></body></html>`);
+  const unreachable=await inspectPublicHtml(browser,{artifactPath:unreachablePage,width:1280,theme:'light'});
+  assert.equal(unreachable.keyboardTraversal.ok,false,JSON.stringify(unreachable.keyboardTraversal));
+  assert.deepEqual(unreachable.keyboardTraversal.missing.map(m=>m.label),['Unreachable']);
+  assert.ok(['document-end','cycle'].includes(unreachable.keyboardTraversal.stopReason),JSON.stringify(unreachable.keyboardTraversal));
+
+  await browser.resetPage();
+  const trapPage=artifact('kb-focus-trap',`<!doctype html><html><head>${style}</head><body><button id="trap-a">Trap A</button><button id="trap-b">Trap B</button><button id="after-trap">After trap</button><script>const a=document.getElementById('trap-a'),b=document.getElementById('trap-b');b.addEventListener('keydown',event=>{if(event.key==='Tab'&&!event.shiftKey){event.preventDefault();a.focus();}});</script></body></html>`);
+  const trapped=await inspectPublicHtml(browser,{artifactPath:trapPage,width:1280,theme:'light'});
+  assert.equal(trapped.keyboardTraversal.ok,false,JSON.stringify(trapped.keyboardTraversal));
+  assert.equal(trapped.keyboardTraversal.stopReason,'cycle');
+  assert.deepEqual(trapped.keyboardTraversal.missing.map(m=>m.label),['After trap']);
+
+  await browser.resetPage();
+  const emptyPage=artifact('kb-empty',`<!doctype html><html><head>${style}</head><body><h1>Static page</h1><p>No controls here.</p></body></html>`);
+  const empty=await inspectPublicHtml(browser,{artifactPath:emptyPage,width:1280,theme:'light'});
+  assert.equal(empty.keyboardTraversal.ok,true);
+  assert.equal(empty.keyboardTraversal.count,0);
+  assert.equal(empty.keyboardTraversal.reached,0);
+  assert.deepEqual(empty.keyboardTraversal.missing,[]);
  }finally{await browser.close();}
 }
 test('snippet copy reports confirmed writes and handles unavailable clipboards',{skip:!chrome},async()=>{
@@ -840,11 +915,14 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
  const session=await browser.sessionPromise;
  const parent=expression=>pageValue(browser,expression);
  let read=parent;
- const paint=()=>read('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ const paint=(run=read)=>run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
  const width=(value,height=900)=>browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:value,height,deviceScaleFactor:1,mobile:false},session);
  const click=async (selector,frame=false,nearTop=false)=>{
   await read(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'nearest'})`);
   await paint();
+  // An OOPIF's rAF does not wait for the parent compositor to aggregate its surface
+  // and hit-test region; sync the parent before dispatching parent-session input.
+  if(frame)await paint(parent);
   const point=await read(`(() => {
    const element=document.querySelector(${JSON.stringify(selector)});
    const box=element.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+${nearTop?'2':'box.height/2'};
@@ -857,6 +935,7 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
    await browser.cdp.send('Input.dispatchMouseEvent',{type,x:point.x+offset.x,y:point.y+offset.y,button:'left',buttons,clickCount:1},session);
   }
   await paint();
+  return {point,offset};
  };
  const typeQuestion=body=>browser.cdp.send('Input.insertText',{text:body},session);
  const save=async(frame,body,shortcut=false)=>{
@@ -936,8 +1015,13 @@ test('Explainer follow-ups work by pointer with an open list in a storage-denied
   }
   assert.equal(await parent("document.querySelector('iframe').getAttribute('sandbox')"),'allow-scripts');
   assert.equal(await read("try {window.localStorage; 'allowed'} catch (error) {error.name}"),'SecurityError');
-  await click(toggle,true);
-  assert.match(await read(`document.querySelector('${list}').innerText`),/This page only.*Lost on reload or close/);
+  const initialClick=await click(toggle,true);
+  const initialList=await read(`(() => {
+   const el=document.querySelector('${list}'), button=document.querySelector('${toggle}');
+   return {hidden:el.hidden,text:el.innerText,expanded:button.getAttribute('aria-expanded'),toggleBox:button.getBoundingClientRect().toJSON()};
+  })()`);
+  assert.equal(initialList.hidden,false,`Follow-up list stayed hidden after OOPIF pointer click: ${JSON.stringify({...initialList,click:initialClick})}`);
+  assert.match(initialList.text,/This page only.*Lost on reload or close/);
   await click('#answer .ask-button',true,true);
   await save(true,'First temporary question');
   assert.match(await read('document.querySelector("#toast").textContent'),/This page only/);

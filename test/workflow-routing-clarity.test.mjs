@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { workflowEdgeCaptionBox } from '../archify/renderers/workflow/workflow-layout.mjs';
 
 function workflowFixture() {
   return JSON.parse(fs.readFileSync(
@@ -201,6 +202,20 @@ test('readable-v2 keeps clear adjacent routes straight without moving nodes or e
   ], 'clear adjacent forward relationships should not take channel detours');
 });
 
+test('a wrapped return label leaves the short run out of its source visible', () => {
+  const result = compileWorkflow({ workflow: workflowFixture(), qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+  const { edges, labels } = result.receipt;
+  const { points } = edges.find(edge => edge.from === 'resume' && edge.to === 'commit');
+  const label = labels.find(item => item.label === 'replay evidence');
+  const [[start, y], [turn, turnY]] = points;
+  assert.equal(y, turnY);
+  assert.ok(Math.abs(turn - start) < label.width, 'the caption cannot fit on the first run');
+  const mask = workflowEdgeCaptionBox(label, [label.x, label.y], { craft: true });
+  assert.ok(y < mask.y || y > mask.y + mask.height,
+    'the caption must leave the exit and its first bend visible');
+});
+
 test('readable-v2 separates opposing routes that meet at a shared node', () => {
   const result = compileWorkflow({ workflow: workflowFixture(), qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
@@ -311,6 +326,42 @@ test('fixed-v1 stays outside the automatic workflow routing contract', () => {
   assert.deepEqual(result.receipt.viewBox, [720, 900]);
   assert.equal(result.receipt.edges.length, workflow.edges.length);
   assert.doesNotMatch(result.svg, /data-composition-routing="workflow-v2-auto"/);
+});
+
+test('an aligned exit and entry do not overshoot the turn into another edge', () => {
+  // Reversing past Cancel would cross the link from Cancel to Notify.
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Decision', output: 'decision.html' },
+    lanes: [{ id: 'input', label: 'Input' }, { id: 'stop', label: 'Stop' }],
+    nodes: [
+      { id: 'confirm', lane: 'input', col: 1, type: 'backend', label: 'Confirm' },
+      { id: 'cancel', lane: 'stop', col: 1, type: 'backend', label: 'Cancel' },
+      { id: 'review', lane: 'input', col: 0, type: 'backend', label: 'Review' },
+      { id: 'notify', lane: 'stop', col: 0, type: 'backend', label: 'Notify' },
+    ],
+    edges: [
+      { from: 'review', to: 'confirm' },
+      { from: 'confirm', to: 'cancel', label: 'Declined', fromSide: 'left', toSide: 'left' },
+      { from: 'cancel', to: 'notify' },
+    ],
+  };
+  function route(input) {
+    const result = compileWorkflow({ workflow: input, qualityProfile: 'showcase' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const { points } = result.receipt.edges.find(edge => edge.from === 'confirm');
+    const label = result.receipt.labels.find(item => item.label === 'Declined');
+    assert.ok(points.some(([x, y], i) => i && x === label.x && points[i - 1][0] === x
+      && (y - label.y) * (points[i - 1][1] - label.y) <= 0), 'the caption stays on the route');
+    return points;
+  }
+  const points = route(workflow);
+  assert.ok(points[1][0] < points[0][0] && points.at(-2)[0] < points.at(-1)[0], 'keep both left ports');
+  assert.ok(points.every(([, y], i) => !i || y >= points[i - 1][1]), 'no reversal past Cancel');
+
+  // Without the incoming edge the caption sits above Confirm. Cutting
+  // the extra segment unconditionally would leave that caption in space.
+  route({ ...workflow, nodes: workflow.nodes.filter(n => n.id !== 'review'), edges: workflow.edges.slice(1) });
 });
 
 test('a straight arrival leaves space for the return arrow on the same face', () => {

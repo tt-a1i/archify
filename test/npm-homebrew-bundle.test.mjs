@@ -281,16 +281,19 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
   assert.equal(byId.get(1)?.result.serverInfo.name, 'archify-mcp');
   assert.equal(byId.get(1)?.result.serverInfo.version, sourcePkg.version);
   const toolNames = byId.get(2).result.tools.map((tool) => tool.name);
+  const mcpReadme = fs.readFileSync(path.join(mcpDir, 'README.md'), 'utf8');
   for (const expectedTool of [
     'archify_get_template',
     'archify_validate',
     'archify_render',
+    'archify_finalize',
     'archify_export_excalidraw',
     'archify_code_analysis',
     'archify_story_pptx',
     'archify_compare',
   ]) {
     assert.ok(toolNames.includes(expectedTool), `MCP binary missing tool: ${expectedTool}`);
+    assert.ok(mcpReadme.includes(`\`${expectedTool}\``), `MCP package README missing tool: ${expectedTool}`);
   }
   for (let i = 0; i < NATIVE_DIAGRAM_TYPES.length; i += 1) {
     const type = NATIVE_DIAGRAM_TYPES[i];

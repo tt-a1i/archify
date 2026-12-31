@@ -18,6 +18,23 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-dev-activity.timeline.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+test('timeline: Chinese titles keep the final word and the version before a comma together', () => {
+  function titleLines(title) {
+    const svg = compileTimeline({
+      meta: { title: 'Releases', evidence: 'illustrative' },
+      events: [{ id: 'release', title, at: '2026-01-01' }],
+    }).renderSvg();
+    const text = svg.match(/<text data-node-label=""[^>]*>(.*?)<\/text>/)[1];
+    return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+  }
+  const title = '禁用设备后拒收旧会话消息';
+  const message = titleLines(title);
+  assert.equal(message.join(''), title);
+  assert.equal(message.length, 2);
+  assert.ok(message[1].endsWith('消息'));
+  assert.deepEqual(titleLines('合并 API v3.0.0，移除外部控制'), ['合并 API v3.0.0，', '移除外部控制']);
+});
+
 test('timeline: verifies a single-edit lane and an omitted lane with one declaration', async t => {
   const draft = clone(small);
   const validate = axisShowcase(t, 'timeline', renderer, compileTimeline);

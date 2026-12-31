@@ -1,0 +1,64 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import { Content as English, getHeadings as englishHeadings } from '../content/c4-diagram-alternative.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../content/c4-diagram-alternative.zh.md';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import playbookCss from '../styles/geo-playbooks.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['verdict', 'comparison', 'benchmark', 'drilldowns', 'when-c4-wins', 'workflow'];
+const mdHeadings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const headings = [...mdHeadings, { depth: 2, slug: 'faq', text: lang === 'zh' ? '常见问题' : 'Frequently asked questions' }];
+const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
+const kpis = lang === 'zh'
+  ? [
+      { value: 'drilldowns', label: '多层离线 HTML 跳转', sub: '替代单一 C4 DSL 工作区' },
+      { value: '8 语言', label: '本地零上传静态分析', sub: '含 Kotlin（无需 JDK）' },
+      { value: '0 / 0 / 0 / 0', label: '架构基准任务缺陷', sub: 'k8s & incident 两项全零' },
+      { value: 'Apache-2.0', label: '单一免费开源协议', sub: 'Node.js 运行 · 免 JVM' },
+    ]
+  : [
+      { value: 'drilldowns', label: 'Linked offline HTML maps', sub: 'Instead of one C4 DSL workspace' },
+      { value: '8 languages', label: 'Local static Code Analysis', sub: 'Incl. Kotlin (no JDK needed)' },
+      { value: '0 / 0 / 0 / 0', label: 'Arch benchmark defects', sub: 'Both k8s & incident tasks' },
+      { value: 'Apache-2.0', label: 'Open-source & free', sub: 'Node.js runtime · no JVM' },
+    ];
+---
+<SiteLayout page="c4-diagram-alternative" lang={lang} css={agentCss + '\n' + benchmarkCss + '\n' + playbookCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="c4-diagram-alternative" />
+  <main class="agent-guide agent-guide--wide-tables">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? '选型对比 · C4 架构图替代方案' : 'Tool comparison · C4 diagram alternative'}</p>
+      <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 如实说明 Archify 无原生四级缩放 C4 模型，并给出 drilldowns 分层方案与架构实测基线。` : `Archify v${productVersion} · ${channel} · Transparent about no native 4-level C4 metamodel, with drilldowns and measured architecture baselines.`}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '对比：Structurizr / LikeC4 / C4-PlantUML / IcePanel' : 'Compares: Structurizr / LikeC4 / C4-PlantUML / IcePanel'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? '零 DSL 维护 · 固定提交溯源' : 'Zero DSL maintenance · Pinned citations'}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? 'C4 架构图替代方案核心亮点' : 'C4 diagram alternative highlights'}>
+        {kpis.map(item => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{item.value}</span>
+            <span class="benchmark-kpi-label">{item.label}</span>
+            <span class="benchmark-kpi-sub">{item.sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body">
+        <Content />
+        <PageFaq page="c4-diagram-alternative" lang={lang} />
+      </article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="codebase-architecture-diagram.html">{lang === 'zh' ? '代码库架构图指南 →' : 'Codebase architecture diagram →'}</a><a href="benchmark.html">{lang === 'zh' ? '完整五引擎基准 →' : 'Full 5-tool benchmark →'}</a><a href="plantuml-alternative.html">{lang === 'zh' ? 'PlantUML 替代方案 →' : 'PlantUML alternative →'}</a><a href="d2-alternative.html">{lang === 'zh' ? 'D2 替代方案 →' : 'D2 alternative →'}</a><a href="ai-flowchart-generator.html">{lang === 'zh' ? 'AI 流程图生成器 →' : 'AI flowchart generator →'}</a><a href="ai-er-diagram-generator.html">{lang === 'zh' ? 'AI ER 图生成器 →' : 'AI ER diagram generator →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+</SiteLayout>

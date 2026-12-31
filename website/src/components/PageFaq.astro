@@ -5,8 +5,8 @@ const { page, lang = 'en' } = Astro.props;
 const index = lang === 'zh' ? 1 : 0;
 const items = pageFaqs[page] || [];
 ---
-<span id="faq" class="section-anchor" aria-hidden="true"></span>
 <section class="page-faq" aria-labelledby="faq-heading">
+  <span id="faq" class="section-anchor" aria-hidden="true"></span>
   <h2 id="faq-heading">{lang === 'zh' ? '常见问题' : 'Frequently asked questions'}</h2>
   <div class="page-faq-list">
     {items.map(item => (

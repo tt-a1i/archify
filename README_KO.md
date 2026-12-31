@@ -4,17 +4,19 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">AI 에이전트와 함께 아이디어, 문서, 코드로 검증된 인터랙티브 HTML 다이어그램을 만드세요.</h3></h3>
+<h3 align="center">AI 에이전트를 위한 인터랙티브·편집 가능 다이어그램 — 아이디어, 문서, 코드를 오프라인 <code>Shift+E</code> Direct Edit 지원 검증된 HTML 시각 자료로 바꿉니다.</h3>
 
-<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 다이어그램" width="960" /></p>
+<p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — 인터랙티브 및 편집 가능한 다이어그램" width="960" /></p>
 
 <p align="center"><strong>공식 채널</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify는 무료 오픈 소스 프로젝트입니다. 외부 온라인 서비스와 유료 요금제는 각 제공업체가 독립적으로 운영합니다. <a href="#official-services">서비스 안내 →</a></p>
 
 <p align="center">Claude Code, Codex, Cursor, Devin에 아이디어를 설명하거나 문서나 저장소를 건네세요. Archify가 다이어그램을 만들고 검증해 독립형 HTML 파일 하나로 저장합니다. 오프라인에서도 내용을 살펴보고 수정한 뒤 공유할 수 있습니다. 복잡한 주제를 깊이 있게 다룬 해설, 여행 일정, 학습 지도도 한 페이지로 정리할 수 있습니다.</p>
 
-<p align="center"><strong>10가지 다이어그램 · 오프라인 Direct Edit · 프리셋 8종(손그림 스타일 4종 포함) · .excalidraw 및 .pptx 내보내기 · Kotlin을 포함한 8개 언어 코드 진단(Code Analysis) · archify-action으로 CI에서 변경 감지 · Viewer 10개 언어 지원 · 한 페이지 답변</strong></p>
+<p align="center"><strong>10가지 다이어그램 · 오프라인 Shift+E Direct Edit · 프리셋 8종(손그림 스타일 4종 포함) · .excalidraw 및 .pptx 내보내기 · Kotlin을 포함한 8개 언어 코드 진단(Code Analysis) · archify-action으로 CI에서 변경 감지 · Viewer 10개 언어 지원 · 한 페이지 답변</strong></p>
 
 <p align="center">커뮤니티가 만든 예시를 보며 다음에 만들 다이어그램을 구상해 보세요.</p>
+
+<p align="center"><strong>브라우저에서 바로 체험 (설치 불필요):</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid 편집기 열기 →</strong></a> — Mermaid 다이어그램(<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>)을 붙여 넣으면 설치나 업로드 없이 브라우저에서 깔끔한 편집 가능한 HTML, 결정론적 SVG + <code>.excalidraw</code>로 바로 변환할 수 있습니다.</p>
 
 <p align="center">
   <a href="https://archify.si/gallery"><strong>라이브 데모</strong></a> &nbsp;·&nbsp;
@@ -35,7 +37,7 @@
   <a href="https://skills.sh/tt-a1i/archify/archify"><img src="https://img.shields.io/badge/installs-200K%2B-0EA5E9?style=flat-square" alt="skills.sh 설치 20만 회 이상" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache License 2.0" /></a>
   <a href="#설치-옵션"><img src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_OpenCode_%7C_Copilot-7C3AED?style=flat-square" alt="Claude Code, Codex, Cursor, OpenCode, GitHub Copilot 지원" /></a>
-  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.4.1--dev.1-0891b2?style=flat-square" alt="개발 버전 3.4.1-dev.1" /></a>
+  <a href="CHANGELOG.md#unreleased"><img src="https://img.shields.io/badge/version-3.5.1--dev.1-0891b2?style=flat-square" alt="개발 버전 3.5.1-dev.1" /></a>
 </p>
 
 <p align="center">
@@ -239,7 +241,7 @@ Export 메뉴에서 PNG를 클립보드에 복사하거나 이미지와 영상�
 
 ## 빠른 시작
 
-**현재 개발 버전:** `v3.4.1-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
+**현재 개발 버전:** `v3.5.1-dev.1`. [변경 이력](CHANGELOG.md#unreleased)을 확인하세요.
 
 ### 1. 설치
 

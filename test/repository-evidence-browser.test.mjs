@@ -10,6 +10,7 @@ test('browser renders local-only sources as searchable text and web sources as l
   timeout: 60000,
 }, async () => {
   const data = fixture();
+  data.diagram.components[0].sources.push({ path: 'src/router.js', line: 2 });
   const browser = new ChromeVisualBrowser(findChrome());
   try {
     for (const mode of ['github', 'gitee', 'gitlab', 'local-only']) {
@@ -35,6 +36,7 @@ test('browser renders local-only sources as searchable text and web sources as l
             return {
               visible: !panel.hidden,
               links: rows.filter(row => row.tagName === 'A').map(row => row.getAttribute('href')),
+              sourceNames: rows.map(row => row.getAttribute('aria-label')),
               paths: rows.map(row => row.querySelector('small').textContent),
               locations: rows.map(row => row.querySelector('code').textContent),
               repositoryHref: document.getElementById('focus-repository').getAttribute('href'),
@@ -51,13 +53,18 @@ test('browser renders local-only sources as searchable text and web sources as l
         const observed = response.result.value;
         assert.equal(observed.visible, true);
         assert.equal(observed.badges, 0);
-        assert.equal(observed.sourceCount, '2');
-        assert.match(observed.sourceAria, /2 verified source references/);
+        assert.equal(observed.sourceCount, '3');
+        assert.match(observed.sourceAria, /3 verified source references/);
         assert.equal(observed.invalidLinks, false);
-        assert.deepEqual(observed.paths, ['src/router.js', 'src/store.js']);
+        assert.deepEqual(observed.paths, ['src/router.js', 'src/store.js', 'src/router.js']);
         assert.match(observed.scope, /local Git/);
         assert.match(observed.search, /Users/);
-        assert.equal(observed.links.length, local ? 0 : 2);
+        assert.equal(observed.links.length, local ? 0 : 3);
+        if (!local) {
+          assert.ok(observed.sourceNames[0].includes('src/router.js (L1–3)'));
+          assert.ok(observed.sourceNames[2].includes('src/router.js (L2)'));
+          assert.ok(observed.sourceNames.every(name => name.includes(data.revision.slice(0, 7))));
+        }
         assert.equal(observed.locations[0], local ? 'L1–3' : 'L1–3 ↗');
         assert.equal(observed.repositoryHref, local ? null : `${url}/${mode === 'gitlab' ? '-/' : ''}tree/${data.revision}`);
       }
@@ -282,7 +289,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
   assert.deepEqual(observed.clean, { detail: '', links: [], visible: false });
   assert.equal(observed.node.links.length, 2);
   assert.ok(observed.node.detail.endsWith(node.detail));
-  assert.equal(observed.hover, node.detail);
+  assert.equal(observed.hoverBubble, false);
   assert.equal(observed.nodeMatches, 1);
   assert.equal(observed.matches, 1);
   assert.deepEqual(observed.found, observed.pinned);
@@ -315,7 +322,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
     const clean = clickArrow(1);
     const selected = svg.querySelector('[data-node-detail]');
     selected.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
-    const hover = document.querySelector('.claim-preview').textContent;
+    const hoverBubble = Boolean(document.querySelector('.claim-preview'));
     Archify.focus.set(selected.dataset.nodeId, { toggle: false });
     const node = passport();
     Archify.finder.open();
@@ -345,7 +352,7 @@ test('pinning an arrow shows its own claim and pinned links, then clears them on
           .map(el => el.textContent).join('') });
     }
     await Archify.exportMenu.run('png');
-    return { node, pinned, clean, found, hover, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
+    return { node, pinned, clean, found, hoverBubble, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
   }
 });
 
