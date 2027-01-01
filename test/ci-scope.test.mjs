@@ -38,6 +38,25 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.ok(website.website);
   assert.equal(website.browser, false);
   assert.equal(website.package, false);
+  assert.equal(website.changedTests.includes('test/browser-gate.test.mjs'), false);
+  for (const siteBrowserFile of [
+    'website/scripts/run-browser-tests.mjs',
+    'website/test/mermaid-editor-browser.test.mjs',
+    'website/test/source-cases.test.mjs',
+    'website/test/task-cases.test.mjs',
+  ]) {
+    const plan = devPr(siteBrowserFile);
+    assert.equal(plan.scope, 'core', siteBrowserFile);
+    assert.equal(plan.website, true, siteBrowserFile);
+    assert.equal(plan.browser, false, siteBrowserFile);
+    assert.equal(plan.compatibility, false, siteBrowserFile);
+    assert.deepEqual(plan.owners, [], siteBrowserFile);
+    assert.deepEqual(plan.changedTests, ['test/browser-gate.test.mjs'], siteBrowserFile);
+    assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests,
+      ['test/browser-gate.test.mjs', 'test/run-affected-tests.test.mjs']), ['test/browser-gate.test.mjs'], siteBrowserFile);
+  }
+  assert.deepEqual(devPr('website/scripts/run-browser-tests.mjs', 'website/test/source-cases.test.mjs').changedTests,
+    ['test/browser-gate.test.mjs']);
   assert.ok(classifyPaths(['docs/skill-updates/archify/stable.json']).manifest);
 });
 
