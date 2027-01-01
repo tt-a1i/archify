@@ -2072,11 +2072,11 @@ export const sourceCases = [
     },
     "en": {
       "title": "Kubernetes Control Plane Architecture Map — Archify",
-      "description": "Kubernetes architecture diagram at 8bee682: trace API Server admission webhooks, etcd3 Create/Watch, kube-scheduler cycles, and DeploymentController.",
+      "description": "Kubernetes architecture diagram at 8bee682: trace API Server admission, pods/binding, etcd3 Create/Watch, ScheduleOne, and DeploymentController.",
       "question": "How does the Kubernetes control plane connect API Server admission, etcd3 watches, async scheduler binding, and controller reconciliation?",
       "shortAnswer": [
         "At pinned commit 8bee682, write requests enter createHandler(), construct admission AttributesRecord, and run through chainAdmissionHandler. Mutating webhooks dispatch serially with IfNeeded reinvocation tracking, whereas validating webhooks fan out concurrently via sync.WaitGroup before generic registry Store.Create() persists encoded bytes into etcd3 (refusing non-zero resourceVersion on Create).",
-        "Downstream loops decouple cleanly over etcd3 Watch streams: Scheduler.ScheduleOne() runs schedulingCycle() synchronously to score and assume a node, then launches runBindingCycle() asynchronously in a goroutine. DeploymentController.Run() waits for WaitForNamedCacheSyncWithContext() before worker goroutines dequeue keys in processNextWorkItem() and invoke syncDeployment(). This is independent static source analysis, not upstream endorsement or a runtime trace."
+        "Downstream loops consume API Server informers backed by etcd3 Watch streams: Scheduler.ScheduleOne() runs schedulingCycle() synchronously to score and assume a node, then launches runBindingCycle() asynchronously, where DefaultBinder sends POST pods/{name}/binding back to API Server's pods/binding subresource (BindingREST.Create() -> GuaranteedUpdate()). DeploymentController.Run() waits for WaitForNamedCacheSyncWithContext() and only registers DeleteFunc on podInformer for Recreate Deployments. This is independent static source analysis, not upstream endorsement or a runtime trace."
       ],
       "path": [
         {
@@ -2088,13 +2088,13 @@ export const sourceCases = [
         {
           "heading": "2. Registry strategy and etcd3 Create/Watch boundary",
           "paragraphs": [
-            "Store.Create() handles generateName retries and delegates persistence to e.Storage.Create(). In etcd3/store.go, store.Create() rejects objects that already carry a non-zero resourceVersion, encodes via runtime.Encode(), optionally acquires a TTL lease, and exposes store.Watch() to feed informer revision streams."
+            "Store.Create() handles generateName retries and delegates persistence to e.Storage.Create(). In etcd3/store.go, store.Create() rejects objects that already carry a non-zero resourceVersion, encodes via runtime.Encode(), optionally acquires a TTL lease, and exposes store.Watch() to back API Server informer revision streams."
           ]
         },
         {
-          "heading": "3. Async scheduler binding and informer-gated controller reconciliation",
+          "heading": "3. Async pods/binding and informer-gated controller reconciliation",
           "paragraphs": [
-            "Scheduler.Run() schedules ScheduleOne() continuously. After schedulingCycle() filters/scores nodes (RunScorePlugins()) and assumes the Pod in local cache, binding runs asynchronously inside go sched.runBindingCycle(). Meanwhile, DeploymentController.Run() blocks workers on WaitForNamedCacheSyncWithContext() before processNextWorkItem() reconciles keys via syncDeployment()."
+            "Scheduler.Run() schedules ScheduleOne() continuously. After schedulingCycle() filters/scores nodes (RunScorePlugins()) and assumes the Pod in local cache, go sched.runBindingCycle() runs DefaultBinder.Bind(), which sends POST pods/{name}/binding (via APICacher().BindPod / PodBindingCall.Execute or util.BindPod) to API Server's BindingREST.Create(). setPodNodeAndMetadata() commits spec.nodeName via GuaranteedUpdate() in etcd3. Meanwhile, DeploymentController.Run() blocks workers on WaitForNamedCacheSyncWithContext(), and its podInformer registers only DeleteFunc to wake Recreate Deployments."
           ]
         }
       ],
@@ -2102,26 +2102,13 @@ export const sourceCases = [
         {
           "from": "api_create",
           "to": "admission_chain",
-          "kind": "REST ingress",
-          "summary": "createHandler() constructs admission AttributesRecord and wraps validating admission into r.Create().",
+          "kind": "REST ingress & admission",
+          "summary": "createHandler() constructs AttributesRecord; chainAdmissionHandler runs Admit/Validate with serial mutating IfNeeded reinvocation and parallel validating sync.WaitGroup fan-out.",
           "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
               "line": 53
             },
-            {
-              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
-              "line": 182,
-              "endLine": 190
-            }
-          ]
-        },
-        {
-          "from": "admission_chain",
-          "to": "registry_store",
-          "kind": "admission dispatch",
-          "summary": "chainAdmissionHandler runs Admit/Validate; mutating dispatcher tracks IfNeeded reinvocation while validating dispatcher uses sync.WaitGroup.",
-          "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
               "line": 31,
@@ -2159,7 +2146,7 @@ export const sourceCases = [
           "from": "registry_store",
           "to": "etcd3_store",
           "kind": "etcd3 Create & Watch",
-          "summary": "etcd3 store.Create() rejects non-zero resourceVersion and encodes objects; store.Watch() streams revisions.",
+          "summary": "etcd3 store.Create() rejects non-zero resourceVersion and encodes objects; store.Watch() backs API Server watch streams.",
           "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
@@ -2177,8 +2164,13 @@ export const sourceCases = [
           "from": "etcd3_store",
           "to": "scheduler",
           "kind": "two-phase scheduling",
-          "summary": "Scheduler.Run() loops ScheduleOne(), running schedulingCycle() synchronously and runBindingCycle() in a goroutine.",
+          "summary": "Scheduler watches Pods/Nodes via API Server informers; ScheduleOne() runs schedulingCycle() synchronously and runBindingCycle() in a goroutine.",
           "sources": [
+            {
+              "path": "pkg/scheduler/eventhandlers.go",
+              "line": 727,
+              "endLine": 737
+            },
             {
               "path": "pkg/scheduler/scheduler.go",
               "line": 543,
@@ -2188,10 +2180,34 @@ export const sourceCases = [
               "path": "pkg/scheduler/schedule_one.go",
               "line": 136,
               "endLine": 143
+            }
+          ]
+        },
+        {
+          "from": "scheduler",
+          "to": "pod_binding",
+          "kind": "pods/binding POST",
+          "summary": "DefaultBinder sends POST pods/{name}/binding to API Server; BindingREST.Create() calls setPodNodeAndMetadata() and GuaranteedUpdate() to write spec.nodeName to etcd3.",
+          "sources": [
+            {
+              "path": "pkg/scheduler/framework/plugins/defaultbinder/default_binder.go",
+              "line": 52,
+              "endLine": 76
             },
             {
-              "path": "pkg/scheduler/schedule_one.go",
-              "line": 695
+              "path": "staging/src/k8s.io/client-go/kubernetes/typed/core/v1/pod_expansion.go",
+              "line": 50,
+              "endLine": 52
+            },
+            {
+              "path": "pkg/registry/core/rest/storage_core.go",
+              "line": 247,
+              "endLine": 261
+            },
+            {
+              "path": "pkg/registry/core/pod/storage/storage.go",
+              "line": 189,
+              "endLine": 266
             }
           ]
         },
@@ -2199,8 +2215,18 @@ export const sourceCases = [
           "from": "etcd3_store",
           "to": "controller",
           "kind": "reconciliation loop",
-          "summary": "DeploymentController.Run() waits for informer caches, then processNextWorkItem() dispatches syncDeployment().",
+          "summary": "DeploymentController watches via API Server informers (podInformer registers only DeleteFunc for Recreate Deployments), waits for cache sync, and runs syncDeployment().",
           "sources": [
+            {
+              "path": "cmd/kube-controller-manager/app/apps.go",
+              "line": 154,
+              "endLine": 160
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 135,
+              "endLine": 162
+            },
             {
               "path": "pkg/controller/deployment/deployment_controller.go",
               "line": 189,
@@ -2208,12 +2234,8 @@ export const sourceCases = [
             },
             {
               "path": "pkg/controller/deployment/deployment_controller.go",
-              "line": 508,
-              "endLine": 519
-            },
-            {
-              "path": "pkg/controller/deployment/deployment_controller.go",
-              "line": 596
+              "line": 414,
+              "endLine": 417
             }
           ]
         }
@@ -2238,34 +2260,49 @@ export const sourceCases = [
           ]
         },
         {
-          "heading": "Scheduler binding happens off the schedulingCycle hot path",
+          "heading": "Scheduler binds asynchronously to API Server pods/binding, not DeploymentController",
           "paragraphs": [
-            "ScheduleOne() assumes the selected node inside the synchronous schedulingCycle() and then launches go sched.runBindingCycle() (schedule_one.go:136-143). Treating Bind as blocking the next Pod evaluation misstates how kube-scheduler overlaps placement with API binding latency."
+            "ScheduleOne() assumes the selected node inside schedulingCycle() and launches go sched.runBindingCycle() (schedule_one.go:136-143). DefaultBinder.Bind() submits POST pods/{name}/binding (via APICacher().BindPod or util.BindPod) to API Server's BindingREST.Create(), which calls GuaranteedUpdate() directly on etcd3. DeploymentController's podInformer registers only DeleteFunc for Recreate Deployments."
           ],
           "sources": [
             {
               "path": "pkg/scheduler/schedule_one.go",
               "line": 136,
               "endLine": 143
+            },
+            {
+              "path": "pkg/scheduler/framework/plugins/defaultbinder/default_binder.go",
+              "line": 52,
+              "endLine": 76
+            },
+            {
+              "path": "pkg/registry/core/pod/storage/storage.go",
+              "line": 189,
+              "endLine": 266
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 158,
+              "endLine": 162
             }
           ]
         }
       ],
       "limits": [
         "This article is independent static source analysis, not an endorsement by CNCF or Kubernetes maintainers. Conclusions are limited to kubernetes/kubernetes commit 8bee682f9af5b0dfe47a353d6256d6b6231cf65d.",
-        "The six evidence rows cover apiserver createHandler, mutating/validating webhook dispatchers, generic registry Store.Create, etcd3 Create/Watch, kube-scheduler ScheduleOne, and DeploymentController; kubelet pod runtime, CRI/CNI plugins, etcd Raft internals, and CRD conversion webhooks are outside this scope.",
+        "The six evidence rows cover apiserver createHandler, mutating/validating webhook dispatchers, generic registry Store.Create, etcd3 Create/Watch, kube-scheduler ScheduleOne & DefaultBinder -> pods/binding (BindingREST), and DeploymentController; kubelet pod runtime, CRI/CNI plugins, etcd Raft internals, and CRD conversion webhooks are outside this scope.",
         "Static source review does not prove cluster scheduling throughput, API server p99 latency, or webhook timeout failure rates.",
-        "Actual cluster behavior depends on webhook FailurePolicy, admission plugin order, scheduler profiles, and controller worker concurrency."
+        "Actual cluster behavior depends on webhook FailurePolicy, admission plugin order, scheduler profiles, APICacher/SchedulerAsyncAPICalls gating, and controller worker concurrency."
       ],
-      "starterPrompt": "Audit only kubernetes/kubernetes commit 8bee682f9af5b0dfe47a353d6256d6b6231cf65d. Trace staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go (createHandler, AttributesRecord), admission/chain.go (Admit, Validate), webhook/mutating/dispatcher.go (IfNeeded reinvocation), webhook/validating/dispatcher.go (WaitGroup fan-out), registry/generic/registry/store.go (Store.Create), storage/etcd3/store.go (resourceVersion rejection, Watch), pkg/scheduler/scheduler.go & schedule_one.go (synchronous schedulingCycle + async runBindingCycle), and pkg/controller/deployment/deployment_controller.go (WaitForNamedCacheSyncWithContext, processNextWorkItem, syncDeployment)."
+      "starterPrompt": "Audit only kubernetes/kubernetes commit 8bee682f9af5b0dfe47a353d6256d6b6231cf65d. Trace staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go (createHandler, CreateNamedResource), admission/chain.go (Admit, Validate), webhook/mutating/dispatcher.go (IfNeeded reinvocation), webhook/validating/dispatcher.go (WaitGroup fan-out), registry/generic/registry/store.go (Store.Create), storage/etcd3/store.go (Create, GuaranteedUpdate, Watch), pkg/scheduler/schedule_one.go (schedulingCycle, runBindingCycle), defaultbinder/default_binder.go (APICacher.BindPod vs util.BindPod), client-go pod_expansion.go (POST pods/{name}/binding), pkg/registry/core/rest/storage_core.go (pods/binding), pkg/registry/core/pod/storage/storage.go (BindingREST.Create, setPodNodeAndMetadata), and pkg/controller/deployment/deployment_controller.go (podInformer DeleteFunc, WaitForNamedCacheSyncWithContext, syncDeployment)."
     },
     "zh": {
       "title": "Kubernetes 控制面架构图：准入、调度与控制器 — Archify",
-      "description": "Kubernetes 控制面架构图：对照固定提交 8bee682 永久链接，拆解 API Server 准入 Webhook、etcd3 Create/Watch、调度器双阶段循环与 DeploymentController 调谐。",
+      "description": "对照固定提交 8bee682，拆解 Kubernetes API Server 准入、pods/binding 绑定、etcd3 Create/Watch、调度器与 DeploymentController。",
       "question": "Kubernetes 控制面如何串联 API Server 准入链、etcd3 监听流、异步调度绑定与控制器调谐循环？",
       "shortAnswer": [
         "在固定提交 8bee682 中，创建请求进入 createHandler() 构建 admission AttributesRecord，经 chainAdmissionHandler 依次穿过变更与校验准入链：Mutating Webhook 串行执行并支持 IfNeeded 重入，Validating Webhook 则通过 sync.WaitGroup 并发扇出。对象通过 Store.Create() 校验后由 etcd3 store.Create() 编码落盘（拒绝已带非零 resourceVersion 的 Create）。",
-        "下游控制循环通过 etcd3 Watch 流完全解耦：Scheduler.ScheduleOne() 在同步 schedulingCycle() 内打分并假定节点（assume），再启动 goroutine 异步执行 runBindingCycle()；DeploymentController.Run() 必须等待 WaitForNamedCacheSyncWithContext() 成功后，才由 worker 从队列拉取 key 执行 syncDeployment()。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
+        "下游控制循环通过由 etcd3 Watch 支撑的 API Server informer 解耦：Scheduler.ScheduleOne() 在同步 schedulingCycle() 内打分并假定节点（assume），再另起 goroutine 异步执行 runBindingCycle()，由 DefaultBinder 发送 POST pods/{name}/binding 回到 API Server 的 pods/binding 子资源（BindingREST.Create() → GuaranteedUpdate()）；DeploymentController.Run() 等待 WaitForNamedCacheSyncWithContext()，其 podInformer 仅为 Recreate Deployment 注册 DeleteFunc。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。"
       ],
       "path": [
         {
@@ -2277,13 +2314,13 @@ export const sourceCases = [
         {
           "heading": "2. Registry 存储策略与 etcd3 Create/Watch 边界",
           "paragraphs": [
-            "Store.Create() 处理 generateName 重试后调用 e.Storage.Create()。etcd3/store.go 的 store.Create() 拒绝非零 resourceVersion，完成 runtime.Encode() 与可选租约获取；store.Watch() 则向各 informer 持续推送修订流。"
+            "Store.Create() 处理 generateName 重试后调用 e.Storage.Create()。etcd3/store.go 的 store.Create() 拒绝非零 resourceVersion，完成 runtime.Encode() 与可选租约获取；store.Watch() 则支撑 API Server 向各 informer 持续推送修订流。"
           ]
         },
         {
-          "heading": "3. 调度器异步绑定与缓存门控控制器调谐",
+          "heading": "3. 异步 pods/binding 绑定与缓存门控控制器调谐",
           "paragraphs": [
-            "Scheduler.Run() 持续驱动 ScheduleOne()：同步 schedulingCycle() 完成过滤打分（RunScorePlugins()）并在本地缓存 assume 节点后，立即启动 go sched.runBindingCycle() 异步绑定。DeploymentController.Run() 则先等待 informer 缓存同步，再通过 processNextWorkItem() 调用 syncDeployment() 调谐 ReplicaSet。"
+            "Scheduler.Run() 持续驱动 ScheduleOne()：同步 schedulingCycle() 完成过滤打分（RunScorePlugins()）并在本地缓存 assume 节点后，立即启动 go sched.runBindingCycle() 调用 DefaultBinder.Bind()，经 APICacher().BindPod / PodBindingCall.Execute 或 util.BindPod 发送 POST pods/{name}/binding 至 API Server 的 BindingREST.Create()，由 setPodNodeAndMetadata() 通过 GuaranteedUpdate() 将 spec.nodeName 写入 etcd3。DeploymentController.Run() 先等待 informer 缓存同步，其 podInformer 仅注册 DeleteFunc 以唤醒 Recreate 策略的 Deployment。"
           ]
         }
       ],
@@ -2291,26 +2328,13 @@ export const sourceCases = [
         {
           "from": "api_create",
           "to": "admission_chain",
-          "kind": "REST 入口",
-          "summary": "createHandler() 构造 AttributesRecord 并把校验准入注入 r.Create()。",
+          "kind": "REST 入口与准入",
+          "summary": "createHandler() 构造 AttributesRecord；chainAdmissionHandler 串行执行 mutating（支持 IfNeeded 重入）并用 sync.WaitGroup 并发执行 validating。",
           "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
               "line": 53
             },
-            {
-              "path": "staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go",
-              "line": 182,
-              "endLine": 190
-            }
-          ]
-        },
-        {
-          "from": "admission_chain",
-          "to": "registry_store",
-          "kind": "准入分发",
-          "summary": "chainAdmissionHandler 执行 Admit/Validate；mutating 追踪 IfNeeded 重入，validating 用 sync.WaitGroup 并发执行。",
-          "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/admission/chain.go",
               "line": 31,
@@ -2348,7 +2372,7 @@ export const sourceCases = [
           "from": "registry_store",
           "to": "etcd3_store",
           "kind": "etcd3 Create 与 Watch",
-          "summary": "etcd3 store.Create() 拒绝非零 resourceVersion 并编码对象；store.Watch() 推送修订事件流。",
+          "summary": "etcd3 store.Create() 拒绝非零 resourceVersion 并编码对象；store.Watch() 支撑 API Server 监听事件流。",
           "sources": [
             {
               "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
@@ -2366,8 +2390,13 @@ export const sourceCases = [
           "from": "etcd3_store",
           "to": "scheduler",
           "kind": "两阶段调度",
-          "summary": "Scheduler.Run() 循环调用 ScheduleOne()，同步执行 schedulingCycle() 后另起 goroutine 执行 runBindingCycle()。",
+          "summary": "调度器经 API Server informer 监听 Pod/Node；ScheduleOne() 同步执行 schedulingCycle() 后另起 goroutine 执行 runBindingCycle()。",
           "sources": [
+            {
+              "path": "pkg/scheduler/eventhandlers.go",
+              "line": 727,
+              "endLine": 737
+            },
             {
               "path": "pkg/scheduler/scheduler.go",
               "line": 543,
@@ -2377,10 +2406,34 @@ export const sourceCases = [
               "path": "pkg/scheduler/schedule_one.go",
               "line": 136,
               "endLine": 143
+            }
+          ]
+        },
+        {
+          "from": "scheduler",
+          "to": "pod_binding",
+          "kind": "pods/binding POST",
+          "summary": "DefaultBinder 向 API Server 发送 POST pods/{name}/binding；BindingREST.Create() 经 setPodNodeAndMetadata() 调用 GuaranteedUpdate() 将 spec.nodeName 写入 etcd3。",
+          "sources": [
+            {
+              "path": "pkg/scheduler/framework/plugins/defaultbinder/default_binder.go",
+              "line": 52,
+              "endLine": 76
             },
             {
-              "path": "pkg/scheduler/schedule_one.go",
-              "line": 695
+              "path": "staging/src/k8s.io/client-go/kubernetes/typed/core/v1/pod_expansion.go",
+              "line": 50,
+              "endLine": 52
+            },
+            {
+              "path": "pkg/registry/core/rest/storage_core.go",
+              "line": 247,
+              "endLine": 261
+            },
+            {
+              "path": "pkg/registry/core/pod/storage/storage.go",
+              "line": 189,
+              "endLine": 266
             }
           ]
         },
@@ -2388,8 +2441,18 @@ export const sourceCases = [
           "from": "etcd3_store",
           "to": "controller",
           "kind": "调谐循环",
-          "summary": "DeploymentController.Run() 等待 informer 缓存同步后，通过 processNextWorkItem() 调用 syncDeployment()。",
+          "summary": "DeploymentController 经 API Server informer 监听（podInformer 仅为 Recreate 策略注册 DeleteFunc），等待缓存同步后执行 syncDeployment()。",
           "sources": [
+            {
+              "path": "cmd/kube-controller-manager/app/apps.go",
+              "line": 154,
+              "endLine": 160
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 135,
+              "endLine": 162
+            },
             {
               "path": "pkg/controller/deployment/deployment_controller.go",
               "line": 189,
@@ -2397,12 +2460,8 @@ export const sourceCases = [
             },
             {
               "path": "pkg/controller/deployment/deployment_controller.go",
-              "line": 508,
-              "endLine": 519
-            },
-            {
-              "path": "pkg/controller/deployment/deployment_controller.go",
-              "line": 596
+              "line": 414,
+              "endLine": 417
             }
           ]
         }
@@ -2427,26 +2486,41 @@ export const sourceCases = [
           ]
         },
         {
-          "heading": "调度绑定脱离 schedulingCycle 同步热路径",
+          "heading": "调度绑定异步发往 API Server pods/binding，而非 DeploymentController",
           "paragraphs": [
-            "ScheduleOne() 在同步 schedulingCycle() 内先假定节点（assume），随后启动 go sched.runBindingCycle() 异步绑定（schedule_one.go:136-143），从而避免 API 绑定延迟阻塞下一个 Pod 的筛选与打分。"
+            "ScheduleOne() 在同步 schedulingCycle() 内先假定节点（assume），随后启动 go sched.runBindingCycle()（schedule_one.go:136-143）。DefaultBinder.Bind() 通过 APICacher().BindPod 或 util.BindPod 发送 POST pods/{name}/binding 到 API Server 的 BindingREST.Create()，直接经 GuaranteedUpdate() 更新 etcd3。DeploymentController 的 podInformer 仅为 Recreate Deployment 注册 DeleteFunc。"
           ],
           "sources": [
             {
               "path": "pkg/scheduler/schedule_one.go",
               "line": 136,
               "endLine": 143
+            },
+            {
+              "path": "pkg/scheduler/framework/plugins/defaultbinder/default_binder.go",
+              "line": 52,
+              "endLine": 76
+            },
+            {
+              "path": "pkg/registry/core/pod/storage/storage.go",
+              "line": 189,
+              "endLine": 266
+            },
+            {
+              "path": "pkg/controller/deployment/deployment_controller.go",
+              "line": 158,
+              "endLine": 162
             }
           ]
         }
       ],
       "limits": [
         "本文是独立静态源码分析，不代表 CNCF 或 Kubernetes 维护者背书；结论仅限 kubernetes/kubernetes 固定提交 8bee682f9af5b0dfe47a353d6256d6b6231cf65d。",
-        "6 条证据覆盖 apiserver createHandler、Mutating/Validating Webhook 分发器、generic registry Store.Create、etcd3 Create/Watch、kube-scheduler ScheduleOne 与 DeploymentController；kubelet 运行时、CRI/CNI 插件、etcd Raft 内部与 CRD 转换 Webhook 不在本轮范围内。",
+        "6 条证据覆盖 apiserver createHandler、Mutating/Validating Webhook 分发器、generic registry Store.Create、etcd3 Create/Watch、kube-scheduler ScheduleOne 与 DefaultBinder → pods/binding（BindingREST）及 DeploymentController；kubelet 运行时、CRI/CNI 插件、etcd Raft 内部与 CRD 转换 Webhook 不在本轮范围内。",
         "静态源码核对不能证明集群调度吞吐、API Server P99 延迟或 Webhook 超时率。",
-        "实际集群行为取决于 Webhook FailurePolicy、准入插件顺序、调度 Profile 与控制器 worker 并发数。"
+        "实际集群行为取决于 Webhook FailurePolicy、准入插件顺序、调度 Profile、APICacher/SchedulerAsyncAPICalls 开关与控制器 worker 并发数。"
       ],
-      "starterPrompt": "只审查 kubernetes/kubernetes 固定提交 8bee682f9af5b0dfe47a353d6256d6b6231cf65d。追踪 staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go（createHandler、AttributesRecord）、admission/chain.go（Admit、Validate）、webhook/mutating/dispatcher.go（IfNeeded 重入）、webhook/validating/dispatcher.go（WaitGroup 并发扇出）、registry/generic/registry/store.go（Store.Create）、storage/etcd3/store.go（拒绝非零 resourceVersion、Watch）、pkg/scheduler/scheduler.go 与 schedule_one.go（同步 schedulingCycle + 异步 runBindingCycle），以及 pkg/controller/deployment/deployment_controller.go（WaitForNamedCacheSyncWithContext、processNextWorkItem、syncDeployment）。"
+      "starterPrompt": "只审查 kubernetes/kubernetes 固定提交 8bee682f9af5b0dfe47a353d6256d6b6231cf65d。追踪 staging/src/k8s.io/apiserver/pkg/endpoints/handlers/create.go（createHandler、CreateNamedResource）、admission/chain.go（Admit、Validate）、webhook/mutating/dispatcher.go（IfNeeded 重入）、webhook/validating/dispatcher.go（WaitGroup 并发扇出）、registry/generic/registry/store.go（Store.Create）、storage/etcd3/store.go（Create、GuaranteedUpdate、Watch）、pkg/scheduler/schedule_one.go（schedulingCycle、runBindingCycle）、defaultbinder/default_binder.go（APICacher.BindPod 与 util.BindPod）、client-go pod_expansion.go（POST pods/{name}/binding）、pkg/registry/core/rest/storage_core.go（pods/binding）、pkg/registry/core/pod/storage/storage.go（BindingREST.Create、setPodNodeAndMetadata），以及 pkg/controller/deployment/deployment_controller.go（podInformer DeleteFunc、WaitForNamedCacheSyncWithContext、syncDeployment）。"
     }
   },
   {

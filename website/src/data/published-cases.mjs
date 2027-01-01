@@ -193,7 +193,7 @@ export const PUBLISHED_CASES = [
     render: 'architecture',
     input: 'cases/kubernetes-apiserver-scheduler-controller.architecture.json',
     title: 'Kubernetes: Admission, Scheduler & Controller Loop',
-    description: "Explore Kubernetes's serial mutating vs parallel validating webhooks, etcd3 Create/Watch, async ScheduleOne binding, and DeploymentController at pinned commit 8bee682.",
+    description: "Explore Kubernetes's serial mutating vs parallel validating webhooks, etcd3 Create/Watch, async pods/binding, and DeploymentController at 8bee682.",
     lang: 'en',
   },
   {
