@@ -111,11 +111,12 @@ const COPY = {
     statsPrefix: 'Rendered with native Archify',
     reportTitle: 'Conversion report',
     reportClean: 'Clean conversion',
+    reportChanges: 'Changes or omissions',
     reportNotes: (n) => `${n} ${n === 1 ? 'note' : 'notes'}`,
     reportPreserved: 'Preserved topology',
     reportDirections: 'Transformed directions',
     reportUndirected: (n) => `${n} undirected link${n === 1 ? '' : 's'} rendered with directional flow arrows`,
-    reportShortened: 'Shortened labels (full text saved in JSON detail)',
+    reportShortened: 'Shortened labels (full text shown in report below)',
     reportDisambiguated: 'disambiguated',
     reportOmitted: 'Omitted annotations',
     reportUnsupported: 'Unsupported syntax skipped',
@@ -180,11 +181,12 @@ const COPY = {
     statsPrefix: '已由原生 Archify 渲染',
     reportTitle: '转换报告',
     reportClean: '无损转换',
+    reportChanges: '有调整或遗漏',
     reportNotes: (n) => `${n} 条提示`,
     reportPreserved: '保留拓扑统计',
     reportDirections: '方向转换',
     reportUndirected: (n) => `${n} 条无向连线已按工作流有向箭头渲染`,
-    reportShortened: '已精简标签（完整原文已写入 JSON detail 字段）',
+    reportShortened: '已精简标签（完整原文见下方报告）',
     reportDisambiguated: '已消歧',
     reportOmitted: '已忽略注解/指令',
     reportUnsupported: '已跳过不支持语法',
@@ -567,7 +569,7 @@ function mountEditor(root) {
         el('span', { text: `${t.statsPrefix} (${result.parsed.diagramType}): ${statsSummary}` }),
         el('span', {
           className: `me-report-badge${report?.isLossy ? ' me-report-badge--warn' : ''}`,
-          text: `${t.reportTitle}: ${reportNoteCount > 0 ? t.reportNotes(reportNoteCount) : t.reportClean}`,
+          text: `${t.reportTitle}: ${reportNoteCount > 0 ? t.reportNotes(reportNoteCount) : (report?.isLossy ? t.reportChanges : t.reportClean)}`,
         }),
       ]);
 
@@ -876,10 +878,7 @@ function mountEditor(root) {
 
     if (result.ok && result.parsed.report) {
       const r = result.parsed.report;
-      const hasMaterialLoss = r.shortenedLabels.length > 0
-        || r.omittedAnnotations.length > 0
-        || r.unsupportedSyntax.length > 0
-        || r.undirectedEdges > 0;
+      const hasMaterialLoss = Boolean(r.isLossy);
       if (hasMaterialLoss) reportOpen = true;
     }
 
@@ -967,12 +966,15 @@ function mountEditor(root) {
       parts.push(lang === 'zh' ? `${r.undirectedEdges} 条无向连线转为有向箭头` : `${r.undirectedEdges} undirected link(s) converted to directional arrows`);
     }
     if (r?.omittedAnnotations?.length) {
-      parts.push(lang === 'zh' ? `${r.omittedAnnotations.length} 条注解已忽略` : `${r.omittedAnnotations.length} omitted annotation(s)`);
+      parts.push(lang === 'zh' ? `${r.omittedAnnotations.length} 项已忽略或扁平化` : `${r.omittedAnnotations.length} omitted/flattened item(s)`);
     }
     if (r?.unsupportedSyntax?.length) {
-      parts.push(lang === 'zh' ? `${r.unsupportedSyntax.length} 行语法已跳过` : `${r.unsupportedSyntax.length} skipped line(s)`);
+      parts.push(lang === 'zh' ? `${r.unsupportedSyntax.length} 处不支持或结构问题` : `${r.unsupportedSyntax.length} unsupported/structural issue(s)`);
     }
-    if (!parts.length) return true;
+    if (!parts.length && !r?.isLossy) return true;
+    if (!parts.length) {
+      parts.push(lang === 'zh' ? '存在结构或语义调整' : 'structural or semantic adjustments');
+    }
     return window.confirm(t.lossyExportConfirm(parts.join(', ')));
   }
 

@@ -119,6 +119,80 @@ test('real Chrome: mermaid editor renders visible, properly scaled SVGs across p
         await settled();
         assert.equal((await inspectSvg()).zoomText, beforeZoom.zoomText, 'Fit restores fitted zoom');
       }
+
+      if (!scenario.mobile) {
+        // Verify observable lossy report badge, reportShortened copy, and export confirm gating in en & zh.
+        const lossySource = [
+          'sequenceDiagram',
+          '  critical when total active pending requests >= 100',
+          '    A->>B: shed',
+          '  option when total active pending requests < 3',
+          '    A->>B: admit',
+          '  end',
+        ].join('\n');
+        await evaluate(`(() => {
+          const ta = document.querySelector('.me-textarea');
+          ta.value = ${JSON.stringify(lossySource)};
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        await settled();
+
+        const lossyReport = await evaluate(`(() => {
+          const details = document.querySelector('.me-report');
+          const badge = document.querySelector('.me-report-badge');
+          const bodyText = document.querySelector('.me-report-body')?.textContent || '';
+          let confirmMsg = null;
+          const origConfirm = window.confirm;
+          window.confirm = (msg) => { confirmMsg = String(msg); return false; };
+          try {
+            document.querySelector('.me-pill-btn--primary')?.click();
+          } finally {
+            window.confirm = origConfirm;
+          }
+          return {
+            open: Boolean(details?.open),
+            hasWarn: Boolean(badge?.classList.contains('me-report-badge--warn')),
+            badgeText: badge?.textContent?.trim() || '',
+            bodyText,
+            confirmMsg,
+          };
+        })()`);
+        assert.equal(lossyReport.open, true, `${scenarioLabel}: lossy report auto-opens`);
+        assert.equal(lossyReport.hasWarn, true, `${scenarioLabel}: lossy badge has warn class`);
+        assert.doesNotMatch(lossyReport.badgeText, /Clean conversion|无损转换/, `${scenarioLabel}: lossy badge never says clean`);
+        assert.doesNotMatch(lossyReport.bodyText, /full text saved in JSON detail|完整原文已写入 JSON detail 字段/i, `${scenarioLabel}: shortened-label copy omits false JSON detail promise`);
+        assert.ok(lossyReport.confirmMsg, `${scenarioLabel}: Download SVG triggers confirm dialog on lossy conversion`);
+        assert.match(lossyReport.confirmMsg, scenario.lang === 'zh' ? /标签已精简/ : /shortened label/, `${scenarioLabel}: confirm message mentions shortened labels`);
+
+        // Verify omitted empty long branch reports only 1 warning (no stale shortened-label warning).
+        const emptyBranchSource = [
+          'sequenceDiagram',
+          '  A->>B: ping',
+          '  alt very long empty branch condition that exceeds thirty two characters',
+          '  else fallback',
+          '    B-->>A: pong',
+          '  end',
+        ].join('\n');
+        await evaluate(`(() => {
+          const ta = document.querySelector('.me-textarea');
+          ta.value = ${JSON.stringify(emptyBranchSource)};
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await new Promise((resolve) => setTimeout(resolve, 260));
+        await settled();
+
+        const emptyReport = await evaluate(`(() => {
+          const badge = document.querySelector('.me-report-badge');
+          const bodyText = document.querySelector('.me-report-body')?.textContent || '';
+          return {
+            badgeText: badge?.textContent?.trim() || '',
+            bodyText,
+          };
+        })()`);
+        assert.match(emptyReport.badgeText, scenario.lang === 'zh' ? /1 条提示/ : /1 note\b/, `${scenarioLabel}: empty branch reports exactly 1 warning`);
+        assert.doesNotMatch(emptyReport.bodyText, /shortened/i, `${scenarioLabel}: empty branch emits no stale shortened-label warning`);
+      }
     }
   } finally {
     if (browser) await browser.close();

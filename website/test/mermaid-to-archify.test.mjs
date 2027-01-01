@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
 import { renderSequence } from '../../archify/renderers/sequence/render-sequence.mjs';
+import { assembleEditableHtml } from '../src/lib/mermaid-editable-html.mjs';
 import { compileErd } from '../../archify/renderers/erd/render-erd.mjs';
 import { compileTimeline } from '../../archify/renderers/timeline/render-timeline.mjs';
 import {
@@ -1351,4 +1352,385 @@ test('regression: classDiagram deduplicates attributes and converts interface re
 
   const html = renderClassViaCli(res.diagram);
   assert.match(html, /<svg\b/);
+});
+
+function parseRenderedSegmentLabels(svg) {
+  return [...svg.matchAll(/<g data-graph-role="segment-label" data-segment-id="(\d+)"[^>]*>([\s\S]*?)<\/g>/g)].map((m) => {
+    const rectTag = m[2].match(/<rect\b[^>]*>/)?.[0] || '';
+    const x = Number(rectTag.match(/\bx="([^"]+)"/)?.[1]);
+    const y = Number(rectTag.match(/\by="([^"]+)"/)?.[1]);
+    const width = Number(rectTag.match(/\bwidth="([^"]+)"/)?.[1]);
+    const height = Number(rectTag.match(/\bheight="([^"]+)"/)?.[1]);
+    const text = m[2].match(/<text[^>]*>([^<]+)<\/text>/)?.[1] || '';
+    return { id: Number(m[1]), x, y, width, height, text };
+  });
+}
+
+test('sequenceDiagram preserves par/and vs alt/else semantics across IR, SVG, and editable HTML', () => {
+  const templateHtml = fs.readFileSync(path.join(REPO_ROOT, 'archify', 'assets', 'template.html'), 'utf8');
+  const buildInput = (openKw, midKw) => `sequenceDiagram
+  participant S as 通知服务
+  participant A as 手机端
+  participant B as 网页端
+  ${openKw} 手机端
+    S->>A: 推送新消息
+  ${midKw} 网页端
+    S->>B: 推送新消息
+  end`;
+
+  const parRes = parseMermaidToArchify(buildInput('par', 'and'), { title: 'Notify PAR' });
+  const altRes = parseMermaidToArchify(buildInput('alt', 'else'), { title: 'Notify ALT' });
+  assert.equal(parRes.ok, true);
+  assert.equal(altRes.ok, true);
+
+  assert.deepEqual(parRes.diagram.segments.map((s) => s.label), ['PAR: 手机端', 'AND: 网页端']);
+  assert.deepEqual(altRes.diagram.segments.map((s) => s.label), ['ALT: 手机端', 'ELSE: 网页端']);
+  assert.deepEqual(
+    parRes.diagram.messages.map((m) => [m.from, m.to, m.label]),
+    [['S', 'A', '推送新消息'], ['S', 'B', '推送新消息']],
+  );
+  assert.deepEqual(
+    altRes.diagram.messages.map((m) => [m.from, m.to, m.label]),
+    [['S', 'A', '推送新消息'], ['S', 'B', '推送新消息']],
+  );
+
+  const parSvg = renderSequence(parRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const altSvg = renderSequence(altRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.deepEqual(parseRenderedSegmentLabels(parSvg).map((s) => s.text), ['PAR: 手机端', 'AND: 网页端']);
+  assert.deepEqual(parseRenderedSegmentLabels(altSvg).map((s) => s.text), ['ALT: 手机端', 'ELSE: 网页端']);
+  assert.notEqual(parSvg, altSvg);
+
+  const parHtml = assembleEditableHtml({
+    templateHtml, svg: parSvg, diagram: parRes.diagram, diagramType: 'sequence',
+    title: 'Notify PAR', theme: 'light', preset: 'signal-flow', locale: 'zh', preview: false,
+  });
+  const altHtml = assembleEditableHtml({
+    templateHtml, svg: altSvg, diagram: altRes.diagram, diagramType: 'sequence',
+    title: 'Notify ALT', theme: 'light', preset: 'signal-flow', locale: 'zh', preview: false,
+  });
+  assert.match(parHtml, /PAR: 手机端/);
+  assert.match(parHtml, /AND: 网页端/);
+  assert.match(altHtml, /ALT: 手机端/);
+  assert.match(altHtml, /ELSE: 网页端/);
+  assert.notEqual(parHtml, altHtml);
+
+  // Renamed participants + English labels.
+  const enPar = parseMermaidToArchify(`sequenceDiagram
+    participant Gateway as API Gateway
+    participant iOS as Mobile Push
+    participant Browser as Web Client
+    par Mobile push
+      Gateway->>iOS: send
+    and Web socket
+      Gateway->>Browser: emit
+    end`);
+  const enAlt = parseMermaidToArchify(`sequenceDiagram
+    participant Gateway as API Gateway
+    participant iOS as Mobile Push
+    participant Browser as Web Client
+    alt Mobile push
+      Gateway->>iOS: send
+    else Web socket
+      Gateway->>Browser: emit
+    end`);
+  assert.deepEqual(enPar.diagram.segments.map((s) => s.label), ['PAR: Mobile push', 'AND: Web socket']);
+  assert.deepEqual(enAlt.diagram.segments.map((s) => s.label), ['ALT: Mobile push', 'ELSE: Web socket']);
+});
+
+test('sequenceDiagram covers all control keywords, unlabeled/duplicate forms, and rect color omission', () => {
+  const input = `sequenceDiagram
+    participant A as Client
+    participant B as Server
+    alt cache miss
+      A->>B: fetch
+    else cache hit
+      B-->>A: return
+    end
+    par PAR
+      A->>B: notify
+    and
+      A->>B: audit
+    end
+    opt has token
+      A->>B: attach
+    end
+    loop retry 3x
+      A->>B: ping
+    end
+    critical charge
+      A->>B: debit
+    option timeout
+      A->>B: rollback
+    end
+    break fatal
+      B--xA: abort
+    end
+    rect rgb(240, 240, 240)
+      A->>B: highlight
+    end
+    rect Payment Zone
+      A->>B: settle
+    end`;
+  const res = parseMermaidToArchify(input);
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.diagram.segments.map((s) => s.label), [
+    'ALT: cache miss',
+    'ELSE: cache hit',
+    'PAR',
+    'AND',
+    'OPT: has token',
+    'LOOP: retry 3x',
+    'CRITICAL: charge',
+    'OPTION: timeout',
+    'BREAK: fatal',
+    'RECT',
+    'RECT: Payment Zone',
+  ]);
+  assert.equal(res.report.isLossy, true);
+  assert.equal(res.report.omittedAnnotations.filter((a) => a.kind === 'rect-color').length, 1);
+  assert.ok(res.warnings.some((w) => /rect/i.test(w) && /color/i.test(w)));
+  const svg = renderSequence(res.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.match(svg, /<svg\b/);
+});
+
+test('sequenceDiagram preserves 32-char caption budget before OP prefix and disambiguates colliding block labels', () => {
+  // 32-char caption with CRITICAL: prefix must NOT be truncated or reported as shortened.
+  const exact32 = 'x'.repeat(32);
+  const exactRes = parseMermaidToArchify(`sequenceDiagram
+    A->>B: start
+    critical ${exact32}
+      A->>B: charge
+    end`);
+  assert.equal(exactRes.ok, true);
+  assert.equal(exactRes.diagram.segments[0].label, `CRITICAL: ${exact32}`);
+  assert.equal(exactRes.report.shortenedLabels.length, 0);
+  const exactSvg = renderSequence(exactRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.deepEqual(parseRenderedSegmentLabels(exactSvg).map((s) => s.text), [`CRITICAL: ${exact32}`]);
+
+  // Trailing comparators (>= 100 vs < 3) must remain distinct on canvas and synced in report.
+  const cmpRes = parseMermaidToArchify(`sequenceDiagram
+    critical when total active pending requests >= 100
+      A->>B: shed
+    option when total active pending requests < 3
+      A->>B: admit
+    end`);
+  assert.equal(cmpRes.ok, true);
+  const [cmp0, cmp1] = cmpRes.diagram.segments.map((s) => s.label);
+  assert.notEqual(cmp0, cmp1);
+  assert.match(cmp0, />= 100/);
+  assert.match(cmp1, /< 3/);
+  assert.equal(cmpRes.report.isLossy, true);
+  assert.equal(cmpRes.report.shortenedLabels.length, 2);
+  assert.deepEqual(
+    cmpRes.report.shortenedLabels.map((e) => e.displayed),
+    cmpRes.diagram.segments.map((s) => s.label),
+  );
+  assert.ok(cmpRes.report.shortenedLabels.every((e) => e.disambiguated === true));
+  assert.ok(cmpRes.warnings.every((w) => !w.includes('details &')));
+  assert.ok(cmpRes.warnings.some((w) => w.includes('Conversion Report')));
+
+  // Identical-prefix different-suffix long labels under same operator.
+  const prefixRes = parseMermaidToArchify(`sequenceDiagram
+    par payment verification flow status check approved
+      A->>B: ok
+    and payment verification flow status check declined
+      A->>B: fail
+    end`);
+  assert.equal(prefixRes.ok, true);
+  assert.notEqual(prefixRes.diagram.segments[0].label, prefixRes.diagram.segments[1].label);
+  assert.match(prefixRes.diagram.segments[0].label, /approved/);
+  assert.match(prefixRes.diagram.segments[1].label, /declined/);
+  assert.deepEqual(
+    prefixRes.report.shortenedLabels.map((e) => e.displayed),
+    prefixRes.diagram.segments.map((s) => s.label),
+  );
+});
+
+test('sequenceDiagram keeps block headers clear of preceding messages and wide secondary branch labels above arrows', () => {
+  // Normal message immediately before loop.
+  const normalRes = parseMermaidToArchify(`sequenceDiagram
+    C->>S: attempt = 1
+    loop retry 3x
+      S->>C: retry
+    end`);
+  assert.equal(normalRes.ok, true);
+  const normalSvg = renderSequence(normalRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const normalSeg = parseRenderedSegmentLabels(normalSvg)[0];
+  assert.ok(normalSeg, 'expected rendered loop segment label');
+  assert.ok(
+    normalSeg.y > normalRes.diagram.messages[0].y,
+    `expected loop label y (${normalSeg.y}) > preceding message y (${normalRes.diagram.messages[0].y})`,
+  );
+
+  // Self-call message immediately before loop (loop height is 42px).
+  const selfRes = parseMermaidToArchify(`sequenceDiagram
+    C->>C: attempt = 1
+    loop retry 3x
+      C->>S: retry
+    end`);
+  assert.equal(selfRes.ok, true);
+  const selfSvg = renderSequence(selfRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const selfSeg = parseRenderedSegmentLabels(selfSvg)[0];
+  const selfBottom = selfRes.diagram.messages[0].y + 42;
+  assert.ok(selfSeg, 'expected rendered loop segment label after self-call');
+  assert.ok(
+    selfSeg.y > selfBottom,
+    `expected loop label y (${selfSeg.y}) > preceding self-call route bottom (${selfBottom})`,
+  );
+
+  // Wide secondary branch label must sit ABOVE its branch's first message arrow.
+  const wideRes = parseMermaidToArchify(`sequenceDiagram
+    participant S as 通知服务
+    participant A as 手机端
+    participant B as 网页端
+    par 异常路径：先发离线推送至设备 A
+      S->>A: 推送消息 A
+    and 正常路径：推送到活跃终端设备 B
+      S->>B: 推送消息 B
+    end`);
+  assert.equal(wideRes.ok, true);
+  const wideSvg = renderSequence(wideRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const wideSegs = parseRenderedSegmentLabels(wideSvg);
+  assert.equal(wideSegs.length, 2);
+  assert.ok(
+    wideSegs[1].y + wideSegs[1].height <= wideRes.diagram.messages[1].y,
+    `expected branch 2 label bottom (${wideSegs[1].y + wideSegs[1].height}) <= message 2 y (${wideRes.diagram.messages[1].y})`,
+  );
+
+  // Ordinary sequence diagram without blocks keeps unchanged y coordinates.
+  const plain = parseMermaidToArchify(`sequenceDiagram
+    A->>B: one
+    B-->>A: two
+    A->>B: three`);
+  assert.equal(plain.ok, true);
+  assert.deepEqual(plain.diagram.messages.map((m) => m.y), [186, 230, 274]);
+
+  // Consecutive sibling blocks (cross-op long titles) keep wide header labels above their first message arrow.
+  const siblingRes = parseMermaidToArchify(`sequenceDiagram
+    alt payment verification flow status check approved
+      A->>B: ok
+    end
+    par payment verification flow status check declined
+      A->>B: fail
+    end`);
+  assert.equal(siblingRes.ok, true);
+  const siblingSvg = renderSequence(siblingRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const siblingSegs = parseRenderedSegmentLabels(siblingSvg);
+  assert.equal(siblingSegs.length, 2);
+  assert.ok(
+    siblingSegs[1].y + siblingSegs[1].height <= siblingRes.diagram.messages[1].y,
+    `expected sibling PAR label bottom (${siblingSegs[1].y + siblingSegs[1].height}) <= fail message y (${siblingRes.diagram.messages[1].y})`,
+  );
+
+  // Consecutive rect blocks (color-omitted hsla followed by labeled Payment Zone) keep header above first arrow.
+  const rectSeqRes = parseMermaidToArchify(`sequenceDiagram
+    rect rgb(240, 240, 240)
+      A->>B: rgb
+    end
+    rect rgba(20, 40, 60, 0.2)
+      A->>B: rgba
+    end
+    rect hsla(120, 50%, 50%, 0.1)
+      A->>B: hsla
+    end
+    rect Payment Zone
+      A->>B: zone
+    end`);
+  assert.equal(rectSeqRes.ok, true);
+  const rectSeqSvg = renderSequence(rectSeqRes.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const rectSeqSegs = parseRenderedSegmentLabels(rectSeqSvg);
+  assert.equal(rectSeqSegs.length, 4);
+  assert.ok(
+    rectSeqSegs[3].y + rectSeqSegs[3].height <= rectSeqRes.diagram.messages[3].y,
+    `expected Payment Zone label bottom (${rectSeqSegs[3].y + rectSeqSegs[3].height}) <= zone message y (${rectSeqRes.diagram.messages[3].y})`,
+  );
+
+  // oauth2-sequence preset stays clean with ALT:/ELSE: labels above their branch arrows.
+  const oauth = parseMermaidToArchify(MERMAID_PRESETS.find((p) => p.id === 'oauth2-sequence').code, { title: 'OAuth 2.0' });
+  assert.equal(oauth.ok, true);
+  assert.deepEqual(oauth.diagram.segments.map((s) => s.label), ['ALT: Valid access token', 'ELSE: Token expired']);
+  const oauthSvg = renderSequence(oauth.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  const oauthSegs = parseRenderedSegmentLabels(oauthSvg);
+  assert.equal(oauthSegs.length, 2);
+  assert.ok(oauthSegs[0].y > oauth.diagram.messages[8].y);
+  assert.ok(oauthSegs[1].y + oauthSegs[1].height <= oauth.diagram.messages[11].y);
+});
+
+test('sequenceDiagram honestly reports nested block flattening and malformed/empty/unclosed control blocks', () => {
+  // Nested block still emits staggered segments and reports hierarchy flattening as lossy.
+  const nested = parseMermaidToArchify(`sequenceDiagram
+    alt outer
+      par inner
+        A->>B: tick
+      end
+    end`);
+  assert.equal(nested.ok, true);
+  assert.equal(nested.diagram.segments.length, 2);
+  assert.equal(nested.report.isLossy, true);
+  assert.equal(nested.report.omittedAnnotations.filter((a) => a.kind === 'nested-block').length, 1);
+  assert.ok(nested.warnings.some((w) => /nested/i.test(w) && /flatten/i.test(w)));
+
+  // Empty branch with long (>32 char) caption is dropped and must NOT leave stale shortenedLabels or warnings.
+  const empty = parseMermaidToArchify(`sequenceDiagram
+    A->>B: ping
+    alt very long empty branch condition that exceeds thirty two characters
+    else fallback
+      B-->>A: pong
+    end`);
+  assert.equal(empty.ok, true);
+  assert.equal(empty.report.isLossy, true);
+  assert.ok(empty.report.unsupportedSyntax.some((e) => /empty/i.test(e.reason)));
+  assert.equal(empty.report.shortenedLabels.filter((e) => e.kind === 'block').length, 0);
+  assert.equal(empty.warnings.some((w) => /shortened/i.test(w)), false);
+
+  // Mismatched else inside par.
+  const mismatch = parseMermaidToArchify(`sequenceDiagram
+    par first
+      A->>B: one
+    else wrong
+      A->>B: two
+    end`);
+  assert.equal(mismatch.ok, true);
+  assert.equal(mismatch.report.isLossy, true);
+  assert.ok(mismatch.report.unsupportedSyntax.some((e) => /mismatched/i.test(e.reason)));
+
+  // Orphan end.
+  const orphan = parseMermaidToArchify(`sequenceDiagram
+    A->>B: one
+    end`);
+  assert.equal(orphan.ok, true);
+  assert.equal(orphan.report.isLossy, true);
+  assert.ok(orphan.report.unsupportedSyntax.some((e) => /orphan/i.test(e.reason)));
+
+  // Unclosed opt.
+  const unclosed = parseMermaidToArchify(`sequenceDiagram
+    A->>B: one
+    opt pending
+      A->>B: two`);
+  assert.equal(unclosed.ok, true);
+  assert.equal(unclosed.report.isLossy, true);
+  assert.ok(unclosed.report.unsupportedSyntax.some((e) => /unclosed/i.test(e.reason)));
+
+  // Unclosed secondary branch with long (>32 char) caption must NOT emit stale shortened-label warning.
+  const unclosedMid = parseMermaidToArchify(`sequenceDiagram
+    alt ok
+      A->>B: one
+    else very long unclosed secondary branch condition exceeding thirty two chars
+      A->>B: two`);
+  assert.equal(unclosedMid.ok, true);
+  assert.equal(unclosedMid.report.isLossy, true);
+  assert.ok(unclosedMid.report.unsupportedSyntax.some((e) => /unclosed/i.test(e.reason)));
+  assert.equal(unclosedMid.report.shortenedLabels.filter((e) => e.kind === 'block').length, 0);
+  assert.equal(unclosedMid.warnings.some((w) => /shortened/i.test(w)), false);
+
+  // Empty non-color rect block with long (>32 char) caption must NOT flush a stale shortened-label warning.
+  const emptyRect = parseMermaidToArchify(`sequenceDiagram
+    A->>B: ping
+    rect payment settlement zone with extra descriptive text exceeding thirty two chars
+    end`);
+  assert.equal(emptyRect.ok, true);
+  assert.equal(emptyRect.report.isLossy, true);
+  assert.ok(emptyRect.report.unsupportedSyntax.some((e) => /empty/i.test(e.reason)));
+  assert.equal(emptyRect.report.shortenedLabels.filter((e) => e.kind === 'block').length, 0);
+  assert.equal(emptyRect.warnings.some((w) => /shortened/i.test(w)), false);
 });
