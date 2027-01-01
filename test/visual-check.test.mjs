@@ -582,6 +582,53 @@ test('headless Chrome args use the basic password store so Linux launches skip t
   assert.ok(args.includes('--password-store=basic'));
 });
 
+test('headless Chrome args use --use-mock-keychain only on macOS while preserving existing launch flags', () => {
+  const profileRoot = path.join(tmp, 'chrome-profile');
+  const darwinArgs = chromeVisualBrowserArgs(profileRoot, { env: {}, getuid: () => 1001, platform: 'darwin' });
+  const linuxArgs = chromeVisualBrowserArgs(profileRoot, { env: {}, getuid: () => 1001, platform: 'linux' });
+  const win32Args = chromeVisualBrowserArgs(profileRoot, { env: {}, getuid: () => 1001, platform: 'win32' });
+
+  assert.equal(darwinArgs.includes('--use-mock-keychain'), true);
+  assert.equal(linuxArgs.includes('--use-mock-keychain'), false);
+  assert.equal(win32Args.includes('--use-mock-keychain'), false);
+  assert.deepEqual(linuxArgs, win32Args);
+
+  for (const args of [darwinArgs, linuxArgs, win32Args]) {
+    assert.ok(args.includes('--headless=new'));
+    assert.ok(args.includes('--password-store=basic'));
+    assert.ok(args.includes('--disable-features=AutofillAiWalletPrivatePasses'));
+    assert.ok(args.includes(`--user-data-dir=${profileRoot}`));
+    assert.equal(args.includes('--no-sandbox'), false);
+  }
+});
+
+test('ChromeVisualBrowser forwards the target platform when constructing headless Chrome args', async () => {
+  for (const [platform, expectMockKeychain] of [['darwin', true], ['linux', false], ['win32', false]]) {
+    const child = fakeChromeChild();
+    let launchedArgs;
+    const browser = new ChromeVisualBrowser('/fake/chrome', {
+      platform,
+      env: {},
+      getuid: () => 1001,
+      spawnImpl: (_executable, args) => {
+        launchedArgs = args;
+        return child;
+      },
+    });
+    const attached = browser.sessionPromise.catch(() => {});
+    try {
+      assert.equal(launchedArgs.includes('--use-mock-keychain'), expectMockKeychain, platform);
+      assert.ok(launchedArgs.includes('--headless=new'), platform);
+      assert.ok(launchedArgs.includes(`--user-data-dir=${browser.profileRoot}`), platform);
+      assert.equal(launchedArgs.includes('--no-sandbox'), false, platform);
+    } finally {
+      await browser.close();
+      await attached;
+    }
+    assert.equal(fs.existsSync(browser.profileRoot), false);
+  }
+});
+
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
   const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   let launches = 0;
@@ -651,7 +698,7 @@ test('Windows browser launch removes only the standalone inherited app-health la
         Object.entries(env).filter(([name]) => name !== key),
       ));
       assert.equal(env[key], layer, 'the parent environment is untouched');
-      assert.deepEqual(launched.args, chromeVisualBrowserArgs(browser.profileRoot, { env, getuid: null }));
+      assert.deepEqual(launched.args, chromeVisualBrowserArgs(browser.profileRoot, { env, getuid: null, platform: 'win32' }));
       assert.ok(launched.args.includes('--remote-debugging-pipe'));
       assert.ok(launched.args.includes(`--user-data-dir=${browser.profileRoot}`));
       assert.equal(launched.args.includes('--no-sandbox'), false);

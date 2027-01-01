@@ -401,6 +401,7 @@ class DaemonCdp extends Cdp {
 export function chromeVisualBrowserArgs(profileRoot, {
   env = process.env,
   getuid = typeof process.getuid === 'function' ? () => process.getuid() : null,
+  platform = process.platform,
 } = {}) {
   const args = [
     '--headless=new',
@@ -425,6 +426,9 @@ export function chromeVisualBrowserArgs(profileRoot, {
     // locked keyring shows an unlock prompt even for headless runs, and the
     // temporary profile stores no secrets.
     '--password-store=basic',
+    // Avoid macOS Keychain prompts on fresh temporary profiles; Chromium's
+    // --password-store=basic flag does not cover the macOS Keychain backend.
+    ...(platform === 'darwin' ? ['--use-mock-keychain'] : []),
     '--force-device-scale-factor=1',
     `--user-data-dir=${profileRoot}`,
     'about:blank',
@@ -583,7 +587,7 @@ export class ChromeVisualBrowser {
   }
 
   #startChrome(chromePath, { platform, env, getuid, spawnImpl }) {
-    const args = chromeVisualBrowserArgs(this.profileRoot, { env, getuid });
+    const args = chromeVisualBrowserArgs(this.profileRoot, { env, getuid, platform });
     this.child = spawnImpl(chromePath, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
       env: browserEnvironment(env, platform),
