@@ -1240,6 +1240,7 @@ export function createPlacementPasses({
       baseline.spans.spans[i].bends === 0 && beforeDirect.routes[i].points.length > 2).map(route => route.relation));
     const scoreFor = ({ crossings, avoidable, bends, spans }) => [crossings.length, avoidable, bends, spans.length];
     current = { ...current, ...baseline };
+    const scores = new Map();
     for (let step = 0; step < denseCrossingPassLimit && current.crossings.length; step++) {
       let best;
       let score = scoreFor(current);
@@ -1253,6 +1254,9 @@ export function createPlacementPasses({
         const boxes = refitBoxesToMargin(moved, boundsFor(moved));
         const bounds = boundsFor(boxes);
         const minBox = minimumFinalViewBox(boxes, bounds);
+        // These passes only move cards. A repeated layout must still beat the current score.
+        const key = [...boxes.values()].map(b => [b.x, b.y, b.cx, b.cy]).join(';');
+        if (scores.has(key) && !betterScore(scores.get(key), score)) continue;
         const maxPossibleWidthLimit = maxWidth + (minBox.area <= baseline.area * uncrossedAreaGrowthLimit ? uncrossedWidthAllowance : 0);
         if (minBox.width > maxPossibleWidthLimit) continue;
         if (compositionImbalance({ boxes, routes: initial.routes, titles: initial.titles, viewBox: [minBox.width, minBox.height] }).sunkenRoots
@@ -1270,6 +1274,7 @@ export function createPlacementPasses({
         if (!proposal) continue;
         const { next, crossings, budget, spans, avoidable, area, imbalance, isValid } = proposal;
         const nextScore = scoreFor(proposal);
+        scores.set(key, nextScore);
         const widthLimit = maxWidth + (!crossings.length && area <= baseline.area * uncrossedAreaGrowthLimit ? uncrossedWidthAllowance : 0);
         if ((step === 0 && crossings.length >= pairs.length)
             || (compactedSink && crossings.length >= current.crossings.length) || next.viewBox[0] > widthLimit
