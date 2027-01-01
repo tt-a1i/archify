@@ -75,6 +75,34 @@ test('auto-discovered macOS desktop Chrome preserves Codex sandbox guard with or
   }
 });
 
+test('daemon Chrome launches with fontconfig hinting pinned off', {
+  skip: process.platform === 'win32' ? 'fake Chrome is a POSIX script' : false,
+}, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-daemon-fontconfig-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = path.join(dir, 'host-fonts.conf');
+  fs.writeFileSync(base, '<fontconfig/>\n');
+  const record = path.join(dir, 'record.json');
+  const fakeChrome = path.join(dir, 'fake-chrome');
+  fs.writeFileSync(fakeChrome, `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.writeFileSync(process.env.ARCHIFY_TEST_RECORD, JSON.stringify({
+  fontconfigFile: process.env.FONTCONFIG_FILE,
+  content: fs.readFileSync(process.env.FONTCONFIG_FILE, 'utf8'),
+}));
+process.exit(1);
+`);
+  fs.chmodSync(fakeChrome, 0o755);
+  await assert.rejects(startChromeDaemon(fakeChrome, {
+    platform: 'linux',
+    env: { ...process.env, FONTCONFIG_FILE: base, ARCHIFY_TEST_RECORD: record },
+  }));
+  const launched = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.notEqual(launched.fontconfigFile, base);
+  assert.ok(launched.content.includes(`<include ignore_missing="yes">${base}</include>`));
+  assert.ok(launched.content.indexOf('hintnone') > launched.content.indexOf('</include>'));
+});
+
 test('shared Chrome isolates same-origin state and emulation and releases contexts, process and profile', {
   skip: chrome && daemonEnabled() ? false : 'Set ARCHIFY_CHROME and enable the Chrome daemon for coverage.',
 }, async t => {

@@ -332,7 +332,7 @@ export async function startChromeDaemon(chrome, { desktop = false, signal, env =
     if (desktop) args.unshift(pointerSettings);
     child = spawn(chrome, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-      env: browserEnvironment(env, platform),
+      env: browserEnvironment(env, platform, profile.path),
     });
     mux = startPipeMultiplexer(child, socketPath, token, { signal });
     await mux.ready;

@@ -1,7 +1,7 @@
 import { siteArtifact } from './helpers/site-artifacts.mjs';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
@@ -24,6 +24,7 @@ import {
   sidecarPaths,
   summarizeBrowserEvidence,
 } from '../archify/bin/visual-check.mjs';
+import { browserEnvironment } from '../archify/bin/visual-check-browser.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 import { sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 
@@ -582,9 +583,82 @@ test('headless Chrome args use the basic password store so Linux launches skip t
   assert.ok(args.includes('--password-store=basic'));
 });
 
-test('headless Chrome args pin font hinting off so host fontconfig cannot widen measured labels', () => {
-  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
-  assert.ok(args.includes('--font-render-hinting=none'));
+test('browser environment wraps the host fontconfig and pins hinting off for Linux launches', async () => {
+  const base = path.join(tmp, 'host-fonts.conf');
+  fs.writeFileSync(base, '<fontconfig/>\n');
+  const profile = fs.mkdtempSync(path.join(tmp, 'fontconfig-profile-'));
+  const env = { FONTCONFIG_FILE: base, XDG_CONFIG_HOME: '/keep-me' };
+
+  const pinned = browserEnvironment(env, 'linux', profile);
+  assert.equal(env.FONTCONFIG_FILE, base, 'host environment is not mutated');
+  assert.equal(pinned.XDG_CONFIG_HOME, '/keep-me');
+  assert.equal(path.dirname(pinned.FONTCONFIG_FILE), profile);
+  const generated = fs.readFileSync(pinned.FONTCONFIG_FILE, 'utf8');
+  assert.ok(generated.includes(`<include ignore_missing="yes">${base}</include>`),
+    'generated config includes the host config so user fonts survive');
+  assert.ok(generated.indexOf('hintnone') > generated.indexOf('</include>'),
+    'hintnone is assigned after the include so it wins over host rules');
+
+  // Platforms without fontconfig, and hosts with no config to wrap, keep
+  // their environment exactly as it was.
+  assert.equal(browserEnvironment(env, 'darwin', profile), env);
+  const missing = { FONTCONFIG_FILE: path.join(tmp, 'no-such-fonts.conf') };
+  assert.equal(browserEnvironment(missing, 'linux', profile), missing);
+  const windows = browserEnvironment(
+    { __COMPAT_LAYER: 'DetectorsAppHealth', FONTCONFIG_FILE: base }, 'win32', profile);
+  assert.deepEqual(windows, { FONTCONFIG_FILE: base });
+
+  // The pin reaches the spawned Chrome process, not just the helper.
+  let spawnedEnv;
+  const browser = new ChromeVisualBrowser('/fake/chrome', {
+    platform: 'linux',
+    env: { FONTCONFIG_FILE: base },
+    spawnImpl: (command, args, options) => {
+      spawnedEnv = options.env;
+      return spawn(process.execPath, ['-e', 'process.exit(1)'], options);
+    },
+  });
+  try {
+    await assert.rejects(browser.sessionPromise);
+  } finally {
+    await browser.close();
+  }
+  assert.ok(spawnedEnv.FONTCONFIG_FILE.endsWith('archify-fontconfig.conf'));
+  assert.notEqual(spawnedEnv.FONTCONFIG_FILE, base);
+});
+
+test('pinned fontconfig resolves hintnone under a hintmedium host config', (t) => {
+  if (process.platform !== 'linux' || !fs.existsSync('/etc/fonts/fonts.conf')
+    || spawnSync('fc-match', ['--version']).error) {
+    t.skip('needs Linux fontconfig with fc-match');
+    return;
+  }
+  const xdg = fs.mkdtempSync(path.join(tmp, 'fc-hintmedium-'));
+  fs.mkdirSync(path.join(xdg, 'fontconfig'));
+  fs.writeFileSync(path.join(xdg, 'fontconfig', 'fonts.conf'), `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <match target="font">
+    <edit mode="assign" name="hintstyle"><const>hintmedium</const></edit>
+  </match>
+</fontconfig>
+`);
+  const hostEnv = { ...process.env, XDG_CONFIG_HOME: xdg };
+  delete hostEnv.FONTCONFIG_FILE;
+  delete hostEnv.FONTCONFIG_PATH;
+  const match = (env) => spawnSync('fc-match', ['-v', 'sans-serif'],
+    { env, encoding: 'utf8' }).stdout;
+  const host = match(hostEnv);
+  assert.match(host, /hintstyle: 2\(/, 'host config really resolves hintmedium');
+
+  const profile = fs.mkdtempSync(path.join(tmp, 'fc-profile-'));
+  const pinned = match(browserEnvironment(hostEnv, 'linux', profile));
+  assert.match(pinned, /hintstyle: 0\(/, 'pinned config resolves hintnone');
+  assert.equal(
+    pinned.match(/^\s*family:.*$/m)[0],
+    host.match(/^\s*family:.*$/m)[0],
+    'the same font family resolves, only hinting changes',
+  );
 });
 
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
@@ -692,7 +766,11 @@ test('browser launch preserves unknown, combined and non-Windows compatibility l
     });
     const attached = browser.sessionPromise.catch(() => {});
     try {
-      assert.deepEqual(spawnOptions.env, env, `${platform}: ${layer}`);
+      // Linux launches may add the generated FONTCONFIG_FILE pin (#2262);
+      // every host setting, including the compat layer, must survive.
+      const { FONTCONFIG_FILE, ...hostEnv } = spawnOptions.env;
+      assert.deepEqual(hostEnv, env, `${platform}: ${layer}`);
+      if (platform !== 'linux') assert.equal(FONTCONFIG_FILE, undefined);
     } finally {
       await browser.close();
       await attached;
@@ -714,7 +792,9 @@ test('browser environment defaults to the actual host platform', async () => {
   });
   const attached = browser.sessionPromise.catch(() => {});
   try {
-    assert.deepEqual(spawnOptions.env, process.platform === 'win32' ? {} : env);
+    const { FONTCONFIG_FILE, ...hostEnv } = spawnOptions.env;
+    assert.deepEqual(hostEnv, process.platform === 'win32' ? {} : env);
+    if (process.platform !== 'linux') assert.equal(FONTCONFIG_FILE, undefined);
   } finally {
     await browser.close();
     await attached;
