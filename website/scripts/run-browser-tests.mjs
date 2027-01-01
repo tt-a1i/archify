@@ -16,6 +16,7 @@ const testFiles = [
   'test/clipboard-browser.test.mjs',
   'test/mco-source-case-browser.test.mjs',
   'test/compare-browser.test.mjs',
+  'test/mermaid-editor-browser.test.mjs',
   'test/task-cases.test.mjs',
 ];
 
