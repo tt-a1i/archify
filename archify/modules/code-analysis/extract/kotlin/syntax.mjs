@@ -543,7 +543,13 @@ export function createTokenParser(tokens, start = 0, end = tokens.length) {
     for (;;) {
       const before = out.length;
       if (!parseTypeBase(out)) break;
-      if (at('(')) skipBalancedGroup();
+      // The type itself, not its annotations or type arguments.
+      const head = out.slice(before).find(ref => !ref.annotation);
+      if (head) head.supertypeHead = true;
+      if (at('(')) {
+        if (head) head.constructed = true;
+        skipBalancedGroup();
+      }
       if (atSoft('by')) {
         next();
         skipDelegateExpression();

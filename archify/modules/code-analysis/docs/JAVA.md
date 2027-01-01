@@ -86,11 +86,19 @@ Recorded reference forms:
   constructor references `T::new` and `T[]::new`, and class literals `T.class`.
 
 Resolution follows lexical type scope, declarations in the file, single-type
-imports and same-package types. Fully qualified names use the source index; a
-qualified name never starts at a subpackage of the current package, and one
-whose first segment names a type an on-demand import declares stays
-unresolved (inherited members of on-demand imported types are not checked;
-an independently resolved superclass can still supply a member type).
+imports, same-package types, then on-demand (`*`) imports. Fully qualified
+names use the source index; a qualified name never starts at a subpackage of
+the current package, and a type imported on demand obscures a package of the
+same name (inherited members of on-demand imported types are not checked; an
+independently resolved superclass can still supply a member type).
+
+A name resolves through on-demand imports when they supply exactly one
+accessible analyzed type. This needs no classpath: had another on-demand
+import or `java.lang` supplied the name too, the source would not compile. A
+same-package type does win silently, so the name stays unresolved when a file
+that did not parse appears to declare it in that package. A same-package type
+in a file that is not captured at all (excluded or build-generated) cannot be
+seen; such a name would bind to the imported type.
 The guards below leave uncertain bindings unresolved.
 
 Remaining unresolved, by design:
@@ -151,8 +159,9 @@ Remaining unresolved, by design:
 - References inside local and anonymous class bodies, whose member and
   inherited scopes are not modeled. Their methods still receive complexity
   metrics.
-- On-demand (`*`) imports, which are never expanded to every file in a
-  package, and names that need wildcard or classpath lookup.
+- On-demand (`*`) import declarations, which are never expanded to every file
+  in a package (the references that use them are recorded), and names that
+  need classpath lookup.
 - Qualified creation `outer.new Inner()` (relative to the outer instance's
   type), other method references `X::m`, and static calls or field accesses
   such as `X.m()` and `X.F`, whose qualifier may be an expression.

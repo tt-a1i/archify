@@ -21,6 +21,7 @@ export function describeUnit(unit) {
   const references = [];
   const shadowed = new Set();
   const uncertainScopes = [];
+  const classScopes = [];
   const topLevel = { functions: new Map(), properties: new Map() };
   const bodyEvidence = new Map();
 
@@ -112,6 +113,18 @@ export function describeUnit(unit) {
         });
       }
       for (const ref of decl.supertypes || []) addReference(ref);
+      // Only a superclass passes nested classifiers on; interfaces do not. It is
+      // the constructed supertype, or may be any when only secondary
+      // constructors call it.
+      const supertypes = decl.supertypes || [];
+      const secondary = (decl.members || []).some(member => member.kind === 'constructor');
+      if (decl.kind !== 'typealias') classScopes.push({
+        fullName: !local && decl.name ? [packageName, ...owners, decl.name].filter(Boolean).join('.') : null,
+        startOffset: decl.declStart?.startOffset ?? decl.startOffset,
+        endOffset: decl.declEnd?.endOffset ?? decl.endOffset,
+        supertypeOffsets: new Set(supertypes.map(ref => ref.startOffset)),
+        superclasses: supertypes.filter(ref => ref.supertypeHead && (ref.constructed || secondary)),
+      });
       for (const ref of decl.typeBounds || []) addReference(ref);
       for (const ref of decl.annotations || []) addReference(ref);
       for (const ref of decl.primaryConstructor?.typeReferences || []) addReference(ref);
@@ -242,7 +255,7 @@ export function describeUnit(unit) {
   }
 
   return {
-    packageName, imports, types, references, shadowed, shadowedScopes, valueShadowedScopes, uncertainScopes, topLevel,
+    packageName, imports, types, references, shadowed, shadowedScopes, valueShadowedScopes, uncertainScopes, classScopes, topLevel,
     declarations, file: unit.file, evidenceOf,
   };
 }

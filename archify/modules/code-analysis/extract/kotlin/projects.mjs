@@ -44,6 +44,7 @@ export function projectScope(packageMarkers) {
   return {
     markers,
     sourceSetVisible,
+    sameModule: (a, b) => owner(a) === owner(b),
     scope: {
       language: 'kotlin',
       build: { model: 'kotlin-source-sets-v1' },
