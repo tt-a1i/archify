@@ -677,7 +677,7 @@ function mountEditor(root) {
     const vh = vb && vb.length === 4 ? vb[3] : svg.getBoundingClientRect().height || 500;
     const availW = Math.max(240, viewport.clientWidth - 44);
     const availH = Math.max(240, viewport.clientHeight - 44);
-    zoom = Number(Math.max(0.35, Math.min(1.15, Math.min(availW / vw, availH / vh))).toFixed(2));
+    zoom = Number(Math.max(0.2, Math.min(1.15, Math.min(availW / vw, availH / vh))).toFixed(2));
     pan = { x: 0, y: 0 };
     applyTransform();
   }
@@ -891,6 +891,11 @@ function mountEditor(root) {
       errorBox.hidden = true;
       const svgEl = parseTrustedSvgElement(result.svg);
       if (svgEl) {
+        const vb = svgEl.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+        if (vb && vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) {
+          if (!svgEl.hasAttribute('width')) svgEl.setAttribute('width', String(vb[2]));
+          if (!svgEl.hasAttribute('height')) svgEl.setAttribute('height', String(vb[3]));
+        }
         const wrap = el('div', { className: 'me-stage-transform' }, [svgEl]);
         stage.appendChild(wrap);
         applyTransform();
@@ -1104,7 +1109,7 @@ function mountEditor(root) {
     selectedId = null;
     scheduleRender();
   });
-  btnZoomOut.addEventListener('click', () => { zoom = Number(Math.max(0.25, zoom - 0.15).toFixed(2)); applyTransform(); });
+  btnZoomOut.addEventListener('click', () => { zoom = Number(Math.max(0.2, zoom - 0.15).toFixed(2)); applyTransform(); });
   btnZoomIn.addEventListener('click', () => { zoom = Number(Math.min(2.5, zoom + 0.15).toFixed(2)); applyTransform(); });
   btnFit.addEventListener('click', fitToView);
 
@@ -1237,7 +1242,7 @@ function mountEditor(root) {
   viewport.addEventListener('wheel', (ev) => {
     if (!ev.ctrlKey && !ev.metaKey) return;
     ev.preventDefault();
-    zoom = Number(Math.max(0.25, Math.min(2.5, zoom + (ev.deltaY > 0 ? -0.1 : 0.1))).toFixed(2));
+    zoom = Number(Math.max(0.2, Math.min(2.5, zoom + (ev.deltaY > 0 ? -0.1 : 0.1))).toFixed(2));
     applyTransform();
   }, { passive: false });
 
