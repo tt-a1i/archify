@@ -10,13 +10,15 @@
 
 <p align="center"><strong>공식 채널</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify는 무료 오픈 소스 프로젝트입니다. 외부 온라인 서비스와 유료 요금제는 각 제공업체가 독립적으로 운영합니다. <a href="#official-services">서비스 안내 →</a></p>
 
-<p align="center">Claude Code, Codex, Cursor, Devin에 아이디어를 설명하거나 문서나 저장소를 건네세요. Archify가 다이어그램을 만들고 검증해 독립형 HTML 파일 하나로 저장합니다. 오프라인에서도 내용을 살펴보고 수정한 뒤 공유할 수 있습니다. 복잡한 주제를 깊이 있게 다룬 해설, 여행 일정, 학습 지도도 한 페이지로 정리할 수 있습니다.</p>
+<p align="center">Claude Code, Codex, Cursor, Devin에 아이디어를 설명하거나 문서나 저장소를 건네면 Archify가 검증된 독립형 인터랙티브·편집 가능 HTML 다이어그램을 생성합니다. 오프라인 <code>Shift+E</code> Direct Edit으로 세밀하게 다듬을 수 있으며(7종은 드래그 이동 지원, <code>sequence</code>·<code>timeline</code>·<code>waterfall</code>은 <code>labels</code> 모드 유지, 편집한 독립형 HTML은 <code>Ctrl</code>/<code>⌘</code>+<code>S</code>로 저장), 복잡한 주제의 해설, 여행 일정, 학습 지도도 한 페이지로 정리할 수 있습니다.</p>
 
 <p align="center"><strong>10가지 다이어그램 · 오프라인 Shift+E Direct Edit · 프리셋 8종(손그림 스타일 4종 포함) · .excalidraw 및 .pptx 내보내기 · Kotlin을 포함한 8개 언어 코드 진단(Code Analysis) · archify-action으로 CI에서 변경 감지 · Viewer 10개 언어 지원 · 한 페이지 답변</strong></p>
 
 <p align="center">커뮤니티가 만든 예시를 보며 다음에 만들 다이어그램을 구상해 보세요.</p>
 
-<p align="center"><strong>브라우저에서 바로 체험 (설치 불필요):</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid 편집기 열기 →</strong></a> — Mermaid 다이어그램(<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>)을 붙여 넣으면 설치나 업로드 없이 브라우저에서 깔끔한 편집 가능한 HTML, 결정론적 SVG + <code>.excalidraw</code>로 바로 변환할 수 있습니다.</p>
+<p align="center"><strong>브라우저에서 바로 체험 (설치 불필요):</strong> <a href="https://archify.si/mermaid-editor"><strong>무료 온라인 Mermaid 변환기 열기 →</strong></a> — Mermaid 다이어그램(<code>flowchart</code>, <code>sequenceDiagram</code>, <code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>)을 붙여 넣으면 가입이나 업로드 없이 브라우저에서 깔끔한 편집 가능 HTML, 결정론적 SVG + <code>.excalidraw</code>로 바로 변환할 수 있습니다.</p>
+
+<p align="center"><strong>로컬 stdio MCP 서버:</strong> <code>node &lt;skill-dir&gt;/bin/archify.mjs mcp</code> 실행(8개의 결정론적 도구: <code>archify_get_template</code>, <code>archify_validate</code>, <code>archify_render</code>, <code>archify_finalize</code>, <code>archify_export_excalidraw</code>, <code>archify_code_analysis</code>, <code>archify_story_pptx</code>, <code>archify_compare</code>) — <a href="docs/mcp.md">docs/mcp.md</a> · <a href="https://archify.si/mcp">archify.si/mcp</a>(<code>@tt-a1i/archify-mcp</code>는 계획 중이며 아직 npm에 배포되지 않았습니다).</p>
 
 <p align="center">
   <a href="https://archify.si/gallery"><strong>라이브 데모</strong></a> &nbsp;·&nbsp;
@@ -486,7 +488,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `meta.visual_preset`으로 초기 스타일을 정하고 `S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **49개의 표시용 의미 아이콘**(숨김용 `none` 포함 총 50개 값)도 사용할 수 있습니다.
 
-HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 남습니다. 원본 파일은 바뀌지 않아 다시 열면 원래 그림이 표시됩니다. 나중에 다시 적용하려면 JSON 패치를 복사하거나 다운로드하세요.
+HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 반영되며, **`Ctrl`/`⌘` + `S`**로 편집한 독립형 HTML을 저장할 수 있습니다(`archify preview` 덮어쓰기 저장, 지원 브라우저의 직접 파일 저장 또는 다운로드).
 
 **Export → Excalidraw** 또는 CLI의 `export-excalidraw`로 편집 가능한 `.excalidraw` 파일을 오프라인에서 저장할 수 있습니다.
 
@@ -500,7 +502,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 | 개요 지도 열기 | `M` 또는 `MAP` |
 | 프레젠테이션 모드 | `F` |
 | 스토리가 있는 다이어그램에서 스토리 재생, 영상이나 편집 가능한 슬라이드 내보내기 | 모션 컨트롤 → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Direct Edit에서 정렬 안내선 사용 및 JSON 패치로 변경 복원 | Viewer 도구 모음 → `Edit` 또는 <kbd>Shift+E</kbd> |
+| Direct Edit에서 정렬 안내선 사용 및 편집한 HTML 저장(`Ctrl`/`⌘` + `S`) | Viewer 도구 모음 → `Edit` 또는 <kbd>Shift+E</kbd> |
 | 시각 프리셋 전환, 테마 전환, 내보내기(`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | `S` / `T` / `E` |
 | 확대/축소 및 초기화 | `+` / `-` / `0` |
 
@@ -527,7 +529,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 - [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 기본 규칙](archify/references/authoring-defaults.md)
 - [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://archify.si/gallery)
 
-자동 Mermaid 파싱, 호스팅 공유, 범용 WYSIWYG 그리기 도구는 현재 범위에 포함되지 않습니다. 생성 후에는 **오프라인 Direct Edit**에서 자동으로 맞춰지는 정렬 안내선, 다중 선택, 스타일 조정, JSON 패치 복원 기능으로 다듬을 수 있습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
+Skill CLI에 내장된 무손실 자동 Mermaid 파싱, 호스팅 공유, 범용 WYSIWYG 그리기 도구는 현재 범위에 포함되지 않습니다. 6가지 Mermaid 다이어그램(`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`)을 설치 없이 브라우저에서 바로 변환하려면 업로드가 필요 없는 [archify.si/mermaid-editor](https://archify.si/mermaid-editor)를 사용하세요. 생성 후에는 **오프라인 Direct Edit**에서 자동으로 맞춰지는 정렬 안내선, 다중 선택, 스타일 조정, 편집한 독립형 HTML 저장(`Ctrl`/`⌘` + `S`) 기능으로 다듬을 수 있습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
 
 <a id="community"></a>
 
@@ -551,6 +553,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 ## 공식 채널과 외부 서비스
 
 - **오픈 소스 프로젝트.** 현재 소스와 이를 바탕으로 만든 패키지에는 [Apache License 2.0](LICENSE)이 적용됩니다. 이전에 배포된 버전은 당시 라이선스를 유지합니다.
+- **패키지 이름 혼동 주의.** `@tt-a1i/archify`와 `@tt-a1i/archify-mcp`는 아직 npm에 배포되지 않았으며, Homebrew formula도 아직 공개되지 않았습니다. npm에 있는 무관한 패키지 `archify@0.0.4`는 이 프로젝트가 **아닙니다**.
 - **공식 웹사이트.** [archify.si](https://archify.si)에서 프로젝트 정보, 예제, 설치 안내를 확인할 수 있습니다.
 - **외부 서비스.** 요금, 데이터 처리, 지원 정책은 각 제공업체가 정합니다. 이름이나 도메인이 비슷하다는 이유만으로 공식 제휴 관계가 성립하지 않습니다.
 

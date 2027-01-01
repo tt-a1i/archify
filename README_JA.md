@@ -10,11 +10,13 @@
 
 <p align="center"><strong>公式リンク：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify は無料のオープンソースプロジェクトです。第三者のオンラインサービスや有料プランは各運営者が提供するもので、Archify の公式サービスではありません。 <a href="#official-services">詳細 →</a></p>
 
-<p align="center">Claude Code、Codex、Cursor、Devin にアイデアを伝えたり、文書やリポジトリを渡したりすると、Archify が図を生成して検証します。出力は単独で開ける HTML ファイルです。オフラインで図をたどり、編集して共有できます。複雑なテーマの解説や旅行の日程、学習マップも 1 ページにまとめられます。</p>
+<p align="center">Claude Code、Codex、Cursor、Devin にアイデアを伝えたり、文書やリポジトリを渡したりすると、Archify が検証済みの独立したインタラクティブかつ編集可能な HTML 図を生成します。オフラインの <code>Shift+E</code> Direct Edit で微調整でき（7 種類はドラッグ移動に対応、<code>sequence</code>・<code>timeline</code>・<code>waterfall</code> は <code>labels</code> モードのまま、編集後の独立 HTML は <code>Ctrl</code>/<code>⌘</code>+<code>S</code> で保存）、複雑なテーマの解説や旅行の日程、学習マップも 1 ページにまとめられます。</p>
 
 <p align="center"><strong>10 種類の図 · オフラインで使える Shift+E Direct Edit · 8 種類のプリセット（手描き風 4 種類） · .excalidraw と .pptx への書き出し · Kotlin を含む 8 言語のコード診断（Code Analysis） · archify-action で CI 実行時に差分を検出 · Viewer は 10 言語に対応 · 1 ページ解説</strong></p>
 
-<p align="center"><strong>ブラウザで試す（インストール不要）：</strong> <a href="https://archify.si/mermaid-editor"><strong>Mermaid エディタを開く →</strong></a> — Mermaid 図（<code>flowchart</code>・<code>sequenceDiagram</code>・<code>stateDiagram-v2</code>, <code>erDiagram</code>, <code>classDiagram</code>, <code>timeline</code>）を貼り付けるだけで、インストールやアップロード不要でクリーンな編集可能な HTML、決定論的 SVG + <code>.excalidraw</code> にブラウザ内で変換できます。</p>
+<p align="center"><strong>ブラウザで試す（インストール不要）：</strong> <a href="https://archify.si/mermaid-editor"><strong>無料オンライン Mermaid 変換ツールを開く →</strong></a> — Mermaid 図（<code>flowchart</code>・<code>sequenceDiagram</code>・<code>stateDiagram-v2</code>・<code>erDiagram</code>・<code>classDiagram</code>・<code>timeline</code>）を貼り付けるだけで、登録不要・アップロードなしでクリーンな編集可能な HTML、決定論的 SVG + <code>.excalidraw</code> にブラウザ内で変換できます。</p>
+
+<p align="center"><strong>ローカル stdio MCP サーバー：</strong> <code>node &lt;skill-dir&gt;/bin/archify.mjs mcp</code> を実行（8 つの決定論的ツール：<code>archify_get_template</code>、<code>archify_validate</code>、<code>archify_render</code>、<code>archify_finalize</code>、<code>archify_export_excalidraw</code>、<code>archify_code_analysis</code>、<code>archify_story_pptx</code>、<code>archify_compare</code>） — <a href="docs/mcp.md">docs/mcp.md</a> · <a href="https://archify.si/mcp">archify.si/mcp</a>（<code>@tt-a1i/archify-mcp</code> は計画中であり、npm ではまだ公開されていません）。</p>
 
 <p align="center">コミュニティが何を作っているかを見て、自分なら次に何を作れるかを考えてみてください。</p>
 
@@ -498,7 +500,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `meta.visual_preset` で初期スタイルを指定し、`S` キーで **8 種類のプリセット**を切り替えられます。`classic`（既定）、`signal-flow`、`blueprint`、`editorial` のほか、手描き・イラスト風の `sketch`、`pastel`、`playbook`、`notebook` があります。アーキテクチャ図、ワークフロー図、シーケンス図、データフロー図、ライフサイクル図では **49 種類のセマンティックアイコン**（および非表示用の `none`）も使えます。
 
-単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** で変更が現在のページに残ります。元のファイルは書き換わらず、開き直すと元の図が表示されます。後で再適用するには JSON パッチをコピーまたはダウンロードしてください。
+単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** で変更が現在のページに反映され、**`Ctrl`/`⌘` + `S`** で編集済みの独立 HTML を保存できます（`archify preview` での上書き保存、対応ブラウザでの直接ファイル保存、またはダウンロード）。
 
 **Export → Excalidraw** または CLI の `export-excalidraw` で、編集可能な `.excalidraw` ファイルをオフラインで保存できます。
 
@@ -512,7 +514,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | ライブの全体レーダーを開く | <kbd>M</kbd> または `MAP` |
 | プレゼンテーションステージに入る | <kbd>F</kbd> |
 | ストーリーを再生し、動画や編集可能なスライドに書き出す（ストーリー付きの図） | モーション操作 → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Direct Edit で位置を揃え、変更を JSON パッチで保存する | Viewer ツールバー → `Edit` または <kbd>Shift+E</kbd> |
+| Direct Edit で位置を揃え、編集済み HTML を保存する（`Ctrl`/`⌘` + `S`） | Viewer ツールバー → `Edit` または <kbd>Shift+E</kbd> |
 | プリセットを切り替える / テーマを変える / Export を開く（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | ズーム / リセット | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -541,7 +543,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [ロードマップ](ROADMAP.md)
 - [生成された Proof Lab](https://archify.si/gallery)
 
-Mermaid の自動パース、ホスティング型の共有、本格的な WYSIWYG 作図スイートは対象外です。生成後はオフラインの **Direct Edit** で、ガイドに沿った位置合わせ、複数選択、スタイルの調整、JSON パッチからの復元ができます。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
+Skill CLI に組み込まれた自動ロスレス Mermaid パース、ホスティング型の共有、本格的な WYSIWYG 作図スイートは現在の対象外です。6 種類の Mermaid 図（`flowchart`・`sequenceDiagram`・`stateDiagram-v2`・`erDiagram`・`classDiagram`・`timeline`）をブラウザ内で即座に変換するには、アップロード不要の [archify.si/mermaid-editor](https://archify.si/mermaid-editor) を利用してください。生成後はオフラインの **Direct Edit** で、ガイドに沿った位置合わせ、複数選択、スタイルの調整、そして編集した独立 HTML の保存（`Ctrl`/`⌘` + `S`）ができます。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
 
 ## コミュニティ
 
@@ -565,6 +567,7 @@ Mermaid の自動パース、ホスティング型の共有、本格的な WYSIW
 ## 公式リンクと第三者サービス
 
 - **オープンソースプロジェクト：** 現在のソースコードとそれから構築したパッケージには [Apache-2.0 ライセンス](LICENSE)が適用され、過去のリリースは元の許諾を維持します。
+- **パッケージ名の混同注意：** `@tt-a1i/archify` と `@tt-a1i/archify-mcp` はまだ npm に公開されておらず、Homebrew の Formula もまだ公開されていません。npm 上の無関係なパッケージ `archify@0.0.4` は本プロジェクトとは**別物**です。
 - **公式サイト：** [archify.si](https://archify.si) は現在、プロジェクトの紹介、サンプル、インストール手順を提供しています。
 - **第三者サービス：** 料金、データの取り扱い、サポートは各運営者が決定します。名称やドメインが似ていても、公式の提携を意味するものではありません。
 
