@@ -41,6 +41,6 @@ Check the edge into the payment client against the [source at that commit](codeb
 
 ## Edit and share the review offline
 
-Open the HTML and press **Shift+E** for offline Direct Edit. Seven diagram families are `movable`. Three allow `labels` only (sequence, timeline, waterfall). The Viewer can restore a browser draft when `localStorage` is available. Press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML directly, and keep the typed source JSON for rebuilds.
+Open the HTML and press **Shift+E** for offline Direct Edit. Seven diagram families are `movable`. Three allow `labels` only (sequence, timeline, waterfall). The Viewer can restore a browser draft when `localStorage` is available. Press **Save** (`Ctrl`/`⌘` + `S`) before **Done** (and confirm the save succeeded) to persist the edited standalone HTML directly; note that **Save** does not rewrite the typed source JSON, so apply durable edits to the typed source before rebuilding.
 
 Export an editable `.excalidraw` file from the Viewer or with `archify export-excalidraw`. Editable Story slides (`.pptx`) require the CLI command `archify story pptx`. See the [offline export guide](offline-edit-excalidraw-pptx.html).

@@ -21,7 +21,7 @@
 | `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`（共 7 类） | `movable` | 拖拽移动节点（带磁吸对齐参考线）、框选多选、行内改字与改样式、撤销/重做/重置，以及 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML |
 | `sequence`、`timeline`、`waterfall`（共 3 类） | `labels` | 行内标签与样式微调，同时锁定等比例时间轴与时序列几何，避免破坏时序语义 |
 
-更重要的是，**Direct Edit 不会悄悄覆盖磁盘上的类型化 JSON 源文件**：每次编辑提交时都会尝试写入浏览器 **`localStorage` 草稿**；点击 **Done** 前请先按 **Save（`Ctrl`/`⌘` + `S`）** 直接持久化编辑后的独立 HTML（`archify preview` 中直接覆写、支持浏览器中直接写回文件，或回退下载 `.html`）。仅点击 **Done** 只在当前浏览器会话内保留修改且不会覆写磁盘文件。由于 `localStorage` 草稿在存储被拒绝或已满时不会弹窗提醒，**请在点 Done 前按 Save（`Ctrl`/`⌘` + `S`）** 以确保改动可靠保存。草稿写入成功时，下次重新打开图表会自动提示恢复或丢弃。
+更重要的是，**Direct Edit 不会悄悄覆盖磁盘上的类型化 JSON 源文件**：每次编辑提交时都会尝试写入浏览器 **`localStorage` 草稿**；点击 **Done** 前请先按 **Save（`Ctrl`/`⌘` + `S`）** 直接持久化编辑后的独立 HTML（`archify preview` 中直接覆写、支持浏览器中直接写回文件，或回退下载 `.html`）。仅点击 **Done** 只在当前浏览器会话内保留修改且不会覆写磁盘文件。由于 `localStorage` 草稿在存储被拒绝或已满时不会弹窗提醒，且取消文件选择器或写入失败时不会落盘，**请在点 Done 前按 Save（`Ctrl`/`⌘` + `S`）并确认保存成功后再关闭页面**。草稿写入成功时，下次重新打开图表会自动提示恢复或丢弃。
 
 <span id="patch-roundtrip" class="section-anchor" aria-hidden="true"></span>
 
@@ -31,7 +31,7 @@
 
 1. **离线微调：** 在浏览器打开离线 HTML，按 `Shift+E` 拖拽 7 类 `movable` 图型节点（或编辑 3 类 `labels` 图型标签）。工具栏包含 `Undo`（`Ctrl/⌘+Z`）、`Redo`（`Ctrl/⌘+Shift+Z`）、`Reset`、**`Save`（`Ctrl`/`⌘` + `S`）**、`?` 与 `Done`（`Esc`）。
 2. **点 `Done` 前直接保存：** 按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（`archify preview` 原子覆写、支持浏览器直接保存文件，或回退下载 `.html`）。仅点击 **Done** 只退出编辑模式并在当前会话保留修改（`localStorage` 可写时可恢复草稿）。
-3. **区分 CLI 程序化补丁：** `v3.5.0` 查看器已移除浏览器端 `.patch.json` 导出与 **Apply patch** 按钮。程序化补丁仍保留在 CLI 中：`archify build --session <latest-file> --patch patch.json` 会将 `candidate.json`（及 facts 与 evidence）写入**新的构建目录**，不会原地修改既有源 JSON。
+3. **明确重建边界与 CLI 补丁：** 按 **Save** 写入的是编辑后的独立 HTML，而不是类型化 JSON 源文件；后续若从未改动的 JSON 重新构建，浏览器微调不会被带入，因此需要长期保留的改动应在重建前同步到类型化源文件。`v3.5.0` 查看器已移除浏览器端 `.patch.json` 导出与 **Apply patch** 按钮；程序化补丁仍保留在 CLI 中，`archify build --session <latest-file> --patch patch.json` 会将 `candidate.json`（及 facts 与 evidence）写入**新的构建目录**，不会原地修改既有源 JSON。
 
 微调之后还需要手绘白板或汇报 PPT？
 

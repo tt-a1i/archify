@@ -658,12 +658,18 @@ test('shared data and ProductFacts do not regress stale browser .patch.json expo
     /JSON 补丁/,
     /\.patch\.json/i,
   ];
-  const allowedHistoricalWindow = /replacing\s+earlier|替代了早期|no longer includes|已移除浏览器/i;
+  const allowedHistoricalSpans = [
+    /replacing\s+earlier\s+browser\s+`?\.patch\.json`?\s*\/\s*\*\*Apply patch\*\*\s+controls/gi,
+    /替代了早期[^）\n]*?`?\.patch\.json`?[^）\n]*?Apply patch[^）\n]*/gi,
+    /no longer includes\s+browser\s+`?\.patch\.json`?\s+export\s+or\s+\*\*Apply patch\*\*\s+buttons/gi,
+    /已移除浏览器端?\s*`?\.patch\.json`?[^。\n]*?Apply patch[^。\n]*/gi,
+  ];
   for (const rel of checkedFiles) {
-    const lines = fs.readFileSync(path.join(website, rel), 'utf8').split(/\r?\n/);
-    lines.forEach((line, index) => {
-      const windowText = `${lines[index - 1] || ''}\n${line}`;
-      if (allowedHistoricalWindow.test(windowText)) return;
+    let sanitized = fs.readFileSync(path.join(website, rel), 'utf8');
+    for (const span of allowedHistoricalSpans) {
+      sanitized = sanitized.replace(span, (match) => match.replace(/[^\r\n]/g, ' '));
+    }
+    sanitized.split(/\r?\n/).forEach((line, index) => {
       for (const pattern of stalePatterns) {
         assert.doesNotMatch(
           line,
