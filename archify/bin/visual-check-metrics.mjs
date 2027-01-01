@@ -39,6 +39,11 @@ export function inspectNativePrimaryLabels(svg, container, showcase, visible) {
   const direct = (element, selector) => element.querySelector(':scope > ' + selector);
   const nodes = Array.from(svg.querySelectorAll('g[data-node-id]'));
   if (!nodes.some(node => direct(node, 'rect.c-mask') && direct(node, 'text[data-node-label]'))) return unavailable;
+  // Workflow v2 can share Architecture's node UI and Reader text sizing.
+  // With both its contract and lanes present, require independent Architecture evidence.
+  if (svg.matches(signatures.workflow.root) && svg.querySelector(signatures.workflow.child)) {
+    signatures.architecture.root += '[data-grid-craft]';
+  }
   const families = Object.entries(signatures).filter(([type, { root, child }]) =>
     explicit === type || svg.matches(root) || svg.querySelector(child));
   if (families.length !== 1) return unavailable;
@@ -200,7 +205,7 @@ export function inspectNativePrimaryLabels(svg, container, showcase, visible) {
 
   function nextCaption(frame) {
     let label = frame.nextElementSibling;
-    if (label?.matches('[data-composition-frame-kind="exception-lane"]')) label = label.nextElementSibling;
+    if (label?.matches('[data-composition-frame-kind="exception-lane"], rect.wf-lane-pill')) label = label.nextElementSibling;
     return label?.matches('text') ? label : null;
   }
 
