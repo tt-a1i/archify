@@ -765,11 +765,13 @@ test('website browser shards cover every real Chrome suite exactly once without 
   assert.ok(expected.includes('test/community-browser.test.mjs'));
   assert.deepEqual(files().sort(), expected.sort());
   const shards = [1, 2].map(index => files(`--shard=${index}/2`));
-  assert.deepEqual(shards.map(shard => shard.length), [5, 5]);
+  const sizes = shards.map(shard => shard.length);
+  assert.ok(sizes.every(size => size > 0));
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
   assert.deepEqual(shards.flat().sort(), expected);
   assert.notEqual(shards.findIndex(shard => shard.includes('test/agent-diagrams-browser.test.mjs')),
     shards.findIndex(shard => shard.includes('../test/site-language-continuity.test.mjs')));
-  for (const invalid of [['--shard=0/2'], ['--shard=3/2'], ['--shard=1/11'], ['--shard=01/2'],
+  for (const invalid of [['--shard=0/2'], ['--shard=3/2'], [`--shard=1/${expected.length + 1}`], ['--shard=01/2'],
     ['--shard=1/2', '--shard=2/2'], ['--shard=1/2', 'test/gallery-browser.test.mjs'], ['--unknown']]) {
     const result = list(...invalid);
     assert.equal(result.status, 1, invalid.join(' '));

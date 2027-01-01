@@ -207,6 +207,9 @@ export function classifyPaths(paths, onFullPath) {
       if (/^docs\/cases\/explainer\/.*\.archify\.md$/.test(name)) own('explainer-privacy');
       if (/^docs\/specs\/explainer\/examples\/(?:comparison|mechanism|diagram)\.md$/.test(name)) own('explainer-examples');
       if (name === 'docs/artifact-install-v2-measurement.md') own('start-metrics');
+      if (name === 'website/scripts/run-browser-tests.mjs' || /^website\/test\/[^/]+\.test\.mjs$/.test(name)) {
+        if (!plan.changedTests.includes(browserGateTest)) plan.changedTests.push(browserGateTest);
+      }
       continue;
     }
     if (javaBindingBenchmark.test(name)) {
