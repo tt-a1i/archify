@@ -33,7 +33,7 @@
 
 - **主键、外键与基数清晰标注**：类型化 `erd` JSON 确定性渲染 `PK`、`FK`、字段类型及基数关系（`1:1`、`1:N`、`M:N`）。
 - **离线交互探索**：在零依赖单文件 HTML 中点击任意数据表即可聚焦外键关联、追踪上下游引用并搜索字段名。
-- **离线 `Shift+E` Direct Edit（`movable` 模式）**：`erd` 属于 **7 种可拖拽图型之一**——支持磁吸对齐拖拽表卡片、恢复浏览器本地草稿（`localStorage`）与导出 `.patch.json`（不覆写磁盘源文件）。
+- **离线 `Shift+E` Direct Edit（`movable` 模式）**：`erd` 属于 **7 种可拖拽图型之一**——支持磁吸对齐拖拽表卡片、恢复浏览器本地草稿（`localStorage` 可写时），并在点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML。
 - **私有 Schema 安全边界**：Archify **无云端后端或上传接口**，渲染与浏览器校验全程本地运行；调用 AI Agent 读取 SQL/Prisma 时，提示词遵循你自行配置的模型提供方隐私策略（也可使用 Ollama/vLLM 全本地运行）。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>

@@ -488,7 +488,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `meta.visual_preset`으로 초기 스타일을 정하고 `S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **49개의 표시용 의미 아이콘**(숨김용 `none` 포함 총 50개 값)도 사용할 수 있습니다.
 
-HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 반영되며, **`Ctrl`/`⌘` + `S`**로 편집한 독립형 HTML을 저장할 수 있습니다(`archify preview` 덮어쓰기 저장, 지원 브라우저의 직접 파일 저장 또는 다운로드).
+HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 클릭하기 전에 **`Ctrl`/`⌘` + `S`(Save)**를 눌러 편집한 독립형 HTML을 저장하세요(`archify preview` 덮어쓰기 저장, 지원 브라우저의 직접 파일 저장 또는 다운로드). **Done**만 누르면 현재 브라우저 세션에만 변경 사항이 유지되고 디스크 파일은 덮어쓰지 않습니다(`localStorage`를 쓸 수 있으면 브라우저 로컬 초안을 복구할 수 있습니다).
 
 **Export → Excalidraw** 또는 CLI의 `export-excalidraw`로 편집 가능한 `.excalidraw` 파일을 오프라인에서 저장할 수 있습니다.
 

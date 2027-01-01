@@ -34,7 +34,7 @@
 ## 几何数字之外的真实体验权衡
 
 - **超宽比例不利于汇报展示**：PlantUML 将 `cicd-release-delivery` 排成 **`1836×137`（宽高比 `13.40:1`）**，将 `checkout-retry-loop` 排成 **`2334×383`（`6.09:1`，桌面投影字号 `7.13 px`）**。Archify 分别控制在 `2.36:1` 与 `2.24:1`，更适合桌面与 PPT 阅读。
-- **无法离线拖拽微调**：想在 PlantUML 里挪位置或改间距，只能反复调整 `skinparam` 和隐藏箭头并重跑 JVM。Archify 支持离线 **`Shift+E` Direct Edit**（7 类 `movable` 可拖拽，时序/时间线/瀑布图锁定 `labels` 模式）并导出浏览器侧 `.patch.json`。
+- **无法离线拖拽微调**：想在 PlantUML 里挪位置或改间距，只能反复调整 `skinparam` 和隐藏箭头并重跑 JVM。Archify 支持离线 **`Shift+E` Direct Edit**（7 类 `movable` 可拖拽，时序/时间线/瀑布图锁定 `labels` 模式），点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML。
 - **缺少代码分析与 PR 防漂移 CI**：PlantUML 只渲染你写好的文本；Archify 原生集成 8 语言本地静态代码分析（含 Kotlin）、`file:line` 源码跳转与 `archify-action`（`ts`/`py`/`java`/`kotlin`）。
 
 <span id="feature-comparison" class="section-anchor" aria-hidden="true"></span>
@@ -44,7 +44,7 @@
 | 维度 | Archify（`tt-a1i/archify`，`Apache-2.0`） | PlantUML（`1.2025.0`） |
 | --- | --- | --- |
 | **核心工作流** | AI Coding Agent Skill（类型化 JSON）+ 交互 HTML | 基于 JVM 的文本 UML DSL |
-| **生成后离线编辑** | **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ 浏览器侧 `.patch.json` | 修改 `.puml` 文本后重新渲染 |
+| **生成后离线编辑** | **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ **Save（`Ctrl`/`⌘` + `S`）** 保存 HTML | 修改 `.puml` 文本后重新渲染 |
 | **交互式查看器** | 搜索、聚焦、Reach、Route、图例筛选与缩放 | 静态 SVG/PNG（需外部工具） |
 | **视觉预设** | 8 套 SVG 预设（4 工程 + 4 手绘） | `skinparam` / 主题（含 `handwritten`） |
 | **Excalidraw 与 `.pptx` 导出** | 原生 **`.excalidraw`**（查看器 + CLI）+ **仅 CLI `.pptx`**（`archify story pptx`） | 无原生 `.excalidraw` 或 Story `.pptx` |

@@ -22,7 +22,7 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 From a single generated diagram, your team can move across all five stages **100% locally offline**:
 
 1. **Generate:** Your coding agent writes typed JSON and runs `finalize` with real-browser checks to emit one self-contained HTML file.
-2. **Tune offline (`Shift+E`):** Any reviewer opens the HTML locally (no AI prompt, no login) and uses **Direct Edit** with magnetic alignment guides, multi-select, inline styling, undo/reset, and JSON patch download.
+2. **Tune offline (`Shift+E`):** Any reviewer opens the HTML locally (no AI prompt, no login) and uses **Direct Edit** with magnetic alignment guides, multi-select, inline styling, undo/redo/reset, and **Save** (`Ctrl`/`⌘` + `S`) to persist the edited standalone HTML.
 3. **Restyle (`S`):** Press `S` to cycle **8 SVG presets**, including **4 hand-drawn styles** (`sketch`, `pastel`, `playbook`, `notebook`).
 4. **Whiteboard handoff (`.excalidraw`):** Export directly from the Viewer **Export** menu or via CLI (`archify export-excalidraw`).
 5. **Executive slides (`.pptx` + Stage):** Build an editable PowerPoint Story deck from the CLI (`archify story pptx`) or present step-by-step in **Stage** mode.
@@ -35,7 +35,7 @@ Open any generated native Archify HTML file in a browser offline and press **`Sh
 
 | Diagram type | Direct Edit mode | What teammates can edit offline |
 | --- | --- | --- |
-| `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` | `movable` (full drag + style) | Drag nodes with magnetic alignment guides, marquee multi-select, inline style tweaks, undo/reset, copy or download `.patch.json` |
+| `architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree` | `movable` (full drag + style) | Drag nodes with magnetic alignment guides, marquee multi-select, inline style tweaks, undo/redo/reset, and **Save** (`Ctrl`/`⌘` + `S`) edited standalone HTML |
 | `sequence`, `timeline`, `waterfall` | `labels` (fixed layout geometry) | Label and style adjustments while keeping proportional time axes and sequence column geometry locked |
 
 **Honest persistence boundary (`v3.5.0`):** In `v3.5.0`, pressing **Save** (`Ctrl`/`⌘` + `S`) inside Direct Edit saves the updated standalone HTML directly (atomic overwrite via `archify preview`, Chromium File System Access API when supported, or download fallback), replacing the earlier Viewer `.patch.json` / **Apply patch** buttons. Clicking **Done** closes Edit mode while keeping your edits in the active session. **Important distinction:** CLI **`build --patch`** is a repository-evidence workflow that writes `candidate.json` (plus `facts.json` and evidence) into a new build directory — it does **not** modify existing source JSON in place. Direct Edit is built for fast post-generation tuning — not to replace draw.io as a blank-canvas freehand GUI editor.
@@ -52,7 +52,7 @@ Press **`S`** in the Viewer to cycle all 8 built-in SVG presets without re-runni
 
 ### Exporting editable `.excalidraw` files
 
-Both the browser Viewer (**Export → `.excalidraw`**) and the zero-dependency CLI (`archify export-excalidraw`) produce native offline `.excalidraw` files (preserving ERD field change markers):
+Both the browser Viewer (**Export → `.excalidraw`**) and the zero-dependency CLI (`archify export-excalidraw`) produce native offline `.excalidraw` files (preserving ERD field change markers; note that exported arrows are unlocked shapes without endpoint bindings, `startBinding`/`endBinding: null`):
 
 ```bash
 # Export from an already generated HTML artifact
@@ -105,6 +105,6 @@ Inside the browser Viewer, diagrams with an attached Story also unlock **Stage p
 
 ## Copyable end-to-end prompt (HTML + Direct Edit + exports)
 
-> Use Archify to generate an interactive architecture diagram for [system or flow]. Run `finalize` with browser checks, apply the `sketch` preset for stakeholder review, and save both the typed JSON and standalone HTML. Remind reviewers they can press `Shift+E` offline for Direct Edit tweaks and download `.patch.json`, export `.excalidraw` from the Viewer or CLI, and run `archify story pptx` when they need editable slides.
+> Use Archify to generate an interactive architecture diagram for [system or flow]. Run `finalize` with browser checks, apply the `sketch` preset for stakeholder review, and save both the typed JSON and standalone HTML. Remind reviewers they can press `Shift+E` offline for Direct Edit tweaks and press **Save** (`Ctrl`/`⌘` + `S`) before clicking **Done** to persist the edited HTML, export `.excalidraw` from the Viewer or CLI, and run `archify story pptx` when they need editable slides.
 
-Check a real checked artifact in [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html), try the **[Free Online Mermaid to Interactive HTML & Excalidraw Converter](mermaid-editor.html)** (no sign-up, zero upload), configure [Archify MCP Server](mcp.html), verify `v3.3.5 → v3.4.0` replay metrics on [Benchmark](benchmark.html), explore privacy guarantees for private repositories in [Local & Offline Private Codebases](local-offline-private-codebase.html), or see the full CI pipeline in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html).
+Check a real checked artifact in [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html), try the **[Mermaid to HTML & `.excalidraw` Converter](mermaid-editor.html)** (no sign-up, zero upload), configure [Archify MCP Server](mcp.html), verify `v3.3.5 → v3.4.0` replay metrics on [Benchmark](benchmark.html), explore privacy guarantees for private repositories in [Local & Offline Private Codebases](local-offline-private-codebase.html), or see the full CI pipeline in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html).

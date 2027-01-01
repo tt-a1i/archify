@@ -500,7 +500,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `meta.visual_preset` で初期スタイルを指定し、`S` キーで **8 種類のプリセット**を切り替えられます。`classic`（既定）、`signal-flow`、`blueprint`、`editorial` のほか、手描き・イラスト風の `sketch`、`pastel`、`playbook`、`notebook` があります。アーキテクチャ図、ワークフロー図、シーケンス図、データフロー図、ライフサイクル図では **49 種類のセマンティックアイコン**（および非表示用の `none`）も使えます。
 
-単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** で変更が現在のページに反映され、**`Ctrl`/`⌘` + `S`** で編集済みの独立 HTML を保存できます（`archify preview` での上書き保存、対応ブラウザでの直接ファイル保存、またはダウンロード）。
+単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** をクリックする前に **`Ctrl`/`⌘` + `S`（Save）** を押すと編集済みの独立 HTML を保存できます（`archify preview` での上書き保存、対応ブラウザでの直接ファイル保存、またはダウンロード）。**Done** のみでは現在のブラウザセッション内に変更が保持され、ディスク上のファイルは上書きされません（`localStorage` が利用可能な場合はローカル下書きを復元できます）。
 
 **Export → Excalidraw** または CLI の `export-excalidraw` で、編集可能な `.excalidraw` ファイルをオフラインで保存できます。
 

@@ -47,8 +47,8 @@ const descriptions = {
     zh: ['Archify MCP Server — Claude Code / Codex / Cursor 本地 stdio 绘图工具', '零依赖纯 Node.js stdio MCP Server（Apache-2.0）：为 Claude Code、Codex 与 Cursor 提供模板获取、校验、渲染、交付、.excalidraw、静态分析、.pptx 与 compare 八大确定性工具。'],
   },
   'drawio-alternative': {
-    en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, localStorage drafts, .patch.json export, .excalidraw & drift checks.'],
-    zh: ['AI Agent 画图的 draw.io 替代方案：离线拖拽、微调导出与防漂移 — Archify', '还在以为只有 draw.io 可编辑？对比 Archify 与 draw.io / drawio-skill：详解离线 Shift+E 拖拽（7 类可移、3 类锁几何）、localStorage 草稿恢复、.patch.json 导出与 .excalidraw，诚实说明 draw.io 占优场景。'],
+    en: ['draw.io Alternative for AI Coding Agents — Archify', 'Archify vs draw.io & drawio-skill for AI agents: offline Shift+E Direct Edit, Save (Ctrl/⌘+S) HTML, localStorage drafts, .excalidraw & drift checks.'],
+    zh: ['AI Agent 画图的 draw.io 替代方案：离线拖拽、微调导出与防漂移 — Archify', '还在以为只有 draw.io 可编辑？对比 Archify 与 draw.io / drawio-skill：详解离线 Shift+E 拖拽（7 类可移、3 类锁几何）、Save（Ctrl/⌘+S）保存 HTML、localStorage 草稿恢复与 .excalidraw，诚实说明 draw.io 占优场景。'],
   },
   'excalidraw-alternative': {
     en: ['Excalidraw Alternative for AI Coding Agents — Archify', 'Archify vs Excalidraw & Excalidraw MCP: fix raw LLM JSON overlaps with deterministic routing, 4 hand-drawn sketch presets & 1-click .excalidraw export.'],
@@ -255,7 +255,7 @@ const breadcrumbNames = {
 };
 const featureLists = {
   en: [
-    '10 native diagram types in editable, offline interactive HTML with Shift+E Direct Edit (7 movable types with magnetic alignment guides; sequence, timeline & waterfall stay in labels mode; recoverable browser-local drafts with .patch.json export)',
+    '10 native diagram types in editable, offline interactive HTML with Shift+E Direct Edit (7 movable types with magnetic alignment guides; sequence, timeline & waterfall stay in labels mode; Save edited HTML with Ctrl/⌘+S before Done, plus recoverable browser-local drafts)',
     '8 SVG visual presets (4 engineering: classic, signal-flow, blueprint, editorial; 4 hand-drawn: sketch, pastel, playbook, notebook)',
     'Offline .excalidraw export (Viewer + CLI), CLI-only editable PowerPoint (.pptx) decks via archify story pptx with Stage presenter mode, and 1080p Story video export (60 fps)',
     'PR walkthroughs for GitHub (archify-action fail-on-drift CI guard) and GitLab MR Story walkthroughs',
@@ -264,7 +264,7 @@ const featureLists = {
     'One-page explainers in four presentation styles with cited sources and pinned code excerpts',
   ],
   zh: [
-    '10 种可离线交互、可编辑的原生 HTML 图型，内置 Shift+E Direct Edit（7 种图型支持磁吸拖拽；时序/时间线/瀑布图锁定坐标保持 labels 模式；Done 保留修改且不覆写源文件，支持恢复浏览器本地草稿与导出 .patch.json）',
+    '10 种可离线交互、可编辑的原生 HTML 图型，内置 Shift+E Direct Edit（7 种图型支持磁吸拖拽；时序/时间线/瀑布图锁定坐标保持 labels 模式；点 Done 前按 Save / Ctrl/⌘+S 保存编辑后的独立 HTML，存储可写时可恢复浏览器本地草稿）',
     '8 套 SVG 视觉预设（4 套工程风：classic、signal-flow、blueprint、editorial；4 套手绘风：sketch、pastel、playbook、notebook）',
     '离线 .excalidraw 导出（查看器与 CLI）、仅 CLI 通过 archify story pptx 导出可编辑 .pptx 演示稿与 Stage 逐步演练模式，以及 1080p Story 视频导出（60 fps）',
     'GitHub PR 架构变更对比与 archify-action（fail-on-drift）门禁，以及 GitLab MR Story 演练',

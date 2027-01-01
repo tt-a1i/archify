@@ -502,7 +502,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 可用 `meta.visual_preset` 设置初始样式，按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **49 个可见语义图标**（另支持 `none` 隐藏图标）。
 
-用浏览器单独打开 HTML，按 **Shift+E** 可开启 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)，微调文字、样式和节点位置。时序图（Sequence）、时间线（Timeline）和瀑布图（Waterfall）锁定节点位置。点「完成」后改动保留在当前页面，重新打开时仍显示原图。复制或下载 JSON 补丁即可日后重新应用，源文件保持不变。
+用浏览器单独打开 HTML，按 **Shift+E** 可开启 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)，微调文字、样式和节点位置。时序图（Sequence）、时间线（Timeline）和瀑布图（Waterfall）锁定节点位置。点击「完成」（**Done**）前，请先按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（在 `archify preview` 中直接覆写、在支持的浏览器中直接写回文件，或回退下载 `.html`）。点「完成」仅在当前浏览器会话内保留修改且不会覆写磁盘文件；存储可写时还可恢复浏览器本地 `localStorage` 草稿。类型化源文件保持不变。
 
 通过「导出 → Excalidraw」或命令行 `export-excalidraw` 可离线保存可编辑的 `.excalidraw` 文件。
 
@@ -516,7 +516,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 打开实时全局雷达 | <kbd>M</kbd> 或“地图” |
 | 进入 Presentation Stage | <kbd>F</kbd> |
 | 播放导览故事或导出视频 / 可编辑演示稿（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` · CLI `archify story pptx` |
-| 离线 Direct Edit（磁吸对齐、多选、JSON 补丁恢复） | Viewer 工具栏 → `Edit` 或 <kbd>Shift+E</kbd> |
+| 离线 Direct Edit（磁吸对齐、多选、Save 保存 HTML `Ctrl`/`⌘` + `S`） | Viewer 工具栏 → `Edit` 或 <kbd>Shift+E</kbd> |
 | 选择视觉预设（<kbd>S</kbd> 循环全部 8 套）/ 切换主题 / 打开 Export（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | 缩放或复位 | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -548,7 +548,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [路线图](ROADMAP.md)
 - [自动生成的 Proof Lab](https://archify.si/zh/gallery)
 
-Skill CLI 内置的自动无损解析 Mermaid、托管分享服务和完整的 WYSIWYG 绘图套件目前不在 CLI 范围内；如需免安装纯前端转换 6 种 Mermaid 图型（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`erDiagram`、`classDiagram`、`timeline`），请直接使用零上传浏览器工具 [archify.si/zh/mermaid-editor](https://archify.si/zh/mermaid-editor)。生成后如需微调，可开启离线 **Direct Edit**，使用磁吸对齐线、多选、样式控制和 JSON 补丁恢复功能。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
+Skill CLI 内置的自动无损解析 Mermaid、托管分享服务和完整的 WYSIWYG 绘图套件目前不在 CLI 范围内；如需免安装纯前端转换 6 种 Mermaid 图型（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`erDiagram`、`classDiagram`、`timeline`），请直接使用零上传浏览器工具 [archify.si/zh/mermaid-editor](https://archify.si/zh/mermaid-editor)。生成后如需微调，可开启离线 **Direct Edit**，使用磁吸对齐线、多选、样式控制与 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（存储可写时支持恢复浏览器本地 `localStorage` 草稿）。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
 
 ## 社区交流
 

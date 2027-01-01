@@ -42,7 +42,7 @@ node <installed-path>/bin/archify.mjs doctor
 ### 与纯文本 Mermaid 的核心差异
 
 - **评审者可直接隔离失败路径：** 本地打开生成的 HTML，点击 `Cancel order` 向上游追踪，即可一眼确认 `Reject` 与 `Final` 都会干净终止，不会误回流到 `Request payment`。
-- **离线 `Shift+E` Direct Edit 微调：** 图表交付后，同事无需再唤起 Claude Code、Codex 或 Cursor——按 `Shift+E`（或点击查看器工具栏 `Direct Edit`）即可借磁吸对齐参考线调整布局、多选改样式、撤销/重置，并导出 **JSON 补丁**回写。
+- **离线 `Shift+E` Direct Edit 微调：** 图表交付后，同事无需再唤起 Claude Code、Codex 或 Cursor——按 `Shift+E`（或点击查看器工具栏 `Direct Edit`）即可借磁吸对齐参考线调整布局、多选改样式、撤销/重做/重置，并在点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML。
 - **视觉预设与白板交接：** 支持 8 套 SVG 预设（`classic`、`signal-flow`、`blueprint`、`editorial` 及手绘风 `sketch`、`pastel`、`playbook`、`notebook`），也可离线导出 `.excalidraw`：
 
 ```bash

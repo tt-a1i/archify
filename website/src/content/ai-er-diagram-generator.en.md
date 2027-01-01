@@ -33,7 +33,7 @@ All measurements come directly from `benchmarks/cross-tool/results/report.json` 
 
 - **Keys, attributes & cardinality**: typed `erd` JSON captures primary keys (`PK`), foreign keys (`FK`), field types, and relationship cardinality (`1:1`, `1:N`, `M:N`) deterministically.
 - **Interactive offline exploration**: click any table to focus connected foreign keys, trace upstream/downstream references, or search column names inside one zero-dependency HTML file.
-- **Offline `Shift+E` Direct Edit (`movable` mode)**: `erd` is one of the **7 `movable` types** — drag entity tables with magnetic alignment guides, restore browser-local drafts (`localStorage`), and export `.patch.json` overrides (without overwriting source files).
+- **Offline `Shift+E` Direct Edit (`movable` mode)**: `erd` is one of the **7 `movable` types** — drag entity tables with magnetic alignment guides, restore browser-local drafts (`localStorage` when writable), and press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML.
 - **Private schema hygiene**: Archify has **no cloud backend or upload API**. Rendering and browser checks run locally; when invoking an AI agent to read SQL/Prisma files, prompts follow your configured model provider's privacy policy (or stay local via Ollama/vLLM).
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>

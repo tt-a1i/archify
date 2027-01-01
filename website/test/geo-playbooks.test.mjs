@@ -19,7 +19,7 @@ const text = node => node?.nodeName === '#text' ? node.value : (node?.childNodes
 const wave20Slugs = ['eraser-alternative', 'lucidchart-alternative', 'ai-uml-diagram-generator'];
 const editingFacts = [
   'Apache-2.0', 'Shift+E', 'movable', 'labels', 'sequence', 'timeline', 'waterfall',
-  'localStorage', '.patch.json', '.excalidraw', 'archify export-excalidraw', 'archify story pptx',
+  'localStorage', 'Save', '.excalidraw', 'archify export-excalidraw', 'archify story pptx',
 ];
 
 const specs = [
@@ -80,7 +80,7 @@ const specs = [
       'Shift+E',
       'movable',
       'labels',
-      '.patch.json',
+      'Save',
       'sketch',
       'pastel',
       'playbook',
@@ -144,7 +144,7 @@ const specs = [
       'movable',
       'labels',
       'localStorage',
-      '.patch.json',
+      'Save',
       'build --session',
       '.excalidraw',
       'archify export-excalidraw',
@@ -171,7 +171,7 @@ const specs = [
       'archify export-excalidraw',
       'Shift+E',
       'localStorage',
-      '.patch.json',
+      'Save',
       'archify story pptx',
       'archify-action',
       'movable',
@@ -236,7 +236,7 @@ const specs = [
       'movable',
       'labels',
       'localStorage',
-      '.patch.json',
+      'Save',
       'build --patch',
       'archify story pptx',
       '/mermaid-editor',
@@ -278,7 +278,7 @@ const specs = [
       'movable',
       'labels',
       'localStorage',
-      '.patch.json',
+      'Save',
       'archify story pptx',
       '/mermaid-editor',
       'code-analysis prepare',
@@ -311,7 +311,7 @@ const specs = [
       'Shift+E',
       'labels',
       'localStorage',
-      '.patch.json',
+      'Save',
       'build --patch',
       'archify story pptx',
       '/mermaid-editor',
@@ -330,7 +330,7 @@ const specs = [
       'JSON IR',
       'Shift+E',
       'localStorage',
-      '.patch.json',
+      'Save',
       'build --patch',
       '.excalidraw',
       'archify story pptx',
@@ -358,7 +358,7 @@ const specs = [
       '3483×535',
       '0.357',
       'Shift+E',
-      '.patch.json',
+      'Save',
       '.excalidraw',
       'archify story pptx',
       '/mermaid-editor',
@@ -381,7 +381,7 @@ const specs = [
       '1836×137',
       'JVM',
       'Shift+E',
-      '.patch.json',
+      'Save',
       '.excalidraw',
       'archify story pptx',
       '/mermaid-editor',
@@ -405,7 +405,7 @@ const specs = [
       '474×984',
       'archify-action',
       'Shift+E',
-      '.patch.json',
+      'Save',
       '.excalidraw',
     ],
   },
@@ -425,7 +425,7 @@ const specs = [
       '2.9–3.6×',
       'ProcessOn',
       'Shift+E',
-      '.patch.json',
+      'Save',
       '.excalidraw',
       'archify story pptx',
       '/mermaid-editor',
@@ -447,7 +447,7 @@ const specs = [
       '17.43 px',
       'dbdiagram.io',
       'Shift+E',
-      '.patch.json',
+      'Save',
       '.excalidraw',
       '/mermaid-editor',
     ],
@@ -641,5 +641,42 @@ test('all GEO playbooks are in sitemap and cross-linked from key hub pages', () 
       assert.match(html, /class="page-faq"/, `${prefix}${faqHub} renders visible FAQ`);
       assert.match(html, /"@type":"FAQPage"/, `${prefix}${faqHub} includes FAQPage JSON-LD`);
     }
+  }
+});
+
+test('shared data and ProductFacts do not regress stale browser .patch.json export or Apply patch claims', () => {
+  const checkedFiles = [
+    'src/components/ProductFacts.astro',
+    'src/data/site-metadata.mjs',
+    'src/data/faq-facts.mjs',
+    'src/data/page-faqs.mjs',
+    'src/data/llms-full.txt',
+  ];
+  const stalePatterns = [
+    /Apply patch/i,
+    /JSON patch recovery/i,
+    /JSON 补丁/,
+    /\.patch\.json/i,
+  ];
+  const allowedHistoricalSpans = [
+    /replacing\s+earlier\s+browser\s+`?\.patch\.json`?\s*\/\s*\*\*Apply patch\*\*\s+controls/gi,
+    /替代了早期[^）\n]*?`?\.patch\.json`?[^）\n]*?Apply patch[^）\n]*/gi,
+    /no longer includes\s+browser\s+`?\.patch\.json`?\s+export\s+or\s+\*\*Apply patch\*\*\s+buttons/gi,
+    /已移除浏览器端?\s*`?\.patch\.json`?[^。\n]*?Apply patch[^。\n]*/gi,
+  ];
+  for (const rel of checkedFiles) {
+    let sanitized = fs.readFileSync(path.join(website, rel), 'utf8');
+    for (const span of allowedHistoricalSpans) {
+      sanitized = sanitized.replace(span, (match) => match.replace(/[^\r\n]/g, ' '));
+    }
+    sanitized.split(/\r?\n/).forEach((line, index) => {
+      for (const pattern of stalePatterns) {
+        assert.doesNotMatch(
+          line,
+          pattern,
+          `${rel}:${index + 1} contains stale browser patch claim: ${line.trim().slice(0, 120)}`,
+        );
+      }
+    });
   }
 });

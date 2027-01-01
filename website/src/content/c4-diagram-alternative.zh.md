@@ -20,7 +20,7 @@
 | **主要编写方式** | AI Coding Agent + 类型化 JSON | 手写 `.dsl` | 手写 `.c4` DSL | PlantUML 文本宏 | 云端拖拽 GUI |
 | **本地零上传静态分析** | **是**（8 语言含 Kotlin） | 无内置 | 无内置 | 无内置 | 云端工作区 |
 | **运行时依赖** | **Node.js（免 JVM）** | Java / JVM 或 CLI | Node.js | Java / JVM + Graphviz | SaaS 浏览器 |
-| **生成后人工微调** | 离线 **`Shift+E` Direct Edit**（浏览器导出 `.patch.json`） | 改 DSL 重渲染 | 改 `.c4` 实时预览 | 改 `.puml` 重渲染 | 托管实时画布 |
+| **生成后人工微调** | 离线 **`Shift+E` Direct Edit**（**Save `Ctrl`/`⌘` + `S`** 保存 HTML） | 改 DSL 重渲染 | 改 `.c4` 实时预览 | 改 `.puml` 重渲染 | 托管实时画布 |
 | **离线交互 HTML** | **是**（搜索、聚焦、上下游追踪、路径） | 静态导出 / Lite UI | 交互式 Web 构建 | 静态 SVG / PNG | 托管 Web 应用 |
 | **PR diff 与 CI 门禁** | **`archify-action`**（`ts`/`py`/`java`/`kotlin`）+ GitLab MR | 自定义 CI / Action | 自定义 CI 构建 | 静态图 diff | SaaS 同步 |
 | **`.excalidraw` / `.pptx` 导出** | **`.excalidraw`** + **CLI `.pptx`** | 否 | 否 | 否 | PNG / SVG / PDF |

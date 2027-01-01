@@ -44,7 +44,7 @@
 | 能力维度 | Archify（`tt-a1i/archify`，`Apache-2.0`） | D2（`v0.6.9`） |
 | --- | --- | --- |
 | **核心创作方式** | AI Coding Agent Skill（类型化 JSON）+ 确定性编译 | 手写 `.d2` DSL（也可由 LLM 生成） |
-| **生成后手动微调** | 离线 **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ 浏览器侧 `.patch.json` | 改 `.d2` 文本后重新执行 CLI |
+| **生成后手动微调** | 离线 **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ **Save（`Ctrl`/`⌘` + `S`）** 保存 HTML | 改 `.d2` 文本后重新执行 CLI |
 | **离线交互式 HTML** | 内置搜索、聚焦、Reach、Route、图例筛选与缩放 | 默认静态 SVG |
 | **视觉预设** | 8 套 SVG 预设（4 工程 + 4 手绘） | 主题 + 布局引擎（dagre/ELK/TALA） |
 | **Excalidraw 与 `.pptx` 导出** | 原生 **`.excalidraw`**（查看器 + CLI）+ **仅 CLI `.pptx`**（`archify story pptx`） | 无原生 `.excalidraw` 或 Story `.pptx` |

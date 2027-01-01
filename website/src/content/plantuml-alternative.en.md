@@ -36,7 +36,7 @@ All numbers below come directly from `benchmarks/cross-tool/results/report.json`
 Where PlantUML's classic design shows friction for AI-assisted teams:
 
 - **Ultra-wide `cicd-release-delivery` layout:** PlantUML renders `cicd-release-delivery` at **`1836×137` (aspect ratio `13.40:1`)**, and `checkout-retry-loop` at **`2334×383` (`6.09:1`, `7.13 px` desktop font)**. Archify keeps those at `2.36:1` and `2.24:1` for comfortable slide and desktop review.
-- **No post-generation direct manipulation:** Changing spacing or tweaking a label in PlantUML requires editing `.puml` directives (`skinparam`, hidden arrows) and re-running the JVM. Archify lets reviewers press **`Shift+E`** offline to tweak labels or drag nodes across the 7 `movable` families (`sequence`, `timeline`, and `waterfall` stay in `labels` mode) and export browser-only `.patch.json`.
+- **No post-generation direct manipulation:** Changing spacing or tweaking a label in PlantUML requires editing `.puml` directives (`skinparam`, hidden arrows) and re-running the JVM. Archify lets reviewers press **`Shift+E`** offline to tweak labels or drag nodes across the 7 `movable` families (`sequence`, `timeline`, and `waterfall` stay in `labels` mode) and press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML.
 - **No source-code analysis or PR drift CI:** PlantUML renders descriptions you provide; Archify adds 8-language local static analysis (incl. Kotlin), clickable `file:line` citations, and `archify-action` (`ts`, `py`, `java`, `kotlin`) for PR diffs.
 
 <span id="feature-comparison" class="section-anchor" aria-hidden="true"></span>
@@ -46,7 +46,7 @@ Where PlantUML's classic design shows friction for AI-assisted teams:
 | Dimension | Archify (`tt-a1i/archify`, `Apache-2.0`) | PlantUML (`1.2025.0`) |
 | --- | --- | --- |
 | **Primary workflow** | AI coding agent Skill (typed JSON) + interactive HTML | Text-based UML DSL rendered via JVM |
-| **Offline post-generation edit** | **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + browser-only `.patch.json` | Edit `.puml` text & re-render |
+| **Offline post-generation edit** | **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + **Save** (`Ctrl`/`⌘` + `S`) HTML | Edit `.puml` text & re-render |
 | **Interactive viewer** | Search, Focus, Reach, Route, Legend filters, pan/zoom | Static SVG/PNG (external viewers needed) |
 | **Visual presets** | 8 SVG presets (4 engineering + 4 hand-drawn) | `skinparam` / themes (hand-drawn `handwritten` option) |
 | **Excalidraw & `.pptx` export** | Native **`.excalidraw`** (Viewer + CLI) + **CLI-only `.pptx`** (`archify story pptx`) | No native `.excalidraw` or Story `.pptx` |

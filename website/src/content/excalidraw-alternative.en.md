@@ -32,7 +32,7 @@ Many teams reach for Excalidraw purely for its approachable, hand-drawn aestheti
 - **4 hand-drawn presets:** `sketch`, `pastel`, `playbook`, `notebook`
 - **4 engineering presets:** `classic`, `signal-flow`, `blueprint`, `editorial`
 
-When you actually want editable whiteboard elements inside Excalidraw, use **native `.excalidraw` export** — available both in the browser Viewer (**Export → `.excalidraw`**) and via the offline CLI (preserving ERD field change markers):
+When you actually want editable whiteboard elements inside Excalidraw, use **native `.excalidraw` export** — available both in the browser Viewer (**Export → `.excalidraw`**) and via the offline CLI (preserving ERD field change markers; note that exported arrows are unlocked shapes without endpoint bindings, `startBinding`/`endBinding: null`):
 
 ```bash
 # Export from a generated HTML artifact
@@ -42,7 +42,7 @@ archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme lig
 archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
-For quick layout nudges *without* leaving HTML, press **`Shift+E`** for offline **Direct Edit**: 7 families (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`) support `movable` drag-and-drop with snap guides, while 3 families (`sequence`, `timeline`, `waterfall`) keep column/time axes locked in `labels` mode. Each edit commit tries to save a `localStorage` draft when browser storage is writable (failing silently if blocked, so **download `.patch.json` before closing**); **Done** simply closes the editor. Need slides too? Run **`archify story pptx`** *(CLI-only — not inside the browser Viewer menu)*.
+For quick layout nudges *without* leaving HTML, press **`Shift+E`** for offline **Direct Edit**: 7 families (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`) support `movable` drag-and-drop with snap guides, while 3 families (`sequence`, `timeline`, `waterfall`) keep column/time axes locked in `labels` mode. Each edit commit tries to save a `localStorage` draft when browser storage is writable (failing silently if blocked); press **Save** (`Ctrl`/`⌘` + `S`) before clicking **Done** to persist the edited standalone HTML directly (clicking **Done** alone keeps changes in the active session without overwriting disk files). Need slides too? Run **`archify story pptx`** *(CLI-only — not inside the browser Viewer menu)*.
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
@@ -53,7 +53,7 @@ For quick layout nudges *without* leaving HTML, press **`Shift+E`** for offline 
 | **Layout accuracy on complex flows** | Deterministic layout + real-browser checks | Manual drag by humans | LLM-guessed `x,y` coordinates (prone to drift/overlaps) |
 | **Hand-drawn aesthetic** | 4 built-in presets (`sketch`, `pastel`, `playbook`, `notebook`) | Native hand-drawn canvas | Native hand-drawn canvas |
 | **Interoperability** | 1-click native `.excalidraw` export (Viewer + CLI), preserves ERD markers | Native `.excalidraw` format | Native `.excalidraw` format |
-| **Offline post-gen edit** | `Shift+E` Direct Edit (`movable` on 7, `labels` on 3) + `localStorage` drafts + `.patch.json` | Full freehand canvas | Open in Excalidraw canvas |
+| **Offline post-gen edit** | `Shift+E` Direct Edit (`movable` on 7, `labels` on 3) + **Save** (`Ctrl`/`⌘` + `S`) HTML + `localStorage` drafts | Full freehand canvas | Open in Excalidraw canvas |
 | **Live multiplayer whiteboard** | No — file/Git-based sharing | **Yes — real-time co-editing** | Depends on host whiteboard room |
 | **Codebase analysis & CI drift** | 8-language local analysis + `file:line` links + `archify-action` (`ts`, `py`, `java`, `kotlin`) | None native | None native |
 | **Editable `.pptx` Story decks** | Yes — CLI-only (`archify story pptx`) | No native `.pptx` Story deck | No native `.pptx` Story deck |
@@ -82,4 +82,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > Use Archify to draw [system or workflow] from this repo/spec. Run `finalize` with real-browser checks so zero edges overlap, apply the `sketch` hand-drawn preset, and export both standalone HTML and a native `.excalidraw` file using `archify export-excalidraw` so our team can continue brainstorming on a whiteboard.
 
-Next steps: compare against [draw.io / `drawio-skill`](drawio-alternative.html), generate diagrams straight from your repo with [Codebase Architecture Diagram](codebase-architecture-diagram.html), review [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html), or explore [Compare](compare.html).
+Next steps: try the **[Mermaid to HTML & `.excalidraw` Converter](mermaid-editor.html)** (no sign-up, zero upload), compare against [draw.io / `drawio-skill`](drawio-alternative.html), generate diagrams straight from your repo with [Codebase Architecture Diagram](codebase-architecture-diagram.html), review [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html), or explore [Compare](compare.html).

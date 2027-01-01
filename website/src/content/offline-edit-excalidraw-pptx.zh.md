@@ -22,7 +22,7 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 生成的每一张图都可以 **100% 本地离线** 完成以下五步：
 
 1. **生成校验：** Coding Agent 编写类型化 JSON 并执行带真实浏览器检查的 `finalize`，输出单文件独立 HTML。
-2. **离线微调（`Shift+E`）：** 评审者本地打开 HTML（无需重新提示 AI、无需登录），直接开启 **Direct Edit**，使用磁吸对齐参考线拖拽节点、多选、行内改样式、撤销/重置并下载 JSON 补丁。
+2. **离线微调（`Shift+E`）：** 评审者本地打开 HTML（无需重新提示 AI、无需登录），直接开启 **Direct Edit**，使用磁吸对齐参考线拖拽节点、多选、行内改样式、撤销/重做/重置，并在点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 保存编辑后的独立 HTML。
 3. **切换预设（`S`）：** 按 `S` 循环切换 **8 套 SVG 预设**，内置 **4 套手绘风格**（`sketch`、`pastel`、`playbook`、`notebook`）。
 4. **白板交接（`.excalidraw`）：** 从查看器 **Export** 菜单或通过 CLI（`archify export-excalidraw`）直接导出离线 `.excalidraw`。
 5. **汇报演示稿（`.pptx` + Stage）：** 通过 CLI（`archify story pptx`）生成可编辑 PowerPoint Story 幻灯片，或在查看器中用 **Stage** 模式逐步演练。
@@ -35,7 +35,7 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 
 | 图表类型 | Direct Edit 模式 | 团队成员可离线编辑的内容 |
 | --- | --- | --- |
-| `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree` | `movable`（可拖拽 + 改样式） | 磁吸对齐参考线拖拽节点、框选多选、行内样式调整、撤销/重置、复制或下载 `.patch.json` |
+| `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree` | `movable`（可拖拽 + 改样式） | 磁吸对齐参考线拖拽节点、框选多选、行内样式调整、撤销/重做/重置，以及 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML |
 | `sequence`、`timeline`、`waterfall` | `labels`（锁定布局几何） | 修改标签与样式，同时锁定等比时间轴与时序图列坐标几何 |
 
 **诚实的持久化边界（`v3.5.0`）：** 在 `v3.5.0` 中，Direct Edit 已改用 **Save（`Ctrl`/`⌘` + `S`）** 直接保存独立 HTML（通过 `archify preview` 原子覆写、支持时的 Chromium File System Access API 或下载回退），替代了早期版本的浏览器 `.patch.json` / **Apply patch** 按钮。点击 **Done** 会退出编辑模式并在当前会话内保留修改。**重要区分：** CLI 的 **`build --patch`** 属于仓库证据工作流，会将 `candidate.json`（及 `facts.json` 和证据）写入新的构建目录，**不会**原地修改既有源 JSON。Direct Edit 定位为生成后的快速排版微调，并不试图替代 draw.io 那样从零画任意图形的完整自由手绘 GUI 画布。
@@ -52,7 +52,7 @@ export ARCHIFY_UPDATE_CHECK_DISABLED=1
 
 ### 导出可编辑 `.excalidraw` 文件
 
-浏览器查看器（**Export → `.excalidraw`**）与零依赖 CLI（`archify export-excalidraw`）均支持离线导出原生 `.excalidraw` 文件（并保留 ERD 字段变更标记）：
+浏览器查看器（**Export → `.excalidraw`**）与零依赖 CLI（`archify export-excalidraw`）均支持离线导出原生 `.excalidraw` 文件（保留 ERD 字段变更标记；如实说明：导出箭头为未绑定端点的独立形状，`startBinding`/`endBinding: null`）：
 
 ```bash
 # 从已生成的 HTML 产物导出
@@ -105,6 +105,6 @@ $CLI story pptx <story.json|choreography.json> deck.pptx --theme light
 
 ## 可直接复制的端到端提示词（HTML + 微调 + 导出）
 
-> 请使用 Archify 为 [系统或流程] 生成交互式架构图。运行带浏览器检查的 `finalize`，应用 `sketch` 手绘预设供评审展示，并同时保存类型化 JSON 与独立 HTML。提示评审者可以离线按 `Shift+E` 开启 Direct Edit 微调并下载 `.patch.json`，通过查看器或 CLI 导出 `.excalidraw`，需要可编辑幻灯片时运行 `archify story pptx`。
+> 请使用 Archify 为 [系统或流程] 生成交互式架构图。运行带浏览器检查的 `finalize`，应用 `sketch` 手绘预设供评审展示，并同时保存类型化 JSON 与独立 HTML。提示评审者可以离线按 `Shift+E` 开启 Direct Edit 微调，在点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML，通过查看器或 CLI 导出 `.excalidraw`，需要可编辑幻灯片时运行 `archify story pptx`。
 
-可先打开已校验的成品 [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html)，立即体验 **[免费在线 Mermaid 转交互 HTML 与 Excalidraw 转换器](mermaid-editor.html)**（免登录零上传），配置 [Archify MCP Server](mcp.html)，核对 `v3.3.5 → v3.4.0` 回放数据见 [基准测试](benchmark.html)，了解私有代码仓离线隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)，自动化 CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)。
+可先打开已校验的成品 [`mermaid-migration.workflow.html`](cases/mermaid-migration.workflow.html)，立即体验 **[Mermaid 转交互 HTML 与 `.excalidraw` 转换器](mermaid-editor.html)**（免登录零上传），配置 [Archify MCP Server](mcp.html)，核对 `v3.3.5 → v3.4.0` 回放数据见 [基准测试](benchmark.html)，了解私有代码仓离线隐私边界见 [内网离线与私有代码仓指南](local-offline-private-codebase.html)，自动化 CI 防漂移门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)。

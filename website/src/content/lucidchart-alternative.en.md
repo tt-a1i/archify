@@ -37,6 +37,6 @@ Live updates depend on the integration and workspace settings. An exported file 
 
 ## What can reviewers change offline?
 
-Press **Shift+E** in the HTML Viewer for offline Direct Edit. Move nodes on 7 `movable` families, including architecture. For sequence, timeline and waterfall, the 3 `labels`-only families, the layout stays fixed. The Viewer restores browser drafts when `localStorage` is available. The `.patch.json` download records browser edits only and leaves the source unchanged.
+Press **Shift+E** in the HTML Viewer for offline Direct Edit. Move nodes on 7 `movable` families, including architecture. For sequence, timeline and waterfall, the 3 `labels`-only families, the layout stays fixed. The Viewer restores browser drafts when `localStorage` is available. Press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML directly while leaving the typed source unchanged.
 
 For a workshop, export `.excalidraw` in the Viewer or run `archify export-excalidraw`. For an editable `.pptx` deck, use the CLI-only `archify story pptx` command. Neither file stays connected to a live Lucidchart document.

@@ -159,7 +159,7 @@ export function buildEditableHtmlCards({
         items: mode === 'movable'
           ? [
             '按 Shift+E 进入直接编辑，可拖拽节点并自动吸附对齐参考线。',
-            '支持 Shift 框选多节点、双击改字、撤销/重做及 JSON 补丁导入导出。',
+            '支持 Shift 框选多节点、双击改字、撤销/重做及 Save（Ctrl/⌘+S）保存 HTML。',
             '随时切换 8 套预设、明暗主题，或导出 SVG 与 .excalidraw。',
           ]
           : [
@@ -196,7 +196,7 @@ export function buildEditableHtmlCards({
       items: mode === 'movable'
         ? [
           'Press Shift+E to drag nodes with magnetic alignment snap guides.',
-          'Supports Shift-drag multi-select, inline label edit, undo/redo, and JSON patches.',
+          'Supports Shift-drag multi-select, inline label edit, undo/redo, and Save (Ctrl/⌘+S) HTML.',
           'Switch all 8 presets, dark/light themes, or export SVG and .excalidraw.',
         ]
         : [

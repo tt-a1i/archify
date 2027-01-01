@@ -9,7 +9,7 @@ Run **Archify** (`Apache-2.0`) on a checkout to trace dependencies with `code-an
 - **Local processing:** Archify analyzes source, lays out diagrams and renders the HTML on your machine. You can open the file and edit it offline.
 - **Zero-token static Code Analysis across 8 languages:** Dependency graphs, cycles, coupling hotspots, and layer breaks extracted deterministically before a single token is spent.
 - **Clickable `file:line` provenance:** Every component and edge can bind to exact repository-relative file paths, line ranges, and commit SHAs — verifiable instead of hallucinated.
-- **Offline edits and exports:** Press `Shift+E` for Direct Edit. Seven families allow moving nodes and three allow labels only (sequence, timeline, waterfall). The Viewer restores browser drafts from `localStorage` when available and exports browser edits as `.patch.json`. Export `.excalidraw` in the Viewer or CLI. Editable `.pptx` Story decks require the CLI (`archify story pptx`).
+- **Offline edits and exports:** Press `Shift+E` for Direct Edit. Seven families allow moving nodes and three allow labels only (sequence, timeline, waterfall). The Viewer restores browser drafts from `localStorage` when available, and pressing **Save** (`Ctrl`/`⌘` + `S`) before **Done** persists the edited standalone HTML directly. Export `.excalidraw` in the Viewer or CLI. Editable `.pptx` Story decks require the CLI (`archify story pptx`).
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 

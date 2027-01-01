@@ -9,7 +9,7 @@
 - **本地处理：** Archify 在本机分析源码、计算布局并渲染 HTML。打开文件后可以离线查看和编辑。
 - **8 语言零 Token 静态分析：** 在消耗任何大模型 Token 之前，确定性提取依赖图、循环依赖、耦合热点与分层违规。
 - **可点击的 `file:line` 源码溯源：** 组件和连线可以绑定相对文件路径、行号范围与提交 SHA。
-- **离线微调和导出：** 按 `Shift+E` 进入 Direct Edit。7 类图可移动节点，另 3 类 sequence、timeline、waterfall 仅可改标签。`localStorage` 可用时，查看器能恢复浏览器草稿。`.patch.json` 仅记录浏览器侧调整。查看器和 CLI 都能导出 `.excalidraw`，可编辑的 `.pptx` 只能通过 CLI 命令 `archify story pptx` 导出。
+- **离线微调和导出：** 按 `Shift+E` 进入 Direct Edit。7 类图可移动节点，另 3 类 sequence、timeline、waterfall 仅可改标签。`localStorage` 可用时，查看器能恢复浏览器草稿；点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 即可直接保存编辑后的独立 HTML。查看器和 CLI 都能导出 `.excalidraw`，可编辑的 `.pptx` 只能通过 CLI 命令 `archify story pptx` 导出。
 
 <span id="local-pipeline" class="section-anchor" aria-hidden="true"></span>
 

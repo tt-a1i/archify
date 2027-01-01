@@ -25,7 +25,7 @@ The biggest architectural split between the two tools is how layout coordinates 
 
 Every native Archify HTML file includes **opt-in offline editing and rich handoff options** that prompt-only templates omit:
 
-- **Offline `Shift+E` Direct Edit:** Drag nodes with magnetic alignment guides, marquee multi-select, inline label/style editing, undo/reset, and per-edit `localStorage` drafts when browser storage is writable across **7 `movable` families** (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`). `sequence`, `timeline`, and `waterfall` stay in `labels` mode so proportional axes and sequence columns remain locked. Export **browser-only `.patch.json`** records before closing to keep tweaks (separate from CLI `build --patch`).
+- **Offline `Shift+E` Direct Edit:** Drag nodes with magnetic alignment guides, marquee multi-select, inline label/style editing, undo/redo/reset, and per-edit `localStorage` drafts when browser storage is writable across **7 `movable` families** (`architecture`, `workflow`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`). `sequence`, `timeline`, and `waterfall` stay in `labels` mode so proportional axes and sequence columns remain locked. Press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML directly (distinct from CLI `archify build --patch`, which writes `candidate.json` into a new build directory).
 - **Bi-directional whiteboard & slide formats:** Export native **`.excalidraw`** offline from both the Viewer and `archify export-excalidraw`. Export editable **PowerPoint (`.pptx`)** Story decks via the CLI (**`archify story pptx`** — CLI-only, not inside the Viewer menu), plus 1080p 60 fps WebM/MP4 Story video. By contrast, `diagram-design` supports Excalidraw import-only redrawing (no `.excalidraw` or `.pptx` export) and requires local Python + Playwright for PNG/PDF rasterization.
 - **10 bundled Viewer locales:** Built-in UI localization (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`) and CJK-aware wrapping, compared with `diagram-design`'s English-only README.
 
@@ -38,7 +38,7 @@ Every native Archify HTML file includes **opt-in offline editing and rich handof
 | **License** | Strictly **`Apache-2.0`** | `MIT` |
 | **Layout engine** | Deterministic typed JSON IR + automated geometry & real-browser checks | LLM prompt templates emitting HTML/SVG directly (model-dependent layout) |
 | **Diagram types** | 10 native interactive types + 4-style one-page explainers + 8 SVG presets | Self-described 54 editorial diagram types (prompt patterns) |
-| **Post-generation editing** | Offline **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + browser-only `.patch.json` export | No built-in direct canvas editor (re-prompt LLM to rewrite HTML/SVG) |
+| **Post-generation editing** | Offline **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + **Save** (`Ctrl`/`⌘` + `S`) HTML | No built-in direct canvas editor (re-prompt LLM to rewrite HTML/SVG) |
 | **Interactive exploration** | Search, Focus, Reach, Route, Legend filters, pan/zoom in single offline HTML | Static self-contained HTML + SVG |
 | **Excalidraw & `.pptx` export** | Native **`.excalidraw`** export (Viewer + CLI) + **CLI-only `.pptx`** (`archify story pptx`) | Excalidraw import-only; no `.excalidraw` or `.pptx` export |
 | **PNG / Video export** | Browser Viewer exports PNG/JPEG/WebP/SVG + 1080p 60 fps Story video | PNG/PDF require local Python + Playwright; no Story video |

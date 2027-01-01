@@ -143,7 +143,7 @@
 | GitHub README 原生嵌入 | 导出图片 + 链接离线 HTML | 原生代码块渲染 | 需提交导出 SVG / PNG | 导出图片 / 分享链接 | 需 CLI / CI 导出 SVG / PNG |
 | 离线交互 HTML 交付 | 单文件零依赖、路径追踪、10 套 Viewer 语言 | 通常为静态 SVG / PNG | 导出后静态；回 GUI 编辑 | 导出后静态 | 默认静态 SVG / PNG |
 | 布局与渲染校验 | 确定性路由 + 原生图默认真实浏览器检查 | 依赖宿主（支持时可切 Dagre / ELK） | 手工定位 | 手工 / 白板 | 内置 dagre、ELK 与开源 TALA（MPL-2.0） |
-| 生成后画布编辑 | 可选离线 Direct Edit（`#1807`：磁吸参考线、多选、改样式、撤销、JSON 补丁回写） | 改文本重渲染 | 完整自由手绘 GUI 编辑器 | 完整多人自由手绘白板 | 改 `.d2` 重渲染 |
+| 生成后画布编辑 | 可选离线 Direct Edit（磁吸参考线、多选、改样式、撤销/重做；`v3.5.0` 起支持 **Save `Ctrl`/`⌘` + `S`** 保存独立 HTML） | 改文本重渲染 | 完整自由手绘 GUI 编辑器 | 完整多人自由手绘白板 | 改 `.d2` 重渲染 |
 | 视觉预设与 `.excalidraw` / `.pptx` | 8 套 SVG 预设（含 4 套手绘：`sketch`、`pastel`、`playbook`、`notebook`），CLI/Viewer 导出 `.excalidraw`；可编辑 `.pptx` Story 幻灯片仅通过 CLI（`archify story pptx`）导出 | 主题配置 / `beautiful-mermaid` | 图形库与 XML 导出 | 原生 `.excalidraw` | 主题与 sketch 模式 |
 | PR / MR 与 CI 防漂移门禁 | `archify-pr` + 随附 `archify-action`（`mode`：`auto`、`compare`、`code-analysis`；`language`：`ts`、`py`、`java`、`kotlin`；`fail-on-drift`；内联预览需托管文件并配置 `preview-base-url`）。GitLab MR 动态 Story SVG 需执行 `pr build --platform gitlab` + `pr attach`。 | 人工 PR 文本 / 外部脚本 | 人工提交导出图 | 外部 / 人工 | CI 渲染图片 |
 | 本地静态架构诊断 | 8 个适配器（`ts`、`py`、`java`、`kotlin`、`go`、`rust`、`c`、`cpp`）；`archify-action` 内置 `ts`、`py`、`java`、`kotlin` | 无内置 | 无内置 | 无内置 | 无内置 |

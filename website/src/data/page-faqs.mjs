@@ -68,8 +68,8 @@ export const pageFaqs = {
         '团队成员能在不调用 AI 提示词的情况下离线微调图表吗？',
       ],
       answer: [
-        'Yes. Generated HTML diagrams include opt-in offline Direct Edit mode (press Shift+E or click Direct Edit in the Viewer toolbar) with magnetic alignment guides, multi-select, inline styling, undo/reset, and JSON patch recovery. It is designed for post-generation tuning rather than replacing draw.io as a full freehand GUI canvas. For freehand whiteboarding, export offline .excalidraw via the Viewer or archify export-excalidraw.',
-        '可以。生成的 HTML 图表内置可选离线 Direct Edit 直接编辑模式（按 Shift+E 或点击查看器工具栏中的 Direct Edit），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置与 JSON 补丁回写。它用于生成后的快速微调，并不试图替代 draw.io 的完整自由手绘 GUI 画布。如需白板自由编辑，可通过查看器或 archify export-excalidraw 离线导出 .excalidraw。',
+        'Yes. Generated HTML diagrams include opt-in offline Direct Edit mode (press Shift+E or click Direct Edit in the Viewer toolbar) with magnetic alignment guides, multi-select, inline styling, undo/reset, and Save (Ctrl/⌘+S) edited standalone HTML. Press Save before clicking Done to persist changes (overwriting in archify preview, direct file save in supported browsers, or downloading .html); Done alone keeps edits in the session with recoverable localStorage drafts when storage is writable. It is designed for post-generation tuning rather than replacing draw.io as a full freehand GUI canvas. For freehand whiteboarding, export offline .excalidraw via the Viewer or archify export-excalidraw.',
+        '可以。生成的 HTML 图表内置可选离线 Direct Edit 直接编辑模式（按 Shift+E 或点击查看器工具栏中的 Direct Edit），支持磁吸对齐参考线、多选、行内样式调整、撤销/重置，以及 Save（Ctrl/⌘+S）保存编辑后的独立 HTML。点击 Done 前请先按 Save 持久化修改（archify preview 中覆写、支持浏览器中直接写回文件，或下载 .html）；仅点 Done 只在当前会话保留修改，存储可写时可恢复 localStorage 草稿。它用于生成后的快速微调，并不试图替代 draw.io 的完整自由手绘 GUI 画布。如需白板自由编辑，可通过查看器或 archify export-excalidraw 离线导出 .excalidraw。',
       ],
     },
     {
@@ -142,8 +142,8 @@ export const pageFaqs = {
         '哪些图型支持在 Shift+E Direct Edit 模式下直接拖拽节点？',
       ],
       answer: [
-        'Seven diagram types run in movable mode with drag, magnetic alignment guides, multi-select, inline styling, undo/reset, and .patch.json download: architecture, workflow, dataflow, lifecycle, erd, class, and tree. Sequence, timeline, and waterfall stay in labels mode so proportional time axes and sequence column geometry remain locked. Clicking Done keeps edits in the browser session without overwriting your original HTML or source JSON.',
-        '有 7 种图型运行在 movable 模式，支持拖拽、磁吸对齐参考线、框选多选、行内样式、撤销/重置与 .patch.json 下载：architecture、workflow、dataflow、lifecycle、erd、class 与 tree。sequence、timeline 与 waterfall 保持在 labels 模式，以锁定等比时间轴与时序图列几何。点击 Done 仅在当前浏览器会话草稿中保留修改，不会静默覆写磁盘上的原始 HTML 或 JSON 源文件。',
+        'Seven diagram types run in movable mode with drag, magnetic alignment guides, multi-select, inline styling, undo/reset, and Save (Ctrl/⌘+S) edited standalone HTML: architecture, workflow, dataflow, lifecycle, erd, class, and tree. Sequence, timeline, and waterfall stay in labels mode so proportional time axes and sequence column geometry remain locked. Press Save before clicking Done to persist the HTML; clicking Done alone keeps edits in the browser session without overwriting disk files.',
+        '有 7 种图型运行在 movable 模式，支持拖拽、磁吸对齐参考线、框选多选、行内样式、撤销/重置，以及 Save（Ctrl/⌘+S）保存编辑后的独立 HTML：architecture、workflow、dataflow、lifecycle、erd、class 与 tree。sequence、timeline 与 waterfall 保持在 labels 模式，以锁定等比时间轴与时序图列几何。点击 Done 前请先按 Save 持久化 HTML；仅点 Done 只在当前浏览器会话中保留修改，不会覆写磁盘文件。',
       ],
     },
     {
@@ -812,8 +812,8 @@ export const pageFaqs = {
         '在 Archify Direct Edit 中点击 Done 会覆盖磁盘上的原 HTML 或 JSON 吗？',
       ],
       answer: [
-        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible. Because draft saving requires working browser localStorage and fails silently if storage is blocked or full, download .patch.json before closing to keep a portable browser-side record of your visual edits (note: this Viewer export uses a separate schema from CLI build --patch and is not replayed by it).',
-        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并保留当前视图。由于草稿保存依赖浏览器 localStorage 可写且失败时不会提示，请在关闭前下载 .patch.json 留存浏览器侧微调记录（注意：查看器导出的 schema 与 CLI build --patch 不同，不能直接传给 build --patch 重放）。',
+        'No. Each edit commit attempts to save a localStorage draft in the browser without silently modifying the original HTML file or typed JSON source on disk, and clicking Done simply closes the editor while keeping your edits visible in the session. Because localStorage drafts fail silently if storage is blocked or full, press Save (Ctrl/⌘+S) before clicking Done to persist the edited standalone HTML directly (overwriting in archify preview, direct file save in supported browsers, or downloading .html).',
+        '不会。每次编辑提交时会尝试写入浏览器 localStorage 草稿，不会悄悄覆盖磁盘上的原 HTML 或 JSON 源文件；点击 Done 仅关闭编辑模式并在当前会话保留视图。由于 localStorage 草稿在存储受阻或已满时不会弹窗提示，请在点击 Done 前按 Save（Ctrl/⌘+S）直接保存编辑后的独立 HTML（archify preview 中覆写、支持浏览器中直接写回文件，或下载 .html）。',
       ],
     },
     {
@@ -864,8 +864,8 @@ export const pageFaqs = {
         '不离开离线 HTML 文件也能直接微调 Archify 图表吗？',
       ],
       answer: [
-        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); download .patch.json before closing to keep a browser-side record of those visual tweaks.',
-        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示），关闭前请先下载 .patch.json 留存浏览器侧微调记录。',
+        'Yes. Press Shift+E for offline Direct Edit: 7 families (architecture, workflow, dataflow, lifecycle, erd, class, tree) allow movable dragging with magnetic snap guides, and 3 families (sequence, timeline, waterfall) allow label and style edits with locked axes. Each edit commit attempts to save a localStorage draft when browser storage is writable (failing silently if blocked); press Save (Ctrl/⌘+S) before clicking Done to persist the edited standalone HTML.',
+        '可以。按 Shift+E 进入离线 Direct Edit：7 类图型（architecture、workflow、dataflow、lifecycle、erd、class、tree）支持磁吸拖拽移动，3 类图型（sequence、timeline、waterfall）锁定坐标轴仅改标签与样式。每次编辑提交时会在浏览器 localStorage 可写的前提下尝试保存草稿（失败时无提示）；点击 Done 前请按 Save（Ctrl/⌘+S）直接保存编辑后的独立 HTML。',
       ],
     },
     {
@@ -1034,8 +1034,8 @@ export const pageFaqs = {
         'Cursor 生成的 Archify 图表能否在不重新提问的情况下离线微调？',
       ],
       answer: [
-        'Yes. Every native HTML diagram includes offline Shift+E Direct Edit: 7 families run in movable mode (drag, magnetic alignment guides, multi-select, inline styling) and 3 families (sequence, timeline, waterfall) stay in labels mode to keep proportional axes aligned. Drafts attempt to save to browser localStorage on each edit commit if writable (silent no-op if blocked); Done closes the editor, and downloading .patch.json provides a browser-side record only (not accepted by build --patch).',
-        '可以。每份原生 HTML 图表均内置离线 Shift+E Direct Edit：7 类图型运行在 movable 模式（磁吸拖拽、框选多选、行内样式），3 类图型（sequence、timeline、waterfall）保持 labels 模式以锁定等比轴。浏览器 localStorage 可写时按编辑提交保存草稿（受阻则静默跳过）；Done 仅关闭编辑器，关闭前下载的 .patch.json 仅用于浏览器侧恢复或留存，不被 build --patch 回放。',
+        'Yes. Every native HTML diagram includes offline Shift+E Direct Edit: 7 families run in movable mode (drag, magnetic alignment guides, multi-select, inline styling) and 3 families (sequence, timeline, waterfall) stay in labels mode to keep proportional axes aligned. Drafts attempt to save to browser localStorage on each edit commit if writable (silent no-op if blocked); press Save (Ctrl/⌘+S) before clicking Done to persist the edited standalone HTML (overwriting in archify preview, direct file save in supported browsers, or downloading .html).',
+        '可以。每份原生 HTML 图表均内置离线 Shift+E Direct Edit：7 类图型运行在 movable 模式（磁吸拖拽、框选多选、行内样式），3 类图型（sequence、timeline、waterfall）保持 labels 模式以锁定等比轴。浏览器 localStorage 可写时按编辑提交保存草稿（受阻则静默跳过）；点击 Done 前请按 Save（Ctrl/⌘+S）保存编辑后的独立 HTML（archify preview 中覆写、支持浏览器中直接写回文件，或下载 .html）。',
       ],
     },
     {
@@ -1096,8 +1096,8 @@ export const pageFaqs = {
         '这些示例 HTML 图表能离线打开并微调吗？',
       ],
       answer: [
-        'Yes. Every artifact is a single self-contained HTML file with no cloud login required. Press Shift+E for offline Direct Edit (drafts attempt to save to localStorage per edit when writable; download .patch.json for browser-side records only, not build --patch). You can also export .excalidraw from the Viewer or CLI, and editable .pptx Story decks via CLI-only archify story pptx.',
-        '可以。每份成品均为无需登录的单文件离线 HTML。按 Shift+E 进入离线 Direct Edit（localStorage 可写时按编辑提交保存草稿；下载的 .patch.json 仅用于浏览器侧留存，不被 build --patch 回放）；查看器与 CLI 均支持导出 .excalidraw，可编辑 .pptx 演示稿仅通过 CLI 的 archify story pptx 导出。',
+        'Yes. Every artifact is a single self-contained HTML file with no cloud login required. Press Shift+E for offline Direct Edit (drafts attempt to save to localStorage per edit when writable; press Save / Ctrl/⌘+S before clicking Done to persist edited standalone HTML). You can also export .excalidraw from the Viewer or CLI, and editable .pptx Story decks via CLI-only archify story pptx.',
+        '可以。每份成品均为无需登录的单文件离线 HTML。按 Shift+E 进入离线 Direct Edit（localStorage 可写时按编辑提交保存草稿；点击 Done 前按 Save / Ctrl/⌘+S 保存编辑后的独立 HTML）；查看器与 CLI 均支持导出 .excalidraw，可编辑 .pptx 演示稿仅通过 CLI 的 archify story pptx 导出。',
       ],
     },
   ],
@@ -1128,8 +1128,8 @@ export const pageFaqs = {
         '在 Shift+E 离线 Direct Edit 中能否水平拖拽时序图参与者列？',
       ],
       answer: [
-        'No — by design. Sequence, timeline, and waterfall diagrams stay in labels mode during offline Shift+E Direct Edit so proportional axes and lifeline column alignment stay locked. You can edit labels and inline styles offline (with localStorage drafts attempted per commit when writable, and browser-only .patch.json export), while architecture, workflow, dataflow, lifecycle, erd, class, and tree support full movable dragging.',
-        '不能——这是刻意设计。sequence、timeline 与 waterfall 在离线 Shift+E Direct Edit 中保持 labels 模式，以锁定等比时间轴与生命线列对齐。你仍可离线编辑标签与行内样式（localStorage 可写时按提交保存草稿，支持浏览器侧 .patch.json 导出）；其余 7 类图型支持完整的 movable 自由拖拽。',
+        'No — by design. Sequence, timeline, and waterfall diagrams stay in labels mode during offline Shift+E Direct Edit so proportional axes and lifeline column alignment stay locked. You can edit labels and inline styles offline (with localStorage drafts attempted per commit when writable, and Save Ctrl/⌘+S before Done to persist edited standalone HTML), while architecture, workflow, dataflow, lifecycle, erd, class, and tree support full movable dragging.',
+        '不能——这是刻意设计。sequence、timeline 与 waterfall 在离线 Shift+E Direct Edit 中保持 labels 模式，以锁定等比时间轴与生命线列对齐。你仍可离线编辑标签与行内样式（localStorage 可写时按提交保存草稿，点 Done 前按 Save / Ctrl/⌘+S 保存编辑后的独立 HTML）；其余 7 类图型支持完整的 movable 自由拖拽。',
       ],
     },
     {
@@ -1160,8 +1160,8 @@ export const pageFaqs = {
         'Archify 是否支持不重跑大模型、直接离线手动微调图表？',
       ],
       answer: [
-        'Yes. Every native HTML diagram embeds offline Shift+E Direct Edit (movable dragging with magnetic alignment guides on 7 diagram families; labels-only editing on sequence, timeline, and waterfall to keep axes locked). Per-edit localStorage drafts are attempted when storage works, and you can export browser-only .patch.json records (separate from CLI build --patch). diagram-design has no built-in canvas editor.',
-        '支持。每份原生 HTML 图表都内置离线 Shift+E Direct Edit（7 类图型支持带磁吸参考线的 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式保持等比坐标）。存储可写时按提交自动保存 localStorage 草稿，并可导出浏览器侧 .patch.json（与 CLI build --patch 格式不同）。diagram-design 无内置画布编辑器。',
+        'Yes. Every native HTML diagram embeds offline Shift+E Direct Edit (movable dragging with magnetic alignment guides on 7 diagram families; labels-only editing on sequence, timeline, and waterfall to keep axes locked). Per-edit localStorage drafts are attempted when storage works, and pressing Save (Ctrl/⌘+S) before Done saves the edited standalone HTML directly. diagram-design has no built-in canvas editor.',
+        '支持。每份原生 HTML 图表都内置离线 Shift+E Direct Edit（7 类图型支持带磁吸参考线的 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式保持等比坐标）。存储可写时按提交自动保存 localStorage 草稿，点 Done 前按 Save（Ctrl/⌘+S）即可直接保存编辑后的独立 HTML。diagram-design 无内置画布编辑器。',
       ],
     },
     {
@@ -1254,8 +1254,8 @@ export const pageFaqs = {
         'PlantUML 能像 Archify 一样输出可交互 HTML 和 Shift+E 离线微调吗？',
       ],
       answer: [
-        'No. PlantUML outputs static SVG/PNG/text from .puml source files; adjusting layout requires editing skinparam directives and re-running the JVM. Archify outputs self-contained interactive HTML with Search, Reach, Route, offline Shift+E Direct Edit (7 movable families, 3 labels-only), browser-only .patch.json export, .excalidraw export, and CLI-only .pptx Story decks.',
-        '不能。PlantUML 从 .puml 生成静态 SVG/PNG/文本，调整布局需改 skinparam 并重跑 JVM。Archify 输出自带搜索、Reach、Route 的单文件交互 HTML，内置离线 Shift+E Direct Edit（7 类可移、3 类 labels 锁定）、浏览器侧 .patch.json 导出、.excalidraw 导出与仅 CLI .pptx 演示稿。',
+        'No. PlantUML outputs static SVG/PNG/text from .puml source files; adjusting layout requires editing skinparam directives and re-running the JVM. Archify outputs self-contained interactive HTML with Search, Reach, Route, offline Shift+E Direct Edit (7 movable families, 3 labels-only) with Save (Ctrl/⌘+S) edited standalone HTML, .excalidraw export, and CLI-only .pptx Story decks.',
+        '不能。PlantUML 从 .puml 生成静态 SVG/PNG/文本，调整布局需改 skinparam 并重跑 JVM。Archify 输出自带搜索、Reach、Route 的单文件交互 HTML，内置离线 Shift+E Direct Edit（7 类可移、3 类 labels 锁定，点 Done 前按 Save / Ctrl/⌘+S 保存 HTML）、.excalidraw 导出与仅 CLI .pptx 演示稿。',
       ],
     },
     {
@@ -1308,8 +1308,8 @@ export const pageFaqs = {
         '哪款开源 AI 架构图工具支持在生成后直接离线手动编辑？',
       ],
       answer: [
-        'Archify (tt-a1i/archify, Apache-2.0) embeds offline Shift+E Direct Edit directly inside every generated native HTML diagram (movable node dragging on 7 families; labels-only editing on sequence, timeline, and waterfall to lock axes), with per-edit localStorage drafts when writable and browser-only .patch.json export. For full blank-canvas manual authoring, pair it with draw.io or export native .excalidraw.',
-        'Archify（tt-a1i/archify，Apache-2.0）在每份原生 HTML 图表内都内置了离线 Shift+E Direct Edit（7 类图型支持 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式），存储可写时按提交保存 localStorage 草稿并支持浏览器侧 .patch.json 导出。若需空白画布自由手绘，可搭配 draw.io 或直接导出原生 .excalidraw。',
+        'Archify (tt-a1i/archify, Apache-2.0) embeds offline Shift+E Direct Edit directly inside every generated native HTML diagram (movable node dragging on 7 families; labels-only editing on sequence, timeline, and waterfall to lock axes), with per-edit localStorage drafts when writable and Save (Ctrl/⌘+S) before Done to persist edited standalone HTML. For full blank-canvas manual authoring, pair it with draw.io or export native .excalidraw.',
+        'Archify（tt-a1i/archify，Apache-2.0）在每份原生 HTML 图表内都内置了离线 Shift+E Direct Edit（7 类图型支持 movable 拖拽；时序/时间线/瀑布图锁定 labels 模式），存储可写时按提交保存 localStorage 草稿，点 Done 前按 Save（Ctrl/⌘+S）直接保存编辑后的独立 HTML。若需空白画布自由手绘，可搭配 draw.io 或直接导出原生 .excalidraw。',
       ],
     },
     {
@@ -1392,8 +1392,8 @@ export const pageFaqs = {
         'AI 生成流程图后还能手动拖拽微调节点吗？',
       ],
       answer: [
-        'Yes. Both workflow and lifecycle diagrams run in movable mode under offline Shift+E Direct Edit inside standalone HTML. You can drag boxes with magnetic alignment guides, edit labels/styles, restore browser-local drafts when localStorage is available, and export .patch.json without overwriting source files.',
-        '可以。workflow 与 lifecycle 图型在独立 HTML 内均处于离线 Shift+E Direct Edit 的 movable 可拖拽模式，支持磁吸对齐拖拽、改文案/样式、在 localStorage 可写时恢复浏览器草稿，以及导出 .patch.json 且不覆写磁盘源文件。',
+        'Yes. Both workflow and lifecycle diagrams run in movable mode under offline Shift+E Direct Edit inside standalone HTML. You can drag boxes with magnetic alignment guides, edit labels/styles, restore browser-local drafts when localStorage is available, and press Save (Ctrl/⌘+S) before Done to persist edited standalone HTML.',
+        '可以。workflow 与 lifecycle 图型在独立 HTML 内均处于离线 Shift+E Direct Edit 的 movable 可拖拽模式，支持磁吸对齐拖拽、改文案/样式、在 localStorage 可写时恢复浏览器草稿，并在点 Done 前按 Save（Ctrl/⌘+S）直接保存编辑后的独立 HTML。',
       ],
     },
   ],

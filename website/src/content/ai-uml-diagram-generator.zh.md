@@ -56,6 +56,6 @@ ER 图表达数据模型，不属于 UML 标准图型。设计表结构时可参
 
 [Mermaid 编辑器](mermaid-editor.html)支持 `flowchart`、`sequenceDiagram`（至少 2 个参与者和一条消息，省略 `Note`）和 `stateDiagram-v2`。生成原生类图和 ER 图请使用完整 Skill。
 
-打开独立 HTML，按 **Shift+E** 进入离线微调（Direct Edit）。7 类图可移动节点（`movable`），包括 architecture、workflow、dataflow、lifecycle、erd、class 和 tree。另 3 类 sequence、timeline 和 waterfall 仅可改标签（`labels`）。`localStorage` 可用时，查看器能恢复浏览器草稿，导出的 `.patch.json` 仅记录浏览器侧调整。
+打开独立 HTML，按 **Shift+E** 进入离线微调（Direct Edit）。7 类图可移动节点（`movable`），包括 architecture、workflow、dataflow、lifecycle、erd、class 和 tree。另 3 类 sequence、timeline 和 waterfall 仅可改标签（`labels`）。`localStorage` 可用时，查看器能恢复浏览器草稿；点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 即可直接保存编辑后的独立 HTML。
 
 可在查看器中或通过 `archify export-excalidraw` 导出 `.excalidraw`。可编辑的 Story 幻灯片（`.pptx`）只能通过 CLI 命令 `archify story pptx` 导出。

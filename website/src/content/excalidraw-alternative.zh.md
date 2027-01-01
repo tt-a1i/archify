@@ -32,7 +32,7 @@ Archify 倒转了这个流程：Agent 只负责产出**类型化语义 JSON**（
 - **4 套手绘预设：** `sketch`、`pastel`、`playbook`、`notebook`
 - **4 套工程预设：** `classic`、`signal-flow`、`blueprint`、`editorial`
 
-当确实需要在 Excalidraw 中继续自由编辑时，可通过查看器 **Export → `.excalidraw`** 或离线 CLI 导出原生 `.excalidraw` 文件（完整保留 ERD 字段变更标记）：
+当确实需要在 Excalidraw 中继续自由编辑时，可通过查看器 **Export → `.excalidraw`** 或离线 CLI 导出原生 `.excalidraw` 文件（保留 ERD 字段变更标记；如实说明：导出箭头为未绑定端点的独立形状，`startBinding`/`endBinding: null`）：
 
 ```bash
 # 从已生成的 HTML 导出
@@ -42,7 +42,7 @@ archify export-excalidraw checkout.workflow.html checkout.excalidraw --theme lig
 archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --theme dark --preset sketch
 ```
 
-如果只是想在 HTML 内做轻量排版微调，按 **`Shift+E`** 即可开启离线 **Direct Edit**：7 类图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 磁吸拖拽；3 类图型（`sequence`、`timeline`、`waterfall`）保持 `labels` 模式锁定列与时间轴比例。每次编辑提交时会在浏览器 `localStorage` 可写的前提下尝试保存草稿（存储失败时不会提示，**关闭前请先下载 `.patch.json`**）；点击 **Done** 仅关闭编辑模式。需要可编辑演示稿时，运行 **`archify story pptx`** *（仅 CLI 提供，不在浏览器查看器菜单中）*。
+如果只是想在 HTML 内做轻量排版微调，按 **`Shift+E`** 即可开启离线 **Direct Edit**：7 类图型（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）支持 `movable` 磁吸拖拽；3 类图型（`sequence`、`timeline`、`waterfall`）保持 `labels` 模式锁定列与时间轴比例。每次编辑提交时会在浏览器 `localStorage` 可写的前提下尝试保存草稿（存储失败时不会提示）；点击 **Done** 前请先按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（仅点击 **Done** 只在当前会话保留修改且不覆写磁盘文件）。需要可编辑演示稿时，运行 **`archify story pptx`** *（仅 CLI 提供，不在浏览器查看器菜单中）*。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>
 
@@ -53,7 +53,7 @@ archify export-excalidraw workflow checkout.workflow.json checkout.excalidraw --
 | **复杂流程排版准确度** | 确定性布局 + 真实浏览器校验 | 人工手工摆放 | 大模型猜测 `x,y` 坐标（易重叠跑偏） |
 | **手绘视觉风格** | 内置 4 套手绘预设（`sketch`、`pastel`、`playbook`、`notebook`） | 原生手绘白板风格 | 原生手绘白板风格 |
 | **格式互通性** | 一键导出原生 `.excalidraw`（查看器 + CLI），保留 ERD 标记 | 原生 `.excalidraw` | 原生 `.excalidraw` |
-| **生成后离线微调** | `Shift+E` Direct Edit（7 类可移、3 类锁几何）+ `localStorage` 草稿 + `.patch.json` | 完整自由白板编辑 | 打开 Excalidraw 画布编辑 |
+| **生成后离线微调** | `Shift+E` Direct Edit（7 类可移、3 类锁几何）+ **Save（`Ctrl`/`⌘` + `S`）** 保存 HTML + `localStorage` 草稿 | 完整自由白板编辑 | 打开 Excalidraw 画布编辑 |
 | **多人实时白板协作** | 无（基于文件与 Git 分享） | **支持实时多人共创** | 取决于宿主白板房间 |
 | **代码分析与 CI 防漂移** | 8 语言本地静态分析 + `file:line` 溯源 + `archify-action`（`ts`、`py`、`java`、`kotlin`） | 原生无 | 原生无 |
 | **可编辑 `.pptx` 演示稿** | 支持（仅 CLI：`archify story pptx`） | 原生无 Story `.pptx` | 原生无 Story `.pptx` |
@@ -82,4 +82,4 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 
 > 请使用 Archify 为当前仓库/文档绘制 [系统或流程] 架构图。执行 `finalize` 真实浏览器校验确保零重叠，切换到 `sketch` 手绘预设，并同时交付离线 HTML 与通过 `archify export-excalidraw` 导出的原生 `.excalidraw` 文件，方便团队在白板上继续讨论。
 
-延伸阅读：[draw.io 替代方案](drawio-alternative.html)、[从任意代码库本地生成架构图](codebase-architecture-diagram.html)、[离线编辑、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)，或查看 [工具对比总览](compare.html)。
+延伸阅读：体验免安装 **[Mermaid 转交互 HTML 与 `.excalidraw` 转换器](mermaid-editor.html)**（免登录零上传）、[draw.io 替代方案](drawio-alternative.html)、[从任意代码库本地生成架构图](codebase-architecture-diagram.html)、[离线编辑、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)，或查看 [工具对比总览](compare.html)。
