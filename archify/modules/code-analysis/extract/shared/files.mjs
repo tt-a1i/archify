@@ -206,7 +206,7 @@ export function unparsedTypeNames(files, parseErrors) {
   for (const { path, sourceText } of files) if (failed.has(path)) {
     // Comments may separate any two tokens; text in quotes declares nothing.
     const text = sourceText.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/.*/g, ' ');
-    const pkg = /^\s*package\s+([\p{L}\p{N}_$`]+(?:\s*\.\s*[\p{L}\p{N}_$`]+)*)/mu.exec(text)?.[1].replace(/[\s`]/g, '');
+    const pkg = /^\s*package\s+([\p{L}\p{N}_$`]+(?:\s*\.\s*[\p{L}\p{N}_$`]+)*)\s*(?:;|$)/mu.exec(text)?.[1].replace(/[\s`]/g, '');
     for (const [, name] of text.matchAll(/\b(?:class|interface|enum|record|object|typealias)\s+`?([\p{L}\p{N}_$]+)/gu)) {
       names.add(pkg ? `${pkg}.${name}` : name);
     }

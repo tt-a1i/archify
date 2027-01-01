@@ -365,6 +365,19 @@ test('java: comments do not hide what a file that did not parse declares', t => 
   assert.equal(find('v/Use.java', 'T').to, 'p/T.java');
 });
 
+test('java: a half-written package line counts as unreadable', t => {
+  const root = fixture(t, {
+    'p/T.java': 'package p; public class T {}', 'p/V.java': 'package p; public class V {}',
+    'v/Half.java': 'package u /* c */ .; class T {}',
+    'w/Use.java': 'package w; import p.*; class Use { T guarded; V free; }',
+  });
+  const { facts: { imports, parse_errors } } = extractFacts(root, { language: 'java', config: config() });
+  assert.deepEqual(parse_errors.map(error => error.path), ['v/Half.java']);
+  const find = specifier => imports.find(i => i.from === 'w/Use.java' && i.specifier === specifier);
+  assert.equal(find('T').resolved, false);
+  assert.equal(find('V').to, 'p/V.java');
+});
+
 test('java: a test-only type does not make a main on-demand import ambiguous', t => {
   const root = fixture(t, {
     'pom.xml': '<project/>',
