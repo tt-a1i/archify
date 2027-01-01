@@ -368,13 +368,16 @@ test('java: comments do not hide what a file that did not parse declares', t => 
 test('java: a half-written package line counts as unreadable', t => {
   const root = fixture(t, {
     'p/T.java': 'package p; public class T {}', 'p/V.java': 'package p; public class V {}',
+    'p/W.java': 'package p; public class W {}',
     'v/Half.java': 'package u /* c */ .; class T {}',
-    'w/Use.java': 'package w; import p.*; class Use { T guarded; V free; }',
+    'v/Split.java': 'package u\n  /* c */ .; class W {}',
+    'w/Use.java': 'package w; import p.*; class Use { T guarded; W split; V free; }',
   });
   const { facts: { imports, parse_errors } } = extractFacts(root, { language: 'java', config: config() });
-  assert.deepEqual(parse_errors.map(error => error.path), ['v/Half.java']);
+  assert.deepEqual(parse_errors.map(error => error.path), ['v/Half.java', 'v/Split.java']);
   const find = specifier => imports.find(i => i.from === 'w/Use.java' && i.specifier === specifier);
   assert.equal(find('T').resolved, false);
+  assert.equal(find('W').resolved, false);
   assert.equal(find('V').to, 'p/V.java');
 });
 
