@@ -199,14 +199,20 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     frames: asArray(arch.boundaries),
   });
 
+  // Let adaptive grids grow for role names. A reference legend, entry
+  // overrides or a custom palette translation keep their authored meaning.
+  const legend = arch.meta.legend;
+  const describeRoles = adaptiveGrid && (legend?.mode ?? 'auto') === 'auto'
+    && !Object.keys(legend?.entries ?? {}).length
+    && !Object.keys(arch.meta.translations ?? {}).some(key => key.startsWith('legend.architecture.'));
   const architectureLegendEntries = [
     ...reviewLegendEntries(changeReview, resolveVisualLegend(
-      arch.meta?.legend,
+      legend,
       LEGEND_CATALOG,
       [...initialComponents.values()],
-      { visualKindOf: nodeVisualKind },
-    ), arch.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
-    ...changeLegendEntries(changeReview, arch.meta?.legend, arch.meta.locale),
+      { visualKindOf: nodeVisualKind, describeRoles },
+    ), legend, LEGEND_CATALOG.map((entry) => entry.kind)),
+    ...changeLegendEntries(changeReview, legend, arch.meta.locale),
   ];
 
   const boundaryLayout = createBoundaryLayout({

@@ -721,6 +721,166 @@ export const pageFaqs = {
       ],
     },
   ],
+  'cases/nextjs-app-router-rsc-cache': [
+    {
+      question: [
+        'Does an on-demand revalidate block normal reads in Next.js ResponseCache?',
+        'Next.js ResponseCache 中的按需重验证会阻塞普通读请求吗？',
+      ],
+      answer: [
+        'No. At pinned commit 55373fe, ResponseCache.getBatcher appends -1 for isOnDemandRevalidate and -0 for normal requests in cacheKeyFn (response-cache/index.ts:129-130), and keeps a separate revalidateBatcher for background renders.',
+        '不会。在固定提交 55373fe 中，ResponseCache.getBatcher 的 cacheKeyFn 会用 -1 与 -0 后缀隔离按需重验证和普通请求（response-cache/index.ts:129-130），并独立维护 revalidateBatcher 处理后台刷新。',
+      ],
+    },
+    {
+      question: [
+        'How does createTieredCacheHandler prevent parallel backing reads on cache hits?',
+        'createTieredCacheHandler 如何在缓存命中时避免并发回源对账？',
+      ],
+      answer: [
+        'It maintains an inFlightSyncs map keyed by cacheKey. When a sync is already running, subsequent reconcileFrontFromBacking() or mirrorIntoFront() calls chain after the previous promise instead of running in parallel.',
+        '它维护按 cacheKey 索引的 inFlightSyncs 映射：若该键已有对账任务在飞，后续 reconcileFrontFromBacking() 或 mirrorIntoFront() 会串联排队而非并发回源。',
+      ],
+    },
+    {
+      question: [
+        'How does revalidateTag invalidate compiled static routes across bundles?',
+        'revalidateTag 如何跨 bundle 通知已编译静态快路径失效？',
+      ],
+      answer: [
+        'IncrementalCache.revalidateTag() invokes globalThis[Symbol.for("next.staticRouteInvalidator")]?.onRevalidateTag?.(tags) so compiled route modules and router-server stay in sync without sharing module-level singletons.',
+        'IncrementalCache.revalidateTag() 会调用 globalThis[Symbol.for("next.staticRouteInvalidator")]?.onRevalidateTag?.(tags)，在不共享模块单例的情况下让编译路由与 router-server 同步失效。',
+      ],
+    },
+  ],
+  'cases/redis-event-loop-persistence': [
+    {
+      question: [
+        'Can AOF_FSYNC_EVERYSEC ever stall Redis’s single-threaded event loop?',
+        'AOF_FSYNC_EVERYSEC 模式下还会阻塞 Redis 主线程吗？',
+      ],
+      answer: [
+        'Yes. In src/aof.c (L1499-1518), flushAppendOnlyFile() postpones write() while a background BIO fsync is in flight for up to 2000ms. After 2 seconds, Redis increments aof_delayed_fsync and falls through to write(), which can stall the event loop on busy disks.',
+        '会。在 src/aof.c（L1499-1518）中，若后台 BIO fsync 仍未完成，flushAppendOnlyFile() 最多推迟 write() 2000ms；超过 2 秒后会累加 aof_delayed_fsync 并强行执行 write()，磁盘拥塞时可能阻塞主事件循环。',
+      ],
+    },
+    {
+      question: [
+        'Can RDB BGSAVE and AOF background rewrite run at the same time?',
+        'RDB BGSAVE 与 AOF 后台重写能同时运行吗？',
+      ],
+      answer: [
+        'No. At pinned commit a4bb354, both rdbSaveBackground() (src/rdb.c:2355) and rewriteAppendOnlyFileBackground() (src/aof.c:3341) return C_ERR immediately when hasActiveChildProcess() is true.',
+        '不能。在固定提交 a4bb354 中，rdbSaveBackground()（src/rdb.c:2355）与 rewriteAppendOnlyFileBackground()（src/aof.c:3341）只要检测到 hasActiveChildProcess() 为真就立即返回 C_ERR。',
+      ],
+    },
+    {
+      question: [
+        'Why does Redis mask SIGALRM inside BIO background worker threads?',
+        'Redis 为什么在 BIO 后台工作线程中屏蔽 SIGALRM？',
+      ],
+      answer: [
+        'bioProcessBackgroundJobs() calls pthread_sigmask(SIG_BLOCK, &sigset, NULL) for SIGALRM so that Redis’s software watchdog signal is delivered only to the main event-loop thread.',
+        'bioProcessBackgroundJobs() 通过 pthread_sigmask(SIG_BLOCK, &sigset, NULL) 屏蔽 SIGALRM，确保 watchdog 信号仅投递给主事件循环线程。',
+      ],
+    },
+  ],
+  'cases/kubernetes-apiserver-scheduler-controller': [
+    {
+      question: [
+        'Do mutating and validating admission webhooks run the same way?',
+        'Mutating 与 Validating 准入 Webhook 的执行方式相同吗？',
+      ],
+      answer: [
+        'No. Mutating webhooks dispatch serially so mutations can trigger IfNeeded reinvocation (mutating/dispatcher.go:192-199), while validating webhooks run concurrently using sync.WaitGroup (validating/dispatcher.go:126-130).',
+        '不同。Mutating Webhook 串行执行以追踪对象变更并触发 IfNeeded 重入（mutating/dispatcher.go:192-199）；Validating Webhook 不修改对象，使用 sync.WaitGroup 并发执行（validating/dispatcher.go:126-130）。',
+      ],
+    },
+    {
+      question: [
+        'Does kube-scheduler block the next Pod until API Server Bind completes?',
+        'kube-scheduler 会等 API Server Bind 完成后再调度下一个 Pod 吗？',
+      ],
+      answer: [
+        'No. ScheduleOne() runs schedulingCycle() synchronously to select and assume a node in local cache, then invokes go sched.runBindingCycle() asynchronously (pkg/scheduler/schedule_one.go:136-143).',
+        '不会。ScheduleOne() 在同步 schedulingCycle() 内完成节点选择并在本地缓存 assume 后，立即通过 go sched.runBindingCycle() 异步执行绑定（pkg/scheduler/schedule_one.go:136-143）。',
+      ],
+    },
+    {
+      question: [
+        'When does DeploymentController start its reconciliation worker goroutines?',
+        'DeploymentController 在什么时候启动调谐 worker goroutine？',
+      ],
+      answer: [
+        'Only after cache.WaitForNamedCacheSyncWithContext() succeeds for Deployment, ReplicaSet, and Pod informers (pkg/controller/deployment/deployment_controller.go:207-215).',
+        '仅当 Deployment、ReplicaSet 与 Pod informer 均通过 cache.WaitForNamedCacheSyncWithContext() 完成同步后才会启动 worker（pkg/controller/deployment/deployment_controller.go:207-215）。',
+      ],
+    },
+  ],
+  'cases/litellm-proxy-router-guardrails': [
+    {
+      question: [
+        'Where does LiteLLM’s core routing logic live at commit 0f66960?',
+        '在固定提交 0f66960 中，LiteLLM 的核心路由逻辑位于哪里？',
+      ],
+      answer: [
+        'litellm.Router holds no routing logic itself. It delegates every member to self._core created by make_core() in litellm/router_core.py, which instantiates RustCore over litellm/rust/crates/router-core.',
+        'litellm.Router 本身已不含路由逻辑，所有成员调用均委托给 litellm/router_core.py 中 make_core() 创建的 RustCore（底层位于 litellm/rust/crates/router-core）。',
+      ],
+    },
+    {
+      question: [
+        'Does APIConnectionError place a LiteLLM deployment into cooldown?',
+        'APIConnectionError 会把 LiteLLM 部署放入冷却状态吗？',
+      ],
+      answer: [
+        'No. _is_cooldown_required() in litellm/router_utils/cooldown_handlers.py (L378-395) checks for "APIConnectionError" and returns False before cooling down HTTP 429, 401, 402, 408, and 404.',
+        '不会。litellm/router_utils/cooldown_handlers.py（L378-395）的 _is_cooldown_required() 会在检查 HTTP 429/401/402/408/404 之前忽略包含 "APIConnectionError" 的异常。',
+      ],
+    },
+    {
+      question: [
+        'Can a wildcard "*" fallback shadow a more specific model group chain?',
+        '通配符 "*" 降级链会遮蔽更具体的模型组降级链吗？',
+      ],
+      answer: [
+        'No. get_fallback_model_group_for_lookup_groups() evaluates every lookup group first and returns the first specific chain; the generic "*" fallback only applies if every lookup group missed.',
+        '不会。get_fallback_model_group_for_lookup_groups() 会先扫描所有 lookup groups 并优先返回精确降级链，只有全部未命中时才应用通配符 "*"。',
+      ],
+    },
+  ],
+  'cases/supabase-realtime-wal-broadcast': [
+    {
+      question: [
+        'How does a crashed Supabase Realtime CDC supervision tree restart?',
+        'Supabase Realtime 的 CDC 监督树崩溃后如何重启？',
+      ],
+      answer: [
+        'Its supervisor never restarts it directly. PostgresCdc.subscribe() registers every channel on Syn down_topic, so a postgres_cdc_down event triggers client channels to re-subscribe and start the tree again on demand.',
+        '监督树不会自行重启。PostgresCdc.subscribe() 会让频道订阅 Syn down_topic，收到 postgres_cdc_down 事件后由频道重新订阅，按需重新拉起 CDC 树。',
+      ],
+    },
+    {
+      question: [
+        'What does ReplicationPoller do when no Postgres table OIDs are subscribed?',
+        '没有任何表 OID 订阅时，ReplicationPoller 会继续空转轮询吗？',
+      ],
+      answer: [
+        'No. In lib/extensions/postgres_cdc_rls/replication_poller.ex (L154-157), the :poll handler cancels poll_ref and sets it to nil whenever map_size(oids) == 0.',
+        '不会。在 lib/extensions/postgres_cdc_rls/replication_poller.ex（L154-157）中，当 map_size(oids) == 0 时会立即取消 poll_ref 并置为 nil。',
+      ],
+    },
+    {
+      question: [
+        'Are Supabase Realtime Broadcast messages always persisted to Postgres?',
+        'Supabase Realtime 的 Broadcast 消息默认都会持久化到 Postgres 吗？',
+      ],
+      answer: [
+        'No. BroadcastHandler.parse_persist() gates persistence behind FeatureFlags.enabled?("broadcast_persistence", tenant_id) at lib/realtime_web/channels/realtime_channel/broadcast_handler.ex:349.',
+        '不会。broadcast_handler.ex:349 的 parse_persist() 将持久化门控在 FeatureFlags.enabled?("broadcast_persistence", tenant_id) 开关之后。',
+      ],
+    },
+  ],
   'mermaid-editor': [
     {
       question: [

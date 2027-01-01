@@ -34,14 +34,22 @@ evidence is attributed under `<locals>` and never double-counted.
 Declarations, rather than directory layout, map canonical type names to
 files. Resolution order for a type reference is lexical: type parameters and
 local classifiers shadow and never denote analyzed types; nested classifiers
-of enclosing classifiers are in scope (Kotlin never inherits nested
-classifiers, so no supertype analysis is needed); explicit imports bind their
-alias or last segment; same-package classifiers follow. Constructor
-invocations are type references, not calls. Wildcard imports cannot be
-expanded without a classpath: names they might supply stay external or
-unknown rather than guessed. Member imports (`import pkg.Type.member` or a
-top-level member) resolve through the owner type or the single file declaring
-that member.
+of enclosing classifiers are in scope (ones inherited from a superclass are
+not resolved); explicit imports bind their alias or last segment; same-package
+classifiers follow. Constructor invocations are type references, not calls.
+
+A name that nothing above binds resolves through wildcard imports when they
+supply exactly one visible analyzed classifier; a second supplier would not
+compile, and Kotlin's default imports rank lower. It stays unresolved when a same-package
+file that did not parse appears to declare it, and inside a class that may see
+a nested classifier of that name: its own or its companion's, one from an
+analyzed superclass, or anything a superclass outside the analyzed sources could supply (`Thread` has
+`Thread.State`). A same-package classifier in a file that is not captured at
+all (excluded or generated) cannot be seen. Wildcard import declarations
+themselves are never expanded into edges.
+
+Member imports (`import pkg.Type.member` or a top-level member) resolve
+through the owner type or the single file declaring that member.
 
 ## Build scope
 

@@ -1051,7 +1051,9 @@ export function* chainReflowCandidates({ boxes, routes, viewBox: [width, height]
       || order.slice(1).filter((box, index) => Math.abs(acrossCenter(box) - acrossCenter(order[index])) < box[breadth] / 2).length
         < order.length - 2) return;
   const sides = cards.filter(box => !order.includes(box));
-  if (!horizontal && !sides.length) return; // The earlier pure-chain fold handles this shape.
+  // foldedChain handles pure vertical chains (routes.length === boxes.size - 1);
+  // tall vertical chains with back-edges/shortcuts need folding here too.
+  if (!horizontal && !sides.length && routes.length === boxes.size - 1) return;
   const slotDepth = Math.max(...cards.map(box => box[depth]));
   const laneBreadth = Math.max(...order.map(box => box[breadth]));
   const labelGap = routes.reduce((gap, { relation }) => Math.max(gap, horizontalLabelClearance(relation)), 84);
@@ -1091,7 +1093,7 @@ export function* chainReflowCandidates({ boxes, routes, viewBox: [width, height]
   const midpoint = Math.ceil(order.length / 2);
   for (const split of [midpoint, midpoint + 1, midpoint - 1]) {
     for (const laneGap of [sideGap + 32, sideGap + chainReflowWideLaneExtra]) {
-      for (const usePeerRank of [true, false]) {
+      for (const usePeerRank of sides.length ? [true, false] : [true]) {
         const step = slotDepth + (horizontal ? labelGap : 56);
         const moved = new Map(boxes);
         for (const [index, box] of order.entries()) {
