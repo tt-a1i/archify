@@ -284,6 +284,98 @@ test('flowchart handles apostrophes in unquoted labels and directive-named nodes
   assert.equal(parsed.diagram.nodes.find((n) => n.id === 'A')?.label, "Customer's browser");
 });
 
+test('flowchart uses the last explicit node label and preserves it across bare references', () => {
+  const oldLabel = 'Database entry awaiting manual publication';
+  const parsed = parseMermaidToArchify(`flowchart LR
+    A[Draft] -->|yes| B[Publish]
+    B[(${oldLabel})]
+    B[Reject]
+    B --> C`);
+  assert.equal(parsed.ok, true);
+  const node = parsed.diagram.nodes.find((n) => n.id === 'B');
+  assert.equal(node?.label, 'Reject');
+  assert.equal(node?.type, 'security');
+  assert.equal(node?.detail, undefined);
+  assert.deepEqual(parsed.report.shortenedLabels, []);
+  assert.deepEqual(parsed.warnings, []);
+  assert.equal(parsed.report.isLossy, false);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'A' && e.to === 'B' && e.label === 'yes'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'B' && e.to === 'C'));
+
+  // Same label with a new shape updates inferred type; a trailing bare reference keeps it.
+  const shapeReset = parseMermaidToArchify(`flowchart LR
+    A --> B{Plan}
+    B[Plan]
+    B --> C`);
+  assert.equal(shapeReset.ok, true);
+  const planNode = shapeReset.diagram.nodes.find((n) => n.id === 'B');
+  assert.equal(planNode?.label, 'Plan');
+  assert.equal(planNode?.type, 'backend');
+
+  // Re-declaring inside a subgraph preserves lane membership while updating label and type.
+  const sub = parseMermaidToArchify(`flowchart LR
+    A --> B
+    subgraph Core[Core]
+      B[(Old)] --> C
+      B{Decision}
+    end
+    B --> D`);
+  assert.equal(sub.ok, true);
+  const subB = sub.diagram.nodes.find((n) => n.id === 'B');
+  assert.equal(subB?.lane, 'Core');
+  assert.equal(subB?.label, 'Decision');
+  assert.equal(subB?.type, 'security');
+});
+
+test('flowchart tracks truncation, disambiguation, and warnings only for final node labels', () => {
+  const oldLong = 'Database entry awaiting manual publication';
+  const newLong = 'Final release notes for the quality review';
+  const nearLong = 'Final release notes for the quality report';
+
+  // Short -> long: final long label is truncated, detailed, and reported once.
+  const shortToLong = parseMermaidToArchify(`flowchart LR
+    A --> B[Early]
+    B[${newLong}]
+    B[${newLong}]
+    B --> C`);
+  assert.equal(shortToLong.ok, true);
+  const bShortToLong = shortToLong.diagram.nodes.find((n) => n.id === 'B');
+  assert.equal(bShortToLong?.detail, newLong);
+  assert.equal(bShortToLong?.label.endsWith('…'), true);
+  assert.equal(shortToLong.report.shortenedLabels.length, 1);
+  assert.equal(shortToLong.report.shortenedLabels[0].original, newLong);
+  assert.equal(shortToLong.report.isLossy, true);
+
+  // Long -> short alongside a long edge label: stale node truncation disappears, edge warning stays.
+  const longEdge = 'This is a label over the edge length limit';
+  const longToShortWithEdge = parseMermaidToArchify(`flowchart LR
+    A[(${oldLong})] -->|${longEdge}| B[Final]
+    A[Short]`);
+  assert.equal(longToShortWithEdge.ok, true);
+  const nodeA = longToShortWithEdge.diagram.nodes.find((n) => n.id === 'A');
+  assert.equal(nodeA?.label, 'Short');
+  assert.equal(nodeA?.type, 'backend');
+  assert.equal(nodeA?.detail, undefined);
+  assert.equal(longToShortWithEdge.report.shortenedLabels.length, 1);
+  assert.equal(longToShortWithEdge.report.shortenedLabels[0].kind, 'edge');
+  assert.equal(longToShortWithEdge.report.shortenedLabels[0].original, longEdge);
+  assert.equal(longToShortWithEdge.warnings.some((w) => w.includes(oldLong.slice(0, 20))), false);
+  assert.equal(longToShortWithEdge.warnings.some((w) => w.includes(longEdge.slice(0, 20))), true);
+
+  // Overwriting a long label into a prefix collision disambiguates the final pair without stale text.
+  const collision = parseMermaidToArchify(`flowchart LR
+    A[${oldLong}] --> B[${nearLong}]
+    A[${newLong}]`);
+  assert.equal(collision.ok, true);
+  const colA = collision.diagram.nodes.find((n) => n.id === 'A');
+  const colB = collision.diagram.nodes.find((n) => n.id === 'B');
+  assert.notEqual(colA?.label, colB?.label);
+  assert.equal(colA?.detail, newLong);
+  assert.equal(colB?.detail, nearLong);
+  assert.equal(collision.report.shortenedLabels.length, 2);
+  assert.equal(collision.report.shortenedLabels.some((r) => r.original === oldLong), false);
+});
+
 test('flowchart keeps externally declared nodes out of referencing subgraphs', () => {
   const input = `flowchart LR
     A[External]
@@ -1032,6 +1124,7 @@ test('flowchart clears provisional shortened label when node receives short expl
   const node = res.diagram.nodes.find((n) => n.label === 'API');
   assert.ok(node);
   assert.equal(res.report.shortenedLabels.length, 0);
+  assert.deepEqual(res.warnings, []);
   assert.equal(res.report.isLossy, false);
 });
 
