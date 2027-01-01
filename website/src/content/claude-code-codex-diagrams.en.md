@@ -42,7 +42,7 @@ Use this workflow when designing a payment retry path, approval handoff, or inci
 ### What makes this distinct from Mermaid text
 
 - **Path isolation for reviewers:** Open the generated HTML locally, click `Cancel order`, and trace upstream to confirm both `Reject` and `Final` paths terminate cleanly without re-entering `Request payment`.
-- **Offline `Shift+E` Direct Edit:** After generation, teammates can press `Shift+E` (or click `Direct Edit` in the Viewer toolbar) to tweak box positions with magnetic alignment guides, adjust styling across multi-selected nodes, undo/reset, and export a **JSON patch** — without invoking Claude Code, Codex, or Cursor again.
+- **Offline `Shift+E` Direct Edit:** After generation, teammates can press `Shift+E` (or click `Direct Edit` in the Viewer toolbar) to tweak box positions with magnetic alignment guides, adjust styling across multi-selected nodes, undo/redo/reset, and press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML — without invoking Claude Code, Codex, or Cursor again.
 - **Visual preset & whiteboard handoff:** Switch among 8 SVG presets (`classic`, `signal-flow`, `blueprint`, `editorial`, plus hand-drawn `sketch`, `pastel`, `playbook`, `notebook`) or export offline `.excalidraw`:
 
 ```bash

@@ -6,7 +6,7 @@
 
 ## Quick verdict: AI flowchart options compared
 
-- **Choose Archify (`Apache-2.0`)** when you want an AI agent to generate **deterministic, non-overlapping swimlane workflows & retry loops** (`workflow` / `lifecycle` types) with **4 hand-drawn presets** (`sketch`, `pastel`, `playbook`, `notebook`), **offline `Shift+E` Direct Edit** (`.patch.json` browser export), **`.excalidraw` export**, and **CLI-only `.pptx` decks** (`archify story pptx`).
+- **Choose Archify (`Apache-2.0`)** when you want an AI agent to generate **deterministic, non-overlapping swimlane workflows & retry loops** (`workflow` / `lifecycle` types) with **4 hand-drawn presets** (`sketch`, `pastel`, `playbook`, `notebook`), **offline `Shift+E` Direct Edit** (**Save** `Ctrl`/`⌘` + `S` HTML), **`.excalidraw` export**, and **CLI-only `.pptx` decks** (`archify story pptx`).
 - **Choose Mermaid** when a compact flowchart must render natively inside GitHub READMEs, PR descriptions, or Notion Markdown blocks.
 - **Choose ProcessOn or Whimsical** when non-engineers want an online prompt-to-flowchart web workspace with team folders and Chinese/English templates.
 - **Choose draw.io / Excalidraw** when you want a full blank-canvas GUI editor or real-time multiplayer whiteboard.
@@ -42,7 +42,7 @@ All numbers below come verbatim from `benchmarks/cross-tool/results/report.json`
 ## Why developer flowcharts break with raw AI prompts
 
 - **Retry loops and labeled branches collide**: default Mermaid outputs `1` crossing and `1–3` clips across these 3 workflows because clearance budgets tighten inside headless Chromium.
-- **Post-generation tweaks shouldn't require re-prompting**: in Archify standalone HTML, both `workflow` and `lifecycle` are **`movable` types** under offline **`Shift+E` Direct Edit** — drag nodes with magnetic alignment guides, adjust labels/styles, restore browser-local drafts (`localStorage`), and export `.patch.json` overrides (without overwriting disk files).
+- **Post-generation tweaks shouldn't require re-prompting**: in Archify standalone HTML, both `workflow` and `lifecycle` are **`movable` types** under offline **`Shift+E` Direct Edit** — drag nodes with magnetic alignment guides, adjust labels/styles, restore browser-local drafts (`localStorage` when writable), and press **Save** (`Ctrl`/`⌘` + `S`) before **Done** to persist the edited standalone HTML.
 - **8 presets including hand-drawn styles**: switch cleanly between `classic`, `signal-flow`, `blueprint`, `editorial`, and 4 hand-drawn presets (`sketch`, `pastel`, `playbook`, `notebook`).
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>

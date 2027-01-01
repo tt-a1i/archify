@@ -20,7 +20,7 @@
 | **Primary authoring model** | AI coding agent + typed JSON | Hand-written `.dsl` | Hand-written `.c4` DSL | PlantUML text macros | Cloud drag-and-drop GUI |
 | **Local zero-upload static analysis** | **Yes** (8 langs incl. Kotlin) | None built in | None built in | None built in | Cloud workspace |
 | **Runtime requirement** | **Node.js (no JVM)** | Java / JVM or CLI | Node.js | Java / JVM + Graphviz | SaaS browser |
-| **Post-generation manual tuning** | Offline **`Shift+E` Direct Edit** (`.patch.json` browser export) | Edit DSL + re-render | Edit `.c4` + live preview | Edit `.puml` + re-render | Hosted live canvas |
+| **Post-generation manual tuning** | Offline **`Shift+E` Direct Edit** (**Save** `Ctrl`/`⌘` + `S` HTML) | Edit DSL + re-render | Edit `.c4` + live preview | Edit `.puml` + re-render | Hosted live canvas |
 | **Offline interactive HTML** | **Yes** (Search, Focus, Reach, Route) | Static export / Lite UI | Interactive web build | Static SVG / PNG | Hosted web app |
 | **PR diff & CI drift guard** | **`archify-action`** (`ts`, `py`, `java`, `kotlin`) + GitLab MR | Custom CI / PR action | Custom CI build | Static image diff | SaaS sync |
 | **`.excalidraw` & `.pptx` export** | **`.excalidraw`** + **CLI `.pptx`** | No | No | No | PNG / SVG / PDF |

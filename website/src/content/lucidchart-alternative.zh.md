@@ -37,6 +37,6 @@
 
 ## 评审人离线可以改什么？
 
-在 HTML 查看器中按 **Shift+E** 进入离线微调（Direct Edit）。包括架构图在内的 7 类图可以移动节点（`movable`），其余 3 类 sequence、timeline、waterfall 仅可修改标签（`labels`），布局固定。`localStorage` 可用时，查看器可恢复浏览器草稿。下载的 `.patch.json` 仅记录浏览器端修改，源文件保持不变。
+在 HTML 查看器中按 **Shift+E** 进入离线微调（Direct Edit）。包括架构图在内的 7 类图可以移动节点（`movable`），其余 3 类 sequence、timeline、waterfall 仅可修改标签（`labels`），布局固定。`localStorage` 可用时，查看器可恢复浏览器草稿；点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML，类型化源文件保持不变。
 
 团队讨论时，可在查看器中导出 `.excalidraw` 或运行 `archify export-excalidraw`。可编辑的 `.pptx` 幻灯片只能通过 CLI 命令 `archify story pptx` 生成。两种导出文件都不会跟随 Lucidchart 在线文档更新。

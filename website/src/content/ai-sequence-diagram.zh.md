@@ -67,7 +67,7 @@
 ## 时序图可编辑性与导出的诚实边界
 
 - **Direct Edit 刻意保持 `labels` 模式：** 在 Archify 时序图按 **`Shift+E`** 时，仅可编辑**标签文字与行内样式**，生命线列宽与垂直消息顺序保持锁定。*（支持自由拖拽的 7 类 `movable` 图型是 `architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`；`sequence`、`timeline`、`waterfall` 保持 `labels` 模式。）*
-- **草稿与 `.patch.json` 边界：** 每次编辑提交都会在浏览器 `localStorage` 可写时尝试保存草稿（禁用或已满时静默跳过），**Done** 仅关闭编辑器，不会覆写磁盘原始 HTML 或 JSON。如需留存微调记录请先下载 **`.patch.json`**——该格式**仅用于浏览器侧恢复/导出**，**不会被 `archify build --patch` 直接回放**。
+- **保存 HTML 与草稿边界（`v3.5.0`）：** 每次编辑提交都会在浏览器 `localStorage` 可写时尝试保存草稿（禁用或已满时静默跳过），**Done** 仅关闭编辑器，不会覆写磁盘文件。点击 **Done** 前请先按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（注意区分 CLI 的 `archify build --patch`，后者将 `candidate.json` 写入新的构建目录）。
 - **导出支持：** 可从查看器 Export 菜单或 `archify export-excalidraw` 导出原生 **`.excalidraw`**；可编辑 PowerPoint（`.pptx`）Story 演示稿仅通过 **CLI** 提供（`archify story pptx`，不在查看器菜单中）。
 - **隐私边界：** 渲染、查看与 `/mermaid-editor` 全部 100% 本地运行零上传。*（若调用 AI Coding Agent 撰写，提示词会发往你配置的模型提供方；私有仓请切换 Ollama 或自建 vLLM。）*
 

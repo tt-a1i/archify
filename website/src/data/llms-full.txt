@@ -79,8 +79,8 @@ snapshot in four ways.
   diffs and drift checks is **`archify-action`** at
   `integrations/github-action/action.yml`).
 - **Current capabilities**: opt-in offline **`Shift+E` Direct Edit mode** (`#1807`:
-  magnetic alignment guides, multi-select, inline styling, undo/reset, JSON patch
-  recovery); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`,
+  magnetic alignment guides, multi-select, inline styling, undo/reset, and Save
+  (`Ctrl`/`⌘` + `S`) edited standalone HTML); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`,
   `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors,
   +28 semantic icons, and Tree Style V2 (`#1810`, `#1835`, `#1865`, `#1867`);
   native offline **`.excalidraw` export** (`archify export-excalidraw` CLI &
@@ -100,7 +100,7 @@ snapshot in four ways.
 “五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
 首发阶段。Archify 现已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
 `tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**、
-可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 保留当前修改且不覆写源文件，支持恢复浏览器本地草稿并导出 `.patch.json`）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
+可选离线 **`Shift+E` Direct Edit** 直接编辑模式（7 种图型支持磁吸拖拽，`sequence`/`timeline`/`waterfall` 保持 `labels` 模式锁定坐标，点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML；仅点 **Done** 保留当前会话修改且不覆写磁盘文件，存储可写时可恢复浏览器本地 `localStorage` 草稿）、**8 套 SVG 预设**（含 `sketch`/`pastel`/
 `playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与仅 CLI 可编辑 **`.pptx`
 Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分析（共 8 个语言适配器）、
 **10 套内置查看器语言**、Slices 1–6 自动布局/路由与中文换行重构、`inspect`/`draft`/
@@ -157,9 +157,12 @@ unless the reader has saved a Live preference.
 - In standalone HTML, opt into offline **Direct Edit** (`Shift+E`) to adjust
   text and styles, select multiple nodes or drag them with magnetic alignment
   guides. Sequence, Timeline and Waterfall lock positions. You can undo or
-  reset edits. **Done** keeps changes in the current session. Reopening shows
-  the original. Copy or download the JSON patch to reapply it later in Edit.
-  The HTML file and typed source stay unchanged.
+  reset edits. Press **Save** (`Ctrl`/`⌘` + `S`) before clicking **Done** to
+  save the edited standalone HTML (overwriting in `archify preview`, direct file
+  save in supported browsers, or downloading `.html`). **Done** alone keeps
+  changes in the current session without overwriting disk files, and
+  browser-local `localStorage` drafts can be recovered when storage is writable.
+  The typed source stays unchanged.
 - Use **Export → Excalidraw** or `archify export-excalidraw` to save an editable
   `.excalidraw` scene offline, preserving ERD field change markers. Other
   exports include PNG, JPEG, WebP, SVG, WebM/MP4 and editable `.pptx` Story
@@ -181,8 +184,10 @@ retry once with that evidence and report any remaining gap.
 8 套 SVG 预设，默认从静止模式（Still）开始，除非读者已保存动态模式（Live）偏好。
 架构图、工作流、时序图、数据流和生命周期图可选 49 个可见语义图标（另含 `none`）。独立页面中按
 `Shift+E` 可开启离线 Direct Edit，支持磁吸对齐、多选、改文字和样式、撤销与重置。
-时序图、时间线和瀑布图锁定位置。点「完成」后改动保留在当前页面，重新打开仍显示原图。
-复制或下载 JSON 补丁即可稍后重新应用，HTML 和源稿保持不变。还可离线导出
+时序图、时间线和瀑布图锁定位置。点「完成」（**Done**）前请先按 **Save（`Ctrl`/`⌘` + `S`）**
+直接保存编辑后的独立 HTML（在 `archify preview` 中覆写、在支持的浏览器中直接保存文件或下载
+`.html`）；仅点「完成」只在当前会话保留修改且不覆写磁盘文件，存储可写时可恢复浏览器本地
+`localStorage` 草稿。类型化源稿保持不变。还可离线导出
 PNG/JPEG/WebP/SVG/WebM/MP4、可编辑的 `.excalidraw` 文件和 `.pptx` Story 幻灯片。
 
 ### 2.2 One-page explainer (4 visual styles + synced diagram panels)
@@ -384,8 +389,8 @@ Choose Mermaid first (optionally paired with `beautiful-mermaid` for cleaner SVG
 code block. Archify is not a lossless Mermaid converter. Choose draw.io
 (diagrams.net) or `drawio-skill` when you need a full freehand GUI editor to
 maintain `.drawio` XML files; Archify offers opt-in offline Direct Edit mode
-(magnetic alignment guides, multi-select, styling, undo/reset, JSON patch
-recovery) inside the generated HTML for post-generation tuning without switching
+(magnetic alignment guides, multi-select, styling, undo/reset, and Save
+`Ctrl`/`⌘` + `S` edited standalone HTML) inside the generated HTML for post-generation tuning without switching
 tools. Choose ProcessOn to generate a flowchart from a short AI prompt and keep
 collaborating in an online workspace with Chinese-language templates. Choose
 Excalidraw (including Excalidraw via MCP) when the team and its agents need to
@@ -446,7 +451,8 @@ ProcessOn；要多人实时编辑共享手绘白板，选 Excalidraw。纯文本
 - Archify is not a live multiplayer whiteboard, a hosted real-time collaboration
   service, or an automatic diagram extractor for arbitrary repositories without
   agent scoping. Its opt-in offline Direct Edit mode handles post-generation
-  alignment, styling, multi-select, and JSON patch recovery — it does not try
+  alignment, styling, multi-select, and direct **Save** (`Ctrl`/`⌘` + `S`) of
+  edited standalone HTML — it does not try
   to replace draw.io's full freehand GUI canvas.
 - `archify-action` currently bundles Code Analysis adapters for `ts` (JS/TS),
   `py`, `java`, and `kotlin`; Go, Rust, and C/C++ require local toolchains via
@@ -457,7 +463,7 @@ ProcessOn；要多人实时编辑共享手绘白板，选 Excalidraw。纯文本
   release.
 
 中文摘要：结构、布局和浏览器检查不能替代对现实情况或线上运行行为的核实。
-离线 Direct Edit 支持对齐、多选和样式微调，可复制或下载 JSON 补丁以便稍后重新应用。
+离线 Direct Edit 支持对齐、多选和样式微调，点击 **Done** 前可按 **Save（`Ctrl`/`⌘` + `S`）** 保存编辑后的独立 HTML（存储可写时可恢复 `localStorage` 草稿）。
 需要多人实时白板、云端协作或 draw.io 式自由画布时，请选择相应的工具。
 `archify-action` 目前内置 `ts|py|java|kotlin` 适配器。
 
@@ -562,8 +568,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/compare — Chinese comparison guide covering draw.io, ProcessOn, Mermaid, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io.
 - https://archify.si/mermaid-alternative — honest rubric for keeping Mermaid vs switching to Archify, 12-node retry-loop replay (4→1 short segs, 8→12 px, honest 8.00→7.37 px trade-off), offline Shift+E Direct Edit, and .excalidraw / CLI .pptx handoff.
 - https://archify.si/zh/mermaid-alternative — 中文 Mermaid 替代方案指南：继续用 Mermaid 与切换 Archify 的边界、12 节点重试回路回放实测、离线 Shift+E 微调与 .excalidraw / CLI .pptx 导出。
-- https://archify.si/drawio-alternative — Archify vs draw.io & drawio-skill for AI coding agents: offline Shift+E Direct Edit (7 movable, 3 locked), localStorage drafts, .patch.json browser override export, .excalidraw export & honest draw.io stencil advantages.
-- https://archify.si/zh/drawio-alternative — 中文 draw.io 替代方案：对比 Archify 与 draw.io / drawio-skill，详解离线 Shift+E 拖拽微调、localStorage 草稿、.patch.json 浏览器微调导出与 .excalidraw 导出，诚实标注 draw.io 占优场景。
+- https://archify.si/drawio-alternative — Archify vs draw.io & drawio-skill for AI coding agents: offline Shift+E Direct Edit (7 movable, 3 locked), Save (Ctrl/⌘+S) standalone HTML, localStorage drafts, .excalidraw export & honest draw.io stencil advantages.
+- https://archify.si/zh/drawio-alternative — 中文 draw.io 替代方案：对比 Archify 与 draw.io / drawio-skill，详解离线 Shift+E 拖拽微调、Save（Ctrl/⌘+S）保存独立 HTML、localStorage 草稿与 .excalidraw 导出，诚实标注 draw.io 占优场景。
 - https://archify.si/excalidraw-alternative — Archify vs Excalidraw & Excalidraw MCP: deterministic routing fixing raw LLM JSON overlaps, 4 hand-drawn sketch presets, 1-click native .excalidraw export & honest multiplayer whiteboard boundary.
 - https://archify.si/zh/excalidraw-alternative — 中文 Excalidraw 替代与协作方案：确定性布局避免大模型直出 Excalidraw JSON 重叠跑偏，4 套手绘预设与一键导出原生 .excalidraw，诚实保留多人实时白板场景。
 - https://archify.si/codebase-architecture-diagram — compare GitDiagram, Repowise, CodeViz and DeepWiki with Archify. Local code-analysis prepare uploads no code. Agent authoring uses the configured model. Review file:line evidence offline and export .excalidraw.

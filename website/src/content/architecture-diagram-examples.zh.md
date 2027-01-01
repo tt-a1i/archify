@@ -73,6 +73,6 @@
 
 - **免安装浏览器沙盒：** 打开 [`/mermaid-editor`](mermaid-editor.html#浏览器端支持的-mermaid-语法)，粘贴受支持的 Mermaid `flowchart`/`graph`、`sequenceDiagram`（需至少 2 个参与者；`Note` 会被省略并提示警告）、`stateDiagram-v2`、`erDiagram`、`classDiagram` 或 `timeline` 子集，直接在浏览器内运行 Archify 原生确定性引擎，支持 8 套预设（4 手绘）、下载可编辑 HTML、SVG 与导出 `.excalidraw`。
 - **本地代码库流程（明确隐私边界）：** 运行 `node <installed-path>/bin/archify.mjs code-analysis prepare . --out ./out/analysis --language ts` 完成 **8 语言零上传、零 Token 静态分析**（含无需 JDK 的 Kotlin）。将 `./out/analysis` 交给 Coding Agent 撰写交互图时，提示词仅发往你配置的模型提供方（私有内网请使用本地 Ollama 或自建 vLLM）。
-- **离线微调与导出：** 在任意独立 HTML 中按 **`Shift+E`**（`localStorage` 可写时按编辑提交保存草稿；`Done` 仅关闭编辑器；关闭前请下载 `.patch.json` 留存，注意它仅用于浏览器侧恢复/导出，不会被 `build --patch` 回放）；查看器或 CLI 导出 `.excalidraw`，可编辑 `.pptx` 演示稿仅通过 CLI `archify story pptx` 导出。
+- **离线微调与导出：** 在任意独立 HTML 中按 **`Shift+E`**（`localStorage` 可写时按编辑提交保存草稿；点击 **Done** 前按 **Save `Ctrl`/`⌘` + `S`** 直接保存编辑后的独立 HTML；仅点 `Done` 只关闭编辑器而不覆写磁盘文件）；查看器或 CLI 导出 `.excalidraw`，可编辑 `.pptx` 演示稿仅通过 CLI `archify story pptx` 导出。
 
 延伸阅读：[在 Cursor 中使用 Archify](cursor-diagrams.html)、[Claude Code / Codex 实战指南](claude-code-codex-diagrams.html)、[五引擎 Docker 基准实测](benchmark.html)、[AI 时序图生成器对比](ai-sequence-diagram.html)、[全部 21 个案例库](cases.html)，以及 [验证作品集（`/gallery`）](gallery.html)。

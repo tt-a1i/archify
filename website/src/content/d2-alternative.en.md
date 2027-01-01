@@ -44,7 +44,7 @@ Looking past averages reveals why D2 diagrams can feel cramped on complex engine
 | Capability | Archify (`tt-a1i/archify`, `Apache-2.0`) | D2 (`v0.6.9`) |
 | --- | --- | --- |
 | **Primary authoring model** | AI coding agent Skill (typed JSON) + deterministic compiler | Hand-authored `.d2` DSL (also usable via LLM) |
-| **Post-generation manual editing** | Offline **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + browser-only `.patch.json` export | Edit `.d2` text and re-run CLI |
+| **Post-generation manual editing** | Offline **`Shift+E` Direct Edit** (7 `movable`, 3 `labels`) + **Save** (`Ctrl`/`⌘` + `S`) HTML | Edit `.d2` text and re-run CLI |
 | **Interactive offline HTML** | Built-in Search, Focus, Reach, Route, Legend filters, pan/zoom | Static SVG (or interactive viewer via external tooling) |
 | **Visual presets** | 8 SVG presets (4 engineering + 4 hand-drawn) | Themes & layout engines (dagre/ELK/TALA) |
 | **Excalidraw & `.pptx` export** | Native **`.excalidraw`** (Viewer + CLI) + **CLI-only `.pptx`** (`archify story pptx`) | No native `.excalidraw` or Story `.pptx` |

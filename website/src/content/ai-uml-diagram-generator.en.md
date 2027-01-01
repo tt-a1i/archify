@@ -56,6 +56,6 @@ Check the timeout message against the state change. If the code queues a retry, 
 
 The [Mermaid editor](mermaid-editor.html) accepts `flowchart`, `sequenceDiagram` (at least 2 participants and one message, `Note` omitted) and `stateDiagram-v2`. Use the full Skill for native class diagrams and ERDs.
 
-In standalone HTML, press **Shift+E** for offline Direct Edit. The 7 `movable` families are architecture, workflow, dataflow, lifecycle, erd, class and tree. The 3 `labels`-only families are sequence, timeline and waterfall. The Viewer restores browser drafts from `localStorage` when available and exports `.patch.json` for browser-side edits only.
+In standalone HTML, press **Shift+E** for offline Direct Edit. The 7 `movable` families are architecture, workflow, dataflow, lifecycle, erd, class and tree. The 3 `labels`-only families are sequence, timeline and waterfall. The Viewer restores browser drafts from `localStorage` when available, and pressing **Save** (`Ctrl`/`⌘` + `S`) before **Done** persists the edited standalone HTML directly.
 
 Export `.excalidraw` from the Viewer or use `archify export-excalidraw`. Editable Story `.pptx` export is CLI-only via `archify story pptx`.

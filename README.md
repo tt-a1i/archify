@@ -501,7 +501,7 @@ Omit `meta.animation`. The Viewer starts in Still unless the reader has saved a 
 
 Set `meta.visual_preset` for the initial style or press `S` to cycle through **8 visual presets**. Choose `classic` (default), `signal-flow`, `blueprint` or `editorial`, or try a hand-drawn or illustrated style with `sketch`, `pastel`, `playbook` or `notebook`. Architecture, Workflow, Sequence, Dataflow and Lifecycle also support **49 visible semantic icons** (plus `none`).
 
-For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes. Sequence, Timeline and Waterfall keep positions locked. **Done** keeps changes in the current session. Reopening shows the original, so copy or download the JSON patch to reapply it later. The source stays unchanged.
+For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes. Sequence, Timeline and Waterfall keep positions locked. Press **Save** (`Ctrl`/`⌘` + `S`) before clicking **Done** to persist the edited standalone HTML (overwriting in `archify preview`, saving directly in supported browsers, or downloading the edited `.html`). Clicking **Done** keeps changes only in the current session without overwriting disk files, and browser-local `localStorage` drafts can be recovered when storage is writable. The typed source stays unchanged.
 
 Use **Export → Excalidraw** or the `export-excalidraw` CLI to save an editable `.excalidraw` file offline.
 
@@ -515,7 +515,7 @@ Use **Export → Excalidraw** or the `export-excalidraw` CLI to save an editable
 | Open the live overview radar | <kbd>M</kbd> or `MAP` |
 | Enter Presentation Stage | <kbd>F</kbd> |
 | Play a guided story or export video / editable slides (diagrams with a story) | Motion control → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Direct Edit with alignment guides and JSON patch recovery | Viewer toolbar → `Edit` or <kbd>Shift+E</kbd> |
+| Direct Edit with alignment guides and Save HTML (`Ctrl`/`⌘` + `S`) | Viewer toolbar → `Edit` or <kbd>Shift+E</kbd> |
 | Choose visual preset (`S` cycles all 8) / toggle theme / open Export (`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | Zoom or reset | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -544,7 +544,7 @@ For manual upload, download the `archify.zip` asset from the latest stable Archi
 - [Roadmap](ROADMAP.md)
 - [Generated Proof Lab](https://archify.si/gallery)
 
-Built-in lossless automatic Mermaid parsing inside the Skill CLI, hosted sharing, and a full WYSIWYG drawing suite are outside the current scope. For instant client-side conversion of 6 Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`), use the zero-upload browser tool at [archify.si/mermaid-editor](https://archify.si/mermaid-editor). For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
+Built-in lossless automatic Mermaid parsing inside the Skill CLI, hosted sharing, and a full WYSIWYG drawing suite are outside the current scope. For instant client-side conversion of 6 Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `erDiagram`, `classDiagram`, `timeline`), use the zero-upload browser tool at [archify.si/mermaid-editor](https://archify.si/mermaid-editor). For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and direct **Save** (`Ctrl`/`⌘` + `S`) of edited standalone HTML (plus recoverable browser-local `localStorage` drafts). Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
 
 ## Community
 

@@ -6,7 +6,7 @@
 
 ## 快速结论：AI 流程图工具怎么选
 
-- **选 Archify（`Apache-2.0`）**：需要 AI Agent 生成**确定性、不重叠的泳道流程图与重试回路**（`workflow` / `lifecycle` 图型），支持 **4 套手绘风预设**（`sketch`、`pastel`、`playbook`、`notebook`）、**离线 `Shift+E` 拖拽微调**（浏览器导出 `.patch.json`）、**`.excalidraw` 导出**与 **CLI 可编辑 `.pptx`**（`archify story pptx`）。
+- **选 Archify（`Apache-2.0`）**：需要 AI Agent 生成**确定性、不重叠的泳道流程图与重试回路**（`workflow` / `lifecycle` 图型），支持 **4 套手绘风预设**（`sketch`、`pastel`、`playbook`、`notebook`）、**离线 `Shift+E` 拖拽微调**（**Save `Ctrl`/`⌘` + `S`** 保存 HTML）、**`.excalidraw` 导出**与 **CLI 可编辑 `.pptx`**（`archify story pptx`）。
 - **选 Mermaid**：流程图很简洁，必须直接内嵌在 GitHub README、PR 描述或 Notion Markdown 代码块中渲染。
 - **选 ProcessOn**：非研发团队想用中文模板工作区在线输入一句话生成流程图并协同编辑。
 - **选 draw.io / Excalidraw**：需要完整的空白画布 GUI 编辑器，或多人实时协同白板。
@@ -42,7 +42,7 @@
 ## 为什么普通 AI 画流程图经常翻车
 
 - **重试回边与分支标签碰撞**：Mermaid CLI 在上述 3 项任务中出现 `1` 次交叉、`1–3` 次裁切及 `8–12` 个未测 `<foreignObject>` HTML 标签。
-- **改个位置不该重新抽卡提示词**：在 Archify 独立 HTML 中，`workflow` 与 `lifecycle` 均属于 **`movable` 可拖拽图型**，按 **`Shift+E`** 即可磁吸拖拽、调样式、恢复浏览器本地草稿（`localStorage`）并导出 `.patch.json`（不会覆写磁盘源文件）。
+- **改个位置不该重新抽卡提示词**：在 Archify 独立 HTML 中，`workflow` 与 `lifecycle` 均属于 **`movable` 可拖拽图型**，按 **`Shift+E`** 即可磁吸拖拽、调样式、恢复浏览器本地草稿（`localStorage` 可写时），并在点 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML。
 - **8 套预设（含 4 套手绘风）**：在 `classic`、`signal-flow`、`blueprint`、`editorial` 与 `sketch`、`pastel`、`playbook`、`notebook` 间一键切换。
 
 <span id="comparison" class="section-anchor" aria-hidden="true"></span>

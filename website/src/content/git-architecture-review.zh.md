@@ -30,7 +30,7 @@
 | **复杂连线与嵌套容器** | 12–15 节点内够用；跨泳道多环通常需切 ELK 或拆图。 | 完全手工控制折点、对齐和云架构图标。 | 自动正交走线出色，v0.9.0+ 已内置 dagre、ELK 与开源 TALA（MPL-2.0）。 | Slices 1–6 中文换行自动布局与走廊路由、Direction 1 卡片、Stripe/Linear 连接线、8 套 SVG 预设（4 套手绘），默认真实浏览器防重叠检查。 |
 | **交互式影响面追踪** | PR 中多为静态渲染。 | 导出图片后失去交互；需回 GUI 打开。 | CI 输出静态 SVG / PNG，默认无交互追踪。 | 零依赖离线 HTML：搜索节点、高亮上下游影响面、查看绑定源码、Stage 演示步进、导出 `.excalidraw` 与深浅主题（可编辑 `.pptx` Story 幻灯片通过 CLI `archify story pptx` 导出）。 |
 | **仓库级静态架构诊断** | 无内置。 | 无内置。 | 无内置。 | 内置本地确定性静态架构诊断（零 LLM Token 消耗，**8 个语言适配器**：JS/TS、Python、Java、**Kotlin**、Go、Rust、C、C++；`archify-action` 内置 `ts`、`py`、`java`、`kotlin`）。 |
-| **生成后鼠标拖拽精修** | 不支持（改文本重渲染）。 | 支持（完整自由 GUI 画布；`drawio-skill` 可在刷新时保留人工排版）。 | 不支持（改 `.d2` 重渲染）。 | **可选离线 Direct Edit 模式**（`#1807`：磁吸对齐参考线、多选、行内样式、撤销/重置与 JSON 补丁回写）；非完整自由手绘 GUI 画板。 |
+| **生成后鼠标拖拽精修** | 不支持（改文本重渲染）。 | 支持（完整自由 GUI 画布；`drawio-skill` 可在刷新时保留人工排版）。 | 不支持（改 `.d2` 重渲染）。 | **可选离线 Direct Edit 模式**（磁吸对齐参考线、多选、行内样式、撤销/重做/重置、**Save `Ctrl`/`⌘` + `S`** 保存 HTML）；非完整自由手绘 GUI 画板。 |
 
 <span id="tool-inputs" class="section-anchor" aria-hidden="true"></span>
 

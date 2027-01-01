@@ -41,6 +41,6 @@ archify code-analysis prepare . --language ts --out ./out/analysis
 
 ## 离线修改和交接
 
-打开 HTML，按 **Shift+E** 进入离线微调（Direct Edit）。7 类图可移动节点（`movable`），另 3 类仅能修改标签（`labels`），分别为 sequence、timeline、waterfall。`localStorage` 可用时，查看器能恢复浏览器草稿。导出的 `.patch.json` 仅记录浏览器侧调整，重新构建时请保留 JSON 源文件。
+打开 HTML，按 **Shift+E** 进入离线微调（Direct Edit）。7 类图可移动节点（`movable`），另 3 类仅能修改标签（`labels`），分别为 sequence、timeline、waterfall。`localStorage` 可用时，查看器能恢复浏览器草稿。点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML，重新构建时请保留类型化 JSON 源文件。
 
 可在查看器中或通过 `archify export-excalidraw` 导出可编辑的 `.excalidraw` 文件。可编辑的 Story 幻灯片（`.pptx`）只能通过 CLI 命令 `archify story pptx` 导出。详见[离线导出指南](offline-edit-excalidraw-pptx.html)。

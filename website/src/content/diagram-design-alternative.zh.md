@@ -25,7 +25,7 @@
 
 Archify 生成的每份原生 HTML 都内置了纯提示词模板所没有的**交互与交付能力**：
 
-- **离线 `Shift+E` Direct Edit**：在 **7 类 `movable` 图型**（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）中支持拖拽、磁吸对齐参考线、框选多选、行内样式与撤销/重置（存储可写时自动保存 `localStorage` 草稿）；`sequence`、`timeline`、`waterfall` 保持 **`labels` 模式**以锁定等比时间轴与列几何。关闭前可导出**仅限浏览器侧的 `.patch.json`**（与 CLI `build --patch` 格式不同）。
+- **离线 `Shift+E` Direct Edit**：在 **7 类 `movable` 图型**（`architecture`、`workflow`、`dataflow`、`lifecycle`、`erd`、`class`、`tree`）中支持拖拽、磁吸对齐参考线、框选多选、行内样式与撤销/重做/重置（存储可写时自动保存 `localStorage` 草稿）；`sequence`、`timeline`、`waterfall` 保持 **`labels` 模式**以锁定等比时间轴与列几何。点击 **Done** 前按 **Save（`Ctrl`/`⌘` + `S`）** 直接保存编辑后的独立 HTML（注意区分 CLI 的 `archify build --patch`，后者将 `candidate.json` 写入新的构建目录）。
 - **白板与演示稿导出**：查看器与 CLI（`archify export-excalidraw`）均可原生离线导出 **`.excalidraw`**；可编辑 **`.pptx` Story 演示稿仅通过 CLI `archify story pptx` 提供**（不在浏览器查看器菜单中），另支持 1080p 60 fps Story 视频。相比之下，`diagram-design` 的 Excalidraw 仅支持单向导入重绘（无法导出 `.excalidraw` 或 `.pptx`），且 PNG/PDF 导出依赖本地 Python + Playwright。
 - **10 套内置查看器语言**：原生支持 `en`、`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR` 与中文换行优化；`diagram-design` README 为纯英文。
 
@@ -38,7 +38,7 @@ Archify 生成的每份原生 HTML 都内置了纯提示词模板所没有的**�
 | **开源协议** | 严格 **`Apache-2.0`** | `MIT` |
 | **布局机制** | 确定性类型化 JSON IR + 自动几何与真实浏览器校验 | 纯提示词模板让 LLM 直出 HTML/SVG（随模型波动） |
 | **图型覆盖** | 10 种原生交互图型 + 4 风格一页式解答 + 8 套 SVG 预设 | 自述 54 种编辑风图型（提示词模板） |
-| **生成后手动编辑** | 离线 **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ 浏览器侧 `.patch.json` | 无内置直接编辑（需让 LLM 重写 HTML/SVG） |
+| **生成后手动编辑** | 离线 **`Shift+E` Direct Edit**（7 `movable` / 3 `labels`）+ **Save（`Ctrl`/`⌘` + `S`）** 保存 HTML | 无内置直接编辑（需让 LLM 重写 HTML/SVG） |
 | **交互探索** | 离线单文件内置搜索、聚焦、Reach/Route、图例筛选与缩放 | 静态自包含 HTML + SVG |
 | **Excalidraw 与 `.pptx` 导出** | 原生导出 **`.excalidraw`**（查看器 + CLI）+ **仅 CLI `.pptx`**（`archify story pptx`） | Excalidraw 仅单向导入；不支持导出 `.excalidraw` 或 `.pptx` |
 | **图片与视频导出** | 查看器直接导出 PNG/JPEG/WebP/SVG + 1080p 60 fps Story 视频 | PNG/PDF 需本地 Python + Playwright；无 Story 视频 |
