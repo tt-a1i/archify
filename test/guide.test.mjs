@@ -5,7 +5,7 @@ import path from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { draftGuide, formatDraftGuide } from '../archify/bin/cli/draft-guide.mjs';
 import { skillRoot } from '../archify/bin/cli/runtime.mjs';
-import { book } from '../archify/bin/investigation/evidence-book.mjs';
+import { book, describe } from '../archify/bin/investigation/evidence-book.mjs';
 import {
   SCENARIO_RECIPES,
   detectGuideLanguage,
@@ -38,6 +38,38 @@ test('draft instructions, checklists and evidence books surface type-specific ch
 });
 
 const nativeTypes = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall'];
+
+test('draft preserves investigation steps but skips unavailable delivery commands', () => {
+  const draft = { session: 's.json', evidenceFile: 'EVIDENCE.md', clauses: [], unresolved: [] };
+  const tree = {
+    type: 'tree', revision: 'a'.repeat(40), repository: null,
+    extraction: 'tree', coverage: [], evidence: [], coverageGaps: [],
+  };
+  const next = 'draft --session s.json --expand src --offset 42';
+  const page = describe(tree, { ...draft, added: ['E2'], summary: { next } });
+  assert.ok(page.includes(next));
+  assert.doesNotMatch(book(tree, { evidence: [] }).markdown, /Use full native JSON and finalize/);
+  const graph = describe({ type: 'workflow', root: '/repo', repository: null }, draft);
+  assert.match(graph, /guide --draft workflow/);
+  for (const help of [graph, page]) {
+    assert.match(help, /origin.*draft again/i);
+    assert.doesNotMatch(help, /build --session|finalize /);
+  }
+});
+
+test('only expandable drafts offer to batch unresolved ranges', () => {
+  const repository = { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) };
+  const result = {
+    session: 's.json', evidenceFile: 'EVIDENCE.md', clauses: [],
+    unresolved: [{ reason: 'omitted function lines', expand: 'audit.ts:1-68' }],
+  };
+  for (const type of ['workflow', 'timeline', 'waterfall']) {
+    const text = describe({ type, repository, root: '/repo' }, result);
+    assert.ok(text.includes(' finalize ' + type + ' '));
+    assert.match(text, /audit\.ts:1-68/);
+    assert.equal(text.includes('--expand @unresolved'), type === 'workflow', type);
+  }
+});
 
 test('draft schemas resolve every local and transitive common $ref from the guide alone', () => {
   const readSchema = name => JSON.parse(readFileSync(path.join(skillRoot, `schemas/${name}.schema.json`), 'utf8'));

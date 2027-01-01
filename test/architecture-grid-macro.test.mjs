@@ -554,6 +554,11 @@ test('compact four-row macro-grids stay within canvas bounds so grid routing kee
   assert.notEqual(byId.get('local-scan')[0][1], byId.get('scan-local')[0][1]);
 });
 
+function legendLabels(svg) {
+  const entries = svg.matchAll(/data-legend-semantic-kind="([^"]+)"[\s\S]*?<text[^>]*>([^<]+)<\/text>/g);
+  return Object.fromEntries([...entries].map(([, kind, label]) => [kind, label]));
+}
+
 test('component tone decouples visual color from semantic type while keeping legend swatches and counts visually honest', () => {
   const spec = diagram([
     { id: 'api', type: 'backend', icon: 'server', label: 'Core API', sublabel: 'HTTP router', row: 0, col: 0 },
@@ -593,6 +598,73 @@ test('component tone decouples visual color from semantic type while keeping leg
   assert.match(swappedSvg, /<g data-legend-semantic-kind="cloud" data-legend-x=[\s\S]*?data-legend-static-count="1"/);
   assert.doesNotMatch(swappedSvg, /data-legend-kind="backend"/);
   assert.doesNotMatch(swappedSvg, /data-legend-kind="cloud"/);
+  assert.deepEqual(legendLabels(swappedSvg), { backend: '云服务', cloud: '后端' });
+
+  swapped.meta.legend = { mode: 'all' };
+  const full = legendLabels(compileArchitecture(swapped).renderSvg());
+  assert.equal(full.backend, '后端');
+  assert.equal(full.cloud, '云服务');
+});
+
+test('an automatic grid legend names every role sharing a color, even in a narrow translated grid', () => {
+  const spec = diagram([
+    { id: 'ui', type: 'frontend', label: 'Portal web', row: 0, col: 0 },
+    { id: 'api', type: 'backend', tone: 'cyan', label: 'Processar pagamentos', row: 1, col: 0 },
+    { id: 'worker', type: 'backend', tone: 'violet', label: 'Worker', row: 2, col: 0 },
+  ]);
+  spec.meta.locale = 'pt-BR';
+  spec.meta.legend = { mode: 'auto' };
+  const svg = compileArchitecture(spec).renderSvg();
+  const labels = legendLabels(svg);
+  assert.match(labels.frontend, /Frontend.*Backend/);
+  assert.equal(labels.database, 'Backend');
+  spec.meta.legend.entries = {};
+  assert.deepEqual(legendLabels(compileArchitecture(spec).renderSvg()), labels);
+  assert.deepEqual([...svg.matchAll(/data-legend-static-count="(\d+)"/g)].map(match => match[1]), ['2', '1']);
+});
+
+test('recolored adaptive grids retain legend and title font scaling across light/dark and wide canvases', () => {
+  const wide = diagram(
+    Array.from({ length: 8 }, (_, col) => ({
+      id: `svc-${col}`,
+      type: col === 0 ? 'frontend' : 'backend',
+      tone: col % 2 === 0 ? 'violet' : 'cyan',
+      label: `Service ${col}`,
+      row: 0,
+      col,
+    })),
+    Array.from({ length: 7 }, (_, col) => ({
+      from: `svc-${col}`,
+      to: `svc-${col + 1}`,
+      label: 'call',
+    })),
+  );
+  wide.meta.legend = { mode: 'auto' };
+
+  for (const theme of ['light', 'dark']) {
+    wide.meta.theme = theme;
+    const svg = compileArchitecture(wide).renderSvg();
+    assert.match(svg, /data-grid-craft=""/);
+    const styleMatch = svg.match(/svg\[data-node-ui\] \[data-legend\] text \{ font-size: ([\d.]+)px \} svg\[data-node-ui\] \[data-legend\] > text \{ font-size: ([\d.]+)px \}/);
+    assert.ok(styleMatch, `${theme} wide recolored grid keeps legend font scaling CSS`);
+    const entryFont = Number(styleMatch[1]);
+    const titleFont = Number(styleMatch[2]);
+    assert.ok(entryFont > 12, `${theme} wide grid scales legend entry font above 12px (got ${entryFont})`);
+    assert.ok(titleFont >= entryFont && titleFont > 12, `${theme} wide grid scales legend title font (got ${titleFont})`);
+    assert.doesNotMatch(svg, /\[data-legend\] g\[data-legend-semantic-kind\] > text \{[^}]*font-size:\s*11\.5px/, `${theme} adaptive grid style does not override scaled legend font with 11.5px`);
+  }
+
+  // Normal narrow grid also preserves legend font scaling CSS without 11.5px override.
+  const narrow = diagram([
+    { id: 'ui', type: 'frontend', label: 'Portal', row: 0, col: 0 },
+    { id: 'api', type: 'backend', tone: 'violet', label: 'API', row: 1, col: 0 },
+  ]);
+  narrow.meta.theme = 'dark';
+  narrow.meta.legend = { mode: 'auto' };
+  const narrowSvg = compileArchitecture(narrow).renderSvg();
+  assert.match(narrowSvg, /svg\[data-node-ui\] \[data-legend\] text \{ font-size: 10px \} svg\[data-node-ui\] \[data-legend\] > text \{ font-size: 12px \}/);
+  assert.doesNotMatch(narrowSvg, /font-size="11\.5"/);
+  assert.doesNotMatch(narrowSvg, /\[data-legend\] g\[data-legend-semantic-kind\] > text \{[^}]*font-size:\s*11\.5px/);
 });
 
 test('partial via or labelAt tweaks in grid mode preserve fixed-pitch coordinates while retaining studio craft styling', () => {

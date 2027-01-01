@@ -780,7 +780,7 @@ html[data-preset="blueprint"] .semantic-passport-reach-actions button { border-r
 
 /* 直接关系列表 */
 .relationship-lens-list {
-  max-height: min(17rem, 42vh);
+  max-height: min(17rem, 42vh, var(--lens-list-space, 100vh));
   overflow: auto;
   padding: 0.5rem 0.625rem 0.625rem;
   scrollbar-width: thin;

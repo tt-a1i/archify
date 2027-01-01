@@ -45,11 +45,24 @@ const PPTX_USAGE = 'archify story pptx <story.json|choreography.json> <output.pp
 const VALUE_FLAGS = new Set(['--repo-root', '--base-dir', '--theme', '--preset', '--quality', '--format', '--fps', '--start', '--seconds']);
 
 function runGit(repoRoot, args) {
-  return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+  return spawnSync('git', [
+    '--no-replace-objects',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'core.hooksPath=',
+    '-C', repoRoot,
+    ...args,
+  ], {
     cwd: cliCwd(),
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...cliEnv(), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
+    windowsHide: true,
+    env: {
+      ...cliEnv(),
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_TERMINAL_PROMPT: '0',
+      NoDefaultCurrentDirectoryInExePath: '1',
+    },
   });
 }
 
