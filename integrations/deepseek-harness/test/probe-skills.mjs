@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const name = 'archify-dsh-skill-probe';
 export const inject = ['skills'];
 
-export async function probeSkills(skills, cwd, expectedNames = ['archify'], {
+export async function probeSkills(skills, cwd, expectedNames = ['archify', 'archify-pr'], {
   timeoutMs = 30_000,
   pollMs = 100,
   sleep = delay,
@@ -47,7 +47,7 @@ export async function probeSkills(skills, cwd, expectedNames = ['archify'], {
 export async function apply(ctx) {
   const out = process.env.ARCHIFY_DSH_PROBE_OUT;
   if (!out) throw new Error('ARCHIFY_DSH_PROBE_OUT is required for the test-only skill probe');
-  const expectedNames = JSON.parse(process.env.ARCHIFY_DSH_PROBE_SKILLS || '["archify"]');
+  const expectedNames = JSON.parse(process.env.ARCHIFY_DSH_PROBE_SKILLS || '["archify","archify-pr"]');
   const result = await probeSkills(ctx.skills, process.env.ARCHIFY_DSH_PROBE_CWD || process.cwd(), expectedNames);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);

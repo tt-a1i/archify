@@ -58,12 +58,18 @@ test('pack command emits a real npm tarball with the expected identity and file 
       'skills/archify/LICENSE-MIT',
       'skills/archify/NOTICE',
       'skills/archify/THIRD_PARTY_NOTICES.md',
+      'skills/archify-pr/LICENSE',
+      'skills/archify-pr/SKILL.md',
+      'skills/archify-pr/bin/archify-pr.mjs',
+      'skills/archify-pr/references/pr-workflow.md',
       'release.json',
     ]) {
       assert.ok(files.includes(required), `tarball missing ${required}`);
     }
-    const skillEntries = files.filter((file) => file === 'skills/archify/SKILL.md' || file.endsWith('/SKILL.md'));
-    assert.deepEqual(skillEntries, ['skills/archify/SKILL.md']);
+    const skillEntries = files
+      .filter((file) => file === 'skills/archify/SKILL.md' || file.endsWith('/SKILL.md'))
+      .sort();
+    assert.deepEqual(skillEntries, ['skills/archify-pr/SKILL.md', 'skills/archify/SKILL.md']);
     for (const notifierFile of [
       'skills/archify/skill-release.json',
       'skills/archify/scripts/check-update.mjs',
@@ -169,6 +175,65 @@ test('packed Skill payload remains byte-identical to the declared immutable sour
     assert.equal(skillRelease.version, release.skillVersion);
     assert.equal(skillRelease.channel, 'stable');
     assert.match(fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8'), /## Update awareness/);
+
+    const prSkillRoot = path.join(packedRoot, 'package', 'skills', 'archify-pr');
+    const sourcePrList = spawnSync('git', ['ls-tree', '-r', '--name-only', DSH_RELEASE_REF, 'archify-pr'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(sourcePrList.status, 0, sourcePrList.stderr);
+    const expectedPrFiles = sourcePrList.stdout.trim().split('\n').filter(Boolean)
+      .map((entry) => entry.slice('archify-pr/'.length))
+      .sort();
+    const packedPrFiles = receipt.files
+      .map((file) => file.path.replace(/^package\//, ''))
+      .filter((file) => file.startsWith('skills/archify-pr/'))
+      .map((file) => file.slice('skills/archify-pr/'.length))
+      .sort();
+    assert.deepEqual(packedPrFiles, expectedPrFiles, 'skills/archify-pr/ must match release.sourceCommit:archify-pr/ with zero extra files');
+    for (const relative of expectedPrFiles) {
+      const tagged = spawnSync('git', [
+        'show',
+        `${DSH_RELEASE_REF}:archify-pr/${relative}`,
+      ], {
+        cwd: repoRoot,
+        encoding: null,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      assert.equal(tagged.status, 0, tagged.stderr?.toString('utf8'));
+      const packedPath = path.join(prSkillRoot, ...relative.split('/'));
+      assert.equal(fs.lstatSync(packedPath).isFile(), true, `skills/archify-pr/${relative} must be a regular file`);
+      assert.deepEqual(
+        fs.readFileSync(packedPath),
+        tagged.stdout,
+        `skills/archify-pr/${relative} differs from ${DSH_RELEASE_REF}`,
+      );
+    }
+    assert.match(fs.readFileSync(path.join(prSkillRoot, 'LICENSE'), 'utf8'), /Apache License\s+Version 2\.0/);
+    const prCliPath = path.join(prSkillRoot, 'bin', 'archify-pr.mjs');
+    if (process.platform !== 'win32') {
+      assert.ok((fs.statSync(prCliPath).mode & 0o111) !== 0, 'skills/archify-pr/bin/archify-pr.mjs must remain executable');
+    }
+
+    // Verify sibling resolution with an isolated non-empty HOME and unset ARCHIFY_BIN.
+    const isolatedHome = path.join(scratch, 'isolated-home');
+    fs.mkdirSync(isolatedHome);
+    const guide = spawnSync(process.execPath, [prCliPath, '--review-guide'], {
+      cwd: isolatedHome,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: isolatedHome,
+        USERPROFILE: isolatedHome,
+        ARCHIFY_BIN: '',
+      },
+    });
+    assert.equal(guide.status, 0, guide.stderr || guide.stdout);
+    assert.equal(
+      fs.realpathSync(guide.stdout.trim()),
+      fs.realpathSync(path.join(skillRoot, 'references', 'pr-review.md')),
+      'archify-pr must resolve sibling skills/archify/references/pr-review.md without host HOME',
+    );
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
