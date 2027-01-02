@@ -780,13 +780,17 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
 
   // Drop is a relative family, not an absolute endpoint coordinate. Include it
   // in port allocation without changing the authored edge or shared v1 policy.
+  // Skip edges whose endpoints have not passed lane/geometry validation yet so
+  // eager port allocation never crashes before validateReadableInputsBeforeRouting.
+  const routableNode = node => node && scene.laneIndex.has(node.lane) && isFinitePoint(node.x, node.y, node.cx, node.cy);
   const portOriginals = new Map();
-  const portRelations = workflow.edges.map(edge => {
+  const portRelations = workflow.edges.flatMap(edge => {
+    if (!routableNode(nodes.get(edge.from)) || !routableNode(nodes.get(edge.to))) return [];
     if (!layoutFeedback.reverseSourcePorts || workflow.schema_version !== 2
-      || edge.route !== 'drop' || hasAbsoluteRoutePins(edge) || edge.labelAt) return edge;
+      || edge.route !== 'drop' || hasAbsoluteRoutePins(edge) || edge.labelAt) return [edge];
     const relative = { ...edge, route: 'auto' };
     portOriginals.set(relative, edge);
-    return relative;
+    return [relative];
   });
   function allocatedPortSides(edge) {
     if (workflow.schema_version === 2 && edge.route === 'drop' && !hasAbsoluteRoutePins(edge)) {

@@ -2161,6 +2161,65 @@ test('unknown-lane repair discovery bounds artifact verification on a 30-lane wo
   assert.ok(verificationCount <= 6, `unexpected artifact verification count: ${verificationCount}`);
 });
 
+test('automatic workflow with an unknown node lane reports workflow/unknown-node-lane with a verified fix', async (t) => {
+  const validate = fastShowcase(t, 'workflow');
+  const longCondition = 'x'.repeat(40);
+  const makeWorkflow = (lane, edgeExtra = {}) => ({
+    schema_version: 2,
+    lanes: [{ id: 'team', label: 'Team' }],
+    nodes: [
+      { id: 'a', label: 'Start', lane: 'team', type: 'frontend' },
+      { id: 'b', label: 'Finish', lane, type: 'backend' },
+    ],
+    edges: [{ from: 'a', to: 'b', ...edgeExtra }],
+    layout: { mode: 'auto' },
+  });
+
+  for (const edgeExtra of [{}, { condition: longCondition }]) {
+    for (const profile of ['standard', 'showcase']) {
+      const issue = failedDiagnostic(await validate(makeWorkflow('taem', edgeExtra), profile), 'workflow/unknown-node-lane');
+      assert.equal(issue.message, 'Workflow node "b" uses unknown lane "taem".');
+      assert.equal(issue.subject.path, '/nodes/1/lane');
+      assert.deepEqual(issue.evidence, { unknownLaneId: 'taem', availableLaneIds: ['team'] });
+      assert.deepEqual(issue.supportedFixes, ['set /nodes/1/lane to verified lane id "team"']);
+      const repaired = await validate(makeWorkflow('team', edgeExtra), profile);
+      assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+    }
+  }
+
+  const makeExceptionWorkflow = (lane) => ({
+    schema_version: 2,
+    lanes: [
+      { id: 'team', label: 'Team' },
+      { id: 'errors', label: 'Errors', variant: 'exception' },
+    ],
+    nodes: [
+      { id: 'a', label: 'Start', lane: 'team', type: 'frontend' },
+      { id: 'b', label: 'Middle', lane, type: 'backend' },
+      { id: 'c', label: 'Fail', lane: 'errors', type: 'backend' },
+    ],
+    edges: [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+    ],
+    mainPath: ['a', 'b'],
+    layout: { mode: 'auto' },
+  });
+
+  for (const profile of ['standard', 'showcase']) {
+    const issue = failedDiagnostic(await validate(makeExceptionWorkflow('taem'), profile), 'workflow/unknown-node-lane');
+    assert.equal(issue.message, 'Workflow node "b" uses unknown lane "taem".');
+    assert.equal(issue.subject.path, '/nodes/1/lane');
+    assert.deepEqual(issue.evidence, { unknownLaneId: 'taem', availableLaneIds: ['errors', 'team'] });
+    assert.deepEqual(issue.supportedFixes, [
+      'set /nodes/1/lane to verified lane id "errors"',
+      'set /nodes/1/lane to verified lane id "team"',
+    ]);
+    const repaired = await validate(makeExceptionWorkflow('team'), profile);
+    assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  }
+});
+
 test('unknown endpoint repair can restore a schema-v1 return-left self-loop', async (t) => {
   const validate = fastShowcase(t, 'workflow');
   const diagram = {

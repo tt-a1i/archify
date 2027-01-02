@@ -393,7 +393,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       if (!parent) continue;
       const { lane } = byId.get(id);
       const next = outgoing.get(id);
-      if (alignExceptions && parent.lane !== lane && lanes[laneIndex.get(lane)]?.variant === 'exception'
+      if (alignExceptions && laneIndex.has(parent.lane) && parent.lane !== lane && lanes[laneIndex.get(lane)]?.variant === 'exception'
           && (!next.length || (next.length === 1 && next[0].role !== 'return' && recoveries.has(next[0].to)))) {
         exceptionExits.add(id);
       } else if (!spine.has(parent.id)) continue;
@@ -1111,7 +1111,10 @@ export function unpinnedWorkflowEdges(edges) {
 // and edge controls cannot be carried over to a new channel layout.
 export function canFoldWorkflow(workflow) {
   if (workflow.schema_version !== 2 || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges)
+      || !Array.isArray(workflow.lanes)
       || !workflow.nodes.every(node => node && node.width === undefined && node.height === undefined && node.yOffset === undefined)) return false;
+  const laneIds = new Set(workflow.lanes.map(lane => lane?.id));
+  if (!workflow.nodes.every(node => laneIds.has(node.lane))) return false;
   const ids = new Set(workflow.nodes.map(node => node.id));
   if (!workflow.edges.every(edge => edge && ids.has(edge.from) && ids.has(edge.to))) return false;
   // Semantic placement discards legacy geometry before routing.
