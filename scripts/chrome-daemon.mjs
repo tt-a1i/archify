@@ -328,7 +328,7 @@ export async function startChromeDaemon(chrome, { desktop = false, signal, env =
     await profile.cleanup();
   }
   try {
-    const args = chromeVisualBrowserArgs(profile.path, { env });
+    const args = chromeVisualBrowserArgs(profile.path, { env, platform });
     if (desktop) args.unshift(pointerSettings);
     child = spawn(chrome, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
