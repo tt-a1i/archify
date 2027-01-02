@@ -2,9 +2,9 @@
 
 Community DeepSeek Harness integration for [Archify](https://github.com/tt-a1i/archify). This is **not** an official DeepSeek product and does not imply DeepSeek endorsement.
 
-This package bundles **Archify 3.4.0** from immutable `v3.4.0` tag commit `50e924bcff4a9c89feb831b3ba94539e9cd84f72`. Both bundled version manifests declare 3.4.0. Every bundled Skill file is byte-identical to that commit except two `package.json` manifests, whose `scripts` and `devDependencies` are removed. The file set and that cleaning come from this adapter's clean-Skill stager, which also leaves out the Python extractor's build sources. Fixes merged after the tag are not included, among them a fix for `pr/story-svg.mjs`, which in this 3.4.0 snapshot can follow a symlink out of the manifest directory when `--repo-root` is omitted. Adapter and Archify versions are independent.
+This package bundles **Archify 3.5.0** and its companion **`archify-pr`** Skill from immutable `v3.5.0` tag commit `e34325a0509413d9e69b4c7a51ad7d79e6f28ab8`. Both bundled core version manifests declare 3.5.0. Every bundled `archify` file is byte-identical to that commit except two `package.json` manifests, whose `scripts` and `devDependencies` are removed; every bundled `archify-pr` file (`LICENSE`, `SKILL.md`, `bin/archify-pr.mjs`, `references/pr-workflow.md`) is byte-identical with executable mode preserved on `bin/archify-pr.mjs`. The `archify-pr` wrapper automatically resolves the sibling `skills/archify/bin/archify.mjs` without a separate installation or `ARCHIFY_BIN`. The `archify` file set and manifest cleaning come from this adapter's clean-Skill stager, which also leaves out the Python extractor's build sources. Archify 3.5.0 includes the `#1996` fix for `pr/story-svg.mjs` that was missing from 3.4.0. The package also declares a square `icon.svg` via `package.json` (`"icon": "./icon.svg"`) for hosts that display plugin icons ([#2208](https://github.com/tt-a1i/archify/issues/2208)). Adapter and Archify versions are independent.
 
-The accepted host is the exact developer-preview **`@deepseek-ai/dsh@0.3.0-rc.4`** on Node.js **`^22.19.0 || >=24.0.0`**. It does not make the host stable or guarantee compatibility with other DSH versions. The three-platform release gate establishes clean installation and same-profile upgrades from plugin 0.1.0, 1.0.0, 1.1.0, and 1.2.0 to 1.3.0 on Linux, macOS, and Windows using Node 22; the release record carries the verified tarball digest. CLI acceptance does not establish Desktop/Electron or running-host updater support.
+The accepted host is the exact developer-preview **`@deepseek-ai/dsh@0.4.0-rc.2`**. The adapter package declares Node.js **`^22.19.0 || >=24.0.0`**, while the host package declares **`^24.22.3 || >=26.13.1`**. It does not make the host stable or guarantee compatibility with other DSH versions. The three-platform release gate establishes clean installation and same-profile upgrades from plugin 0.1.0, 1.0.0, 1.1.0, and 1.2.0 to 1.3.0 on Linux, macOS, and Windows using Node 22 (that acceptance run does not alter the host's declared Node requirement); the release record carries the verified tarball digest. CLI acceptance does not establish Desktop/Electron or running-host updater support.
 
 ## Install or upgrade
 
@@ -20,11 +20,11 @@ For an npm download problem, an integrity-verified tarball can be installed with
 
 ## Effective Skill source and licenses
 
-Personal and project copies named `archify` outrank this bundle on the target host. A successful plugin upgrade does not necessarily upgrade the effective Skill. Check the actual loaded source path and body/version when diagnosing a stale Skill; do not automatically remove live personal/project copies.
+Personal and project copies named `archify` or `archify-pr` outrank this bundle on the target host. A successful plugin upgrade does not necessarily upgrade the effective Skill. Check the actual loaded source path and body/version when diagnosing a stale Skill; do not automatically remove live personal/project copies.
 
-The bundle is read from the local host. According to the host's `dsh-skill-filesystem` source, on a non-local execution host the model can switch away from, Archify is still listed from the local host, so its scripts may not exist where the shell runs; on one it cannot switch away from, that host's home roots replace the local custom, user, and bundled roots, so this bundle is not offered. Acceptance covers local-host sessions only.
+The bundle is read from the local host. According to the host's `dsh-skill-filesystem` source, on a non-local execution host without `hostIsOnlyMachine: true`, Archify is still listed from the local host, so its scripts may not exist where the shell runs; with `hostIsOnlyMachine: true`, that host's home roots replace the local custom, user, and bundled roots, so this bundle is not offered. Acceptance covers local-host sessions only.
 
-The adapter remains MIT-licensed. The bundled Archify 3.4.0 Skill is Apache-2.0; its `LICENSE`, `LICENSE-MIT`, `NOTICE` and `THIRD_PARTY_NOTICES.md` preserve the applicable grants and attribution. The outer package license does not replace those bundled notices.
+The adapter remains MIT-licensed. Both bundled Archify 3.5.0 Skills (`archify` and `archify-pr`) are Apache-2.0; `skills/archify/LICENSE`, `LICENSE-MIT`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and `skills/archify-pr/LICENSE` preserve the applicable grants and attribution. The outer package license does not replace those bundled notices.
 
 ## Invoke
 
@@ -38,6 +38,8 @@ After delivery, return the exact workspace paths of the specification JSON and t
 ```
 
 Archify uses DSH's ordinary Skill, shell, and filesystem paths. Generated files do not automatically appear in the Web Produced Files strip; ask for their **exact workspace paths** and open them from the workspace.
+
+To visualize branch diffs or pull requests, ask DSH to load `archify-pr` by name; it wraps the bundled sibling `archify` CLI automatically.
 
 ## Uninstall
 

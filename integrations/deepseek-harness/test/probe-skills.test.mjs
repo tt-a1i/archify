@@ -76,3 +76,50 @@ test('host probe uses the requested project even when the host process cwd diffe
   const result = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.ok(result.definitions['project-probe'].contentLength);
 });
+
+test('host probe defaults to both bundled archify and archify-pr skills', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-probe-both-'));
+  const out = path.join(scratch, 'probe.json');
+  const previousOut = process.env.ARCHIFY_DSH_PROBE_OUT;
+  const previousSkills = process.env.ARCHIFY_DSH_PROBE_SKILLS;
+  const previousCwd = process.env.ARCHIFY_DSH_PROBE_CWD;
+  t.after(() => {
+    if (previousOut === undefined) delete process.env.ARCHIFY_DSH_PROBE_OUT;
+    else process.env.ARCHIFY_DSH_PROBE_OUT = previousOut;
+    if (previousSkills === undefined) delete process.env.ARCHIFY_DSH_PROBE_SKILLS;
+    else process.env.ARCHIFY_DSH_PROBE_SKILLS = previousSkills;
+    if (previousCwd === undefined) delete process.env.ARCHIFY_DSH_PROBE_CWD;
+    else process.env.ARCHIFY_DSH_PROBE_CWD = previousCwd;
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+  process.env.ARCHIFY_DSH_PROBE_OUT = out;
+  process.env.ARCHIFY_DSH_PROBE_CWD = scratch;
+  delete process.env.ARCHIFY_DSH_PROBE_SKILLS;
+  await apply({
+    skills: {
+      async list() {
+        return [
+          { name: 'archify', provider: 'archify-plugin', path: path.join(scratch, 'archify', 'SKILL.md') },
+          { name: 'archify-pr', provider: 'archify-plugin', path: path.join(scratch, 'archify-pr', 'SKILL.md') },
+        ];
+      },
+      async get(name) {
+        return {
+          name,
+          provider: 'archify-plugin',
+          path: path.join(scratch, name, 'SKILL.md'),
+          resourceBase: { path: path.join(scratch, name) },
+          content: `Bundled body for ${name}`,
+        };
+      },
+    },
+  });
+  const result = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual(result.skills.map((skill) => skill.name), ['archify', 'archify-pr']);
+  assert.equal(result.definitions.archify.provider, 'archify-plugin');
+  assert.equal(result.definitions['archify-pr'].provider, 'archify-plugin');
+  assert.equal(
+    result.definitions['archify-pr'].contentSha256,
+    createHash('sha256').update('Bundled body for archify-pr').digest('hex'),
+  );
+});
