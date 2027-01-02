@@ -451,11 +451,18 @@ data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
         <path data-er-trunk="" data-composition-points="705,140;705,320" d="M 705 140 L 705 320" class="a-default" stroke-width="1.5"/>
 
         <!-- Relationship paths (before entities for correct z-order) -->
-        <path data-edge-from="order" data-edge-to="customer" data-edge-label="placed by" data-edge-key="0" data-edge-id="order_customer" data-er-ends="many one" data-composition-points="389,128;330.5,128;330.5,98;272,98" d="M 389 128 L 338.5 128 Q 330.5 128 330.5 120 L 330.5 106 Q 330.5 98 322.5 98 L 272 98" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+        <path data-edge-from="order" data-edge-to="customer" data-edge-label="placed by" data-edge-key="0" data-edge-id="order_customer" data-er-ends="many one" data-composition-points="389,128;330.5,128;330.5,98;272,98" d="M 389 128 L 342.5 128 Q 330.5 128 330.5 116 L 330.5 110 Q 330.5 98 318.5 98 L 272 98" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="payment" data-edge-to="order" data-edge-key="1" data-edge-id="payment_order" data-er-ends="many one optional" data-composition-points="728,116;649,116" d="M 728 116 L 649 116" class="a-dashed" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#er-many-optional-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="order_item" data-edge-to="order" data-edge-key="2" data-edge-id="order_item_order" data-er-ends="many one" data-composition-points="721,320;705,320;705,140;649,140" d="M 721 320 L 705 320 M 705 140 L 649 140" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="order_item" data-edge-to="product" data-edge-key="3" data-edge-id="order_item_product" data-er-ends="many one" data-composition-points="721,344;639,344" d="M 721 344 L 639 344" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
         <path data-edge-from="inventory" data-edge-to="product" data-edge-key="4" data-edge-id="inventory_product" data-er-ends="many one" data-composition-points="270,332;399,332" d="M 270 332 L 399 332" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#er-many-start)" marker-end="url(#er-one-end)"/>
+
+        <!-- Connector junctions at bundled-trunk branch joints -->
+        <g data-graph-role="connector-junctions" aria-hidden="true" pointer-events="none">
+          <circle data-connector-junction="branch" data-junction-keys="2 3" data-junction-vertex="705 320" data-junction-back="0 0" data-junction-limit="0" data-er-junction="" cx="705" cy="320" r="3.2" class="m-default" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+          <circle data-connector-junction="merge" data-junction-keys="2 3" data-junction-vertex="705 140" data-junction-back="0 0" data-junction-limit="0" data-er-junction="" cx="705" cy="140" r="3.2" class="m-default" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+        </g>
+
 
         <!-- Entities -->
         <g id="node-customer" data-node-id="customer" data-node-label="customer" tabindex="0" role="button" aria-label="Focus customer, Entity" aria-pressed="false" data-node-kind="database" data-node-tag="accounts" data-node-context="Entity" class="er-hue-database">
@@ -796,7 +803,7 @@ data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
 
         <!-- Relationship labels -->
         <g data-detail="context" data-edge-from="order" data-edge-to="customer" data-edge-label="placed by" data-edge-key="0" data-edge-id="order_customer" data-er-ends="many one">
-          <rect x="300.39" y="93" width="60.22" height="14" rx="3" class="c-mask"/>
+          <rect x="300.39" y="93" width="60.22" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="330.5" y="103" class="t-muted" font-size="9" text-anchor="middle">placed by</text>
         </g>
 

@@ -6,7 +6,8 @@ import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 
 import { legendFootprint, measureLegend } from '../shared/legend.mjs';
 
-import { automaticPortSpread, arrowClassMap, chosenSide, labelPoint, legacyDefaultFromSide, legacyDefaultToSide, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, routeBudgetMetrics, routePointsValue, segmentIntersectsRect, segmentRectClearance } from '../shared/geometry.mjs';
+import { automaticPortSpread, arrowClassMap, chosenSide, labelPoint, legacyDefaultFromSide, legacyDefaultToSide, properSegmentIntersection, rectsOverlap, routeBudgetMetrics, routePointsValue, segmentIntersectsRect, segmentRectClearance } from '../shared/geometry.mjs';
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, connectorPath, connectorPathSegments } from '../shared/connector-style.mjs';
 import { createRouter } from '../architecture/routing.mjs';
 import { canReplanGridRoutes, depthOrderedPorts, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
@@ -215,8 +216,10 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
       // A detour keeps a readable gap from every table it only passes instead of
       // running along its border at the grid's 2-unit clearance.
       componentGapPx: 10,
-      // Corners are drawn with a 6-unit radius; an end segment shorter than the
-      // radius plus the 8-unit micro-segment floor fails the drawn-route gate.
+      // Use the shared connector corner shape. The terminal-segment floor keeps
+      // the rounded approach and the cardinality glyph clear of each other.
+      cornerRadius: CONNECTOR_CORNER_RADIUS,
+      cornerClamp: CONNECTOR_CORNER_CLAMP,
       minimumTerminalSegmentPx: 14,
     });
     for (const [relationship, endpoints] of reservedPorts) {
@@ -514,7 +517,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     if (current) pieces.push(current);
     return pieces
       .filter((piece) => piece.length >= 2)
-      .map((piece) => roundedPath(piece, 8))
+      .map((piece) => connectorPath(piece))
       .join(' ');
   }
 
@@ -584,7 +587,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
         const points = axis === 0
           ? [[coordinate, segment.low], [coordinate, segment.high]]
           : [[segment.low, coordinate], [segment.high, coordinate]];
-        paths.push(`        <path data-er-trunk="" data-composition-points="${routePointsValue(points)}" d="${roundedPath(points, 8)}" class="${cls}" stroke-width="${DEFAULT_RELATIONSHIP_STROKE_WIDTH}"/>`);
+        paths.push(`        <path data-er-trunk="" data-composition-points="${routePointsValue(points)}" d="${connectorPath(points)}" class="${cls}" stroke-width="${DEFAULT_RELATIONSHIP_STROKE_WIDTH}"/>`);
       }
     }
     return paths.join('\n');
@@ -775,7 +778,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
         cardinalityGlyphBox(points[0], plan.connectionEndpointSide(other, 'source')),
         cardinalityGlyphBox(points.at(-1), plan.connectionEndpointSide(other, 'target')),
       ]);
-      const peerInk = peers.flatMap(({ other, points }) => prepareCrossingPath(roundedPathSegments(points, 8))
+      const peerInk = peers.flatMap(({ other, points }) => prepareCrossingPath(connectorPathSegments(points))
         .segments.map(({ box: [left, top, right, bottom] }) => (
           segmentBox(left, top, right, bottom, relationshipStrokeWidth(other) / 2))));
       const otherTables = [...entities.values()].filter(table => table.id !== relationship.from && table.id !== relationship.to);
@@ -809,7 +812,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
         railStart[axis] = railEnd[axis] = channel;
         const points = [start, turn, railStart, railEnd, end];
         const glyph = cardinalityGlyphBox(end, toSide);
-        const ink = prepareCrossingPath(roundedPathSegments(points, 8));
+        const ink = prepareCrossingPath(connectorPathSegments(points));
         if (!points.every(point => point.every((value, index) => (
           value >= halfStroke && value <= viewBox[index] - halfStroke)))
             || obstacles.some(rect => rectsOverlap(glyph, rect))
@@ -823,7 +826,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
 
         const candidate = {
           ...plan,
-          pathFor: other => other === relationship ? { points, d: roundedPath(points, 8) } : plan.pathFor(other),
+          pathFor: other => other === relationship ? { points, d: connectorPath(points) } : plan.pathFor(other),
           connectionEndpointSide: (other, endpoint) => other === relationship && endpoint === 'target'
             ? toSide : plan.connectionEndpointSide(other, endpoint),
           inferredSides: other => other === relationship ? { fromSide, toSide } : plan.inferredSides(other),
@@ -839,7 +842,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
   }
 
   function relationshipInk(plan, relationship) {
-    return prepareCrossingPath(roundedPathSegments(plan.pathFor(relationship).points, 8));
+    return prepareCrossingPath(connectorPathSegments(plan.pathFor(relationship).points));
   }
 
   function hasCrossingAtAlignedPorts(plan, routable, entities) {
@@ -958,7 +961,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     const paths = new Map();
     const faces = new Map();
     const pathFor = edge => paths.get(edge) ?? plan.pathFor(edge);
-    const setPath = (edge, points) => paths.set(edge, { points, d: roundedPath(points, 8) });
+    const setPath = (edge, points) => paths.set(edge, { points, d: connectorPath(points) });
 
     for (const relation of relationships) {
       const { points } = plan.pathFor(relation);
@@ -1053,7 +1056,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
   function buildRelationshipPlan(scene, reservedSides) {
     if (layoutState.stack) {
       const pathFor = edge => layoutState.stack.paths.get(edge);
-      for (const route of layoutState.stack.paths.values()) route.d = roundedPath(route.points, 8);
+      for (const route of layoutState.stack.paths.values()) route.d = connectorPath(route.points);
       const plan = finishPlan(scene, { pathFor, inferredSides: pathFor,
         connectionEndpointSide: e => pathFor(e).fromSide, trunkAssignments: new Map() });
       for (const edge of relationships) {

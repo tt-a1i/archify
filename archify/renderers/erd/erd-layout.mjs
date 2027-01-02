@@ -518,6 +518,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   const MARKER_TOE_X = 22;
   const MARKER_APEX_X = 8;
   const MARKER_CIRCLE_X = 3.5;
+  const MARKER_CIRCLE_RADIUS = 2.6;
   // The glyph spans y 1..15, so two ports closer than this draw overlapping
   // symbols and the side reads as one lattice instead of N cardinalities.
   const MARKER_HEIGHT = 14;
@@ -536,8 +537,8 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
       // The ring sits on the relationship line, so the line has to be masked
       // under it: a stroked circle alone leaves the dashes running through the
       // middle and the symbol reads as a crossed-out dot.
-      parts.push(`<circle cx="${flip(MARKER_CIRCLE_X)}" cy="8" r="2.6" class="c-mask"/>`);
-      parts.push(`<circle cx="${flip(MARKER_CIRCLE_X)}" cy="8" r="2.6"/>`);
+      parts.push(`<circle cx="${flip(MARKER_CIRCLE_X)}" cy="8" r="${MARKER_CIRCLE_RADIUS}" class="c-mask"/>`);
+      parts.push(`<circle cx="${flip(MARKER_CIRCLE_X)}" cy="8" r="${MARKER_CIRCLE_RADIUS}"/>`);
     }
     return parts;
   }
@@ -742,7 +743,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP,
     domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, rectContains, DOMAIN_HUES,
     hueClassOf, renderDomainBands, entitySteps, cardinalityOf, markerStyleOf, cardinalityMarkerId,
-    MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts,
+    MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_CIRCLE_X, MARKER_CIRCLE_RADIUS, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts,
     renderCardinalityDefs, KEY_KINDS, relationshipEnds, LEGEND_BASELINE_GAP, LEGEND_KEY_SWATCH,
     LEGEND_END_SWATCH, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, autoViewBox,
     layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont,
