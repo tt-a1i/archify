@@ -393,7 +393,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       if (!parent) continue;
       const { lane } = byId.get(id);
       const next = outgoing.get(id);
-      if (alignExceptions && parent.lane !== lane && lanes[laneIndex.get(lane)]?.variant === 'exception'
+      if (alignExceptions && laneIndex.has(parent.lane) && parent.lane !== lane && lanes[laneIndex.get(lane)]?.variant === 'exception'
           && (!next.length || (next.length === 1 && next[0].role !== 'return' && recoveries.has(next[0].to)))) {
         exceptionExits.add(id);
       } else if (!spine.has(parent.id)) continue;
