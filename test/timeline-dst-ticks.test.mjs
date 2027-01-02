@@ -85,6 +85,22 @@ function run(document) {
   return { report, svg, labels, command, input };
 }
 
+function compileWithWallClockReads(document) {
+  const dateFormat = Intl.DateTimeFormat.prototype;
+  const formatToParts = dateFormat.formatToParts;
+  let reads = 0;
+  dateFormat.formatToParts = function (date) {
+    reads += 1;
+    return formatToParts.call(this, date);
+  };
+  try {
+    const timeline = compileTimeline(document, { qualityProfile: 'standard' });
+    return { reads, timeline };
+  } finally {
+    dateFormat.formatToParts = formatToParts;
+  }
+}
+
 for (const scenario of [
   {
     name: 'spring forward', first: '2026-03-07T00:00:00-05:00', last: '2026-03-10T00:00:00-04:00',
@@ -319,6 +335,65 @@ test('timeline: a 500-year fixed-width header overflow fails before the offset s
       dateFormat.formatToParts = formatToParts;
     }
   });
+});
+
+test('timeline: long UTC ranges skip the daily offset scan and keep their rendered ticks', () => {
+  // Issue #2202: 500-year calendar-date chronology, implicitly rendered in UTC.
+  const archive = {
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: 'A 500-year history', evidence: 'illustrative' },
+    events: [
+      { id: 'start', at: '1526-01-01', title: 'Archive starts' },
+      { id: 'end', at: '2026-01-01', title: 'Archive ends' },
+    ],
+    layout: { breaks: 'none', width: 960 },
+  };
+  // Offset-bearing events can also name UTC explicitly.
+  const explicitUtc = fixture('UTC', '1900-01-01T00:00:00Z', '2000-01-01T00:00:00Z', 960);
+  for (const document of [archive, explicitUtc]) {
+    const { reads: wallClockReads, timeline } = compileWithWallClockReads(document);
+    // UTC offsets never change: compile reads the wall clock a handful of times, never once per day (~182,600 before #2202).
+    assert.ok(wallClockReads <= 10, `${document.events[0].at}: expected no per-day scan, got ${wallClockReads} wall-clock reads`);
+
+    const report = timeline.buildLayoutReport();
+    const ticks = report.ticks.map(({ t }) => t);
+    const interval = ticks[1] - ticks[0];
+    const start = Date.parse(document.events[0].at);
+    const end = Date.parse(document.events[1].at);
+    const expected = [];
+    for (let t = Math.ceil(start / interval) * interval; t <= end; t += interval) expected.push(t);
+    assert.deepEqual(ticks, expected, 'UTC ticks must stay on the whole-interval grid');
+    assert.deepEqual(report.events.map(({ t }) => t), [start, end]);
+
+    const svg = timeline.renderSvg();
+    const labels = [...svg.matchAll(/<text\b[^>]*\btl-tick\b[^>]*>([^<]*)<\/text>/g)].map((match) => match[1]);
+    if (document === archive) {
+      assert.deepEqual(labels, [
+        '1526-01-07', '1572-05-04', '1618-09-06', '1665-01-01', '1711-04-30', '1757-08-25',
+        '1803-12-22', '1850-04-18', '1896-08-13', '1942-12-10', '1989-04-06',
+      ]);
+    } else {
+      assert.ok(labels.length > 0);
+    }
+  }
+});
+
+test('timeline: fixed-offset non-UTC zones keep the single-offset general path', () => {
+  // A stray 0 offset for non-UTC zones would drop the offsets.size === 1 shortcut and add a
+  // whole zero-offset candidate grid (Asia/Kolkata 2020-2026: 2,825 instead of 2,198 reads).
+  const document = fixture('Asia/Kolkata', '2020-01-01T00:00:00+05:30', '2026-01-01T00:00:00+05:30');
+  const { reads, timeline } = compileWithWallClockReads(document);
+  assert.ok(reads < 2500, `Asia/Kolkata: expected the single-offset path, got ${reads} wall-clock reads`);
+
+  const ticks = timeline.buildLayoutReport().ticks.map(({ t }) => t);
+  const interval = ticks[1] - ticks[0];
+  const offset = 5.5 * hour;
+  const start = Date.parse(document.events[0].at);
+  const end = Date.parse(document.events[1].at);
+  const expected = [];
+  for (let t = Math.ceil((start + offset) / interval) * interval - offset; t <= end; t += interval) expected.push(t);
+  assert.deepEqual(ticks, expected, 'Kolkata ticks must stay on its single +05:30 wall-clock grid');
+  assert.match(timeline.renderSvg(), /<svg\b/);
 });
 
 test('timeline: a short segment keeps its start tick and automatic breaks retain real local dates', () => {
