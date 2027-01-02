@@ -27,7 +27,7 @@ const body = localizeHtml(versioned(await Astro.slots.render('default')), { lang
   <base href={rootBase} />
   <title>{metadata.title}</title>
   <meta name="description" content={metadata.description} />
-  <meta name="theme-color" content="#07080a" />
+  <meta name="theme-color" content="#f5f6f3" />
   {githubMirror && <meta name="robots" content="noindex, follow" />}
   <link rel="canonical" href={metadata.canonical} />
   <link rel="alternate" hreflang="en" href={canonicalUrl(page, 'en')} />
@@ -52,7 +52,7 @@ const body = localizeHtml(versioned(await Astro.slots.render('default')), { lang
   <script is:inline id="site-copy" type="application/json" set:html={versioned(jsonScript(copy))}></script>
   {page === 'index' && <script is:inline id="site-proof-labels" type="application/json" set:html={jsonScript(defaultProofLabels)}></script>}
   <script is:inline set:html={languageScript}></script>
-  <script is:inline>(function () { var t = 'light'; try { t = localStorage.getItem('archify-site-theme') || 'light'; } catch (_) {} document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light'); })();</script>
+  <script is:inline>(function () { var t = 'light'; try { t = localStorage.getItem('archify-site-theme') || 'light'; } catch (_) {} document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light'); if (t === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#07080a'); })();</script>
   <style is:inline set:html={siteCss + css}></style>
 </head>
 <body><Fragment set:html={body} /></body>

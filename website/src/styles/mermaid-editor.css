@@ -774,3 +774,9 @@
     min-height: 540px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .me-shell, .me-shell * {
+    transition: none !important;
+  }
+}
