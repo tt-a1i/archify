@@ -73,6 +73,29 @@ function reversedEntryLength(points, other) {
   return longest;
 }
 
+function reversedEndpointGap(points, other) {
+  const near = (left, right) => Math.abs(left - right) <= 0.001;
+  const endpointSegments = route => route.length > 2
+    ? [[route[0], route[1]], [route.at(-2), route.at(-1)]]
+    : [[route[0], route.at(-1)]];
+  let minimum = Infinity;
+  for (const [a, b] of endpointSegments(points)) {
+    for (const [c, d] of endpointSegments(other)) {
+      const vertical = near(a[0], b[0]) && !near(a[1], b[1]);
+      const otherVertical = near(c[0], d[0]) && !near(c[1], d[1]);
+      if (vertical !== otherVertical) continue;
+      const axis = vertical ? 1 : 0;
+      if (!near(a[vertical ? 0 : 1], c[vertical ? 0 : 1])) continue;
+      const direction = Math.sign(b[axis] - a[axis]);
+      if (!direction || direction !== -Math.sign(d[axis] - c[axis])) continue;
+      const gap = Math.max(Math.min(a[axis], b[axis]), Math.min(c[axis], d[axis]))
+        - Math.min(Math.max(a[axis], b[axis]), Math.max(c[axis], d[axis]));
+      if (gap > 0.001) minimum = Math.min(minimum, gap);
+    }
+  }
+  return minimum;
+}
+
 test('a right-side departure stays on that side and off the other edge entry', () => {
   const compiled = compileWorkflow({
     workflow: workflow({ fromSide: 'right' }),
@@ -85,6 +108,8 @@ test('a right-side departure stays on that side and off the other edge entry', (
   assert.deepEqual(check[0], [400, 119]);
   assert.deepEqual(check.at(-1), [354, 217]);
   assert.equal(reversedEntryLength(check, skip), 0);
+  assert.ok(reversedEndpointGap(check, skip) >= 8,
+    'opposing endpoint segments must be separated by more than a hairline gap');
   assert.equal(compiled.receipt.diagnostics.some((item) => item.code === 'composition/reversed-entry-overlap'), false);
 });
 
