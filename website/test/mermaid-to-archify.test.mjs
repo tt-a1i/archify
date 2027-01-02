@@ -1297,6 +1297,43 @@ test('timeline normalizes mixed date/timestamp precision and rejects impossible 
   assert.equal(empty.code, 'EMPTY_TIMELINE');
 });
 
+test('timeline rejects out-of-range ISO times and offsets while keeping valid boundaries', () => {
+  for (const ts of [
+    '2026-03-01T25:00:00Z',
+    '2026-03-01T10:99:00Z',
+    '2026-03-01T10:00:60Z',
+    '2026-03-01T10:00:00+25:00',
+    '2026-03-01T10:00:00+02:60',
+    // Date.parse normalizes 24:00:00Z to the next day; strict RFC 3339 hours run 00..23.
+    '2026-03-01T24:00:00Z',
+  ]) {
+    const rejected = parseMermaidToArchify(`timeline\n  ${ts} : Launch`);
+    assert.equal(rejected.ok, false, `${ts} should be rejected`);
+    assert.equal(rejected.code, 'INVALID_DATE', `${ts} should report INVALID_DATE`);
+    assert.equal(rejected.diagram, undefined, `${ts} must not produce a diagram`);
+  }
+
+  for (const [input, expectedAt] of [
+    ['2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z'],
+    ['2026-03-01T23:59:59Z', '2026-03-01T23:59:59Z'],
+    ['2026-03-01T23:59:59.999Z', '2026-03-01T23:59:59.999Z'],
+    ['2026-03-01T10:00Z', '2026-03-01T10:00Z'],
+    ['2026-03-01T10:00:00+23:59', '2026-03-01T10:00:00+23:59'],
+    ['2026-03-01T10:00:00-23:59', '2026-03-01T10:00:00-23:59'],
+    ['2026-03-01T10:00:00+14:00', '2026-03-01T10:00:00+14:00'],
+    ['2026-02-28', '2026-02-28'],
+    ['2024-02-29', '2024-02-29'],
+    ['2026-02', '2026-02-01'],
+  ]) {
+    const accepted = parseMermaidToArchify(`timeline\n  ${input} : Launch`);
+    assert.equal(accepted.ok, true, `${input} should be accepted`);
+    assert.equal(accepted.diagram.events[0].at, expectedAt);
+    assertSchemaValid(validateTimelineSchema, accepted.diagram, `timeline-timestamp-${input}`);
+    const compiled = compileTimeline(accepted.diagram, { template: '', qualityProfile: 'standard', discoverFixes: false });
+    assert.match(compiled.renderSvg(), /<svg\b/);
+  }
+});
+
 test('erDiagram, classDiagram, and timeline enforce topology budgets', () => {
   const manyEntities = ['erDiagram', ...Array.from({ length: PARSER_LIMITS.maxErdEntities + 1 }, (_, i) => `E${i}`)].join('\n');
   assert.equal(parseMermaidToArchify(manyEntities).code, 'TOPOLOGY_BUDGET_EXCEEDED');

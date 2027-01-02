@@ -2698,10 +2698,20 @@ function addDaysYmd(ymd, days) {
 function parseTimelinePeriod(raw) {
   const text = String(raw ?? '').trim();
   // Full ISO timestamp with explicit Z or ±HH:MM offset.
-  const isoTs = text.match(/^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/);
+  const isoTs = text.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-](\d{2}):(\d{2}))$/);
   if (isoTs) {
     const [y, m, d] = [Number(isoTs[1]), Number(isoTs[2]), Number(isoTs[3])];
-    if (!isValidCalendarDate(y, m, d)) return { invalid: true, raw: text };
+    const hour = Number(isoTs[4]);
+    const minute = Number(isoTs[5]);
+    const second = Number(isoTs[6] ?? 0);
+    const offsetHour = Number(isoTs[8] ?? 0);
+    const offsetMinute = Number(isoTs[9] ?? 0);
+    // Align with render-timeline: the instant must parse, and time/offset fields
+    // must be in range (Date.parse alone accepts normalized values such as 24:00:00Z).
+    if (!isValidCalendarDate(y, m, d) || hour > 23 || minute > 59 || second > 59
+      || offsetHour > 23 || offsetMinute > 59 || !Number.isFinite(Date.parse(text))) {
+      return { invalid: true, raw: text };
+    }
     return { at: text, precision: 'timestamp', approximate: false };
   }
   // Exact calendar date YYYY-MM-DD (Archify #2095 native date-only support).
@@ -2840,7 +2850,7 @@ function parseTimeline(lines, { title = 'Mermaid Timeline', titleOverride = fals
     } else if (parts.length >= 2) {
       const parsedPeriod = parseTimelinePeriod(parts[0]);
       if (parsedPeriod?.invalid) {
-        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date.`, {
+        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date or ISO 8601 timestamp.`, {
           line,
           detectedType: 'timeline',
           hint: 'Use a valid YYYY-MM-DD date or ISO 8601 timestamp with Z or ±HH:MM offset.',
@@ -2861,7 +2871,7 @@ function parseTimeline(lines, { title = 'Mermaid Timeline', titleOverride = fals
       // Bare period line with no events yet (events may follow on continuation `: ...` lines).
       const parsedPeriod = parseTimelinePeriod(text);
       if (parsedPeriod?.invalid) {
-        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date.`, {
+        return fail('INVALID_DATE', `Line ${line}: "${parsedPeriod.raw}" is not a valid calendar date or ISO 8601 timestamp.`, {
           line,
           detectedType: 'timeline',
           hint: 'Use a valid YYYY-MM-DD date or ISO 8601 timestamp with Z or ±HH:MM offset.',
