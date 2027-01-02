@@ -70,6 +70,12 @@ test('attachment preserves localized native state labels and localizes the Story
     let state=await evaluate(read);assert.equal(state.label,expected.still,locale+' retains its native Still label before Story opens');assert.equal(state.aria,switchPrefix+expected.still);
     await evaluate('Archify.story.setView("live")');state=await evaluate(read);assert.equal(state.label,expected.live);assert.equal(state.aria,switchPrefix+expected.live);
     await evaluate('Archify.story.setView("story")');state=await evaluate(read);assert.equal(state.label,storyLabel);assert.equal(state.aria,switchPrefix+storyLabel);assert.ok(state.title.includes(expected.live));
+    const localized=locale==='zh-CN'?{play:'播放',position:'故事播放位置',video:'故事视频'}:{play:'Play',position:'Story playback position',video:'Story video'};
+    const attached=await evaluate('({lang:document.querySelector(".story-panel").lang,play:document.querySelector(".story-panel-controls button").textContent,position:document.querySelector(".story-panel-controls input").getAttribute("aria-label"),video:document.querySelector("[data-action=\\"story-video\\"] strong")?.textContent})');
+    assert.equal(attached.lang,locale,locale+' sets the Story panel language');
+    assert.equal(attached.play,localized.play,locale+' localizes the Play control');
+    assert.equal(attached.position,localized.position,locale+' localizes the playback position label');
+    assert.ok(attached.video?.startsWith(localized.video),locale+' localizes the export menu: '+JSON.stringify(attached.video));
     const chapters=await evaluate(`(()=>{const win=document.querySelector('.story-panel iframe').contentWindow;win.Story.seek(0);const opening=win.document.querySelector('.chapter').textContent;win.Story.seek(win.Story.duration-.1);return [opening,win.document.querySelector('.chapter').textContent];})()`);
     assert.match(chapters[0],/^01 \/ \d+$/,locale+' has a language-neutral opening');assert.match(chapters[1],/^\d+ \/ \d+$/,locale+' has a language-neutral closing');
     await evaluate('Archify.story.setView("still")');assert.equal((await evaluate(read)).label,expected.still);
