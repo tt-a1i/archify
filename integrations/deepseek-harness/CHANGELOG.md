@@ -2,7 +2,7 @@
 
 For current publication status, see the [repository integration README](https://github.com/tt-a1i/archify/tree/main/integrations/deepseek-harness).
 
-## 1.3.0
+## 1.3.0 — 2027-01-02
 
 - Synchronizes the DSH bundle (originally requested in [#2009](https://github.com/tt-a1i/archify/issues/2009) for 3.4.0 and refreshed here before publication): Archify 3.5.0 pinned to immutable `v3.5.0` tag commit `e34325a0509413d9e69b4c7a51ad7d79e6f28ab8` (Architecture macro-grid & Workflow studio visual craft, Direct HTML Save in Viewer Direct Edit, browser core & layout report v2, zero-dependency MCP server, GitHub PR Artifacts V1 & lightweight Delta, Sequence self-messages, Timeline calendar dates, Code Analysis external rules, and the `#1996` `pr/story-svg.mjs` symlink-escape fix). Every bundled Skill file is byte-identical to that commit except two `package.json` manifests, whose `scripts` and `devDependencies` are removed. The file set and that cleaning come from the adapter commit's clean-Skill stager, which also cleans `modules/code-analysis/package.json` and leaves out the Python extractor's build sources. Adapter MIT licensing remains distinct from the bundled Skill's Apache-2.0 licensing and third-party notices.
 - Bundles the companion `archify-pr` Skill (`v3.5.0`, Apache-2.0, 4 files: `LICENSE`, `SKILL.md`, `bin/archify-pr.mjs`, `references/pr-workflow.md`) alongside `archify` under `skills/archify-pr/`, preserving executable mode on `bin/archify-pr.mjs` so it resolves the sibling `skills/archify/bin/archify.mjs` without a separate install or `ARCHIFY_BIN`.
@@ -10,6 +10,7 @@ For current publication status, see the [repository integration README](https://
 - Retains `includeDefaultRoots: true` (see [#906](https://github.com/tt-a1i/archify/issues/906) and [#1336](https://github.com/tt-a1i/archify/issues/1336)); `cordis.patch.yml` is unchanged.
 - Targets the exact npm CLI host `@deepseek-ai/dsh@0.4.0-rc.2` after official npm tarball touchpoint review (`0.3.0-rc.4` → `0.4.0-rc.2`, plus brief `0.4.1-alpha.2` check). No blanket 0.4.x or Desktop/Electron support claim, and no claim for sessions on a non-local execution host; historical 1.0.0–1.2.0 evidence and the earlier unpublished 1.3.0 / `0.3.0-rc.4` candidate runs do not certify this tarball.
 - Acceptance verifies discovery, loading, resource-base containment, shadowing precedence/restore, clean uninstall, and same-profile upgrades from 0.1.0, 1.0.0, 1.1.0, and 1.2.0 for both `archify` and `archify-pr`, plus isolated-`HOME` `archify-pr` `--review-guide` and `pr preflight --json` smoke checks against a disposable Git branch diff.
+- Published tarball SHA256 `7a09f8cb627ca4f143a57cd77ef6599ac498aef50c353b64eb9afc71e58479c7` from adapter tag `archify-dsh-v1.3.0` (`ae5a08064fc1a9f3623b7226f7bb68d8787c57c8`, 624 files). The three-platform tag gate and npm Trusted Publishing run (`53302941383`, Sigstore log index `4701647188`) passed across Ubuntu, macOS, and Windows.
 
 ## 1.2.0 — 2026-11-23
 
