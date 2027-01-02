@@ -566,9 +566,11 @@ function compileWorkflowInternal({
     const candidate = cloneWorkflowForRepair(workflow);
     if (candidate.layout?.mode === 'auto') {
       // Semantic placement adds node dimensions, columns and phase spans that
-      // the auto-layout schema forbids on authored input. Strip them before the
-      // mutator runs so valid edits re-pass schema validation and invalid edits
-      // (such as setting width in auto mode) are still rejected.
+      // the auto-layout schema forbids on authored input, and expands edge
+      // conditions into label while retaining condition. Reset them before the
+      // mutator runs so valid edits re-pass schema validation without
+      // duplicating captions, while invalid edits (such as setting width in
+      // auto mode) are still rejected.
       for (const node of candidate.nodes) {
         delete node.col;
         delete node.width;
@@ -578,6 +580,9 @@ function compileWorkflowInternal({
       for (const phase of asArray(candidate.phases)) {
         delete phase.fromCol;
         delete phase.toCol;
+      }
+      for (const edge of candidate.edges) {
+        delete edge.condition;
       }
     }
     mutator(candidate);

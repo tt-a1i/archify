@@ -2163,25 +2163,28 @@ test('unknown-lane repair discovery bounds artifact verification on a 30-lane wo
 
 test('automatic workflow with an unknown node lane reports workflow/unknown-node-lane with a verified fix', async (t) => {
   const validate = fastShowcase(t, 'workflow');
-  const makeWorkflow = (lane) => ({
+  const longCondition = 'x'.repeat(40);
+  const makeWorkflow = (lane, edgeExtra = {}) => ({
     schema_version: 2,
     lanes: [{ id: 'team', label: 'Team' }],
     nodes: [
       { id: 'a', label: 'Start', lane: 'team', type: 'frontend' },
       { id: 'b', label: 'Finish', lane, type: 'backend' },
     ],
-    edges: [{ from: 'a', to: 'b' }],
+    edges: [{ from: 'a', to: 'b', ...edgeExtra }],
     layout: { mode: 'auto' },
   });
 
-  for (const profile of ['standard', 'showcase']) {
-    const issue = failedDiagnostic(await validate(makeWorkflow('taem'), profile), 'workflow/unknown-node-lane');
-    assert.equal(issue.message, 'Workflow node "b" uses unknown lane "taem".');
-    assert.equal(issue.subject.path, '/nodes/1/lane');
-    assert.deepEqual(issue.evidence, { unknownLaneId: 'taem', availableLaneIds: ['team'] });
-    assert.deepEqual(issue.supportedFixes, ['set /nodes/1/lane to verified lane id "team"']);
-    const repaired = await validate(makeWorkflow('team'), profile);
-    assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+  for (const edgeExtra of [{}, { condition: longCondition }]) {
+    for (const profile of ['standard', 'showcase']) {
+      const issue = failedDiagnostic(await validate(makeWorkflow('taem', edgeExtra), profile), 'workflow/unknown-node-lane');
+      assert.equal(issue.message, 'Workflow node "b" uses unknown lane "taem".');
+      assert.equal(issue.subject.path, '/nodes/1/lane');
+      assert.deepEqual(issue.evidence, { unknownLaneId: 'taem', availableLaneIds: ['team'] });
+      assert.deepEqual(issue.supportedFixes, ['set /nodes/1/lane to verified lane id "team"']);
+      const repaired = await validate(makeWorkflow('team', edgeExtra), profile);
+      assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
+    }
   }
 });
 
