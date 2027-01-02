@@ -288,7 +288,7 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 npx skills use tt-a1i/archify@archify --agent codex
 ```
 
-DeepSeek Harness（社区集成、显式启用）：运行 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0`；参见[兼容范围、限制与安全说明](integrations/deepseek-harness/README.md)。[Agent 切换器](https://archify.si/zh/start?agent=cursor&type=architecture)为 `cursor`、`codex`、`claude-code`、`opencode`、`github-copilot` 和 `devin` 生成命令。
+DeepSeek Harness（社区集成、显式启用）：运行 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0`；参见[兼容范围、限制与安全说明](integrations/deepseek-harness/README.md)。[Agent 切换器](https://archify.si/zh/start?agent=cursor&type=architecture)为 `cursor`、`codex`、`claude-code`、`opencode`、`github-copilot` 和 `devin` 生成命令。
 
 安装后的 Skill 包含一个低频、失败静默的发布检查，它最多只显示可选更新提醒，绝不会自行下载或安装更新。一次成功检查后，下次网络请求通常约在 24 小时（±20%）后发出；检查失败后，活跃使用可能在首次 6 小时、后续 24 小时退避到期时重试。请求只访问 `https://archify.si/skill-updates/archify/stable.json`。服务端会自然获得 IP、请求时间和常规 HTTP 元数据；检查器不会发送本地版本、Agent、项目数据、用户输入、账户/设备标识，也不会保存或回传 ETag。是否更新以及何时更新始终由你决定。如需完全关闭检查（包括网络请求和提醒状态写入），请在 Agent 环境中设置 `ARCHIFY_UPDATE_CHECK_DISABLED=1`。网络较慢时，检查可在后台完成，并在下次交付时显示提醒。已知有新版本时，如果图表页面够宽且顶部有足够空间，提醒会显示在顶部栏中央，其他情况则显示在页脚。提醒可以关闭，支持离线使用，不发出任何网络请求。你可以一键复制发给 Agent 的更新指令，或打开发布说明。传 `--no-update-notice` 或设置 `ARCHIFY_UPDATE_NOTICE_DISABLED=1` 可让页面保持不变。
 
@@ -332,17 +332,17 @@ Archify 自带**架构诊断**，可以把仓库的依赖关系画成环形星�
 
 <p align="center"><a href="integrations/deepseek-harness/README.md"><img src="docs/assets/archify-dsh-lockup.svg" alt="Archify × DSH" width="440" /></a></p>
 
-Archify 也能在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里使用，通过社区插件 **`@tt-a1i/archify-dsh`** 接入。1.2.0 版内置 Archify 3.3.0 Skill，一条命令就能在 dsh 会话里画图、生成一页式解答和做代码分析：
+Archify 也能在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里使用，通过社区插件 **`@tt-a1i/archify-dsh`** 接入。1.3.0 版内置 Archify 3.5.0 和配套 `archify-pr` Skill，一条命令就能在 dsh 会话里画图、生成 PR 演练图、一页式解答和做代码分析：
 
 ```bash
-dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
+dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0
 ```
 
 然后直接说：`Use the archify skill to map this repository's runtime architecture.`
 
 <p align="center"><a href="integrations/deepseek-harness/README.md#install"><img src="https://img.shields.io/badge/%E8%AF%95%E7%94%A8_Archify_%C3%97_DSH-%E5%AE%89%E8%A3%85%E6%8C%87%E5%8D%97_%E2%86%92-0856F5?style=for-the-badge" alt="试用 Archify × DSH：安装指南" /></a></p>
 
-<sub>社区集成，面向开发者预览版 `@deepseek-ai/dsh@0.2.2-rc.5`，Node `^22.19.0 || >=24.0.0`。不是 DeepSeek 官方产品。兼容范围、升级和卸载见[安装指南](integrations/deepseek-harness/README.md)。</sub>
+<sub>社区集成，面向开发者预览版 `@deepseek-ai/dsh@0.4.0-rc.2`。适配器 Node `^22.19.0 || >=24.0.0`，DSH 宿主声明 `^24.22.3 || >=26.13.1`（发布门禁在 Node 22 上通过）。不是 DeepSeek 官方产品。兼容范围、升级和卸载见[安装指南](integrations/deepseek-harness/README.md)。</sub>
 
 ## 选择合适的图表
 
@@ -536,7 +536,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | **Claude.ai** | Settings → Capabilities → Skills 中上传 `archify.zip` | 取决于沙箱是否提供 Node.js |
 | **Project Knowledge** | 把 `archify.zip` 上传到项目 | Prompt 驱动的 Architecture Fallback |
 | **Hermes Agent** | 显式启用：`hermes skills install skills-sh/tt-a1i/archify/archify -y` | 社区 Skill-only；Node `>=18`；不是 Nous 官方产品。没有遥测。非切换器目标。[详情](integrations/hermes-agent/README.md)。 |
-| **DeepSeek Harness** | 显式启用：`dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0`；调用：`Use the archify skill to map this repository's runtime architecture.`；卸载：`dsh plugin --profile web remove @tt-a1i/archify-dsh`。 | 面向开发者预览版 `@deepseek-ai/dsh@0.2.2-rc.5` 的社区集成；Node `^22.19.0 \|\| >=24.0.0`；不是 DeepSeek 官方产品。没有遥测；shell 文件不会自动进入 Web Produced Files，请返回精确工作区路径。[详情](integrations/deepseek-harness/README.md)。 |
+| **DeepSeek Harness** | 显式启用：`dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0`；调用：`Use the archify skill to map this repository's runtime architecture.`；卸载：`dsh plugin --profile web remove @tt-a1i/archify-dsh`。 | 面向开发者预览版 `@deepseek-ai/dsh@0.4.0-rc.2` 的社区集成；适配器 Node `^22.19.0 \|\| >=24.0.0`，宿主 Node `^24.22.3 \|\| >=26.13.1`（发布门禁在 Node 22 上通过）；不是 DeepSeek 官方产品。没有遥测；shell 文件不会自动进入 Web Produced Files，请返回精确工作区路径。[详情](integrations/deepseek-harness/README.md)。 |
 
 ## 参考与边界
 

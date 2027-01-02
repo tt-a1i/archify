@@ -280,7 +280,7 @@ npx -y skills@latest add https://archify.si --skill archify --skill archify-pr -
 npx skills use tt-a1i/archify@archify --agent codex
 ```
 
-[DSH 커뮤니티 플러그인](integrations/deepseek-harness/README.md)을 사용하려면 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0`을 실행하세요.
+[DSH 커뮤니티 플러그인](integrations/deepseek-harness/README.md)을 사용하려면 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0`을 실행하세요.
 
 [에이전트 선택 페이지](https://archify.si/start?agent=cursor&type=architecture)에서 `cursor`, `codex`, `claude-code`, `opencode`, `github-copilot`, `devin` 중 하나를 선택할 수 있습니다.
 
@@ -327,17 +327,17 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <p align="center"><a href="integrations/deepseek-harness/README.md"><img src="docs/assets/archify-dsh-lockup.svg" alt="Archify × DSH" width="440" /></a></p>
 
-Archify는 커뮤니티 플러그인 **`@tt-a1i/archify-dsh`**를 통해 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)(DSH)에서도 동작합니다. 1.2.0은 Archify 3.3.0 Skill을 포함하므로, 명령 하나로 dsh 세션에서 다이어그램, 한 페이지 답변, 코드 분석을 사용할 수 있습니다.
+Archify는 커뮤니티 플러그인 **`@tt-a1i/archify-dsh`**를 통해 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)(DSH)에서도 동작합니다. 1.3.0은 Archify 3.5.0과 함께 `archify-pr` Skill을 포함하므로, 명령 하나로 dsh 세션에서 다이어그램, PR 변경 시각화, 한 페이지 답변, 코드 분석을 사용할 수 있습니다.
 
 ```bash
-dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
+dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0
 ```
 
 그다음 `Use the archify skill to map this repository's runtime architecture.`라고 요청하세요.
 
 <p align="center"><a href="integrations/deepseek-harness/README.md#install"><img src="https://img.shields.io/badge/Archify_%C3%97_DSH_%EC%82%AC%EC%9A%A9%ED%95%B4_%EB%B3%B4%EA%B8%B0-%EC%84%A4%EC%B9%98_%EA%B0%80%EC%9D%B4%EB%93%9C_%E2%86%92-0856F5?style=for-the-badge" alt="Archify × DSH 사용해 보기: 설치 가이드" /></a></p>
 
-<sub>개발자 프리뷰 `@deepseek-ai/dsh@0.2.2-rc.5`, Node `^22.19.0 || >=24.0.0`용 커뮤니티 통합입니다. DeepSeek 공식 제품이 아닙니다. 호환 범위, 업그레이드, 제거는 [설치 가이드](integrations/deepseek-harness/README.md)를 참고하세요.</sub>
+<sub>개발자 프리뷰 `@deepseek-ai/dsh@0.4.0-rc.2`용 커뮤니티 통합입니다. 어댑터 Node: `^22.19.0 || >=24.0.0`, DSH 호스트 Node: `^24.22.3 || >=26.13.1`(Node 22 릴리스 게이트 통과). DeepSeek 공식 제품이 아닙니다. 호환 범위, 업그레이드, 제거는 [설치 가이드](integrations/deepseek-harness/README.md)를 참고하세요.</sub>
 
 ## 적합한 다이어그램 고르기
 
@@ -522,7 +522,7 @@ HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/refer
 | **Claude.ai** | Settings → Capabilities → Skills에서 `archify.zip` 업로드 | 샌드박스의 Node.js 접근 여부에 따라 다름 |
 | **Project Knowledge** | 프로젝트에 `archify.zip` 업로드 | 프롬프트만으로 아키텍처를 그리는 대체 모드 |
 | **Hermes Agent** | 원하는 경우 `hermes skills install skills-sh/tt-a1i/archify/archify -y`로 설치 | Skill만 제공하는 커뮤니티 통합입니다. Node `>=18`이 필요합니다. Nous 공식 제품이 아니며 사용 통계를 수집하지 않습니다. 에이전트 전환 목록에는 포함되지 않습니다. [자세히 보기](integrations/hermes-agent/README.md) |
-| **DeepSeek Harness** | 원하는 경우 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0`로 설치합니다. `Use the archify skill to map this repository's runtime architecture.`라고 요청하세요. 제거하려면 `dsh plugin --profile web remove @tt-a1i/archify-dsh`를 실행하세요. | 개발자 프리뷰 `@deepseek-ai/dsh@0.2.2-rc.5`용 커뮤니티 통합입니다. Node `^22.19.0 \|\| >=24.0.0`이 필요합니다. DeepSeek 공식 제품이 아니며 사용 통계를 수집하지 않습니다. 셸에서 생성한 파일은 Web Produced Files에 표시되지 않으므로 정확한 작업 공간 경로를 사용하세요. [자세히 보기](integrations/deepseek-harness/README.md) |
+| **DeepSeek Harness** | 원하는 경우 `dsh plugin --profile web add @tt-a1i/archify-dsh@1.3.0`로 설치합니다. `Use the archify skill to map this repository's runtime architecture.`라고 요청하세요. 제거하려면 `dsh plugin --profile web remove @tt-a1i/archify-dsh`를 실행하세요. | 개발자 프리뷰 `@deepseek-ai/dsh@0.4.0-rc.2`용 커뮤니티 통합입니다. 어댑터 Node `^22.19.0 \|\| >=24.0.0`, 호스트 Node `^24.22.3 \|\| >=26.13.1`(Node 22 릴리스 게이트 통과). DeepSeek 공식 제품이 아니며 사용 통계를 수집하지 않습니다. 셸에서 생성한 파일은 Web Produced Files에 표시되지 않으므로 정확한 작업 공간 경로를 사용하세요. [자세히 보기](integrations/deepseek-harness/README.md) |
 
 ## 참고 자료와 범위
 
