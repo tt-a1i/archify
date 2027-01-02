@@ -50,6 +50,16 @@ test('publishable manifest is @tt-a1i/archify-dsh@1.3.0 with a DSH bundle patch 
   assert.equal(pkg.license, 'MIT');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.main, './lib/index.js');
+  assert.equal(pkg.icon, './icon.svg');
+  assert.ok(pkg.files?.includes('icon.svg'), 'files must include icon.svg (#2208)');
+  const iconPath = path.join(integrationRoot, pkg.icon);
+  const iconStat = fs.lstatSync(iconPath);
+  assert.equal(iconStat.isFile(), true, 'icon.svg must be a regular file');
+  assert.ok(iconStat.size > 0 && iconStat.size <= 256 * 1024, 'icon.svg must be non-empty and <= 256 KiB');
+  const iconSvg = fs.readFileSync(iconPath, 'utf8');
+  const viewBox = iconSvg.match(/\bviewBox="0 0 (\d+) (\d+)"/);
+  assert.ok(viewBox && viewBox[1] === viewBox[2], 'icon.svg must use a square viewBox (#2208)');
+  assert.match(iconSvg, /\bwidth="400"\s+height="400"/);
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.equal(fs.existsSync(path.join(integrationRoot, pkg.dsh.bundle.patch)), true);
   assert.equal(pkg.repository?.url, 'git+https://github.com/tt-a1i/archify.git');

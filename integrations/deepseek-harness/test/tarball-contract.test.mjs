@@ -47,6 +47,7 @@ test('pack command emits a real npm tarball with the expected identity and file 
     for (const required of [
       'package.json',
       'cordis.patch.yml',
+      'icon.svg',
       'lib/index.js',
       'README.md',
       'CHANGELOG.md',
@@ -76,6 +77,18 @@ test('pack command emits a real npm tarball with the expected identity and file 
       }
     }
     assert.equal(files.some((file) => file.startsWith('test/')), false);
+    const packedRoot = path.join(scratch, 'packed-icon');
+    fs.mkdirSync(packedRoot);
+    const tar = spawnSync('tar', ['-xzf', path.basename(out), '-C', packedRoot], {
+      cwd: path.dirname(out),
+      encoding: 'utf8',
+    });
+    assert.equal(tar.status, 0, tar.stderr);
+    const packedIconPath = path.join(packedRoot, 'package', 'icon.svg');
+    const sourceIcon = fs.readFileSync(path.join(integrationRoot, 'icon.svg'));
+    assert.equal(fs.lstatSync(packedIconPath).isFile(), true, 'packed icon.svg must be a regular file');
+    assert.ok(sourceIcon.length <= 256 * 1024, 'packed icon.svg must be <= 256 KiB (#2208)');
+    assert.deepEqual(fs.readFileSync(packedIconPath), sourceIcon, 'packed icon.svg must match committed icon.svg');
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
