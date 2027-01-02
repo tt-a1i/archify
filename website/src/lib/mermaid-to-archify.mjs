@@ -325,7 +325,8 @@ function disambiguateCollidingLabels(items, { field = 'label', max, kind, report
       previewPairs.push(`"${next}"`);
     }
     if (warnings && previewPairs.length) {
-      warnings.push(`Shortened ${kind} labels would have collided and were disambiguated as ${[...new Set(previewPairs)].join(', ')} (full text preserved in details & Conversion Report).`);
+      const savedIn = detailField ? 'details & Conversion Report' : 'Conversion Report';
+      warnings.push(`Shortened ${kind} labels would have collided and were disambiguated as ${[...new Set(previewPairs)].join(', ')} (full text preserved in ${savedIn}).`);
     }
   }
 
@@ -1301,6 +1302,45 @@ function inferParticipantType(id, label, isActor) {
   return 'backend';
 }
 
+const CSS_COLOR_LITERAL_RE = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|rgba|hsl|hsla)\s*\([^)]+\))$/i;
+const BLOCK_MID_PARENT = { else: 'alt', and: 'par', option: 'critical' };
+
+function resolveSequenceBlockLabel(keyword, rawCaption, { line, report, blockWarnings }) {
+  const kind = keyword.toLowerCase();
+  const op = kind.toUpperCase();
+  const clean = shortLabel(rawCaption, '');
+  const reportId = `${kind}-${line}`;
+  if (kind === 'rect' && CSS_COLOR_LITERAL_RE.test(clean)) {
+    report.omittedAnnotations.push({ line, kind: 'rect-color', text: clean.slice(0, 80) });
+    blockWarnings.set(reportId, [`Line ${line}: rect background color "${clean.slice(0, 40)}" is omitted in preview; rendered as a plain RECT frame.`]);
+    return { kind, label: op, caption: '', prefix: '', reportId, origLabels: null };
+  }
+  if (!clean || clean.toUpperCase() === op) {
+    return { kind, label: op, caption: '', prefix: '', reportId, origLabels: null };
+  }
+  const prefix = `${op}: `;
+  const holder = { _caption: '' };
+  const localWarnings = [];
+  const caption = applyTruncateWithDetail(holder, '_caption', clean, 32, {
+    kind: 'block',
+    id: reportId,
+    warnings: localWarnings,
+    report,
+    detailField: null,
+  });
+  if (localWarnings.length) {
+    blockWarnings.set(reportId, localWarnings);
+  }
+  return {
+    kind,
+    label: `${prefix}${caption}`,
+    caption,
+    prefix,
+    reportId,
+    origLabels: holder._origLabels || null,
+  };
+}
+
 function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = false } = {}) {
   const usedIds = new Set();
   const rawToId = new Map();
@@ -1310,6 +1350,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
   const report = createReportTracker();
   const segments = [];
   const segmentStack = [];
+  const blockWarnings = new Map();
   const activeStarts = new Map();
   const activations = [];
   let diagramTitle = title;
@@ -1358,7 +1399,30 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
     return id;
   }
 
+  function closeSegmentBranch(branch, endY) {
+    if (branch.count > 0) {
+      segments.push({
+        from: branch.startY,
+        to: endY,
+        label: branch.label,
+        _reportId: branch.reportId,
+        _prefix: branch.prefix,
+        _caption: branch.caption,
+        ...(branch.origLabels ? { _origLabels: branch.origLabels } : {}),
+      });
+      return true;
+    }
+    report.unsupportedSyntax.push({
+      line: branch.startLine,
+      text: branch.label.slice(0, 80),
+      reason: `Empty "${branch.kind}" branch contained no messages and was omitted.`,
+    });
+    warnings.push(`Line ${branch.startLine}: empty "${branch.kind}" branch omitted.`);
+    return false;
+  }
+
   let y = 186;
+  let lastRouteBottom = null;
   const STEP_Y = 44;
 
   for (let i = 1; i < lines.length; i += 1) {
@@ -1407,6 +1471,7 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
       if (segmentStack.length) {
         for (const seg of segmentStack) seg.count += 1;
       }
+      lastRouteBottom = y + (fromId === toId ? 42 : 0);
       y += STEP_Y;
       continue;
     }
@@ -1435,48 +1500,92 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
 
     const blockStart = text.match(/^(alt|opt|loop|par|critical|break|rect)(?:\s+(.*))?$/i);
     if (blockStart) {
-      const kind = blockStart[1].toLowerCase();
-      const labelHolder = { label: '' };
-      const label = applyTruncateWithDetail(labelHolder, 'label', blockStart[2] || kind.toUpperCase(), 32, {
-        kind: 'block',
-        id: `${kind}-${line}`,
-        warnings,
-        report,
-        detailField: null,
-      });
-      // Stagger nested block headers so inner and outer segment labels never collide.
+      const resolved = resolveSequenceBlockLabel(blockStart[1], blockStart[2], { line, report, blockWarnings });
+      if (resolved.kind === 'rect' && !resolved.prefix && blockWarnings.has(resolved.reportId)) {
+        warnings.push(...blockWarnings.get(resolved.reportId));
+        blockWarnings.delete(resolved.reportId);
+      }
+      if (segmentStack.length) {
+        report.omittedAnnotations.push({ line, kind: 'nested-block', text: text.slice(0, 80) });
+        warnings.push(`Line ${line}: nested "${resolved.kind}" block was flattened because sequence segments do not encode nesting hierarchy.`);
+      }
+      // Stagger nested block headers so inner and outer segment labels never collide; otherwise clear preceding route.
       if (segmentStack.length && segmentStack[segmentStack.length - 1].count === 0) {
         y += 28;
+      } else if (lastRouteBottom !== null) {
+        // Leave room below the preceding message route (including self-call loops) for the header label.
+        y = Math.max(y, lastRouteBottom + 50);
       }
-      segmentStack.push({ kind, label, startY: y - 22, count: 0 });
+      const startY = y - 22;
+      // Reserve 44px below subsequent sibling block startY so wide interior labels stay above the first arrow.
+      if (!segmentStack.length && segments.length > 0) {
+        y += 22;
+      }
+      segmentStack.push({
+        kind: resolved.kind,
+        label: resolved.label,
+        caption: resolved.caption,
+        prefix: resolved.prefix,
+        reportId: resolved.reportId,
+        origLabels: resolved.origLabels,
+        openLine: line,
+        openText: text,
+        startLine: line,
+        startY,
+        count: 0,
+      });
       continue;
     }
     const blockMid = text.match(/^(else|and|option)(?:\s+(.*))?$/i);
     if (blockMid) {
+      const midKind = blockMid[1].toLowerCase();
+      const expectedParent = BLOCK_MID_PARENT[midKind];
       const current = segmentStack[segmentStack.length - 1];
-      if (current && current.count > 0) {
-        segments.push({ from: current.startY, to: y - 16, label: current.label });
+      if (!current) {
+        report.unsupportedSyntax.push({
+          line,
+          text: text.slice(0, 80),
+          reason: `Orphan "${midKind}" without an enclosing "${expectedParent}" block.`,
+        });
+        warnings.push(`Line ${line}: skipped orphan "${midKind}" outside any "${expectedParent}" block.`);
+        continue;
+      }
+      if (current.kind !== expectedParent) {
+        report.unsupportedSyntax.push({
+          line,
+          text: text.slice(0, 80),
+          reason: `Mismatched "${midKind}" inside "${current.kind}" block (expected "${expectedParent}").`,
+        });
+        warnings.push(`Line ${line}: skipped mismatched "${midKind}" inside "${current.kind}" block.`);
+        continue;
+      }
+      if (closeSegmentBranch(current, y - 16)) {
         current.startY = y - 10;
       }
-      if (current) {
-        const labelHolder = { label: '' };
-        const sub = applyTruncateWithDetail(labelHolder, 'label', blockMid[2] || blockMid[1].toUpperCase(), 32, {
-          kind: 'block',
-          id: `${blockMid[1].toLowerCase()}-${line}`,
-          warnings,
-          report,
-          detailField: null,
-        });
-        current.label = sub;
-        current.count = 0;
-      }
-      y += 12;
+      const resolved = resolveSequenceBlockLabel(midKind, blockMid[2], { line, report, blockWarnings });
+      current.label = resolved.label;
+      current.caption = resolved.caption;
+      current.prefix = resolved.prefix;
+      current.reportId = resolved.reportId;
+      current.origLabels = resolved.origLabels;
+      current.startLine = line;
+      current.count = 0;
+      // Reserve 44px between branch startY (y - 10) and next message so wide interior labels stay above the arrow.
+      y += 34;
       continue;
     }
     if (/^end$/i.test(text)) {
       const done = segmentStack.pop();
-      if (done && done.count > 0) {
-        segments.push({ from: done.startY, to: y - 14, label: done.label });
+      if (!done) {
+        report.unsupportedSyntax.push({
+          line,
+          text: 'end',
+          reason: 'Orphan "end" without a matching control block.',
+        });
+        warnings.push(`Line ${line}: skipped orphan "end" statement.`);
+        continue;
+      }
+      if (closeSegmentBranch(done, y - 14)) {
         y += 14;
       }
       continue;
@@ -1505,6 +1614,16 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
     warnings.push(`Line ${line}: skipped unrecognized sequence statement "${text.slice(0, 36)}".`);
   }
 
+  while (segmentStack.length) {
+    const unclosed = segmentStack.pop();
+    report.unsupportedSyntax.push({
+      line: unclosed.openLine,
+      text: unclosed.openText.slice(0, 80),
+      reason: `Unclosed "${unclosed.kind}" block reached end of diagram.`,
+    });
+    warnings.push(`Line ${unclosed.openLine}: unclosed "${unclosed.kind}" block reached end of diagram.`);
+  }
+
   // Close all open stacked activations cleanly (LIFO order).
   for (const [pid, stack] of [...activeStarts.entries()]) {
     while (stack.length) {
@@ -1526,10 +1645,41 @@ function parseSequence(lines, { title = 'Mermaid Sequence', titleOverride = fals
   const cleanMessages = messages.map(({ _reportId, ...rest }) => rest);
 
   // Guard against segment labels overlapping participant headers (y >= 164).
-  const safeSegments = segments
+  const keptSegments = segments
     .filter((s) => s.to > s.from)
     .map((s) => ({ ...s, from: Math.max(166, s.from) }))
     .filter((s) => s.to > s.from + 12);
+
+  // Drop shortenedLabels entries and deferred warnings for any block segment that was not emitted.
+  const keptBlockIds = new Set(keptSegments.map((s) => s._reportId));
+  report.shortenedLabels = report.shortenedLabels.filter(
+    (entry) => entry.kind !== 'block' || keptBlockIds.has(entry.id),
+  );
+  for (const seg of keptSegments) {
+    const deferred = blockWarnings.get(seg._reportId);
+    if (deferred) warnings.push(...deferred);
+  }
+
+  // Disambiguate colliding truncated block captions even across different operators (e.g. CRITICAL vs OPTION).
+  disambiguateCollidingLabels(keptSegments, {
+    field: '_caption',
+    max: 32,
+    kind: 'block',
+    report,
+    warnings,
+    idField: '_reportId',
+    detailField: null,
+  });
+
+  const safeSegments = keptSegments.map(({ _reportId, _prefix, _caption, ...rest }) => {
+    const label = _prefix ? `${_prefix}${_caption}` : rest.label;
+    const entry = report.shortenedLabels.find((r) => r.kind === 'block' && r.id === _reportId);
+    if (entry) {
+      entry.original = _prefix ? `${_prefix}${entry.original}` : entry.original;
+      entry.displayed = label;
+    }
+    return { ...rest, label };
+  });
 
   const width = Math.max(760, Math.min(1320, participants.length * 145 + 120));
   const height = Math.max(480, y + 68);
