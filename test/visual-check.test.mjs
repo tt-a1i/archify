@@ -24,7 +24,7 @@ import {
   sidecarPaths,
   summarizeBrowserEvidence,
 } from '../archify/bin/visual-check.mjs';
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { renderFixture, runRendererInProcess } from './helpers/cli.mjs';
 import { sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -3701,6 +3701,7 @@ describe('Showcase browser checks', { concurrency: 3 }, () => {
     test(`real Chrome checks Showcase ${family} card containment, visible marks, and sibling rows`,
       t => checkFamily(t, family, scene, captions));
   }
+  test('real Chrome checks Craft Workflow card rows and lane captions', craftWorkflow);
   test('real Chrome detects wrapped Tree title rows sharing a baseline', wrappedTitle);
   test('real Chrome detects a Timeline lane label under a later event card inside its lane', timelineLane);
   test('real Chrome reports unavailable when no primary-label geometry was measured', missingGeometry);
@@ -3748,6 +3749,44 @@ async function checkFamily(t, family, scene, captions) {
     assert.ok(issues.filter(issue => issue.evidence.role === 'sequence-note')
       .every(issue => issue.evidence.collisions.every(collision => collision.competitor === 'node:user')));
   }
+}
+
+async function craftWorkflow(t) {
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'workflow-craft-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const artifactPath = path.join(dir, 'approval.html');
+  await renderFixture('workflow', path.join(skillRoot, 'examples/tool-approval.workflow.json'), artifactPath);
+  const html = fs.readFileSync(artifactPath, 'utf8');
+  const coverExceptionLane = () => {
+    if (new URLSearchParams(location.search).get('theme') !== 'dark') return;
+    const label = document.querySelector('rect.wf-lane-pill-exception + text');
+    const mask = document.querySelector('[data-node-id="blocked"] > rect.c-mask');
+    const card = mask.getBBox();
+    const target = new DOMPoint(card.x + 8, card.y + 20)
+      .matrixTransform(label.getScreenCTM().inverse().multiply(mask.getScreenCTM()));
+    label.setAttribute('x', target.x);
+    label.setAttribute('y', target.y);
+  };
+  const captions = [['rect.wf-lane-pill:not(.wf-lane-pill-exception) + text']];
+  const damage = `<script>(${damageNativeLabels})("workflow", ${JSON.stringify(captions)});(${coverExceptionLane})();</script>`;
+  fs.writeFileSync(artifactPath, html.replace('</body>', damage + '</body>'));
+  const { receipt, exitCode } = await runBrowserCheck({ artifactPath, chromePath });
+  assert.equal(exitCode, 1, JSON.stringify(receipt.diagnostics));
+  assert.ok(receipt.readability.viewports.every(entry =>
+    entry.diagramType === 'workflow' && entry.primaryLabelCheckStatus === 'checked'));
+  const issues = primaryLabelIssues(receipt);
+  assert.ok(issues.every(issue => issue.subject.viewport.theme === 'dark'));
+  assert.ok(issues.some(issue => issue.evidence.role === 'node-context'
+    && issue.evidence.collisions.some(collision => collision.competitor === 'node-title')));
+  const laneSpill = issues.find(({ evidence }) => evidence.role === 'workflow-lane'
+    && evidence.collisions.some(c => c.kind === 'spill' && c.competitor === 'own-frame'));
+  const laneCover = issues.find(({ evidence }) => evidence.role === 'workflow-lane'
+    && evidence.collisions.some(c => c.kind === 'overlap' && c.competitor === 'node:blocked'));
+  assert.ok(laneSpill, 'expected normal lane pill caption spill');
+  assert.ok(laneCover, 'expected exception lane pill caption overlap with node:blocked');
+  assert.notEqual(laneSpill.evidence.owner, laneCover.evidence.owner);
 }
 
 async function wrappedTitle(t) {
