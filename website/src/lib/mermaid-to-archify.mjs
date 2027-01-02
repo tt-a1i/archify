@@ -777,22 +777,18 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
         lane: laneId,
         col: 0,
         type: inferNodeType(parsed.rawId, rawLabel, parsed.shapeType),
-        label: '',
-        _hasExplicitLabel: Boolean(parsed.label),
+        label: rawLabel,
         _declaredExplicitly: Boolean(explicit || parsed.label),
         _declaredInLane: Boolean(preferredLane && (explicit || parsed.label)),
       };
-      applyTruncateWithDetail(node, 'label', rawLabel, 34, { kind: 'node', id, warnings, report });
       rawToNodeId.set(parsed.rawId, id);
       nodeById.set(id, node);
       return node;
     }
     const existing = nodeById.get(rawToNodeId.get(parsed.rawId));
-    if (parsed.label && !existing._hasExplicitLabel) {
-      report.shortenedLabels = report.shortenedLabels.filter((r) => !(r.kind === 'node' && r.id === existing.id));
-      applyTruncateWithDetail(existing, 'label', parsed.label, 34, { kind: 'node', id: existing.id, warnings, report });
+    if (parsed.label) {
+      existing.label = parsed.label;
       existing.type = inferNodeType(parsed.rawId, parsed.label, parsed.shapeType);
-      existing._hasExplicitLabel = true;
     }
     if (preferredLane) {
       if (existing.lane === defaultLaneId && preferredLane !== defaultLaneId && !existing._declaredExplicitly) {
@@ -1155,6 +1151,11 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
     }
   }
 
+  // Mermaid uses the last explicit node label; truncate and report only the final value.
+  for (const node of nodes) {
+    applyTruncateWithDetail(node, 'label', node.label, 34, { kind: 'node', id: node.id, warnings, report });
+  }
+
   // Disambiguate distinct shortened labels so reviewers never see identical conditions/nodes.
   disambiguateCollidingLabels(nodes, { field: 'label', max: 34, kind: 'node', report, warnings });
   disambiguateCollidingLabels(edges, { field: 'label', max: 28, kind: 'edge', report, warnings });
@@ -1166,7 +1167,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSou
   }
 
   // Strip internal markers before emitting JSON IR.
-  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, _origLabels, ...rest }) => rest);
+  const cleanNodes = nodes.map(({ _declaredExplicitly, _declaredInLane, _origLabels, ...rest }) => rest);
   const cleanEdges = edges.map(({ _isReverseEdge, _origLabels, ...rest }) => rest);
 
   // Build deterministic mainPath strictly along real directed forward edges using O(V + E) DAG DP
