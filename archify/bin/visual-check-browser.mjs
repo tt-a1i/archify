@@ -449,14 +449,57 @@ async function evaluate(cdp, sessionId, expression, awaitPromise = false) {
   return response.result?.value;
 }
 
-export function browserEnvironment(env, platform) {
-  if (platform !== 'win32') return env;
-  // Agent-launched Git Bash can inherit this app-health shim. Edge then
-  // relaunches and loses the DevTools pipes (#790). Change the browser's copy
-  // only, and leave unknown/combined layers (including privilege settings) alone.
-  return Object.fromEntries(Object.entries(env).filter(([name, value]) =>
-    !(name.toUpperCase() === '__COMPAT_LAYER'
-      && /^\s*DetectorsAppHealth\s*$/i.test(String(value)))));
+function fontconfigBaseConfig(env) {
+  // The config fontconfig would load for this environment, so wrapping it
+  // keeps the host's font directories, aliases and per-user settings.
+  const candidates = env.FONTCONFIG_FILE
+    ? [env.FONTCONFIG_FILE]
+    : env.FONTCONFIG_PATH
+      ? env.FONTCONFIG_PATH.split(path.delimiter).filter(Boolean)
+        .map((directory) => path.join(directory, 'fonts.conf'))
+      : ['/etc/fonts/fonts.conf'];
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (fs.existsSync(resolved)) return resolved;
+  }
+  return null;
+}
+
+export function browserEnvironment(env, platform, profileRoot) {
+  if (platform === 'win32') {
+    // Agent-launched Git Bash can inherit this app-health shim. Edge then
+    // relaunches and loses the DevTools pipes (#790). Change the browser's copy
+    // only, and leave unknown/combined layers (including privilege settings) alone.
+    return Object.fromEntries(Object.entries(env).filter(([name, value]) =>
+      !(name.toUpperCase() === '__COMPAT_LAYER'
+        && /^\s*DetectorsAppHealth\s*$/i.test(String(value)))));
+  }
+  // Pin fontconfig hinting off for the check browser only (#2262): a host
+  // hintstyle of hintmedium/hintfull widens measured glyphs enough to spill
+  // a bundled example label past its mask, so the verdict depended on the
+  // desktop's font settings. Chromium's --font-render-hinting switch does
+  // not override fontconfig on Linux (verified in #2263), so generate a
+  // config inside the owned profile that includes the host config first --
+  // preserving user fonts and aliases -- then assigns hintnone after it,
+  // which wins over system and per-user rules alike. macOS and Windows do
+  // not read fontconfig here, and a host with no fontconfig config to wrap
+  // keeps its current environment untouched.
+  if (platform === 'darwin' || !profileRoot) return env;
+  const baseConfig = fontconfigBaseConfig(env);
+  if (!baseConfig) return env;
+  const generated = path.join(profileRoot, 'archify-fontconfig.conf');
+  const include = baseConfig
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  fs.writeFileSync(generated, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">${include}</include>
+  <match target="font">
+    <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
+  </match>
+</fontconfig>
+`);
+  return { ...env, FONTCONFIG_FILE: generated };
 }
 
 function isTransportEnd(error) {
@@ -586,7 +629,7 @@ export class ChromeVisualBrowser {
     const args = chromeVisualBrowserArgs(this.profileRoot, { env, getuid });
     this.child = spawnImpl(chromePath, args, {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-      env: browserEnvironment(env, platform),
+      env: browserEnvironment(env, platform, this.profileRoot),
     });
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (chunk) => {
