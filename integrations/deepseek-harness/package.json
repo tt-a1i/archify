@@ -1,16 +1,18 @@
 {
   "name": "@tt-a1i/archify-dsh",
   "version": "1.3.0",
-  "description": "Opt-in DeepSeek Harness Skill-only bundle for the Archify architecture-diagram skill.",
+  "description": "Opt-in DeepSeek Harness Skill-only bundle for the Archify and companion archify-pr skills.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
+  "icon": "./icon.svg",
   "exports": {
     ".": "./lib/index.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "icon.svg",
     "cordis.patch.yml",
     "skills",
     "README.md",
