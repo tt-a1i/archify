@@ -69,6 +69,7 @@ documentTest('native step opens the complete Viewer and focuses exact nodes and 
 documentTest('a Viewer that fails to inflate reports the error and opens on the next click', retryFailedViewer);
 documentTest('a hosted Viewer keeps preset controls and blueprint decoration without standalone badges', hostedPreset);
 documentTest('wide frozen native previews keep every node visible at 1280 and reclaim the 1440 text floor on live resize', responsivePreview);
+documentTest('nodes bound only to a source stay keyboard reachable and open their source card', sourceOnlyKeyboard);
 
 test('retry layout and referenced node explanations remain readable and keyboard accessible after a prose edit',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
@@ -128,6 +129,43 @@ test('retry layout and referenced node explanations remain readable and keyboard
   }
  }finally{await browser.close();}
 });
+
+async function sourceOnlyKeyboard(artifact,dir){
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const spec=compileExplainerDiagram('workflow',['check | Check?','done | Done','check > done | Done'],{title:'Check flow',id:'sources-flow'});
+ const doc=formalDocument();doc.meta.id='sources-only-keyboard';
+ doc.panels.push({id:'flow',title:'Where does the check lead?',blocks:[{id:'sources-flow',type:'diagram',diagramType:'workflow',spec,nodeSources:{check:'example'}}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir,sourcePath:path.join(dir,'sources-only.json'),quality:'showcase'});
+ const file=artifact('sources-only',renderExplainer(doc,{preparedDiagrams,sourceText:JSON.stringify(doc),preparedSources:{sources:{example:{title:'Example'}}}}));
+ const browser=await pool.acquire();
+ try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1280,keyboard:false});
+  const attrs=await pageValue(browser,`(function(){
+   const bound=document.querySelector('#sources-flow [data-node-id="check"]'),plain=document.querySelector('#sources-flow [data-node-id="done"]');
+   return {bound:{tabindex:bound.getAttribute('tabindex'),role:bound.getAttribute('role'),label:bound.getAttribute('aria-label'),describedby:bound.hasAttribute('aria-describedby'),hasSource:bound.classList.contains('has-source')},
+    plain:{tabindex:plain.getAttribute('tabindex'),role:plain.getAttribute('role'),hasSource:plain.classList.contains('has-source')}};})()`);
+  assert.deepEqual(attrs.bound,{tabindex:'0',role:'button',label:'Check?',describedby:false,hasSource:true},'a source-only node is a labelled keyboard target without a paragraph description');
+  assert.deepEqual(attrs.plain,{tabindex:null,role:null,hasSource:false},'nodes without a source binding stay out of the keyboard order');
+  // Focus opens the same card a citation opens, so a keyboard reader reaches the source too.
+  await pageValue(browser,`document.querySelector('#sources-flow [data-node-id="check"]').focus()`);
+  await waitForPageState(browser,`!document.querySelector('.source-card').hidden`,'focusing a source-only node opens its source card');
+  assert.equal(await pageValue(browser,`document.querySelector('.source-card .source-head b').textContent`),'Example','the card names the bound source');
+  // Enter and Space keep the node's click behaviour: the Viewer opens focused on it and closing returns focus.
+  for(const key of ['Enter',' ']){
+   await keyboardActivate(browser,'#sources-flow [data-node-id="check"]',key);
+   let focused;for(let attempt=0;attempt<40;attempt++){focused=await inspectNativeViewer(browser);if(focused.available&&focused.nodes.includes('check'))break;await new Promise(resolve=>setTimeout(resolve,50));}
+   assert.deepEqual(focused.nodes,['check'],`${key} on a source-only node opens the Viewer focused on it`);
+   await keyboardActivate(browser,'[data-close-diagram]');
+   assert.equal(await pageValue(browser,`document.activeElement===document.querySelector('#sources-flow [data-node-id="check"]')`),true,'closing the Viewer returns to its invoking node');
+  }
+  // Escape closes the card cleanly without moving focus away from the node.
+  await pageValue(browser,`document.querySelector('#sources-flow [data-node-id="check"]').focus()`);
+  await waitForPageState(browser,`!document.querySelector('.source-card').hidden`,'the card reopens for the Escape check');
+  await keyboardPress(browser,'Escape');
+  assert.deepEqual(await pageValue(browser,`[document.querySelector('.source-card').hidden,document.activeElement===document.querySelector('#sources-flow [data-node-id="check"]')]`),[true,true],'Escape closes the card and keeps focus on the invoking node');
+ }finally{await browser.close();}
+}
 
 async function closeNativeDiagram(browser){
  // dialog.close() queues close; the reader restores opener focus in that

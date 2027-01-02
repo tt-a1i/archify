@@ -68,12 +68,12 @@ window.__archifyRegisterChunk('sources', ctx => {
         const id = Object.hasOwn(map,nodeId) ? map[nodeId] : '', blockId = Object.hasOwn(blocks,nodeId) ? blocks[nodeId] : ''; if (!id && !blockId) return;
         node.classList.add('has-source');
         hoverFocus(node,()=>show(node,id || '',blockId),hide);
-        if (blockId) {
-          node.setAttribute('tabindex','0'); node.setAttribute('role','button');
-          node.setAttribute('aria-label',node.getAttribute('data-node-label') || node.dataset.nodeId);
-          node.setAttribute('aria-describedby',blockId);
-          node.addEventListener('keydown',event=>{ if (event.key==='Enter'||event.key===' ') { event.preventDefault(); node.dispatchEvent(new MouseEvent('click',{bubbles:true})); } });
-        }
+        // Every source-bound node opens the same card on focus, so every one of them is a keyboard
+        // target; only a node that also has a paragraph target describes itself with that paragraph.
+        node.setAttribute('tabindex','0'); node.setAttribute('role','button');
+        node.setAttribute('aria-label',node.getAttribute('data-node-label') || node.dataset.nodeId);
+        if (blockId) node.setAttribute('aria-describedby',blockId);
+        node.addEventListener('keydown',event=>{ if (event.key==='Enter'||event.key===' ') { event.preventDefault(); node.dispatchEvent(new MouseEvent('click',{bubbles:true})); } });
       });
     });
     document.addEventListener('keydown',event=>{
