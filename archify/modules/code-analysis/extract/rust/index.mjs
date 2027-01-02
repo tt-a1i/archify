@@ -21,7 +21,7 @@ const posix = value => value.split(path.sep).join('/');
 const metaFile = file => /(?:^|\/)Cargo\.(?:toml|lock)$/.test(file);
 
 function command(executable, args, options, code) {
-  const result = spawnSync(executable, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024, ...options });
+  const result = spawnSync(executable, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024, windowsHide: true, ...options });
   if (result.error || result.status !== 0) fail(result.error?.code === 'ENOENT' ? 'extract/rust-unavailable' : code, 'Rust source tooling could not complete. Cargo/rustc 1.71+ and the locked helper dependencies are required.', {
     subject: { command: executable }, evidence: { exit: result.status, code: result.error?.code ?? null, stderr: result.stderr?.trim().split('\n').slice(-8) },
     supportedFixes: ['install a compatible Rust toolchain with Cargo', 'set ARCHIFY_CARGO / ARCHIFY_RUSTC to the installed tools', 'inspect the captured manifest/profile error; no project build is attempted'],

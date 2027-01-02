@@ -28,7 +28,7 @@ export function questionScope(root, facts) {
     ],
   };
   const git = (cwd, args) => spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf8', timeout: 2000, maxBuffer: 16 * 1024 * 1024,
+    encoding: 'utf8', timeout: 2000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' },
   });
   try {
