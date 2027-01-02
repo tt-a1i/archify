@@ -5,12 +5,14 @@
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
+  "icon": "./icon.svg",
   "exports": {
     ".": "./lib/index.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "icon.svg",
     "cordis.patch.yml",
     "skills",
     "README.md",
