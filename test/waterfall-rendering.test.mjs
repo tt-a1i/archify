@@ -382,6 +382,45 @@ test('waterfall: invalid timing and parent cycles are refused', () => {
   assert.match(failure((d) => { d.spans[0].parent = 'auth'; }), /waterfall\/cycle/);
 });
 
+test('waterfall: timing agreement scales tolerance across small values and epoch-sized timestamps', () => {
+  // Small values keep the 1e-9 agreement floor, zero-duration spans stay valid, and disagreements fail.
+  const check = (span) => {
+    const diagram = clone(small);
+    diagram.spans = [{ id: 'job', name: 'Step', ...span }];
+    return compileWaterfall(diagram, { qualityProfile: 'standard' });
+  };
+  assert.equal(check({ start: 0, end: 0, duration: 0 }).buildLayoutReport().wall, 0);
+  assert.equal(check({ start: 0.1, end: 0.3, duration: 0.2 }).buildLayoutReport().rows.length, 1);
+  assert.equal(check({ start: 0.1, end: 0.3, duration: 0.2 + 5e-10 }).buildLayoutReport().rows.length, 1);
+  assert.throws(() => check({ start: 0.1, end: 0.3, duration: 0.2 + 2e-9 }), /disagree/);
+
+  // Epoch-second and epoch-millisecond starts accept decimal-equal values and reject genuine disagreements.
+  for (const [start, end, duration, wrongDuration] of [
+    [1700000000.1, 1700000000.3, 0.2, 0.25],
+    [1700000000000.1, 1700000000000.3, 0.2, 0.25],
+  ]) {
+    const diagram = clone(small);
+    diagram.spans = [{ id: 'job', name: 'Nightly job', start, end, duration }];
+    const result = run(diagram);
+    assert.equal(result.status, 0, result.stderr);
+    const wrong = clone(diagram);
+    wrong.spans[0].duration = wrongDuration;
+    assert.throws(() => compileWaterfall(wrong, { qualityProfile: 'standard' }), /disagree/);
+  }
+
+  // 1e16 and 1e16 + 2 are adjacent binary64 values, so end - start is exactly
+  // the recorded duration and the epoch-sized pair stays valid.
+  const agreeing = clone(small);
+  agreeing.spans = [{ id: 'job', name: 'Nightly job', start: 1e16, end: 1e16 + 2, duration: 2 }];
+  const layout = compileWaterfall(agreeing, { qualityProfile: 'standard' }).buildLayoutReport();
+  assert.equal(layout.wall, 2);
+  assert.equal(layout.rows[0].label, '2 ms');
+
+  // end - start is 0 while the duration records 2 ms: the magnitude-scaled
+  // window must not absorb that contradiction into a zero-length bar.
+  assert.throws(() => check({ start: 1e16, end: 1e16, duration: 2 }), /disagree/);
+});
+
 test('waterfall: services past the five colours share a legend entry instead of a duplicated colour', () => {
   const services = ['gateway', 'auth', 'cart', 'pricing', 'tax', 'inventory', 'postgres'];
   const diagram = clone(small);
