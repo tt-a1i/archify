@@ -43,7 +43,7 @@ node <installed-path>/bin/archify.mjs doctor
 | **Optional `.cursor` rule tip** | If your team keeps project rules under `.cursor/`, add a short user-authored reminder telling Cursor Agent to call `archify` for multi-hop diagrams or `/archify-pr` for material PR diffs (this file is optional and maintained by your team, not created by the installer). |
 | **Skill division of labor** | `archify` owns all 10 native diagram types, 4-style one-page explainers, local `code-analysis`, Direct Edit HTML, and `.excalidraw`/`.pptx` exports. `archify-pr` requires `archify` and adds GitHub PR / GitLab MR change overlays. |
 
-See our dated compatibility verification record in [`docs/cursor-acceptance-2026-07.md`](https://github.com/tt-a1i/archify/blob/main/docs/cursor-acceptance-2026-07.md).
+See our dated compatibility verification record in [`docs/cursor-acceptance-2026-07.md`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/docs/cursor-acceptance-2026-07.md).
 
 <span id="prompts" class="section-anchor" aria-hidden="true"></span>
 

@@ -21,7 +21,7 @@ Not every diagram needs an interactive HTML artifact. Over-engineering a four-bo
 | Post-generation tweaks by non-AI teammates | **Switch to Archify** | Opt-in offline `Shift+E` Direct Edit mode (`#1807`: alignment guides, multi-select, inline styling, undo, JSON patch recovery). |
 | Hand-drawn polish or stakeholder presentation handoff | **Switch to Archify** | 4 hand-drawn SVG presets (`sketch`, `pastel`, `playbook`, `notebook`), offline `.excalidraw` export, and CLI `.pptx` Story decks (`archify story pptx`). |
 
-Before abandoning Mermaid on an existing doc, test two low-cost tweaks first: shorten branch labels, compare `flowchart LR` against `flowchart TD`, and enable [Dagre or ELK layouts](https://mermaid.js.org/config/layouts) where your Markdown host supports them. If reviewers can still trace every retry and cancellation branch cleanly inline, keep Mermaid.
+Before abandoning Mermaid on an existing doc, test two low-cost tweaks first: shorten branch labels, compare `flowchart LR` against `flowchart TD`, and enable [Dagre or ELK layouts](https://mermaid.js.org/syntax/flowchart.html#renderer) where your Markdown host supports them. If reviewers can still trace every retry and cancellation branch cleanly inline, keep Mermaid.
 
 <span id="why-overlap" class="section-anchor" aria-hidden="true"></span>
 

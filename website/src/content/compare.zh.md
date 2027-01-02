@@ -68,7 +68,7 @@ PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www
 
 用 **Excalidraw** 开设计会，大家一起拖动人工审核节点，讨论由哪个团队负责。规则定下来后，用 **Mermaid** 把重试条件写进代码旁的 README。评审者需要离线单独追踪失败路径、反查责任方时，再用 **Archify** 交付可点选的 HTML。
 
-迁移前先缩短标签，对比 `flowchart LR` 和 `flowchart TD`。宿主版本和配置允许时，再试 [Dagre 与 ELK](https://mermaid.js.org/config/layouts)。回到实际 README 预览，如果能分清退回补件和银行重试，也能找到放行和取消两个出口，就保留 Mermaid。本地预览与宿主渲染可能不同。
+迁移前先缩短标签，对比 `flowchart LR` 和 `flowchart TD`。宿主版本和配置允许时，再试 [Dagre 与 ELK](https://mermaid.js.org/syntax/flowchart.html#renderer)。回到实际 README 预览，如果能分清退回补件和银行重试，也能找到放行和取消两个出口，就保留 Mermaid。本地预览与宿主渲染可能不同。
 
 需要在同一份文档里保留评论、管理权限和多人同时编辑时，选 **Eraser.io** 或 **ProcessOn**。分享前确认访客能否打开。离线导出只保留当时的版本，后续修改不会同步。
 
