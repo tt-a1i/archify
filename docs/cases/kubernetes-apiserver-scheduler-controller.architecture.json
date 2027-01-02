@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Kubernetes: Admission, Scheduler & Controller Loop",
-    "subtitle": "kubernetes/kubernetes @ 8bee682 · fixed-commit apiserver create, webhooks, etcd3, ScheduleOne & DeploymentController",
+    "subtitle": "kubernetes/kubernetes @ 8bee682 · apiserver create & pods/binding, webhooks, etcd3, ScheduleOne & DeploymentController",
     "output": "docs/cases/kubernetes-apiserver-scheduler-controller.architecture.html",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
@@ -20,7 +20,7 @@
       "sublabel": "createHandler · FieldManager · FinishRequest",
       "pos": [
         40,
-        120
+        100
       ],
       "size": [
         275,
@@ -52,7 +52,7 @@
       "sublabel": "chainAdmissionHandler · serial mutating · parallel validating",
       "pos": [
         40,
-        390
+        265
       ],
       "size": [
         275,
@@ -78,13 +78,48 @@
       ]
     },
     {
+      "id": "pod_binding",
+      "type": "frontend",
+      "label": "pods/binding Subresource",
+      "sublabel": "BindingREST.Create · GuaranteedUpdate",
+      "pos": [
+        40,
+        430
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "spec.nodeName",
+      "sources": [
+        {
+          "path": "pkg/registry/core/rest/storage_core.go",
+          "line": 247,
+          "end_line": 261,
+          "label": "Register pods/binding to BindingREST"
+        },
+        {
+          "path": "pkg/registry/core/pod/storage/storage.go",
+          "line": 189,
+          "end_line": 215,
+          "label": "BindingREST.Create validates Pod binding"
+        },
+        {
+          "path": "pkg/registry/core/pod/storage/storage.go",
+          "line": 233,
+          "end_line": 266,
+          "label": "GuaranteedUpdate sets spec.nodeName"
+        }
+      ]
+    },
+    {
       "id": "registry_store",
       "type": "backend",
       "label": "Generic Registry Store",
       "sublabel": "Store.Create · generateName retry · dry-run flag",
       "pos": [
         520,
-        120
+        100
       ],
       "size": [
         275,
@@ -116,7 +151,7 @@
       "sublabel": "store.Create · runtime.Encode · store.Watch",
       "pos": [
         520,
-        390
+        430
       ],
       "size": [
         275,
@@ -142,45 +177,13 @@
       ]
     },
     {
-      "id": "scheduler",
-      "type": "backend",
-      "label": "kube-scheduler Cycles",
-      "sublabel": "ScheduleOne · schedulingCycle · async bindingCycle",
-      "pos": [
-        1000,
-        120
-      ],
-      "size": [
-        275,
-        96
-      ],
-      "tag": "placement",
-      "sources": [
-        {
-          "path": "pkg/scheduler/scheduler.go",
-          "line": 543,
-          "label": "Scheduler.Run starts ScheduleOne loop"
-        },
-        {
-          "path": "pkg/scheduler/schedule_one.go",
-          "line": 136,
-          "label": "schedulingCycle selects and assumes node"
-        },
-        {
-          "path": "pkg/scheduler/schedule_one.go",
-          "line": 143,
-          "label": "Spawn runBindingCycle goroutine asynchronously"
-        }
-      ]
-    },
-    {
       "id": "controller",
       "type": "backend",
       "label": "DeploymentController Loop",
-      "sublabel": "WaitForNamedCacheSync · processNextWorkItem · queue",
+      "sublabel": "WaitForNamedCacheSyncWithContext · queue",
       "pos": [
         1000,
-        390
+        100
       ],
       "size": [
         275,
@@ -204,15 +207,48 @@
           "label": "syncDeployment reconciles ReplicaSets"
         }
       ]
+    },
+    {
+      "id": "scheduler",
+      "type": "backend",
+      "label": "kube-scheduler Cycles",
+      "sublabel": "ScheduleOne · schedulingCycle · async bindingCycle",
+      "pos": [
+        1000,
+        430
+      ],
+      "size": [
+        275,
+        96
+      ],
+      "tag": "placement",
+      "sources": [
+        {
+          "path": "pkg/scheduler/scheduler.go",
+          "line": 543,
+          "label": "Scheduler.Run starts ScheduleOne loop"
+        },
+        {
+          "path": "pkg/scheduler/schedule_one.go",
+          "line": 136,
+          "label": "schedulingCycle selects and assumes node"
+        },
+        {
+          "path": "pkg/scheduler/schedule_one.go",
+          "line": 143,
+          "label": "Spawn runBindingCycle goroutine asynchronously"
+        }
+      ]
     }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "API Server HTTP ingress & admission pipeline",
+      "label": "API Server HTTP ingress, admission & binding",
       "wraps": [
         "api_create",
-        "admission_chain"
+        "admission_chain",
+        "pod_binding"
       ]
     },
     {
@@ -227,8 +263,8 @@
       "kind": "security-group",
       "label": "Async control loops: Scheduler & DeploymentController",
       "wraps": [
-        "scheduler",
-        "controller"
+        "controller",
+        "scheduler"
       ]
     }
   ],
@@ -264,28 +300,129 @@
       "id": "etcd-to-sched",
       "from": "etcd3_store",
       "to": "scheduler",
-      "label": "watch unscheduled Pods",
+      "label": "watch via apiserver",
       "variant": "security",
       "fromSide": "right",
-      "toSide": "left"
+      "toSide": "left",
+      "detail": "kube-scheduler watches Pods and Nodes through SharedInformerFactory against API Server, which streams etcd3 revisions via store.Watch.",
+      "citations": [
+        {
+          "path": "pkg/scheduler/eventhandlers.go",
+          "line": 727,
+          "end_line": 737,
+          "label": "Scheduler registers Pod/Node informer handlers"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+          "line": 1115,
+          "end_line": 1125,
+          "label": "etcd3 store.Watch backs API Server streams"
+        }
+      ]
     },
     {
       "id": "etcd-to-ctrl",
       "from": "etcd3_store",
       "to": "controller",
-      "label": "informer watch stream",
+      "label": "informer · via apiserver",
       "variant": "security",
       "fromSide": "right",
-      "toSide": "left"
+      "toSide": "left",
+      "via": [
+        [
+          897.5,
+          478
+        ],
+        [
+          897.5,
+          148
+        ]
+      ],
+      "detail": "DeploymentController watches Deployments, ReplicaSets, and Pods via API Server informers. Its podInformer registers only DeleteFunc (re-enqueuing Recreate Deployments on Pod deletion), not Bind updates.",
+      "citations": [
+        {
+          "path": "cmd/kube-controller-manager/app/apps.go",
+          "line": 154,
+          "end_line": 160,
+          "label": "InformerFactory wires Deployment/RS/Pod"
+        },
+        {
+          "path": "pkg/controller/deployment/deployment_controller.go",
+          "line": 135,
+          "end_line": 162,
+          "label": "podInformer registers only DeleteFunc"
+        },
+        {
+          "path": "pkg/controller/deployment/deployment_controller.go",
+          "line": 414,
+          "end_line": 417,
+          "label": "deletePod enqueues only Recreate strategy"
+        }
+      ]
     },
     {
-      "id": "sched-to-ctrl",
+      "id": "sched-to-binding",
       "from": "scheduler",
-      "to": "controller",
-      "label": "async Bind back via apiserver",
+      "to": "pod_binding",
+      "label": "DefaultBinder · POST pods/binding",
       "variant": "emphasis",
       "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "bottom",
+      "via": [
+        [
+          1137.5,
+          588
+        ],
+        [
+          177.5,
+          588
+        ]
+      ],
+      "detail": "DefaultBinder.Bind builds a v1.Binding and sends POST pods/{name}/binding to API Server (via APICacher().BindPod and PodBindingCall.Execute when enabled, or directly via util.BindPod). installer.go routes NamedCreater POST through CreateNamedResource/createHandler to storage_core.go (pods/binding) -> BindingREST.Create.",
+      "citations": [
+        {
+          "path": "pkg/scheduler/framework/plugins/defaultbinder/default_binder.go",
+          "line": 52,
+          "end_line": 76,
+          "label": "DefaultBinder calls APICacher or util.BindPod"
+        },
+        {
+          "path": "staging/src/k8s.io/client-go/kubernetes/typed/core/v1/pod_expansion.go",
+          "line": 50,
+          "end_line": 52,
+          "label": "POST pods/{name}/binding subresource"
+        },
+        {
+          "path": "pkg/registry/core/pod/storage/storage.go",
+          "line": 189,
+          "end_line": 266,
+          "label": "BindingREST.Create updates spec.nodeName"
+        }
+      ]
+    },
+    {
+      "id": "binding-to-etcd",
+      "from": "pod_binding",
+      "to": "etcd3_store",
+      "label": "GuaranteedUpdate · nodeName",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "detail": "BindingREST.assignPod calls setPodNodeAndMetadata, which writes spec.nodeName and PodScheduled=True via r.store.Storage.GuaranteedUpdate in etcd3 (bypassing Generic Registry Store.Create).",
+      "citations": [
+        {
+          "path": "pkg/registry/core/pod/storage/storage.go",
+          "line": 233,
+          "end_line": 266,
+          "label": "setPodNodeAndMetadata calls GuaranteedUpdate"
+        },
+        {
+          "path": "staging/src/k8s.io/apiserver/pkg/storage/etcd3/store.go",
+          "line": 437,
+          "end_line": 468,
+          "label": "etcd3 GuaranteedUpdate commits Pod update"
+        }
+      ]
     }
   ],
   "cards": [
@@ -299,18 +436,18 @@
     },
     {
       "dot": "cyan",
-      "title": "Scheduler assumes a node synchronously before binding asynchronously",
+      "title": "Scheduler binds asynchronously to API Server pods/binding",
       "items": [
-        "schedule_one.go:136-143: schedulingCycle picks a node and updates the local cache synchronously, then spawns runBindingCycle in a goroutine",
-        "schedule_one.go:695: RunScorePlugins scores feasible nodes after filtering"
+        "schedule_one.go:136-143: schedulingCycle assumes a node locally, then spawns runBindingCycle; DefaultBinder posts pods/{name}/binding (default_binder.go:52-76)",
+        "pod/storage/storage.go:189-266: BindingREST.Create calls setPodNodeAndMetadata and GuaranteedUpdate to persist spec.nodeName in etcd3"
       ]
     },
     {
       "dot": "emerald",
-      "title": "Controllers never start workers before informer caches sync",
+      "title": "DeploymentController watches via API Server informers",
       "items": [
-        "deployment_controller.go:211: WaitForNamedCacheSyncWithContext gates worker goroutines on Deployment, ReplicaSet, and Pod caches",
-        "etcd3/store.go:306: Create refuses objects that already carry a non-zero resourceVersion"
+        "deployment_controller.go:207-215: WaitForNamedCacheSyncWithContext gates worker goroutines on Deployment, ReplicaSet, and Pod caches",
+        "deployment_controller.go:158-162,414-417: podInformer registers only DeleteFunc to wake Recreate Deployments, not Bind updates"
       ]
     }
   ]

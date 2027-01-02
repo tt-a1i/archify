@@ -802,8 +802,8 @@ export const pageFaqs = {
         'kube-scheduler 会等 API Server Bind 完成后再调度下一个 Pod 吗？',
       ],
       answer: [
-        'No. ScheduleOne() runs schedulingCycle() synchronously to select and assume a node in local cache, then invokes go sched.runBindingCycle() asynchronously (pkg/scheduler/schedule_one.go:136-143).',
-        '不会。ScheduleOne() 在同步 schedulingCycle() 内完成节点选择并在本地缓存 assume 后，立即通过 go sched.runBindingCycle() 异步执行绑定（pkg/scheduler/schedule_one.go:136-143）。',
+        'No. ScheduleOne() runs schedulingCycle() synchronously to select and assume a node in local cache, then invokes go sched.runBindingCycle() asynchronously (pkg/scheduler/schedule_one.go:136-143). DefaultBinder sends POST pods/{name}/binding to API Server (BindingREST.Create() -> GuaranteedUpdate()), not to DeploymentController.',
+        '不会。ScheduleOne() 在同步 schedulingCycle() 内完成节点选择并在本地缓存 assume 后，立即通过 go sched.runBindingCycle() 异步执行绑定（pkg/scheduler/schedule_one.go:136-143），由 DefaultBinder 向 API Server 的 pods/binding（BindingREST.Create() → GuaranteedUpdate()）发起 POST，而非发往 DeploymentController。',
       ],
     },
     {
