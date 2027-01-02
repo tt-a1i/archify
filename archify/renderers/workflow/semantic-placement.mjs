@@ -1111,7 +1111,10 @@ export function unpinnedWorkflowEdges(edges) {
 // and edge controls cannot be carried over to a new channel layout.
 export function canFoldWorkflow(workflow) {
   if (workflow.schema_version !== 2 || !Array.isArray(workflow.nodes) || !Array.isArray(workflow.edges)
+      || !Array.isArray(workflow.lanes)
       || !workflow.nodes.every(node => node && node.width === undefined && node.height === undefined && node.yOffset === undefined)) return false;
+  const laneIds = new Set(workflow.lanes.map(lane => lane?.id));
+  if (!workflow.nodes.every(node => laneIds.has(node.lane))) return false;
   const ids = new Set(workflow.nodes.map(node => node.id));
   if (!workflow.edges.every(edge => edge && ids.has(edge.from) && ids.has(edge.to))) return false;
   // Semantic placement discards legacy geometry before routing.

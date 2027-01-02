@@ -564,6 +564,22 @@ function compileWorkflowInternal({
   function acceptsFix(mutator) {
     if (!discoverFixes) return false;
     const candidate = cloneWorkflowForRepair(workflow);
+    if (candidate.layout?.mode === 'auto') {
+      // Semantic placement adds node dimensions, columns and phase spans that
+      // the auto-layout schema forbids on authored input. Strip them before the
+      // mutator runs so valid edits re-pass schema validation and invalid edits
+      // (such as setting width in auto mode) are still rejected.
+      for (const node of candidate.nodes) {
+        delete node.col;
+        delete node.width;
+        delete node.height;
+        delete node.yOffset;
+      }
+      for (const phase of asArray(candidate.phases)) {
+        delete phase.fromCol;
+        delete phase.toCol;
+      }
+    }
     mutator(candidate);
     // Mutators address the canonical order. Restore source indexes so an
     // edit that changes the sort order still compares the same edge pairs.
@@ -572,6 +588,13 @@ function compileWorkflowInternal({
       authoredEdges[sourceIndexes.edges.get(edge)] = candidate.edges[index];
     });
     candidate.edges = authoredEdges;
+    if (candidate.layout?.mode === 'auto') {
+      const authoredNodes = [];
+      workflow.nodes.forEach((node, index) => {
+        authoredNodes[sourceIndexes.nodes.get(node)] = candidate.nodes[index];
+      });
+      candidate.nodes = authoredNodes;
+    }
     const key = JSON.stringify(candidate);
     if (!fixResults.has(key)) {
       if (fixResults.size >= MAX_FIX_PROBES) return false;
