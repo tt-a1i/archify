@@ -17,6 +17,22 @@ const rowLabel = value => {
 // Masking keeps the span's boundary, so text on either side cannot join into a tag,
 // while a code span inside a tag's verdict still counts as verdict content.
 const OPAQUE = '\uFFFC';
+// Markdown drafts parsed before labeled citations kept their space after an
+// assessment tag carry the exact pre-fix cell text here so comparison checks
+// and panel patches stay compatible without weakening JSON/source binding.
+const priorComparisonCells = new WeakMap();
+
+export function withPriorAssessmentSpacing(document, recorded) {
+  const entries = priorComparisonCells.get(document);
+  if (!entries?.length || !recorded) return document;
+  let comparable = document;
+  for (const { panelIndex, blockIndex, rowIndex, cellIndex, text } of entries) {
+    if (recorded?.panels?.[panelIndex]?.blocks?.[blockIndex]?.rows?.[rowIndex]?.cells?.[cellIndex]?.text !== text) continue;
+    if (comparable === document) comparable = structuredClone(document);
+    comparable.panels[panelIndex].blocks[blockIndex].rows[rowIndex].cells[cellIndex].text = text;
+  }
+  return comparable;
+}
 const badgeScanText = tokens => tokens.map(token => {
   if (token.type === 'text') return token.value;
   if (token.type === 'code') return OPAQUE;
@@ -35,6 +51,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
   if (typeof output === 'string') output = output.split(/[\\/]/u).at(-1);
   const sourceMap = Object.create(null);
   const diagnostics = [];
+  const legacyCells = [];
   const format = sourceText.trimStart().startsWith('{') || sourceText.trimStart().startsWith('[') ? 'json' : 'markdown';
   const starts = [0];
   for (let i = 0; i < sourceText.length; i++) if (sourceText[i] === '\n') starts.push(i + 1);
@@ -113,7 +130,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     const lines = sourceText.split('\n').map(line => line.replace(/\r$/, ''));
     document = {schema_version:1,diagram_type:'explainer',meta:{},answer:{summary:''},panels:[],sources:[]};
     let panel = null, panelIndex = -1, titleSeen = false, answerSeen = false, reasonsAllowed = false, cursor = 0;
-    const workflowLocales = [];
+    const workflowLocales = [], legacyCellText = new WeakMap();
     const descriptor = (line, endLine = line + 1) => locate(starts[line] ?? sourceText.length, starts[endLine] ?? sourceText.length);
     const closePanel = end => { if (panelIndex >= 0) sourceMap[`/panels/${panelIndex}`].end = end; };
     function heading(line, prefix) {
@@ -125,8 +142,25 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       // A block named after its own panel points at the same place; keep both reachable instead of failing.
       // Diagrams keep their ID because node and route links name it.
       if (block.id && block.id === panel.id && block.type !== 'diagram') block.id = `${panel.id}-${block.type}`;
-      // A list keeps the ID it had before `start` was recorded.
-      const identity=block.type==='list'?{...block,start:undefined}:block;
+      // A list keeps the ID it had before `start` was recorded; a comparison
+      // keeps the ID it had before labeled citations kept their space.
+      let identity = block;
+      if (block.type === 'list') identity = {...block, start: undefined};
+      else if (block.type === 'comparison') {
+        let changed = false;
+        const blockIndex = panel.blocks.length;
+        const identityRows = block.rows.map((row, rowIndex) => ({
+          ...row,
+          cells: row.cells.map((cell, cellIndex) => {
+            if (!legacyCellText.has(cell)) return cell;
+            changed = true;
+            const text = legacyCellText.get(cell);
+            legacyCells.push({ panelIndex, blockIndex, rowIndex, cellIndex, text });
+            return {...cell, text};
+          }),
+        }));
+        if (changed) identity = {...block, rows: identityRows};
+      }
       block.id ||= stable(block.type,`${panel.id}\0${JSON.stringify(identity)}`);
       if (block.type === 'comparison') {
         const occurrences = new Map();
@@ -339,8 +373,13 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     function assessment(text) {
       // Citations may follow the assessment; they stay with the cell text.
       const match = text.match(/^(.*?)\s*\{(good|caution|bad)(?::([^}]+))?\}((?:\s*\[[^\]]*\]\([^)\s]*\))*)\s*$/u);
+      if (!match) return {text};
+      const before = match[1].trim(), after = match[4].trim(), verdict = match[3]?.trim();
+      const separator = before && after && !after.startsWith('[](') ? ' ' : '';
       // A cell holding only a badge ({bad:Drop}) shows the badge; its label doubles as the cell text.
-      return match?{text:`${match[1].trim()}${match[4].trim()}`||match[3]?.trim()||'',assessment:match[2],...(match[3]?{verdict:match[3].trim()}:{})}:{text};
+      const cell = {text:`${before}${separator}${after}`||verdict||'',assessment:match[2],...(match[3]?{verdict}:{})};
+      if (separator) legacyCellText.set(cell, `${before}${after}`||verdict||'');
+      return cell;
     }
     while(cursor<lines.length) {
       const at=cursor, trimmed=lines[at].trim();
@@ -423,5 +462,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       for(const [bi,b]of (Array.isArray(p?.blocks)?p.blocks:[]).entries())identity(b?.id,`/panels/${pi}/blocks/${bi}/id`,b?.type||'block');
     }
   }
-  return {document:diagnostics.some(d=>d.severity==='error')?null:document,sourceMap,format,sourceText,diagnostics};
+  const resultDocument = diagnostics.some(d=>d.severity==='error')?null:document;
+  if (resultDocument && legacyCells.length) priorComparisonCells.set(resultDocument, legacyCells);
+  return {document:resultDocument,sourceMap,format,sourceText,diagnostics};
 }

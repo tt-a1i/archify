@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { scanHtml } from '../archify/explainer/check.mjs';
+import { checkExplainerHtml, scanHtml } from '../archify/explainer/check.mjs';
 import { createHash } from 'node:crypto';
 import { preparePanelPatch } from '../archify/explainer/patch.mjs';
 import { packPageBundle, unpackPageBundle } from '../archify/explainer/page-bundle.mjs';
@@ -345,6 +345,38 @@ test('a page made before lists kept their first number can still be patched', as
     assert.equal(result.status, status, result.stdout + result.stderr);
     if (status) assert.match(JSON.parse(result.stdout).error, /draft and normalized document disagree/);
     else assert.deepEqual(starts(read(output)), [undefined, undefined, 2]);
+  }
+});
+
+test('a page made before comparison assessments kept the space before labeled citations still checks and patches', async t => {
+  const dir = temp(t), input = path.join(dir, 'cmp.archify.md'), artifact = path.join(dir, 'cmp.html');
+  const draft = '# Compare {#cmp}\n\nSummary.\n\n@source s1 title="Spec" url=https://example.com/1\n\n## Table? {#table}\n\n| Item | Status |\n| --- | --- |\n| Single | Done {good:OK} [doc](source:s1) |\n\n## Next? {#next}\n\nOpen it.\n';
+  fs.writeFileSync(input, draft);
+  const delivered = await run(['deliver', 'explainer', input, artifact, '--json']);
+  assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
+  const replacement = path.join(dir, 'replacement.archify.md'), output = path.join(dir, 'patched.html');
+  fs.writeFileSync(replacement, '## Next? {#next}\n\nOpen the new page.\n');
+  const current = read(artifact);
+  const cellOf = bundle => bundle.document.panels[0].blocks[0].rows[0].cells[0].text;
+  assert.equal(cellOf(current), 'Done [doc](source:s1)');
+  for (const [recorded, status] of [['Done[doc](source:s1)', 0], ['Done[doc](source:s2)', 1], ['Done  [doc](source:s1)', 1]]) {
+    const legacy = path.join(dir, `legacy-${status}-${recorded.length}.html`);
+    const document = structuredClone(current.document);
+    document.panels[0].blocks[0].rows[0].cells[0].text = recorded;
+    const preparedBundle = rebindPreparedBundle(current, { sourceText: draft, document });
+    const html = renderExplainer(document, { ...preparedBundle, preparedBundle });
+    fs.writeFileSync(legacy, html);
+    assert.equal(cellOf(read(legacy)), recorded);
+    // Also exercise the untrimmed embedded-sourceText check path in checkExplainerHtml.
+    const script = scanHtml(html).scripts.find(s => s.attrs.id === 'archify-explainer-prepared');
+    const embeddedHtml = html.replace(script.text, JSON.stringify(packPageBundle(preparedBundle)));
+    const checked = checkExplainerHtml(embeddedHtml);
+    assert.equal(checked.ok, status === 0, JSON.stringify(checked.diagnostics));
+    if (status) assert.ok(checked.diagnostics.some(d => d.code === 'explainer/source-document-binding'));
+    const patched = await run(['patch', 'explainer', legacy, 'next', replacement, output, '--json']);
+    assert.equal(patched.status, status, patched.stdout + patched.stderr);
+    if (status) assert.match(JSON.parse(patched.stdout).error, /draft and normalized document disagree/);
+    else assert.equal(cellOf(read(output)), 'Done [doc](source:s1)');
   }
 });
 

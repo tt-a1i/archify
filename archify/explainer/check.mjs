@@ -6,7 +6,7 @@ import { parseHtmlSvgAttrs, walkHtmlTags } from '../renderers/shared/svg-tags.mj
 import {
   decodeHtmlAttr, explainerDomView, findShadowTemplateOffsets, isExplainerHtml, toAsciiLower,
 } from '../shared/diagram-markup.mjs';
-import { parseExplainer } from './parse.mjs';
+import { parseExplainer, withPriorAssessmentSpacing } from './parse.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import {
   EXPLAINER_EXPORT_OMIT, EXPLAINER_READER_WORDS, explainerLocaleKey, unpackPageBundle,
@@ -974,7 +974,8 @@ export function checkExplainerHtml(html, {
   if (bundle && (bundle.kind!=='archify-explainer-prepared' || bundle.schemaVersion!==1 || hash(JSON.stringify({...bundle,digest:undefined}))!==bundle.digest)) issue('bundle-hash','The canonical prepared bundle does not match its digest.','Re-prepare and render the original draft with immutable resources.');
   if (bundle && typeof bundle.sourceText==='string') {
     const parsed=parseExplainer(bundle.sourceText,{inputPath:bundle.sourcePath,output:document?.meta?.output});
-    if (!parsed.document || parsed.diagnostics.some(d=>d.severity!=='warning') || JSON.stringify(parsed.document)!==JSON.stringify(document)) issue('source-document-binding','The canonical document differs from its embedded authored draft.','Re-parse the embedded draft and render its normalized document.');
+    const comparable=parsed.document && withPriorAssessmentSpacing(parsed.document,document);
+    if (!parsed.document || parsed.diagnostics.some(d=>d.severity!=='warning') || JSON.stringify(comparable)!==JSON.stringify(document)) issue('source-document-binding','The canonical document differs from its embedded authored draft.','Re-parse the embedded draft and render its normalized document.');
     if (bundle.source?.sha256!==hash(bundle.sourceText) || bundle.source?.bytes!==Buffer.byteLength(bundle.sourceText)) issue('bundle-source-hash','The prepared source bytes do not match their identity.','Freeze the exact original UTF-8 draft bytes.');
   }
   if (bundle && manifest) {
