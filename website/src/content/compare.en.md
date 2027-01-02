@@ -59,7 +59,7 @@ PlantUML and D2 can render locally or in CI. With the [D2 CLI](https://www.d2lan
 
 Start with the same checkout design in three tools. In **Excalidraw**, sketch alternatives together and move the review step between teams. In **Mermaid**, put the agreed retry conditions beside the code in a README. In **Archify**, hand an offline file to a reviewer who needs to isolate the failure path and trace it back to its owner.
 
-Before migrating, shorten labels and compare `flowchart LR` with `flowchart TD`. Try [Dagre and ELK](https://mermaid.js.org/config/layouts) where the host version and configuration allow them. Preview in the actual README. If readers can distinguish the evidence return from the bank retry and find both exits, keep Mermaid. A local preview alone cannot establish what the host renders.
+Before migrating, shorten labels and compare `flowchart LR` with `flowchart TD`. Try [Dagre and ELK](https://mermaid.js.org/syntax/flowchart.html#renderer) where the host version and configuration allow them. Preview in the actual README. If readers can distinguish the evidence return from the bank retry and find both exits, keep Mermaid. A local preview alone cannot establish what the host renders.
 
 Choose **Eraser.io** or **ProcessOn** if comments, permissions and simultaneous editing must stay with a shared document. Check guest access before sharing. An offline export captures one revision and will miss later edits.
 

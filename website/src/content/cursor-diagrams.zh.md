@@ -43,7 +43,7 @@ node <installed-path>/bin/archify.mjs doctor
 | **`.cursor` 项目规则建议** | 若团队在 `.cursor/` 下维护项目规则，可自行添加一句短提示，提醒 Cursor Agent 在复杂架构图时调用 `archify`、重大 PR 时调用 `/archify-pr`（该规则为可选的团队自维护文件，不由安装器写入）。 |
 | **双 Skill 职责分工** | `archify` 负责全部 10 种原生图型、4 套风格一页式解答、本地 `code-analysis`、Direct Edit HTML 与 `.excalidraw`/`.pptx` 导出；`archify-pr` 依赖核心 `archify`，负责 GitHub PR / GitLab MR 变更叠加图解。 |
 
-可参考仓库中的带日期兼容性核验记录：[`docs/cursor-acceptance-2026-07.md`](https://github.com/tt-a1i/archify/blob/main/docs/cursor-acceptance-2026-07.md)。
+可参考仓库中的带日期兼容性核验记录：[`docs/cursor-acceptance-2026-07.md`](https://github.com/tt-a1i/archify/blob/8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4/docs/cursor-acceptance-2026-07.md)。
 
 <span id="prompts" class="section-anchor" aria-hidden="true"></span>
 

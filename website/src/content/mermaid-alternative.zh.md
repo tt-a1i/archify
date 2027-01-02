@@ -21,7 +21,7 @@
 | 不懂 AI 提示词的同事想离线微调布局 | **换到 Archify** | 内置可选离线 `Shift+E` Direct Edit 模式（`#1807`：磁吸参考线、多选、改样式、撤销、JSON 补丁回写）。 |
 | 手绘质感与汇报材料交付 | **换到 Archify** | 4 套手绘 SVG 预设（`sketch`、`pastel`、`playbook`、`notebook`），支持离线 `.excalidraw` 与 CLI `.pptx`（`archify story pptx`）导出。 |
 
-决定迁移前，建议先在现有 Mermaid 中做两次低成本尝试：缩短分支标签、对比 `flowchart LR` 与 `flowchart TD`，并在宿主支持时启用 [Dagre 或 ELK 布局](https://mermaid.js.org/config/layouts)。如果读者在真实 README 预览中已经能清晰区分各条回边与终止出口，那就继续留用 Mermaid。
+决定迁移前，建议先在现有 Mermaid 中做两次低成本尝试：缩短分支标签、对比 `flowchart LR` 与 `flowchart TD`，并在宿主支持时启用 [Dagre 或 ELK 布局](https://mermaid.js.org/syntax/flowchart.html#renderer)。如果读者在真实 README 预览中已经能清晰区分各条回边与终止出口，那就继续留用 Mermaid。
 
 <span id="why-overlap" class="section-anchor" aria-hidden="true"></span>
 
