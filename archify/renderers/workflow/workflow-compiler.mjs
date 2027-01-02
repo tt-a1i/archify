@@ -33,10 +33,10 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SPARE_LANE_PADDING, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LANE_TITLE, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SPARE_LANE_PADDING, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, effectiveCaption, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
+  harmonizeWorkflowCards, hasVerticalStack, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
   rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, usesWorkflowCraft, verticalIntervalsOverlap,
   withWorkflowCaptions, workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
 } from './workflow-layout.mjs';
@@ -403,6 +403,8 @@ function compileWorkflowInternal({
     laneIndex,
     nodeContext,
     laneHeight,
+    laneTitle,
+    laneTitleHeight,
     laneGroupHeaderH,
     laneTop,
     lastLaneBottom,
@@ -484,12 +486,12 @@ function compileWorkflowInternal({
         label: group.label,
         kind: 'group',
         x: span.x,
-        y: span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
+        y: span.y ?? laneTop(group.lane) + laneTitleHeight(group.lane) + GROUP_FRAME_TOP_INSET,
         width: span.width,
         height: span.height ?? (workflow.schema_version === 2
-          ? laneHeight(group.lane) - layout.laneTitleH
+          ? laneHeight(group.lane) - laneTitleHeight(group.lane)
             - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-          : layout.laneH - layout.laneTitleH - 16),
+          : layout.laneH - laneTitleHeight(group.lane) - 16),
         radius: 9,
       });
     }
@@ -498,15 +500,26 @@ function compileWorkflowInternal({
 
   function workflowSceneLabelObstacles() {
     const obstacles = [];
-    for (const [index, lane] of asArray(workflow.lanes).entries()) {
-      obstacles.push({
-        kind: 'lane-header',
-        id: lane.id,
-        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + (layout.craft ? 10 : 14),
-        y: laneTop(lane.id) + (layout.craft ? 6 : 12),
-        width: laneHeaderWidth(lane, index, Boolean(layout.craft)),
-        height: layout.craft ? 20 : 14,
-      });
+    for (const lane of asArray(workflow.lanes)) {
+      const laneX = layout.columnFrames?.get(lane.id)?.x ?? layout.laneX;
+      const title = laneTitle(lane.id);
+      if (layout.craft) {
+        obstacles.push({
+          kind: 'lane-header', id: lane.id,
+          x: laneX + 10, y: laneTop(lane.id) + 6,
+          width: title.width, height: 20 + title.extraHeight,
+        });
+      } else {
+        const x = laneX + LANE_TITLE.inset;
+        const top = laneTop(lane.id) + LANE_TITLE.baseline - LANE_TITLE.fontSize;
+        for (const [index, { width }] of title.lines.entries()) {
+          obstacles.push({
+            kind: 'lane-header', id: lane.id, x,
+            y: top + index * LANE_TITLE.lineHeight,
+            width, height: LANE_TITLE.lineHeight,
+          });
+        }
+      }
     }
     for (const phase of asArray(workflow.phases)) {
       if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)
@@ -531,7 +544,7 @@ function compileWorkflowInternal({
       if (!laneIndex.has(group.lane)
         || !Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
         || group.fromCol < 0 || group.toCol >= layout.colXs.length || group.fromCol > group.toCol) continue;
-      const frameY = groupSpan(group).y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+      const frameY = groupSpan(group).y ?? laneTop(group.lane) + laneTitleHeight(group.lane) + GROUP_FRAME_TOP_INSET;
       obstacles.push({
         kind: 'group-label',
         id: group.id ?? null,
@@ -549,7 +562,7 @@ function compileWorkflowInternal({
     workflow, qualityResolvedWorkflow, resolvedQualityProfile, sourceEvidence, sourceIndexes,
     discoverFixes, labelRepairIndex, layoutFeedback, workflowDiagnostics,
     layout, nodes, nodeTextFit, nodeContext, minimumCanvasWidth, autoHeight,
-    laneIndex, laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
+    laneIndex, laneTop, laneHeight, laneTitle, laneTitleHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
     workflowCompositionFrames, workflowSceneLabelObstacles,
     workflowLegendEntries, workflowLegendLayout, workflowLegendRects, legendY,
     changeReview, markerScaleFor, edgeIndexByEdge, edgeSteps, nodeStep,
@@ -734,7 +747,7 @@ function compileWorkflowInternal({
 
   function groupSpan(group) {
     const rail = layout.groupSpans?.get(group);
-    if (rail) return { ...rail, y: laneTop(group.lane) + rail.top, cx: rail.x + rail.width / 2 };
+    if (rail) return { ...rail, y: laneTop(group.lane) + rail.top + laneTitle(group.lane).extraHeight, cx: rail.x + rail.width / 2 };
     if (workflow.schema_version === 2) {
       return readableGroupBounds(workflow, group, layout.colXs);
     }
@@ -812,15 +825,15 @@ function compileWorkflowInternal({
       const span = groupSpan(group);
       includeRect({
         x: span.x,
-        y: span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
+        y: span.y ?? laneTop(group.lane) + laneTitleHeight(group.lane) + GROUP_FRAME_TOP_INSET,
         width: span.width,
         height: span.height ?? (workflow.schema_version === 2
-          ? laneHeight(group.lane) - layout.laneTitleH
+          ? laneHeight(group.lane) - laneTitleHeight(group.lane)
             - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-          : layout.laneH - layout.laneTitleH - 16),
+          : layout.laneH - laneTitleHeight(group.lane) - 16),
       }, `group ${group.id}`);
       if (workflow.schema_version === 2) {
-        const frameY = groupSpan(group).y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+        const frameY = groupSpan(group).y ?? laneTop(group.lane) + laneTitleHeight(group.lane) + GROUP_FRAME_TOP_INSET;
         includeRect(groupCaptionBox(group, span, frameY + GROUP_LABEL_BASELINE_OFFSET), `group ${group.id} label`);
       }
     }

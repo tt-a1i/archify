@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseAttrs } from '../archify/renderers/shared/svg-tags.mjs';
+import { cardTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,6 +27,163 @@ function withoutSides(workflow, ids) {
   }
   return copy;
 }
+
+const laneTitleWorkflow = {
+  schema_version: 2,
+  diagram_type: 'workflow',
+  meta: { title: 'Lane label test', locale: 'zh-CN', output: 'lane-label.html' },
+  lanes: [
+    { id: 'requester', label: '发起人（职责和入口待确定）' },
+    { id: 'handler', label: '处理人员（职责和入口待确定）以及相关业务参与者' },
+  ],
+  nodes: [
+    { id: 'request', lane: 'requester', col: 0, type: 'frontend', label: '发起请求' },
+    { id: 'identify', lane: 'handler', col: 0, type: 'frontend', label: '识别请求' },
+  ],
+  edges: [
+    { id: 'handoff', from: 'request', to: 'identify', role: 'main', fromSide: 'bottom', toSide: 'top' },
+  ],
+  mainPath: ['request', 'identify'],
+};
+
+test('an opted-in lane title wraps without pushing a straight handoff past the full heading', () => {
+  const plain = compile(laneTitleWorkflow);
+  const workflow = structuredClone(laneTitleWorkflow);
+  workflow.lanes[1].labelMaxWidth = 96;
+  const result = compile(workflow);
+
+  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.receipt.viewBox[0] < plain.receipt.viewBox[0]);
+  assert.ok(result.receipt.nodes[0].x < plain.receipt.nodes[0].x);
+  assert.equal(result.receipt.nodes[0].y, plain.receipt.nodes[0].y);
+  const { points } = result.receipt.edges.find(({ id }) => id === 'handoff');
+  assert.equal(points.length, 2);
+  assert.equal(points[0][0], points[1][0]);
+
+  const label = result.svg.match(/<text aria-label="02 \/ [^"]+" x="[^"]+" y="([^"]+)"[^>]*>(.*?)<\/text>/u);
+  assert.ok(label, 'the wrapped heading exposes the full label');
+  const spans = [...label[2].matchAll(/<tspan x="[^"]+" dy="([^"]+)">([^<]+)<\/tspan>/gu)];
+  assert.ok(spans.length > 1);
+  assert.equal(spans.map(([, , text]) => text).join('').replace(/\s+/g, ''),
+    `02/${workflow.lanes[1].label}`);
+  assert.ok(spans.every(([, , text]) => !/^[）。，]/u.test(text)));
+  const lastBaseline = Number(label[1]) + spans.reduce((sum, [, dy]) => sum + Number(dy), 0);
+  assert.ok(result.receipt.nodes[1].y > lastBaseline);
+});
+
+test('a wrapped studio heading fits its pill and keeps the whole background clear of the handoff', () => {
+  const workflow = withoutSides(laneTitleWorkflow, ['handoff']);
+  const lane = workflow.lanes[1];
+  lane.label = 'Review and approve the proposed release schedule';
+  lane.labelMaxWidth = 100;
+  const result = compile(workflow);
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+
+  const heading = result.svg.match(/(<rect [^>]*class="wf-lane-pill"[^>]*>)\s*(<text [^>]*aria-label="02 \/ [^"]+"[^>]*>)(.*?)<\/text>/u);
+  assert.ok(heading, 'expected a wrapped studio lane title');
+  const { x, y, width, height } = parseAttrs(heading[1]);
+  const pill = { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
+  const title = parseAttrs(heading[2]);
+  const spans = [...heading[3].matchAll(/<tspan ([^>]+)>([^<]+)<\/tspan>/gu)];
+  assert.ok(spans.length > 1 && pill.width <= lane.labelMaxWidth);
+  assert.equal(spans.map(([, , text]) => text).join(''), `02 / ${lane.label}`);
+  let baseline = Number(title.y);
+  for (const [, attributes, text] of spans) {
+    const line = parseAttrs(attributes);
+    baseline += Number(line.dy);
+    assert.ok(Number(line.x) + cardTextWidth(text.trimEnd(), Number(title['font-size'])) <= pill.x + pill.width);
+  }
+  assert.ok(baseline < pill.y + pill.height && pill.y + pill.height < result.receipt.nodes[1].y);
+  const { points } = result.receipt.edges[0];
+  for (const [index, start] of points.slice(0, -1).entries()) {
+    assert.ok(!segmentIntersectsRect({ start, end: points[index + 1] }, pill));
+  }
+});
+
+test('a short title fits without changing the existing drawing and v1 rejects the wrap option', () => {
+  const workflow = structuredClone(laneTitleWorkflow);
+  workflow.lanes[1].label = 'Review';
+  for (const example of [workflow, withoutSides(workflow, ['handoff'])]) {
+    const plain = compile(example);
+    example.lanes[1].labelMaxWidth = 96;
+    const result = compile(example);
+    assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.receipt, plain.receipt);
+    assert.equal(result.svg, plain.svg);
+  }
+
+  workflow.schema_version = 1;
+  const v1 = compile(workflow);
+  assert.equal(v1.ok, false);
+  assert.ok(v1.diagnostics.some(({ subject }) => subject?.path === '/lanes/1/labelMaxWidth'));
+});
+
+test('a wrapped heading retains whole English words and escaped punctuation', () => {
+  const workflow = structuredClone(laneTitleWorkflow);
+  workflow.lanes[1].label = '审批（Readiness & accessibility review）';
+  workflow.lanes[1].labelMaxWidth = 100;
+  const result = compile(workflow);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const heading = result.svg.match(/<text aria-label="(02 \/ [^"]+)"[^>]*>(.*?)<\/text>/u);
+  assert.ok(heading);
+  assert.equal(heading[1], '02 / 审批（Readiness &amp; accessibility review）');
+  assert.equal(heading[2].replace(/<[^>]+>/gu, ''), heading[1], 'copying the heading retains word separators');
+  const spans = [...heading[2].matchAll(/<tspan[^>]*>([^<]+)<\/tspan>/gu)].map(([, line]) => line);
+  assert.ok(spans.some((line) => line.includes('accessibility')));
+  assert.ok(spans.every((line) => !line.startsWith('）')));
+  assert.ok(spans.every((line) => !line.endsWith('（')));
+});
+
+function pinnedTitleWorkflow() {
+  return {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Pinned lane heading', output: 'pinned.html' },
+    lanes: [{ id: 'first', label: 'Build' }, { id: 'second', label: 'Release preparation X' }],
+    nodes: [
+      { id: 'a', lane: 'first', col: 0, type: 'backend', label: 'Build' },
+      { id: 'b', lane: 'first', col: 2, type: 'backend', label: 'Verify' },
+      { id: 'c', lane: 'second', col: 0, type: 'backend', label: 'Release' },
+    ],
+    edges: [
+      { id: 'pinned', from: 'a', to: 'b', fromSide: 'top', toSide: 'top', via: [[217.2, 83], [457.2, 83]] },
+      { id: 'handoff', from: 'a', to: 'c', fromSide: 'bottom', toSide: 'top' },
+    ],
+  };
+}
+
+test('wrapping a later lane preserves the shared columns for an absolute route', () => {
+  const workflow = pinnedTitleWorkflow();
+  const plain = compile(workflow);
+  assert.equal(plain.ok, true, JSON.stringify(plain.diagnostics));
+
+  workflow.lanes[1].labelMaxWidth = 150;
+  const wrapped = compile(workflow);
+  assert.equal(wrapped.ok, true, JSON.stringify(wrapped.diagnostics));
+  assert.match(wrapped.svg, /<tspan [^>]*>X<\/tspan>/u);
+  assert.deepEqual(wrapped.receipt.columns, plain.receipt.columns);
+  assert.deepEqual(wrapped.receipt.edges.find(({ id }) => id === 'pinned'),
+    plain.receipt.edges.find(({ id }) => id === 'pinned'));
+});
+
+test('a pinned route clears a short wrapped line and still rejects an intersection with a longer line', () => {
+  const workflow = pinnedTitleWorkflow();
+  workflow.lanes = [{ id: 'first', label: 'Release preparation X', labelMaxWidth: 150 }];
+  workflow.nodes.pop();
+  workflow.edges.pop();
+  workflow.edges[0].via = [[94, 83], [334, 83]];
+
+  const besideShortLine = compile(workflow);
+  assert.equal(besideShortLine.ok, true, JSON.stringify(besideShortLine.diagnostics));
+  assert.deepEqual(besideShortLine.receipt.edges[0].points.slice(1, -1), workflow.edges[0].via);
+
+  workflow.edges[0].via = [[94, 70], [334, 70]];
+  const throughLongLine = compile(workflow);
+  assert.equal(throughLongLine.ok, false);
+  assert.ok(throughLongLine.diagnostics.some(({ message }) => message.includes('lane/phase/group label clearance')));
+});
 
 const releaseFlow = {
   schema_version: 2,

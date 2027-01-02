@@ -24,9 +24,9 @@ import { NODE_CARD_ATTR, WORKFLOW_CRAFT_ATTR, nodeCardStyle, workflowCraftStyle 
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
-  GROUP_FRAME_BOTTOM_INSET,
+  GROUP_FRAME_BOTTOM_INSET, LANE_TITLE, WORKFLOW_CRAFT_LANE_TITLE,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
-  WORKFLOW_CRAFT_LANE_TITLE, exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame, laneHeaderText, laneHeaderWidth,
+  exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
   phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
@@ -76,7 +76,7 @@ export function workflowCornerRadius(points) {
 // Fixed v1 frames can start underneath a card or an existing connector.
 // Try free space in the lane header without moving the card or its routes.
 export function layoutGroupCaptions(scene, router) {
-  const { workflow, layout, laneTop, nodes, groupSpan, groupCaptionBox } = scene;
+  const { workflow, layout, laneTitleHeight, laneTop, nodes, groupSpan, groupCaptionBox } = scene;
   const placed = [];
   const cards = [...nodes.values()];
   function obstructed(box) {
@@ -89,7 +89,7 @@ export function layoutGroupCaptions(scene, router) {
   function caption(group) {
     const span = groupSpan(group);
     const top = laneTop(group.lane);
-    const frameY = span.y ?? top + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const frameY = span.y ?? top + laneTitleHeight(group.lane) + GROUP_FRAME_TOP_INSET;
     const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
     const original = groupCaptionBox(group, span, baseline);
     if (workflow.schema_version === 2 || !obstructed(original)) return original;
@@ -141,7 +141,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   const {
     resolvedQualityProfile, workflow, layout, changeReview,
     workflowLegendEntries, nodeContext, laneHeight, laneTop, workflowLegendLayout, nodeTextFit,
-    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan,
+    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan, laneTitle, laneTitleHeight,
   } = scene;
   const { pathFor, labelRectFor, independentAutomaticRoute } = router;
   const craft = Boolean(layout.craft);
@@ -158,32 +158,50 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const exception = inner
       ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
-    const headerText = laneHeaderText(lane, index);
     const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
     const laneRect = { x: laneX, y, width: renderedLaneWidth, height };
+    const { text, lines, width, extraHeight } = laneTitle(lane.id);
+    const wrapped = lines.length > 1;
+    const captionAt = x => (wrapped
+      ? lines.map(({ text: line }, lineIndex) => `<tspan x="${x}" dy="${lineIndex ? LANE_TITLE.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      : esc(lines[0].text));
+    const titleAttributes = wrapped ? ` aria-label="${esc(text)}"` : '';
+
     if (craft) {
       const laneCls = isException ? 'c-lane c-lane-exception' : 'c-lane';
       const pillCls = isException ? 'wf-lane-pill wf-lane-pill-exception' : 'wf-lane-pill';
       const titleCls = isException ? 't-security wf-lane-title-exception' : 't-heading wf-lane-title';
       const { fontSize, inset } = WORKFLOW_CRAFT_LANE_TITLE;
-      const pillW = laneHeaderWidth(lane, index, true);
       const pillX = laneX + 10;
       const pillY = y + 6;
+      const titleX = pillX + inset;
+      const titleY = pillY + 14;
+      const pillHeight = 20 + extraHeight;
+      const badgeTitle = wrapped
+        ? { x: pillX, y: pillY, width, height: pillHeight }
+        : frameTitleBox(titleX, titleY, fontSize, text);
       const badge = renderChangeBadge(lane, frameChangeBadgePos(
-        frameTitleBox(pillX + inset, pillY + 14, fontSize, headerText),
+        badgeTitle,
         { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
       ));
       return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${isException ? ' data-lane-variant="exception"' : ''}${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="${laneCls}" stroke-width="1"/>
-        <rect x="${pillX}" y="${pillY}" width="${pillW}" height="20" rx="6" class="${pillCls}"/>
-        <text${changeAttrs} x="${pillX + inset}" y="${pillY + 14}" class="${titleCls}" font-size="${fontSize}" font-weight="650">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <rect x="${pillX}" y="${pillY}" width="${width}" height="${pillHeight}" rx="6" class="${pillCls}"/>
+        <text${changeAttrs}${titleAttributes} x="${titleX}" y="${titleY}" class="${titleCls}" font-size="${fontSize}" font-weight="650">${captionAt(titleX)}</text>${badge ? `\n        ${badge}` : ''}`;
     }
+
     const labelClass = isException ? 't-security' : 't-heading';
+    const labelX = laneX + LANE_TITLE.inset;
+    const labelY = y + LANE_TITLE.baseline;
+    const measuredTitle = frameTitleBox(labelX, labelY, LANE_TITLE.fontSize, lines[0].text);
+    const badgeTitle = wrapped
+      ? { ...measuredTitle, width, height: measuredTitle.height + extraHeight }
+      : measuredTitle;
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
-      frameTitleBox(laneX + 14, y + 22, 10, headerText),
+      badgeTitle,
       { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
     ));
     return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
-        <text${changeAttrs} x="${laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${esc(headerText)}</text>${badge ? `\n        ${badge}` : ''}`;
+        <text${changeAttrs}${titleAttributes} x="${labelX}" y="${labelY}" class="${labelClass}" font-size="${LANE_TITLE.fontSize}" font-weight="600">${captionAt(labelX)}</text>${badge ? `\n        ${badge}` : ''}`;
   }
 
   function renderPhase(phase) {
@@ -199,11 +217,12 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
 
   function renderGroup(group, index) {
     const span = groupSpan(group);
-    const y = span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const titleHeight = laneTitleHeight(group.lane);
+    const y = span.y ?? laneTop(group.lane) + titleHeight + GROUP_FRAME_TOP_INSET;
     const height = span.height ?? (workflow.schema_version === 2
-      ? laneHeight(group.lane) - layout.laneTitleH
+      ? laneHeight(group.lane) - titleHeight
         - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-      : layout.laneH - layout.laneTitleH - 16);
+      : layout.laneH - titleHeight - 16);
     const cls = group.variant === 'security' ? 'c-security-group' : 'c-lane';
     const textClass = variantAccent(group.variant);
     const { x: labelX, y: labelTop } = captions[index];

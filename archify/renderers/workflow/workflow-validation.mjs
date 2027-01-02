@@ -193,7 +193,7 @@ export function createWorkflowValidation(scene, router, {
 }) {
   const {
     resolvedQualityProfile, qualityResolvedWorkflow, workflow, sourceIndexes, layout,
-    laneHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
+    laneHeight, laneTitleHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
     workflowCompositionFrames, phaseSpan, workflowDiagnostics, discoverFixes,
     labelRepairIndex, workflowSceneLabelObstacles,
   } = scene;
@@ -460,7 +460,7 @@ export function createWorkflowValidation(scene, router, {
       }
 
       const top = laneTop(node.lane);
-      const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
+      const contentTop = top + laneTitleHeight(node.lane) + laneGroupHeaderH(node.lane);
       const frame = layout.columnFrames?.get(node.lane);
       const laneLeft = frame?.x ?? layout.laneX;
       const laneRight = laneLeft + (frame?.width ?? layout.laneW);

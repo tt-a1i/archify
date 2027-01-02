@@ -301,7 +301,7 @@ test('zero-pixel workflow validation preserves edge.role in short-trunk corridor
     const validator = createWorkflowValidation({
       workflow: wf, qualityResolvedWorkflow: wf, resolvedQualityProfile: 'standard',
       layout: { laneX: 40, laneY: 40, laneW: 320, laneH: 100, laneGap: 20, laneTitleH: 24, colXs: [80, 240], nodeW: 80, nodeH: 48 },
-      laneHeight: () => 100, laneGroupHeaderH: () => 0, laneTop: i => 40 + i * 120, legendY: 270,
+      laneHeight: () => 100, laneTitleHeight: () => 24, laneGroupHeaderH: () => 0, laneTop: i => 40 + i * 120, legendY: 270,
       nodeTextFit: new Map(), nodes: nodeMap,
       sourceIndexes: { lanes: new Map(wf.lanes.map((l, i) => [l, i])), nodes: new Map(wf.nodes.map((n, i) => [n, i])), edges: new Map(wf.edges.map((e, i) => [e, i])) },
       workflowCompositionFrames: () => [], phaseSpan: () => null,
