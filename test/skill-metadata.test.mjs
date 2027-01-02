@@ -380,13 +380,16 @@ test('explainer instructions default to one offer per conversation and require o
   const { description } = parse(frontmatter[1]);
   assert.match(description, /by default, briefly offer/i);
   assert.match(description, /generate only on request/i);
-  for (const mode of ['on-demand', 'proactive']) {
-    assert.ok(description.includes('[archify explainer: ' + mode + ']'));
+  // The always-loaded description must not look like an active rules line selecting a mode.
+  assert.doesNotMatch(description, /\[archify explainer:/i);
+  for (const mode of ['on-demand', 'proactive', 'always-on']) {
+    assert.ok(description.includes(mode), 'description names the ' + mode + ' mode without its rule-line syntax');
   }
 
   const entry = section(skill, '### Explainer pages');
   assert.ok(entry.includes('](references/explainer-authoring.md)'));
   assert.match(entry, /`explainer` directly when the user asks/i);
+  assert.match(entry, /conversation instruction overrides a rules-file `\[archify explainer: <mode>\]` line/i);
   assert.match(entry, /default `offer`.*text first.*one brief offer per conversation/i);
   assert.match(entry, /never generate a page unasked/i);
   assert.match(entry, /`on-demand` suppresses offers/i);
